@@ -15,6 +15,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
+import { type AgentRunScope } from '../../models/AgentRun';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { aiBackendPreferenceStore } from '../../stores/aiBackendPreferenceStore';
@@ -187,6 +188,35 @@ const compiled = {
     requiresConfirmation: true,
 };
 
+function compiledForPrefixes(
+    prefixes: readonly string[],
+    overrides: Partial<typeof compiled> & { scope?: AgentRunScope } = {}
+) {
+    const nextAuthority = {
+        ...authority,
+        scope: overrides.scope ?? authority.scope,
+        grants: { ...authority.grants, allowedOperationPrefixes: [...prefixes] },
+    };
+    return {
+        ...compiled,
+        ...overrides,
+        commandBatch: { ...commandBatch, authority: nextAuthority },
+    };
+}
+
+function registerLiveStemAssetsOnNextCreate(
+    stems: ReadonlyArray<{ audioBufferId: string; assetLeaseId?: string }>
+): void {
+    const create = agentRunLifecycle.create;
+    vi.spyOn(agentRunLifecycle, 'create').mockImplementationOnce((input) => {
+        const result = create(input);
+        if (result.status === 'created') {
+            preparedStemImportResources.register({ runId: input.runId, stems });
+        }
+        return result;
+    });
+}
+
 function providerResult(input: {
     correlationId: string;
     provider: 'openai-compatible' | 'webllm';
@@ -240,6 +270,7 @@ describe('submitAdmittedPromptRequest', () => {
                 batchId: 'batch-1',
                 idempotencyKey: 'batch-key-1',
                 scope: authority.scope,
+                preconditions: [],
                 commands: [{ commandId: 'command-1' }],
             },
         });
@@ -512,6 +543,17 @@ describe('submitAdmittedPromptRequest', () => {
         );
     });
 
+    it('appends the chord-omission notice on an empty unmatched batch that mentions a chord token', async () => {
+        await expect(submitAdmittedPromptRequest({ prompt: 'Add G7 at bar 2', source: 'prompt-bar' })).resolves.toEqual(
+            { status: 'no-op', runId: RUN_ID }
+        );
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
+            'No actions matched. Try rephrasing, or use the AI Chat panel for open-ended help. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            []
+        );
+    });
+
     it('reports the real planning-rejection notification from the admitted use case', async () => {
         mocks.planPromptActions.mockResolvedValue({
             context: { tracks: [] },
@@ -532,6 +574,29 @@ describe('submitAdmittedPromptRequest', () => {
         expect(agentRunLifecycle.get(RUN_ID)).toMatchObject({ phase: 'failed' });
         expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
             'Command not executed: Action saveProject cannot be executed by AI because it does not report completion.',
+            []
+        );
+    });
+
+    it('hides provider-planning internals from the Prompt Bar rejection notification', async () => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [] },
+            result: {
+                actions: [],
+                rawText: 'Make the bass warmer',
+                requiresConfirmation: false,
+                rejectionReason:
+                    'Provider planning rejected: Provider mixed the creative interpretation with other tool calls in one turn.',
+            },
+            projectRevision: 'revision-1',
+        });
+
+        await expect(
+            submitAdmittedPromptRequest({ prompt: 'Make the bass warmer', source: 'prompt-bar' })
+        ).resolves.toEqual({ status: 'rejected', runId: RUN_ID });
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
+            'Command not executed: The assistant could not complete this request. Try rephrasing or submitting it again.',
             []
         );
     });
@@ -643,6 +708,60 @@ describe('submitAdmittedPromptRequest', () => {
             'No actions matched. Try rephrasing, or use the AI Chat panel for open-ended help.',
             []
         );
+    });
+
+    it('leaves clarify outcomes untouched even when the prompt mentions a chord token', async () => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [] },
+            result: {
+                actions: [],
+                rawText: 'Add G7 at bar 2',
+                requiresConfirmation: false,
+                planningOutcome: {
+                    kind: 'clarify',
+                    reason: 'Which bar should receive the chord?',
+                    questions: ['Bar 2 of the verse or chorus?'],
+                },
+            },
+            projectRevision: 'revision-1',
+        });
+
+        await submitAdmittedPromptRequest({ prompt: 'Add G7 at bar 2', source: 'prompt-bar' });
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
+            'Which bar should receive the chord? 1. Bar 2 of the verse or chorus?',
+            []
+        );
+    });
+
+    it.each([
+        {
+            prompt: 'Add G7 at bar 2',
+            expected:
+                'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+        },
+        {
+            prompt: 'Arrange this project',
+            expected: 'No command matched the request.',
+        },
+    ])('formats a no-match empty batch notice accurately for "$prompt"', async ({ prompt, expected }) => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [] },
+            result: {
+                actions: [],
+                rawText: prompt,
+                requiresConfirmation: false,
+                planningOutcome: { kind: 'no-match' },
+            },
+            projectRevision: 'revision-1',
+        });
+
+        await expect(submitAdmittedPromptRequest({ prompt, source: 'prompt-bar' })).resolves.toEqual({
+            status: 'no-op',
+            runId: RUN_ID,
+        });
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(expected, []);
     });
 
     it('says a searched-for capability is unsupported instead of the generic no-match advice', async () => {
@@ -914,7 +1033,10 @@ describe('submitAdmittedPromptRequest', () => {
         const stems = [{ audioBufferId: 'prepared-stem-1', assetLeaseId: 'asset-lease-1' }];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         const executorError = new Error('Command executor failed after resource acquisition');
-        mocks.compileAgentActionExecution.mockReturnValue({ ...compiled, requiresConfirmation: false });
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(
+            compiledForPrefixes(['importStemSet'], { requiresConfirmation: false })
+        );
         mocks.executePromptActionGroup.mockImplementation(async (executionInput) => {
             executionInput.onResourceOwnershipAcquired?.();
             throw executorError;
@@ -929,10 +1051,13 @@ describe('submitAdmittedPromptRequest', () => {
     });
 
     it('cleans plan-owned stems when execution cannot acquire cleanup responsibility', async () => {
-        const stems = [{ audioBufferId: 'prepared-stem-1', assetLeaseId: 'asset-lease-1' }];
+        const stems = [{ audioBufferId: 'prepared-stem-acquire-fail', assetLeaseId: 'asset-lease-acquire-fail' }];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         const acquisitionError = new Error('Command resource acquisition failed');
-        mocks.compileAgentActionExecution.mockReturnValue({ ...compiled, requiresConfirmation: false });
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(
+            compiledForPrefixes(['importStemSet'], { requiresConfirmation: false })
+        );
         mocks.executePromptActionGroup.mockRejectedValue(acquisitionError);
         const discard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue();
 
@@ -956,6 +1081,8 @@ describe('submitAdmittedPromptRequest', () => {
                 },
             ];
             const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+            registerLiveStemAssetsOnNextCreate(stems);
+            mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
             const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
             const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
             const release = vi.spyOn(preparedStemImportResources, 'release');
@@ -992,6 +1119,8 @@ describe('submitAdmittedPromptRequest', () => {
             },
         ];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
         const cleanup = vi
             .spyOn(preparedStemImportCleanup, 'discard')
             .mockRejectedValueOnce(new Error('Retained lease cleanup failed'))
@@ -1029,6 +1158,8 @@ describe('submitAdmittedPromptRequest', () => {
             },
         ];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
         const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
         const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
         const transition = agentRunLifecycle.transitionPhase;
@@ -1056,6 +1187,8 @@ describe('submitAdmittedPromptRequest', () => {
     it('retains planner cleanup responsibility when stem lease construction throws before handoff', async () => {
         const stems = [{ audioBufferId: 'prepared-stem', assetLeaseId: 'asset-lease' }];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
         const discard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
         await expect(
             submitAdmittedPromptRequest({
@@ -1285,6 +1418,7 @@ describe('submitAdmittedPromptRequest', () => {
             projectRevision: 'revision-1',
         });
 
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['createBus', 'setTrackGain']));
         await submitAdmittedPromptRequest({
             prompt: 'Create a Drum Bus, then set its gain to 0.8.',
             source: 'prompt-bar',
@@ -1326,6 +1460,35 @@ describe('submitAdmittedPromptRequest', () => {
         });
     });
 
+    it.each([
+        {
+            prompt: 'Add G7 at bar 2 and toggle playback',
+            expectedNotice: 'Note: the request mentions a chord-like term, and this batch did not add a chord.',
+        },
+        {
+            prompt: 'Play',
+            expectedNotice: null,
+        },
+    ])(
+        'passes unplannedChordNotice ($expectedNotice) to executePromptActionGroup for "$prompt"',
+        async ({ prompt, expectedNotice }) => {
+            mocks.compileAgentActionExecution.mockReturnValue({
+                ...compiled,
+                agentApproval: null,
+                requiresConfirmation: false,
+            });
+            mocks.executePromptActionGroup.mockResolvedValue({ status: 'committed' });
+
+            await expect(
+                submitAdmittedPromptRequest({ prompt, source: 'prompt-bar', actions: [action] })
+            ).resolves.toEqual({ status: 'committed', runId: RUN_ID });
+
+            expect(mocks.executePromptActionGroup).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ unplannedChordNotice: expectedNotice })
+            );
+        }
+    );
+
     it('refuses a batch whose plan would hold more command ids than the run persists, before any card', async () => {
         mocks.parseVersionedCommandBatchEnvelope.mockReturnValue({
             status: 'valid',
@@ -1334,6 +1497,7 @@ describe('submitAdmittedPromptRequest', () => {
                 batchId: 'batch-1',
                 idempotencyKey: 'batch-key-1',
                 scope: authority.scope,
+                preconditions: [],
                 commands: Array.from({ length: 257 }, (_, index) => ({ commandId: `command-${String(index)}` })),
             },
         });
@@ -1529,6 +1693,16 @@ describe('submitAdmittedPromptRequest', () => {
             protectedUnchanged: [{ id: 'track-bass', name: 'Bass' }],
             protectedControls: [{ trackId: 'track-keys', operations: ['setTrackPan'] }],
         });
+        mocks.compileAgentActionExecution.mockReturnValue(
+            compiledForPrefixes(['setTrackGain'], {
+                scope: {
+                    targetIds: ['track-drums'],
+                    targetRanges: [],
+                    protectedTargetIds: ['track-bass'],
+                    protectedRanges: [],
+                },
+            })
+        );
         mocks.planPromptActions.mockResolvedValue({
             context,
             result: { ...grounded, rawText: prompt, requiresConfirmation: true },

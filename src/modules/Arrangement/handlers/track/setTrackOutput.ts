@@ -5,7 +5,15 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackOutput } from '../../useCases/toggleTrackState/setTrackOutput';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
+
+const isSetTrackOutputSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'setTrackOutput' ? action.payload : null),
+    readValue: (payload) => payload.outputId,
+    readExpected: (payload) => payload.expectedOutputId,
+    forbidForwardGuard: false,
+});
 
 export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
     canReportConflict: true,
@@ -24,6 +32,7 @@ export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
         }
         return action.payload.expectedOutputId === undefined || track.outputId === action.payload.expectedOutputId;
     },
+    validateSessionEntry: isSetTrackOutputSessionEntry,
     execute: (action) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === action.payload.trackId);

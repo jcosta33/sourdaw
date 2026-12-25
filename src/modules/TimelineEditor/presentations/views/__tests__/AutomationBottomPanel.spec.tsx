@@ -23,8 +23,13 @@ const mocks = vi.hoisted(() => ({
     scrollTimelineViewportHorizontallyFromWheel: vi.fn(),
     setAutomationMode: vi.fn(),
     addAutomationLane: vi.fn(),
+    executeUserAppActionBatch: vi.fn(() => Promise.resolve()),
     toggleLaneCollapsed: vi.fn(),
     removeAutomationLane: vi.fn(),
+    getAutomatableParams: vi.fn(() => [
+        { id: 'volume', name: 'Volume' },
+        { id: 'pan', name: 'Pan' },
+    ]),
 }));
 
 vi.mock('#/components/daw/DawBlockedState', () => ({
@@ -75,17 +80,20 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
     ),
 }));
 
-vi.mock('#/modules/Automation/stores', () => ({
+vi.mock('#/modules/Automation/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/stores')>()),
     automationStore: mocks.automationStore,
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: mocks.trackStore,
     timelineViewStore: mocks.timelineViewStore,
     scrollTimeline: mocks.rawScrollTimeline,
 }));
 
-vi.mock('#/modules/Arrangement/useCases', () => ({
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     setAutomationMode: mocks.setAutomationMode,
     scrollTimelineViewportHorizontallyFromWheel: mocks.scrollTimelineViewportHorizontallyFromWheel,
 }));
@@ -120,10 +128,7 @@ vi.mock('../AutomationView/AutomationControls', async (importOriginal) => {
 });
 
 vi.mock('../../helpers/automationViewHelpers', () => ({
-    getAutomatableParams: vi.fn(() => [
-        { id: 'volume', name: 'Volume' },
-        { id: 'pan', name: 'Pan' },
-    ]),
+    getAutomatableParams: mocks.getAutomatableParams,
     LANE_HEIGHT: 120,
 }));
 
@@ -131,8 +136,15 @@ vi.mock('../../../models/AutomationViewTypes', () => ({
     // Type only
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppActionBatch: mocks.executeUserAppActionBatch,
+}));
+
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     addAutomationLane: mocks.addAutomationLane,
+    getSendAutomationBusId: () => null,
     toggleLaneCollapsed: mocks.toggleLaneCollapsed,
     removeAutomationLane: mocks.removeAutomationLane,
     getAutomationLaneCeiling: vi.fn(),
@@ -204,6 +216,10 @@ describe('AutomationBottomPanel', () => {
                 disconnect(): void {}
             }
         );
+        mocks.getAutomatableParams.mockReturnValue([
+            { id: 'volume', name: 'Volume' },
+            { id: 'pan', name: 'Pan' },
+        ]);
         mocks.trackStore.value = { tracks: [], selectedTrackId: null };
         mocks.timelineViewStore.value = {
             scrollX: 0,
@@ -359,6 +375,61 @@ describe('AutomationBottomPanel', () => {
         } finally {
             clientWidth.mockRestore();
         }
+    });
+
+    it('batches a missing built-in device base value with addAutomationLane', () => {
+        mocks.getAutomatableParams.mockReturnValue([
+            { id: 'dutch-oven-1:decay_eq_2', name: 'Proof Chamber → Decay EQ Mid' },
+        ]);
+        mocks.trackStore.value = {
+            tracks: [
+                makeTrack({
+                    devices: [
+                        {
+                            id: 'dutch-oven-1',
+                            name: 'Proof Chamber',
+                            type: 'dutch-oven',
+                            bypassed: false,
+                            parameterValues: { mix: 1 },
+                        },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        };
+        mocks.workspaceStore.value = { trackListOpen: false, trackListWidth: 200 };
+
+        render(<AutomationBottomPanel />);
+        const addLaneButton = screen.getByRole('button', { name: 'Add Lane' });
+        fireEvent.click(addLaneButton);
+        const menu = screen.getByRole('menu');
+        fireEvent.click(within(menu).getByRole('button', { name: 'Proof Chamber → Decay EQ Mid' }));
+
+        expect(mocks.addAutomationLane).not.toHaveBeenCalled();
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({
+                    type: 'setDeviceParameter',
+                    payload: expect.objectContaining({
+                        deviceId: 'dutch-oven-1',
+                        paramId: 'decay_eq_2',
+                        value: 1,
+                        expectedValuePresent: false,
+                        automationRecordingPolicy: 'suppressed',
+                    }),
+                }),
+                {
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: 'track-1',
+                        parameterId: 'dutch-oven-1:decay_eq_2',
+                        parameterName: 'Proof Chamber → Decay EQ Mid',
+                        laneId: expect.stringMatching(/^auto-/),
+                    },
+                },
+            ],
+            expect.objectContaining({ groupLabel: expect.any(String) })
+        );
     });
 
     it('should route horizontal wheel movement through the Arrangement horizontal scroll use case', () => {

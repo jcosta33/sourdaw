@@ -6,9 +6,11 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
+import { SIGNAL_TINT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { cn } from '#/utils/Styles/cn';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { MARKER_COLOR_PRESETS as MARKER_COLORS } from '../../models/ColorPalette';
@@ -36,8 +38,33 @@ type DragState = {
 } | null;
 
 export const MARKER_LANE_HEIGHT = 20;
+/** Clear space between a marker's label and the next marker's line. */
+const MARKER_LABEL_CLEARANCE = 4;
+/** Line, gap, padding, flag, gap, one letter with an ellipsis, padding: less than this shows the flag alone. */
+const MIN_NAMED_MARKER_WIDTH = 50;
+const MARKER_LINE_WIDTH = 2;
 
 const defaultMarkerState: MarkerStoreState = { markers: [], sections: [] };
+
+/**
+ * The room a marker's label has before the next marker's line, which never takes this marker's own,
+ * and whether its name is shown there. A label being edited is not held back.
+ */
+function fitMarkerLabel(
+    orderedBeats: readonly number[],
+    beat: number,
+    { pixelsPerBeat, scrollX }: { pixelsPerBeat: number; scrollX: number },
+    isEditing: boolean
+): { room: number | undefined; showsName: boolean } {
+    const nextBeat = orderedBeats.find((candidate) => candidate > beat);
+    if (nextBeat === undefined || isEditing) {
+        return { room: undefined, showsName: true };
+    }
+    const left = beat * pixelsPerBeat - scrollX;
+    const nextLeft = Math.max(0, nextBeat * pixelsPerBeat - scrollX);
+    const room = Math.max(MARKER_LINE_WIDTH, nextLeft - Math.max(0, left) - MARKER_LABEL_CLEARANCE);
+    return { room, showsName: room >= MIN_NAMED_MARKER_WIDTH };
+}
 
 export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactElement => {
     const markerState = useStore(markerStore, defaultMarkerState);
@@ -194,6 +221,10 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
         setEditing(null);
     };
 
+    const shownBeat = (marker: Marker): number =>
+        dragPreview?.markerId === marker.id ? dragPreview.beat : marker.beat;
+    const orderedBeats = markers.map(shownBeat).toSorted((first, second) => first - second);
+
     return (
         <TimelineChromeSurface
             ref={laneRef}
@@ -207,7 +238,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
         >
             {markers.map((marker) => {
                 const isDragging = dragPreview?.markerId === marker.id;
-                const displayBeat = isDragging ? dragPreview.beat : marker.beat;
+                const displayBeat = shownBeat(marker);
                 const left = displayBeat * pixelsPerBeat - scrollX;
                 // Cull markers outside the lane's actual width; fall back to a
                 // permissive bound until the lane has been measured.
@@ -217,14 +248,19 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                 }
 
                 const isEditing = editing?.markerId === marker.id;
+                const view = { pixelsPerBeat, scrollX };
+                const { room, showsName } = fitMarkerLabel(orderedBeats, displayBeat, view, isEditing);
 
                 return (
                     <Row
                         gap={1}
-                        className="absolute top-0 bottom-0 group"
+                        // The name field keeps its full width over the markers after it.
+                        className={cn('absolute top-0 bottom-0 group', isEditing && 'z-10')}
                         key={marker.id}
                         style={{
+                            ...signalColorStyle(marker.color),
                             left: Math.max(0, left),
+                            maxWidth: room,
                             opacity: isDragging ? 0.7 : 1,
                             transition: isDragging ? 'none' : 'left 0.1s ease-out',
                         }}
@@ -236,24 +272,25 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                         }}
                     >
                         <Stack
-                            className="h-full w-[2px] cursor-ew-resize hover:w-[4px] hover:-ml-[1px] transition-all"
-                            style={{ backgroundColor: marker.color }}
+                            className="h-full w-[2px] shrink-0 cursor-ew-resize bg-[var(--signal)] hover:w-[4px] hover:-ml-[1px] transition-all"
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
                             {null}
                         </Stack>
                         <Row
                             gap={1}
-                            className="rounded-sm px-1.5 py-0.5 cursor-grab active:cursor-grabbing hover:bg-white/10"
-                            style={{ backgroundColor: `${marker.color}33`, color: marker.color }}
+                            className={cn(
+                                'min-w-0 overflow-hidden rounded-micro px-1.5 py-0.5 cursor-grab active:cursor-grabbing hover:brightness-110',
+                                SIGNAL_TINT_CLASS
+                            )}
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
-                            <Flag className="size-2.5" />
+                            <Flag className="size-2.5 shrink-0" />
                             {isEditing ? (
                                 <DawCompactInput
                                     ref={inputRef}
                                     size="micro"
-                                    className="h-3 min-w-[60px] border-0 bg-transparent px-0 text-[9px] font-medium text-current shadow-none focus-visible:ring-0"
+                                    className="h-3.5 min-w-[60px] border-0 bg-transparent px-0 py-0 text-[11px] leading-[14px] font-medium text-current shadow-none focus-visible:ring-0"
                                     value={editing.name}
                                     onChange={(event) => setEditing({ ...editing, name: event.target.value })}
                                     onBlur={commitRename}
@@ -267,9 +304,18 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                                         }
                                     }}
                                 />
-                            ) : (
-                                <span className="text-[9px] font-medium truncate max-w-[120px]">{marker.name}</span>
-                            )}
+                            ) : null}
+                            {!isEditing ? (
+                                <span
+                                    className={
+                                        showsName
+                                            ? 'text-[11px] leading-[14px] font-medium truncate max-w-[120px]'
+                                            : 'sr-only'
+                                    }
+                                >
+                                    {marker.name}
+                                </span>
+                            ) : null}
                         </Row>
                     </Row>
                 );

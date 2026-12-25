@@ -11,6 +11,7 @@ import {
     REQUIRED_BODY_HEADINGS,
     REVIEW_COMMENT_MAX_BYTES,
     TITLE_PATTERN,
+    additionalNotesFromBody,
     assertConventionalSubject,
     assertTitleCarriesNoClosingReference,
     assertLaneChangeType,
@@ -23,10 +24,12 @@ import {
     containsPath,
     conventionalType,
     fail,
+    howToTestFromBody,
     isLaneBranch,
     issueRelationshipFromBody,
     laneBranchName,
     parseLaneBranch,
+    parseSupersessionReceipt,
     supersessionCommentBody,
     supersessionReplacement,
     GUARD_FAILURES_DIR,
@@ -253,6 +256,210 @@ describe('pull-request contract', () => {
                 'body'
             )
         ).toThrow(/is missing: .*Related issues/);
+    });
+
+    it('preserves structured additional notes while stripping only matching relationship lines', () => {
+        const legacy = '### 📌 Related tickets & additional notes';
+        const bodyWithCrlf = [
+            WHAT_HEADING,
+            SUMMARY,
+            '',
+            HOW_HEADING,
+            TEST_INSTRUCTIONS,
+            '',
+            RELATED_HEADING,
+            'First paragraph before the link.',
+            '',
+            'Closes #2164',
+            '',
+            'Related #99',
+            '',
+            'Second paragraph:',
+            '  - Outer bullet',
+            '    - Nested bullet',
+            '',
+            '<!-- anchor:evidence-1 -->',
+        ].join('\r\n');
+        expect(additionalNotesFromBody(bodyWithCrlf, 2164, 'jcosta33/sourdaw')).toBe(
+            [
+                'First paragraph before the link.',
+                '',
+                'Second paragraph:',
+                '  - Outer bullet',
+                '    - Nested bullet',
+                '',
+                '<!-- anchor:evidence-1 -->',
+            ].join('\n')
+        );
+
+        const issueless = `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nNone.\n\nKeep this note.\n`;
+        expect(additionalNotesFromBody(issueless, undefined, 'jcosta33/sourdaw')).toBe('Keep this note.');
+
+        const issuelessNestedNone = `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nNone.\n\nCompatibility limits:\nNone.\n`;
+        expect(additionalNotesFromBody(issuelessNestedNone, undefined, 'jcosta33/sourdaw')).toBe(
+            'Compatibility limits:\nNone.'
+        );
+
+        const missingWhatPreamble = `Stray preamble\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\n`;
+        expect(() => additionalNotesFromBody(missingWhatPreamble, 2164)).toThrow(
+            /unsupported preamble before ### 🧪 How to test/
+        );
+
+        const legacyNoScreenshots = `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n\n${legacy}\nCloses #2164\n\nLegacy evidence.\n`;
+        expect(() => howToTestFromBody(legacyNoScreenshots)).toThrow(/section is empty/);
+        expect(additionalNotesFromBody(legacyNoScreenshots, 2164, 'jcosta33/sourdaw')).toBe('Legacy evidence.');
+
+        const foreignClosing = `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\nCloses #99\n`;
+        const retained = additionalNotesFromBody(foreignClosing, 2164, 'jcosta33/sourdaw');
+        expect(retained).toBe('Closes #99');
+        expect(() => composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'relates', retained)).toThrow(
+            /unexpected issue-closing references/
+        );
+
+        expect(
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\nNone.\n`,
+                2164,
+                'jcosta33/sourdaw'
+            )
+        ).toBe('None.');
+
+        expect(() =>
+            additionalNotesFromBody(
+                `Preamble text\n${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\n`,
+                2164
+            )
+        ).toThrow(/unsupported preamble before ### 🎯 What does this PR do\?/);
+
+        expect(() =>
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${SCREENSHOTS_HEADING}\nAttached image details\n\n${RELATED_HEADING}\nCloses #2164\n`,
+                2164
+            )
+        ).toThrow(/content under retired ### 🖼️ Screenshots/);
+
+        expect(
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${SCREENSHOTS_HEADING}\nnone.\n\n${RELATED_HEADING}\nCloses #2164\n`,
+                2164
+            )
+        ).toBeUndefined();
+
+        expect(() =>
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${SCREENSHOTS_HEADING}\nNone.\n${SCREENSHOTS_HEADING}\nNone.\n\n${RELATED_HEADING}\nCloses #2164\n`,
+                2164
+            )
+        ).toThrow(/duplicates: ### 🖼️ Screenshots/);
+
+        expect(() =>
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\n\n${SCREENSHOTS_HEADING}\nNone.\n`,
+                2164
+            )
+        ).toThrow(/unsupported content after Related issues section/);
+
+        expect(
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${SCREENSHOTS_HEADING}\n\n${RELATED_HEADING}\nCloses #2164\n`,
+                2164
+            )
+        ).toBeUndefined();
+
+        expect(() =>
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\n\nMention \`${WHAT_HEADING}\` inline.\nTrailing note.\n`,
+                2164
+            )
+        ).toThrow(/unsupported content after Related issues section/);
+
+        expect(() =>
+            additionalNotesFromBody(
+                `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\n\n${HOW_HEADING}\nExtra.\n`,
+                2164
+            )
+        ).toThrow(/unsupported content after Related issues section/);
+
+        const fencedBody = [
+            WHAT_HEADING,
+            SUMMARY,
+            '',
+            HOW_HEADING,
+            TEST_INSTRUCTIONS,
+            '',
+            RELATED_HEADING,
+            'Closes #2164',
+            '',
+            '```text',
+            'Related #7',
+            'Closes #2164',
+            '```',
+        ].join('\n');
+        const fencedNotes = additionalNotesFromBody(fencedBody, 2164, 'jcosta33/sourdaw');
+        expect(fencedNotes).toBe('```text\nRelated #7\nCloses #2164\n```');
+        expect(() => composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes', fencedNotes)).toThrow(
+            /unexpected issue-closing references|canonical issue relationship/
+        );
+
+        const inlineSpanBody = [
+            WHAT_HEADING,
+            SUMMARY,
+            '',
+            HOW_HEADING,
+            TEST_INSTRUCTIONS,
+            '',
+            RELATED_HEADING,
+            'Closes #2164',
+            '```note```',
+            'Related #7',
+        ].join('\n');
+        expect(additionalNotesFromBody(inlineSpanBody, 2164, 'jcosta33/sourdaw')).toBe('```note```');
+
+        const qualifiedForeignBody = `${WHAT_HEADING}\n${SUMMARY}\n\n${HOW_HEADING}\n${TEST_INSTRUCTIONS}\n\n${RELATED_HEADING}\nCloses #2164\nCloses other/repo#2164\n`;
+        const qualifiedForeignNotes = additionalNotesFromBody(qualifiedForeignBody, 2164, 'jcosta33/sourdaw');
+        expect(qualifiedForeignNotes).toBe('Closes other/repo#2164');
+        expect(() =>
+            composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes', qualifiedForeignNotes)
+        ).toThrow(/unexpected issue-closing references/);
+
+        const crlfComposed = composePublishBody(
+            2164,
+            TITLE,
+            'Line A\r\nLine B',
+            'Step 1\r\nStep 2',
+            'closes',
+            'Note 1\r\nNote 2'
+        );
+        expect(crlfComposed).not.toContain('\r');
+        expect(crlfComposed).toContain('Line A\nLine B');
+        expect(crlfComposed).toContain('Step 1\nStep 2');
+        expect(crlfComposed).toContain('Note 1\nNote 2');
+    });
+
+    it('validates and enforces byte limits when composing additional notes', () => {
+        const notes = 'Line one.\n\n  - Indented detail.\n<!-- anchor -->';
+        const composed = composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes', `\n\n${notes}\n\n`);
+        expect(composed).toContain(`Closes #2164\n\n${notes}\n`);
+        expect(() => assertPullRequestBody(composed, 'body', TITLE)).not.toThrow();
+        expect(canonicalIssueReferenceFromBody(composed, 'jcosta33/sourdaw')).toEqual({
+            issue: 2164,
+            relationship: 'closes',
+        });
+
+        const base = composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes');
+        const exactPadding = 'x'.repeat(PULL_REQUEST_BODY_BYTE_LIMIT - Buffer.byteLength(base, 'utf8') - 2);
+        const atLimit = composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes', exactPadding);
+        expect(Buffer.byteLength(atLimit, 'utf8')).toBe(PULL_REQUEST_BODY_BYTE_LIMIT);
+        expect(() => composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes', `${exactPadding}x`)).toThrow(
+            /exceeds 4000 bytes \(4001 bytes\).*PR comment/
+        );
+
+        expect(() => composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes', 'None.')).toThrow(
+            /exactly one canonical issue relationship/
+        );
+        expect(() => composePublishBody(2164, TITLE, SUMMARY, TEST_INSTRUCTIONS, 'closes', 'Related #99')).toThrow(
+            /exactly one canonical issue relationship/
+        );
     });
 
     it('tolerates extra Related lines for other issues once exactly one line names the lane issue', () => {
@@ -854,8 +1061,15 @@ describe('pull-request contract', () => {
      * the contract, not the literal.
      */
     it('round-trips the supersession receipt it writes', () => {
+        const head = 'a'.repeat(40);
         expect(supersessionCommentBody(2398)).toBe('Superseded by #2398.');
         expect(supersessionReplacement(supersessionCommentBody(2398))).toBe(2398);
+        expect(parseSupersessionReceipt(supersessionCommentBody(2398))).toEqual({ replacement: 2398 });
+        expect(supersessionCommentBody(2398, head)).toBe(`Superseded by #2398 at ${head}.`);
+        expect(supersessionReplacement(supersessionCommentBody(2398, head))).toBe(2398);
+        expect(parseSupersessionReceipt(supersessionCommentBody(2398, head))).toEqual({ replacement: 2398, head });
+        expect(() => supersessionCommentBody(2398, 'not-a-sha')).toThrow(/40-hex commit SHA/);
+        expect(() => supersessionCommentBody(2398, 'A'.repeat(40))).toThrow(/40-hex commit SHA/);
     });
 
     it.each([
@@ -866,8 +1080,13 @@ describe('pull-request contract', () => {
         ['a receipt with no terminating period', 'Superseded by #12'],
         ['a receipt naming pull request zero', 'Superseded by #0.'],
         ['a receipt naming no pull request', 'Superseded by #.'],
+        ['a head-bound receipt with a short SHA', `Superseded by #12 at ${'a'.repeat(39)}.`],
+        ['a head-bound receipt with uppercase hex', `Superseded by #12 at ${'A'.repeat(40)}.`],
+        ['a head-bound receipt with trailing text', `Superseded by #12 at ${'a'.repeat(40)}. ok`],
+        ['a head-bound receipt with non-hex characters', `Superseded by #12 at ${'g'.repeat(40)}.`],
     ])('reads no replacement out of %s', (_case, body) => {
         expect(supersessionReplacement(body)).toBeUndefined();
+        expect(parseSupersessionReceipt(body)).toBeUndefined();
     });
 
     it('rethrows the given message from fail', () => {

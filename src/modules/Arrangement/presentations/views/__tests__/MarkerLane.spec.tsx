@@ -71,6 +71,45 @@ describe('MarkerLane', () => {
         expect(screen.getByText('Chorus')).toBeInTheDocument();
     });
 
+    const markerAt = (name: string, beat: number) => ({ id: name, name, beat, color: 'oklch(0.40 0.07 200)' });
+
+    it('ends a label 4px before the next marker by beat, whatever the array order', () => {
+        // At 12px a beat Verse starts at 0px, Chorus at 96px and Outro at 480px.
+        mockMarkerState = {
+            markers: [markerAt('Outro', 40), markerAt('Verse', 0), markerAt('Chorus', 8)],
+            sections: [],
+        };
+        renderWithTooltip(<MarkerLane pixelsPerBeat={12} scrollX={0} />);
+
+        expect(screen.getByTitle('Verse')).toHaveStyle({ maxWidth: '92px' });
+        expect(screen.getByTitle('Chorus')).toHaveStyle({ maxWidth: '380px' });
+        expect(screen.getByTitle('Outro').style.maxWidth).toBe('');
+        expect(screen.getByText('Verse')).toBeInTheDocument();
+        expect(screen.getByTitle('Verse').firstElementChild).toHaveClass('cursor-ew-resize', 'bg-[var(--signal)]');
+    });
+
+    it('shows only the flag when the next marker leaves no room for a letter and an ellipsis', () => {
+        // 4 beats are 48px, which leaves 44px before the next line.
+        mockMarkerState = { markers: [markerAt('Verse', 0), markerAt('Chorus', 4)], sections: [] };
+        renderWithTooltip(<MarkerLane pixelsPerBeat={12} scrollX={0} />);
+
+        const close = screen.getByTitle('Verse');
+        expect(close.querySelector('svg')).not.toBeNull();
+        // Screen readers still get the name.
+        expect(screen.getByText('Verse')).toHaveClass('sr-only');
+        expect(screen.getByText('Chorus')).not.toHaveClass('sr-only');
+    });
+
+    it('keeps the full width of the name field while editing', () => {
+        mockMarkerState = { markers: [markerAt('Verse', 0), markerAt('Chorus', 4)], sections: [] };
+        renderWithTooltip(<MarkerLane pixelsPerBeat={12} scrollX={0} />);
+
+        fireEvent.doubleClick(screen.getByTitle('Verse'));
+
+        expect(screen.getByRole('textbox')).toHaveValue('Verse');
+        expect(screen.getByTitle('Verse').style.maxWidth).toBe('');
+    });
+
     it('should handle context menu on lane', () => {
         renderWithTooltip(<MarkerLane pixelsPerBeat={12} scrollX={0} />);
         const lane = screen.getByTestId('lane-surface');

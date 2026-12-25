@@ -32,49 +32,82 @@ export type NotePropertyLaneCanvasRefs = {
 export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOptions): NotePropertyLaneCanvasRefs => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const optionsRef = useRef(options);
     const { scrollRef, laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label } = options;
     const fontRevision = useFontRevision();
 
     useEffect(() => {
+        optionsRef.current = {
+            scrollRef,
+            laneNotes,
+            selectedNoteIds,
+            beatWidth,
+            colorForClip,
+            getValue,
+            getCurve,
+            label,
+        };
         const canvas = canvasRef.current;
         const container = containerRef.current;
-        const scrollEl = scrollRef.current;
         if (!canvas || !container) {
+            return;
+        }
+        drawNotePropertyLane({
+            canvas,
+            container,
+            scrollElement: scrollRef.current,
+            laneNotes,
+            selectedNoteIds,
+            beatWidth,
+            label,
+            getValue,
+            getCurve,
+            colorForClip,
+        });
+    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision]);
+
+    // Invariant: `AutomationLane.tsx` mounts `<div ref={scrollRef}>` in the same
+    // commit as this lane and never swaps the DOM node behind the same ref.
+    useEffect(() => {
+        const scrollEl = scrollRef.current;
+        if (!scrollEl) {
             return undefined;
         }
 
         const draw = (): void => {
+            const canvas = canvasRef.current;
+            const container = containerRef.current;
+            if (!canvas || !container) {
+                return;
+            }
+            const current = optionsRef.current;
             drawNotePropertyLane({
                 canvas,
                 container,
                 scrollElement: scrollEl,
-                laneNotes,
-                selectedNoteIds,
-                beatWidth,
-                label,
-                getValue,
-                getCurve,
-                colorForClip,
+                laneNotes: current.laneNotes,
+                selectedNoteIds: current.selectedNoteIds,
+                beatWidth: current.beatWidth,
+                label: current.label,
+                getValue: current.getValue,
+                getCurve: current.getCurve,
+                colorForClip: current.colorForClip,
             });
         };
-
-        draw();
 
         // The drawn window moves with the scroll offset and its width with the
         // panel, so both have to repaint — neither goes through React.
         let observer: ResizeObserver | null = null;
-        if (scrollEl) {
-            scrollEl.addEventListener('scroll', draw, { passive: true });
-            if (typeof ResizeObserver !== 'undefined') {
-                observer = new ResizeObserver(draw);
-                observer.observe(scrollEl);
-            }
+        scrollEl.addEventListener('scroll', draw, { passive: true });
+        if (typeof ResizeObserver !== 'undefined') {
+            observer = new ResizeObserver(draw);
+            observer.observe(scrollEl);
         }
         return () => {
-            scrollEl?.removeEventListener('scroll', draw);
+            scrollEl.removeEventListener('scroll', draw);
             observer?.disconnect();
         };
-    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision]);
+    }, [scrollRef]);
 
     return { canvasRef, containerRef };
 };

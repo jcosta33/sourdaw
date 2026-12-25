@@ -1,5 +1,6 @@
 import { type ReactElement, type RefObject } from 'react';
 
+import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Row } from '#/components/layout';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
@@ -7,7 +8,7 @@ import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
 import { useTracks } from '../../../hooks/useTracks';
-import { MixerPopupLabel, MixerPopupMenu, MixerPopupOption, MixerPopupSeparator } from '../MixerPopupMenu';
+import { MixerPopupLabel, MixerPopupOption, MixerPopupSeparator } from '../MixerPopupMenu';
 
 type MenuAct = (fn: () => void) => () => void;
 
@@ -119,12 +120,17 @@ export const ChannelStripContextMenu = ({
         onClose();
     };
     return (
-        <MixerPopupMenu
+        <DawContextMenuSurface
             ref={menuRef}
-            position="fixed"
-            className="max-h-[70vh] overflow-y-auto"
-            style={{ left: position.x, top: position.y }}
+            x={position.x}
+            y={position.y}
+            anchorY="auto"
+            onClose={onClose}
+            onClick={(event) => event.stopPropagation()}
+            onContextMenu={(event) => event.stopPropagation()}
+            className="min-w-[160px]"
             role="menu"
+            aria-label={`${track.name} channel actions`}
         >
             <StripVerbOptions track={track} actions={actions} act={act} />
             <MixerPopupSeparator />
@@ -137,6 +143,6 @@ export const ChannelStripContextMenu = ({
             <MixerPopupOption role="menuitem" tone="danger" onClick={act(actions.removeWithConfirm)}>
                 Remove Channel
             </MixerPopupOption>
-        </MixerPopupMenu>
+        </DawContextMenuSurface>
     );
 };

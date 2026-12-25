@@ -1,5 +1,6 @@
 import { AppActionConflictError } from '../errors/AppActionExecutionError';
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
+import { getUndoEditEpoch, getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
 import { commitRevertedEntries } from './commitRevertedEntries';
@@ -59,6 +60,8 @@ async function revertActionGroupImpl(groupId: string): Promise<void> {
     if (!state) {
         return;
     }
+    const startEpoch = getUndoHistoryEpoch();
+    const startEditEpoch = getUndoEditEpoch();
 
     const groupEntries = state.past.filter((entry) => entry.groupId === groupId);
     if (groupEntries.length === 0) {
@@ -75,37 +78,54 @@ async function revertActionGroupImpl(groupId: string): Promise<void> {
         throw new AppActionConflictError('trimClipStart', 'A callback prefix cannot prove the legacy trim coordinates');
     }
 
-    const { revertedEntries, failure } = await runPreparedUndoReplay({ entries: groupEntries }, async () => {
-        const revertedEntries: UndoEntry[] = [];
-        let failure: unknown;
-        for (let index = groupEntries.length - 1; index >= 0; index--) {
-            const entry = groupEntries[index]!;
-            try {
-                const remainingInverses = groupEntries
-                    .slice(0, index + 1)
-                    .reverse()
-                    .flatMap((candidate) =>
-                        isActionEntry(candidate) && candidate.inverseAction ? [candidate.inverseAction] : []
-                    );
-                let authorizeReplay: (() => string | null) | undefined;
-                if (hasLegacyTrim) {
-                    authorizeReplay = () => getLegacyInverseReplayFailure(remainingInverses, 'revertActionGroup');
+    const { revertedEntries, failure } = await runPreparedUndoReplay(
+        { entries: groupEntries },
+        async () => {
+            const revertedEntries: UndoEntry[] = [];
+            let failure: unknown;
+            for (let index = groupEntries.length - 1; index >= 0; index--) {
+                if (getUndoHistoryEpoch() !== startEpoch) {
+                    break;
                 }
-                if (await replayEntryInverse(entry, authorizeReplay)) {
-                    revertedEntries.unshift(entry);
+                const entry = groupEntries[index]!;
+                try {
+                    const remainingInverses = groupEntries
+                        .slice(0, index + 1)
+                        .reverse()
+                        .flatMap((candidate) =>
+                            isActionEntry(candidate) && candidate.inverseAction ? [candidate.inverseAction] : []
+                        );
+                    let authorizeReplay: (() => string | null) | undefined;
+                    if (hasLegacyTrim) {
+                        authorizeReplay = () => getLegacyInverseReplayFailure(remainingInverses, 'revertActionGroup');
+                    }
+                    if (await replayEntryInverse(entry, authorizeReplay)) {
+                        revertedEntries.unshift(entry);
+                    }
+                    if (getUndoHistoryEpoch() !== startEpoch) {
+                        break;
+                    }
+                } catch (error) {
+                    if (isAppActionCommittedError(error)) {
+                        revertedEntries.unshift(entry);
+                    }
+                    failure = error;
+                    break;
                 }
-            } catch (error) {
-                if (isAppActionCommittedError(error)) {
-                    revertedEntries.unshift(entry);
-                }
-                failure = error;
-                break;
             }
-        }
-        return { revertedEntries, failure };
-    });
+            return { revertedEntries, failure };
+        },
+        { startEpoch, onStale: () => ({ revertedEntries: [], failure: undefined }) }
+    );
 
-    commitRevertedEntries(revertedEntries);
+    if (getUndoHistoryEpoch() !== startEpoch) {
+        if (isAppActionCommittedError(failure)) {
+            throw failure;
+        }
+        return;
+    }
+
+    commitRevertedEntries(revertedEntries, { startEpoch, startEditEpoch, initialPast: state.past });
     if (failure !== undefined) {
         throw failure instanceof Error ? failure : new Error('Action group revert failed', { cause: failure });
     }

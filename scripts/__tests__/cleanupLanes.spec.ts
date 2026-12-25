@@ -38,7 +38,14 @@ import {
 } from '../githubAppIdentity.ts';
 import { CENSUS_ATTEMPTS, laneIsActive } from '../laneActivity.ts';
 import { guardFailureReceiptPath, type GuardFailureReceipt } from '../prContract.ts';
-import { capture as nativeCapture, shellPort, type PullRequest, type ShellRunner } from '../removeLane.ts';
+import {
+    capture as nativeCapture,
+    LaneSafetyRefusal,
+    removeLane,
+    shellPort,
+    type PullRequest,
+    type ShellRunner,
+} from '../removeLane.ts';
 import { writeGuardFailureReceipt } from '../resourceGuard.ts';
 import * as resourceGuard from '../resourceGuard.ts';
 
@@ -94,7 +101,15 @@ function fixture() {
             fetch: () => {},
             pullRequests: () => [pr],
             commitPullRequests: () => [pr],
-            reopenedAt: () => [],
+            stateEvents: () => [
+                {
+                    event: 'closed',
+                    createdAt: '2026-08-15T00:00:00Z',
+                    actorNodeId: AUTHOR_BOT_NODE_ID,
+                    actorLogin: 'fixture',
+                    actorType: 'Bot',
+                },
+            ],
             currentDirectory: () => root,
             active: () => false,
             remoteHead: () => undefined,
@@ -1325,6 +1340,605 @@ describe('automatic lane cleanup', () => {
     });
 });
 
+describe('absent registered lane folder', () => {
+    it('retires an absent merged author-locked lane, keeps its branch, and clears its guard receipt', () => {
+        const f = fixture();
+        try {
+            writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+            rmSync(f.lane, { recursive: true });
+
+            const outcomes = cleanupLanes(f.port);
+
+            expect(outcomes).toHaveLength(1);
+            expect(outcomes[0]).toMatchObject({ lane: f.lane, status: 'removed' });
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+            expect(f.git(['branch', '--list', 'fix/fixture'])).toContain('fix/fixture');
+            expect(readCleanupRecords(f.root)[0]?.status).toBe('removed');
+            expect(existsSync(guardFailureReceiptPath(f.root, 'author'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('retires an absent superseded author-locked lane whose replacement merged into main', () => {
+        const f = fixture();
+        try {
+            f.pr.state = 'CLOSED';
+            f.pr.mergedAt = null;
+            f.pr.baseRefName = 'feature/old-parent';
+            f.port.removal.comments = () => [
+                {
+                    body: 'Superseded by #99.',
+                    authorNodeId: AUTHOR_BOT_NODE_ID,
+                    authorType: 'Bot',
+                    authorLogin: 'fixture',
+                    createdAt: '2026-08-15T00:00:00Z',
+                },
+            ];
+            f.port.removal.replacement = (number) => ({
+                number,
+                state: 'MERGED',
+                baseRefName: 'main',
+                mergedAt: '2026-08-20T00:00:00Z',
+            });
+            rmSync(f.lane, { recursive: true });
+
+            const outcomes = cleanupLanes(f.port);
+
+            expect(outcomes[0]).toMatchObject({ lane: f.lane, status: 'removed' });
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+            expect(f.git(['branch', '--list', 'fix/fixture'])).toContain('fix/fixture');
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('retires an absent registered lane even when .agents/worktrees itself was removed', () => {
+        const f = fixture();
+        try {
+            rmSync(join(f.root, '.agents/worktrees'), { recursive: true });
+
+            const outcomes = cleanupLanes(f.port);
+
+            expect(outcomes[0]).toMatchObject({ lane: f.lane, status: 'removed' });
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+            expect(f.git(['branch', '--list', 'fix/fixture'])).toContain('fix/fixture');
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each([
+        ['open PR', 'PR #42 is still active'],
+        ['closed unmerged', 'PR #42 is closed without a supersession receipt'],
+        ['wrong head', 'branch fix/fixture head ownership is unproven'],
+        ['operation', 'worktree has an active merge'],
+        ['foreign lock', 'worktree is locked or shared'],
+        ['active process', 'worktree is active in another process'],
+    ])(
+        'preserves %s refusal on an absent lane without tripping the inspection circuit',
+        (condition, expectedReason) => {
+            const f = fixture();
+            try {
+                if (condition === 'open PR') {
+                    f.pr.state = 'OPEN';
+                    f.pr.mergedAt = null;
+                } else if (condition === 'closed unmerged') {
+                    f.pr.state = 'CLOSED';
+                    f.pr.mergedAt = null;
+                    f.port.removal.comments = () => [];
+                } else if (condition === 'wrong head') {
+                    f.pr.headRefOid = '1'.repeat(40);
+                } else if (condition === 'operation') {
+                    writeFileSync(join(f.root, '.git/worktrees/author/MERGE_HEAD'), `${f.head}\n`);
+                } else if (condition === 'foreign lock') {
+                    f.git(['worktree', 'unlock', f.lane]);
+                    f.git(['worktree', 'lock', '--reason', 'foreign', f.lane]);
+                } else if (condition === 'active process') {
+                    f.port.removal.active = () => true;
+                }
+                rmSync(f.lane, { recursive: true });
+
+                const [outcome] = cleanupLanes(f.port);
+
+                expect(outcome).toMatchObject({ lane: f.lane, status: 'protected', reason: expectedReason });
+                const registered = f.port.removal.worktrees().find((lane) => lane.path === f.lane);
+                expect(registered).toBeDefined();
+                expect(registered?.lockReason).toBe(condition === 'foreign lock' ? 'foreign' : AUTHOR_LOCK_REASON);
+                const [record] = readCleanupRecords(f.root);
+                expect(record?.attempts).toBe(0);
+                expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+            } finally {
+                f.dispose();
+            }
+        }
+    );
+
+    it('refuses an absent lane outside managed roots', () => {
+        const f = fixture();
+        try {
+            const outside = join(f.root, 'elsewhere/author');
+            mkdirSync(join(outside, '..'), { recursive: true });
+            f.git(['worktree', 'add', '-b', 'fix/outside', outside]);
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, outside]);
+            rmSync(outside, { recursive: true });
+
+            const outcomes = cleanupLanes(f.port);
+
+            expect(outcomes.find((item) => item.lane === outside)).toBeUndefined();
+            const registered = f.port.removal.worktrees().find((lane) => lane.path === outside);
+            expect(registered?.lockReason).toBe(AUTHOR_LOCK_REASON);
+            expect(readCleanupRecords(f.root).some((record) => record.identity.path === outside)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('refuses a dangling symlink at a registered managed path', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            symlinkSync(join(f.root, 'missing-target'), f.lane);
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({ lane: f.lane, status: 'protected' });
+            expect(outcome?.reason).toContain('ENOENT');
+            expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.lockReason).toBe(
+                AUTHOR_LOCK_REASON
+            );
+            expect(readCleanupRecords(f.root)).toEqual([]);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('refuses an absent lane reached through a symlinked parent under .agents/worktrees', () => {
+        const f = fixture();
+        const outsideParent = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-cleanup-link-parent-')));
+        try {
+            const realChild = join(outsideParent, 'author');
+            const linkedParent = join(f.root, '.agents/worktrees/linked');
+            const aliasedLane = join(linkedParent, 'author');
+            symlinkSync(outsideParent, linkedParent, 'dir');
+            f.git(['worktree', 'add', '-b', 'fix/linked', realChild]);
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, realChild]);
+            rmSync(realChild, { recursive: true });
+            const baseWorktrees = f.port.removal.worktrees;
+            const port: CleanupPort = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    worktrees: () =>
+                        baseWorktrees().map((lane) =>
+                            lane.path === realChild ? { ...lane, path: aliasedLane } : lane
+                        ),
+                },
+            };
+
+            const outcomes = cleanupLanes(port);
+
+            expect(outcomes.find((item) => item.lane === aliasedLane)).toBeUndefined();
+            expect(baseWorktrees().find((lane) => lane.path === realChild)?.lockReason).toBe(AUTHOR_LOCK_REASON);
+        } finally {
+            f.dispose();
+            rmSync(outsideParent, { recursive: true, force: true });
+        }
+    });
+
+    it('never treats a plain folder recreated after queueing an absent lane as the same lane or trips the circuit', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            cleanupLanes(f.port, undefined, true);
+            mkdirSync(f.lane);
+            writeFileSync(join(f.lane, 'notes.txt'), 'new work');
+
+            const first = cleanupLanes(f.port);
+
+            expect(first.some((item) => item.reason.includes('replaced a previous cleanup identity'))).toBe(true);
+            expect(first.some((item) => item.reason.includes('old bookkeeping authority retired'))).toBe(true);
+            expect(readFileSync(join(f.lane, 'notes.txt'), 'utf8')).toBe('new work');
+
+            f.advance();
+            const second = cleanupLanes(f.port);
+
+            expect(second.find((item) => item.lane === f.lane && item.reason.includes('missing .git'))).toMatchObject({
+                status: 'protected',
+                reason: 'worktree folder is missing .git',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+            expect(readFileSync(join(f.lane, 'notes.txt'), 'utf8')).toBe('new work');
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('requires fresh proof after an absent lane is replaced by a real worktree at the same path and head', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            cleanupLanes(f.port, undefined, true);
+            f.git(['worktree', 'unlock', f.lane]);
+            f.git(['worktree', 'remove', f.lane]);
+            f.git(['worktree', 'add', f.lane, 'fix/fixture']);
+
+            const first = cleanupLanes(f.port);
+
+            expect(first.some((item) => item.reason.includes('replaced a previous cleanup identity'))).toBe(true);
+            expect(existsSync(f.lane)).toBe(true);
+
+            f.advance();
+            const second = cleanupLanes(f.port);
+
+            expect(second.some((item) => item.status === 'removed' && item.lane === f.lane)).toBe(true);
+            expect(existsSync(f.lane)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('detects a replaced administration directory even when the new worktree folder is also deleted', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            cleanupLanes(f.port, undefined, true);
+            f.git(['worktree', 'unlock', f.lane]);
+            f.git(['worktree', 'remove', f.lane]);
+            f.git(['worktree', 'add', f.lane, 'fix/fixture']);
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, f.lane]);
+            rmSync(f.lane, { recursive: true });
+
+            const first = cleanupLanes(f.port);
+
+            expect(first.some((item) => item.reason.includes('replaced a previous cleanup identity'))).toBe(true);
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(true);
+
+            f.advance();
+            const second = cleanupLanes(f.port);
+
+            expect(second.some((item) => item.status === 'removed' && item.lane === f.lane)).toBe(true);
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('refuses mid-removal when a folder is recreated right after unlock before remove', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            const unlock = f.port.removal.unlock;
+            f.port.removal.unlock = (path) => {
+                unlock(path);
+                mkdirSync(path);
+                writeFileSync(join(path, 'late.txt'), 'keep');
+            };
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'worktree folder is missing .git',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+            expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.locked).toBe(false);
+            expect(readFileSync(join(f.lane, 'late.txt'), 'utf8')).toBe('keep');
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('treats a queued present lane whose folder is later deleted as a replaced identity before retiring it', () => {
+        const f = fixture();
+        try {
+            cleanupLanes(f.port, undefined, true);
+            rmSync(f.lane, { recursive: true });
+
+            const first = cleanupLanes(f.port);
+
+            expect(first.some((item) => item.reason.includes('replaced a previous cleanup identity'))).toBe(true);
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(true);
+
+            f.advance();
+            const second = cleanupLanes(f.port);
+
+            expect(second.some((item) => item.status === 'removed' && item.lane === f.lane)).toBe(true);
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('preserves the author lock when native removal fails after unlock on an absent lane', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            f.port.removal.remove = () => {
+                throw new Error('native removal refused');
+            };
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({ lane: f.lane, status: 'pending' });
+            expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.lockReason).toBe(
+                AUTHOR_LOCK_REASON
+            );
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('preserves the original LaneSafetyRefusal if administrationDirectory fails during restoreAuthorLock', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            const baseAdminDir = f.port.removal.administrationDirectory;
+            let lookups = 0;
+            f.port.removal.administrationDirectory = (path) => {
+                lookups += 1;
+                if (lookups >= 5) {
+                    throw new Error('admin lookup vanished after unlock');
+                }
+                return baseAdminDir!(path);
+            };
+            f.port.removal.remove = () => {
+                throw new LaneSafetyRefusal('late safety refusal');
+            };
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'late safety refusal',
+            });
+            expect(lookups).toBeGreaterThanOrEqual(5);
+            expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.locked).toBe(false);
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('preserves the original LaneSafetyRefusal if .agents/worktrees becomes a regular file during remove', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            const parent = join(f.root, '.agents/worktrees');
+            f.port.removal.remove = () => {
+                rmSync(parent, { recursive: true });
+                writeFileSync(parent, 'not a directory');
+                throw new LaneSafetyRefusal('late safety refusal');
+            };
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'late safety refusal',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('retires an absent lane even when an unrelated admin entry points to a dangling symlink', () => {
+        const f = fixture();
+        try {
+            const staleAdmin = join(f.root, '.git/worktrees/dangling-other');
+            const danglingLink = join(f.root, 'gone-target');
+            symlinkSync(join(f.root, 'never-existed'), danglingLink);
+            mkdirSync(staleAdmin, { recursive: true });
+            writeFileSync(join(staleAdmin, 'gitdir'), `${join(danglingLink, '.git')}\n`);
+            rmSync(f.lane, { recursive: true });
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({ lane: f.lane, status: 'removed' });
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+            expect(existsSync(staleAdmin)).toBe(true);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each([
+        ['dangling .git symlink', 'worktree .git must not be a symlink'],
+        ['fake gitdir pointing to primary', 'worktree .git does not point to a registered administration directory'],
+        ['empty .git file', 'worktree .git has invalid gitfile format'],
+        ['nested git init directory', 'worktree .git is not a linked worktree file'],
+    ])(
+        'refuses a recreated folder containing %s without tripping the circuit or deleting it',
+        (kind, expectedReason) => {
+            const f = fixture();
+            try {
+                rmSync(f.lane, { recursive: true });
+                cleanupLanes(f.port, undefined, true);
+                mkdirSync(f.lane);
+                writeFileSync(join(f.lane, 'keep.txt'), 'preserve');
+                if (kind === 'dangling .git symlink') {
+                    symlinkSync(join(f.root, 'missing-dotgit-target'), join(f.lane, '.git'));
+                } else if (kind === 'fake gitdir pointing to primary') {
+                    writeFileSync(join(f.lane, '.git'), `gitdir: ${join(f.root, '.git')}\n`);
+                } else if (kind === 'empty .git file') {
+                    writeFileSync(join(f.lane, '.git'), '');
+                } else if (kind === 'nested git init directory') {
+                    execFileSync('git', ['-C', f.lane, 'init', '-b', 'main'], { env: githubAuthorizationGitEnv() });
+                }
+
+                const first = cleanupLanes(f.port);
+                expect(first.some((item) => item.reason.includes('replaced a previous cleanup identity'))).toBe(true);
+
+                f.advance();
+                const second = cleanupLanes(f.port);
+                expect(second.find((item) => item.lane === f.lane && item.reason === expectedReason)).toMatchObject({
+                    status: 'protected',
+                    reason: expectedReason,
+                });
+                expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+                expect(readFileSync(join(f.lane, 'keep.txt'), 'utf8')).toBe('preserve');
+            } finally {
+                f.dispose();
+            }
+        }
+    );
+
+    it('refuses bookkeeping completion when the parent directory is replaced by a dangling symlink', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            cleanupLanes(f.port, undefined, true);
+            const parent = join(f.root, '.agents/worktrees');
+            rmSync(parent, { recursive: true });
+            symlinkSync(join(f.root, 'missing-parent-target'), parent, 'dir');
+            f.port.removal.worktrees = () => [
+                {
+                    path: f.root,
+                    head: f.head,
+                    branch: 'main',
+                    bare: false,
+                    detached: false,
+                    locked: false,
+                    prunable: false,
+                },
+            ];
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'queued worktree removal path is not canonical within managed roots',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('refuses bookkeeping completion when a parent ancestor is replaced by a regular file', () => {
+        const f = fixture();
+        try {
+            const nested = join(f.root, '.agents/worktrees/group/author');
+            mkdirSync(join(nested, '..'), { recursive: true });
+            f.git(['worktree', 'add', '-b', 'fix/nested', nested]);
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, nested]);
+            rmSync(nested, { recursive: true });
+            cleanupLanes(f.port, undefined, true);
+            const worktreesRoot = join(f.root, '.agents/worktrees');
+            rmSync(worktreesRoot, { recursive: true });
+            writeFileSync(worktreesRoot, 'not a directory');
+            f.port.removal.worktrees = () => [
+                {
+                    path: f.root,
+                    head: f.head,
+                    branch: 'main',
+                    bare: false,
+                    detached: false,
+                    locked: false,
+                    prunable: false,
+                },
+            ];
+
+            const outcomes = cleanupLanes(f.port);
+
+            expect(outcomes.find((item) => item.lane === nested)).toMatchObject({
+                lane: nested,
+                status: 'protected',
+                reason: 'queued worktree removal path is not canonical within managed roots',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('retires only the absent lane when a sibling shares its basename, checking only its own admin dir', () => {
+        const f = fixture();
+        try {
+            const sibling = join(f.root, 'elsewhere/author');
+            f.git(['worktree', 'unlock', f.lane]);
+            f.git(['worktree', 'remove', f.lane]);
+            mkdirSync(join(sibling, '..'), { recursive: true });
+            f.git(['worktree', 'add', '-b', 'fix/sibling', sibling]);
+            f.git(['worktree', 'add', f.lane, 'fix/fixture']);
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, f.lane]);
+            rmSync(f.lane, { recursive: true });
+            expect(readFileSync(join(f.root, '.git/worktrees/author/gitdir'), 'utf8').trim()).toBe(
+                join(sibling, '.git')
+            );
+            expect(readFileSync(join(f.root, '.git/worktrees/author1/gitdir'), 'utf8').trim()).toBe(
+                join(f.lane, '.git')
+            );
+
+            writeFileSync(join(f.root, '.git/worktrees/author/MERGE_HEAD'), `${f.head}\n`);
+            writeFileSync(join(f.root, '.git/worktrees/author1/MERGE_HEAD'), `${f.head}\n`);
+            const blocked = cleanupLanes(f.port);
+            expect(blocked.find((item) => item.lane === f.lane)).toMatchObject({
+                status: 'protected',
+                reason: 'worktree has an active merge',
+            });
+
+            rmSync(join(f.root, '.git/worktrees/author1/MERGE_HEAD'));
+            f.advance();
+            const retired = cleanupLanes(f.port);
+            expect(retired.find((item) => item.lane === f.lane)).toMatchObject({ status: 'removed' });
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+            expect(f.port.removal.worktrees().some((lane) => lane.path === sibling)).toBe(true);
+            expect(existsSync(join(sibling, 'tracked'))).toBe(true);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each(['neither', 'both'])(
+        'rejects a malformed cleanup record having %s directory and administration',
+        (kind) => {
+            const f = fixture();
+            try {
+                const directory = cleanupDirectory(f.root);
+                const baseIdentity = {
+                    path: f.lane,
+                    head: f.head,
+                    branch: 'fix/fixture',
+                    detached: false,
+                };
+                const stat = { dev: 1, ino: 2, birthtimeMs: 3 };
+                let identity: Record<string, unknown> = baseIdentity;
+                if (kind === 'both') {
+                    identity = {
+                        ...baseIdentity,
+                        directory: stat,
+                        administration: { path: join(f.root, '.git/worktrees/author'), directory: stat },
+                    };
+                }
+                const key = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+                writeFileSync(
+                    join(directory, `${key}.json`),
+                    JSON.stringify({
+                        version: 1,
+                        repository: 'jcosta33/sourdaw',
+                        primaryRoot: f.root,
+                        identity,
+                        status: 'pending',
+                        attempts: 0,
+                        nextAttemptAt: 0,
+                        reason: 'malformed',
+                    })
+                );
+
+                expect(() => readCleanupRecords(f.root)).toThrow('cleanup record identity is invalid');
+            } finally {
+                f.dispose();
+            }
+        }
+    );
+});
+
 describe('complete lane activity proof', () => {
     const uid = process.getuid?.() ?? 0;
     const catalog = `p${process.pid}\0\nfcwd\0tDIR\0n/repo\0\n`;
@@ -1731,6 +2345,188 @@ describe('complete lane activity proof', () => {
             } finally {
                 child.kill();
                 await once(child, 'exit');
+                f.dispose();
+            }
+        }
+    );
+});
+
+describe('failed removal ownership retry in cleanupLanes (#5706)', () => {
+    it('retries an exact owned remainder after native removal dropped registration', () => {
+        const f = fixture();
+        try {
+            const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
+            let first = true;
+            const failingPort: CleanupPort = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    remove: () => {
+                        if (first) {
+                            first = false;
+                            rmSync(adminPath, { recursive: true, force: true });
+                            throw new Error('ENOTEMPTY: directory not empty');
+                        }
+                    },
+                },
+            };
+            const firstOutcomes = cleanupLanes(failingPort);
+            expect(firstOutcomes.find((o) => o.lane === f.lane)?.status).toBe('pending');
+            expect(existsSync(f.lane)).toBe(true);
+            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
+
+            f.advance();
+            const secondOutcomes = cleanupLanes(f.port);
+            expect(secondOutcomes.find((o) => o.lane === f.lane)?.status).toBe('removed');
+            expect(existsSync(f.lane)).toBe(false);
+            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each(['dirtied', 'recreated'])(
+        'protects a %s owned remainder without checkpointing removal authority',
+        (kind) => {
+            const f = fixture();
+            try {
+                const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
+                cleanupLanes(f.port, undefined, true);
+                writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+
+                const failingManualPort = {
+                    ...f.port.removal,
+                    remove: () => {
+                        rmSync(adminPath, { recursive: true, force: true });
+                        throw new Error('ENOTEMPTY: directory not empty');
+                    },
+                };
+                expect(() => removeLane(f.lane, failingManualPort)).toThrow('ENOTEMPTY: directory not empty');
+                expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+
+                if (kind === 'dirtied') {
+                    writeFileSync(join(f.lane, 'unexpected.txt'), 'new file\n');
+                } else {
+                    const backup = join(f.root, 'backup-author');
+                    execFileSync('cp', ['-a', f.lane, backup]);
+                    rmSync(f.lane, { recursive: true, force: true });
+                    execFileSync('mv', [backup, f.lane]);
+                }
+                const outcomes = cleanupLanes(f.port);
+                expect(outcomes.find((o) => o.lane === f.lane)?.status).toBe('protected');
+                expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+                expect(existsSync(f.lane)).toBe(true);
+                expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
+            } finally {
+                f.dispose();
+            }
+        }
+    );
+});
+
+describe('detached review-probe failed-removal retry in cleanupLanes (#5186)', () => {
+    function setupReviewProbe(f: ReturnType<typeof fixture>, locked: boolean) {
+        const probe = join(f.root, '.agents/review-worktrees/5091-probe');
+        mkdirSync(join(probe, '..'), { recursive: true });
+        f.git(['worktree', 'add', '--detach', probe, f.head]);
+        if (locked) {
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, probe]);
+        }
+        const resolvedProbe = realpathSync(probe);
+        const adminPath = realpathSync(join(f.root, '.git/worktrees/5091-probe'));
+        const probePr: PullRequest = {
+            ...f.pr,
+            number: 5091,
+            headRefOid: f.head,
+        };
+        const basePort: CleanupPort = {
+            ...f.port,
+            removal: {
+                ...f.port.removal,
+                commitPullRequests: () => [probePr],
+                pullRequests: (branchOrSha) => (branchOrSha === f.head ? [probePr] : [f.pr]),
+            },
+        };
+        return { probe: resolvedProbe, adminPath, basePort };
+    }
+
+    it.each([
+        ['unlocked', false],
+        ['author-locked', true],
+    ])('records honest pending status then removes an %s detached review probe on the next pass', (_label, locked) => {
+        const f = fixture();
+        try {
+            const { probe, adminPath, basePort } = setupReviewProbe(f, locked);
+            let first = true;
+            const failingPort: CleanupPort = {
+                ...basePort,
+                removal: {
+                    ...basePort.removal,
+                    remove: (path) => {
+                        if (path === probe && first) {
+                            first = false;
+                            rmSync(adminPath, { recursive: true, force: true });
+                            throw new Error('ENOTEMPTY: directory not empty');
+                        }
+                        basePort.removal.remove(path);
+                    },
+                },
+            };
+
+            const firstOutcomes = cleanupLanes(failingPort);
+            expect(firstOutcomes.find((o) => o.lane === probe)).toMatchObject({
+                status: 'pending',
+                reason: expect.stringContaining('ENOTEMPTY'),
+            });
+            expect(existsSync(probe)).toBe(true);
+            expect(basePort.removal.ownership?.hasPreserved(probe)).toBe(true);
+
+            f.advance();
+            const secondOutcomes = cleanupLanes(basePort);
+            expect(secondOutcomes.find((o) => o.lane === probe)?.status).toBe('removed');
+            expect(existsSync(probe)).toBe(false);
+            expect(basePort.removal.ownership?.hasPreserved(probe)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each(['dirtied', 'recreated'])(
+        'protects a %s detached review-probe remainder without checkpointing removal authority or tripping backoff',
+        (kind) => {
+            const f = fixture();
+            try {
+                const { probe, adminPath, basePort } = setupReviewProbe(f, false);
+                cleanupLanes(basePort, undefined, true);
+
+                const failingManualPort = {
+                    ...basePort.removal,
+                    remove: () => {
+                        rmSync(adminPath, { recursive: true, force: true });
+                        throw new Error('ENOTEMPTY: directory not empty');
+                    },
+                };
+                expect(() => removeLane(probe, failingManualPort)).toThrow('ENOTEMPTY: directory not empty');
+                const beforeRecord = readCleanupRecords(f.root).find((record) => record.identity.path === probe);
+                expect(beforeRecord?.removal).toBeUndefined();
+
+                if (kind === 'dirtied') {
+                    writeFileSync(join(probe, 'unexpected.txt'), 'new file\n');
+                } else {
+                    const backup = join(f.root, 'backup-probe');
+                    execFileSync('cp', ['-a', probe, backup]);
+                    rmSync(probe, { recursive: true, force: true });
+                    execFileSync('mv', [backup, probe]);
+                }
+
+                const outcomes = cleanupLanes(basePort);
+                expect(outcomes.find((o) => o.lane === probe)?.status).toBe('protected');
+                const afterRecord = readCleanupRecords(f.root).find((record) => record.identity.path === probe);
+                expect(afterRecord?.removal).toBeUndefined();
+                expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+                expect(existsSync(probe)).toBe(true);
+                expect(basePort.removal.ownership?.hasPreserved(probe)).toBe(true);
+            } finally {
                 f.dispose();
             }
         }

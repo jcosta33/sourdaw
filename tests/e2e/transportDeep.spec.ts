@@ -45,10 +45,10 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
         await expect(metronome).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('Loop region fill and handles appear while looping and clear when disabled', async ({ page }) => {
+    test('Loop line and end marks appear while looping and clear when disabled', async ({ page }) => {
         // The ruler mounts with the timeline after a track is added. Fresh view
         // state starts at scrollX=0 and 12 pixels/beat, so this drag commits
-        // beats 8–20 and leaves all three sample points in the visible interval.
+        // beats 8–20, which the ruler draws from x=96 to x=240.
         await add_midi_track(page);
         const ruler = page.getByLabel('Beat ruler');
         const canvas = ruler.locator('canvas');
@@ -58,8 +58,9 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
             throw new Error('Beat ruler must expose at least 500 visible pixels');
         }
 
-        // y=12 avoids bar labels, beat ticks, and the playhead triangle. The
-        // selected x positions sample the left handle, fill, and right handle.
+        // CSS points on the left end mark, the line, the right end mark, under
+        // the line and beside the loop. None is on a grid line, a bar number or
+        // the playhead, which the drag leaves near x=105.
         const sample = async () =>
             canvas.evaluate((element) => {
                 const surface = element as HTMLCanvasElement;
@@ -69,8 +70,14 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
                 }
                 const scaleX = surface.width / surface.clientWidth;
                 const scaleY = surface.height / surface.clientHeight;
-                return [97, 150, 238].map((x) =>
-                    Array.from(context.getImageData(Math.round(x * scaleX), Math.round(12 * scaleY), 1, 1).data).slice(
+                return [
+                    [97, 4],
+                    [170, 1],
+                    [238, 4],
+                    [170, 4],
+                    [300, 1],
+                ].map(([x, y]) =>
+                    Array.from(context.getImageData(Math.round(x * scaleX), Math.round(y * scaleY), 1, 1).data).slice(
                         0,
                         3
                     )
@@ -94,16 +101,11 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
         await expect
             .poll(async () => {
                 const during = await sample();
-                const blueIncrease = during.map((pixel, index) => pixel[2] - before[index][2]);
-                // The faint fill raises blue inside the interval; each opaque
-                // accent handle must raise it much more than the fill alone.
-                return [
-                    blueIncrease[1] > 0,
-                    blueIncrease[0] > blueIncrease[1] * 2,
-                    blueIncrease[2] > blueIncrease[1] * 2,
-                ];
+                // The line and its marks repaint their own points and leave the
+                // ground below the line and outside the loop as it was.
+                return during.map((pixel, index) => pixel.some((value, channel) => value !== before[index][channel]));
             })
-            .toEqual([true, true, true]);
+            .toEqual([true, true, true, false, false]);
 
         await loop.click();
         await expect(loop).toHaveAttribute('aria-pressed', 'false');

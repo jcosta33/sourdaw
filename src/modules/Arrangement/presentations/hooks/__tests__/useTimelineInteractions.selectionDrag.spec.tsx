@@ -172,6 +172,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     // Project/CrdtDocument graph for the side-effect sinks and the discard
     // inverse's session guard.
     duplicateClipNotes: mocks.duplicateClipNotes,
+    getNotesForClip: vi.fn(() => []),
     projectMidiNotesByClipIdThroughRestores: mocks.projectMidiNotesByClipIdThroughRestores,
     serializeMidiStateForClips: mocks.serializeMidiStateForClips,
     removeMidiClipData: mocks.removeMidiClipData,

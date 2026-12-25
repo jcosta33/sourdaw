@@ -5,6 +5,7 @@ import {
     Clock,
     FileDown,
     FileUp,
+    FolderOpen,
     LayoutTemplate,
     Music,
     Plus,
@@ -24,7 +25,7 @@ import {
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { openExportDialog } from '#/modules/WorkspaceShell/useCases';
+import { openAllProjectsDialog, openExportDialog } from '#/modules/WorkspaceShell/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
@@ -38,8 +39,7 @@ import { pendingProjectReplacements } from '../../useCases/projectPersistence/pe
 import { saveProject } from '../../useCases/projectPersistence/saveProject/saveProject';
 import { saveProjectBeforeReplacement } from '../../useCases/projectPersistence/saveProject/saveProjectBeforeReplacement';
 import { getRecentProjects, type RecentProjectEntry } from '../../useCases/recentProjects/helpers';
-import { isOpenProjectKey } from '../../useCases/recentProjects/isOpenProjectKey';
-import { loadRecentProject } from '../../useCases/recentProjects/loadRecentProject';
+import { openStoredProject } from '../../useCases/recentProjects/openStoredProject';
 import { removeFromRecentProjects } from '../../useCases/recentProjects/removeFromRecentProjects';
 
 import { TemplateChooser } from './TemplateChooser';
@@ -129,32 +129,8 @@ export const RecentProjectsMenu = (): ReactElement => {
     };
 
     const handleLoad = (entry: RecentProjectEntry) => {
-        // The project is already open: a reload would read its named save before
-        // a closing take's own save lands and replace the session with that
-        // stale read, so keep the session as it is (#5536). A replacement still
-        // pending from an earlier choice is withdrawn, because the store keeps
-        // this project until that replacement activates.
-        if (isOpenProjectKey(entry.key, entry.projectId)) {
-            pendingProjectReplacements.withdraw();
-            return;
-        }
-        const isStillChosen = pendingProjectReplacements.capture();
         void (async () => {
-            // Await the pre-switch save (audit #568 F2). A failed save, or one
-            // that resolved with the project still dirty (a plugin capture
-            // rejected before commit keeps that edit uncaptured), asks whether
-            // to leave without saving; Cancel keeps the project open. Then
-            // react to the load outcome by reason (audit #568 F3): prune only
-            // a definitively missing entry, notify on transient failure, and
-            // do nothing when a newer transition superseded.
-            const outgoingProject = await saveProjectBeforeReplacement({
-                targetRecentKey: entry.key,
-                targetRecentProjectId: entry.projectId,
-            });
-            if (outgoingProject === 'stay' || !isStillChosen()) {
-                return;
-            }
-            const outcome = await loadRecentProject(entry.key, { outgoingProject, shouldProceed: isStillChosen });
+            const outcome = await openStoredProject(entry);
             if (outcome === 'not-found') {
                 notifyUser(`Could not find "${entry.name}" — removing it from recent projects.`, 'error');
                 removeFromRecentProjects(entry.key);
@@ -165,16 +141,21 @@ export const RecentProjectsMenu = (): ReactElement => {
         })();
     };
 
-    const handleRemove = (key: string, event?: MouseEvent) => {
+    const handleOpenAllProjects = () => {
+        openAllProjectsDialog();
+    };
+
+    const handleRemove = (entry: RecentProjectEntry, event?: MouseEvent) => {
         event?.stopPropagation();
-        removeFromRecentProjects(key);
+        removeFromRecentProjects(entry.key);
         setEntries(getRecentProjects());
+        notifyUser(`Removed "${entry.name}" from Recent. It stays under All projects.`, 'info');
     };
 
     const handleEntryKeyDown = (entry: RecentProjectEntry, event: KeyboardEvent) => {
         if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault();
-            handleRemove(entry.key);
+            handleRemove(entry);
         }
     };
 
@@ -257,6 +238,15 @@ export const RecentProjectsMenu = (): ReactElement => {
                         Import Project File…
                     </DropdownMenuItem>
 
+                    <DropdownMenuItem
+                        className={ITEM_CLASS}
+                        data-testid="menu-all-projects"
+                        onSelect={handleOpenAllProjects}
+                    >
+                        <FolderOpen className="size-3 text-muted-foreground" aria-hidden="true" />
+                        All projects…
+                    </DropdownMenuItem>
+
                     {/* ── Recent Projects ── */}
                     {entries.length > 0 ? <DropdownMenuSeparator className={SEPARATOR_CLASS} /> : null}
 
@@ -280,20 +270,26 @@ export const RecentProjectsMenu = (): ReactElement => {
                                     {formatRelativeTime(entry.updatedAt)}
                                 </div>
                             </div>
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                tabIndex={-1}
-                                className="opacity-0 group-hover:opacity-100 group-focus:opacity-100 p-0.5 rounded hover:bg-destructive/20 transition-all"
-                                aria-label={`Remove ${entry.name} from recent projects`}
-                                onClick={(event) => handleRemove(entry.key, event)}
-                            >
-                                <Trash2
-                                    className="size-3 text-muted-foreground hover:text-destructive"
-                                    aria-hidden="true"
-                                />
-                            </Button>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        variant="bare"
+                                        size="bare"
+                                        type="button"
+                                        tabIndex={-1}
+                                        className="opacity-0 group-hover:opacity-100 group-focus:opacity-100 p-0.5 rounded hover:bg-destructive/20 transition-all"
+                                        title="Remove from Recent — stays under All projects"
+                                        aria-label={`Remove ${entry.name} from recent projects — stays under All projects`}
+                                        onClick={(event) => handleRemove(entry, event)}
+                                    >
+                                        <Trash2
+                                            className="size-3 text-muted-foreground hover:text-destructive"
+                                            aria-hidden="true"
+                                        />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>Remove from Recent — stays under All projects</TooltipContent>
+                            </Tooltip>
                         </DropdownMenuItem>
                     ))}
                 </DropdownMenuContent>

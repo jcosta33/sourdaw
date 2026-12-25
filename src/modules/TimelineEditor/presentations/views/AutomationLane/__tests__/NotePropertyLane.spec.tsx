@@ -1375,5 +1375,57 @@ describe('NotePropertyLane', () => {
             fireEvent.pointerDown(getCanvas(), { pointerId: 3, clientX: 100, clientY: 2 });
             expect(liveSetValue).not.toHaveBeenCalled();
         });
+
+        it('keeps scroll listeners and ResizeObserver attached across note/selection re-renders and disconnects on unmount', () => {
+            const scrollRef = scrollContainer(0, 200);
+            const addSpy = vi.spyOn(scrollRef.current, 'addEventListener');
+            const removeSpy = vi.spyOn(scrollRef.current, 'removeEventListener');
+            const observeSpy = vi.fn();
+            const disconnectSpy = vi.fn();
+            const originalResizeObserver = globalThis.ResizeObserver;
+            class FakeResizeObserver {
+                observe = observeSpy;
+                disconnect = disconnectSpy;
+                unobserve = vi.fn();
+            }
+            globalThis.ResizeObserver = FakeResizeObserver;
+            try {
+                seedNotes([makeNote('n1', 0, 100)]);
+                const { rerender, unmount } = render(
+                    <NotePropertyLane {...defaultProps} scrollRef={scrollRef} setValue={liveSetValue} />
+                );
+                expect(addSpy).toHaveBeenCalledTimes(1);
+                expect(removeSpy).toHaveBeenCalledTimes(0);
+                expect(observeSpy).toHaveBeenCalledTimes(1);
+                expect(disconnectSpy).toHaveBeenCalledTimes(0);
+
+                seedNotes([makeNote('n1', 0, 42)]);
+                rerender(
+                    <NotePropertyLane
+                        {...defaultProps}
+                        scrollRef={scrollRef}
+                        selectedNoteIds={new Set(['n1'])}
+                        setValue={liveSetValue}
+                    />
+                );
+                expect(addSpy).toHaveBeenCalledTimes(1);
+                expect(removeSpy).toHaveBeenCalledTimes(0);
+                expect(observeSpy).toHaveBeenCalledTimes(1);
+                expect(disconnectSpy).toHaveBeenCalledTimes(0);
+
+                const fillTextSpy = vi.spyOn(ctx2d, 'fillText');
+                fireEvent.scroll(scrollRef.current);
+                expect(fillTextSpy).toHaveBeenCalledWith('42', expect.any(Number), expect.any(Number));
+                fillTextSpy.mockRestore();
+
+                unmount();
+                expect(removeSpy).toHaveBeenCalledTimes(1);
+                expect(disconnectSpy).toHaveBeenCalledTimes(1);
+            } finally {
+                addSpy.mockRestore();
+                removeSpy.mockRestore();
+                globalThis.ResizeObserver = originalResizeObserver;
+            }
+        });
     });
 });

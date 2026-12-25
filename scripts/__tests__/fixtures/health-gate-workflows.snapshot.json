@@ -37,7 +37,7 @@
         "name": "Plan required checks",
         "if": "github.event.pull_request.draft == false",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 32,
+        "timeout-minutes": 36,
         "outputs": {
           "profile": "${{ steps.plan.outputs.profile }}",
           "lint": "${{ steps.plan.outputs.lint }}"
@@ -52,9 +52,18 @@
               "GIT_HTTP_LOW_SPEED_TIME": "60"
             },
             "with": {
-              "fetch-depth": 0,
+              "fetch-depth": 2,
               "persist-credentials": false
             }
+          },
+          {
+            "name": "Fetch planning history",
+            "timeout-minutes": 4,
+            "env": {
+              "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+              "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
+            },
+            "run": "set -euo pipefail\nif [[ ! \"$BASE_SHA\" =~ ^[a-f0-9]{40}$ || ! \"$HEAD_SHA\" =~ ^[a-f0-9]{40}$ ]]; then\n  printf '%s\\n' '::error title=Invalid revision::BASE_SHA and HEAD_SHA must be 40-character hex commit SHAs'\n  exit 1\nfi\nfetch_with_retry() {\n  local attempt\n  for attempt in 1 2; do\n    if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules \"$@\"; then\n      return 0\n    fi\n    if [ \"$attempt\" -eq 2 ]; then\n      return 1\n    fi\n    sleep 5\n  done\n}\nfetch_unshallow_with_retry() {\n  local attempt\n  local -a fetch_args\n  local is_shallow\n  for attempt in 1 2; do\n    is_shallow=$(git rev-parse --is-shallow-repository)\n    fetch_args=(--no-tags --no-recurse-submodules)\n    if [ \"$is_shallow\" = true ]; then\n      fetch_args+=(--unshallow)\n    fi\n    fetch_args+=(\"$@\")\n    if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \"${fetch_args[@]}\"; then\n      return 0\n    fi\n    if [ \"$attempt\" -eq 2 ]; then\n      return 1\n    fi\n    sleep 5\n  done\n}\ncheckout=$(git rev-parse HEAD)\nif [ \"$checkout\" != \"$HEAD_SHA\" ]; then\n  read -r -a parents <<< \"$(git rev-list --parents -n 1 \"$checkout\")\"\n  if [ \"${#parents[@]}\" -ne 3 ] || [ \"${parents[0]}\" != \"$checkout\" ] || [ \"${parents[2]}\" != \"$HEAD_SHA\" ]; then\n    printf '%s\\n' '::error title=Invalid integration commit::HEAD is not a two-parent merge of HEAD_SHA'\n    exit 1\n  fi\n  first_parent=\"${parents[1]}\"\n  has_base_ancestry() {\n    git cat-file -e \"$BASE_SHA^{commit}\" 2>/dev/null &&\n      [ \"$(git merge-base \"$BASE_SHA\" \"$first_parent\" 2>/dev/null || true)\" = \"$BASE_SHA\" ]\n  }\n  if ! has_base_ancestry; then\n    for deepen in 64 256; do\n      if [ \"$(git rev-parse --is-shallow-repository)\" != true ] || has_base_ancestry; then\n        break\n      fi\n      fetch_with_retry --deepen=\"$deepen\" origin \"$first_parent\"\n    done\n    if [ \"$(git rev-parse --is-shallow-repository)\" = true ] && ! has_base_ancestry; then\n      fetch_unshallow_with_retry --filter=blob:none origin \"$first_parent\" \"$BASE_SHA\"\n    fi\n  fi\n  git cat-file -e \"$BASE_SHA^{commit}\"\n  git cat-file -e \"$first_parent^{commit}\"\n  if [ \"$(git merge-base \"$BASE_SHA\" \"$first_parent\")\" != \"$BASE_SHA\" ]; then\n    printf '%s\\n' '::error title=Invalid ancestry::first parent does not descend from BASE_SHA'\n    exit 1\n  fi\nelse\n  has_merge_base() {\n    git cat-file -e \"$BASE_SHA^{commit}\" 2>/dev/null &&\n      git merge-base \"$BASE_SHA\" \"$HEAD_SHA\" >/dev/null 2>&1\n  }\n  if ! has_merge_base; then\n    for deepen in 64 256; do\n      if [ \"$(git rev-parse --is-shallow-repository)\" != true ] || has_merge_base; then\n        break\n      fi\n      fetch_with_retry --deepen=\"$deepen\" origin \"$BASE_SHA\" \"$HEAD_SHA\"\n    done\n    if ! has_merge_base; then\n      fetch_unshallow_with_retry origin \"$BASE_SHA\" \"$HEAD_SHA\"\n    fi\n  fi\n  git cat-file -e \"$BASE_SHA^{commit}\"\n  git cat-file -e \"$HEAD_SHA^{commit}\"\n  git merge-base \"$BASE_SHA\" \"$HEAD_SHA\" >/dev/null\nfi\n"
           },
           {
             "name": "Enable Corepack",
@@ -193,6 +202,10 @@
           "tooling": {
             "description": "Whether known review tooling requires the script unit suite.",
             "value": "${{ jobs.decide.outputs.tooling }}"
+          },
+          "guard": {
+            "description": "Whether the head touches the resource guard storage census closure or its test configuration.",
+            "value": "${{ jobs.decide.outputs.guard }}"
           }
         }
       }
@@ -216,7 +229,8 @@
           "e2e": "${{ steps.scope.outputs.e2e }}",
           "web": "${{ steps.scope.outputs.web }}",
           "code": "${{ steps.scope.outputs.code }}",
-          "tooling": "${{ steps.scope.outputs.tooling }}"
+          "tooling": "${{ steps.scope.outputs.tooling }}",
+          "guard": "${{ steps.scope.outputs.guard }}"
         },
         "steps": [
           {
@@ -227,7 +241,7 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\nguard:\n  - 'scripts/resourceGuard*.ts'\n  - 'scripts/__tests__/resourceGuardStorage.spec.ts'\n  - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'\n  - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'\n  - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'\n  - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'\n  - 'scripts/customLanePath.ts'\n  - 'scripts/e2eServerIdentity.ts'\n  - 'scripts/gitCheckpointMount.ts'\n  - 'scripts/githubAppIdentity.ts'\n  - 'scripts/guardFailureReceipt.ts'\n  - 'scripts/guardRecoveryProof.ts'\n  - 'scripts/pnpmModulesPreflight.ts'\n  - 'scripts/prContract.ts'\n  - 'scripts/processSnapshot.ts'\n  - 'scripts/runVitestZeroTestGuard.ts'\n  - 'scripts/tokenBearingChildPlacement.ts'\n  - 'scripts/vitestChildStop.ts'\n  - 'scripts/vitestProgressDiagnostics.ts'\n  - 'scripts/vitestProgressReporter.ts'\n  - 'scripts/vitestProgressSetup.ts'\n  - 'scripts/vitestUnitShardExclusions.ts'\n  - 'scripts/vitestZeroTestReport.ts'\n  - 'src/setupTests.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'tsconfig*.json'\n  - 'vite.config.ts'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/nightly.yml'\n  - '.github/workflows/health-gates.yml'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
             }
           },
           {
@@ -244,7 +258,7 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\nguard:\n  - 'scripts/resourceGuard*.ts'\n  - 'scripts/__tests__/resourceGuardStorage.spec.ts'\n  - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'\n  - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'\n  - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'\n  - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'\n  - 'scripts/customLanePath.ts'\n  - 'scripts/e2eServerIdentity.ts'\n  - 'scripts/gitCheckpointMount.ts'\n  - 'scripts/githubAppIdentity.ts'\n  - 'scripts/guardFailureReceipt.ts'\n  - 'scripts/guardRecoveryProof.ts'\n  - 'scripts/pnpmModulesPreflight.ts'\n  - 'scripts/prContract.ts'\n  - 'scripts/processSnapshot.ts'\n  - 'scripts/runVitestZeroTestGuard.ts'\n  - 'scripts/tokenBearingChildPlacement.ts'\n  - 'scripts/vitestChildStop.ts'\n  - 'scripts/vitestProgressDiagnostics.ts'\n  - 'scripts/vitestProgressReporter.ts'\n  - 'scripts/vitestProgressSetup.ts'\n  - 'scripts/vitestUnitShardExclusions.ts'\n  - 'scripts/vitestZeroTestReport.ts'\n  - 'src/setupTests.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'tsconfig*.json'\n  - 'vite.config.ts'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/nightly.yml'\n  - '.github/workflows/health-gates.yml'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
             }
           },
           {
@@ -258,9 +272,10 @@
               "SERVER": "${{ steps.filter-retry.outputs.server || steps.filter.outputs.server }}",
               "E2E": "${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}",
               "WEB": "${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}",
+              "GUARD": "${{ steps.filter-retry.outputs.guard || steps.filter.outputs.guard }}",
               "UNCLASSIFIED": "${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}"
             },
-            "run": "set -euo pipefail\n# An empty verdict means both filter attempts failed or never ran;\n# letting it read as `false` would skip every lane under a green job.\nfor verdict in \"$RUST\" \"$SERVER\" \"$E2E\" \"$WEB\" \"$UNCLASSIFIED\"; do\n  if [ \"$verdict\" != \"true\" ] && [ \"$verdict\" != \"false\" ]; then\n    printf 'No scope verdict: both \"Filter changed paths\" and \"Retry changed-paths filter after a transient API failure\" failed or produced no output.\\n' >&2\n    exit 1\n  fi\ndone\ncase \"$PROFILE\" in\n  docs|tooling|broad) ;;\n  *) printf 'Invalid affected profile: %s\\n' \"$PROFILE\" >&2; exit 1 ;;\nesac\nheavy=false\nif [ \"$EVENT\" = \"pull_request_review\" ]; then heavy=true; fi\nrust=$RUST\nserver=$SERVER\ne2e=$E2E\nweb=$WEB\nif [ \"$UNCLASSIFIED\" = \"true\" ]; then\n  rust=true\n  server=true\n  e2e=true\n  web=true\nfi\ntooling=false\nif [ \"$EVENT\" = \"pull_request\" ]; then\n  case \"$PROFILE\" in\n    docs|tooling)\n      rust=false\n      server=false\n      e2e=false\n      web=false\n      if [ \"$PROFILE\" = \"tooling\" ]; then tooling=true; fi\n      ;;\n  esac\nfi\n# `code` is the one question the scope-independent jobs ask: does this\n# head carry anything but prose? Only a change that claims no scope at\n# all — documentation — answers no. A broad pull-request profile is the\n# planner's own verdict that the head is not prose, so it answers yes\n# even when no path filter claims the change (a non-Markdown file under\n# docs/, say); lint and boundaries must never skip it.\ncode=false\nif [ \"$rust\" = \"true\" ] || [ \"$server\" = \"true\" ] || [ \"$e2e\" = \"true\" ] || [ \"$web\" = \"true\" ]; then\n  code=true\nfi\nif [ \"$tooling\" = \"true\" ]; then code=true; fi\nif [ \"$EVENT\" = \"pull_request\" ] && [ \"$PROFILE\" = \"broad\" ]; then code=true; fi\n{\n  printf 'heavy=%s\\n' \"$heavy\"\n  printf 'rust=%s\\n' \"$rust\"\n  printf 'server=%s\\n' \"$server\"\n  printf 'e2e=%s\\n' \"$e2e\"\n  printf 'web=%s\\n' \"$web\"\n  printf 'code=%s\\n' \"$code\"\n  printf 'tooling=%s\\n' \"$tooling\"\n} >> \"$GITHUB_OUTPUT\"\n"
+            "run": "set -euo pipefail\n# An empty verdict means both filter attempts failed or never ran;\n# letting it read as `false` would skip every lane under a green job.\nfor verdict in \"$RUST\" \"$SERVER\" \"$E2E\" \"$WEB\" \"$GUARD\" \"$UNCLASSIFIED\"; do\n  if [ \"$verdict\" != \"true\" ] && [ \"$verdict\" != \"false\" ]; then\n    printf 'No scope verdict: both \"Filter changed paths\" and \"Retry changed-paths filter after a transient API failure\" failed or produced no output.\\n' >&2\n    exit 1\n  fi\ndone\ncase \"$PROFILE\" in\n  docs|tooling|broad) ;;\n  *) printf 'Invalid affected profile: %s\\n' \"$PROFILE\" >&2; exit 1 ;;\nesac\nheavy=false\nif [ \"$EVENT\" = \"pull_request_review\" ]; then heavy=true; fi\nrust=$RUST\nserver=$SERVER\ne2e=$E2E\nweb=$WEB\nguard=$GUARD\nif [ \"$UNCLASSIFIED\" = \"true\" ]; then\n  rust=true\n  server=true\n  e2e=true\n  web=true\n  guard=true\nfi\ntooling=false\nif [ \"$EVENT\" = \"pull_request\" ]; then\n  case \"$PROFILE\" in\n    docs|tooling)\n      rust=false\n      server=false\n      e2e=false\n      web=false\n      guard=false\n      if [ \"$PROFILE\" = \"tooling\" ]; then tooling=true; fi\n      ;;\n  esac\nfi\n# `code` is the one question the scope-independent jobs ask: does this\n# head carry anything but prose? Only a change that claims no scope at\n# all — documentation — answers no. A broad pull-request profile is the\n# planner's own verdict that the head is not prose, so it answers yes\n# even when no path filter claims the change (a non-Markdown file under\n# docs/, say); lint and boundaries must never skip it.\ncode=false\nif [ \"$rust\" = \"true\" ] || [ \"$server\" = \"true\" ] || [ \"$e2e\" = \"true\" ] || [ \"$web\" = \"true\" ] || [ \"$guard\" = \"true\" ]; then\n  code=true\nfi\nif [ \"$tooling\" = \"true\" ]; then code=true; fi\nif [ \"$EVENT\" = \"pull_request\" ] && [ \"$PROFILE\" = \"broad\" ]; then code=true; fi\n{\n  printf 'heavy=%s\\n' \"$heavy\"\n  printf 'rust=%s\\n' \"$rust\"\n  printf 'server=%s\\n' \"$server\"\n  printf 'e2e=%s\\n' \"$e2e\"\n  printf 'web=%s\\n' \"$web\"\n  printf 'code=%s\\n' \"$code\"\n  printf 'tooling=%s\\n' \"$tooling\"\n  printf 'guard=%s\\n' \"$guard\"\n} >> \"$GITHUB_OUTPUT\"\n"
           }
         ]
       },
@@ -447,7 +462,12 @@
         "steps": [
           {
             "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+            "timeout-minutes": 5,
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "env": {
+              "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+              "GIT_HTTP_LOW_SPEED_TIME": "60"
+            }
           },
           {
             "name": "Set up pnpm",
@@ -931,6 +951,50 @@
           }
         ]
       },
+      "guard-storage-macos": {
+        "name": "Guard storage census (macOS)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.guard == 'true')",
+        "runs-on": "macos-latest",
+        "timeout-minutes": 20,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "timeout-minutes": 3,
+            "continue-on-error": true,
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "${{ env.NODE_VERSION }}",
+              "cache": "pnpm"
+            }
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile"
+          },
+          {
+            "name": "Run guard storage census specs",
+            "env": {
+              "VITEST_MAX_WORKERS": 1
+            },
+            "run": "pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts"
+          }
+        ]
+      },
       "dependency-review": {
         "name": "Dependency review",
         "needs": "decide",
@@ -986,7 +1050,8 @@
           {
             "name": "Fetch immutable base SHA",
             "working-directory": "scan-target",
-            "run": "set -euo pipefail\nif [ \"$(git rev-parse --is-shallow-repository)\" = true ]; then\n  git fetch --no-tags --no-recurse-submodules --unshallow origin \"$BASE_SHA\" \"$HEAD_SHA\"\nelse\n  git fetch --no-tags --no-recurse-submodules origin \"$BASE_SHA\" \"$HEAD_SHA\"\nfi\nif [ \"$(git rev-parse --is-shallow-repository)\" != false ]; then\n  printf 'PR secret scan requires complete pinned histories\\n' >&2\n  exit 1\nfi\ngit cat-file -e \"$BASE_SHA^{commit}\"\ngit cat-file -e \"$HEAD_SHA^{commit}\"\n"
+            "timeout-minutes": 4,
+            "run": "set -euo pipefail\nis_shallow=$(git rev-parse --is-shallow-repository)\nif [ \"$is_shallow\" != false ] || ! git cat-file -e \"$BASE_SHA^{commit}\" 2>/dev/null || ! git cat-file -e \"$HEAD_SHA^{commit}\" 2>/dev/null; then\n  for attempt in 1 2; do\n    is_shallow=$(git rev-parse --is-shallow-repository)\n    fetch_args=(--no-tags --no-recurse-submodules)\n    if [ \"$is_shallow\" = true ]; then\n      fetch_args+=(--unshallow)\n    fi\n    fetch_args+=(origin \"$BASE_SHA\" \"$HEAD_SHA\")\n    if git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \"${fetch_args[@]}\"; then\n      break\n    fi\n    if [ \"$attempt\" -eq 2 ]; then\n      printf 'PR secret scan failed to fetch pinned histories after %s attempts\\n' \"$attempt\" >&2\n      exit 1\n    fi\n    sleep 5\n  done\nfi\nif [ \"$(git rev-parse --is-shallow-repository)\" != false ]; then\n  printf 'PR secret scan requires complete pinned histories\\n' >&2\n  exit 1\nfi\ngit cat-file -e \"$BASE_SHA^{commit}\"\ngit cat-file -e \"$HEAD_SHA^{commit}\"\nif ! git merge-base \"$BASE_SHA\" \"$HEAD_SHA\" >/dev/null; then\n  printf 'PR secret scan requires a common ancestor between %s and %s\\n' \"$BASE_SHA\" \"$HEAD_SHA\" >&2\n  exit 1\nfi\n"
           },
           {
             "name": "Install trusted Gitleaks",
@@ -1023,6 +1088,7 @@
           "native-windows",
           "native-linux",
           "native-windows-crate",
+          "guard-storage-macos",
           "dependency-review",
           "pr-secrets"
         ],
@@ -1036,7 +1102,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"guard-storage-macos\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"guard-storage-macos\"].result == selected(.decide.outputs.guard) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -1882,6 +1948,50 @@
           }
         ]
       },
+      "guard-storage-macos": {
+        "name": "Guard storage census (macOS)",
+        "needs": "decide",
+        "if": "needs.decide.outputs.heavy == 'true'",
+        "runs-on": "macos-latest",
+        "timeout-minutes": 20,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "timeout-minutes": 3,
+            "continue-on-error": true,
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "${{ env.NODE_VERSION }}",
+              "cache": "pnpm"
+            }
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile"
+          },
+          {
+            "name": "Run guard storage census specs",
+            "env": {
+              "VITEST_MAX_WORKERS": 1
+            },
+            "run": "pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts"
+          }
+        ]
+      },
       "desktop-measure": {
         "name": "Desktop latency measurement (macOS)",
         "needs": "decide",
@@ -2598,6 +2708,7 @@
           "native-windows",
           "native-linux",
           "native-windows-crate",
+          "guard-storage-macos",
           "desktop-measure",
           "e2e",
           "e2e-report",
@@ -2801,17 +2912,33 @@
         },
         "steps": [
           {
+            "name": "Checkout workflow control",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "ref": "${{ github.event.pull_request.base.sha }}",
+              "path": "control",
+              "fetch-depth": 1,
+              "persist-credentials": false,
+              "sparse-checkout": "/.github/actions/setup-pnpm/**\n/scripts/setupPnpm.ts\n",
+              "sparse-checkout-cone-mode": false
+            }
+          },
+          {
             "name": "Checkout source head",
             "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
             "with": {
               "ref": "${{ github.event.pull_request.head.sha }}",
+              "path": "source",
               "fetch-depth": 0,
               "persist-credentials": false
             }
           },
           {
             "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm"
+            "uses": "./control/.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "source/package.json"
+            }
           },
           {
             "name": "Set up Node",
@@ -2822,41 +2949,50 @@
           },
           {
             "name": "Install dependencies",
+            "working-directory": "source",
             "run": "pnpm install --frozen-lockfile --ignore-scripts"
           },
           {
             "name": "Install Google Chrome",
             "timeout-minutes": 20,
+            "working-directory": "source",
             "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 5m -- node_modules/.bin/playwright install --force chrome\n"
           },
           {
             "name": "Verify committed WASM artifacts",
+            "working-directory": "source",
             "run": "pnpm wasm:verify"
           },
           {
             "name": "Verify exact clean source",
+            "working-directory": "source",
             "shell": "bash",
             "run": "set -euo pipefail\ntest \"$(cd \"$(git rev-parse --show-toplevel)\" && pwd -P)\" = \"$(pwd -P)\"\ntest \"$(git rev-parse HEAD)\" = \"$MEASUREMENT_HEAD_SHA\"\ntest -z \"$(git status --porcelain --untracked-files=normal)\"\n"
           },
           {
             "name": "Run full browser measurement",
+            "working-directory": "source",
             "shell": "bash",
             "run": "set -euo pipefail\nnode crates/daw-dsp/benches/wasm/run.mjs --json crates/daw-dsp/benches/quantum-cost-table.json 2>&1 | tee \"$RUNNER_TEMP/quantum-measurement.log\"\n"
           },
           {
             "name": "Render measurement table",
+            "working-directory": "source",
             "run": "node crates/daw-dsp/benches/wasm/renderTable.mjs"
           },
           {
             "name": "Verify generated table",
+            "working-directory": "source",
             "run": "node crates/daw-dsp/benches/wasm/renderTable.mjs --check"
           },
           {
             "name": "Verify measurement admission",
+            "working-directory": "source",
             "run": "node --input-type=module <<'NODE'\n// assertWholeEngineQuantumCapability is deliberately absent here. This\n// step reads the table that run.mjs has just rewritten with fresh\n// measurements from a shared 2-vCPU hosted runner, so the whole-engine\n// comparison would bound that runner, not the engine — and it can\n// never pass there: every run since the workflow's first (2026-09-09,\n// runs 34320520521 through 34451256510, unrelated heads) measured the\n// Grand Boule worker median at ~6.7-6.8 ms against the physical\n// 128-frame/48 kHz budget of 2.667 ms under load 2.0, while the\n// recorded reference-machine (Apple M4 Pro) table fits at 84-88% of\n// budget (issue #4076). ADR 0038 keeps that gate on the recorded\n// table, enforced by `pnpm test:release-inventory` in the nightly\n// train and by the release proof. This step keeps the machine-independent admission: identity,\n// occupancy proofs, provenance digests, and generated-table agreement\n// of the fresh measurement.\nimport { assertGrandBouleMeasurementAdmission } from './scripts/checkReleaseInventory.ts';\n\nconst root = process.cwd();\nassertGrandBouleMeasurementAdmission(root);\nNODE\n"
           },
           {
             "name": "Assemble qualified artifact",
+            "working-directory": "source",
             "env": {
               "ARTIFACT_DIRECTORY": "${{ runner.temp }}/qualified-quantum-measurement"
             },

@@ -69,6 +69,35 @@
     /* A light, not a paint: on, selected, active, in progress, drop target, lit readout. */
     --color-lit: #f4c480;
 
+    /* Timeline */
+    --color-timeline-grid-bar: rgba(255, 240, 218, 0.1);
+    --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
+    --color-timeline-row-line: rgba(255, 240, 218, 0.045);
+    --color-timeline-folder-lane: #080807;
+    /* What the timeline mixes a clip's body and notes with, and the colour it mixes: `raw` is the
+       stored track colour, `lifted` the signal colour. */
+    --color-clip-body-top-ground: #171412;
+    --color-clip-body-bottom-ground: #110f0e;
+    --color-clip-note-ground: #f3e2c8;
+    --timeline-clip-source: raw;
+    /* The most chroma a track colour is shown at. Dark shows colours as stored, so no colour reaches it. */
+    --track-color-max-chroma: 1;
+    /* The line along a clip's top, and how much of the clip's colour it keeps. */
+    --color-clip-edge: #171412;
+    --timeline-clip-edge-weight: 58%;
+    /* How much of the clip's colour a resting body keeps at its top and bottom; a selected one keeps more. */
+    --timeline-clip-body-top-weight: 40%;
+    --timeline-clip-body-bottom-weight: 27%;
+    /* What a generating clip's pulse and outline are mixed with: they carry their meaning themselves. */
+    --color-clip-mark: #d8c8b0;
+    /* The ring and handles of a selected clip, and how strong the handles are. */
+    --color-clip-ring: #a87b34;
+    --timeline-clip-handle-alpha: 100%;
+    --color-clip-name: #f4ebdf;
+    --color-playhead: #f6d3a0;
+    /* The alpha is the glow's strength over a 1 px line. */
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
+
     /* LED tinted off-states */
     --color-led-off-green: #0d1e0d;
     --color-led-off-amber: #1e180d;
@@ -422,6 +451,38 @@
     --text-7xl--font-weight: var(--weight-large);
     --text-8xl--font-weight: var(--weight-large);
     --text-9xl--font-weight: var(--weight-large);
+
+    /* Arrangement track rows: the lamp's light on the top edge; how much of the track colour the
+       selected wash and the edge strip carry, and what each mixes it with. */
+    --track-row-light: inset 0 1px var(--color-border-hairline);
+    --track-wash-weight: 17%;
+    --track-wash-min-lightness: 0;
+    --track-strip-weight: 85%;
+    --track-strip-min-lightness: 0.545;
+    --track-strip-max-lightness: 1;
+    --color-track-wash-base: #121110;
+    --color-track-wash-end: var(--color-surface-overlay);
+    --color-track-strip-mix: #131211;
+    --color-track-focus: #4e8586;
+
+    /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
+    --color-meter-unlit: rgba(6, 5, 5, 0.88);
+
+    /* Instrument screens: dark bed in Dark, light well in Light; each theme meets the screen contrast limits */
+    --color-screen: #040303;
+    --color-screen-grid: rgba(255, 255, 255, 0.06);
+    --color-screen-grid-strong: rgba(255, 255, 255, 0.12);
+    --color-screen-label: #a39e98;
+    --color-screen-trace: #7fa6c9;
+    --color-screen-trace-wave: #7fbf93;
+    --color-screen-trace-stereo: #b0a2cc;
+    --color-screen-meter-safe: #5f9c74;
+    --color-screen-meter-hot: #cda75a;
+    --color-screen-meter-clip: #c4574a;
+    --color-screen-heat: #cda75a;
+    --color-screen-lit: #f4c480;
+    /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
+    --screen-dim-alpha: 0.75;
 }
 
 :root {
@@ -526,6 +587,27 @@
     --color-state-play: #1b6339;
     --color-state-selection: #305f88;
     --color-lit: #5a2c12;
+
+    /* Timeline */
+    --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);
+    --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
+    --color-timeline-row-line: rgba(61, 50, 42, 0.12);
+    --color-timeline-folder-lane: var(--color-bg-tray);
+    --color-clip-body-top-ground: var(--surface-plate-top);
+    --color-clip-body-bottom-ground: var(--surface-base);
+    --color-clip-note-ground: var(--color-text-primary);
+    --timeline-clip-source: lifted;
+    --track-color-max-chroma: 0.14;
+    --color-clip-edge: #3d322a;
+    --timeline-clip-edge-weight: 70%;
+    --timeline-clip-body-top-weight: 36%;
+    --timeline-clip-body-bottom-weight: 25%;
+    --color-clip-mark: #3d322a;
+    --color-clip-ring: #5a2c12;
+    --timeline-clip-handle-alpha: 80%;
+    --color-clip-name: var(--color-text-primary);
+    --color-playhead: #5a2c12;
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
     --color-primary: #c08f4c;
 
     --color-led-off-green: #d5e3d2;
@@ -599,4 +681,32 @@
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+
+    --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
+    --track-wash-weight: 13%;
+    /* Keeps the row text readable on the wash of a near-black track colour. */
+    --track-wash-min-lightness: 0.86;
+    --color-track-wash-base: var(--color-surface-panel);
+    --color-track-wash-end: var(--color-surface-panel);
+    --color-track-strip-mix: #2a1a0e;
+    --color-track-focus: var(--color-border-focus);
+    --track-strip-weight: 62%;
+    --track-strip-min-lightness: 0;
+    --track-strip-max-lightness: 0.56;
+    --color-meter-unlit: rgba(190, 184, 176, 0.86);
+
+    /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */
+    --color-screen: var(--color-bg-well);
+    --color-screen-grid: rgba(70, 55, 40, 0.14);
+    --color-screen-grid-strong: rgba(70, 55, 40, 0.28);
+    --color-screen-label: #5f5750;
+    --color-screen-trace: #2f6390;
+    --color-screen-trace-wave: #2d673f;
+    --color-screen-trace-stereo: #5c497d;
+    --color-screen-meter-safe: #2d673f;
+    --color-screen-meter-hot: #745716;
+    --color-screen-meter-clip: #983c32;
+    --color-screen-heat: #654509;
+    --color-screen-lit: #5a2c12;
+    --screen-dim-alpha: 0.85;
 }

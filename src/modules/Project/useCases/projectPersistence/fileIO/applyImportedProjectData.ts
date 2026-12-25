@@ -11,6 +11,8 @@ type ApplyImportedProjectDataInput = {
      * formats that carry their own audio assets hand the AudioBuffers over
      * directly instead of encoding them into the project snapshot. */
     decodedAudioBuffers?: Record<string, AudioBuffer>;
+    decodedDurabilitySources?: Parameters<typeof replaceProjectData>[0]['decodedDurabilitySources'];
+    decodedFreezeProjectIds?: Parameters<typeof replaceProjectData>[0]['decodedFreezeProjectIds'];
     /** `discard` when the user chose to leave the outgoing project without saving. */
     outgoingProject?: OutgoingProjectDisposition;
     /** The caller keeps this true only while the user still wants this replacement. */
@@ -21,6 +23,8 @@ type ApplyImportedProjectDataInput = {
 export async function applyImportedProjectData({
     data,
     decodedAudioBuffers,
+    decodedDurabilitySources,
+    decodedFreezeProjectIds,
     outgoingProject,
     shouldProceed,
     transaction,
@@ -34,6 +38,8 @@ export async function applyImportedProjectData({
         context: 'applyImportedProjectData',
         data: normalizedData,
         decodedAudioBuffers,
+        decodedDurabilitySources,
+        decodedFreezeProjectIds,
         outgoingProject,
         shouldProceed,
         transaction: transaction ?? runProjectLoadTransaction(),

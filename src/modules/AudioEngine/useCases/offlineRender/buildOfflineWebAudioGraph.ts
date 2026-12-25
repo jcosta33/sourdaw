@@ -158,6 +158,7 @@ function resolveAdjustmentTargetNode(input: {
 function insertAdjustmentBusChains({
     offlineCtx,
     plan,
+    backend,
     compositionsByTrackId,
     trackStripsById,
     busStripsById,
@@ -166,6 +167,7 @@ function insertAdjustmentBusChains({
 }: {
     offlineCtx: OfflineAudioContext;
     plan: ReturnType<typeof resolveOfflineMixPlan>;
+    backend: WebAudioOfflineBackend;
     compositionsByTrackId: ReadonlyMap<string, ReturnType<typeof resolveTrackAdjustmentComposition>>;
     trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
     busStripsById: ReadonlyMap<string, OfflineBusStrip>;
@@ -194,14 +196,21 @@ function insertAdjustmentBusChains({
         if (steadyDsp.length === 0) {
             continue;
         }
-        const targetNode = resolveAdjustmentTargetNode({
-            outputId: track.outputId,
-            busStripsById,
-            trackStripsById,
-            masterNode,
-        });
+        const outputDelayNode = backend.getOutputDelayNode(track.id);
+        const targetNode =
+            outputDelayNode ??
+            resolveAdjustmentTargetNode({
+                outputId: track.outputId,
+                busStripsById,
+                trackStripsById,
+                masterNode,
+            });
         try {
-            sum.disconnect(strip.outputNode, targetNode);
+            if (outputDelayNode) {
+                strip.outputNode.disconnect(outputDelayNode);
+            } else {
+                sum.disconnect(strip.outputNode, targetNode);
+            }
         } catch {
             // The edge `set-track-output` wired is the one being replaced; if
             // it was already gone there is nothing to unwind.
@@ -225,6 +234,7 @@ function scheduleMovingAdjustmentCurves({
     allTrackIds,
     latency,
     scheduleGrainMs,
+    sampleRate,
 }: {
     plan: ReturnType<typeof resolveOfflineMixPlan>;
     compositionsByTrackId: ReadonlyMap<string, ReturnType<typeof resolveTrackAdjustmentComposition>>;
@@ -233,9 +243,11 @@ function scheduleMovingAdjustmentCurves({
     allTrackIds: readonly string[];
     latency: LatencyCompensationInput;
     scheduleGrainMs: number;
+    sampleRate: number;
 }): void {
-    const { allRenderableTracks, renderContext } = plan;
+    const { allRenderableTracks, renderContext, dynamicsWarmupFrameCount } = plan;
     const { durationSeconds, defaultTempo, changes, beatAtSecondsFromAnchor } = renderContext;
+    const warmupDelaySeconds = dynamicsWarmupFrameCount / sampleRate;
     const tickSeconds = automationSlewTickSecondsForGrain(scheduleGrainMs);
     let projectSecondsToBeat: ((elapsedSeconds: number) => number) | undefined;
     if (beatAtSecondsFromAnchor) {
@@ -261,7 +273,7 @@ function scheduleMovingAdjustmentCurves({
             regionStartBeat: 0,
             tickSeconds,
             projectSecondsToBeat,
-            compensationDelaySec: getCompensationDelay(track.id, undefined, undefined, latency),
+            compensationDelaySec: getCompensationDelay(track.id, undefined, undefined, latency) + warmupDelaySeconds,
         });
     }
 }
@@ -517,6 +529,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
     insertAdjustmentBusChains({
         offlineCtx,
         plan,
+        backend,
         compositionsByTrackId,
         trackStripsById,
         busStripsById,
@@ -532,6 +545,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
         allTrackIds,
         latency: input.scheduling.latency,
         scheduleGrainMs: input.scheduling.scheduleGrainMs,
+        sampleRate: offlineCtx.sampleRate,
     });
 
     return { trackStripsById, sendAutomationParamsByTrack, deviceEntriesByTrack };

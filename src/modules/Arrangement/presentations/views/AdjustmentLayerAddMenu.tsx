@@ -136,10 +136,9 @@ export const AdjustmentLayerAddMenu = ({ onCreate }: AdjustmentLayerAddMenuProps
     return (
         <>
             <Button
-                variant="bare"
-                size="bare"
+                variant="ghost"
+                size="icon-xs"
                 type="button"
-                className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-white/10"
                 ref={addMenuTriggerRef}
                 onMouseDown={(event) => {
                     if (addMenuAnchor) {
@@ -152,7 +151,7 @@ export const AdjustmentLayerAddMenu = ({ onCreate }: AdjustmentLayerAddMenuProps
                 aria-haspopup="menu"
                 aria-expanded={addMenuAnchor !== null}
             >
-                <Plus className="size-3" />
+                <Plus />
             </Button>
             {addMenuAnchor ? (
                 <AdjustmentLayerEffectMenu

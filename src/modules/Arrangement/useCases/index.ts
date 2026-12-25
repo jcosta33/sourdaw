@@ -182,6 +182,7 @@ export { getLayerCount } from './adjustmentLayer/getLayerCount';
 
 export { executeAddDeviceAction } from './device/executeAddDeviceAction';
 export { isExternalPluginDeviceType } from './device/externalPluginDeviceType';
+export { reconcileExternalPluginStatesFromProject } from './device/reconcileExternalPluginStatesFromProject';
 export { getAddedDeviceParameterValues } from './device/getAddedDeviceParameterValues';
 export { executeRemoveDeviceAction } from './device/executeRemoveDeviceAction';
 export { addMidiFx } from './device/addMidiFx';
@@ -198,6 +199,7 @@ export { commitSendLevel } from './device/sendManagement/commitSendLevel';
 export { ensureSendTargetLiveStrip } from './device/sendManagement/ensureSendTargetLiveStrip';
 export { createDeviceParameterControl } from './device/setDeviceParameter/createDeviceParameterControl';
 export { setDeviceParameter } from './device/setDeviceParameter/setDeviceParameter';
+export { planStoredLinkedParameterWrites } from './device/setDeviceParameter/planStoredLinkedParameterWrites';
 export { persistBridgedDeviceParameter } from './device/setDeviceParameter/persistBridgedDeviceParameter';
 export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePatch';
 
@@ -343,6 +345,9 @@ export { getPluginById } from './getPluginById';
 export { isReverbDeviceType } from './isReverbDeviceType';
 export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
+export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
+export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
+export { keptLinkedDeviceParameterValues } from './keptLinkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';
 export { getAgentBuiltinDeviceFactoryManifest } from './getAgentBuiltinDeviceFactoryManifest';
 export { getMixRecipeCatalog } from './getMixRecipeCatalog';

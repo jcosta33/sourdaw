@@ -70,6 +70,17 @@ only with an already open PR for that exact branch, proving it a genuine
 stranded lane. This path only pushes; it never writes PR title or body and
 refuses if the PR is no longer open when the push lands.
 
+`pnpm lane:publish <issue | --lane <absolute-path>> --ready` transitions an
+existing draft pull request to ready for review under the author App, bound to
+the exact owned clean lane, branch, local and remote HEAD, expected base branch
+(`main` or the verified stack parent), and immutable author App node ID. It does
+not push commits and does not edit the title, body, labels, milestone, or
+projects. Replaying `--ready` on an already-ready pull request at the same head
+is idempotent and performs zero writes. Foreign authors, moved heads, wrong
+bases, closed/merged or missing pull requests, dirty lanes, guard-failure
+receipts, rewritten object stores, and mismatched adoption custody fail closed
+with actionable refusals.
+
 ## branch:prune
 
 `pnpm branch:prune [--apply] [--limit <n>] [--branch <name>]...` defaults to
@@ -79,9 +90,12 @@ or merged into another base, is kept, with one exception: the head of a pull
 request that `pr:supersede` closed is deleted as superseded when all three hold.
 First, exactly one closed pull request on `main` heads the branch at its tip, and
 that pull request carries exactly one author-bot comment that parses as the
-canonical receipt. The receipt names a replacement that differs from the pull
-request and is merged into `main`. The pull request itself, not the replacement,
-must not have been reopened at or after the receipt. A comment from any other
+canonical receipt (`Superseded by #<n> at <40-hex-head>.`, matching the pull
+request head; historical unbound `Superseded by #<n>.` receipts remain accepted).
+The receipt names a replacement that differs from the pull request and is merged
+into `main`. The pull request itself, not the replacement, must have been closed
+once at or after the receipt by the author App and must not have been reopened at
+or after the receipt. A comment from any other
 account, or an author-bot comment that does not parse exactly, is not counted.
 Second, GitHub's retained `refs/pull/<n>/head` equals the branch tip. Third, the
 delete is the same compare-and-swap below, preceded by a fresh re-read of the
@@ -106,7 +120,10 @@ any comparison that cannot be answered still refuses and deletes nothing.
 Other branches are compared with a recorded revision only when a branch the run
 could delete holds it or cannot be compared with it. Another branch holding the
 revision counts as a survivor only when no `branch:prune` run could delete it,
-and its supersession evidence is read at that point.
+and its supersession evidence is read at that point. A branch whose supersession
+evidence could not be read, or whose base-dependent pull requests were not fully
+listed (rather than carrying a proven open base-dependent pull request), does not
+count as a survivor for another branch holding the same revision.
 Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
 belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
 no run of it is queued or in progress and either its head is no open pull request's head (closed,
@@ -178,6 +195,10 @@ conventional` when it fails. Every title source is also refused when it carries 
 - **Body flags.** The body follows [`.github/pull_request_template.md`](../../../../.github/pull_request_template.md);
   the script controls format and rejects malformed bodies. A new PR requires explicit `--summary`
   and `--test`; on later runs a supplied flag replaces its section and an omitted flag preserves it.
+  Updates also preserve existing prose under `Related issues & additional notes`, and refuse
+  unsupported bodies (non-whitespace preamble before `What`, non-`None.` retired `Screenshots`
+  content, content after `Related`) or bodies exceeding 4000 bytes before any remote write — shorten
+  `--summary`/`--test`, or move lengthy notes into a PR comment and trim the PR body before retrying.
 - **Product-scope How to test.** A product-scope change — any handwritten path under
   `src/modules/`, `src/components/`, or `electron/` — refuses a `--test` in which any sentence,
   clause, or line narrates a command or names specs, suites, or CI; it must teach only
@@ -338,5 +359,17 @@ reset, force-push, cascade to siblings, or silently adopt a replacement parent. 
 bottom-up and main-only; sync the child, then publish and obtain fresh Gate and review.
 Keep earlier slices related with `--relates` until closure is warranted, and verify the original
 end-to-end outcome on the final combined head.
+
+When a merge fails without conflicts (for example a missing or corrupted object), synchronization
+leaves files untouched, records a bounded manifest under `.agents/lane-stacks/` naming each
+materialized file's `(dev, ino, mode, size, sha256)` and Git state, and refuses subsequent syncs
+until recovered. When the manifest is marked recoverable (`HEAD` unchanged, no `MERGE_HEAD`, no
+unmerged paths, only verified regular untracked files), resolve the underlying fault first, then run
+`pnpm lane:sync-parent --lane <absolute-child-lane> --recover-failure <failure-id>` (offline, no
+GitHub auth required) to move only the verified accounted files by same-volume rename into the
+manifest's quarantine directory, write `recovery-receipt.json`, and archive the manifest to
+`manifest.json`. Foreign
+untracked files and gitignored files remain untouched. Never run `git clean`, `git reset`, or retry
+synchronization before resolving the underlying fault.
 
 See [historical stack admission](../historical-stack-admission.md) for a child without a descriptor or fork marker.

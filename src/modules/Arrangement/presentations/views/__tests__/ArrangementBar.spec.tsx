@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { type ArrangementSection } from '../../../models/Marker';
 import { ArrangementBar } from '../ArrangementBar';
@@ -104,12 +105,11 @@ describe('ArrangementBar', () => {
         const named = container.querySelectorAll('[title]');
         const intro = Array.from(named).find((el) => el.getAttribute('title') === 'Intro') as HTMLElement;
         const verse = Array.from(named).find((el) => el.getAttribute('title') === 'Verse') as HTMLElement;
-        // The section's explicit color (#ff0000) is applied directly (browsers
-        // normalize the hex to rgb for the computed style).
-        expect(intro.style.backgroundColor).toBe('rgb(255, 0, 0)');
+        // The section's explicit color (#ff0000), lifted, carries the line and tint.
+        expect(intro.style.getPropertyValue('--signal')).toBe(liftSignalColor('#ff0000'));
         // Palette fallback is a non-empty, non-red colour.
-        expect(verse.style.backgroundColor).toBeTruthy();
-        expect(verse.style.backgroundColor).not.toBe('rgb(255, 0, 0)');
+        expect(verse.style.getPropertyValue('--signal')).toBeTruthy();
+        expect(verse.style.getPropertyValue('--signal')).not.toBe(liftSignalColor('#ff0000'));
     });
 
     it('anchors Add Section outside the clipped bar and retains the clicked beat across scrolling', () => {

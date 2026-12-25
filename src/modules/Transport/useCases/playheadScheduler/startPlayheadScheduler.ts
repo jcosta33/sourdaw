@@ -1,12 +1,12 @@
 import { logger } from '#/infra/logger/appLogger';
-import { trackStore, takeLaneStore, activeRecordingRef } from '#/modules/Arrangement/stores';
+import { trackStore, activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     startRecording,
     captureRecordingCommitRetirement,
     updateClip,
     discardRecording,
     commitRecording,
-    stageRecordingTake,
+    type stageRecordingTake,
     observeRecordingPassEntry,
 } from '#/modules/Arrangement/useCases';
 import {
@@ -23,7 +23,6 @@ import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { BEAT_EPSILON, getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
-import { type TransportState } from '../../models/TransportState';
 import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
@@ -46,7 +45,6 @@ import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
-import { applyMidiPassIdentity } from './applyMidiPassIdentity';
 import { applyTickAutomationAndModulation } from './applyTickAutomationAndModulation';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
 import { closeAutomaticPunch } from './closeAutomaticPunch';
@@ -70,6 +68,8 @@ import { retireSupersededMidiMedia } from './retireSupersededMidiMedia';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
 import { schedulerTimingDiagnostics } from './schedulerTimingDiagnostics';
+import { stageLoopWrapTakes } from './stageLoopWrapTakes';
+import { stageUnstagedSeamAudioTakes } from './stageUnstagedSeamAudioTakes';
 
 import type { LiveYeastIteration } from '../scheduling/processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from '../scheduling/schedulerCancellation';
@@ -187,104 +187,6 @@ function isSchedulerWorkerTick(value: unknown, receivedAtMs: number): value is S
  */
 const REEMIT_EPSILON_BEATS = 0.0001;
 
-/**
- * Stage the wrap take for every armed track with a clip that is actively
- * recording. Audio loop wraps stage at the look-ahead horizon (`planned: true`,
- * one seam early) while MIDI loop wraps stage only when a pass closes — at the
- * sounded seam instant, a late wrap, or a jump — so an edit inside the
- * look-ahead never leaves a phantom MIDI pass.
- */
-function stageLoopWrapTakes(
-    current: TransportState,
-    passEndContextSeconds: number,
-    boundary: {
-        planned?: boolean;
-        startBeat?: number;
-        endBeat?: number;
-        nextPassStartBeat?: number;
-        deferredClock?: boolean;
-        laterClosedPasses?: number;
-    } = {},
-    kinds: 'all' | 'audio' | 'midi' = 'all'
-): Array<NonNullable<ReturnType<typeof stageRecordingTake>>> {
-    const finalizeClocks: Array<NonNullable<ReturnType<typeof stageRecordingTake>>> = [];
-    // A punch can open or close inside this tick; its entry snapshot is stale.
-    // The owner ref records exactly which clips still cross this boundary.
-    const recordingClipIds = new Set(getOwnedRecordingClipIds());
-    if (recordingClipIds.size === 0) {
-        return finalizeClocks;
-    }
-    const armedTracks = trackStore.value?.tracks.filter((time) => time.armed) ?? [];
-    for (const track of armedTracks) {
-        if ((kinds === 'audio' && track.kind !== 'audio') || (kinds === 'midi' && track.kind === 'audio')) {
-            continue;
-        }
-        // The take must reference the clip that is actually recording
-        // this pass. A synthesized clipId matches no clip in the
-        // store, and comp resolution silently skips a take whose
-        // clip lookup fails — so loop-recorded takes never reached
-        // the comp at all. One clip records across every pass until
-        // stopRecording; each wrap take names that clip.
-        const recordingClip = track.clips.find((clip) => recordingClipIds.has(clip.id));
-        if (!recordingClip) {
-            continue;
-        }
-        const lane = takeLaneStore.value?.lanes.find((length) => length.trackId === track.id);
-        const takeNum = (lane?.takes.length ?? 0) + 1;
-        // Each pass needs its own identity inside the one
-        // continuously recorded clip: every wrap take names the
-        // same clipId and bounds, so without a per-take source
-        // offset comp resolution would read the first pass's PCM
-        // for every take. The initial take (from `startRecording`)
-        // is pass 1 at the clip origin; each take already minted
-        // for THIS recording marks one more completed pass.
-        //
-        // Pass 1's media span depends on where recording began:
-        // started before the loop, the run-up precedes it, so pass 1
-        // begins `loopStart - clip.startBeat` into the buffer and
-        // spans a full loop length; started inside the loop, there
-        // is no run-up and the first pass is short — it ends when
-        // the playhead wraps at loopEnd, so its media length is
-        // `loopEnd - clip.startBeat` and pass 2 begins right after
-        // it. Later passes always span the full loop length. The
-        // offset stays relative to the clip's media origin, which
-        // is why the finalization-time latency shift of
-        // `clip.startBeat` cannot invalidate it.
-        const priorPassTakes = lane?.takes.filter((take) => recordingClipIds.has(take.clipId)).length ?? 0;
-        const passIndex = Math.max(0, priorPassTakes - 1);
-        const loopLength = current.loopEnd - current.loopStart;
-        const runUpBeats = Math.max(0, current.loopStart - recordingClip.startBeat);
-        const startedInsideLoop =
-            recordingClip.startBeat > current.loopStart && recordingClip.startBeat < current.loopEnd;
-        const firstPassStart = runUpBeats;
-        const firstPassLength = startedInsideLoop ? current.loopEnd - recordingClip.startBeat : loopLength;
-        const sourceOffsetBeats =
-            firstPassStart + (passIndex === 0 ? 0 : firstPassLength + (passIndex - 1) * loopLength);
-        // Every wrap take is provisional: the whole recording — audio
-        // or MIDI — commits as the one entry its terminal callback (or
-        // `stopRecording`) opens rather than one entry per pass.
-        const stagedTake: Parameters<typeof stageRecordingTake>[0] = {
-            trackId: track.id,
-            clipId: recordingClip.id,
-            name: `Take ${takeNum}`,
-            startBeat: boundary.startBeat ?? current.loopStart,
-            endBeat: boundary.endBeat ?? current.loopEnd,
-            sourceOffsetBeats,
-            plannedPassEnd: boundary.planned,
-            nextPassStartBeat: boundary.nextPassStartBeat,
-            passEndContextSeconds: boundary.deferredClock ? undefined : passEndContextSeconds,
-        };
-        if (track.kind === 'midi') {
-            applyMidiPassIdentity({ stagedTake, lane, clipId: recordingClip.id, passIndex, boundary });
-        }
-        const finalizeClock = stageRecordingTake(stagedTake);
-        if (boundary.deferredClock && finalizeClock) {
-            finalizeClocks.push(finalizeClock);
-        }
-    }
-    return finalizeClocks;
-}
-
 export function startPlayheadScheduler(): void;
 export function startPlayheadScheduler(
     preparedInitial: PreparedInitialBrowserPlayback,
@@ -369,16 +271,16 @@ export function startPlayheadScheduler(
     let initialSchedulingAnchor: number | undefined;
     schedulerSession.lastTickTime = ctx.currentTime;
     schedulerSession.accumulatedPosition = state.playheadPosition;
+    const initialCapture = readCapture();
     if (!preparedInitial) {
         playheadClockRef.beat = state.playheadPosition;
         playheadClockRef.audioTimeSeconds = ctx.currentTime;
+        if (initialCapture.carrier === 'browser' && getOwnedRecordingClipIds().length > 0) {
+            observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
+        }
     }
     playheadPositionRef.current = state.playheadPosition;
-    const initialCapture = readCapture();
     captureClock.observe(state, initialCapture);
-    if (initialCapture.carrier === 'browser' && getOwnedRecordingClipIds().length > 0) {
-        observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
-    }
     // A new roll begins at this store position, so its wrap history starts
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
@@ -559,10 +461,12 @@ export function startPlayheadScheduler(
                 loopEnd: seam.endBeat,
             };
         }
+        const completedAudioSeamsBeforeJump: Array<NonNullable<typeof schedulerSession.pendingSeam>> = [];
         function supersedePendingSeam(): void {
             const pending = schedulerSession.pendingSeam;
             if (pending !== null && now >= pending.seamAudioTime) {
                 supersededSoundedSeams = 1;
+                completedAudioSeamsBeforeJump.push(pending);
                 recordSoundedMidiSeam(pending, playheadWrapCountRef.current + 1);
             }
         }
@@ -663,6 +567,14 @@ export function startPlayheadScheduler(
                 playheadClockRef.pendingLoopSeam = null;
                 playheadWrapCountRef.current += 1;
                 recordSoundedMidiSeam(completedSeam, playheadWrapCountRef.current);
+                completedAudioSeamsBeforeJump.push(completedSeam);
+                if (
+                    browserCapture &&
+                    getOwnedRecordingClipIds().length > 0 &&
+                    schedulerSession.automaticPunch?.ready() !== true
+                ) {
+                    stageUnstagedSeamAudioTakes({ current, seam: completedSeam, planned: false });
+                }
                 if (loopChanged) {
                     loopEditRetiredSeam = true;
                     if (
@@ -743,7 +655,7 @@ export function startPlayheadScheduler(
         }
 
         const priorPendingSeam = schedulerSession.pendingSeam;
-        if (browserCapture && loopChanged && getOwnedRecordingClipIds().length > 0) {
+        if (browserCapture && loopChanged && (!initial || !preparedInitial) && getOwnedRecordingClipIds().length > 0) {
             observeRecordingPassEntry(schedulerSession.accumulatedPosition, now, true);
         }
         let currentTempo = getTempoAtBeat(changes, schedulerSession.accumulatedPosition, current.tempo);
@@ -761,7 +673,7 @@ export function startPlayheadScheduler(
             deltaSec,
             current.tempo
         );
-        if (browserCapture && getOwnedRecordingClipIds().length > 0) {
+        if (browserCapture && (!initial || !preparedInitial) && getOwnedRecordingClipIds().length > 0) {
             observeRecordingPassEntry(newPosition, now);
         }
         // Where this tick's window opens, before the advance below commits
@@ -922,6 +834,7 @@ export function startPlayheadScheduler(
                 destinationSongSeconds: secondsBetweenBeats(changes, 0, current.loopStart, current.tempo),
                 anchorAudioTime: now,
                 anchorPosition: newPosition,
+                stagedAudioClipIds: new Set<string>(),
             };
             // #4784 — recorded at detection, not when the instant arrives, so
             // the device read maps back across the region for exactly the
@@ -1007,6 +920,7 @@ export function startPlayheadScheduler(
                 // superseded seam already closed when its instant has passed
                 // uncounted.
                 if (now >= pending.seamAudioTime) {
+                    completedAudioSeamsBeforeJump.push(pending);
                     recordSoundedMidiSeam(pending, playheadWrapCountRef.current + supersededSoundedSeams + 1);
                 }
                 jumpClosedRecordingPasses = now >= pending.seamAudioTime ? 2 : 1;
@@ -1064,6 +978,7 @@ export function startPlayheadScheduler(
                     destinationSongSeconds: secondsBetweenBeats(changes, 0, current.loopStart, current.tempo),
                     anchorAudioTime: now,
                     anchorPosition: newPosition,
+                    stagedAudioClipIds: new Set<string>(),
                 };
                 schedulerSession.lastLoopSeamAudioTime = seamAudioTime;
                 seam = {
@@ -1146,9 +1061,11 @@ export function startPlayheadScheduler(
         // destination is the first position of the pass the count now names.
         playheadWrapCountRef.current += supersededSoundedSeams + jumpClosedRecordingPasses;
         let completedPendingSeam = false;
+        let completedPendingSeamEntry: typeof schedulerSession.pendingSeam = null;
         if (schedulerSession.pendingSeam !== null && now >= schedulerSession.pendingSeam.seamAudioTime) {
             completedPendingSeam = true;
             const completedSeam = schedulerSession.pendingSeam;
+            completedPendingSeamEntry = completedSeam;
             schedulerSession.pendingSeam = null;
             playheadClockRef.pendingLoopSeam = null;
             // The seam instant has passed: the pass the published clock has
@@ -1635,12 +1552,13 @@ export function startPlayheadScheduler(
             if (!openedRecording && !cancellation.isCurrent()) {
                 return;
             }
+            const initialStagedAudioClipIds = new Set<string>();
             let finalizePassClocks: Array<NonNullable<ReturnType<typeof stageRecordingTake>>> = [];
             if (seam && browserCapture) {
                 finalizePassClocks = stageLoopWrapTakes(
                     current,
                     seam.seamAudioTime,
-                    { planned: true, deferredClock: true },
+                    { planned: true, deferredClock: true, recordStagedAudioClipIds: initialStagedAudioClipIds },
                     'audio'
                 );
             }
@@ -1666,6 +1584,7 @@ export function startPlayheadScheduler(
                     destinationBeat: current.loopStart,
                     endBeat: current.loopEnd,
                     destinationSongSeconds: secondsBetweenBeats(changes, 0, current.loopStart, current.tempo),
+                    stagedAudioClipIds: initialStagedAudioClipIds,
                 };
                 schedulerSession.lastLoopSeamAudioTime = seam.seamAudioTime;
             }
@@ -1676,6 +1595,9 @@ export function startPlayheadScheduler(
             onRoll?.(now, publishedBeat);
             if (!cancellation.isCurrent()) {
                 return;
+            }
+            if (browserCapture && getOwnedRecordingClipIds().length > 0) {
+                observeRecordingPassEntry(publishedBeat, now, true);
             }
             if (seam && finalizePassClocks.some((finalize) => !finalize(seam.seamAudioTime))) {
                 throw new Error('Initial recording pass no longer owns its capture clock');
@@ -1755,12 +1677,17 @@ export function startPlayheadScheduler(
                 })
             );
         }
-        const previouslyNative = captureClock.isNative;
         captureClock.observe(current, readCapture());
-        // A cutover can leave an already scheduled browser seam with no new
-        // emission this tick. Give its audio pass the browser owner exactly once.
-        if (previouslyNative && browserCapture && !seam && schedulerSession.pendingSeam) {
-            stageLoopWrapTakes(current, schedulerSession.pendingSeam.seamAudioTime, { planned: true }, 'audio');
+        if (browserCapture && !openedRecording) {
+            for (const entry of completedAudioSeamsBeforeJump) {
+                stageUnstagedSeamAudioTakes({ current, seam: entry, planned: false });
+            }
+        }
+        // A cutover or mid-window recording start can leave an already
+        // scheduled browser seam with no audio pass take yet. Give each
+        // unstaged recording clip its planned audio pass exactly once.
+        if (browserCapture && !seam && schedulerSession.pendingSeam) {
+            stageUnstagedSeamAudioTakes({ current, seam: schedulerSession.pendingSeam, planned: true });
         }
         if (!openedRecording && getOwnedRecordingClipIds().length > 0 && soundedMidiSeams.length > 0) {
             const laterClosedAfterSounded =
@@ -1783,6 +1710,9 @@ export function startPlayheadScheduler(
         soundedLoopSeamRef.current = null;
         if (capturedJumpBoundary !== null) {
             stageLoopWrapTakes(current, now, capturedJumpBoundary, browserCaptureKinds);
+        }
+        if (browserCapture && !openedRecording && completedPendingSeamEntry) {
+            stageUnstagedSeamAudioTakes({ current, seam: completedPendingSeamEntry, planned: false });
         }
         if (capturedEditBoundary !== null) {
             stageLoopWrapTakes(current, now, capturedEditBoundary, 'audio');
@@ -1829,8 +1759,13 @@ export function startPlayheadScheduler(
             if (lateWrap) {
                 stageLateWrapPassTakes(seam.passPosition);
             }
-            if (!initial && browserCapture) {
-                stageLoopWrapTakes(current, seam.seamAudioTime, { planned: true }, 'audio');
+            if (!initial && browserCapture && schedulerSession.pendingSeam !== null) {
+                stageLoopWrapTakes(
+                    current,
+                    seam.seamAudioTime,
+                    { planned: true, recordStagedAudioClipIds: schedulerSession.pendingSeam.stagedAudioClipIds },
+                    'audio'
+                );
             }
             // Dying pass: the window remainder up to the seam, emitted against
             // the position the dying pass holds at `now`, so its last events

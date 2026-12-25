@@ -28,6 +28,10 @@ const prefixesWithoutMerging = [
     'slider',
     'double',
     'key',
+    // Plain custom properties that no utility reads: the arrangement track row's light and shares.
+    'track',
+    // Plain custom property that no utility reads: which colour the timeline mixes a clip from.
+    'timeline',
     'lamp',
     // Tailwind reads `--default-*` as its fallback for a family, not as a utility.
     'default',
@@ -35,8 +39,9 @@ const prefixesWithoutMerging = [
     'weight',
 ];
 
-// Exact names, not a prefix: `daw-inset-surface` reads these as plain var()s and Tailwind builds no utility from them.
-const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
+// Exact names, not a prefix: `daw-inset-surface` reads the two inset tints as plain var()s, LUFSMeter reads
+// `--screen-dim-alpha` through resolveToken, and Tailwind builds no utility from any of them.
+const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom', '--screen-dim-alpha'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;

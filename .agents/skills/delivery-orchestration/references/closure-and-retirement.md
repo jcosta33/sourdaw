@@ -37,9 +37,37 @@ string: it may be empty on a `repaired` or `transferred` entry, and on a
 `discarded` entry it must be non-blank, single-line and edge-trimmed. The file
 may be indented JSON or the rendered marker line.
 
-The transaction then posts the receipt plus a second lineage marker, converges
-duplicates to exactly one of each, and closes only afterwards, so a re-run after
-a partial transaction repairs rather than duplicates.
+The transaction then posts the head-bound receipt
+(`Superseded by #<replacement> at <40-hex-head>.`) plus a second lineage marker,
+converges duplicates to exactly one of each, and closes only afterwards, so a
+re-run after a partial transaction repairs rather than duplicates. `CLOSED`
+replay and stacked parent proofs still accept historical unbound
+`Superseded by #<replacement>.` receipts without upgrading markers, while
+refusing a head-bound receipt whose commit does not match the closed head.
+
+If an ambiguous supersession write left an author-Bot finding lineage marker
+behind and the old pull request's live review-thread set changed before the
+rerun, ordinary `pr:supersede` refuses the stale marker. After clearing the
+retained lock with `pnpm deliver --recover-lock <old> --owner <oid>`, rerun
+`pnpm pr:supersede` with the complete updated `--lineage` file and
+`--recover-stale-lineage <recovered-owner-oid>`. Inside the shared per-PR lock,
+recovery requires a recorded `deliver --recover-lock` receipt for that owner
+with `ownerPhase: "remote-mutation-attempted"`, a positive safe-integer
+`ownerEpoch`, `state: "OPEN"`, the same `head`, no merge actor, and no delivery
+receipts. The pull request must still be `OPEN` and already carry an exact
+author-Bot supersession receipt for `--replacement`. Every non-expected
+author-Bot comment must be a canonical `sourdaw-lineage-v1` marker for the same
+`(oldPr, replacementPr)` whose finding-ID set differs from the current live
+finding set. Recovery posts the complete replacement lineage (and any missing
+expected markers) before deleting the stale lineage markers, revalidates the
+live findings, any stacked parent proof, authority witnesses, and recovery
+receipt before deletion, and then converges and closes normally. If a deterministic refusal occurs before stale deletion is attempted (with no
+ambiguous comment write), verified rollback deletes only the comments created by
+that invocation and preserves the stale marker; ambiguous comment writes
+preserve markers and retain the lock. Once stale
+deletion is attempted, any failure preserves all markers as durable evidence and
+retains the lock owner for another `deliver --recover-lock`. Ordinary
+`pr:supersede` and `CLOSED` replay remain unchanged.
 
 A superseded pull request's head branch stays on the remote after the close, and
 `issue:handback` refuses while any other remote lane head exists for the issue. For a

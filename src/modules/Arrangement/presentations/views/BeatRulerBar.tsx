@@ -1,5 +1,6 @@
 import { useRef, useEffect, type MouseEvent } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { transportStore, playheadPositionRef, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
@@ -10,51 +11,72 @@ import {
     getTimelineRulerGrid,
 } from '#/modules/Transport/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { resolveToken } from '#/utils/UI/resolveToken';
+import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
+import { isStrongBarLine } from '../renderers/timelineGrid';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 
 export const BEAT_RULER_HEIGHT = 18;
 const EMPTY_METER_MAP = { changes: [] };
+const PLAYHEAD_HALF_HEAD = 3.5;
+const PLAYHEAD_HEAD_HEIGHT = 5;
+const LOOP_LINE_HEIGHT = 2;
+const LOOP_MARK_WIDTH = 2;
+const LOOP_MARK_HEIGHT = 6;
+
+type RulerInk = {
+    ground: string;
+    barLine: string;
+    beatLine: string;
+    strongLabel: string;
+    label: string;
+    lit: string;
+    seam: string;
+};
+
+const readRulerInk = (): RulerInk => ({
+    ground: resolveToken('--color-bg-well', UNSTYLED_TOKEN_COLOR),
+    barLine: resolveToken('--color-timeline-grid-bar', UNSTYLED_TOKEN_COLOR),
+    beatLine: resolveToken('--color-timeline-grid-beat', UNSTYLED_TOKEN_COLOR),
+    strongLabel: resolveToken('--color-text-secondary', UNSTYLED_TOKEN_COLOR),
+    label: resolveToken('--color-text-tertiary', UNSTYLED_TOKEN_COLOR),
+    lit: resolveToken('--color-lit', UNSTYLED_TOKEN_COLOR),
+    seam: resolveToken('--color-border-soft', UNSTYLED_TOKEN_COLOR),
+});
+
+/** False while the stylesheet is still loading, so the fallback colour is never kept. */
+const isStyled = (ink: RulerInk): boolean => !Object.values(ink).includes(UNSTYLED_TOKEN_COLOR);
+
+/** A grid line from `fromY` to the foot of the ruler. */
+function drawLine(ctx: CanvasRenderingContext2D, x: number, fromY: number, color: string): void {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, fromY);
+    ctx.lineTo(x, BEAT_RULER_HEIGHT);
+    ctx.stroke();
+}
 
 function drawTimelineGrid(
     ctx: CanvasRenderingContext2D,
     grid: ReturnType<typeof getTimelineRulerGrid>,
-    viewportStartBeat: number,
-    pixelsPerBeat: number
+    { viewportStartBeat, pixelsPerBeat }: { viewportStartBeat: number; pixelsPerBeat: number },
+    ink: RulerInk
 ): void {
     const h = BEAT_RULER_HEIGHT;
-    ctx.font = '500 9px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+    ctx.font = '400 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
     for (const piece of grid) {
         const bar = piece.bar - 1;
         const barX = (piece.startBeat - viewportStartBeat) * pixelsPerBeat;
         const barPixels = piece.nominalBeats * pixelsPerBeat;
         const labelEvery = barPixels < 40 ? Math.ceil(40 / barPixels) : 1;
-        if (bar % 2 === 1) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-            ctx.fillRect(barX, 0, (piece.endBeat - piece.startBeat) * pixelsPerBeat, h);
-        }
-        const is4BarBoundary = bar % 4 === 0;
-        const is8BarBoundary = bar % 8 === 0;
-        let lineAlpha = '0.12';
-        let labelAlpha = '0.35';
-        if (is8BarBoundary) {
-            lineAlpha = '0.35';
-            labelAlpha = '0.7';
-        } else if (is4BarBoundary) {
-            lineAlpha = '0.25';
-            labelAlpha = '0.55';
-        }
-        ctx.strokeStyle = `rgba(255, 255, 255, ${lineAlpha})`;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(barX, 0);
-        ctx.lineTo(barX, h);
-        ctx.stroke();
+        drawLine(ctx, barX, 0, isStrongBarLine(bar, barPixels) ? ink.barLine : ink.beatLine);
         if (bar % labelEvery === 0 && bar >= 0) {
-            ctx.fillStyle = `rgba(224, 224, 224, ${labelAlpha})`;
+            ctx.fillStyle = bar % 4 === 0 ? ink.strongLabel : ink.label;
             ctx.fillText(String(piece.bar), barX + 3, 11);
         }
         if (barPixels <= 25) {
@@ -64,12 +86,7 @@ function drawTimelineGrid(
             const beatX = (tick.beat - viewportStartBeat) * pixelsPerBeat;
             const isHalf = tick.index === Math.floor(piece.numerator / 2);
             const tickH = isHalf ? 7 : 4;
-            ctx.strokeStyle = isHalf ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.07)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(beatX, h - tickH);
-            ctx.lineTo(beatX, h);
-            ctx.stroke();
+            drawLine(ctx, beatX, h - tickH, isHalf ? ink.barLine : ink.beatLine);
         }
     }
 }
@@ -83,17 +100,13 @@ export const BeatRulerBar = (): React.ReactElement => {
     /** Active scrub drag (R-B6): normal drag scrubs the playhead without setting a loop. */
     const scrubDragRef = useRef<boolean>(false);
     /**
-     * §182.1 — per-canvas cache of last-seen dimensions + the background
-     * gradient for that height, so the rAF draw loop doesn't
-     * re-instantiate the same LinearGradient every frame and doesn't
-     * reset the canvas backing store + DPR scale when nothing changed.
+     * §182.1 — per-canvas cache of last-seen dimensions, so the rAF draw loop
+     * doesn't reset the canvas backing store + DPR scale when nothing changed.
      */
-    const canvasCacheRef = useRef<{
-        cssWidth: number;
-        cssHeight: number;
-        dpr: number;
-        bgGradient: CanvasGradient;
-    } | null>(null);
+    const canvasCacheRef = useRef<{ cssWidth: number; cssHeight: number; dpr: number } | null>(null);
+    const themeRevision = useThemeRevision();
+    /** The token colours of one theme, so a playing ruler does not rebuild them every frame. */
+    const inkCacheRef = useRef<{ themeRevision: number; ink: RulerInk } | null>(null);
 
     const defaultTimelineView: TimelineViewState = {
         scrollX: 0,
@@ -123,25 +136,25 @@ export const BeatRulerBar = (): React.ReactElement => {
         const w = canvas.offsetWidth;
         const h = BEAT_RULER_HEIGHT;
 
-        // §182.1 — only resize the backing store + recompute the DPR
-        // scale + rebuild the background gradient when the dimensions
-        // actually change. Per-frame this is a cache hit.
+        // §182.1 — only resize the backing store and recompute the DPR scale
+        // when the dimensions actually change. Per-frame this is a cache hit.
         const cache = canvasCacheRef.current;
-        let bgGrad: CanvasGradient;
         if (!cache || cache.cssWidth !== w || cache.cssHeight !== h || cache.dpr !== dpr) {
             canvas.width = w * dpr;
             canvas.height = h * dpr;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-            bgGrad.addColorStop(0, '#151518');
-            bgGrad.addColorStop(1, '#111114');
-            canvasCacheRef.current = { cssWidth: w, cssHeight: h, dpr, bgGradient: bgGrad };
-        } else {
-            bgGrad = cache.bgGradient;
+            canvasCacheRef.current = { cssWidth: w, cssHeight: h, dpr };
         }
 
-        // Background — subtle gradient for depth
-        ctx.fillStyle = bgGrad;
+        const cachedInk = inkCacheRef.current;
+        let ink: RulerInk;
+        if (cachedInk && cachedInk.themeRevision === themeRevision) {
+            ink = cachedInk.ink;
+        } else {
+            ink = readRulerInk();
+            inkCacheRef.current = isStyled(ink) ? { themeRevision, ink } : null;
+        }
+        ctx.fillStyle = ink.ground;
         ctx.fillRect(0, 0, w, h);
 
         // Loop region — during drag, use ephemeral preview ref to avoid flooding transportStore
@@ -151,12 +164,15 @@ export const BeatRulerBar = (): React.ReactElement => {
         if (effectiveIsLooping && effectiveLoopEnd > effectiveLoopStart) {
             const lx = effectiveLoopStart * pixelsPerBeat - scrollX;
             const lw = (effectiveLoopEnd - effectiveLoopStart) * pixelsPerBeat;
-            ctx.fillStyle = 'rgba(74, 144, 217, 0.15)';
-            ctx.fillRect(lx, 0, lw, h);
-            // Loop region handles — accent blue
-            ctx.fillStyle = 'rgba(74, 144, 217, 0.65)';
-            ctx.fillRect(lx, 0, 2, h);
-            ctx.fillRect(lx + lw - 2, 0, 2, h);
+            ctx.fillStyle = ink.lit;
+            ctx.fillRect(lx, 0, lw, LOOP_LINE_HEIGHT);
+            // A short mark at each end in view; the grid draws over them, so bar numbers stay readable.
+            if (lx >= 0 && lx <= w) {
+                ctx.fillRect(lx, 0, LOOP_MARK_WIDTH, LOOP_MARK_HEIGHT);
+            }
+            if (lx + lw >= 0 && lx + lw <= w) {
+                ctx.fillRect(lx + lw - LOOP_MARK_WIDTH, 0, LOOP_MARK_WIDTH, LOOP_MARK_HEIGHT);
+            }
         }
 
         // The subscribed map also repaints this grid while playback is stopped.
@@ -168,41 +184,28 @@ export const BeatRulerBar = (): React.ReactElement => {
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawTimelineGrid(ctx, grid, viewportStartBeat, pixelsPerBeat);
+        drawTimelineGrid(ctx, grid, { viewportStartBeat, pixelsPerBeat }, ink);
 
-        // Playhead marker — clean triangular indicator
-        const phX = (playhead - viewportStartBeat) * pixelsPerBeat;
+        // The only playhead head; the line snaps to device pixels as the lanes' line below it does.
+        const phX = Math.round((playhead - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
         if (phX >= 0 && phX <= w) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.fillStyle = ink.lit;
+            ctx.fillRect(phX, 0, 1, h);
             ctx.beginPath();
-            ctx.moveTo(phX - 4, 0);
-            ctx.lineTo(phX + 4, 0);
-            ctx.lineTo(phX, 7);
+            ctx.moveTo(phX + 0.5 - PLAYHEAD_HALF_HEAD, 0);
+            ctx.lineTo(phX + 0.5 + PLAYHEAD_HALF_HEAD, 0);
+            ctx.lineTo(phX + 0.5, PLAYHEAD_HEAD_HEIGHT);
             ctx.closePath();
             ctx.fill();
-
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(phX, 7);
-            ctx.lineTo(phX, h);
-            ctx.stroke();
         }
 
         // Bottom border — crisp separator
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.strokeStyle = ink.seam;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(0, h - 0.5);
         ctx.lineTo(w, h - 0.5);
         ctx.stroke();
-
-        // Hint text on first load (only if no loop region)
-        if (!effectiveIsLooping && w > 200) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-            ctx.font = '8px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-            ctx.fillText('Drag to set loop region · Click to move playhead', w / 2 - 90, h - 4);
-        }
     };
 
     // Continuous playhead redraw via rAF — reads from the non-reactive ref

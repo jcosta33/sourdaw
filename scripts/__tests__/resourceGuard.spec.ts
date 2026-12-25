@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve, sep, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -34,11 +34,13 @@ import { GUARD_FAILURES_DIR, guardFailureReceiptPath, type GuardFailureReceipt }
 import {
     acquireResourceLock,
     clearGuardFailureReceipt,
+    defaultAdmissionRoot,
     detectAuthorLane,
     enterResourceSession,
     hasExplicitTarget,
     main as runGuardCli,
     parseCgroupAvailableBytes,
+    parseCgroupLimitBytes,
     parseCliArgs,
     parseMemAvailableBytes,
     parsePsProcessCensus,
@@ -284,6 +286,252 @@ describe('resource admission', () => {
             const second = await secondPromise;
             expect(admitted).toBe(true);
             second.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('admits waiters in FIFO arrival order so a smaller job cannot starve a larger one', async () => {
+        const root = fixtureRoot('fifo-queue');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let availableBytes = 6 * GiB;
+        let aSamples = 0;
+        let bSamples = 0;
+        let bAdmitted = false;
+        const aWaits: string[] = [];
+        const bWaits: string[] = [];
+        const admissionOrder: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        let promiseB: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 8 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                memorySampler: () => {
+                    aSamples += 1;
+                    return availableBytes;
+                },
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            }).then((session) => {
+                admissionOrder.push('A');
+                return session;
+            });
+
+            await vi.waitFor(() => expect(aSamples).toBeGreaterThanOrEqual(1));
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(aWaits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
+
+            promiseB = enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                memorySampler: () => {
+                    bSamples += 1;
+                    return availableBytes;
+                },
+                waitIntervalMs: 10,
+                onWait: (message) => bWaits.push(message),
+            }).then((session) => {
+                bAdmitted = true;
+                admissionOrder.push('B');
+                return session;
+            });
+
+            await vi.waitFor(() => expect(bSamples >= 3 || bAdmitted).toBe(true));
+            expect(bAdmitted).toBe(false);
+            expect(bWaits).toEqual([
+                'waiting for validation queue: 1 older waiter(s) ahead (oldest needs 10240 MiB, 6144 MiB available)',
+            ]);
+
+            availableBytes = 12 * GiB;
+            const [sessionA, sessionB] = await Promise.all([promiseA, promiseB]);
+            expect(admissionOrder).toEqual(['A', 'B']);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            sessionA.release();
+            sessionB.release();
+        } finally {
+            availableBytes = 24 * GiB;
+            await Promise.allSettled([
+                promiseA?.then((session) => session.release()),
+                promiseB?.then((session) => session.release()),
+            ]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('reaps a dead waiter so it does not block subsequent admissions', async () => {
+        const root = fixtureRoot('dead-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        mkdirSync(queueRoot, { recursive: true });
+        const deadPath = join(queueRoot, 'dead.json');
+        writeFileSync(
+            deadPath,
+            JSON.stringify({
+                token: 'dead',
+                pid: 2 ** 22 + 12_345,
+                cwd: 'fixture',
+                command: 'fixture',
+                startedAt: 'Mon Nov  9 10:00:00 2026',
+                processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                sequence: 1,
+                enqueuedAt: Date.now() - 10_000,
+                requiredRssBytes: 8 * GiB,
+                memoryReserveBytes: 2 * GiB,
+            })
+        );
+        try {
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 4 * GiB,
+                totalMemoryBytes: 24 * GiB,
+            });
+
+            expect(existsSync(deadPath)).toBe(false);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            session.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('does not let an infeasible older waiter deadlock smaller runnable jobs and cleans up on error', async () => {
+        const root = fixtureRoot('infeasible-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let aAvailableBytes: number | undefined = 6 * GiB;
+        const aWaits: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 20 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                memorySampler: () => aAvailableBytes,
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            });
+
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(existsSync(queueRoot)).toBe(true);
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            const sessionB = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 6 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                waitIntervalMs: 10,
+            });
+            sessionB.release();
+
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            aAvailableBytes = undefined;
+            await expect(promiseA).rejects.toThrow('available memory could not be measured');
+            expect(readdirSync(queueRoot)).toEqual([]);
+        } finally {
+            aAvailableBytes = undefined;
+            await Promise.allSettled([promiseA]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('does not let an older waiter needing exact totalMemoryBytes deadlock smaller runnable jobs', async () => {
+        const root = fixtureRoot('exact-capacity-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let aAvailableBytes: number | undefined = 6 * GiB;
+        const aWaits: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 14 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                memorySampler: () => aAvailableBytes,
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            });
+
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            const sessionB = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 6 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                waitIntervalMs: 10,
+            });
+            sessionB.release();
+
+            aAvailableBytes = undefined;
+            await expect(promiseA).rejects.toThrow('available memory could not be measured');
+            expect(readdirSync(queueRoot)).toEqual([]);
+        } finally {
+            aAvailableBytes = undefined;
+            await Promise.allSettled([promiseA]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.each([
+        ['invalid JSON', '{ not json'],
+        [
+            'invalid schema',
+            JSON.stringify({
+                token: 'bad-schema',
+                pid: process.pid,
+                processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                sequence: 0,
+                enqueuedAt: Date.now(),
+                requiredRssBytes: 8 * 1024 ** 3,
+                memoryReserveBytes: 2 * 1024 ** 3,
+            }),
+        ],
+    ])('reaps a corrupt waiter file (%s) and ignores directories named like a waiter', async (_label, content) => {
+        const root = fixtureRoot('corrupt-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        const directoryPath = join(queueRoot, 'dir.json');
+        mkdirSync(directoryPath, { recursive: true });
+        const keptPath = join(directoryPath, 'kept.txt');
+        writeFileSync(keptPath, 'not ours');
+        const corruptPath = join(queueRoot, 'corrupt.json');
+        writeFileSync(corruptPath, content);
+        const liveWaiterHost: ProcessTreeHost = {
+            platform: () => 'linux',
+            processTable: () => [],
+            processStartedAt: (pid) => (pid === process.pid ? 'Mon Nov  9 10:00:00 2026' : undefined),
+            terminateWindowsTree: () => undefined,
+            kill: () => true,
+        };
+        try {
+            expect(isSameProcess(process.pid, 'Mon Nov  9 10:00:00 2026', liveWaiterHost)).toBe(true);
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 4 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                processHost: liveWaiterHost,
+            });
+
+            expect(existsSync(corruptPath)).toBe(false);
+            expect(existsSync(keptPath)).toBe(true);
+            session.release();
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -1333,6 +1581,15 @@ describe('linux memory sampling', () => {
     it('caps host availability at the cgroup remainder', () => {
         expect(parseCgroupAvailableBytes('8589934592', '2147483648')).toBe(6 * 1024 ** 3);
         expect(parseCgroupAvailableBytes('max', '2147483648')).toBeUndefined();
+    });
+
+    it('parses finite positive cgroup memory limits with parseCgroupLimitBytes', () => {
+        expect(parseCgroupLimitBytes('8589934592\n')).toBe(8 * 1024 ** 3);
+        expect(parseCgroupLimitBytes('max')).toBeUndefined();
+        expect(parseCgroupLimitBytes(String(2 ** 60))).toBeUndefined();
+        expect(parseCgroupLimitBytes('0')).toBeUndefined();
+        expect(parseCgroupLimitBytes('-1024')).toBeUndefined();
+        expect(parseCgroupLimitBytes('not-a-number')).toBeUndefined();
     });
 });
 
@@ -7678,6 +7935,48 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                 rmSync(repoRoot, { recursive: true, force: true });
             }
         });
+
+        it('preserves the stored receipt when --recover is refused before start for disk pressure', async () => {
+            const fixture = staleReceiptLane('recover-admission-pressure', ['test:run', 'test.spec.ts']);
+            const originalReceipt: GuardFailureReceipt = {
+                ...fixture.receipt,
+                census: 'original census',
+            };
+            writeGuardFailureReceipt(fixture.repoRoot, originalReceipt);
+            try {
+                const code = await runGuardCli(['--recover'], {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () =>
+                        fakeResult({
+                            code: null,
+                            reason: 'pressure',
+                            refusedBeforeStart: true,
+                            durationMs: 0,
+                        }),
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+
+                expect(code).toBe(1);
+                const stored = readGuardFailureReceipt(fixture.repoRoot, fixture.laneName);
+                expect(stored).toEqual(originalReceipt);
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
+
+        it('rejects a fractional inherited SOURDAW_GUARD_DISK_RESERVE_MIB before starting the command', async () => {
+            await expect(
+                runGuardedCommand({
+                    command: process.execPath,
+                    args: ['-e', ''],
+                    profile: 'focused',
+                    env: { ...process.env, SOURDAW_GUARD_DISK_RESERVE_MIB: '1.5' },
+                })
+            ).rejects.toThrow('disk reserve SOURDAW_GUARD_DISK_RESERVE_MIB must be a positive safe integer MiB count');
+        });
     });
 });
 
@@ -7819,6 +8118,594 @@ describe('guard before node_modules exists', { timeout: GUARDED_CASE_TIMEOUT_MS 
             expect(readGuardFailureReceipt(primary, 'fix--no-modules')).toBeUndefined();
         } finally {
             rmSync(sandbox, { recursive: true, force: true });
+        }
+    });
+});
+
+function restoreEnvVar(name: string, value: string | undefined): void {
+    if (value === undefined) {
+        delete process.env[name];
+        return;
+    }
+    process.env[name] = value;
+}
+
+describe('shared admission root', () => {
+    it('strips trailing slashes and preserves root for darwin', () => {
+        expect(
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => ({ status: 0, stdout: '/var/folders/ab/cd/T///\n' }),
+            })
+        ).toBe('/var/folders/ab/cd/T');
+        expect(
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => ({ status: 0, stdout: '///\n' }),
+            })
+        ).toBe('/');
+        expect(
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => ({ status: 0, stdout: '/' }),
+            })
+        ).toBe('/');
+    });
+
+    it.each([
+        ['non-zero status', { status: 1, stdout: '/var/folders/ab/cd/T\n' }],
+        ['error present', { status: 0, stdout: '/var/folders/ab/cd/T\n', error: new Error('ENOENT') }],
+        ['non-string stdout', { status: 0, stdout: null }],
+        ['empty output', { status: 0, stdout: '   \n' }],
+        ['non-absolute path', { status: 0, stdout: 'relative/path\n' }],
+        ['embedded NUL', { status: 0, stdout: '/tmp/a\0b' }],
+        ['embedded CR', { status: 0, stdout: '/tmp/a\rb' }],
+        ['embedded LF', { status: 0, stdout: '/tmp/a\nb' }],
+    ])('throws on invalid darwin DARWIN_USER_TEMP_DIR (%s)', (_label, result) => {
+        expect(() =>
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => result,
+            })
+        ).toThrow(/cannot determine shared macOS admission root/);
+    });
+
+    it('returns /tmp on linux regardless of TMPDIR, TMP, and TEMP', () => {
+        expect(
+            defaultAdmissionRoot({
+                platform: 'linux',
+                env: {
+                    TMPDIR: '/custom/tmpdir',
+                    TMP: '/custom/tmp',
+                    TEMP: '/custom/temp',
+                },
+            })
+        ).toBe('/tmp');
+    });
+
+    it('prefers LOCALAPPDATA, then SystemRoot, then windir on win32 and throws when unset', () => {
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local',
+                    SystemRoot: 'C:\\Windows',
+                    windir: 'C:\\WinAlt',
+                    TMPDIR: 'D:\\override',
+                    TMP: 'D:\\override',
+                    TEMP: 'D:\\override',
+                },
+            })
+        ).toBe(win32.join('C:\\Users\\Alice\\AppData\\Local', 'Temp'));
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: '',
+                    SystemRoot: 'C:\\Windows',
+                    windir: 'C:\\WinAlt',
+                    TMPDIR: 'D:\\override',
+                },
+            })
+        ).toBe(win32.join('C:\\Windows', 'Temp'));
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    windir: 'C:\\WinAlt',
+                    TMP: 'D:\\override',
+                },
+            })
+        ).toBe(win32.join('C:\\WinAlt', 'Temp'));
+
+        expect(() =>
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    TMPDIR: 'D:\\override',
+                    TMP: 'D:\\override',
+                    TEMP: 'D:\\override',
+                },
+            })
+        ).toThrow(/LOCALAPPDATA, SystemRoot, and windir/);
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: '   ',
+                    SystemRoot: 'rel\\dir',
+                    windir: 'C:\\Windows',
+                },
+            })
+        ).toBe(win32.join('C:\\Windows', 'Temp'));
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: 'C:\\a\nb',
+                    SystemRoot: '',
+                    windir: 'C:\\WinAlt',
+                },
+            })
+        ).toBe(win32.join('C:\\WinAlt', 'Temp'));
+
+        expect(() =>
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: '   ',
+                    SystemRoot: 'rel\\dir',
+                    windir: 'C:\\a\nb',
+                },
+            })
+        ).toThrow(/LOCALAPPDATA, SystemRoot, and windir/);
+
+        expect(() =>
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: '\\temp',
+                    SystemRoot: '/temp',
+                    windir: 'C:\\a\tb',
+                },
+            })
+        ).toThrow(/LOCALAPPDATA, SystemRoot, and windir/);
+    });
+
+    it('ignores TMPDIR, TMP, and TEMP on the current host', () => {
+        const dirA = fixtureRoot('host-root-a');
+        const dirB = fixtureRoot('host-root-b');
+        const saved = {
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const rootA = defaultAdmissionRoot();
+
+            process.env.TMPDIR = dirB;
+            process.env.TMP = dirB;
+            process.env.TEMP = dirB;
+            const rootB = defaultAdmissionRoot();
+
+            expect(rootA).toBe(rootB);
+            expect(rootA).not.toBe(dirA);
+            expect(rootA).not.toBe(dirB);
+            expect(rootA.startsWith(`${dirA}${sep}`)).toBe(false);
+            expect(rootA.startsWith(`${dirB}${sep}`)).toBe(false);
+        } finally {
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it('uses SOURDAW_RESOURCE_ROOT for lock and session when root is omitted', async () => {
+        const explicitRoot = fixtureRoot('explicit-admission');
+        const dirA = fixtureRoot('override-a');
+        const dirB = fixtureRoot('override-b');
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            [RESOURCE_SESSION_ENV]: process.env[RESOURCE_SESSION_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            process.env[RESOURCE_ROOT_ENV] = explicitRoot;
+            delete process.env[RESOURCE_SESSION_ENV];
+
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const lock = acquireResourceLock({ command: 'shared admission test' });
+            try {
+                expect(lock.path.startsWith(`${explicitRoot}${sep}`)).toBe(true);
+            } finally {
+                lock.release();
+            }
+
+            process.env.TMPDIR = dirB;
+            process.env.TMP = dirB;
+            process.env.TEMP = dirB;
+            const session = await enterResourceSession({
+                availableMemoryBytes: abundantMemoryBytes,
+                requiredRssBytes: 256 * 1024 ** 2,
+                command: 'shared admission test',
+            });
+            try {
+                expect(session.root).toBe(explicitRoot);
+                expect(session.reservationPath.startsWith(`${explicitRoot}${sep}`)).toBe(true);
+                expect(existsSync(session.reservationPath)).toBe(true);
+            } finally {
+                session.release();
+            }
+
+            expect(readdirSync(dirA)).toEqual([]);
+            expect(readdirSync(dirB)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar(RESOURCE_SESSION_ENV, saved[RESOURCE_SESSION_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(explicitRoot, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it('shares acquireResourceLock across TMPDIR overrides when SOURDAW_RESOURCE_ROOT is unset', () => {
+        const sharedDir = fixtureRoot('shared-lock');
+        const dirA = fixtureRoot('lock-tmpdir-a');
+        const dirB = fixtureRoot('lock-tmpdir-b');
+        const admissionRootPorts = {
+            platform: 'darwin' as const,
+            readDarwinUserTempDir: () => ({ status: 0, stdout: `${sharedDir}/\n` }),
+        };
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            delete process.env[RESOURCE_ROOT_ENV];
+
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const first = acquireResourceLock({ command: 'shared lock a', admissionRootPorts });
+            try {
+                expect(first.path).toBe(join(sharedDir, 'sourdaw-validation.lock'));
+
+                process.env.TMPDIR = dirB;
+                process.env.TMP = dirB;
+                process.env.TEMP = dirB;
+                expect(() => acquireResourceLock({ command: 'shared lock b', admissionRootPorts })).toThrow(
+                    /validation is busy/
+                );
+            } finally {
+                first.release();
+            }
+
+            expect(readdirSync(dirA)).toEqual([]);
+            expect(readdirSync(dirB)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(sharedDir, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it('shares enterResourceSession waiter coordination across TMPDIR overrides when SOURDAW_RESOURCE_ROOT is unset', async () => {
+        const sharedDir = fixtureRoot('shared-session');
+        const dirA = fixtureRoot('session-tmpdir-a');
+        const dirB = fixtureRoot('session-tmpdir-b');
+        const admissionRootPorts = {
+            platform: 'darwin' as const,
+            readDarwinUserTempDir: () => ({ status: 0, stdout: `${sharedDir}/\n` }),
+        };
+        const requiredRssBytes = 512 * 1024 ** 2;
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            [RESOURCE_SESSION_ENV]: process.env[RESOURCE_SESSION_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            delete process.env[RESOURCE_ROOT_ENV];
+            delete process.env[RESOURCE_SESSION_ENV];
+
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const first = await enterResourceSession({
+                admissionRootPorts,
+                requiredRssBytes,
+                availableMemoryBytes: requiredRssBytes + 64 * 1024 ** 2,
+                memoryReserveBytes: 0,
+                activeRssSampler: () => 0,
+                waitIntervalMs: 10,
+                command: 'shared session a',
+            });
+            let secondWaited = false;
+            let second: Awaited<ReturnType<typeof enterResourceSession>> | undefined;
+            try {
+                expect(first.root).toBe(sharedDir);
+                expect(existsSync(first.reservationPath)).toBe(true);
+
+                process.env.TMPDIR = dirB;
+                process.env.TMP = dirB;
+                process.env.TEMP = dirB;
+                second = await enterResourceSession({
+                    admissionRootPorts,
+                    requiredRssBytes,
+                    availableMemoryBytes: requiredRssBytes + 64 * 1024 ** 2,
+                    memoryReserveBytes: 0,
+                    activeRssSampler: () => 0,
+                    waitIntervalMs: 10,
+                    command: 'shared session b',
+                    onWait: () => {
+                        secondWaited = true;
+                        first.release();
+                    },
+                });
+                expect(secondWaited).toBe(true);
+                expect(second.root).toBe(sharedDir);
+                expect(second.reservationPath.startsWith(`${sharedDir}${sep}`)).toBe(true);
+            } finally {
+                second?.release();
+                first.release();
+            }
+
+            expect(readdirSync(dirA)).toEqual([]);
+            expect(readdirSync(dirB)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar(RESOURCE_SESSION_ENV, saved[RESOURCE_SESSION_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(sharedDir, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it('leaves admissionRoot undefined in runGuardCli when SOURDAW_RESOURCE_ROOT is unset', async () => {
+        const dirA = fixtureRoot('cli-no-root');
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            delete process.env[RESOURCE_ROOT_ENV];
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+
+            let seenAdmissionRoot: string | undefined = 'sentinel';
+            const errors: string[] = [];
+            const code = await runGuardCli(['--', 'pnpm', 'test:run', 'x.spec.ts'], {
+                detectLane: () => undefined,
+                assertModulesPreflight: () => undefined,
+                runCommand: async (input) => {
+                    seenAdmissionRoot = input.admissionRoot;
+                    return {
+                        code: 0,
+                        signal: null,
+                        durationMs: 1,
+                        peakRssBytes: 0,
+                        maxRssBytes: input.maxRssBytes ?? 0,
+                        output: '',
+                        omittedBytes: 0,
+                    };
+                },
+                log: () => undefined,
+                error: (line) => errors.push(line),
+            });
+            expect(code, errors.join('\n')).toBe(0);
+            expect(seenAdmissionRoot).toBeUndefined();
+            expect(readdirSync(dirA)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(dirA, { recursive: true, force: true });
+        }
+    });
+
+    it(
+        'isolates child temp dirs while using SOURDAW_RESOURCE_ROOT across TMPDIR overrides',
+        { timeout: 30_000 },
+        async () => {
+            const sharedDir = fixtureRoot('guarded-shared');
+            const dirA = fixtureRoot('guarded-tmpdir-a');
+            const dirB = fixtureRoot('guarded-tmpdir-b');
+            const probe = [
+                "const fs = process.getBuiltinModule('node:fs');",
+                "const os = process.getBuiltinModule('node:os');",
+                "const path = process.getBuiltinModule('node:path');",
+                'const resourceRoot = process.env.SOURDAW_RESOURCE_ROOT;',
+                'const sessionToken = process.env.SOURDAW_RESOURCE_SESSION;',
+                "const reservationExists = resourceRoot && sessionToken ? fs.existsSync(path.join(resourceRoot, 'sourdaw-validation.reservations', `${sessionToken}.json`)) : false;",
+                'console.log(JSON.stringify({',
+                '  resourceRoot,',
+                '  reservationExists,',
+                '  tmpdir: process.env.TMPDIR,',
+                '  tmp: process.env.TMP,',
+                '  temp: process.env.TEMP,',
+                '  osTmpdir: os.tmpdir(),',
+                '}));',
+            ].join(' ');
+            const saved = {
+                [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+                [RESOURCE_SESSION_ENV]: process.env[RESOURCE_SESSION_ENV],
+                SOURDAW_PROCESS_SESSION: process.env.SOURDAW_PROCESS_SESSION,
+                TMPDIR: process.env.TMPDIR,
+                TMP: process.env.TMP,
+                TEMP: process.env.TEMP,
+            };
+
+            const runWithTempDir = async (tempDir: string) => {
+                process.env[RESOURCE_ROOT_ENV] = sharedDir;
+                delete process.env[RESOURCE_SESSION_ENV];
+                delete process.env.SOURDAW_PROCESS_SESSION;
+                process.env.TMPDIR = tempDir;
+                process.env.TMP = tempDir;
+                process.env.TEMP = tempDir;
+
+                const result = await runGuardedCommand({
+                    command: process.execPath,
+                    args: ['-e', probe],
+                    profile: 'focused',
+                    storageRoot: join(sharedDir, 'storage'),
+                    availableMemoryBytes: abundantMemoryBytes,
+                    maxRssBytes: 512 * 1024 ** 2,
+                    showOutput: false,
+                });
+                expect(result.code, `output: ${result.output}`).toBe(0);
+                const lines = result.output
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter((line) => line.startsWith('{'));
+                const lastLine = lines.at(-1);
+                if (lastLine === undefined) {
+                    throw new Error('missing probe JSON output');
+                }
+                const parsed: unknown = JSON.parse(lastLine);
+                if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+                    throw new Error('probe JSON output must be an object');
+                }
+                const record = parsed as Record<string, unknown>;
+                if (typeof record.reservationExists !== 'boolean' || typeof record.osTmpdir !== 'string') {
+                    throw new TypeError('probe JSON output missing required fields');
+                }
+                return {
+                    resourceRoot: typeof record.resourceRoot === 'string' ? record.resourceRoot : undefined,
+                    reservationExists: record.reservationExists,
+                    tmpdir: typeof record.tmpdir === 'string' ? record.tmpdir : undefined,
+                    tmp: typeof record.tmp === 'string' ? record.tmp : undefined,
+                    temp: typeof record.temp === 'string' ? record.temp : undefined,
+                    osTmpdir: record.osTmpdir,
+                };
+            };
+
+            try {
+                const first = await runWithTempDir(dirA);
+                const second = await runWithTempDir(dirB);
+
+                expect(first.resourceRoot).toBe(sharedDir);
+                expect(second.resourceRoot).toBe(sharedDir);
+                expect(first.reservationExists).toBe(true);
+                expect(second.reservationExists).toBe(true);
+
+                expect(readdirSync(dirA)).toEqual([]);
+                expect(readdirSync(dirB)).toEqual([]);
+
+                for (const run of [first, second]) {
+                    expect(run.tmpdir).toBe(run.osTmpdir);
+                    expect(run.tmp).toBe(run.osTmpdir);
+                    expect(run.temp).toBe(run.osTmpdir);
+                    expect(run.osTmpdir).not.toBe(dirA);
+                    expect(run.osTmpdir).not.toBe(dirB);
+                    expect(run.osTmpdir).not.toBe(sharedDir);
+                }
+                expect(first.osTmpdir).not.toBe(second.osTmpdir);
+            } finally {
+                restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+                restoreEnvVar(RESOURCE_SESSION_ENV, saved[RESOURCE_SESSION_ENV]);
+                restoreEnvVar('SOURDAW_PROCESS_SESSION', saved.SOURDAW_PROCESS_SESSION);
+                restoreEnvVar('TMPDIR', saved.TMPDIR);
+                restoreEnvVar('TMP', saved.TMP);
+                restoreEnvVar('TEMP', saved.TEMP);
+                rmSync(sharedDir, { recursive: true, force: true });
+                rmSync(dirA, { recursive: true, force: true });
+                rmSync(dirB, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it('validates explicit empty or whitespace admission roots and falls through on empty env', () => {
+        const sharedDir = fixtureRoot('empty-env-shared');
+        const portsRoot = fixtureRoot('ports-env-root');
+        const dirA = fixtureRoot('empty-env-a');
+        const admissionRootPorts = {
+            platform: 'darwin' as const,
+            readDarwinUserTempDir: () => ({ status: 0, stdout: `${sharedDir}/\n` }),
+        };
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+
+            process.env[RESOURCE_ROOT_ENV] = '';
+            const lock = acquireResourceLock({ command: 'empty env root', admissionRootPorts });
+            try {
+                expect(lock.path).toBe(join(sharedDir, 'sourdaw-validation.lock'));
+            } finally {
+                lock.release();
+            }
+            expect(readdirSync(dirA)).toEqual([]);
+
+            process.env[RESOURCE_ROOT_ENV] = '   ';
+            expect(() => acquireResourceLock({ command: 'whitespace env root', admissionRootPorts })).toThrow(
+                /whitespace-only/
+            );
+
+            delete process.env[RESOURCE_ROOT_ENV];
+            expect(() => acquireResourceLock({ root: '', command: 'empty explicit root' })).toThrow(
+                /must not be empty/
+            );
+            expect(() => acquireResourceLock({ root: '   ', command: 'whitespace explicit root' })).toThrow(
+                /whitespace-only/
+            );
+
+            process.env[RESOURCE_ROOT_ENV] = sharedDir;
+            const portsLock = acquireResourceLock({
+                command: 'ports env override',
+                admissionRootPorts: {
+                    ...admissionRootPorts,
+                    env: { [RESOURCE_ROOT_ENV]: portsRoot },
+                },
+            });
+            try {
+                expect(portsLock.path).toBe(join(portsRoot, 'sourdaw-validation.lock'));
+            } finally {
+                portsLock.release();
+            }
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(sharedDir, { recursive: true, force: true });
+            rmSync(portsRoot, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
         }
     });
 });

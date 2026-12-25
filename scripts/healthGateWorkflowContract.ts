@@ -125,6 +125,7 @@ const NATIVE_WINDOWS_CRATE_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+const GUARD_STORAGE_MACOS_STEPS = [...SETUP_NODE, 'Run guard storage census specs'] as const;
 const HOSTED_INSTALLER_SYSTEMD_STEP = 'Hosted installer systemd proof';
 const SIZE_BASELINE_BASE_STEP = 'Resolve the Nightly size baseline base';
 const SIZE_BASELINE_STEP = 'Size baseline only shrinks';
@@ -224,6 +225,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     },
     'quantum-measurements.yml': {
         measure: [
+            'Checkout workflow control',
             'Checkout source head',
             'Set up pnpm',
             'Set up Node',
@@ -253,7 +255,14 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
     },
     'health-gates.yml': {
-        scope: [...SETUP_PNPM_NODE, 'Check changed files early', 'Plan affected checks', 'Upload scope manifest'],
+        scope: [
+            'Checkout',
+            'Fetch planning history',
+            ...SETUP_PNPM_NODE.slice(1),
+            'Check changed files early',
+            'Plan affected checks',
+            'Upload scope manifest',
+        ],
         validation: null,
         gate: ['Require selected checks to succeed'],
     },
@@ -296,6 +305,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-linux': [...NATIVE_LINUX_STEPS, ...NATIVE_LINUX_GUEST_STEPS],
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
+        'guard-storage-macos': GUARD_STORAGE_MACOS_STEPS,
         'dependency-review': ['Review dependency changes'],
         'pr-secrets': [
             'Checkout trusted scanner',
@@ -365,6 +375,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-linux': [...NATIVE_LINUX_STEPS, ...NATIVE_LINUX_GUEST_STEPS],
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
+        'guard-storage-macos': GUARD_STORAGE_MACOS_STEPS,
         e2e: SHARDED_BROWSER_STEPS,
         'browser-ai-webgpu': [...SETUP_PNPM_NODE, 'Install Chromium', 'Run Browser AI WebGPU admission'],
         'desktop-measure': DESKTOP_MEASURE_STEPS,
