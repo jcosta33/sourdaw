@@ -1841,7 +1841,11 @@ describe('project directory save and cold Recent open', () => {
             timestamp: Date.now(),
             reverted: false,
         });
-        projectStores.projectStore.set({ ...projectStores.projectStore.value, dirty: false });
+        const currentProject = projectStores.projectStore.value;
+        if (!currentProject) {
+            throw new Error('Expected projectStore state to be initialized');
+        }
+        projectStores.projectStore.set({ ...currentProject, dirty: false });
         const blankProjectId = projectStores.projectStore.value?.projectId;
         const blankRootIdentity = crdt.captureProjectRootIdentity();
         const { actionHistoryStore } = await import('#/modules/CrdtDocument/stores');
@@ -1966,7 +1970,11 @@ describe('project directory save and cold Recent open', () => {
         folder.bindFail = false;
 
         folder.permission = false;
-        projectStores.projectStore.set({ ...projectStores.projectStore.value, dirty: true });
+        const reopenedProject = projectStores.projectStore.value;
+        if (!reopenedProject) {
+            throw new Error('Expected projectStore state to be initialized');
+        }
+        projectStores.projectStore.set({ ...reopenedProject, dirty: true });
         expect(await project.saveProject({ requestFolderSelection: true })).toBe(false);
         expect(projectStores.projectStore.value?.dirty).toBe(true);
     }, 70_000);
