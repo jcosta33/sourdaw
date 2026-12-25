@@ -7,7 +7,8 @@ test.describe('Toaster Euclid fill', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
     });
 
     test('Toast applies 3 of 8 hits on Kick steps 1, 4, and 6', async ({ page }) => {

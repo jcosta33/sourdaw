@@ -2706,9 +2706,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // shape as GrandBoule's, so it stays unbound rather than guessed.
             'native-scoring': 1,
             fermenter: 8,
-            // The morph position in ToasterPanel is persisted kit state, not a
-            // DSP descriptor parameter, so its range input has no parameter id.
-            toaster: 1,
+            toaster: 0,
             levain: 1,
             gluten: 0,
             // The one pre-existing blind knob, plus the two XY morph crosshair

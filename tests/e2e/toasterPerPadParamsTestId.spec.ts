@@ -44,7 +44,9 @@ test('Rye 909 capabilities follow pad selection and preserve values', async ({ p
     await page.getByRole('button', { name: 'Trigger Clap', exact: true }).click();
     await expect(tone).toHaveAttribute('aria-disabled', 'true');
     await expect(tone).toHaveAttribute('title', 'Tone is unavailable for this pad sound');
-    await expect(page.getByText('Unavailable · 50%')).toBeVisible();
+    await expect(tone).toHaveAttribute('aria-valuetext', '50%');
+    await tone.focus();
+    await expect(page.getByRole('tooltip').getByText('Tone is unavailable for this pad sound')).toBeVisible();
     const clapTone = await tone.getAttribute('aria-valuenow');
     await tone.focus();
     await page.keyboard.press('ArrowUp');

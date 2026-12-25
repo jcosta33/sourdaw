@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement } from 'react';
 
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
 
@@ -17,7 +17,7 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { DeviceControlReason } from './DeviceControlReason';
 
 type DevicePresetSlotChoices = {
-    /** Names the button that opens the list, and so the list. */
+    /** What the name's button does, such as "choose pattern". It is said after the current name. */
     label: string;
     items: readonly { id: string; name: string }[];
     chosenId: string;
@@ -91,21 +91,19 @@ const StepKey = ({ label, icon: Icon, onStep, disabled, disabledReason }: StepKe
     );
 };
 
+const NAME_CLASS_NAME =
+    'min-w-0 flex-1 translate-y-[0.5px] truncate text-center text-[12.5px] font-[450] leading-7 text-text-primary';
+
 /** The name, which says itself to a screen reader when it changes. */
-const SlotName = ({ name, id }: { name: string; id?: string }): ReactElement => (
-    <span
-        id={id}
-        aria-live="polite"
-        title={name}
-        className="min-w-0 flex-1 translate-y-[0.5px] truncate text-center text-[12.5px] font-[450] leading-7 text-text-primary"
-    >
+const SlotName = ({ name }: { name: string }): ReactElement => (
+    <span aria-live="polite" title={name} className={NAME_CLASS_NAME}>
         {name}
     </span>
 );
 
 /**
- * The name as a button over its list. It lies flat: the slot is already pressed in. Its own name stays the same
- * while the current one describes it, so a change of name is said once, by the live region.
+ * The name as a button over its list. It lies flat: the slot is already pressed in. A button's children are read
+ * as presentation, so the region that says a new name stays beside it, out of sight.
  */
 const ChoiceName = ({
     name,
@@ -115,10 +113,8 @@ const ChoiceName = ({
     name: string;
     choices: DevicePresetSlotChoices;
     disabled: boolean;
-}): ReactElement => {
-    const nameId = useId();
-
-    return (
+}): ReactElement => (
+    <>
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
                 <Button
@@ -126,11 +122,13 @@ const ChoiceName = ({
                     variant="bare"
                     size="bare"
                     className="flex h-7 min-w-0 flex-1 rounded-micro disabled:opacity-100"
-                    aria-label={choices.label}
-                    aria-describedby={nameId}
+                    // The name on screen comes first, so that speaking it reaches the button.
+                    aria-label={`${name}, ${choices.label}`}
                     disabled={disabled}
                 >
-                    <SlotName name={name} id={nameId} />
+                    <span title={name} className={NAME_CLASS_NAME}>
+                        {name}
+                    </span>
                 </Button>
             </DropdownMenuTrigger>
             {/* The list stands on the box's left edge and is at least as wide as the box. */}
@@ -148,8 +146,11 @@ const ChoiceName = ({
                 </DropdownMenuRadioGroup>
             </DropdownMenuContent>
         </DropdownMenu>
-    );
-};
+        <span aria-live="polite" className="sr-only">
+            {name}
+        </span>
+    </>
+);
 
 /** What a device is on, such as a preset or a pattern, between the keys that step to its neighbours. */
 export const DevicePresetSlot = ({
