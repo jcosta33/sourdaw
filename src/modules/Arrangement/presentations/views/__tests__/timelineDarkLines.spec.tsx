@@ -20,12 +20,12 @@ const toHex = (color: string): string => {
     if (!parsed) {
         throw new Error(`unreadable colour ${color}`);
     }
-    const [red, green, blue] = parsed.map((channel) =>
+    const channels = parsed.map((channel) =>
         Math.round(channel * 255)
             .toString(16)
             .padStart(2, '0')
     );
-    return `#${red}${green}${blue}`;
+    return `#${channels.slice(0, 3).join('')}`;
 };
 
 /** The first capture of `pattern` in `classes`, or a failure naming both. */

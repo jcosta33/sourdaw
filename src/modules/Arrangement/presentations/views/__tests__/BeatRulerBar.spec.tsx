@@ -400,7 +400,7 @@ describe('BeatRulerBar', () => {
             const [id, frame] = vi.mocked(animationScheduler.register).mock.calls.at(-1)!;
 
             playheadPositionRef.current = 10;
-            frame(0);
+            frame(0, 0);
 
             expect(lines.at(-1)).toEqual([120, 0, 1, 22]);
             expect(animationScheduler.unregister).not.toHaveBeenCalledWith(id);

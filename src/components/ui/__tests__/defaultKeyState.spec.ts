@@ -4,12 +4,15 @@ import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-// A key that turns from `ghost` to `default` is drawn pressed in only when one of these announces it on or open.
+// A `default` key is drawn at rest, and only these announce it on or open and press it in.
 const STATE_ATTRIBUTES = ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-expanded'];
 
-// Here the condition says whether the key can be used, which `disabled` announces. It is not an on state.
-const AVAILABILITY_KEYS = [
+// Keys whose condition is not an on state, so there is nothing to announce.
+const EXCUSED_KEYS = [
+    // Whether the key can be used, which `disabled` announces.
     "modules/AiRuntime/presentations/components/AgentRunDecisionControls.tsx: isAvailable ? 'default' : 'ghost'",
+    // The tone of the confirm button.
+    "infra/dialogService/ConfirmDialog.tsx: isDanger ? 'destructive' : 'default'",
 ];
 
 const sourceRoot = resolve(process.cwd(), 'src');
@@ -39,11 +42,11 @@ type Key = {
     readonly state: string | undefined;
 };
 
-/** Every `Button` in the file whose `variant` picks between `default` and `ghost` by a condition. */
-function switchingKeys(path: string): Key[] {
+/** Every `Button` in the file whose `variant` picks `default` by a condition. */
+function conditionalDefaultKeys(path: string): Key[] {
     const source = readFileSync(path, 'utf8');
     // Parsing is the slow part, and a file without the word has no such key.
-    if (!source.includes('ghost')) {
+    if (!source.includes('default')) {
         return [];
     }
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -62,8 +65,7 @@ function switchingKeys(path: string): Key[] {
         if (variant === undefined || !ts.isJsxExpression(variant) || variant.expression === undefined) {
             return;
         }
-        const named = stringsIn(variant.expression);
-        if (!named.includes('default') || !named.includes('ghost')) {
+        if (ts.isStringLiteralLike(variant.expression) || !stringsIn(variant.expression).includes('default')) {
             return;
         }
 
@@ -80,12 +82,12 @@ function switchingKeys(path: string): Key[] {
     return keys;
 }
 
-describe('a key that turns from ghost to default', () => {
-    const keys = sourceFiles(sourceRoot).flatMap(switchingKeys);
+describe('a key that turns default', () => {
+    const keys = sourceFiles(sourceRoot).flatMap(conditionalDefaultKeys);
 
     it('says it is on or open, so that it is drawn pressed in', () => {
         const unannounced = keys
-            .filter((key) => key.state === undefined && !AVAILABILITY_KEYS.includes(`${key.file}: ${key.condition}`))
+            .filter((key) => key.state === undefined && !EXCUSED_KEYS.includes(`${key.file}: ${key.condition}`))
             .map((key) => `${key.file}:${key.line}`);
 
         expect(unannounced).toEqual([]);
@@ -102,6 +104,6 @@ describe('a key that turns from ghost to default', () => {
     it('excuses only keys that are still there', () => {
         const found = keys.filter((key) => key.state === undefined).map((key) => `${key.file}: ${key.condition}`);
 
-        expect(AVAILABILITY_KEYS.filter((excused) => !found.includes(excused))).toEqual([]);
+        expect(EXCUSED_KEYS.filter((excused) => !found.includes(excused))).toEqual([]);
     });
 });

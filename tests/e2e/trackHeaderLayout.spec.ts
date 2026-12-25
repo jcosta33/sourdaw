@@ -676,7 +676,7 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
 async function expectOneLineRowBesideScrollbar(page: Page, app: FrameLocator, audio: Locator, midi: Locator) {
     await expectOneLineRow(page, app, audio, midi);
     const scroller = app.getByRole('grid', { name: 'Track list', exact: true }).locator('..');
-    await scroller.evaluate((element) => {
+    await scroller.evaluate((element: HTMLElement) => {
         element.style.paddingRight = `${Math.max(0, 11 - (element.offsetWidth - element.clientWidth))}px`;
     });
     await expect.poll(async () => (await bounds(scroller)).width - (await bounds(audio)).width).toBeCloseTo(11, 1);
@@ -1434,7 +1434,7 @@ async function expectWholeRowAcrossWidths(page: Page, app: FrameLocator, scale: 
     const reserved = await app
         .getByRole('grid', { name: 'Track list', exact: true })
         .locator('..')
-        .evaluate((element) => element.offsetWidth - element.clientWidth);
+        .evaluate((element: HTMLElement) => element.offsetWidth - element.clientWidth);
     for (const width of [205, 207, 206, 205 + reserved, 207 + reserved, 206 + reserved]) {
         await dragColumn(page, app, scale, [width], async () => {
             await expect(handle).toHaveAttribute('aria-valuenow', String(width));

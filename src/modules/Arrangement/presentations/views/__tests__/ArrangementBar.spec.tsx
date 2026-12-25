@@ -23,7 +23,8 @@ vi.mock('../../../stores/markerStore', () => ({
 // Add, delete, rename, move, resize, recolour and reorder dispatch through the
 // command path (#4617); the assertions below pin the dispatched actions, not
 // the bare use cases.
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
 }));
 
@@ -54,14 +55,14 @@ const setSections = (sections: ArrangementSection[]) => {
 // Capture the window mousemove/mouseup listeners a drag attaches, so we can
 // drive the drag-commit math. ArrangementBar adds listeners on mousedown.
 const captureWindowListeners = () => {
-    const moves: Array<(e: { clientX: number }) => void> = [];
-    const ups: Array<(e: { button: number }) => void> = [];
+    const moves: Array<(event: MouseEvent) => void> = [];
+    const ups: Array<(event: MouseEvent) => void> = [];
     const addSpy = vi.spyOn(window, 'addEventListener').mockImplementation(((
         type: string,
-        listener: (...args: never[]) => void
+        listener: (event: MouseEvent) => void
     ) => {
         if (type === 'mousemove') {
-            moves.push(listener as unknown as (e: { clientX: number }) => void);
+            moves.push(listener);
         } else if (type === 'mouseup') {
             ups.push(listener);
         }
@@ -70,12 +71,12 @@ const captureWindowListeners = () => {
     return {
         move: (clientX: number) => {
             for (const m of moves) {
-                m({ clientX });
+                m(new MouseEvent('mousemove', { clientX }));
             }
         },
         up: () => {
             for (const u of ups) {
-                u({ button: 0 });
+                u(new MouseEvent('mouseup', { button: 0 }));
             }
         },
         restore: () => {

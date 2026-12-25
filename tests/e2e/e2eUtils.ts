@@ -1,4 +1,4 @@
-import { type FrameLocator, type Locator, type Page } from '@playwright/test';
+import { type Frame, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { DIRECT_E2E_VIEWPORT_NAME } from '../../src/app/resolveAppComposition';
@@ -222,7 +222,7 @@ const ADD_TRACK_STEP_TIMEOUT_MS = 15_000;
  * Shows a track's variation lanes from its row menu; the row draws its variation key only while they
  * are shown. `root` is where the menu opens: the page, or the app frame.
  */
-export async function show_variation_lanes(root: Page | FrameLocator, row: Locator): Promise<void> {
+export async function show_variation_lanes(root: Page | Frame | FrameLocator, row: Locator): Promise<void> {
     await row.click({ button: 'right', position: { x: 8, y: 8 } });
     await root.getByRole('menuitemcheckbox', { name: 'Variation Lanes', exact: true }).click();
 }
