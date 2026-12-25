@@ -968,6 +968,13 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
             'parameter ids, so it declares no default.',
     },
     {
+        file: 'src/modules/Fermenter/models/FermenterEnvelopeShape.ts',
+        exportName: 'ENVELOPE_TIME_RANGES',
+        reason:
+            'The shortest and longest time of the attack, decay and release stages, for the envelope knobs, the ' +
+            'picture and its drag. Bounds keyed by stage name, so it declares no default.',
+    },
+    {
         file: 'src/modules/Crumbs/models/CrumbsParameterMap.ts',
         exportName: 'CRUMBS_PARAM_TARGETS',
         reason:
