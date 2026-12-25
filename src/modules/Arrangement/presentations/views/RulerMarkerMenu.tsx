@@ -84,7 +84,7 @@ const MarkerItems = ({ menu, markerColor, onClose, onRename, onColor, onDelete }
             Rename Marker
         </DawMenuButton>
         <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
-        <Row align="stretch" gap={1} className="px-2 pb-1">
+        <Row align="stretch" gap={1} className="px-2 pb-1.5">
             {MARKER_SWATCHES.map(({ label, ink, color }) => {
                 const isChosen = markerColor !== undefined && isSameMarkerLook(markerColor, color);
                 return (

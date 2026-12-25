@@ -31,7 +31,7 @@ type SectionColorSwatchesProps = {
 };
 
 const SectionColorSwatches = ({ shownColor, onPick, onClose }: SectionColorSwatchesProps): ReactElement => (
-    <Row align="stretch" gap={1} className="px-2 pb-1">
+    <Row align="stretch" gap={1} className="px-2 pb-1.5">
         {SECTION_COLORS.map((color) => (
             <DawSwatchButton
                 key={color}
