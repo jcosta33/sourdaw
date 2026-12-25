@@ -26,12 +26,9 @@ export function cgroupMemoryCandidates(): Array<readonly [string, string]> {
     const candidates: Array<readonly [string, string]> = [];
     const addHierarchy = (root: string, relativePath: string, limitName: string, usageName: string) => {
         const segments = relativePath.split('/').filter(Boolean);
-        while (true) {
-            candidates.push([join(root, ...segments, limitName), join(root, ...segments, usageName)]);
-            if (segments.length === 0) {
-                break;
-            }
-            segments.pop();
+        for (let depth = segments.length; depth >= 0; depth--) {
+            const dir = segments.slice(0, depth);
+            candidates.push([join(root, ...dir, limitName), join(root, ...dir, usageName)]);
         }
     };
     if (existsSync('/proc/self/cgroup')) {

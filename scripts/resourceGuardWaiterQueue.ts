@@ -57,6 +57,26 @@ export function waiterFitsIdleHost(waiter: WaiterRecord, hostCapacityBytes: numb
     return waiter.memoryReserveBytes + waiter.requiredRssBytes < hostCapacityBytes;
 }
 
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function isFinitePositive(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function isFiniteNonNegative(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function optionalString(value: unknown): string {
+    return typeof value === 'string' ? value : '';
+}
+
 export function parseWaiter(raw: string): ParsedWaiter {
     let parsed: unknown;
     try {
@@ -75,25 +95,25 @@ export function parseWaiter(raw: string): ParsedWaiter {
     const enqueuedAt = record.enqueuedAt;
     const requiredRssBytes = record.requiredRssBytes;
     const memoryReserveBytes = record.memoryReserveBytes;
-    if (typeof token !== 'string' || token.length === 0) {
+    if (!isNonEmptyString(token)) {
         return { status: 'invalid', reason: 'waiter token must be a non-empty string' };
     }
-    if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
+    if (!isPositiveSafeInteger(pid)) {
         return { status: 'invalid', reason: 'waiter pid must be a positive safe integer' };
     }
-    if (typeof waiterStartedAt !== 'string' || waiterStartedAt.length === 0) {
+    if (!isNonEmptyString(waiterStartedAt)) {
         return { status: 'invalid', reason: 'waiter processStartedAt must be a non-empty string' };
     }
-    if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) {
+    if (!isPositiveSafeInteger(sequence)) {
         return { status: 'invalid', reason: 'waiter sequence must be a positive safe integer' };
     }
     if (typeof enqueuedAt !== 'number' || !Number.isFinite(enqueuedAt)) {
         return { status: 'invalid', reason: 'waiter enqueuedAt must be a finite number' };
     }
-    if (typeof requiredRssBytes !== 'number' || !Number.isFinite(requiredRssBytes) || requiredRssBytes <= 0) {
+    if (!isFinitePositive(requiredRssBytes)) {
         return { status: 'invalid', reason: 'waiter requiredRssBytes must be a positive finite number' };
     }
-    if (typeof memoryReserveBytes !== 'number' || !Number.isFinite(memoryReserveBytes) || memoryReserveBytes < 0) {
+    if (!isFiniteNonNegative(memoryReserveBytes)) {
         return { status: 'invalid', reason: 'waiter memoryReserveBytes must be a non-negative finite number' };
     }
     return {
@@ -101,9 +121,9 @@ export function parseWaiter(raw: string): ParsedWaiter {
         waiter: {
             token,
             pid,
-            cwd: typeof record.cwd === 'string' ? record.cwd : '',
-            command: typeof record.command === 'string' ? record.command : '',
-            startedAt: typeof record.startedAt === 'string' ? record.startedAt : '',
+            cwd: optionalString(record.cwd),
+            command: optionalString(record.command),
+            startedAt: optionalString(record.startedAt),
             processStartedAt: waiterStartedAt,
             sequence,
             enqueuedAt,

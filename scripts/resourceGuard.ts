@@ -45,6 +45,7 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
 import {
     darwinExternalBorrowers,
     missedProcessHeirs,
@@ -90,7 +91,6 @@ import {
     storageRecoveryPorts,
     type StorageRecoveryHost,
 } from './resourceGuardStorageProcessProof.ts';
-import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
 import {
     blockingWaitersAhead,
     formatQueueWaitMessage,
