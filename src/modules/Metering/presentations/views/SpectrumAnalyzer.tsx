@@ -99,6 +99,33 @@ const drawLabels = (ctx: Canvas2D, plot: ScreenPlot, maxFreq: number): void => {
     ctx.textAlign = 'left';
 };
 
+const clampSpectrumDb = (rawDb: number): number => {
+    if (Number.isNaN(rawDb)) {
+        return -80;
+    }
+    return Math.max(-80, rawDb);
+};
+
+/**
+ * Anchors the left edge at 20 Hz only when two non-DC bins straddle it;
+ * never extrapolates from DC bin 0 on coarser FFTs.
+ */
+const interpolateMinDisplayDb = (bins: Float32Array<ArrayBuffer>, hzPerBin: number): number | null => {
+    const lowBin = Math.floor(MIN_DISPLAY_HZ / hzPerBin);
+    if (lowBin < 1 || lowBin + 1 >= bins.length || lowBin * hzPerBin >= MIN_DISPLAY_HZ) {
+        return null;
+    }
+    const low = bins[lowBin];
+    const high = bins[lowBin + 1];
+    if (low === undefined || high === undefined) {
+        return null;
+    }
+    const lowDb = clampSpectrumDb(low);
+    const highDb = clampSpectrumDb(high);
+    const fraction = (MIN_DISPLAY_HZ - lowBin * hzPerBin) / hzPerBin;
+    return lowDb + fraction * (highDb - lowDb);
+};
+
 /** Builds the tilted spectrum path once and strokes it wide then sharp. */
 const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceColor: string): void => {
     const binCount = spectrum.bins.length;
@@ -107,12 +134,11 @@ const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceCol
     }
 
     const hzPerBin = spectrum.sampleRate / 2 / binCount;
-    const clampDb = (rawDb: number): number => (Number.isNaN(rawDb) ? -80 : Math.max(-80, rawDb));
     let started = false;
 
     const plotPoint = (freq: number, rawDb: number): void => {
         const x = freqToLogX(freq, plot.width, spectrum.maxFreq);
-        const db = clampDb(rawDb);
+        const db = clampSpectrumDb(rawDb);
         // Perceptual tilt: +3dB/octave above 1kHz
         const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
         const y = dbToY(tiltedDb, plot.plotHeight);
@@ -126,18 +152,9 @@ const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceCol
     };
 
     ctx.beginPath();
-    // Anchor the left edge at 20 Hz only when two non-DC bins straddle it;
-    // never extrapolate from DC bin 0 on coarser FFTs.
-    const lowBin = Math.floor(MIN_DISPLAY_HZ / hzPerBin);
-    if (lowBin >= 1 && lowBin + 1 < binCount && lowBin * hzPerBin < MIN_DISPLAY_HZ) {
-        const low = spectrum.bins[lowBin];
-        const high = spectrum.bins[lowBin + 1];
-        if (low !== undefined && high !== undefined) {
-            const lowDb = clampDb(low);
-            const highDb = clampDb(high);
-            const fraction = (MIN_DISPLAY_HZ - lowBin * hzPerBin) / hzPerBin;
-            plotPoint(MIN_DISPLAY_HZ, lowDb + fraction * (highDb - lowDb));
-        }
+    const startDb = interpolateMinDisplayDb(spectrum.bins, hzPerBin);
+    if (startDb !== null) {
+        plotPoint(MIN_DISPLAY_HZ, startDb);
     }
 
     for (let index = 1; index < binCount; index++) {
