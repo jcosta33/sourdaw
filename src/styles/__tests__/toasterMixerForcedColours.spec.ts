@@ -32,6 +32,10 @@ describe('the Toaster mixer under forced colours', () => {
         expect(forced('.toaster-fader:focus-visible').get('outline-offset')).toBe('-2px');
     });
 
+    it('draws no line inside a focused fader ring', () => {
+        expect(forced('.toaster-fader:focus-visible::after').get('content')).toBe('none');
+    });
+
     it('fills the chosen name and underlines it, so colour is not the only mark', () => {
         const chosen = forced(".toaster-strip-name[aria-pressed='true']");
 
