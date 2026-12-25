@@ -149,11 +149,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                                 size="xs"
                                 onClick={onToggleRipple}
                                 data-testid="tool-ripple"
-                                className={
-                                    rippleEditing
-                                        ? 'text-[var(--color-accent-peach)] border-[var(--color-accent-peach)]/30 px-1.5'
-                                        : 'px-1.5'
-                                }
+                                className={rippleEditing ? 'text-[var(--color-accent-peach)] px-1.5' : 'px-1.5'}
                                 aria-pressed={rippleEditing}
                                 aria-label="Toggle ripple editing"
                             >

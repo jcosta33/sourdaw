@@ -1,11 +1,11 @@
 import { type ReactElement, type RefObject } from 'react';
 
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
-import { getVcaGroups } from '#/modules/Arrangement/useCases';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
+import { useTracks } from '../../../hooks/useTracks';
 import { MixerPopupLabel, MixerPopupMenu, MixerPopupOption, MixerPopupSeparator } from '../MixerPopupMenu';
 
 type MenuAct = (fn: () => void) => () => void;
@@ -17,6 +17,7 @@ type MenuOptionsProps = {
 };
 
 function StripVerbOptions({ track, actions, act }: MenuOptionsProps): ReactElement {
+    const isVca = track.kind === 'vca';
     return (
         <>
             <MixerPopupOption role="menuitem" onClick={act(actions.toggleMute)}>
@@ -25,12 +26,16 @@ function StripVerbOptions({ track, actions, act }: MenuOptionsProps): ReactEleme
             <MixerPopupOption role="menuitem" onClick={act(() => actions.toggleSolo(true))}>
                 {track.soloed ? 'Unsolo' : 'Solo'}
             </MixerPopupOption>
-            <MixerPopupOption role="menuitem" onClick={act(actions.toggleSoloSafeFlag)}>
-                {track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe'}
-            </MixerPopupOption>
-            <MixerPopupOption role="menuitem" onClick={act(actions.toggleArm)}>
-                {track.armed ? 'Disarm' : 'Arm for Recording'}
-            </MixerPopupOption>
+            {isVca ? null : (
+                <>
+                    <MixerPopupOption role="menuitem" onClick={act(actions.toggleSoloSafeFlag)}>
+                        {track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe'}
+                    </MixerPopupOption>
+                    <MixerPopupOption role="menuitem" onClick={act(actions.toggleArm)}>
+                        {track.armed ? 'Disarm' : 'Arm for Recording'}
+                    </MixerPopupOption>
+                </>
+            )}
         </>
     );
 }
@@ -51,23 +56,28 @@ function StripColorOptions({ track, actions, act }: MenuOptionsProps): ReactElem
     );
 }
 
-function StripVcaOptions({ track, actions, act }: MenuOptionsProps): ReactElement {
+function StripVcaOptions({ track, actions, act }: MenuOptionsProps): ReactElement | null {
+    const { tracks } = useTracks();
+    if (track.kind === 'master' || track.kind === 'vca') {
+        return null;
+    }
+    const vcaTracks = tracks.filter((candidate) => candidate.kind === 'vca');
     return (
         <>
             <MixerPopupSeparator />
-            <MixerPopupLabel>VCA Group</MixerPopupLabel>
-            {getVcaGroups().map((group) => (
+            <MixerPopupLabel>VCA</MixerPopupLabel>
+            {vcaTracks.map((vca) => (
                 <MixerPopupOption
-                    key={group.id}
-                    active={track.vcaGroupId === group.id}
+                    key={vca.id}
+                    active={track.vcaGroupId === vca.id}
                     role="menuitem"
-                    onClick={act(() => actions.toggleVca(group.id))}
+                    onClick={act(() => actions.toggleVca(vca.id))}
                 >
-                    {track.vcaGroupId === group.id ? `✓ ${group.name}` : group.name}
+                    {track.vcaGroupId === vca.id ? `✓ ${vca.name}` : vca.name}
                 </MixerPopupOption>
             ))}
             <MixerPopupOption role="menuitem" onClick={act(actions.createVcaAndAssign)}>
-                + New VCA Group
+                + New VCA Track
             </MixerPopupOption>
             {track.vcaGroupId ? (
                 <MixerPopupOption

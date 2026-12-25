@@ -117,7 +117,7 @@ export const useAutomationLaneView = ({
 
 export const automationLaneRowClassName = (isDisabled: boolean): string =>
     cn(
-        'relative border-b border-border/20 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70',
+        'relative border-b border-border/20 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
         isDisabled ? 'opacity-50' : ''
     );
 

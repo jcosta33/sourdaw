@@ -4,9 +4,6 @@ const mocks = vi.hoisted(() => ({
     deriveVcaMultiplier: vi.fn(({ vcaGroupId }: { vcaGroupId?: string | null }) =>
         vcaGroupId === null || vcaGroupId === undefined ? 1 : 0.5
     ),
-    getVcaGroupsState: vi.fn(() => [
-        { id: 'vca-drums', name: 'Drums', gain: 0.5, muted: false, trackIds: ['muted', 'automated', 'static'] },
-    ]),
     scheduleTrackGain: vi.fn(),
     setTrackGain: vi.fn(),
     setTrackVcaMultiplier: vi.fn(),
@@ -74,7 +71,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('#/modules/Arrangement/stores', () => ({
     deriveVcaMultiplier: mocks.deriveVcaMultiplier,
-    getVcaGroupsState: mocks.getVcaGroupsState,
     trackStore: mocks.trackStoreValue,
 }));
 

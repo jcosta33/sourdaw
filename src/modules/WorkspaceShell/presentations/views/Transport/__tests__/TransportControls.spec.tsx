@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 
 import { TransportControls } from '../TransportControls';
 
@@ -135,6 +136,43 @@ describe('TransportControls', () => {
         expect(glyph).toHaveClass('stroke-record-outline', 'forced-colors:stroke-[ButtonText]', ...fills);
         expect(glyph).toHaveAttribute('aria-hidden', 'true');
         expect(glyph?.querySelector('circle')).toHaveAttribute('r', '7');
+    });
+
+    it.each([
+        { name: 'Loop', props: { isLooping: false }, on: false },
+        { name: 'Loop', props: { isLooping: true }, on: true },
+        { name: 'Overdub', props: { showOverdub: true, overdubEnabled: false }, on: false },
+        { name: 'Overdub', props: { showOverdub: true, overdubEnabled: true }, on: true },
+        { name: 'Metronome', props: { metronomeEnabled: false }, on: false },
+        { name: 'Metronome', props: { metronomeEnabled: true }, on: true },
+        { name: 'Punch in/out', props: { punchInEnabled: false }, on: false },
+        { name: 'Punch in/out', props: { punchInEnabled: true }, on: true },
+        { name: 'Count-in', props: { countInEnabled: false }, on: false },
+        { name: 'Count-in', props: { countInEnabled: true }, on: true },
+    ])('draws the $name toggle as a lit latch (on: $on)', ({ name, props, on }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} {...props} />);
+
+        expect(latchKeyPaint(screen.getByRole('button', { name, pressed: on }))).toEqual(
+            expectedLatchKey({ light: 'lit', on })
+        );
+    });
+
+    it.each([
+        { isPlaying: false, name: 'Play' },
+        { isPlaying: true, name: 'Pause' },
+    ])('keeps the $name key brass, pressed in while playing', ({ isPlaying, name }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} isPlaying={isPlaying} />);
+        const play = screen.getByRole('button', { name });
+
+        expect(latchKeyPaint(play)).toEqual({
+            fills: ['bg-primary'],
+            lit: false,
+            plain: false,
+            line: false,
+            lamps: [],
+        });
+        expect(play).toHaveClass('daw-brass', 'data-[active=true]:daw-brass-pressed');
+        expect(play).toHaveAttribute('data-active', String(isPlaying));
     });
 
     describe('record button label (recordButtonLabel)', () => {

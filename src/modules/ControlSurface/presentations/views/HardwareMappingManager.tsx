@@ -183,6 +183,7 @@ export const HardwareMappingManager = (): ReactElement => {
             <h3 className="text-xs font-medium text-foreground">Hardware mappings</h3>
             <p className="text-xs text-muted-foreground">Inspect and transfer this session's profile mappings.</p>
             <DawCompactSelect
+                size="md"
                 aria-label="Hardware profile"
                 value={profileId ?? ''}
                 onChange={selectProfile}
