@@ -390,7 +390,7 @@ describe('orchestratePromptChatRequest', () => {
             admittedRunId = input.streamIdentity?.runId;
             expect(input.onProviderAttempt?.(providerAttempt)).toEqual({ status: 'admitted' });
             return {
-                context: {},
+                context: { tracks: [], markers: [], sections: [] },
                 result: { actions: [] },
                 projectRevision: 'revision-planned',
             };
@@ -422,7 +422,7 @@ describe('orchestratePromptChatRequest', () => {
             admittedRunId = input.streamIdentity?.runId;
             expect(input.onLocalWorkAttempt?.({ analysisCount: 2, downloadBytes: 4, storageBytes: 8 })).toBe(true);
             return {
-                context: {},
+                context: { tracks: [], markers: [], sections: [] },
                 result: { actions: [] },
                 projectRevision: 'revision-planned',
             };
@@ -487,7 +487,7 @@ describe('orchestratePromptChatRequest', () => {
             admittedRunId = input.streamIdentity?.runId;
             input.onProviderResult?.(providerResult);
             return {
-                context: {},
+                context: { tracks: [], markers: [], sections: [] },
                 result: { actions: [] },
                 projectRevision: 'revision-planned',
             };
