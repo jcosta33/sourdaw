@@ -125,7 +125,7 @@ describe('MasterVisualizationsSection', () => {
     it('offers every analyzer as a scope option', () => {
         renderWithTooltip(<MasterVisualizationsSection />);
         const select = screen.getByLabelText('Primary analyzer') as HTMLSelectElement;
-        expect(Array.from(select.options, (option) => option.value)).toEqual([
+        expect([...select.options].map((option) => option.value)).toEqual([
             'lufs',
             'goniometer',
             'oscilloscope',
@@ -144,7 +144,7 @@ describe('MasterVisualizationsSection', () => {
 
         const secondary = screen.getByLabelText('Secondary analyzer') as HTMLSelectElement;
         expect(secondary.value).toBe('off');
-        expect(Array.from(secondary.options, (option) => option.value)).toEqual([
+        expect([...secondary.options].map((option) => option.value)).toEqual([
             'off',
             'goniometer',
             'oscilloscope',
@@ -187,7 +187,7 @@ describe('MasterVisualizationsSection', () => {
         fireEvent.change(screen.getByLabelText('Secondary analyzer'), { target: { value: 'phase' } });
 
         const primary = screen.getByLabelText('Primary analyzer') as HTMLSelectElement;
-        expect(Array.from(primary.options, (option) => option.value)).toContain('phase');
+        expect([...primary.options].map((option) => option.value)).toContain('phase');
         fireEvent.change(primary, { target: { value: 'phase' } });
 
         expect(screen.getByLabelText('Secondary analyzer')).toHaveValue('off');
