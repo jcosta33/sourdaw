@@ -1611,31 +1611,6 @@ pub struct InitialStripGates {
     pub solo_gated: bool,
 }
 
-/// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
-/// a mute, a panner, and an output.
-///
-/// The order of the strip is the professional one and the one the app's graph
-/// already builds: input and clips, then the device chain, then the solo gate,
-/// then the pre-fader send tap, then the fader, then the mute, then the panner,
-/// then the post-fader send tap and the output.
-///
-/// The two silencing gates sit at different points on purpose, and folding them
-/// into one flag is the defect this separation exists to prevent. `muted` is
-/// post-fader, downstream of the pre-fader send tap, because a pre-fader send
-/// is *defined* by tapping ahead of the fader: keeping it alive under mute is
-/// exactly what makes a cue or monitor mix usable while the engineer pulls a
-/// fader down. Solo-in-place silences every track the engineer is not listening
-/// to, and a gate placed where mute sits would leave all of them feeding their
-/// pre-fader sends into the return buses — soloing a vocal would still play
-/// every other track's reverb tail. So the solo gate closes ahead of both send
-/// taps. Held separately from `muted` so the two reasons never overwrite each
-/// other: releasing solo restores the tap without clearing a mute the user
-/// actually pressed.
-///
-/// Neither gate steps. Both drive a [`GateRamp`] — the same ~5 ms one-pole the
-/// web engine's `setTargetAtTime(…, 0.005)` gates ride — so toggling either
-/// control mid-playback glides to silence or back without a click, on native
-/// exactly as on web.
 const CLIP_SLOT_NONE: u16 = u16::MAX;
 const CLIP_INDEX_CAPACITY: usize = MAX_TRACK_CLIPS * 2;
 const CLIP_INDEX_MASK: usize = CLIP_INDEX_CAPACITY - 1;
@@ -1947,6 +1922,31 @@ impl<'a> Iterator for TrackClipsIter<'a> {
     }
 }
 
+/// One track: an input sum, clips, a device chain, a solo gate, sends, a fader,
+/// a mute, a panner, and an output.
+///
+/// The order of the strip is the professional one and the one the app's graph
+/// already builds: input and clips, then the device chain, then the solo gate,
+/// then the pre-fader send tap, then the fader, then the mute, then the panner,
+/// then the post-fader send tap and the output.
+///
+/// The two silencing gates sit at different points on purpose, and folding them
+/// into one flag is the defect this separation exists to prevent. `muted` is
+/// post-fader, downstream of the pre-fader send tap, because a pre-fader send
+/// is *defined* by tapping ahead of the fader: keeping it alive under mute is
+/// exactly what makes a cue or monitor mix usable while the engineer pulls a
+/// fader down. Solo-in-place silences every track the engineer is not listening
+/// to, and a gate placed where mute sits would leave all of them feeding their
+/// pre-fader sends into the return buses — soloing a vocal would still play
+/// every other track's reverb tail. So the solo gate closes ahead of both send
+/// taps. Held separately from `muted` so the two reasons never overwrite each
+/// other: releasing solo restores the tap without clearing a mute the user
+/// actually pressed.
+///
+/// Neither gate steps. Both drive a [`GateRamp`] — the same ~5 ms one-pole the
+/// web engine's `setTargetAtTime(…, 0.005)` gates ride — so toggling either
+/// control mid-playback glides to silence or back without a click, on native
+/// exactly as on web.
 pub struct TimelineTrack {
     id: usize,
     monitors_input: bool,
@@ -7952,12 +7952,16 @@ mod ordered_clip_tests {
         assert!(retired_rx.pop().is_ok());
         assert!(retired_rx.pop().is_err());
 
-        // Remove all 1,024 clips in arbitrary/reverse order and verify all retire.
+        // Remove all 1,024 clips in arbitrary non-head order (back, middle, and
+        // front of the insertion list) and verify all retire.
         tx.push(GraphCommand::BeginBatch {
             commands: MAX_TRACK_CLIPS,
         })
         .unwrap();
-        for id in (0..MAX_TRACK_CLIPS).rev() {
+        let remove_order = (0..MAX_TRACK_CLIPS)
+            .filter(|id| id % 2 == 0)
+            .chain((0..MAX_TRACK_CLIPS).filter(|id| id % 2 == 1).rev());
+        for id in remove_order {
             tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
         }
         assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
