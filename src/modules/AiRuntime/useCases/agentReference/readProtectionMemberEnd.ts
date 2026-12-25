@@ -1,25 +1,52 @@
-import { CLOSER_WORDS, FILLER_WORDS, MEMBER_SEPARATOR, STAY_VERB, type Range, type Slot } from './readProtectionSlots';
+import {
+    CLOSER_WORDS,
+    FILLER_WORDS,
+    INTENSIFIER_WORDS,
+    MEMBER_SEPARATOR,
+    STAY_VERB,
+    type Range,
+    type Slot,
+} from './readProtectionSlots';
 
 /**
- * A closer, with the stay verb before it and the filler after it, that a member of a list ends on
- * ("the drums stay locked", "the drums locked please").
+ * A closer, with the stay verb and intensifier before it and the filler after it, that a member of a list ends on
+ * ("the drums stay locked", "the drums completely unchanged", "the drums locked please").
  */
 const TRAILING_CLOSER = new RegExp(
-    String.raw`(?:\s+${STAY_VERB})?\s+(?:${CLOSER_WORDS})(?:[\s,]+(?:${FILLER_WORDS}))*\s*$`,
+    String.raw`(?:\s+${STAY_VERB})?(?:\s+${INTENSIFIER_WORDS})?\s+(?:${CLOSER_WORDS})(?:[\s,]+(?:${FILLER_WORDS}))*\s*$`,
     'iu'
 );
 const TRAILING_STAY_VERB = new RegExp(String.raw`\s+${STAY_VERB}\s*$`, 'iu');
+const TRAILING_STAY_OR_INTENSIFIER = new RegExp(
+    String.raw`(?:\s+${STAY_VERB}(?:\s+${INTENSIFIER_WORDS})?|\s+${INTENSIFIER_WORDS})\s*$`,
+    'iu'
+);
+const STAY_OR_INTENSIFIER_ONLY = new RegExp(
+    String.raw`^(?:${STAY_VERB}(?:\s+${INTENSIFIER_WORDS})?|${INTENSIFIER_WORDS})$`,
+    'iu'
+);
+const PAREN_SEPARATOR = /[()]/gu;
 const COURTESY_WORDS = String.raw`${FILLER_WORDS}|ok|okay`;
 const TRAILING_COURTESY = new RegExp(String.raw`(?<![^\s,])(?:(?:${COURTESY_WORDS})(?![^\s,])[\s,]*)+$`, 'iu');
 
 /**
- * Where a list member ends once the closer it ends on, with the stay verb before it, is read off its end
- * ("the drums locked" and "the drums stay unchanged" are "the drums"). A member with words after the closer, or
- * nothing but one, keeps its end. The slot's last member stops where its closer starts, so only a stay verb
- * stands before that end ("Bass stays" before "locked").
+ * Where a list member ends once the closer it ends on, with the stay verb and intensifier before it, is read off its
+ * end ("the drums locked" and "the drums completely unchanged" are "the drums"). A member with words after the closer,
+ * or nothing but one, keeps its end. The slot's last member stops where its closer starts, so only a stay verb and/or
+ * intensifier (when a closer actually ended the slot) stands before that end ("Bass stays" before "locked",
+ * "Drums exactly" before "as they are").
  */
-function readMemberEnd(masked: string, start: number, end: number, isLast: boolean): number {
-    const match = (isLast ? TRAILING_STAY_VERB : TRAILING_CLOSER).exec(masked.slice(start, end));
+function readMemberEnd(
+    masked: string,
+    start: number,
+    end: number,
+    options: { isLast: boolean; hasCloser: boolean }
+): number {
+    let pattern = TRAILING_CLOSER;
+    if (options.isLast) {
+        pattern = options.hasCloser ? TRAILING_STAY_OR_INTENSIFIER : TRAILING_STAY_VERB;
+    }
+    const match = pattern.exec(masked.slice(start, end));
     return match === null || masked.slice(start, start + match.index).trim() === '' ? end : start + match.index;
 }
 
@@ -39,8 +66,14 @@ export type MemberRange = Range & { afterThen: boolean; resetsOwner: boolean; st
 
 /** Split the original UTF16 slot at list members, retaining then boundaries that reset control ownership. */
 function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
+    const hasCloser = slot.closer !== null;
     const separators = [
         ...Array.from(masked.slice(slot.start, slot.end).matchAll(MEMBER_SEPARATOR), (separator) => ({
+            start: slot.start + separator.index,
+            end: slot.start + separator.index + separator[0].length,
+            continues: false,
+        })),
+        ...Array.from(masked.slice(slot.start, slot.end).matchAll(PAREN_SEPARATOR), (separator) => ({
             start: slot.start + separator.index,
             end: slot.start + separator.index + separator[0].length,
             continues: false,
@@ -54,17 +87,29 @@ function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
     let afterThen = false;
     let resetsOwner = false;
     for (const separator of separators) {
-        const closerStart = readMemberEnd(masked, start, separator.start, false);
+        const closerStart = readMemberEnd(masked, start, separator.start, { isLast: false, hasCloser });
         const end = readCourtesyEnd(masked, start, closerStart);
         bounds.push({ start, end, afterThen, resetsOwner, stripped: { start: closerStart, end: separator.start } });
         start = separator.end;
         afterThen ||= separator.continues;
         resetsOwner = separator.continues;
     }
-    const lastCloserStart = readMemberEnd(masked, start, slot.end, true);
+    const lastCloserStart = readMemberEnd(masked, start, slot.end, { isLast: true, hasCloser });
     const lastEnd = readCourtesyEnd(masked, start, lastCloserStart);
     bounds.push({ start, end: lastEnd, afterThen, resetsOwner, stripped: { start: lastCloserStart, end: slot.end } });
-    const members = bounds.filter((range) => !findTrailingCourtesy(masked.slice(range.start, range.end))?.isWholeText);
+    const members = bounds.filter((range) => {
+        const text = masked.slice(range.start, range.end);
+        return text.trim() !== '' && !findTrailingCourtesy(text)?.isWholeText;
+    });
+    if (hasCloser) {
+        while (members.length > 0) {
+            const last = members.at(-1);
+            if (last === undefined || !STAY_OR_INTENSIFIER_ONLY.test(masked.slice(last.start, last.end).trim())) {
+                break;
+            }
+            members.pop();
+        }
+    }
     return members.length === 0 ? bounds : members;
 }
 

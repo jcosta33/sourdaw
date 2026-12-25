@@ -1,5 +1,6 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
+import { colonProtectionSlot } from './readColonProtectionSlot';
 import { protectionSlotContext } from './readProtectionSlotContext';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
@@ -80,7 +81,8 @@ const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
 const instructionPattern = new RegExp(String.raw`\b${INSTRUCTION_VERBS}\b`, 'giu');
 const instructionStartPattern = new RegExp(String.raw`^\s+${INSTRUCTION_VERBS}\b`, 'iu');
 const joiningAndPattern = /\band\s+$/iu;
-const conjunctionPattern = /\b(?:then|but|so|because)\b/giu;
+const conjunctionPattern = /\b(?:then|but|so|because|while|whilst)\b/giu;
+const WHILE_WORD = /^whil(?:e|st)$/iu;
 const hardBoundaryPattern = /[;:\n]|[.!?](?=\s|$)/gu;
 
 /** The words after the verb that close a protection, the refinement grammar's own plus the ones it shares. */
@@ -106,11 +108,16 @@ const TRAILING_FILLER = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS})[\s,]
  */
 const CLOSING_MARKS = String.raw`[)\]}"'\u201D\u2019\u00BB.\u2026]`;
 const HELD_STATE_TAIL = new RegExp(String.raw`^[\s,]*(?:(?:${FILLER_WORDS}|${CLOSING_MARKS})[\s,]*)*$`, 'iu');
-const STATE_VERBS = /\s+(?:stays?|remains?|should\s+(?:stay|remain)|must\s+(?:stay|remain)|is|are)\s*$/iu;
+export const INTENSIFIER_WORDS = String.raw`(?:exactly|just|completely|totally|entirely|wholly|strictly|fully|absolutely|altogether)`;
+const STATE_VERBS = new RegExp(
+    String.raw`\s+(?:stays?|remains?|should\s+(?:stay|remain)|must\s+(?:stay|remain)|is|are)(?:\s+${INTENSIFIER_WORDS})?\s*$`,
+    'iu'
+);
 const HELD_STATE_WORD = new RegExp(String.raw`^${refinementProtectionForms.heldStatePhrase}$`, 'u');
 /** A stay verb directly before a word: `is` and `are` describe a state and never state a protection. */
 export const STAY_VERB = String.raw`(?:stays?|remains?|(?:should|must)\s+(?:stay|remain))`;
-const STAY_VERB_BEFORE = new RegExp(String.raw`\s+${STAY_VERB}\s*$`, 'iu');
+const STAY_OR_PROTECTION_VERB = new RegExp(String.raw`\b(?:${STAY_VERB}|${PROTECTION_VERB})\b`, 'iu');
+const STAY_VERB_BEFORE = new RegExp(String.raw`\s+${STAY_VERB}(?:\s+${INTENSIFIER_WORDS})?\s*$`, 'iu');
 /** A piece that opens on a protection verb is a title-cased request the verb readers skipped, not a subject. */
 const OPENS_WITH_PROTECTION_VERB = new RegExp(String.raw`^\s*${PROTECTION_VERB}\b`, 'iu');
 const LAST_WITH = /\bwith\s+(?![\s\S]*\bwith\s)/iu;
@@ -179,7 +186,7 @@ function followsPunctuationBoundary(masked: string, index: number, names: readon
 }
 
 function followsConjunction(masked: string, index: number): boolean {
-    return /\b(?:and|but|then|so)$/iu.test(masked.slice(0, index).trimEnd());
+    return /\b(?:and|but|then|so|while|whilst)$/iu.test(masked.slice(0, index).trimEnd());
 }
 
 /** Whether a clause starts at the index: a sentence start, or after a semicolon or colon. */
@@ -319,10 +326,13 @@ function insideOpenProtection(masked: string, event: Event, lead: Piece['lead'])
     return lead?.kind === 'verb' || lead?.kind === 'prohibition';
 }
 
-/** Whether an instruction verb or a coordinated "not" belongs to the protection still open before it. */
+/** Whether an instruction verb, coordinated "not", or non-clause `while` belongs to the open protection before it. */
 function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead']): boolean {
     if (event.kind === 'instruction') {
         return continuesProtectionOwner(masked, event, lead);
+    }
+    if (event.kind === 'cut' && lead !== null && WHILE_WORD.test(masked.slice(event.index, event.end))) {
+        return !STAY_OR_PROTECTION_VERB.test(masked.slice(event.end));
     }
     return insideOpenProtection(masked, event, lead);
 }
@@ -369,15 +379,10 @@ type Closer = Range & { word: string };
 
 function readCompleteRange(masked: string, piece: Piece, closer: Closer | null, requiresCloser: boolean): Range | null {
     if (closer === null) {
-        if (requiresCloser) {
-            return null;
-        }
-    } else if (
-        !(isHeldStateWord(closer.word) ? HELD_STATE_TAIL : TRAILING_FILLER).test(masked.slice(closer.end, piece.end))
-    ) {
-        return null;
+        return requiresCloser ? null : { start: piece.start, end: piece.end };
     }
-    return { start: piece.start, end: piece.end };
+    const tail = HELD_STATE_WORD.test(closer.word) ? HELD_STATE_TAIL : TRAILING_FILLER;
+    return tail.test(masked.slice(closer.end, piece.end)) ? { start: piece.start, end: piece.end } : null;
 }
 
 function isHeldStateWord(word: string): boolean {
@@ -486,16 +491,12 @@ function findLastListCloser(masked: string, from: number, end: number, verb: str
     return null;
 }
 
-function readCloserRange(closer: Closer | null): Range | null {
-    return closer === null ? null : { start: closer.start, end: closer.end };
-}
-
-/** The reference a piece protects, and whether a closing word shows it is read as a closed protection. */
 function readSlot(
     masked: string,
     piece: Piece
 ): (Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range | null }) | null {
     const { lead } = piece;
+    const shared = { memberSeparators: piece.memberSeparators, exempts: false, otherwise: false };
     if (lead === null) {
         const closer = findCloser(masked, piece.start, piece.end, headlessCloserPattern, HEADLESS);
         if (closer === null || OPENS_WITH_PROTECTION_VERB.test(masked.slice(piece.start, piece.end))) {
@@ -506,81 +507,81 @@ function readSlot(
         const start = piece.start + (withEnd === null ? 0 : withEnd.index + withEnd[0].length);
         const end = closer.start - (STATE_VERBS.exec(before)?.[0].length ?? 0);
         return {
+            ...shared,
             start,
             end: Math.max(start, end),
             completeRange: readCompleteRange(masked, piece, closer, true),
-            memberSeparators: piece.memberSeparators,
             strict: true,
             closer: closer.word,
             closerRange: { start: closer.start, end: closer.end },
-            exempts: false,
-            otherwise: false,
             skipped: protectionSlotContext.skippedThrough(piece, start),
         };
     }
     if (lead.kind === 'carve-out') {
         return {
+            ...shared,
             start: lead.end,
             end: piece.end,
             completeRange: { start: piece.start, end: piece.end },
-            memberSeparators: piece.memberSeparators,
             strict: true,
             closer: null,
             closerRange: null,
-            exempts: false,
-            otherwise: false,
         };
     }
     if (lead.kind === 'prohibition') {
         const closer = findCloser(masked, lead.end, piece.end, closerPattern, null);
         return {
+            ...shared,
             start: lead.end,
             end: closer?.start ?? piece.end,
             completeRange: readCompleteRange(masked, piece, closer, false),
-            memberSeparators: piece.memberSeparators,
             strict: true,
             closer: closer?.word ?? null,
-            closerRange: readCloserRange(closer),
-            exempts: false,
-            otherwise: false,
+            closerRange: colonProtectionSlot.readCloserRange(closer),
         };
     }
     const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
     return {
+        ...shared,
         start: lead.end,
         end: closer?.start ?? piece.end,
         completeRange: readCompleteRange(masked, piece, closer, true),
-        memberSeparators: piece.memberSeparators,
         strict: closer !== null,
         closer: closer?.word ?? null,
-        closerRange: readCloserRange(closer),
-        exempts: false,
-        otherwise: false,
+        closerRange: colonProtectionSlot.readCloserRange(closer),
     };
 }
+
+const colonHelpers = {
+    intensifierWords: INTENSIFIER_WORDS,
+    findProhibitionCloser: (m: string, from: number, end: number) => findCloser(m, from, end, closerPattern, null),
+    readCompleteRange,
+};
 
 /** Every slot of the text, a carve-out right after a protection marked as only exempting from it. */
 function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
     const slots: Slot[] = [];
     const pieces = splitPieces(masked, names);
     let previousProtects = false;
-    for (const [index, piece] of pieces.entries()) {
-        const slot = readSlot(masked, piece);
-        if (slot === null) {
+    for (let index = 0; index < pieces.length; index += 1) {
+        const piece = pieces[index];
+        const baseSlot = piece === undefined ? null : readSlot(masked, piece);
+        if (piece === undefined || baseSlot === null) {
             previousProtects = false;
             continue;
         }
-        const isCarveOut = piece.lead?.kind === 'carve-out';
         const otherwise = protectionSlotContext.readsOtherwise(masked, pieces, index);
-        slots.push({
-            ...slot,
-            skipped: slot.skipped ?? null,
-            lead: piece.lead?.kind ?? null,
-            clause: { start: piece.start, end: piece.end },
-            exempts: isCarveOut && previousProtects,
-            otherwise,
+        const merged = colonProtectionSlot.read({
+            masked,
+            piece,
+            next: pieces[index + 1],
+            slot: baseSlot,
+            helpers: colonHelpers,
         });
-        previousProtects = piece.lead?.kind === 'verb' || piece.lead?.kind === 'prohibition';
+        const { lead } = merged.slot;
+        index += merged.consumedNext ? 1 : 0;
+        slots.push({ ...merged.slot, exempts: lead === 'carve-out' && previousProtects, otherwise });
+        previousProtects = lead === 'verb' || lead === 'prohibition';
     }
     return slots;
 }
