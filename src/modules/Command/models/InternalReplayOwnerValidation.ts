@@ -56,7 +56,6 @@ export const internalReplayOwnerValidationByActionType = {
     restoreClipLoopLength: 'required',
     restoreClipStretchState: 'required',
     restoreTrackSoloStates: 'required',
-    restoreLegacyVcaState: 'required',
     restoreAdjustmentLayerMutation: 'required',
     removeAdjustmentRegion: 'required',
     restoreTrack: 'owner-only',

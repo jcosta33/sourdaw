@@ -50,7 +50,6 @@ function describeTrack({ track, input, describeTrackContent }: DescribeTrackInpu
         vcaMultiplier: resolveContributorVcaMultiplier({
             track,
             isTarget,
-            groups: [...input.vcaGroups],
             tracks: [...input.tracks, ...vcaTracks],
         }),
     };
