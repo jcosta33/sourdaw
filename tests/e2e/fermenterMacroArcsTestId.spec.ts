@@ -213,7 +213,7 @@ test.describe('Fermenter macro arcs', () => {
             expect(await cuttingAncestors(arc)).toEqual([]);
             expect(await arcCollisions(arc)).toEqual([]);
 
-            // Brightness moves the cutoff too, on a larger knob whose name stands directly under the dial.
+            // Brightness moves the cutoff too, on the Filter tab's first knob.
             await fermenter(page).getByRole('tab', { name: 'Filter', exact: true }).click();
             const cutoff = fermenter(page).locator('[data-knob-reach]').first();
             await cutoff.scrollIntoViewIfNeeded();
