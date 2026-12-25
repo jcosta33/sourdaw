@@ -1,18 +1,19 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { OBJECTIVE_METRIC_LABELS } from '../../objectiveMetricProjection';
 import { CONTROL_WORDS, KIND_NOUNS, LEVEL_CONTROL_WORDS, TRACK_KIND_NOUNS } from '../protectionObjectForms';
-import { protectionSlots } from '../readProtectionSlots';
+import { protectionSlots, type Range } from '../readProtectionSlots';
 
-import { classifyPromptDecibelFigures } from './classifyPromptDecibelFigures';
+import { DECIBEL_UNIT_PATTERN } from './classifyPromptDecibelFigures';
 import { escapeRegExp } from './escapeRegExp';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
-import { DEVICE_CONTROL_WORDS } from './levelClauseWords';
+import { DEVICE_CONTROL_WORDS, EFFECT_LEVEL_QUALIFIER_WORDS } from './levelClauseWords';
 import { LEVEL_DESTINATION_NOUNS } from './levelDestinationNouns';
 import { namesLevelOutsideActionFader } from './namesLevelOutsideActionFader';
+import { normalizePromptText } from './normalizePromptText';
 import { type PromptClause } from './promptScope';
+import { readFigureChange } from './readFigureChange';
 import { CAUSE_OPENER_WORDS } from './reasonOpenerWords';
-import { splitPhraseWords } from './splitPhraseWords';
 import { withSingularForm } from './withSingularForm';
 
 type ClauseSpan = PromptClause & {
@@ -30,20 +31,31 @@ const SENTENCE_PERIOD_PATTERN = /(?<!\bapprox)\.(?!\d)/u;
 const NON_FADER_LIST_BOUNDARY_PATTERN = /[;\n]|(?<!\bapprox)\.(?!\d)|\bthen\b/iu;
 const AND_SEPARATOR_PATTERN = /^\s*and\s*$/iu;
 const CAUSE_OPENER_PATTERN = new RegExp(`\\s+(?:${CAUSE_OPENER_WORDS.map(escapeRegExp).join('|')})\\b`, 'iu');
-const LEADING_CAUSE_OPENER_PATTERN = /^\s*(?:because|since|as)\b/iu;
+const LEADING_CAUSE_OPENER_PATTERN = new RegExp(`^\\s*(?:${CAUSE_OPENER_WORDS.map(escapeRegExp).join('|')})\\b`, 'iu');
+const HISTORICAL_LIST_HEADER_PATTERN = /^\s*before\s+this\s*$/iu;
 const FREQUENCY_UNIT_PATTERN = /\b(?:k?hz)\b/iu;
+const IMPERATIVE_LEVEL_VERB_PATTERN =
+    /\b(?:set|turn|lower|raise|cut|boost|bring|pull|push|drop|lift|bump|reduce|increase|decrease|adjust)\b/iu;
 const WORD_PATTERN = /[\p{L}\p{N}]+/gu;
 
 const LEVEL_CONTROL_WORD_SET: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS);
-const METRIC_NAME_WORDS = splitPhraseWords(Object.values(OBJECTIVE_METRIC_LABELS)).filter(
-    (word) => !LEVEL_CONTROL_WORD_SET.has(word)
+const SINGLE_WORD_METRIC_NOUNS = ['peak', 'loudness', 'crest', 'lufs', 'rms', 'dbtp'] as const;
+const OBJECTIVE_METRIC_PHRASES = Array.from(
+    new Set(
+        Object.values(OBJECTIVE_METRIC_LABELS).flatMap((label) => {
+            const phrase = normalizePromptText(label);
+            const corePhrase = phrase.replace(/^(?:estimated|maximum)\s+/u, '');
+            return [phrase, corePhrase].filter((entry) => entry.includes(' '));
+        })
+    )
 );
 const NON_LEVEL_CONTROL_WORDS = Array.from(CONTROL_WORDS).filter((word) => !LEVEL_CONTROL_WORD_SET.has(word));
 const NON_TRACK_KIND_NOUNS = Array.from(KIND_NOUNS).filter((word) => !TRACK_KIND_NOUNS.has(word));
 const NON_FADER_WORDS: ReadonlySet<string> = new Set([
     ...DEVICE_CONTROL_WORDS,
+    ...EFFECT_LEVEL_QUALIFIER_WORDS,
     ...NON_LEVEL_CONTROL_WORDS,
-    ...METRIC_NAME_WORDS,
+    ...SINGLE_WORD_METRIC_NOUNS,
     ...LEVEL_DESTINATION_NOUNS,
     ...NON_TRACK_KIND_NOUNS,
 ]);
@@ -60,7 +72,7 @@ function hasTrailingCause(maskedClause: string): boolean {
     return findTrailingCauseIndex(maskedClause.trim()) >= 0;
 }
 
-function readClauseHeadRange(maskedClause: string): { start: number; end: number } {
+function readClauseHeadRange(maskedClause: string): Range {
     const leadingWhitespace = maskedClause.length - maskedClause.trimStart().length;
     const trimmed = maskedClause.trim();
     const causeIndex = findTrailingCauseIndex(trimmed);
@@ -68,75 +80,146 @@ function readClauseHeadRange(maskedClause: string): { start: number; end: number
     return { start: leadingWhitespace, end: leadingWhitespace + length };
 }
 
-function readScopeHeadText(scope: ClauseSpan): string {
-    const range = readClauseHeadRange(scope.masked);
-    return scope.text.slice(0, range.end);
+function blankTrackSpans(clause: ClauseSpan, tracks: ProjectContext['tracks']): string {
+    const spans = getNamedReferenceSpans(clause.text, tracks).toSorted((left, right) => left.start - right.start);
+    if (spans.length === 0) {
+        return clause.masked;
+    }
+    let result = '';
+    let cursor = 0;
+    for (const span of spans) {
+        if (span.start < cursor) {
+            continue;
+        }
+        result += clause.masked.slice(cursor, span.start);
+        result += ' '.repeat(span.end - span.start);
+        cursor = span.end;
+    }
+    return result + clause.masked.slice(cursor);
 }
 
-function containsNonFaderWord(text: string): boolean {
-    const matches = text.toLocaleLowerCase().match(WORD_PATTERN);
+function hasImperativeActionVerb(blankedText: string): boolean {
+    return protectionSlots.startsInstruction(blankedText) || IMPERATIVE_LEVEL_VERB_PATTERN.test(blankedText);
+}
+
+function containsNonFaderWord(blankedText: string): boolean {
+    const normalized = normalizePromptText(blankedText);
+    if (OBJECTIVE_METRIC_PHRASES.some((phrase) => ` ${normalized} `.includes(` ${phrase} `))) {
+        return true;
+    }
+    const matches = blankedText.toLocaleLowerCase().match(WORD_PATTERN);
     if (matches === null) {
         return false;
     }
     return matches.some((word) => withSingularForm(word).some((form) => NON_FADER_WORDS.has(form)));
 }
 
-function hasNonFaderListHeader(maskedClause: string): boolean {
-    const colonIndex = maskedClause.indexOf(':');
+function hasNonFaderListHeader(blankedClause: string): boolean {
+    const colonIndex = blankedClause.indexOf(':');
     if (colonIndex < 0) {
         return false;
     }
-    return containsNonFaderWord(maskedClause.slice(0, colonIndex));
+    const header = blankedClause.slice(0, colonIndex);
+    return HISTORICAL_LIST_HEADER_PATTERN.test(header) || containsNonFaderWord(header);
 }
 
-function gapBetween(prompt: string, left: ClauseSpan, right: ClauseSpan): string {
-    return left.end <= right.start ? prompt.slice(left.end, right.start) : prompt.slice(right.end, left.start);
+function overlapsRange(left: Range, right: Range): boolean {
+    return left.start < right.end && left.end > right.start;
 }
 
-function continuesCauseAcrossAnd(prompt: string, previous: ClauseSpan, current: ClauseSpan): boolean {
+function readProtectedRanges(maskedClause: string): Range[] {
+    const ranges = protectionSlots.read(maskedClause).map((slot) => slot.clause);
+    for (const startRange of protectionSlots.startRanges(maskedClause)) {
+        const isCovered = ranges.some((range) => startRange.start >= range.start && startRange.end <= range.end);
+        if (!isCovered) {
+            ranges.push({ start: startRange.start, end: maskedClause.length });
+        }
+    }
+    return ranges;
+}
+
+function hasNonSourceDecibelFigure(clauseHead: string): boolean {
+    for (const number of findPromptNumbers(clauseHead)) {
+        if (number.raw.endsWith('%')) {
+            continue;
+        }
+        const unitMatch = DECIBEL_UNIT_PATTERN.exec(clauseHead.slice(number.end));
+        if (!unitMatch) {
+            continue;
+        }
+        const unitEnd = number.end + unitMatch[0].length;
+        if (readFigureChange(clauseHead, number, unitEnd).reading !== 'source') {
+            return true;
+        }
+    }
+    return false;
+}
+
+function continuesCauseAcrossAnd(
+    prompt: string,
+    previous: ClauseSpan,
+    current: ClauseSpan,
+    blankedCurrent: string
+): boolean {
     const gap = prompt.slice(previous.end, current.start);
-    return !SENTENCE_PERIOD_PATTERN.test(gap) && AND_SEPARATOR_PATTERN.test(gap);
+    return (
+        !SENTENCE_PERIOD_PATTERN.test(gap) &&
+        AND_SEPARATOR_PATTERN.test(gap) &&
+        !hasImperativeActionVerb(blankedCurrent)
+    );
 }
 
-function continuesNonFaderList(prompt: string, previous: ClauseSpan, current: ClauseSpan): boolean {
+function continuesNonFaderList(
+    prompt: string,
+    previous: ClauseSpan,
+    current: ClauseSpan,
+    blankedCurrent: string
+): boolean {
     const gap = prompt.slice(previous.end, current.start);
-    return !NON_FADER_LIST_BOUNDARY_PATTERN.test(gap);
+    return !NON_FADER_LIST_BOUNDARY_PATTERN.test(gap) && !hasImperativeActionVerb(blankedCurrent);
 }
 
-function stepPassState(prompt: string, clause: ClauseSpan, state: ScanState): boolean {
+function stepPassState(prompt: string, clause: ClauseSpan, blankedClause: string, state: ScanState): boolean {
     const previous = state.previousClause;
-    const staysInCause = previous !== null && state.inCauseClause && continuesCauseAcrossAnd(prompt, previous, clause);
+    const staysInCause =
+        previous !== null && state.inCauseClause && continuesCauseAcrossAnd(prompt, previous, clause, blankedClause);
     const staysInNonFaderList =
-        previous !== null && state.inNonFaderList && continuesNonFaderList(prompt, previous, clause);
+        previous !== null && state.inNonFaderList && continuesNonFaderList(prompt, previous, clause, blankedClause);
     state.previousClause = clause;
     state.inCauseClause = staysInCause;
     state.inNonFaderList = staysInNonFaderList;
     return staysInCause || staysInNonFaderList;
 }
 
-function isProtectedClause(maskedClause: string): boolean {
-    return protectionSlots.startRanges(maskedClause).length > 0 || protectionSlots.read(maskedClause).length > 0;
-}
-
 function clauseHasUnansweredDecibelTrack(
     clause: ClauseSpan,
+    blankedClause: string,
     context: ProjectContext,
     nonMasterTracks: ProjectContext['tracks'],
     answeredTrackIds: ReadonlySet<string>
 ): boolean {
-    if (namesLevelOutsideActionFader('setTrackGain', clause, context) || isProtectedClause(clause.masked)) {
+    if (namesLevelOutsideActionFader('setTrackGain', clause, context)) {
         return false;
     }
     const headRange = readClauseHeadRange(clause.masked);
     const clauseHead = clause.masked.slice(headRange.start, headRange.end);
-    if (classifyPromptDecibelFigures(clauseHead, findPromptNumbers(clauseHead)).length === 0) {
+    const blankedHead = blankedClause.slice(headRange.start, headRange.end);
+    if (
+        !hasNonSourceDecibelFigure(clauseHead) ||
+        FREQUENCY_UNIT_PATTERN.test(blankedHead) ||
+        containsNonFaderWord(blankedHead)
+    ) {
         return false;
     }
-    if (FREQUENCY_UNIT_PATTERN.test(clauseHead) || containsNonFaderWord(clauseHead)) {
-        return false;
-    }
+    const protectedRanges = readProtectedRanges(clause.masked);
     const clauseHeadText = clause.text.slice(headRange.start, headRange.end);
-    return getNamedReferenceSpans(clauseHeadText, nonMasterTracks).some((span) => !answeredTrackIds.has(span.id));
+    return getNamedReferenceSpans(clauseHeadText, nonMasterTracks).some((span) => {
+        if (answeredTrackIds.has(span.id)) {
+            return false;
+        }
+        const absoluteSpan: Range = { start: headRange.start + span.start, end: headRange.start + span.end };
+        return !protectedRanges.some((range) => overlapsRange(absoluteSpan, range));
+    });
 }
 
 function scanClausePass(input: {
@@ -145,30 +228,23 @@ function scanClausePass(input: {
     context: ProjectContext;
     nonMasterTracks: ProjectContext['tracks'];
     prompt: string;
-    scope: ClauseSpan;
-    scopeIsBulk: boolean;
     state: ScanState;
 }): boolean {
-    const { answeredTrackIds, clauses, context, nonMasterTracks, prompt, scope, scopeIsBulk, state } = input;
+    const { answeredTrackIds, clauses, context, nonMasterTracks, prompt, state } = input;
     for (const clause of clauses) {
-        if (scopeIsBulk && SENTENCE_PERIOD_PATTERN.test(gapBetween(prompt, scope, clause))) {
-            state.previousClause = clause;
-            state.inCauseClause = false;
-            state.inNonFaderList = false;
+        const blankedClause = blankTrackSpans(clause, nonMasterTracks);
+        if (stepPassState(prompt, clause, blankedClause, state)) {
             continue;
         }
-        if (stepPassState(prompt, clause, state)) {
-            continue;
-        }
-        if (LEADING_CAUSE_OPENER_PATTERN.test(clause.masked)) {
+        if (LEADING_CAUSE_OPENER_PATTERN.test(clause.masked) && !hasImperativeActionVerb(blankedClause)) {
             state.inCauseClause = true;
             continue;
         }
-        if (hasNonFaderListHeader(clause.masked)) {
+        if (hasNonFaderListHeader(blankedClause)) {
             state.inNonFaderList = true;
             continue;
         }
-        if (clauseHasUnansweredDecibelTrack(clause, context, nonMasterTracks, answeredTrackIds)) {
+        if (clauseHasUnansweredDecibelTrack(clause, blankedClause, context, nonMasterTracks, answeredTrackIds)) {
             return true;
         }
         if (hasTrailingCause(clause.masked)) {
@@ -201,10 +277,6 @@ export function refusesUnansweredDecibelTrackLevel(input: {
         calls.map((call) => call[targetArgument]).filter((value): value is string => typeof value === 'string')
     );
     const nonMasterTracks = context.tracks.filter((track) => track.kind !== 'master');
-    const scopeTrackIds = new Set(
-        getNamedReferenceSpans(readScopeHeadText(scope), context.tracks).map((span) => span.id)
-    );
-    const scopeIsBulk = scopeTrackIds.size === 0;
     const preScopeClauses = clauses.filter((clause) => clause.end <= scope.start);
     const preState: ScanState = { inCauseClause: false, inNonFaderList: false, previousClause: null };
     if (
@@ -214,8 +286,6 @@ export function refusesUnansweredDecibelTrackLevel(input: {
             context,
             nonMasterTracks,
             prompt,
-            scope,
-            scopeIsBulk,
             state: preState,
         })
     ) {
@@ -224,7 +294,7 @@ export function refusesUnansweredDecibelTrackLevel(input: {
     const postScopeClauses = clauses.filter((clause) => clause.start >= scope.end);
     const postState: ScanState = {
         inCauseClause: hasTrailingCause(scope.masked),
-        inNonFaderList: hasNonFaderListHeader(scope.masked),
+        inNonFaderList: hasNonFaderListHeader(blankTrackSpans(scope, nonMasterTracks)),
         previousClause: scope,
     };
     return scanClausePass({
@@ -233,8 +303,6 @@ export function refusesUnansweredDecibelTrackLevel(input: {
         context,
         nonMasterTracks,
         prompt,
-        scope,
-        scopeIsBulk,
         state: postState,
     });
 }
