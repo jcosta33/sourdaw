@@ -256,6 +256,12 @@ describe('OscillatorDisplay calculated lines', () => {
         expect(lastPicture()).toMatchObject({ ground: 'Canvas', stroke: 'CanvasText', fade: false });
     });
 
+    it('keeps the drawing 1px free of the display’s edge', () => {
+        renderDisplay();
+
+        expect(screen.getByRole('img')).toHaveClass('[clip-path:inset(1px)]');
+    });
+
     it('draws the analog square at its pulse width, and again when that changes', () => {
         const view = renderDisplay({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.5 });
         const even = lastPicture().lines;

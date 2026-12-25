@@ -122,7 +122,8 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                 onRemove={removeChosenTarget}
                 onAdd={addTarget}
             />
-            <div className="daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px]">
+            {/* The 1px keeps a chosen row's fill off the line round the display, and its focus ring whole. */}
+            <div className="daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px] p-px">
                 {chosen ? (
                     <>
                         <ul aria-label={`${macroName} targets`}>
