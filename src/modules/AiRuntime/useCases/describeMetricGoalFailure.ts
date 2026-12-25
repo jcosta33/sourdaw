@@ -136,6 +136,21 @@ function readDirectionFigures(
     return { from: violation.from, to: violation.to };
 }
 
+function matchesSingleRecipeMetric(
+    metrics: readonly { metric: string; band?: string }[],
+    criterion: Criterion
+): boolean {
+    if (metrics.length !== 1) {
+        return false;
+    }
+
+    const expected = metrics[0];
+
+    return (
+        expected !== undefined && criterion.metricId === expected.metric && criterion.band === (expected.band ?? null)
+    );
+}
+
 function readRemovingRecipeDescriptor(criterion: Criterion): string | null {
     if (criterion.source.kind !== 'recipe') {
         return null;
@@ -153,17 +168,7 @@ function readRemovingRecipeDescriptor(criterion: Criterion): string | null {
     const catalog = getMixRecipeCatalog();
     const recipe = catalog.recipes.find((entry) => entry.id === recipeId);
 
-    if (recipe === undefined || recipe.descriptor === null || recipe.metrics.length !== 1) {
-        return null;
-    }
-
-    const expected = recipe.metrics[0];
-
-    if (
-        expected === undefined ||
-        criterion.metricId !== expected.metric ||
-        criterion.band !== (expected.band ?? null)
-    ) {
+    if (recipe === undefined || recipe.descriptor === null || !matchesSingleRecipeMetric(recipe.metrics, criterion)) {
         return null;
     }
 
