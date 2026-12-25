@@ -121,23 +121,22 @@ function makeTrack(id: string, name: string, overrides: Partial<Track> = {}): Tr
     };
 }
 
-function makeLockedClip(id: string): Track['clips'][number] {
+function makeLockedClip(id: string, trackId = 'bass'): Track['clips'][number] {
     return {
         id,
+        trackId,
         name: 'Locked clip',
         type: 'audio',
         startBeat: 0,
         endBeat: 4,
-        offsetBeats: 0,
+        audioOffsetBeats: 0,
         gain: 1,
         fadeInBeats: 0,
         fadeOutBeats: 0,
-        pitchSemitones: 0,
         muted: false,
         locked: true,
         color: '#00ff88',
         audioBufferId: 'buf-1',
-        sampleRate: 48000,
     };
 }
 
@@ -287,7 +286,7 @@ describe('SidechainKeySection', () => {
             makeTrack('bass', 'Bass', { outputId: 'loop-bus' }),
             makeTrack('loop-bus', 'Loop Bus', { kind: 'bus' }),
             makeTrack('frozen-src', 'Frozen Key', { frozen: true }),
-            makeTrack('locked-src', 'Locked Key', { clips: [makeLockedClip('clip-1')] }),
+            makeTrack('locked-src', 'Locked Key', { clips: [makeLockedClip('clip-1', 'locked-src')] }),
             makeTrack('ok-src', 'Clean Key'),
         ];
 

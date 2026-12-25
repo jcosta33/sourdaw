@@ -40,7 +40,7 @@ import '../CompressorLayout';
 type SidechainRoute = SidechainStoreState['routes'][number];
 type RawDocument = {
     tracks: { tracks: Track[] };
-    sidechainRoutes: { routes: SidechainRoute[] };
+    sidechainRoutes?: { routes?: SidechainRoute[] };
 };
 
 const engine = vi.hoisted(() => ({
@@ -122,7 +122,7 @@ function projectedRoutes(): SidechainRoute[] {
 
 function Inspector() {
     const state = useStore(trackStore);
-    const track = state?.tracks.find((candidate) => candidate.id === 'bass');
+    const track = state.tracks.find((candidate) => candidate.id === 'bass');
     const device = track?.devices.find((candidate) => candidate.id === 'sc-1');
     const descriptor = getPluginById('builtin-sidechain-compressor');
     if (!track || !device || !descriptor) {
