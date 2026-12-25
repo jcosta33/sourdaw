@@ -5,6 +5,7 @@ import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { getKitCategoryLabel } from './kitCategory';
 import { KitDrawing } from './kitDrawing';
@@ -37,7 +38,7 @@ function KitPresetButton({
                 'h-9 rounded-[3px] px-[7px] py-0 text-xs leading-4 font-normal',
                 'focus-visible:outline-1 focus-visible:-outline-offset-1',
                 // A kit's name reads as a label; only the chosen one takes the brighter choice colour.
-                !active && 'text-text-secondary hover:bg-choice-fill hover:text-text-secondary'
+                !active && 'text-text-secondary hover:bg-choice-fill-hover hover:text-text-secondary'
             )}
             onClick={onSelect}
         >
@@ -58,7 +59,10 @@ function KitTray({
         <div
             role="group"
             aria-labelledby={headingId}
-            className="flex min-w-0 gap-3 rounded-sm bg-(--color-recess-floor) px-[5px] pt-[9px] pb-[5px] shadow-(--shadow-screen) @min-[434px]:flex-col @min-[434px]:gap-[18px]"
+            className={cn(
+                'flex min-w-0 gap-3 rounded-sm bg-(--color-recess-floor) px-[5px] pt-[9px] pb-[5px] shadow-(--shadow-screen) @min-[434px]:flex-col @min-[434px]:gap-[18px]',
+                FORCED_EDGE_CLASS_NAME
+            )}
         >
             <div className="toaster-kit-tint shrink-0 pl-[7px] text-(--kit-tint)" style={padColorStyle(group.color)}>
                 <h3

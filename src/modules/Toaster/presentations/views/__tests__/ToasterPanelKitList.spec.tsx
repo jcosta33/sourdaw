@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
 import {
     registerToasterDevice,
     resetToasterDeviceLifecycleState,
@@ -94,6 +96,14 @@ describe('Toaster kit list layout and search', () => {
         expect(rows().map((kit) => kit.textContent)).toEqual(NAMES);
     });
 
+    it('gives every tray an edge in forced colours, which drop its fill and shadow', () => {
+        openList();
+
+        for (const { element } of trays()) {
+            expect(element).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+        }
+    });
+
     it('keeps Play and the pattern picker above the open list, and Play still starts the pattern', () => {
         openList();
 
@@ -130,7 +140,9 @@ describe('Toaster kit list layout and search', () => {
         expect(chosen[0]).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
         for (const kit of rows().filter((candidate) => candidate !== chosen[0])) {
             expect(kit).not.toHaveClass('bg-choice-fill');
-            expect(kit).toHaveClass('hover:bg-choice-fill', 'hover:text-text-secondary');
+            // The pointer's fill is fainter than the chosen one, so that two kits never look loaded.
+            expect(kit).not.toHaveClass('hover:bg-choice-fill');
+            expect(kit).toHaveClass('hover:bg-choice-fill-hover', 'hover:text-text-secondary');
         }
     });
 
