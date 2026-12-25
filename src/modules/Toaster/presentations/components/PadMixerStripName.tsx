@@ -20,10 +20,11 @@ export const PadMixerStripName = ({ name, selected, describedBy, onSelect }: Pad
         '-mt-0.5 flex h-[42px] w-[calc(100%-2px)] shrink-0 items-start justify-center rounded-micro pt-0.5 text-center text-[11px] leading-[13px]',
         selected ? 'bg-choice-fill font-[450] text-choice' : 'text-text-tertiary'
     );
-    // Three lines, breaking between words; only a word wider than the strip is broken inside. The letters
-    // stand a little closer than elsewhere, which keeps the longest single words whole.
+    // Three lines, breaking between words. Names wrap short of the strip's edge; a longer single word may use
+    // that room, and only a word wider than the whole button is broken inside. The letters stand a little
+    // closer than elsewhere, which keeps the longest single words whole.
     const text = (
-        <span className="line-clamp-3 min-w-0 tracking-[-0.32px] wrap-break-word">
+        <span className="line-clamp-3 w-min max-w-full min-w-[calc(100%-6px)] tracking-[-0.32px] wrap-break-word">
             <PadName name={name} />
         </span>
     );
