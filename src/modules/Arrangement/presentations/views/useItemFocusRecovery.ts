@@ -57,6 +57,12 @@ export const useItemFocusRecovery = ({ orderedIds, focusItem, focusAfterLast }: 
         releaseFocus: (): void => {
             focusOwnerRef.current = null;
         },
+        /** Ends this item's ownership, and no other's. */
+        releaseFocusOf: (itemId: string): void => {
+            if (focusOwnerRef.current === itemId) {
+                focusOwnerRef.current = null;
+            }
+        },
         /** An item's blur ends its ownership only when the focus really left it. */
         releaseFocusOnBlur: (event: { target: EventTarget }): void => {
             if (!isFocusStillOn(event.target)) {

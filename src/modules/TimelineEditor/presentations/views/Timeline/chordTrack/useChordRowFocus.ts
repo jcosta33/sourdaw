@@ -1,6 +1,8 @@
 import { type FocusEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type ChordRowFocusInput = {
+    /** The element that holds the row: its controls and its lane. */
+    rowRef: RefObject<HTMLDivElement | null>;
     /** The chords the project holds. */
     chordIds: readonly string[];
     /** The controls whose first button is the options key. */
@@ -12,7 +14,7 @@ type ChordRowFocusInput = {
 };
 
 /** What the chord row holds of the focus, and where it goes when the chord, or the row, goes. */
-export const useChordRowFocus = ({ chordIds, addRef, ownRemovalRef, onFocusLost }: ChordRowFocusInput) => {
+export const useChordRowFocus = ({ rowRef, chordIds, addRef, ownRemovalRef, onFocusLost }: ChordRowFocusInput) => {
     const [focusedChordId, setFocusedChordId] = useState<string | null>(null);
     const chordRef = useRef<string | null>(null);
     /** The last to take the focus in the row, or in a menu or picker opened from it. */
@@ -34,15 +36,18 @@ export const useChordRowFocus = ({ chordIds, addRef, ownRemovalRef, onFocusLost 
         }
     });
 
-    useLayoutEffect(
-        () => () => {
-            // Asked of the document, since a menu that leaves takes the focus without a blur to say so.
-            if (lastFocusedRef.current === document.activeElement && !ownRemovalRef.current) {
+    useLayoutEffect(() => {
+        const row = rowRef.current;
+        return () => {
+            // Asked of the page: no event tells of a menu that leaves with the focus, or of the focus a
+            // closing picker hands back while React commits. The menu and the picker lie outside the row.
+            const focused = document.activeElement;
+            const isHeld = row?.contains(focused) === true || lastFocusedRef.current === focused;
+            if (isHeld && !ownRemovalRef.current) {
                 onFocusLostRef.current?.();
             }
-        },
-        [ownRemovalRef]
-    );
+        };
+    }, [rowRef, ownRemovalRef]);
 
     const hold = (chordId: string | null): void => {
         chordRef.current = chordId;

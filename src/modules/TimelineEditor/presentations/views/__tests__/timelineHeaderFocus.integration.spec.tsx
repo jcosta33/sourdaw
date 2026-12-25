@@ -1268,6 +1268,24 @@ describe('the timeline header items against the real shortcut listener and actio
         expect(document.body).toHaveFocus();
     });
 
+    it('keeps the focus another layer holds when the pointer removes a region beside it', async () => {
+        seedTwoLayers();
+        renderColumn();
+        focusOn(dip);
+        await rightClick(firstRegion());
+        await activate(() => layerMenuItem('Remove Region'), 1);
+        await expect.poll(regionIds).toEqual(['r2']);
+        await expect.poll(() => document.activeElement).toBe(dip());
+        await act(async () => {});
+
+        await act(async () => {
+            await executeAppAction({ type: 'removeAdjustmentLayer', payload: { layerId: 'layer-2' } });
+        });
+
+        await expect.poll(layerIds).toEqual(['layer-1']);
+        await expect.poll(() => document.activeElement).toBe(lift());
+    });
+
     it('moves on from a region whose removal by pointer failed, when it is removed later', async () => {
         seedTwoLayers();
         renderColumn();
@@ -1476,6 +1494,34 @@ describe('the timeline header items against the real shortcut listener and actio
         await expect.poll(lane).toBeNull();
         expect(taken).not.toHaveBeenCalled();
         expect(left()).toHaveFocus();
+    });
+
+    it.each([
+        { closed: 'Escape closed', close: () => pressKey('Escape'), held: 1 },
+        {
+            closed: 'a picked chord closed',
+            close: () => activate(() => screen.getByRole('button', { name: 'Cm' })),
+            held: 2,
+        },
+    ])('goes to the ruler when the row goes after $closed its picker', async ({ close, held }) => {
+        renderChordRow(false);
+        focusOn(optionsKey);
+        await pressKey('Enter');
+        await activate(() => screen.getByRole('menuitem', { name: 'Add chord' }));
+        await expect
+            .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
+            .toBe('Choose a chord');
+
+        await close();
+
+        await expect.poll(() => chordTrackStore.value?.events.length).toBe(held);
+        await expect.poll(() => document.activeElement).toBe(optionsKey());
+        await act(async () => {});
+
+        await removeChordsFromOutside([]);
+
+        await expect.poll(lane).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(ruler());
     });
 
     it('leaves the focus elsewhere alone when something else takes the row', async () => {

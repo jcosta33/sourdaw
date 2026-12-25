@@ -6,7 +6,7 @@
  * the blocks, so they share the ruler's origin; the track's controls are laid over its right end.
  */
 
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useId, useRef } from 'react';
 
 import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -57,7 +57,9 @@ export const ChordTrackLane = ({
     const { contextMenu, pending, actionStatus, actionError } = controller;
     const { menuRef, addRef } = controller;
     const followingId = useId();
+    const rowRef = useRef<HTMLDivElement>(null);
     const rowFocus = useChordRowFocus({
+        rowRef,
         chordIds: state.events.map((event) => event.id),
         addRef,
         ownRemovalRef: controller.ownRemovalRef,
@@ -66,7 +68,12 @@ export const ChordTrackLane = ({
 
     return (
         // The controls sit beside the lane, which clips what hangs below it, and before it in the tab order.
-        <div className="group/chords relative shrink-0" onFocus={rowFocus.handleFocus} onBlur={rowFocus.handleBlur}>
+        <div
+            ref={rowRef}
+            className="group/chords relative shrink-0"
+            onFocus={rowFocus.handleFocus}
+            onBlur={rowFocus.handleBlur}
+        >
             <ChordTrackControls {...buildChordTrackControlsProps(controller, handlers)} addRef={addRef} />
             <span id={followingId} className="sr-only">
                 {state.enabled ? 'Harmonic following on' : 'Harmonic following off'}

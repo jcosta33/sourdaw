@@ -107,7 +107,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
             ).then(() => {
                 // A menu a key opened hands the focus back to the region, and the layer with it.
                 if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
-                    layerFocus.releaseFocus();
+                    layerFocus.releaseFocusOf(layerId);
                 }
             });
         },
