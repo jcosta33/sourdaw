@@ -16,13 +16,15 @@ type AuditionOutputControlProps = {
 };
 
 export function AuditionOutputControl({ output, availability, onChange }: AuditionOutputControlProps): ReactElement {
+    const outputId = useId();
     const helpId = useId();
     const reason = REASONS[availability];
     return (
         <>
-            <label className="flex items-center gap-1.5">
+            <label className="flex items-center gap-1.5" htmlFor={outputId}>
                 Audition output
                 <DawCompactSelect
+                    id={outputId}
                     value={output}
                     aria-describedby={reason ? helpId : undefined}
                     onChange={(event) => {
