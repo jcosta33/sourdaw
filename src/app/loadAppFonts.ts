@@ -5,6 +5,11 @@ const FONT_LOAD_TIMEOUT_MS = 1000;
 
 const FIRST_SCREEN_WEIGHTS = [500, 400] as const;
 
+// Weights that other alphabets and the musical signs are set in. The sample holds one character from each
+// face in appFonts.css that is not Latin, so every such face is fetched and cached before the browser goes offline.
+const WARM_UP_WEIGHTS = [300, 400, 500] as const;
+const WARM_UP_SAMPLE = 'Łệ Я Ҙ Ω ἀ ♭♮♯';
+
 /** The first family of a font token, quotes included as the token writes it, or undefined when unset. */
 const firstFamilyOf = (token: string): string | undefined => {
     const [firstFamily = ''] = resolveToken(token, '').split(',');
@@ -21,13 +26,32 @@ const firstScreenFamilies = (): string[] => {
 const firstScreenFontLoads = (): string[] =>
     firstScreenFamilies().flatMap((family) => FIRST_SCREEN_WEIGHTS.map((weight) => `${weight} 13px ${family}`));
 
-const settleFontLoad = (font: string): Promise<void> =>
-    document.fonts.load(font).then(
+const settleFontLoad = (font: string, sample?: string): Promise<void> =>
+    document.fonts.load(font, sample).then(
         () => undefined,
         (error: unknown) => {
             logger.error(new Error(`Application font failed to load: ${font}`, { cause: error }));
         }
     );
+
+/**
+ * Fetches the other-alphabet and musical-sign faces in the background, never awaited. It runs as a
+ * macrotask so the first screen's requests are already issued and this one cannot compete with them.
+ */
+const startFontWarmUp = (): void => {
+    setTimeout(() => {
+        if (!('fonts' in document)) {
+            return;
+        }
+        const family = firstFamilyOf('--font-sans');
+        if (family === undefined) {
+            return;
+        }
+        for (const weight of WARM_UP_WEIGHTS) {
+            void settleFontLoad(`${weight} 13px ${family}`, WARM_UP_SAMPLE);
+        }
+    }, 0);
+};
 
 /**
  * Resolves once the first-screen fonts settle or after a bounded wait, so a slow or
@@ -42,9 +66,10 @@ export async function loadAppFonts(): Promise<void> {
     const timeout = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, FONT_LOAD_TIMEOUT_MS);
     });
-    const loads = Promise.all(firstScreenFontLoads().map(settleFontLoad)).then(() => {
+    const loads = Promise.all(firstScreenFontLoads().map((font) => settleFontLoad(font))).then(() => {
         clearTimeout(timer);
     });
 
     await Promise.race([loads, timeout]);
+    startFontWarmUp();
 }

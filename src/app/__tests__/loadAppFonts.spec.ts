@@ -25,7 +25,14 @@ const setToken = (name: string, value: string): void => {
     document.documentElement.style.setProperty(name, value);
 };
 
-type FontLoad = (font: string) => Promise<unknown[]>;
+type FontLoad = (font: string, sample?: string) => Promise<unknown[]>;
+
+const WARM_UP_SAMPLE = 'Łệ Я Ҙ Ω ἀ ♭♮♯';
+const WARM_UP_LOADS = [
+    "300 13px 'Made Up Sans Variable'",
+    "400 13px 'Made Up Sans Variable'",
+    "500 13px 'Made Up Sans Variable'",
+];
 
 const stubFontsLoad = (load: FontLoad): void => {
     Object.defineProperty(document, 'fonts', { value: { load }, configurable: true });
@@ -37,6 +44,8 @@ const removeFontsStub = (): void => {
 
 describe('loadAppFonts', () => {
     beforeEach(() => {
+        // The background warm-up is a timer; fake timers keep one test's warm-up out of the next test's stub.
+        vi.useFakeTimers();
         loggerError.mockReset();
         setToken(SANS_TOKEN, SANS_VALUE);
         setToken(MONO_TOKEN, MONO_VALUE);
@@ -109,6 +118,38 @@ describe('loadAppFonts', () => {
             expect(logged).toBeInstanceOf(Error);
             expect((logged as Error).cause).toBe(failure);
         }
+    });
+
+    it('requests the sans warm-up faces with the sample text after the first screen', async () => {
+        vi.useFakeTimers();
+        const load = vi.fn<FontLoad>(() => Promise.resolve([]));
+        stubFontsLoad(load);
+
+        await loadAppFonts();
+        await vi.advanceTimersByTimeAsync(0);
+
+        const warmUp = load.mock.calls.filter(([, sample]) => sample !== undefined);
+        expect(warmUp.map(([font, sample]) => [font, sample])).toEqual(
+            WARM_UP_LOADS.map((font) => [font, WARM_UP_SAMPLE])
+        );
+    });
+
+    it('does not delay loadAppFonts while a warm-up load never settles', async () => {
+        vi.useFakeTimers();
+        const load = vi.fn<FontLoad>((_font, sample) =>
+            sample === undefined ? Promise.resolve([]) : new Promise<unknown[]>(() => undefined)
+        );
+        stubFontsLoad(load);
+        let settled = false;
+
+        const pending = loadAppFonts().then(() => {
+            settled = true;
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(load.mock.calls.filter(([, sample]) => sample !== undefined)).toHaveLength(WARM_UP_LOADS.length);
+        await pending;
+
+        expect(settled).toBe(true);
     });
 
     it('resolves at once where document.fonts does not exist', async () => {
