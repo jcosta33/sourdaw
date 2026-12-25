@@ -1,7 +1,12 @@
 @theme {
-    --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
-    --font-display: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --font-sans: 'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+    --font-display: 'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+    --font-mono: 'Barlow', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --font-mono--font-feature-settings: 'tnum' 1;
+
+    /* Literal code, JSON and logs keep a system code font; the app font is not monospace. */
+    --font-code: ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --default-mono-font-family: var(--font-code);
 
     /* Text weights: 400 body, captions and numbers, 450 labels, names and buttons, 500 titles. The heavier
        Tailwind steps are capped here so existing `font-*` classes follow without call-site edits.

@@ -3,55 +3,67 @@ import { dirname, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const APP_FONTS_PATH = 'src/styles/appFonts.css';
 
-const FONTSOURCE_IMPORT = /@import\s+'(@fontsource-variable\/[^']+)';/gu;
+const readStylesheet = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
 
-const FONT_IMPORTS = Array.from(mainStylesheet.matchAll(FONTSOURCE_IMPORT), (match) => match[1] ?? '');
+const mainStylesheet = readStylesheet('src/styles/main.css');
+const tokensStylesheet = readStylesheet('src/styles/tokens.css');
+const appFontsStylesheet = readStylesheet(APP_FONTS_PATH);
+const appFontsFile = resolve(process.cwd(), APP_FONTS_PATH);
 
 const WOFF2_SIGNATURE = 'wOF2';
-const LATIN_UPRIGHT_FILE = /-latin-(?:wght|\d+)-normal\.woff2$/u;
-const REQUIRED_CODEPOINTS = [0x41, 0x30] as const;
+const LATIN_UPRIGHT_FILE = /-latin-\d+-normal\.woff2$/u;
+const UPRIGHT_WEIGHTS = [300, 400, 500] as const;
+const LATIN_CODEPOINTS = [0x41, 0x30] as const;
+const COVERED_CODEPOINTS = [0x391, 0x411, 0x266d] as const;
 
 type FontFace = {
     readonly family: string;
     readonly style: string;
+    readonly weights: readonly [number, number];
     readonly unicodeRange: string;
+    readonly sizeAdjust: string | undefined;
     readonly sources: readonly string[];
-    readonly cssPath: string;
 };
 
-const cssPathFor = (importPath: string): string => resolve(process.cwd(), 'node_modules', importPath);
+const declarationOf = (body: string, property: string): string | undefined =>
+    new RegExp(`${property}:\\s*([^;]+);`, 'u').exec(body)?.[1]?.trim();
 
-const packageOf = (importPath: string): string => importPath.split('/')[1] ?? '';
+const parseWeights = (value: string | undefined): readonly [number, number] => {
+    const [low = '400', high = low] = (value ?? '').split(/\s+/u);
+    return [Number(low), Number(high)];
+};
 
-const isItalicImport = (importPath: string): boolean => importPath.endsWith('-italic.css');
-
-const parseFontFaces = (cssPath: string): readonly FontFace[] => {
-    const css = readFileSync(cssPath, 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
-    return Array.from(css.matchAll(/@font-face\s*\{([^}]*)\}/gu), (match) => {
+const parseFontFaces = (css: string): readonly FontFace[] => {
+    const withoutComments = css.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+    return Array.from(withoutComments.matchAll(/@font-face\s*\{([^}]*)\}/gu), (match) => {
         const body = match[1] ?? '';
-        const family = /font-family:\s*['"]?([^'";]+?)['"]?\s*;/u.exec(body)?.[1] ?? '';
-        const style = /font-style:\s*([^;]+);/u.exec(body)?.[1]?.trim() ?? '';
-        const unicodeRange = /unicode-range:\s*([^;]+);/u.exec(body)?.[1]?.trim() ?? '';
-        const sources = Array.from(
-            body.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gu),
-            (urlMatch) => urlMatch[1] ?? ''
-        );
-        return { family, style, unicodeRange, sources, cssPath };
+        return {
+            family: (declarationOf(body, 'font-family') ?? '').replaceAll(/^['"]|['"]$/gu, ''),
+            style: declarationOf(body, 'font-style') ?? '',
+            weights: parseWeights(declarationOf(body, 'font-weight')),
+            unicodeRange: declarationOf(body, 'unicode-range') ?? '',
+            sizeAdjust: declarationOf(body, 'size-adjust'),
+            sources: Array.from(body.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gu), (urlMatch) => urlMatch[1] ?? ''),
+        };
     });
 };
 
-const allFontFaces = FONT_IMPORTS.flatMap((importPath) => parseFontFaces(cssPathFor(importPath)));
+const faces = parseFontFaces(appFontsStylesheet);
 
-const readTokenFamilies = (name: string): readonly string[] => {
+const readTokenValue = (name: string): string => {
     const value = new RegExp(`${name}:\\s*([^;]+);`, 'u').exec(tokensStylesheet)?.[1];
     if (value === undefined) {
         throw new Error(`tokens.css does not define ${name}`);
     }
-    return value.split(',').map((family) => family.trim().replaceAll(/^['"]|['"]$/gu, ''));
+    return value.trim();
 };
+
+const readTokenFamilies = (name: string): readonly string[] =>
+    readTokenValue(name)
+        .split(',')
+        .map((family) => family.trim().replaceAll(/^['"]|['"]$/gu, ''));
 
 const tokenFirstFamily = (name: string): string => readTokenFamilies(name)[0] ?? '';
 
@@ -61,29 +73,23 @@ const coversCodepoint = (unicodeRange: string, codepoint: number): boolean =>
         return codepoint >= Number.parseInt(start, 16) && codepoint <= Number.parseInt(end, 16);
     });
 
+const includesWeight = (face: FontFace, weight: number): boolean =>
+    weight >= face.weights[0] && weight <= face.weights[1];
+
+const appFamily = tokenFirstFamily('--font-sans');
+
+const uprightFacesOf = (family: string): readonly FontFace[] =>
+    faces.filter((face) => face.family === family && face.style === 'normal');
+
 describe('app fonts', () => {
-    it('imports font stylesheets from main.css', () => {
-        expect(FONT_IMPORTS.length).toBeGreaterThan(0);
+    it('loads appFonts.css from main.css', () => {
+        expect(mainStylesheet).toMatch(/@import\s+'\.\/appFonts\.css';/u);
     });
 
-    it('imports an upright and an italic stylesheet for each of two font packages', () => {
-        const packages = new Set(FONT_IMPORTS.map(packageOf));
-        expect(packages.size).toBeGreaterThanOrEqual(2);
-
-        for (const fontPackage of packages) {
-            const imports = FONT_IMPORTS.filter((importPath) => packageOf(importPath) === fontPackage);
-            expect(
-                imports.some((importPath) => !isItalicImport(importPath)),
-                `${fontPackage} has no upright sheet`
-            ).toBe(true);
-            expect(imports.some(isItalicImport), `${fontPackage} has no italic sheet`).toBe(true);
-        }
-    });
-
-    it('references only existing WOFF2 files from the imported stylesheets', () => {
-        for (const face of allFontFaces) {
+    it('references only existing WOFF2 files', () => {
+        for (const face of faces) {
             for (const source of face.sources) {
-                const filePath = resolve(dirname(face.cssPath), source);
+                const filePath = resolve(dirname(appFontsFile), source);
                 expect(existsSync(filePath), `${source} is missing`).toBe(true);
                 const signature = readFileSync(filePath).subarray(0, WOFF2_SIGNATURE.length).toString('latin1');
                 expect(signature, `${source} is not a WOFF2 file`).toBe(WOFF2_SIGNATURE);
@@ -91,37 +97,58 @@ describe('app fonts', () => {
         }
     });
 
-    it('names the same first bundled family in the display and sans tokens, with a generic fallback', () => {
-        const sans = readTokenFamilies('--font-sans');
-        const display = readTokenFamilies('--font-display');
-        const mono = readTokenFamilies('--font-mono');
-
-        expect(display[0]).toBe(sans[0]);
-        expect(sans).toContain('sans-serif');
-        expect(display).toContain('sans-serif');
-        expect(mono).toContain('monospace');
-    });
-
-    it('declares every bundled family named first by a token', () => {
-        const declared = new Set(allFontFaces.map((face) => face.family));
+    it('declares the first family of every font token', () => {
+        const declared = new Set(faces.map((face) => face.family));
 
         expect(declared.has(tokenFirstFamily('--font-sans'))).toBe(true);
         expect(declared.has(tokenFirstFamily('--font-display'))).toBe(true);
         expect(declared.has(tokenFirstFamily('--font-mono'))).toBe(true);
     });
 
-    it('covers A and 0 with the Latin upright face of each token family', () => {
-        for (const family of [tokenFirstFamily('--font-sans'), tokenFirstFamily('--font-mono')]) {
-            const latinFace = allFontFaces.find(
-                (face) =>
-                    face.family === family &&
-                    face.style === 'normal' &&
-                    face.sources.some((source) => LATIN_UPRIGHT_FILE.test(source))
+    it('names the same first family in the display and sans tokens', () => {
+        expect(tokenFirstFamily('--font-display')).toBe(tokenFirstFamily('--font-sans'));
+    });
+
+    it('keeps a generic fallback in each text and mono token', () => {
+        expect(readTokenFamilies('--font-sans')).toContain('sans-serif');
+        expect(readTokenFamilies('--font-display')).toContain('sans-serif');
+        expect(readTokenFamilies('--font-mono')).toContain('monospace');
+    });
+
+    it('draws mono text with tabular figures', () => {
+        expect(readTokenValue('--font-mono--font-feature-settings')).toBe("'tnum' 1");
+    });
+
+    it('points the default code and kbd font at the system code font', () => {
+        expect(readTokenValue('--default-mono-font-family')).toBe('var(--font-code)');
+        expect(readTokenValue('--font-code')).toContain('monospace');
+    });
+
+    it('covers the upright weights 300, 400 and 500 of the app family', () => {
+        for (const weight of UPRIGHT_WEIGHTS) {
+            const covered = uprightFacesOf(appFamily).some((face) => includesWeight(face, weight));
+            expect(covered, `no upright ${weight} face`).toBe(true);
+        }
+    });
+
+    it('draws Latin A and 0 at 108% size-adjust in each upright weight', () => {
+        for (const weight of UPRIGHT_WEIGHTS) {
+            const latinFace = uprightFacesOf(appFamily).find(
+                (face) => includesWeight(face, weight) && face.sources.some((source) => LATIN_UPRIGHT_FILE.test(source))
             );
-            expect(latinFace, `${family} has no Latin upright face`).toBeDefined();
-            for (const codepoint of REQUIRED_CODEPOINTS) {
+            expect(latinFace, `no Latin upright ${weight} face`).toBeDefined();
+            for (const codepoint of LATIN_CODEPOINTS) {
                 expect(coversCodepoint(latinFace?.unicodeRange ?? '', codepoint)).toBe(true);
             }
+            expect(latinFace?.sizeAdjust, `Latin upright ${weight} lacks size-adjust`).toBe('108%');
+        }
+    });
+
+    it('covers Greek, Cyrillic and the music signs with some app family face', () => {
+        const familyFaces = uprightFacesOf(appFamily);
+        for (const codepoint of COVERED_CODEPOINTS) {
+            const covered = familyFaces.some((face) => coversCodepoint(face.unicodeRange, codepoint));
+            expect(covered, `U+${codepoint.toString(16).toUpperCase()} has no face`).toBe(true);
         }
     });
 });

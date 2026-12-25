@@ -171,11 +171,13 @@ interfaces require are reproduced in
 
 ## Fonts
 
-The app bundles [Inter](https://github.com/rsms/inter) and
-[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) through the `@fontsource-variable` packages.
+The app sets its text in [Barlow](https://github.com/jpt/barlow). [Inter](https://github.com/rsms/inter)
+supplies its Greek and Cyrillic, and [Noto Music](https://github.com/notofonts/music) supplies the three
+musical signs U+266D to U+266F. The files come through the `@fontsource` and `@fontsource-variable` packages.
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
-Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono).
-Both are licensed under the SIL Open Font License, Version 1.1. The license text is in
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/music).
+All three are licensed under the SIL Open Font License, Version 1.1. The license text is in
 [DEPENDENCY-LICENSES.txt](./DEPENDENCY-LICENSES.txt).
 
 ## Trademarks

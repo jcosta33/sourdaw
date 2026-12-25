@@ -3,7 +3,7 @@ import { resolveToken } from '#/utils/UI/resolveToken';
 
 const FONT_LOAD_TIMEOUT_MS = 1000;
 
-const FIRST_SCREEN_FONT_TOKENS = ['--font-sans', '--font-mono'] as const;
+const FIRST_SCREEN_WEIGHTS = [500, 400] as const;
 
 /** The first family of a font token, quotes included as the token writes it, or undefined when unset. */
 const firstFamilyOf = (token: string): string | undefined => {
@@ -12,12 +12,14 @@ const firstFamilyOf = (token: string): string | undefined => {
     return family === '' ? undefined : family;
 };
 
-// Upright weight 400 at a text size is what the first screen draws; italics and other weights load on demand.
+// Upright 500 and 400 at a text size are what the first screen draws; italics and other weights load on demand.
+const firstScreenFamilies = (): string[] => {
+    const families = [firstFamilyOf('--font-sans'), firstFamilyOf('--font-mono')];
+    return [...new Set(families)].filter((family): family is string => family !== undefined);
+};
+
 const firstScreenFontLoads = (): string[] =>
-    FIRST_SCREEN_FONT_TOKENS.flatMap((token) => {
-        const family = firstFamilyOf(token);
-        return family === undefined ? [] : [`400 13px ${family}`];
-    });
+    firstScreenFamilies().flatMap((family) => FIRST_SCREEN_WEIGHTS.map((weight) => `${weight} 13px ${family}`));
 
 const settleFontLoad = (font: string): Promise<void> =>
     document.fonts.load(font).then(

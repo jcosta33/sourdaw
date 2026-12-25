@@ -8,19 +8,26 @@ export type ExpectedGalleryToken = {
 export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     {
         name: '--font-sans',
-        darkValue: "'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
+        darkValue: "'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
         lightValue: null,
     },
     {
         name: '--font-display',
-        darkValue: "'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
+        darkValue: "'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
         lightValue: null,
     },
     {
         name: '--font-mono',
-        darkValue: "'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace",
+        darkValue: "'Barlow', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace",
         lightValue: null,
     },
+    { name: '--font-mono--font-feature-settings', darkValue: "'tnum' 1", lightValue: null },
+    {
+        name: '--font-code',
+        darkValue: "ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace",
+        lightValue: null,
+    },
+    { name: '--default-mono-font-family', darkValue: 'var(--font-code)', lightValue: null },
     { name: '--font-weight-normal', darkValue: '400', lightValue: null },
     { name: '--font-weight-medium', darkValue: '450', lightValue: null },
     { name: '--font-weight-semibold', darkValue: '500', lightValue: null },
