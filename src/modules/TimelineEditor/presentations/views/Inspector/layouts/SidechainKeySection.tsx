@@ -105,6 +105,218 @@ function getTrackDisplayName(tracks: readonly Track[], trackId: string): string 
     return tracks.find((track) => track.id === trackId)?.name ?? 'Missing track';
 }
 
+function buildDisconnectLabels(sourceNames: readonly string[]): string[] {
+    const nameTotals = new Map<string, number>();
+    for (const sourceName of sourceNames) {
+        nameTotals.set(sourceName, (nameTotals.get(sourceName) ?? 0) + 1);
+    }
+
+    const seenCounts = new Map<string, number>();
+    return sourceNames.map((sourceName) => {
+        const occurrence = (seenCounts.get(sourceName) ?? 0) + 1;
+        seenCounts.set(sourceName, occurrence);
+        const hasDuplicateName = (nameTotals.get(sourceName) ?? 0) > 1;
+        return hasDuplicateName
+            ? `Disconnect ${sourceName} sidechain key (${occurrence})`
+            : `Disconnect ${sourceName} sidechain key`;
+    });
+}
+
+function dispatchKeySourceChange(params: {
+    nextSourceId: string;
+    trackId: string;
+    deviceId: string;
+    activeRoutes: readonly SidechainRoute[];
+    soleRoute: SidechainRoute | null;
+}): void {
+    const { nextSourceId, trackId, deviceId, activeRoutes, soleRoute } = params;
+    const projectIdentity = captureProjectIdentity();
+    const options = { shouldExecute: () => captureProjectIdentity() === projectIdentity };
+
+    if (nextSourceId === '') {
+        if (!soleRoute) {
+            return;
+        }
+        void executeUserAppAction(buildRemoveAction(soleRoute), options);
+        return;
+    }
+
+    if (soleRoute && soleRoute.sourceTrackId === nextSourceId) {
+        return;
+    }
+
+    const existingKeep = activeRoutes.find((route) => route.sourceTrackId === nextSourceId);
+    if (existingKeep) {
+        const routesToRemove = activeRoutes.filter((route) => route.id !== existingKeep.id);
+        if (routesToRemove.length === 0) {
+            return;
+        }
+        if (routesToRemove.length === 1) {
+            void executeUserAppAction(buildRemoveAction(routesToRemove[0]!), options);
+            return;
+        }
+        void executeUserAppActionBatch(routesToRemove.map(buildRemoveAction), {
+            ...options,
+            groupLabel: 'Change sidechain key input',
+        });
+        return;
+    }
+
+    const addAction = {
+        type: 'addSidechainRoute' as const,
+        payload: {
+            sourceTrackId: nextSourceId,
+            targetTrackId: trackId,
+            targetDeviceId: deviceId,
+        },
+    };
+
+    if (activeRoutes.length === 0) {
+        void executeUserAppAction(addAction, options);
+        return;
+    }
+
+    void executeUserAppActionBatch([...activeRoutes.map(buildRemoveAction), addAction], {
+        ...options,
+        groupLabel: 'Change sidechain key input',
+    });
+}
+
+function dispatchClearAllRoutes(activeRoutes: readonly SidechainRoute[]): void {
+    if (activeRoutes.length === 0) {
+        return;
+    }
+    const projectIdentity = captureProjectIdentity();
+    void executeUserAppActionBatch(activeRoutes.map(buildRemoveAction), {
+        shouldExecute: () => captureProjectIdentity() === projectIdentity,
+        groupLabel: 'Clear sidechain key inputs',
+    });
+}
+
+function dispatchDisconnectRoute(route: SidechainRoute): void {
+    const projectIdentity = captureProjectIdentity();
+    void executeUserAppAction(buildRemoveAction(route), {
+        shouldExecute: () => captureProjectIdentity() === projectIdentity,
+    });
+}
+
+type SidechainKeyStatusProps = {
+    statusId: string;
+    tracks: readonly Track[];
+    activeRoutes: readonly SidechainRoute[];
+    soleRoute: SidechainRoute | null;
+    targetBlockedReason: string | null;
+    hasCandidates: boolean;
+};
+
+const MultiRouteKeyStatus = ({
+    statusId,
+    tracks,
+    activeRoutes,
+    targetBlockedReason,
+}: Pick<SidechainKeyStatusProps, 'statusId' | 'tracks' | 'activeRoutes' | 'targetBlockedReason'>): ReactElement => {
+    const sourceNames = activeRoutes.map((route) => getTrackDisplayName(tracks, route.sourceTrackId));
+    const disconnectLabels = buildDisconnectLabels(sourceNames);
+    const blockedNote =
+        targetBlockedReason !== null ? ` — ${targetBlockedReason}. Disconnect or Clear all to remove routes.` : '';
+
+    return (
+        <Stack gap={1.5}>
+            <Row gap={1.5} align="center" justify="between" className="text-[11px]">
+                <Row
+                    id={statusId}
+                    role="status"
+                    data-testid="sidechain-key-status"
+                    gap={1.5}
+                    align="center"
+                    className="min-w-0"
+                >
+                    <DawStatusDot tone="success" aria-hidden="true" />
+                    <span className="min-w-0 text-muted-foreground">
+                        {`Connected: ${sourceNames.join(', ')} (post-fader)${blockedNote}`}
+                    </span>
+                </Row>
+                <Button type="button" variant="ghost" size="xs" onClick={() => dispatchClearAllRoutes(activeRoutes)}>
+                    Clear all
+                </Button>
+            </Row>
+            <ul className="space-y-1">
+                {activeRoutes.map((route, index) => (
+                    <li key={route.id} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="truncate text-foreground">{sourceNames[index]!}</span>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            aria-label={disconnectLabels[index]}
+                            onClick={() => dispatchDisconnectRoute(route)}
+                        >
+                            Disconnect
+                        </Button>
+                    </li>
+                ))}
+            </ul>
+        </Stack>
+    );
+};
+
+const SidechainKeyStatus = ({
+    statusId,
+    tracks,
+    activeRoutes,
+    soleRoute,
+    targetBlockedReason,
+    hasCandidates,
+}: SidechainKeyStatusProps): ReactElement => {
+    if (activeRoutes.length === 0) {
+        let guidance = 'No key connected. Choose a track to trigger gain reduction (post-fader).';
+        if (targetBlockedReason !== null) {
+            guidance = getTargetBlockedGuidance(targetBlockedReason);
+        } else if (!hasCandidates) {
+            guidance = 'Add another audio, MIDI, or bus track to use as a key input.';
+        }
+        return (
+            <p
+                id={statusId}
+                role="status"
+                data-testid="sidechain-key-status"
+                className="text-[11px] text-muted-foreground"
+            >
+                {guidance}
+            </p>
+        );
+    }
+
+    if (soleRoute) {
+        const sourceName = getTrackDisplayName(tracks, soleRoute.sourceTrackId);
+        const blockedNote = targetBlockedReason !== null ? ` — ${targetBlockedReason}. Choose None to disconnect.` : '';
+        return (
+            <Row
+                id={statusId}
+                role="status"
+                data-testid="sidechain-key-status"
+                gap={1.5}
+                align="center"
+                className="text-[11px]"
+            >
+                <DawStatusDot tone="success" aria-hidden="true" />
+                <span className="min-w-0 text-muted-foreground">
+                    {`Connected: ${sourceName} (post-fader)${blockedNote}`}
+                </span>
+            </Row>
+        );
+    }
+
+    return (
+        <MultiRouteKeyStatus
+            statusId={statusId}
+            tracks={tracks}
+            activeRoutes={activeRoutes}
+            targetBlockedReason={targetBlockedReason}
+        />
+    );
+};
+
 export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionProps): ReactElement => {
     const selectId = useId();
     const statusId = useId();
@@ -116,8 +328,7 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
     );
     const activeRouteIds = new Set(activeRoutes.map((route) => route.id));
     const otherRoutes = sidechainRoutes.filter((route) => !activeRouteIds.has(route.id));
-    const targetTrack = tracks.find((track) => track.id === trackId);
-    const targetBlockedReason = getTargetBlockedReason(targetTrack);
+    const targetBlockedReason = getTargetBlockedReason(tracks.find((track) => track.id === trackId));
 
     const candidateTracks = tracks.filter(
         (track) =>
@@ -133,177 +344,6 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
         ? candidateTracks.some((candidate) => candidate.id === soleRoute.sourceTrackId)
         : false;
     const selectDisabled = activeRoutes.length === 0 && (candidateTracks.length === 0 || targetBlockedReason !== null);
-
-    const selectKeySource = (nextSourceId: string): void => {
-        const projectIdentity = captureProjectIdentity();
-        const options = { shouldExecute: () => captureProjectIdentity() === projectIdentity };
-
-        if (nextSourceId === '') {
-            if (!soleRoute) {
-                return;
-            }
-            void executeUserAppAction(buildRemoveAction(soleRoute), options);
-            return;
-        }
-
-        if (soleRoute && soleRoute.sourceTrackId === nextSourceId) {
-            return;
-        }
-
-        const existingKeep = activeRoutes.find((route) => route.sourceTrackId === nextSourceId);
-
-        if (existingKeep) {
-            const routesToRemove = activeRoutes.filter((route) => route.id !== existingKeep.id);
-            if (routesToRemove.length === 0) {
-                return;
-            }
-            if (routesToRemove.length === 1) {
-                void executeUserAppAction(buildRemoveAction(routesToRemove[0]!), options);
-                return;
-            }
-            void executeUserAppActionBatch(routesToRemove.map(buildRemoveAction), {
-                ...options,
-                groupLabel: 'Change sidechain key input',
-            });
-            return;
-        }
-
-        const addAction = {
-            type: 'addSidechainRoute' as const,
-            payload: {
-                sourceTrackId: nextSourceId,
-                targetTrackId: trackId,
-                targetDeviceId: deviceId,
-            },
-        };
-
-        if (activeRoutes.length === 0) {
-            void executeUserAppAction(addAction, options);
-            return;
-        }
-
-        void executeUserAppActionBatch([...activeRoutes.map(buildRemoveAction), addAction], {
-            ...options,
-            groupLabel: 'Change sidechain key input',
-        });
-    };
-
-    const clearAllRoutes = (): void => {
-        if (activeRoutes.length === 0) {
-            return;
-        }
-        const projectIdentity = captureProjectIdentity();
-        void executeUserAppActionBatch(activeRoutes.map(buildRemoveAction), {
-            shouldExecute: () => captureProjectIdentity() === projectIdentity,
-            groupLabel: 'Clear sidechain key inputs',
-        });
-    };
-
-    const disconnectRoute = (route: SidechainRoute): void => {
-        const projectIdentity = captureProjectIdentity();
-        void executeUserAppAction(buildRemoveAction(route), {
-            shouldExecute: () => captureProjectIdentity() === projectIdentity,
-        });
-    };
-
-    const renderStatus = (): ReactElement => {
-        if (activeRoutes.length === 0) {
-            let guidance = 'No key connected. Choose a track to trigger gain reduction (post-fader).';
-            if (targetBlockedReason !== null) {
-                guidance = getTargetBlockedGuidance(targetBlockedReason);
-            } else if (candidateTracks.length === 0) {
-                guidance = 'Add another audio, MIDI, or bus track to use as a key input.';
-            }
-            return (
-                <p
-                    id={statusId}
-                    role="status"
-                    data-testid="sidechain-key-status"
-                    className="text-[11px] text-muted-foreground"
-                >
-                    {guidance}
-                </p>
-            );
-        }
-
-        if (soleRoute) {
-            const sourceName = getTrackDisplayName(tracks, soleRoute.sourceTrackId);
-            const blockedNote =
-                targetBlockedReason !== null ? ` — ${targetBlockedReason}. Choose None to disconnect.` : '';
-            return (
-                <Row
-                    id={statusId}
-                    role="status"
-                    data-testid="sidechain-key-status"
-                    gap={1.5}
-                    align="center"
-                    className="text-[11px]"
-                >
-                    <DawStatusDot tone="success" aria-hidden="true" />
-                    <span className="min-w-0 text-muted-foreground">
-                        {`Connected: ${sourceName} (post-fader)${blockedNote}`}
-                    </span>
-                </Row>
-            );
-        }
-
-        const sourceNames = activeRoutes.map((route) => getTrackDisplayName(tracks, route.sourceTrackId));
-        const nameTotals = new Map<string, number>();
-        for (const sourceName of sourceNames) {
-            nameTotals.set(sourceName, (nameTotals.get(sourceName) ?? 0) + 1);
-        }
-        const seenCounts = new Map<string, number>();
-        const blockedNote =
-            targetBlockedReason !== null ? ` — ${targetBlockedReason}. Disconnect or Clear all to remove routes.` : '';
-
-        return (
-            <Stack gap={1.5}>
-                <Row gap={1.5} align="center" justify="between" className="text-[11px]">
-                    <Row
-                        id={statusId}
-                        role="status"
-                        data-testid="sidechain-key-status"
-                        gap={1.5}
-                        align="center"
-                        className="min-w-0"
-                    >
-                        <DawStatusDot tone="success" aria-hidden="true" />
-                        <span className="min-w-0 text-muted-foreground">
-                            {`Connected: ${sourceNames.join(', ')} (post-fader)${blockedNote}`}
-                        </span>
-                    </Row>
-                    <Button type="button" variant="ghost" size="xs" onClick={clearAllRoutes}>
-                        Clear all
-                    </Button>
-                </Row>
-                <ul className="space-y-1">
-                    {activeRoutes.map((route, index) => {
-                        const sourceName = sourceNames[index]!;
-                        const occurrence = (seenCounts.get(sourceName) ?? 0) + 1;
-                        seenCounts.set(sourceName, occurrence);
-                        const hasDuplicateName = (nameTotals.get(sourceName) ?? 0) > 1;
-                        const disconnectLabel = hasDuplicateName
-                            ? `Disconnect ${sourceName} sidechain key (${occurrence})`
-                            : `Disconnect ${sourceName} sidechain key`;
-                        return (
-                            <li key={route.id} className="flex items-center justify-between gap-2 text-[11px]">
-                                <span className="truncate text-foreground">{sourceName}</span>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="xs"
-                                    aria-label={disconnectLabel}
-                                    onClick={() => disconnectRoute(route)}
-                                >
-                                    Disconnect
-                                </Button>
-                            </li>
-                        );
-                    })}
-                </ul>
-            </Stack>
-        );
-    };
 
     return (
         <div>
@@ -321,7 +361,15 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
                             className="min-w-0 flex-1"
                             value={selectValue}
                             disabled={selectDisabled}
-                            onChange={(event) => selectKeySource(event.target.value)}
+                            onChange={(event) =>
+                                dispatchKeySourceChange({
+                                    nextSourceId: event.target.value,
+                                    trackId,
+                                    deviceId,
+                                    activeRoutes,
+                                    soleRoute,
+                                })
+                            }
                         >
                             <option value="">
                                 {activeRoutes.length > 1 ? 'Multiple sources (select one to replace)' : 'None'}
@@ -347,7 +395,14 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
                             })}
                         </DawCompactSelect>
                     </Row>
-                    {renderStatus()}
+                    <SidechainKeyStatus
+                        statusId={statusId}
+                        tracks={tracks}
+                        activeRoutes={activeRoutes}
+                        soleRoute={soleRoute}
+                        targetBlockedReason={targetBlockedReason}
+                        hasCandidates={candidateTracks.length > 0}
+                    />
                 </Stack>
             </SurfaceCard>
         </div>
