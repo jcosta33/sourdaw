@@ -134,6 +134,13 @@
     column-gap: 18px;
 }
 
+/* The drawn icon line, 1.2px at 16px, for the library icons on the two plates. Popups rendered inside a plate
+ * keep theirs, and a glyph drawn here keeps its own stroke. */
+.transport-bar__project-plate svg.lucide:not([role='dialog'] *, [role='listbox'] *, [role='menu'] *),
+.transport-bar__action-row svg.lucide:not([role='dialog'] *, [role='listbox'] *, [role='menu'] *) {
+    stroke-width: 1.8;
+}
+
 .transport-bar__toggles {
     position: relative;
 }
@@ -162,12 +169,12 @@
     }
 }
 
-/* Record while a track is armed: an edge inside the key's own, drawn as an outline so that the key keeps its
- * shadows and its focus ring. */
+/* Record while a track is armed: the key's own edge turns red. An outline lies over the inset line the key's
+ * shadow draws there, and leaves the shadows and the focus ring as they are. */
 @media (forced-colors: none) {
     .transport-bar__primary > [data-armed] {
         outline: 1px solid var(--color-record-outline);
-        outline-offset: -2px;
+        outline-offset: -1px;
     }
 }
 
@@ -247,6 +254,11 @@
 
     .transport-bar__project-name-input {
         width: 100%;
+    }
+
+    /* The clip is for the name: the field's focus ring lies outside its box. */
+    .transport-bar__project-name:has(.transport-bar__project-name-input) {
+        overflow: visible;
     }
 }
 
