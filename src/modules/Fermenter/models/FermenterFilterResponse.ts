@@ -1,9 +1,8 @@
-import { engineSelector } from './FermenterEngineSelector';
 import { type FermenterFilterBehaviour, type FermenterFilterGain } from './FermenterFilterGain';
-import { FILTER_MODEL, filterModelOf } from './FermenterFilterType';
+import { FILTER_MODEL, filterModelOf, filterModeOf } from './FermenterFilterType';
 import { formantGain } from './FermenterFormantGain';
 import { diodeBehaviour, moogBehaviour } from './FermenterLadderGain';
-import { DEFAULT_PATCH, FILTER_MODE_NAMES, type FermenterPatch } from './FermenterPatch';
+import { DEFAULT_PATCH, type FermenterPatch } from './FermenterPatch';
 import { ms20Gain, semGain, svfGain } from './FermenterSvfGain';
 
 export type FermenterFilterSetting = Pick<
@@ -18,9 +17,11 @@ export type FermenterFilterResponse =
 /** The level that stands for silence. */
 export const FILTER_LEVEL_FLOOR_DB = -120;
 
+/** The patch values the filter's controls set. */
+type FermenterFilterValueId = keyof FermenterFilterSetting | 'filterDrive' | 'filterEnvAmount' | 'filterKeytrack';
+
 /** A stored value that is no finite number counts as the parameter's default. */
-function readable(setting: FermenterFilterSetting, id: keyof FermenterFilterSetting): number {
-    const stored = setting[id];
+export function readableFilterValue(id: FermenterFilterValueId, stored: number): number {
     if (Number.isFinite(stored)) {
         return stored;
     }
@@ -37,10 +38,10 @@ function linear(gain: FermenterFilterGain): FermenterFilterBehaviour {
  * passes on to every model (`voice.rs`).
  */
 function filterBehaviour(setting: FermenterFilterSetting): FermenterFilterBehaviour {
-    const model = filterModelOf(readable(setting, 'filterModel'));
-    const mode = engineSelector(readable(setting, 'filterMode'), FILTER_MODE_NAMES.length - 1);
-    const cutoff = Math.min(20_000, Math.max(20, readable(setting, 'filterCutoff')));
-    const resonance = Math.min(20, Math.max(0.5, readable(setting, 'filterResonance')));
+    const model = filterModelOf(readableFilterValue('filterModel', setting.filterModel));
+    const mode = filterModeOf(readableFilterValue('filterMode', setting.filterMode));
+    const cutoff = Math.min(20_000, Math.max(20, readableFilterValue('filterCutoff', setting.filterCutoff)));
+    const resonance = Math.min(20, Math.max(0.5, readableFilterValue('filterResonance', setting.filterResonance)));
 
     switch (model) {
         case FILTER_MODEL.moog:
