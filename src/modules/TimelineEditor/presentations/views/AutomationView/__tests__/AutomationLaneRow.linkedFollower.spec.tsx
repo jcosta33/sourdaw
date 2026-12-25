@@ -423,7 +423,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         expect(findLane(UNLINKED_LANE_ID).linkScale).toBe(1);
         expect(getAutomationValueAtBeat(UNLINKED_LANE_ID, 4)).toBe(sampleBeforeReplay);
 
-        const sentinelPoints = [{ id: 'sentinel', beat: 7, value: 0.12, curve: 'linear' as const, tension: 0 }];
+        const sentinelPoints = [{ id: 'sentinel', beat: 4, value: 0.12, curve: 'linear' as const, tension: 0 }];
         act(() => {
             automationStore.set({
                 lanes: (automationStore.value?.lanes ?? []).map((lane) =>

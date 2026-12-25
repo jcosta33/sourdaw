@@ -266,7 +266,7 @@ describe('linked follower direct write guards', () => {
         undoFn();
         expect(getLane(UNLINKED_LANE_ID).points).toEqual([]);
 
-        const sentinelPoints = [{ id: 'sentinel', beat: 7, value: 0.12, curve: 'linear' as const, tension: 0 }];
+        const sentinelPoints = [{ id: 'sentinel', beat: 4, value: 0.12, curve: 'linear' as const, tension: 0 }];
         automationStore.set({
             lanes: (automationStore.value?.lanes ?? []).map((lane) =>
                 lane.id === UNLINKED_LANE_ID ? { ...lane, points: sentinelPoints } : lane
