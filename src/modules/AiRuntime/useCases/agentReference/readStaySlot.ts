@@ -282,6 +282,7 @@ type HeadlessSlotResult = Span & {
     otherwise: boolean;
     skipped: Span | null;
     letOpened?: boolean;
+    headlessVerbless?: boolean;
 };
 
 /** Reads a headless stay slot (`lead === null`), including chained stay clauses and `let`-opened stay lists. */
@@ -289,6 +290,9 @@ function readHeadlessStaySlot(input: {
     masked: string;
     piece: PieceResult;
     stateVerbs: RegExp;
+    stayVerbBefore: RegExp;
+    stayVerbPattern: RegExp;
+    heldStateWord: RegExp;
     opensWithProtectionVerb: (text: string) => boolean;
     findHeadlessCloser: (masked: string, from: number, end: number) => Closer | null;
     findLastHeadlessCloser: (masked: string, from: number, end: number) => Closer | null;
@@ -324,6 +328,12 @@ function readHeadlessStaySlot(input: {
     };
     if (piece.letEnd !== null) {
         slot.letOpened = true;
+    } else if (
+        input.heldStateWord.test(closer.word) &&
+        !input.stayVerbBefore.test(beforeLast) &&
+        !input.stayVerbPattern.test(masked.slice(piece.start, closer.start))
+    ) {
+        slot.headlessVerbless = true;
     }
     return slot;
 }

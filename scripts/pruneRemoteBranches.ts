@@ -21,6 +21,7 @@ import {
     isDeletableClass,
     retainMeasurementRevisionHolders,
     type BranchClass,
+    type CompareRetryOptions,
     type RemoteBranch,
 } from './measurementRevisionHolders.ts';
 import {
@@ -554,11 +555,12 @@ export function pruneRemoteBranches(
     return 0;
 }
 
-export function shellPort(session: GhSession, cwd: string = process.cwd()): PruneRemoteBranchesPort {
-    const primaryRoot = resolvePrimaryRoot(
-        (command, args, directory) => spawnCapture(command, args, { cwd: directory }),
-        cwd
-    );
+export function shellPort(
+    session: GhSession,
+    cwd = process.cwd(),
+    compareRetry?: CompareRetryOptions
+): PruneRemoteBranchesPort {
+    const primaryRoot = resolvePrimaryRoot((cmd, args, dir) => spawnCapture(cmd, args, { cwd: dir }), cwd);
     const gh: Gh = (args) => spawnCapture('gh', args, { cwd: primaryRoot, env: session.env });
     let repositoryId: string | undefined;
     return {
@@ -578,7 +580,7 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prun
             }
             return base;
         },
-        branchHoldsRevision: (branch, revision) => branchHoldsRevision(branch, revision, gh),
+        branchHoldsRevision: (branch, revision) => branchHoldsRevision(branch, revision, gh, compareRetry),
         openPullRequestHeads: () => listOpenPullRequestHeads(gh),
         liveLedgerMeasurementBranches: () =>
             listLiveLedgerMeasurementBranches(gh, LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length)),

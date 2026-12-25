@@ -1,11 +1,13 @@
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type MaterializableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { type ProjectContextTrack } from '../../models/ProjectContext';
 
+import { keepBatchWritesOverLinkedValues } from './keepBatchWritesOverLinkedValues';
 import { type MaterializationState, type MaterializationStep } from './MaterializationState';
 
-type Action = Extract<MaterializableRuntimeAction, { type: 'setDeviceParameter' }>;
+type Action = Extract<AppAction, { type: 'setDeviceParameter' }>;
 
 function hasDeviceParameterStateGuards(action: Action): boolean {
     return (
@@ -83,9 +85,13 @@ function materializeGuardedParameter(
 }
 
 /** Pins a guarded parameter write to its device, owner and value; an unguarded write passes through. */
-export function materializeDeviceParameter(action: Action, state: MaterializationState): MaterializationStep {
+export function materializeDeviceParameter(
+    action: Extract<MaterializableRuntimeAction, { type: 'setDeviceParameter' }>,
+    state: MaterializationState
+): MaterializationStep {
+    const write = keepBatchWritesOverLinkedValues(action, state);
     if (!hasDeviceParameterStateGuards(action)) {
-        return { status: 'accepted', actions: [action] };
+        return { status: 'accepted', actions: [write] };
     }
-    return materializeGuardedParameter(action, state.tracksById, state.deviceIdsByTrack);
+    return materializeGuardedParameter(write, state.tracksById, state.deviceIdsByTrack);
 }

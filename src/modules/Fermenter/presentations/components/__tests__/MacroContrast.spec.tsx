@@ -168,15 +168,25 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
         }
     });
 
-    it('keeps the lavender dash, foot line and knob arcs at 3:1', () => {
+    it('keeps the lavender dash and knob arcs at 3:1 and marks the chosen tile with its fill alone', () => {
         renderRig();
         const lavender = readThemeToken(theme, '--color-accent-lavender');
         const dash = screen.getByRole('list').querySelector('.bg-accent-lavender');
 
         expect(dash).not.toBeNull();
-        expect(screen.getByRole('button', { name: 'Brightness' }).closest('[data-macro-unit]')).toHaveClass(
-            'shadow-[inset_0_1px_var(--color-light-edge),inset_0_-2px_var(--color-accent-lavender)]'
-        );
+        for (const name of MACRO_LABELS) {
+            const button = screen.getByRole('button', { name });
+            const tile = button.closest('[data-macro-unit]');
+            if (name === 'Brightness') {
+                expect(button).toHaveAttribute('aria-pressed', 'true');
+                expect(tile).toHaveClass('bg-choice-fill', 'daw-forced-on');
+            } else {
+                expect(button).toHaveAttribute('aria-pressed', 'false');
+                expect(tile).not.toHaveClass('bg-choice-fill');
+                expect(tile).not.toHaveClass('daw-forced-on');
+            }
+            expect(tile?.className, name).not.toContain('shadow-');
+        }
         for (const name of MACRO_LABELS) {
             const dial = screen.getByRole('slider', { name }).querySelector<HTMLElement>('[style*="conic-gradient"]');
             expect(dial?.style.background, name).toContain('var(--color-accent-lavender)');
