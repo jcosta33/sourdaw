@@ -51,12 +51,7 @@ describe('envelope knobs', () => {
                 .map((knob) => knob.getAttribute('aria-label'));
 
         expect(names('Amp envelope')).toEqual(['Amp attack', 'Amp decay', 'Amp sustain', 'Amp release']);
-        expect(names('Filter envelope')).toEqual([
-            'Filter attack',
-            'Filter decay',
-            'Filter sustain',
-            'Filter release',
-        ]);
+        expect(names('Filter envelope')).toEqual(['Filter attack', 'Filter decay', 'Filter sustain', 'Filter release']);
     });
 
     it.each(ENVELOPE_KNOBS)('gives %s its value and range', (name, printed, value, spoken, min, max) => {
