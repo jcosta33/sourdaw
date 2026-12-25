@@ -284,6 +284,8 @@ describe('TrackNode', () => {
                 gainNode: sendGain as unknown as GainNode,
                 sourceNode: ctx.createGain(),
                 preFader: true,
+                level: 0.5,
+                soloGated: false,
             },
         ]);
         const track = new TrackNode('track-1', deps);
@@ -304,6 +306,8 @@ describe('TrackNode', () => {
                 gainNode: otherSendGain as unknown as GainNode,
                 sourceNode: ctx.createGain(),
                 preFader: false,
+                level: 0.5,
+                soloGated: false,
             },
         ]);
         const track = new TrackNode('track-1', deps);
@@ -324,6 +328,8 @@ describe('TrackNode', () => {
                 gainNode: sendGain as unknown as GainNode,
                 sourceNode: ctx.createGain(),
                 preFader: false,
+                level: 0.35,
+                soloGated: false,
             },
         ]);
         const track = new TrackNode('track-1', deps);

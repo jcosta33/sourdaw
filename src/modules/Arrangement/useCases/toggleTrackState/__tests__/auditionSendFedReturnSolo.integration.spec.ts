@@ -187,7 +187,7 @@ describe('audition send-fed return solo integration (#8783)', () => {
         if (!sourceNode || !targetBusGain) {
             return undefined;
         }
-        const candidates = edges.get(sourceNode as object);
+        const candidates = edges.get(sourceNode);
         if (!candidates) {
             return undefined;
         }

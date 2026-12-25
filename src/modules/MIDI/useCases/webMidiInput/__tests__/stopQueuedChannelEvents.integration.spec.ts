@@ -208,6 +208,7 @@ function stubTrackStrip(): void {
         meterNode: null,
         muted: false,
         nativeCarried: false,
+        directOutputMuted: false,
         soloGated: false,
         soloed: false,
         deviceNodes: [],
