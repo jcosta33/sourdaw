@@ -621,9 +621,8 @@ describe('anchored slipped looped MIDI geometry (#9136)', () => {
             note('n4half', 65, 4.5, 0.25),
             note('n8', 67, 8, 0.25),
         ];
-        const cases: Array<{ name: string; clip: InlineMidiGeometryClip; sustain: InlineMidiGeometryClip }> = [
+        const cases: Array<{ clip: InlineMidiGeometryClip; sustain: InlineMidiGeometryClip }> = [
             {
-                name: 'committed',
                 clip: {
                     startBeat: 9,
                     endBeat: 16,
@@ -644,7 +643,6 @@ describe('anchored slipped looped MIDI geometry (#9136)', () => {
                 },
             },
             {
-                name: 'anchored drag preview',
                 clip: {
                     startBeat: 9,
                     endBeat: 16,

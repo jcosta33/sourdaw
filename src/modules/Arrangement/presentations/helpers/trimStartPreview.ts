@@ -51,16 +51,24 @@ function nextMidiOffsetBeats(
     return (origOffset ?? 0) + delta;
 }
 
-function applyMidiTrimLoopOrigin(nextPosition: ClipPreviewPosition, midiSource: Clip, newStart: number): void {
-    if (!(newStart < midiSource.endBeat)) {
-        return;
+function applyMidiTrimLoopOrigin(
+    nextPosition: ClipPreviewPosition,
+    midiSource: Clip,
+    newStart: number
+): 'unchanged' | 'ok' | 'refused' {
+    if (!(newStart < midiSource.endBeat) || newStart === midiSource.startBeat) {
+        return 'unchanged';
     }
     const midiTrimPlan = planStartTrim(midiSource, newStart, {
         hasNotesBeforeOffset: clipHasNotesBeforeOffset(midiSource, Math.max(0, newStart)),
     });
-    if (midiTrimPlan && midiTrimPlan !== 'refused' && midiTrimPlan.clip.loopOriginBeat !== undefined) {
+    if (midiTrimPlan === 'refused') {
+        return 'refused';
+    }
+    if (midiTrimPlan && midiTrimPlan.clip.loopOriginBeat !== undefined) {
         nextPosition.loopOriginBeat = midiTrimPlan.clip.loopOriginBeat;
     }
+    return 'ok';
 }
 
 /**
@@ -92,8 +100,12 @@ export function resolveTrimStartPreviewPosition({
         midiOffsetBeats: nextMidiOffsetBeats(orig.midiOffsetBeats, clipType, delta),
     };
 
-    if (clipType === 'midi' && midiSource) {
-        applyMidiTrimLoopOrigin(nextPosition, midiSource, newStart);
+    if (
+        clipType === 'midi' &&
+        midiSource &&
+        applyMidiTrimLoopOrigin(nextPosition, midiSource, newStart) === 'refused'
+    ) {
+        return null;
     }
 
     return nextPosition;

@@ -840,6 +840,62 @@ describe('useTimelineInteractions', () => {
                 { id: 'sustain', start: 12, width: 1.5 },
             ]);
         });
+
+        it('leaves loopOriginBeat absent on a zero-delta trim-start preview matching mouse-up commit skip', () => {
+            const clip = {
+                id: 'clip-zero-delta',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 8,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                midiOffsetBeats: 3,
+            };
+            const notes = [
+                { id: 'n0', pitch: 60, startBeat: 0, duration: 0.25, velocity: 100 },
+                { id: 'n1', pitch: 61, startBeat: 1, duration: 0.25, velocity: 100 },
+                { id: 'n2', pitch: 62, startBeat: 2, duration: 0.25, velocity: 100 },
+                { id: 'n3', pitch: 63, startBeat: 3, duration: 0.25, velocity: 100 },
+            ];
+
+            const [pos] = dragLeftEdge(clip, notes, [8]);
+
+            expect(pos).toBeDefined();
+            expect(Object.hasOwn(pos!, 'loopOriginBeat')).toBe(false);
+            const expansion = projectClipLoopExpansion({
+                clipDurationBeats: pos!.endBeat - pos!.startBeat,
+                configuredLoopLengthBeats: pos!.loopLength,
+                loopEnabled: clip.loopEnabled,
+            });
+            const grid = resolveClipLoopPassGrid({
+                startBeat: pos!.startBeat,
+                endBeat: pos!.endBeat,
+                loopOriginBeat: pos!.loopOriginBeat,
+                loopEnabled: clip.loopEnabled,
+                loopLengthBeats: expansion.loopLengthBeats,
+                iterationCount: expansion.iterationCount,
+            });
+            expect(grid.firstPassStartBeat).toBe(8);
+        });
+
+        it('leaves the preview position unchanged when planStartTrim refuses a MIDI clip with non-finite offset', () => {
+            const clip = {
+                id: 'clip-non-finite',
+                trackId: 'track-1',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 4,
+                audioOffsetBeats: Number.POSITIVE_INFINITY,
+                midiOffsetBeats: 0,
+            };
+
+            const [pos] = dragLeftEdge(clip, [], [4]);
+
+            expect(pos).toMatchObject({ startBeat: 0, endBeat: 16 });
+        });
     });
 
     it('slip preview on an anchored looped MIDI clip rotates both midiOffsetBeats and loopOriginBeat', () => {
