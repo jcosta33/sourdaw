@@ -10,12 +10,7 @@ import { type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
 import { type OfflineTrackStrip } from './types';
 import { wireAdjustmentBusChain } from './wireAdjustmentBusChain';
 
-/**
- * Wire every track's output (with optional adjustment-layer buses) and send
- * edges inside a subgraph offline render, applying PDC route delays whenever
- * routes diverge.
- */
-export function connectOfflineSubgraphRoutes(params: {
+type OfflineSubgraphRoutesParams = {
     offlineCtx: OfflineAudioContext;
     renderTracks: readonly Track[];
     trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
@@ -25,77 +20,90 @@ export function connectOfflineSubgraphRoutes(params: {
     includeSends: boolean;
     keepLiveTargetMixer: boolean;
     latency: LatencyCompensationInput;
-}): void {
-    const {
-        offlineCtx,
-        renderTracks,
-        trackStripsById,
-        adjustmentBusesByTrackId,
-        targetTrackId,
-        printTrackIds,
-        includeSends,
-        keepLiveTargetMixer,
-        latency,
-    } = params;
-    const sum = offlineDeterministicSum(offlineCtx);
-    const sampleRate = offlineCtx.sampleRate;
+};
 
-    for (const track of renderTracks) {
-        const strip = trackStripsById.get(track.id);
+function connectTrackOutput(
+    params: OfflineSubgraphRoutesParams,
+    track: Track,
+    strip: OfflineTrackStrip,
+    sum: ReturnType<typeof offlineDeterministicSum>
+): void {
+    const { offlineCtx, trackStripsById, adjustmentBusesByTrackId, targetTrackId, printTrackIds, keepLiveTargetMixer } =
+        params;
+    let destination: AudioNode | null = trackStripsById.get(track.outputId)?.inputNode ?? null;
+    if (track.id === targetTrackId || printTrackIds.includes(track.id)) {
+        destination = offlineCtx.destination;
+    }
+    if (!destination) {
+        return;
+    }
+    let delaySeconds = 0;
+    if (!(track.id === targetTrackId && keepLiveTargetMixer)) {
+        delaySeconds = getOutputRouteDelaySeconds(track.id, offlineCtx.sampleRate, { input: params.latency });
+    }
+    const buses = adjustmentBusesByTrackId.get(track.id);
+    if (!buses) {
+        connectOfflineRouteWithDelay({
+            context: offlineCtx,
+            source: strip.outputNode,
+            destination,
+            delaySeconds,
+            sum,
+        });
+        return;
+    }
+    let target: AudioNode = destination;
+    if (delaySeconds > 0) {
+        const delayNode = offlineCtx.createDelay(Math.max(1, delaySeconds));
+        delayNode.delayTime.value = delaySeconds;
+        sum.connect(delayNode, destination);
+        target = delayNode;
+    }
+    wireAdjustmentBusChain(strip.outputNode, buses, target, offlineCtx);
+}
+
+function connectTrackSends(
+    params: OfflineSubgraphRoutesParams,
+    track: Track,
+    strip: OfflineTrackStrip,
+    sum: ReturnType<typeof offlineDeterministicSum>
+): void {
+    const { offlineCtx, trackStripsById, latency } = params;
+    for (const send of track.sends) {
+        const busStrip = trackStripsById.get(send.busId);
+        if (!busStrip) {
+            continue;
+        }
+        const sendGain = offlineCtx.createGain();
+        sendGain.gain.value = Math.max(0, Math.min(1, send.level));
+        const tapNode = send.preFader ? strip.preFaderTap : strip.outputNode;
+        tapNode.connect(sendGain);
+        connectOfflineRouteWithDelay({
+            context: offlineCtx,
+            source: sendGain,
+            destination: busStrip.inputNode,
+            delaySeconds: getSendRouteDelaySeconds(track.id, send.busId, offlineCtx.sampleRate, { input: latency }),
+            sum,
+        });
+    }
+}
+
+/**
+ * Wire every track's output (with optional adjustment-layer buses) and send
+ * edges inside a subgraph offline render, applying PDC route delays whenever
+ * routes diverge.
+ */
+export function connectOfflineSubgraphRoutes(params: OfflineSubgraphRoutesParams): void {
+    const sum = offlineDeterministicSum(params.offlineCtx);
+    for (const track of params.renderTracks) {
+        const strip = params.trackStripsById.get(track.id);
         if (!strip) {
             continue;
         }
-
-        let destination: AudioNode | null = trackStripsById.get(track.outputId)?.inputNode ?? null;
-        if (track.id === targetTrackId || printTrackIds.includes(track.id)) {
-            destination = offlineCtx.destination;
-        }
-        if (destination) {
-            const buses = adjustmentBusesByTrackId.get(track.id);
-            const delaySeconds =
-                track.id === targetTrackId && keepLiveTargetMixer
-                    ? 0
-                    : getOutputRouteDelaySeconds(track.id, sampleRate, { input: latency });
-            if (buses) {
-                let target: AudioNode = destination;
-                if (delaySeconds > 0) {
-                    const delayNode = offlineCtx.createDelay(Math.max(1, delaySeconds));
-                    delayNode.delayTime.value = delaySeconds;
-                    sum.connect(delayNode, destination);
-                    target = delayNode;
-                }
-                wireAdjustmentBusChain(strip.outputNode, buses, target, offlineCtx);
-            } else {
-                connectOfflineRouteWithDelay({
-                    context: offlineCtx,
-                    source: strip.outputNode,
-                    destination,
-                    delaySeconds,
-                    sum,
-                });
-            }
-        }
-
-        const sendsRendered = track.id === targetTrackId ? includeSends : true;
-        if (!sendsRendered) {
+        connectTrackOutput(params, track, strip, sum);
+        if (track.id === params.targetTrackId && !params.includeSends) {
             continue;
         }
-        for (const send of track.sends) {
-            const busStrip = trackStripsById.get(send.busId);
-            if (!busStrip) {
-                continue;
-            }
-            const sendGain = offlineCtx.createGain();
-            sendGain.gain.value = Math.max(0, Math.min(1, send.level));
-            const tapNode = send.preFader ? strip.preFaderTap : strip.outputNode;
-            tapNode.connect(sendGain);
-            connectOfflineRouteWithDelay({
-                context: offlineCtx,
-                source: sendGain,
-                destination: busStrip.inputNode,
-                delaySeconds: getSendRouteDelaySeconds(track.id, send.busId, sampleRate, { input: latency }),
-                sum,
-            });
-        }
+        connectTrackSends(params, track, strip, sum);
     }
 }

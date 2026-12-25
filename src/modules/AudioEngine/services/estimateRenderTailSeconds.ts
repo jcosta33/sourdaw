@@ -390,10 +390,10 @@ export function estimateRenderTailSeconds(tracks: ReadonlyArray<TrackLike>): Est
         }
 
         onPath.add(track);
-        let longestDownstream =
-            track.outputId === undefined || !trackById.has(track.outputId)
-                ? sanitizePositiveSeconds(track.outputDelaySeconds)
-                : 0;
+        let longestDownstream = 0;
+        if (track.outputId === undefined || !trackById.has(track.outputId)) {
+            longestDownstream = sanitizePositiveSeconds(track.outputDelaySeconds);
+        }
         for (const destination of destinationsOf(track)) {
             const candidate = destination.edgeDelaySeconds + longestTotalFrom(destination.track, onPath);
             if (candidate > longestDownstream) {

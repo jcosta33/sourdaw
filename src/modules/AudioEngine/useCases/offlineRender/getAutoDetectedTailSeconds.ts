@@ -111,27 +111,39 @@ function projectRouting(track: Track, engineSampleRate: number | null, routeLate
     );
     const sends = track.sends.map((send) => {
         const sendDownstreamMs = sendDownstreamMsByBusId.get(send.busId);
-        const delaySeconds =
-            sendDownstreamMs === undefined
-                ? 0
-                : routeDelayMsToSeconds(Math.max(0, maxDownstreamMs - sendDownstreamMs), engineSampleRate);
-        return delaySeconds > 0 ? { busId: send.busId, delaySeconds } : { busId: send.busId };
+        let delaySeconds = 0;
+        if (sendDownstreamMs !== undefined) {
+            delaySeconds = routeDelayMsToSeconds(Math.max(0, maxDownstreamMs - sendDownstreamMs), engineSampleRate);
+        }
+        if (delaySeconds > 0) {
+            return { busId: send.busId, delaySeconds };
+        }
+        return { busId: send.busId };
     });
-    return {
+    const routing: {
+        id: string;
+        outputId: string;
+        outputDelaySeconds?: number;
+        sends: Array<{ busId: string; delaySeconds?: number }>;
+    } = {
         id: track.id,
         outputId: track.outputId,
-        ...(outputDelaySeconds > 0 ? { outputDelaySeconds } : {}),
         sends,
     };
+    if (outputDelaySeconds > 0) {
+        routing.outputDelaySeconds = outputDelaySeconds;
+    }
+    return routing;
 }
 
-function projectTrack(
-    track: Track,
-    tailForDeviceType: DeviceTailLookup,
-    hostedTails: HostedTails,
-    automationLanes: readonly TailAutomationLane[],
-    routeLatencyInput: LatencyCompensationInput
-) {
+function projectTrack(params: {
+    track: Track;
+    tailForDeviceType: DeviceTailLookup;
+    hostedTails: HostedTails;
+    automationLanes: readonly TailAutomationLane[];
+    routeLatencyInput: LatencyCompensationInput;
+}) {
+    const { track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput } = params;
     const routing = projectRouting(track, hostedTails.engineSampleRate, routeLatencyInput);
     if (track.freezeState.status !== 'frozen') {
         return {
@@ -196,7 +208,7 @@ export function getAutoDetectedTailSeconds({
         // chains run and every renderable track keeps its tail.
         return estimateRenderTailSeconds(
             renderable.map((track) =>
-                projectTrack(track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput)
+                projectTrack({ track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput })
             )
         );
     }
@@ -243,7 +255,7 @@ export function getAutoDetectedTailSeconds({
 
     return estimateRenderTailSeconds(
         contributing.map((track) =>
-            projectTrack(track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput)
+            projectTrack({ track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput })
         )
     );
 }

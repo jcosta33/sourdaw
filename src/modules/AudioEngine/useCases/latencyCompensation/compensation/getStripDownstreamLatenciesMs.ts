@@ -10,6 +10,31 @@ export type StripDownstreamLatenciesMs = {
     sendDownstreamMsByBusId: ReadonlyMap<string, number>;
 };
 
+function readMaxSidechainDownstreamMs(params: {
+    trackId: string;
+    visited: Set<string>;
+    input: LatencyCompensationInput | undefined;
+    engineHostedStripIds: ReadonlySet<string> | undefined;
+}): number {
+    const { trackId, visited, input, engineHostedStripIds } = params;
+    const sidechainRoutes = input?.routes ?? sidechainStore.value?.routes ?? [];
+    let maxMs = 0;
+    for (const route of sidechainRoutes) {
+        if (route.sourceTrackId !== trackId) {
+            continue;
+        }
+        const targetLatencyMs = getTrackLatency(
+            route.targetTrackId,
+            visited,
+            undefined,
+            engineHostedStripIds,
+            input
+        ).totalLatencyMs;
+        maxMs = Math.max(maxMs, targetLatencyMs);
+    }
+    return maxMs;
+}
+
 /**
  * Downstream latencies (in ms) for each outgoing route of a strip, computed in
  * one cycle-safe walk reusing `getTrackLatency` over `outputId`, `sends`, and
@@ -25,12 +50,8 @@ export function getStripDownstreamLatenciesMs(
         outputDownstreamMs: 0,
         sendDownstreamMsByBusId: new Map(),
     };
-    const state = input ? { tracks: input.tracks } : trackStore.value;
-    if (!state) {
-        return empty;
-    }
-
-    const track = state.tracks.find((candidate) => candidate.id === trackId);
+    const tracks = input ? input.tracks : trackStore.value?.tracks;
+    const track = tracks?.find((candidate) => candidate.id === trackId);
     if (!track) {
         return empty;
     }
@@ -63,20 +84,9 @@ export function getStripDownstreamLatenciesMs(
         maxDownstreamMs = Math.max(maxDownstreamMs, resolved);
     }
 
-    const sidechainRoutes = input?.routes ?? sidechainStore.value?.routes ?? [];
-    for (const route of sidechainRoutes) {
-        if (route.sourceTrackId !== trackId) {
-            continue;
-        }
-        const targetLatencyMs = getTrackLatency(
-            route.targetTrackId,
-            visited,
-            undefined,
-            engineHostedStripIds,
-            input
-        ).totalLatencyMs;
-        maxDownstreamMs = Math.max(maxDownstreamMs, targetLatencyMs);
-    }
-
+    maxDownstreamMs = Math.max(
+        maxDownstreamMs,
+        readMaxSidechainDownstreamMs({ trackId, visited, input, engineHostedStripIds })
+    );
     return { maxDownstreamMs, outputDownstreamMs, sendDownstreamMsByBusId };
 }

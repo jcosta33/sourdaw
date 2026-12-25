@@ -399,7 +399,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     });
                     connectOfflinePadOutputs(groupedPads, trackStripsById, strip.inputNode, sum);
                 }
-                connectOfflineOutputWithRouteDelay(offlineCtx, track.id, strip.outputNode, latency, sum);
+                connectOfflineOutputWithRouteDelay(offlineCtx, track.id, strip.outputNode, { latency, sum });
 
                 // FX-9 — key sources shape the stem via sidechain only and never
                 // connect to `offlineCtx.destination`.

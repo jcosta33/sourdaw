@@ -50,6 +50,32 @@ function readNativeRender(
     return { ...native, dynamicsWarmupFrameCount: 0 };
 }
 
+function createConfiguredOfflineBackend(params: {
+    offlineCtx: OfflineAudioContext;
+    masterGain: GainNode;
+    input: Awaited<ReturnType<typeof resolveCapturedRenderLatency>>;
+    onWarning: OfflineRenderOptions['onWarning'];
+    cancellationSignal: AbortSignal | undefined;
+    refuseFailedFaustDevices: boolean;
+}): WebAudioOfflineBackend {
+    const { offlineCtx, masterGain, input, onWarning, cancellationSignal, refuseFailedFaustDevices } = params;
+    const { sampleRate } = input;
+    return createOfflineRenderBackend({
+        context: offlineCtx,
+        masterNode: masterGain,
+        onWarning,
+        instruments: input.instruments,
+        loadedExternalInstanceIds: input.loadedExternalInstanceIds,
+        cancellationSignal,
+        refuseFailedFaustDevices,
+        deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
+        getOutputRouteDelaySeconds: (trackId) =>
+            getOutputRouteDelaySeconds(trackId, sampleRate, { input: input.scheduling.latency }),
+        getSendRouteDelaySeconds: (sourceTrackId, busId) =>
+            getSendRouteDelaySeconds(sourceTrackId, busId, sampleRate, { input: input.scheduling.latency }),
+    });
+}
+
 /**
  * Admission, capture and teardown share one uninterrupted lock ownership boundary, except that a
  * musician's export which finds an agent render, a measurement or a section render, holding the lock
@@ -103,19 +129,13 @@ export async function executeOfflineRender(
             const masterGain = offlineCtx.createGain();
             masterGain.gain.value = plan.masterGainValue;
             masterGain.connect(offlineCtx.destination);
-            backend = createOfflineRenderBackend({
-                context: offlineCtx,
-                masterNode: masterGain,
+            backend = createConfiguredOfflineBackend({
+                offlineCtx,
+                masterGain,
+                input,
                 onWarning: callbacks.onWarning,
-                instruments: input.instruments,
-                loadedExternalInstanceIds: input.loadedExternalInstanceIds,
                 cancellationSignal,
                 refuseFailedFaustDevices: holder === 'musician-export',
-                deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
-                getOutputRouteDelaySeconds: (trackId) =>
-                    getOutputRouteDelaySeconds(trackId, sampleRate, { input: input.scheduling.latency }),
-                getSendRouteDelaySeconds: (sourceTrackId, busId) =>
-                    getSendRouteDelaySeconds(sourceTrackId, busId, sampleRate, { input: input.scheduling.latency }),
             });
             const graph = await buildOfflineWebAudioGraph({
                 input,

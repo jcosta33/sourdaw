@@ -10,9 +10,14 @@ export function connectOfflineOutputWithRouteDelay(
     context: OfflineAudioContext,
     trackId: string,
     source: AudioNode,
-    latency: LatencyCompensationInput,
-    sum?: ReturnType<typeof offlineDeterministicSum>
+    options: { latency: LatencyCompensationInput; sum?: ReturnType<typeof offlineDeterministicSum> }
 ): DelayNode | undefined {
-    const delaySeconds = getOutputRouteDelaySeconds(trackId, context.sampleRate, { input: latency });
-    return connectOfflineRouteWithDelay({ context, source, destination: context.destination, delaySeconds, sum });
+    const delaySeconds = getOutputRouteDelaySeconds(trackId, context.sampleRate, { input: options.latency });
+    return connectOfflineRouteWithDelay({
+        context,
+        source,
+        destination: context.destination,
+        delaySeconds,
+        sum: options.sum,
+    });
 }

@@ -33,19 +33,27 @@ type FadingBranch = {
     timer: ReturnType<typeof setTimeout>;
 };
 
+function isAlreadyDisconnectedError(error: unknown): boolean {
+    return error instanceof Error && (error.name === 'InvalidAccessError' || error.name === 'InvalidStateError');
+}
+
 function safeDisconnectEdge(source: AudioNode, target: AudioNode): void {
     try {
         source.disconnect(target);
-    } catch {
-        // The edge may already have been detached by wider teardown.
+    } catch (error) {
+        if (!isAlreadyDisconnectedError(error)) {
+            throw error;
+        }
     }
 }
 
 function safeDisconnectNode(node: AudioNode): void {
     try {
         node.disconnect();
-    } catch {
-        // Node may already be disconnected by wider teardown.
+    } catch (error) {
+        if (!isAlreadyDisconnectedError(error)) {
+            throw error;
+        }
     }
 }
 
@@ -275,25 +283,14 @@ export class RouteDelaySlot {
         this._outgoingSources.clear();
         this._delaySeconds = 0;
 
-        if (activeDelay || activeGain) {
-            const entry = activeDelay ?? activeGain!;
+        const entry = activeDelay ?? activeGain;
+        if (entry) {
             if (!options?.keepSourceEdge) {
                 for (const source of sources) {
                     safeDisconnectEdge(source, entry);
                 }
             }
-            if (activeDelay && activeGain) {
-                safeDisconnectEdge(activeDelay, activeGain);
-            }
-            if (activeGain && destination) {
-                safeDisconnectEdge(activeGain, destination);
-            }
-            if (activeDelay) {
-                safeDisconnectNode(activeDelay);
-            }
-            if (activeGain) {
-                safeDisconnectNode(activeGain);
-            }
+            this.teardownBranchNodes(activeDelay, activeGain, destination);
             return;
         }
 
@@ -411,8 +408,8 @@ export class RouteDelaySlot {
         if (nextDelay === 0) {
             const oldDelay = this._activeDelay;
             const oldGain = this._activeGain;
-            if (oldDelay || oldGain) {
-                const oldEntry = oldDelay ?? oldGain!;
+            const oldEntry = oldDelay ?? oldGain;
+            if (oldEntry) {
                 for (const source of sources) {
                     source.connect(destination);
                     safeDisconnectEdge(source, oldEntry);
@@ -522,7 +519,15 @@ export class RouteDelaySlot {
         this._activeDelayMaxSeconds = 0;
         this._activeGain = inGain;
         this._delaySeconds = 0;
+        this.scheduleZeroDelaySettle(inGain, destination, generation, teardownMs);
+    }
 
+    private scheduleZeroDelaySettle(
+        inGain: GainNode,
+        destination: AudioNode,
+        generation: number,
+        teardownMs: number
+    ): void {
         this._settleTimer = setTimeout(() => {
             this._settleTimer = null;
             if (
