@@ -963,7 +963,7 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             doesBaselineAwareLintDischargeReceipt({
                 receipt: makeReceipt(fixture, {
                     command: 'pnpm',
-                    args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'a.ts'],
+                    args: ['exec', 'oxlint', '--config', '../.oxlint-quality.json', 'a.ts'],
                     cwd: cwdLink,
                 }),
                 command: 'pnpm',
