@@ -111,7 +111,7 @@ function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
     const targetListId = getMorphTargetId(panel.deviceId);
     // Mouse-focused means the button took its focus because the pointer pressed it. The global shortcuts keep Space
     // for the transport on such a button, so its focus is not moved to a list, which would take the keys away.
-    const isPointerPressedRef = useRef(false);
+    const isMousePressedRef = useRef(false);
     const isMouseFocusedRef = useRef(false);
 
     // A refused write still sets B for the session, so the hand-on follows the button leaving, not the copy's result.
@@ -143,18 +143,18 @@ function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
             type="button"
             size="panel-sm"
             title={COPY_AS_B_HINT}
-            onPointerDown={() => {
-                isPointerPressedRef.current = true;
+            onMouseDown={() => {
+                isMousePressedRef.current = true;
             }}
-            onPointerUp={() => {
-                isPointerPressedRef.current = false;
+            onMouseUp={() => {
+                isMousePressedRef.current = false;
             }}
             onFocus={() => {
-                isMouseFocusedRef.current = isPointerPressedRef.current;
-                isPointerPressedRef.current = false;
+                isMouseFocusedRef.current = isMousePressedRef.current;
+                isMousePressedRef.current = false;
             }}
             onBlur={() => {
-                isPointerPressedRef.current = false;
+                isMousePressedRef.current = false;
                 isMouseFocusedRef.current = false;
             }}
             onClick={() => void copyAsB()}
