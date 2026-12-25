@@ -101,21 +101,22 @@ export function buildMissingBuiltinBaseValueAction({
     }
     const linkedValues = keptLinkedDeviceParameterValues(device, paramId);
 
-    return {
-        type: 'setDeviceParameter',
-        payload: {
-            deviceId: device.id,
-            paramId,
-            value,
-            expectedTrackId: trackId,
-            expectedDeviceType: device.type,
-            expectedDeviceIds: targetTrack.devices.map((candidate) => candidate.id),
-            expectedValuePresent: false,
-            expectedTrackFrozen: targetTrack.frozen,
-            automationRecordingPolicy: 'suppressed',
-            ...(linkedValues === undefined ? {} : { linkedValues }),
-        },
+    const payload: Extract<AppAction, { type: 'setDeviceParameter' }>['payload'] = {
+        deviceId: device.id,
+        paramId,
+        value,
+        expectedTrackId: trackId,
+        expectedDeviceType: device.type,
+        expectedDeviceIds: targetTrack.devices.map((candidate) => candidate.id),
+        expectedValuePresent: false,
+        expectedTrackFrozen: targetTrack.frozen,
+        automationRecordingPolicy: 'suppressed',
     };
+    if (linkedValues !== undefined) {
+        payload.linkedValues = linkedValues;
+    }
+
+    return { type: 'setDeviceParameter', payload };
 }
 
 function hasExistingTrackLane(trackId: string, parameterId: string, excludeLaneId?: string): boolean {
