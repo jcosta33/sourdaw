@@ -109,6 +109,14 @@ function KnobGallery(): ReactElement {
                 />
                 <RotaryKnob value={-0.4} onChange={() => {}} min={-1} max={1} label="Bipolar" bipolar />
                 <RotaryKnob value={0.6} onChange={() => {}} min={0} max={1} label="Disabled" disabled />
+                <RotaryKnob
+                    value={0.5}
+                    onChange={() => {}}
+                    min={0}
+                    max={1}
+                    label="Reach"
+                    reach={{ from: 0.2, to: 0.85 }}
+                />
             </div>
             <div className="flex flex-wrap items-end gap-4">
                 {KNOB_SIZES.map((size) => (

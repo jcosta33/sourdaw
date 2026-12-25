@@ -10,7 +10,8 @@ import {
 
 import { cn } from '#/utils/Styles/cn';
 
-import { buildBipolarArc, buildUnipolarArc } from './knobArc';
+import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
+import { KnobReachArc, type KnobReach } from './KnobReachArc';
 
 type Tone =
     | 'neutral'
@@ -125,6 +126,8 @@ export type RotaryKnobProps = {
      * Each entry represents one modulator connected to this parameter.
      */
     modulations?: ModulationHalo[];
+    /** The span something else can set this knob over, drawn as an arc outside the dial. */
+    reach?: KnobReach;
 };
 
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
@@ -170,6 +173,7 @@ export const RotaryKnob = ({
     paramId,
     tone = 'cyan',
     modulations,
+    reach,
     scale = 'linear',
     gestureOwner,
     gestureAuthority,
@@ -389,10 +393,7 @@ export const RotaryKnob = ({
         rootRef.current?.setAttribute('data-dragging', '');
     };
 
-    const normalized =
-        scale === 'log' && min > 0
-            ? Math.max(0, Math.min(1, (Math.log(value) - Math.log(min)) / (Math.log(max) - Math.log(min))))
-            : Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const normalized = knobFraction(value, { min, max, scale });
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
         if (!draggingRef.current || activePointerIdRef.current !== event.pointerId) {
@@ -567,6 +568,7 @@ export const RotaryKnob = ({
                         />
                     );
                 })}
+                <KnobReachArc reach={reach} min={min} max={max} scale={scale} />
 
                 <div className="daw-knob-cap pointer-events-none absolute rounded-full" style={{ inset: ringPx }} />
                 {/* Only the pointer turns. No CSS transition on transform, for instant response. */}
