@@ -3,6 +3,7 @@ import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { maskGlueClipPairConjunction } from './maskGlueClipPairConjunction';
+import { maskMoveClipsListSeparators } from './maskMoveClipsListSeparators';
 import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { replaceWordedLevelFigures } from './replaceWordedLevelFigures';
@@ -57,6 +58,9 @@ export function maskActionPrompt(input: MaskActionPromptInput): string {
     const maskedPrompt = maskQuotedLabels(maskActionProjectReferences(input));
     if (input.actionName === 'glueClips') {
         return maskGlueClipPairConjunction(maskedPrompt);
+    }
+    if (input.actionName === 'moveClips') {
+        return maskMoveClipsListSeparators(maskedPrompt);
     }
     return hasLevelValueRule(input.actionName) ? replaceWordedLevelFigures(maskedPrompt) : maskedPrompt;
 }

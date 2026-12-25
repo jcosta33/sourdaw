@@ -32,9 +32,19 @@ import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission'
 import { DeviceTitleRow, type TitleMovement } from './DeviceTitleRow';
 
 type Size = { width: number; height: number };
-export type DevicePanelGeometry = Size & { left: number; top: number };
+type Position = { left: number; top: number };
+/** Where a window is drawn and how large. */
+type DevicePanelBounds = Position & Size;
+/** What is remembered for the next device window. A side left out takes that window's own opening size. */
+export type DevicePanelGeometry = Position & Partial<Size>;
+/** Takes what a window is drawn at, to be remembered. */
+type RememberBounds = (next: DevicePanelBounds | ((previous: DevicePanelGeometry | null) => DevicePanelBounds)) => void;
+/** The room a window is fitted into, and the size it takes there until the user sets one. */
+type Area = Size & { openingSize: Size };
 
 const DEFAULT_SIZE: Size = { width: 1200, height: 760 };
+// Device window panels are drawn for this height. A taller window shows an empty strip above its foot.
+const DEVICE_WINDOW_SIZE: Size = { width: 1200, height: 656 };
 const MIN_SIZE: Size = { width: 320, height: 160 };
 // The device window's row takes two lines below 640px, which its window's two 1px borders make 642.
 const TWO_LINE_ROW_BELOW_WINDOW_PX = 642;
@@ -45,9 +55,9 @@ const NARROW_EDGE_BELOW_WINDOW_PX = 384;
 const WIDE_EDGE_CLASS_NAME = '[--device-window-inset:15px]';
 const NARROW_EDGE_CLASS_NAME = '[--device-window-inset:7px]';
 
-function fitGeometry(preferred: DevicePanelGeometry | null, area: Size): DevicePanelGeometry {
-    const width = Math.min((preferred ?? DEFAULT_SIZE).width, area.width);
-    const height = Math.min((preferred ?? DEFAULT_SIZE).height, area.height);
+function fitGeometry(preferred: DevicePanelGeometry | null, area: Area): DevicePanelBounds {
+    const width = Math.min(preferred?.width ?? area.openingSize.width, area.width);
+    const height = Math.min(preferred?.height ?? area.openingSize.height, area.height);
     const slackX = area.width - width;
     const slackY = area.height - height;
     return {
@@ -186,22 +196,22 @@ type TitleDrag = {
     id: number;
     x: number;
     y: number;
-    start: DevicePanelGeometry;
-    current: DevicePanelGeometry;
+    start: DevicePanelBounds;
+    current: DevicePanelBounds;
     moved: boolean;
     syncOnCommit: boolean;
     finish: () => void;
 };
 
 function useDragProjection(
-    bounds: DevicePanelGeometry,
-    area: Size,
+    bounds: DevicePanelBounds,
+    area: Area,
     panelRef: RefObject<HTMLDivElement | null>,
     dragRef: RefObject<TitleDrag | null>
 ) {
     const overriddenSizeRef = useRef({ width: false, height: false });
 
-    function translate(current: DevicePanelGeometry, base: DevicePanelGeometry): void {
+    function translate(current: DevicePanelBounds, base: DevicePanelBounds): void {
         const panel = panelRef.current;
         if (!panel) {
             return;
@@ -237,11 +247,21 @@ function useDragProjection(
     return translate;
 }
 
-function copyGeometry(geometry: DevicePanelGeometry): DevicePanelGeometry {
+function copyGeometry(geometry: DevicePanelBounds): DevicePanelBounds {
     return { left: geometry.left, top: geometry.top, width: geometry.width, height: geometry.height };
 }
 
-function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: FloatingDevicePanelProps['setGeometry']) {
+/** A side still at the opening size is not one the user set, so the next window takes its own there. */
+function withoutOpeningSides({ left, top, width, height }: DevicePanelBounds, openingSize: Size): DevicePanelGeometry {
+    return {
+        left,
+        top,
+        width: width === openingSize.width ? undefined : width,
+        height: height === openingSize.height ? undefined : height,
+    };
+}
+
+function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: RememberBounds) {
     const focusedRef = useRef(false);
     return {
         focusedRef,
@@ -259,8 +279,8 @@ function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: Float
 
 function movePanelByKey(
     event: ReactKeyboardEvent<HTMLButtonElement>,
-    area: Size,
-    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    area: Area,
+    setGeometry: RememberBounds,
     flushMovement: () => void
 ): void {
     const directions: Record<string, readonly [number, number]> = {
@@ -282,9 +302,9 @@ function movePanelByKey(
 }
 
 function useTitleMovement(
-    bounds: DevicePanelGeometry,
-    area: Size,
-    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    bounds: DevicePanelBounds,
+    area: Area,
+    setGeometry: RememberBounds,
     panelRef: RefObject<HTMLDivElement | null>
 ) {
     const dragRef = useRef<TitleDrag | null>(null);
@@ -370,10 +390,10 @@ function useTitleMovement(
 
 // A device window is one flat sheet, so its handles draw only while they are pointed at, held or focused. They
 // lie over the body and the title row, on the window's edge, which clips, so their focus ring is inside. Forced
-// colours paint a transparent border, so there it takes the background's colour until pointed at or dragged.
+// colours paint transparent borders, so there a handle has none until pointed at or dragged.
 // It changes without a transition: Chromium paints a border in transition in the text colour and leaves it there.
 const FLAT_SHEET_HANDLE =
-    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:ring-inset focus-visible:after:opacity-100 forced-colors:border-[Canvas] forced-colors:transition-none forced-colors:hover:border-[CanvasText] forced-colors:active:border-[CanvasText]';
+    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:ring-inset focus-visible:after:opacity-100 forced-colors:border-none forced-colors:transition-none forced-colors:hover:border-solid forced-colors:active:border-solid forced-colors:hover:border-[CanvasText] forced-colors:active:border-[CanvasText]';
 
 // Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the 5px handles that lie over its
 // edges. At the bottom they clear it whole. At the right a scrollbar's outer 2px lie under it, so that content can
@@ -393,7 +413,7 @@ function DevicePanelResizeHandles({
 }: {
     label: string;
     area: Size;
-    bounds: DevicePanelGeometry;
+    bounds: DevicePanelBounds;
     widthHandleRef: RefObject<HTMLDivElement | null>;
     heightHandleRef: RefObject<HTMLDivElement | null>;
     resize: (axis: keyof Size, delta: number) => void;
@@ -432,9 +452,9 @@ function DevicePanelResizeHandles({
  * panel's focus capture that reports either handle holding focus.
  */
 function usePanelGestures(
-    bounds: DevicePanelGeometry,
-    area: Size,
-    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    bounds: DevicePanelBounds,
+    area: Area,
+    setGeometry: RememberBounds,
     panelRef: RefObject<HTMLDivElement | null>
 ) {
     const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
@@ -575,7 +595,8 @@ export function FloatingDevicePanel({
 }: FloatingDevicePanelProps): ReactElement {
     const titleId = useId();
     const workspaceRef = useRef<HTMLDivElement>(null);
-    const area = useWorkspaceArea(workspaceRef);
+    const workspaceSize = useWorkspaceArea(workspaceRef);
+    const area: Area = { ...workspaceSize, openingSize: deviceColor === undefined ? DEFAULT_SIZE : DEVICE_WINDOW_SIZE };
     // State rather than refs: the slots can only portal once their hosts exist, and a ref callback's
     // update is applied before the first paint.
     const [presetHost, setPresetHost] = useState<HTMLDivElement | null>(null);
@@ -589,7 +610,14 @@ export function FloatingDevicePanel({
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
     useOpeningPointerAdmission(dialogRef, openingPointer);
-    const { titleMovement, resizeHandles, focusCapture } = usePanelGestures(bounds, area, setGeometry, dialogRef);
+    // Every gesture stores through here.
+    const rememberBounds: RememberBounds = (next) => {
+        setGeometry((previous) => {
+            const drawn = typeof next === 'function' ? next(previous) : next;
+            return withoutOpeningSides(drawn, area.openingSize);
+        });
+    };
+    const { titleMovement, resizeHandles, focusCapture } = usePanelGestures(bounds, area, rememberBounds, dialogRef);
 
     return (
         <div ref={workspaceRef} className="pointer-events-none absolute inset-[16px] z-30">

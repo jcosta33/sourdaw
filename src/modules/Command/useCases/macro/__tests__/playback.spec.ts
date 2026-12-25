@@ -6,9 +6,15 @@ import { automationStore } from '#/modules/Automation/stores';
 import { addAutomationLane } from '#/modules/Automation/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 
+import {
+    AppActionAdmissionRefusedError,
+    AppActionBlockedError,
+    AppActionConflictError,
+} from '../../../errors/AppActionExecutionError';
 import { type Macro } from '../../../models/Macro';
 import { clearHandlerRegistry, registerHandlerMap } from '../../../stores/handlerRegistry';
 import { macroStore } from '../../../stores/macroStore';
+import { formatMacroStepRefusal } from '../formatMacroStepRefusal';
 import { playMacro } from '../playback';
 
 registerKernelPorts();
@@ -1690,6 +1696,72 @@ describe('playMacro', () => {
                 type: 'assignGrooveTemplate',
                 payload: { consumerType: 'yeast-processor', consumerId: 'recorded-a', templateId: 'g1', amount: 1 },
             });
+        });
+    });
+
+    describe('mid-macro conflict refusal reporting', () => {
+        it('wraps a step AppActionConflictError with reason into step index, label, and reason', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Loop region is locked'));
+
+            await expect(playMacro('play-1')).rejects.toThrow(
+                'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) failed: Loop region is locked'
+            );
+        });
+
+        it('wraps a step AppActionConflictError without reason into a conflict message naming the step', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop'));
+
+            await expect(playMacro('play-1')).rejects.toThrow(
+                'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) conflicts with current project state'
+            );
+        });
+
+        it('wraps a step AppActionBlockedError subclass using its step label and reason', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionBlockedError('toggleLoop', 'Recording is in progress'));
+
+            await expect(playMacro('play-1')).rejects.toThrow(
+                'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) failed: Recording is in progress'
+            );
+        });
+
+        it('formats machine-code reasons, admission refusals, and rollback failures truthfully', () => {
+            expect(
+                formatMacroStepRefusal({
+                    action: { type: 'toggleLoop' },
+                    stepIndex: 1,
+                    totalSteps: 2,
+                    error: new AppActionConflictError('toggleLoop', 'clip-not-found'),
+                    rollbackFailure: null,
+                })
+            ).toBe('Step 2 of 2 (Toggle loop) conflicts with current project state');
+
+            expect(
+                formatMacroStepRefusal({
+                    action: { type: 'toggleLoop' },
+                    stepIndex: 0,
+                    totalSteps: 3,
+                    error: new AppActionAdmissionRefusedError('toggleLoop'),
+                    rollbackFailure: null,
+                })
+            ).toBe("Step 1 of 3 (Toggle loop) failed: the project can't be changed right now");
+
+            expect(
+                formatMacroStepRefusal({
+                    action: { type: 'toggleLoop' },
+                    stepIndex: 1,
+                    totalSteps: 2,
+                    error: new AppActionConflictError('toggleLoop', 'Target disappeared.'),
+                    rollbackFailure: 'Step 1: no inverse command to replay',
+                })
+            ).toBe(
+                'Step 2 of 2 (Toggle loop) failed: Target disappeared; could not roll back earlier steps (Step 1: no inverse command to replay)'
+            );
         });
     });
 });

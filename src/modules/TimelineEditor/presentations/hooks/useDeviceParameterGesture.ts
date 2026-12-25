@@ -10,7 +10,11 @@ import {
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { setDeviceParameter } from '#/modules/Arrangement/useCases';
+import {
+    derivedDeviceParameterValue,
+    linkedDeviceParameterValues,
+    setDeviceParameter,
+} from '#/modules/Arrangement/useCases';
 import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -85,13 +89,25 @@ function readGestureDevice(gesture: ParameterGesture, requireStartingValue: bool
     return device;
 }
 
+/** What plays for a device's parameter: its saved value, else what a saved parameter sets, else its default. */
+function playingValue(device: Pick<Device, 'type' | 'parameterValues'>, paramId: string, defaultValue: number): number {
+    return (
+        device.parameterValues[paramId] ??
+        derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ??
+        defaultValue
+    );
+}
+
 function restoreGesturePreview(gesture: ParameterGesture): void {
     if (!gesture.runtimeAuthority.isCurrent() || !gesture.runtimeAuthority.canCommit()) {
         return;
     }
     const device = readGestureDevice(gesture, false);
-    const value = device?.parameterValues[gesture.paramId] ?? gesture.defaultValue;
-    if (device && gesture.previewValue !== undefined && gesture.previewValue !== value) {
+    if (!device || gesture.previewValue === undefined) {
+        return;
+    }
+    const value = playingValue(device, gesture.paramId, gesture.defaultValue);
+    if (gesture.previewValue !== value) {
         setDeviceParameter(gesture.deviceId, gesture.paramId, value, {
             transient: true,
             automationRecordingPolicy: 'suppressed',
@@ -271,7 +287,26 @@ function handleKnobChange(
     if (isTransient) {
         return;
     }
+    commitUnlessUnsavedSourceStays(context, gesture, nextValue);
+}
+
+/** Ends a released gesture: nothing is committed where an unsaved source parameter stays as it was. */
+function commitUnlessUnsavedSourceStays(context: GestureContext, gesture: ParameterGesture, nextValue: number): void {
+    if (leavesUnsavedSourceAtDefault(gesture, nextValue)) {
+        releaseGestureTouchAutomation(gesture);
+        finishGesture(context, gesture);
+        return;
+    }
     commitGesture(context, gesture, nextValue);
+}
+
+/**
+ * Nothing is saved for a parameter that sets others along, and the gesture ends
+ * at its default: writing that would derive over the values that play.
+ */
+function leavesUnsavedSourceAtDefault(gesture: ParameterGesture, value: number): boolean {
+    const linked = linkedDeviceParameterValues(gesture.deviceType, gesture.paramId, value);
+    return !gesture.valuePresent && value === gesture.defaultValue && Object.keys(linked).length > 0;
 }
 
 function commitGesture(context: GestureContext, gesture: ParameterGesture, nextValue: number): void {
@@ -337,12 +372,13 @@ function settleGesture(context: GestureContext): void {
     if (!gesture || gesture.invalidated || gesture.settling) {
         return;
     }
-    if (!gesture.runtimeAuthority.canCommit() || !readGestureDevice(gesture, true)) {
+    const device = gesture.runtimeAuthority.canCommit() ? readGestureDevice(gesture, true) : undefined;
+    if (!device) {
         cancelGesture(context, gesture);
         return;
     }
     const nextValue = gesture.previewValue;
-    if (nextValue === undefined || nextValue === (gesture.value ?? gesture.defaultValue)) {
+    if (nextValue === undefined || nextValue === playingValue(device, gesture.paramId, gesture.defaultValue)) {
         releaseGestureTouchAutomation(gesture);
         finishGesture(context, gesture);
         return;
@@ -387,7 +423,7 @@ export function useDeviceParameterGesture({ param, device, trackId }: GesturePro
         () => readDeviceParameterPreview(previewKey)
     );
     const previewValue = preview?.isCurrent() ? preview.value : undefined;
-    const value = previewValue ?? device.parameterValues[param.id] ?? param.value;
+    const value = previewValue ?? playingValue(device, param.id, param.value);
     const context: GestureContext = {
         param,
         device,

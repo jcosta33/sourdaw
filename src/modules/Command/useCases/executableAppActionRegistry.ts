@@ -1650,7 +1650,7 @@ export const executableAppActionDescriptors = [
         risk: 'authority-sensitive',
         description:
             'Set the tempo in BPM. Range: 20–300. With a tempo map, edits the tempo event governing the playhead.',
-        intentPhrases: ['set tempo', 'change tempo', 'tempo'],
+        intentPhrases: ['set tempo', 'set the tempo', 'change tempo', 'change the tempo', 'tempo'],
         targetRules: [],
         valueRules: [{ argument: 'bpm', kind: 'number-if-present' }],
         parameters: { properties: { bpm: { type: 'number' } }, required: ['bpm'] },
