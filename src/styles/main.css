@@ -533,7 +533,7 @@
  * hit lasts. The shadows go through `--tw-shadow`, so a ring utility adds to them. */
 @layer components {
     .toaster-pad {
-        --tw-shadow: var(--pad-shadow-rest);
+        --tw-shadow: var(--shadow-screen);
         background: linear-gradient(180deg, var(--pad-face-top), var(--pad-face-bottom));
         box-shadow: var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
         overflow: hidden;
