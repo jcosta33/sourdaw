@@ -6121,11 +6121,6 @@ describe('keep chain continuations without from or joined by semicolon', () => {
 });
 
 describe('keep chains past prevented or uncatalogued qualities', () => {
-    const context = () => ({
-        ...getProjectContext(),
-        tracks: [...getProjectContext().tracks, createTrack({ id: 'drums', name: 'Drums', kind: 'audio' })],
-    });
-    const read = (prompt: string) => compilePerceptualConstraints(prompt, context());
     const measured = (
         constraintId: MeasuredPerceptualConstraint['constraintId'],
         clause: string,
@@ -6292,6 +6287,6 @@ describe('keep chains past prevented or uncatalogued qualities', () => {
             [],
         ],
     ])('reads "%s"', (prompt, constraints, unsupported) => {
-        expect(read(prompt)).toEqual({ constraints, unsupported });
+        expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
     });
 });
