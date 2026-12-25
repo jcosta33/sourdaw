@@ -1,4 +1,4 @@
-import { type Frame, type FrameLocator, type Page } from '@playwright/test';
+import { type Frame, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
@@ -50,6 +50,15 @@ async function findApplicationFrame(page: Page): Promise<Frame> {
         throw new Error('The browser display-scale host did not create an application frame');
     }
     return frame;
+}
+
+function statusFooter(app: FrameLocator): Locator {
+    return app.getByRole('contentinfo', { name: 'Application status' });
+}
+
+/** Looked for in the footer alone, as keys elsewhere in the app also start with "Audio". */
+function audioKey(app: FrameLocator): Locator {
+    return statusFooter(app).getByRole('button', { name: /^Audio / });
 }
 
 async function openPreferences(app: FrameLocator, frame: Frame): Promise<void> {
@@ -335,7 +344,7 @@ for (const scale of [0.5, 1, 1.25, 2]) {
                 }
             }
 
-            const key = app.getByRole('button', { name: /^Audio / });
+            const key = audioKey(app);
             await key.click();
             const card = app.getByRole('dialog', { name: 'Audio status' });
             await expect(card).toBeVisible();
@@ -395,10 +404,10 @@ test('wraps a narrow footer onto whole lines, with nothing cut off and the card 
         const geometry = await statusGeometry(frame);
         expectStatusLayout(geometry);
 
-        await app.getByRole('button', { name: /^Audio / }).click();
+        await audioKey(app).click();
         const card = app.getByRole('dialog', { name: 'Audio status' });
         await expect(card).toBeVisible();
-        const footerBox = requireValue(await app.getByRole('contentinfo').boundingBox(), 'footer box');
+        const footerBox = requireValue(await statusFooter(app).boundingBox(), 'footer box');
         // Polled, as the card settles into its place after it opens.
         await expect
             .poll(async () => {
@@ -423,7 +432,7 @@ test('keeps an idle footer on one line from the width that holds it', async ({ p
         expect(geometry.cutOff, 'status cut off').toEqual([]);
         expectPlacement(geometry);
     }
-    await expect(app.getByRole('contentinfo')).toBeVisible();
+    await expect(statusFooter(app)).toBeVisible();
 });
 
 test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
@@ -431,7 +440,7 @@ test('keeps the audio card and its focus through a footer width change at 2 UI s
     const { frame, app } = await openScaledApplication(page);
     await setDisplayScale(app, frame, 2);
 
-    const key = app.getByRole('button', { name: /^Audio / });
+    const key = audioKey(app);
     await key.click();
     const card = app.getByRole('dialog', { name: 'Audio status' });
     const source = card.getByRole('link', { name: 'Source' });
