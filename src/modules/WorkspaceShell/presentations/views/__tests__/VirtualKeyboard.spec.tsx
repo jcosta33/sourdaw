@@ -134,7 +134,10 @@ vi.mock('#/components/ui/slider', () => ({
 
 describe('VirtualKeyboard', () => {
     const mockOnClose = vi.fn();
-    let projectValueSpy: ReturnType<typeof vi.spyOn> | null = null;
+    let projectValueSpy: {
+        mockReturnValue: (value: typeof projectStore.value) => unknown;
+        mockRestore: () => void;
+    } | null = null;
 
     beforeEach(() => {
         vi.clearAllMocks();
