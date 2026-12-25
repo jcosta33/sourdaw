@@ -198,6 +198,9 @@ describe('ExpandedChannelStrip', () => {
         expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }))).toEqual(
             expectedLatchKey({ light: 'record', on })
         );
+        // The filled arm dot keeps its own stroke; the empty ring takes the icon line.
+        const armDot = screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }).querySelector('svg');
+        expect(armDot?.classList.contains('icon-dot')).toBe(on);
         const monitor = on ? 'Disable monitoring' : 'Enable monitoring';
         expect(latchKeyPaint(screen.getByRole('button', { name: monitor }))).toEqual(
             expectedLatchKey({ light: 'play', on })
