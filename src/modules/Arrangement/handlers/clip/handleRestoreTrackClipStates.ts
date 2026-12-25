@@ -24,6 +24,7 @@ import {
 } from '../../stores/clipSatelliteState';
 import { type Clip, type Device, type Track, type TrackAlternative } from '../../stores/trackStore';
 import { applyClipAutomationLaneTransition } from '../../useCases/clip/applyClipAutomationLaneTransition';
+import { applyTrackMixerAutomationLaneTransition } from '../../useCases/clip/applyTrackMixerAutomationLaneTransition';
 import { removeTakesForClips } from '../../useCases/comping/removeTakesForClips';
 import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip';
 import { freezeStateSnapshotMatches } from '../../useCases/freezeBounce/freezeStateSnapshotMatches';
@@ -211,6 +212,8 @@ type TrackFieldComparators = {
 const TRACK_FIELD_COMPARATORS: TrackFieldComparators = {
     kind: (track, expected) => track.kind === expected.kind,
     devices: (track, expected) => devicesMatch(track.devices, expected.devices),
+    gain: (track, expected) => expected.gain === undefined || Object.is(track.gain, expected.gain),
+    pan: (track, expected) => expected.pan === undefined || Object.is(track.pan, expected.pan),
     frozen: freezeAggregateMatches,
     frozenBufferId: freezeAggregateMatches,
     freezeState: freezeAggregateMatches,
@@ -296,6 +299,9 @@ const SNAPSHOT_ENTRY_GUARDS: SnapshotEntryGuards = {
     // there has written nothing. Comparing it a second time here would only duplicate
     // that check against the same live state.
     clipAutomationLanes: notCompared,
+    // Guarded ahead of track writes by `applyTrackMixerAutomationLaneTransition` in
+    // `execute`, matching `clipAutomationLanes`.
+    mixerAutomationLanes: notCompared,
     // Excluded because the transition it describes reads no part of it: the redo
     // leg's only take-lane effect is `removeTakesForClips(retiringClipIds)`, a pure
     // removal derived from the clip-set difference between `expected` and
@@ -454,6 +460,8 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
             clips: restoredClips(entry.clips, liveByClipId),
             kind: entry.trackFields.kind,
             devices: restoredDevices(entry.trackFields.devices, liveByDeviceId),
+            ...(entry.trackFields.gain === undefined ? {} : { gain: entry.trackFields.gain }),
+            ...(entry.trackFields.pan === undefined ? {} : { pan: entry.trackFields.pan }),
             frozen: entry.trackFields.frozen,
             frozenBufferId: entry.trackFields.frozenBufferId,
             freezeState: entry.trackFields.freezeState,
@@ -751,12 +759,30 @@ export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipState
                 // so nothing proved its live automation is what the snapshot assumes.
                 return { status: 'conflict' };
             }
+            if (
+                (expectedEntry.trackFields.gain === undefined) !== (entry.trackFields.gain === undefined) ||
+                (expectedEntry.trackFields.pan === undefined) !== (entry.trackFields.pan === undefined) ||
+                (expectedEntry.mixerAutomationLanes === undefined) !== (entry.mixerAutomationLanes === undefined)
+            ) {
+                return { status: 'conflict' };
+            }
             const affectedClipIds = [...new Set([...clipIdsOf(expectedEntry), ...clipIdsOf(entry)])];
             if (
                 !applyClipAutomationLaneTransition(
                     affectedClipIds,
                     expectedEntry.clipAutomationLanes,
                     entry.clipAutomationLanes
+                )
+            ) {
+                return { status: 'conflict' };
+            }
+            if (
+                expectedEntry.mixerAutomationLanes !== undefined &&
+                entry.mixerAutomationLanes !== undefined &&
+                !applyTrackMixerAutomationLaneTransition(
+                    entry.trackId,
+                    expectedEntry.mixerAutomationLanes,
+                    entry.mixerAutomationLanes
                 )
             ) {
                 return { status: 'conflict' };

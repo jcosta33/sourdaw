@@ -6,6 +6,7 @@ import { getHeldClips } from '../models/TrackAlternativeClips';
 import { readClipSatelliteEntry } from '../stores/clipSatelliteState';
 
 import { readClipScopedAutomationLanes } from './clip/readClipScopedAutomationLanes';
+import { readTrackMixerAutomationLanes } from './clip/readTrackMixerAutomationLanes';
 import { captureRetiredTakeLanes } from './comping/captureRetiredTakeLanes';
 import { getTrackStoreState } from './getTrackStoreState';
 
@@ -59,9 +60,14 @@ import { getTrackStoreState } from './getTrackStoreState';
  * reinstates the right half's takes through the `restoreClipSplitState`
  * payload (#4521). This capture deliberately does not extend to either.
  */
+export type CaptureTrackClipStatesOptions = {
+    readonly includeMixerState?: boolean;
+};
+
 export function captureTrackClipStates(
     trackIds: readonly string[],
-    retiringClipIds: readonly string[] = []
+    retiringClipIds: readonly string[] = [],
+    options?: CaptureTrackClipStatesOptions
 ): TrackClipStateSnapshot[] {
     const trackState = getTrackStoreState();
     if (!trackState) {
@@ -69,6 +75,7 @@ export function captureTrackClipStates(
     }
     const midiState = midiStore.value;
     const retiringClipIdSet = new Set(retiringClipIds);
+    const includeMixerState = options?.includeMixerState === true;
 
     const snapshots: TrackClipStateSnapshot[] = [];
     for (const trackId of trackIds) {
@@ -115,6 +122,7 @@ export function captureTrackClipStates(
             trackFields: structuredClone({
                 kind: track.kind,
                 devices: track.devices,
+                ...(includeMixerState ? { gain: track.gain, pan: track.pan } : {}),
                 frozen: track.frozen,
                 ...(track.frozenBufferId === undefined ? {} : { frozenBufferId: track.frozenBufferId }),
                 freezeState: track.freezeState,
@@ -126,6 +134,9 @@ export function captureTrackClipStates(
             midiPitchBendByClipId,
             clipSatellites,
             clipAutomationLanes,
+            ...(includeMixerState
+                ? { mixerAutomationLanes: structuredClone(readTrackMixerAutomationLanes(trackId)) }
+                : {}),
         };
         // A capture that names no retiring clip belongs to a route that retires no
         // take-lane state, so the key is omitted entirely rather than left empty:

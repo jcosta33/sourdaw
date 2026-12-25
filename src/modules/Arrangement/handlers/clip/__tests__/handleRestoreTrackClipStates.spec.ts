@@ -30,6 +30,9 @@ const mocks = vi.hoisted(() => ({
         warpState: null,
     })),
     applyClipAutomationLaneTransition: vi.fn(() => true),
+    getAutomationLanes: vi.fn<() => ClipAutomationLaneSnapshot[]>(() => []),
+    removeAutomationLane: vi.fn<(laneId: string) => void>(),
+    restoreAutomationLanes: vi.fn<(lanes: readonly ClipAutomationLaneSnapshot[]) => void>(),
     restoreTakesForClip: vi.fn(),
     removeTakesForClips: vi.fn(),
     takeLaneStore: { value: null as { lanes: readonly unknown[] } | null },
@@ -62,6 +65,13 @@ vi.mock('../../../stores/clipSatelliteState', async (importOriginal) => ({
 
 vi.mock('../../../useCases/clip/applyClipAutomationLaneTransition', () => ({
     applyClipAutomationLaneTransition: mocks.applyClipAutomationLaneTransition,
+}));
+
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
+    getAutomationLanes: mocks.getAutomationLanes,
+    removeAutomationLane: mocks.removeAutomationLane,
+    restoreAutomationLanes: mocks.restoreAutomationLanes,
 }));
 
 vi.mock('../../../useCases/comping/restoreTakesForClip', () => ({
@@ -164,6 +174,7 @@ describe('handleRestoreTrackClipStates', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.applyClipAutomationLaneTransition.mockReturnValue(true);
+        mocks.getAutomationLanes.mockReturnValue([]);
         // `clearAllMocks` clears recorded calls, not implementations, so a
         // `mockReturnValue` from one test would otherwise stand for the rest of the
         // file. Both of these are read by the guard on every case.
@@ -1722,6 +1733,210 @@ describe('handleRestoreTrackClipStates', () => {
             expect(result).toEqual({ status: 'written' });
             expect(mocks.removeTakesForClips).not.toHaveBeenCalled();
             expect(mocks.restoreTakesForClip).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('track mixer state and mixerAutomationLanes (#9013)', () => {
+        function mixerLane(
+            id: string,
+            overrides: Partial<ClipAutomationLaneSnapshot> = {}
+        ): ClipAutomationLaneSnapshot {
+            return {
+                id,
+                trackId: 't1',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                points: [{ id: 'p1', beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 1,
+                ...overrides,
+            };
+        }
+
+        function seedAutomationLanes(initial: readonly ClipAutomationLaneSnapshot[]): ClipAutomationLaneSnapshot[] {
+            let live = structuredClone([...initial]);
+            mocks.getAutomationLanes.mockImplementation(() => structuredClone(live));
+            mocks.removeAutomationLane.mockImplementation((laneId) => {
+                live = live.filter((lane) => lane.id !== laneId);
+            });
+            mocks.restoreAutomationLanes.mockImplementation((lanes) => {
+                live = [...live, ...structuredClone([...lanes])];
+            });
+            return live;
+        }
+
+        it('restores gain, pan, and mixerAutomationLanes when present on both sides', () => {
+            const gainLane = mixerLane('lane-gain', { parameterId: 'gain' });
+            const deviceLane = mixerLane('lane-device', { parameterId: 'drive' });
+            seedAutomationLanes([deviceLane]);
+            const track = liveTrack('t1', ['bounced'], { gain: 1, pan: 0 });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [
+                        snapshotFor('t1', ['bounced'], {
+                            trackFields: { ...trackFields(), gain: 1, pan: 0 },
+                            mixerAutomationLanes: [],
+                        }),
+                    ],
+                    replacement: [
+                        snapshotFor('t1', ['c1'], {
+                            trackFields: { ...trackFields(), gain: 0.6, pan: -25 },
+                            mixerAutomationLanes: [gainLane],
+                        }),
+                    ],
+                },
+            });
+
+            expect(result).toEqual({ status: 'written' });
+            const [, updater] = mocks.updateTrack.mock.calls[0]!;
+            const updated = updater(track);
+            expect(updated.gain).toBe(0.6);
+            expect(updated.pan).toBe(-25);
+            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith([gainLane]);
+            expect(mocks.getAutomationLanes().map((lane) => lane.id)).toEqual(['lane-device', 'lane-gain']);
+        });
+
+        it.each([
+            ['gain', { gain: 0.8 }],
+            ['pan', { pan: 15 }],
+        ] as const)('conflicts when live %s diverged from expected', (_field, liveOverride) => {
+            const track = liveTrack('t1', ['bounced'], { gain: 1, pan: 0, ...liveOverride });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [
+                        snapshotFor('t1', ['bounced'], {
+                            trackFields: { ...trackFields(), gain: 1, pan: 0 },
+                            mixerAutomationLanes: [],
+                        }),
+                    ],
+                    replacement: [
+                        snapshotFor('t1', ['c1'], {
+                            trackFields: { ...trackFields(), gain: 0.6, pan: -25 },
+                            mixerAutomationLanes: [],
+                        }),
+                    ],
+                },
+            });
+
+            expect(result).toEqual({ status: 'conflict' });
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+        });
+
+        it('conflicts when live track-level mixer automation lanes diverged from expected', () => {
+            seedAutomationLanes([mixerLane('lane-added-later', { parameterId: 'gain' })]);
+            const track = liveTrack('t1', ['bounced'], { gain: 1, pan: 0 });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [
+                        snapshotFor('t1', ['bounced'], {
+                            trackFields: { ...trackFields(), gain: 1, pan: 0 },
+                            mixerAutomationLanes: [],
+                        }),
+                    ],
+                    replacement: [
+                        snapshotFor('t1', ['c1'], {
+                            trackFields: { ...trackFields(), gain: 0.6, pan: -25 },
+                            mixerAutomationLanes: [mixerLane('lane-gain')],
+                        }),
+                    ],
+                },
+            });
+
+            expect(result).toEqual({ status: 'conflict' });
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+            expect(mocks.restoreAutomationLanes).not.toHaveBeenCalled();
+        });
+
+        it('conflicts when a restored mixer automation lane id collides with a live lane', () => {
+            seedAutomationLanes([mixerLane('lane-gain', { trackId: 't2', parameterId: 'drive' })]);
+            const track = liveTrack('t1', ['bounced'], { gain: 1, pan: 0 });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [
+                        snapshotFor('t1', ['bounced'], {
+                            trackFields: { ...trackFields(), gain: 1, pan: 0 },
+                            mixerAutomationLanes: [],
+                        }),
+                    ],
+                    replacement: [
+                        snapshotFor('t1', ['c1'], {
+                            trackFields: { ...trackFields(), gain: 0.6, pan: -25 },
+                            mixerAutomationLanes: [mixerLane('lane-gain', { trackId: 't1', parameterId: 'gain' })],
+                        }),
+                    ],
+                },
+            });
+
+            expect(result).toEqual({ status: 'conflict' });
+            expect(mocks.updateTrack).not.toHaveBeenCalled();
+            expect(mocks.restoreAutomationLanes).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['gain', { gain: 0.6 }, {}],
+            ['pan', { pan: -25 }, {}],
+            ['mixerAutomationLanes', {}, { mixerAutomationLanes: [mixerLane('lane-gain')] }],
+        ] as const)(
+            'conflicts when expected omits %s while replacement carries it',
+            (_name, fieldOverride, entryOverride) => {
+                const track = liveTrack('t1', ['bounced'], { gain: 1, pan: 0 });
+                mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+                const result = handleRestoreTrackClipStates.execute({
+                    type: 'restoreTrackClipStates',
+                    payload: {
+                        expected: [snapshotFor('t1', ['bounced'])],
+                        replacement: [
+                            snapshotFor('t1', ['c1'], {
+                                trackFields: { ...trackFields(), ...fieldOverride },
+                                ...entryOverride,
+                            }),
+                        ],
+                    },
+                });
+
+                expect(result).toEqual({ status: 'conflict' });
+                expect(mocks.updateTrack).not.toHaveBeenCalled();
+            }
+        );
+
+        it('leaves live gain, pan, and mixer automation lanes untouched when omitted on both sides', () => {
+            const gainLane = mixerLane('lane-gain', { parameterId: 'gain' });
+            seedAutomationLanes([gainLane]);
+            const track = liveTrack('t1', ['c1'], { gain: 0.42, pan: 33 });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+            const result = handleRestoreTrackClipStates.execute({
+                type: 'restoreTrackClipStates',
+                payload: {
+                    expected: [snapshotFor('t1', ['c1'])],
+                    replacement: [snapshotFor('t1', ['c2'])],
+                },
+            });
+
+            expect(result).toEqual({ status: 'written' });
+            const [, updater] = mocks.updateTrack.mock.calls[0]!;
+            const updated = updater(track);
+            expect(updated.gain).toBe(0.42);
+            expect(updated.pan).toBe(33);
+            expect(mocks.removeAutomationLane).not.toHaveBeenCalled();
+            expect(mocks.restoreAutomationLanes).not.toHaveBeenCalled();
         });
     });
 
