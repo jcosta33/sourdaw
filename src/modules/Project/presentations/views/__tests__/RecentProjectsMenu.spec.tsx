@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -15,7 +16,8 @@ import { removeFromRecentProjects } from '../../../useCases/recentProjects/remov
 import { RecentProjectsMenu } from '../RecentProjectsMenu';
 
 const mocks = vi.hoisted(() => ({
-    projectStoreValue: { value: null as { dirty: boolean; createdAt?: number } | null },
+    projectStoreValue: { value: null as { dirty: boolean; createdAt?: number; projectId?: string } | null },
+    recentEntries: [] as { key: string; name: string; updatedAt: number; projectId?: string }[],
 }));
 
 vi.mock('../../../stores/projectStore', async (importOriginal) => ({
@@ -46,11 +48,7 @@ vi.mock('../../../useCases/recentProjects/removeFromRecentProjects', () => ({
 }));
 
 vi.mock('../../../useCases/recentProjects/helpers', () => ({
-    getRecentProjects: vi.fn(() => [
-        { key: 'proj-1', name: 'Project One', updatedAt: Date.now() - 100000 },
-        { key: 'proj-2', name: 'Project Two', updatedAt: Date.now() - 200000 },
-        { key: 'sourdaw:project:1700000000000', name: 'Open Project', updatedAt: Date.now() - 300000 },
-    ]),
+    getRecentProjects: vi.fn(() => mocks.recentEntries),
 }));
 
 vi.mock('../../../useCases/projectPersistence/newProject', () => ({
@@ -85,6 +83,7 @@ vi.mock('../../../useCases/projectPersistence/fileIO/exportProjectFile', () => (
 
 vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/WorkspaceShell/useCases')>()),
+    openAllProjectsDialog: vi.fn(),
     openExportDialog: vi.fn(),
 }));
 
@@ -105,7 +104,7 @@ vi.mock('#/components/ui/button', () => ({
 
 vi.mock('#/components/ui/tooltip', () => ({
     Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+    TooltipContent: () => null,
     TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
@@ -123,6 +122,11 @@ describe('RecentProjectsMenu', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.projectStoreValue.value = null;
+        mocks.recentEntries = [
+            { key: 'proj-1', name: 'Project One', updatedAt: Date.now() - 100000 },
+            { key: 'proj-2', name: 'Project Two', updatedAt: Date.now() - 200000 },
+            { key: 'sourdaw:project:1700000000000', name: 'Open Project', updatedAt: Date.now() - 300000 },
+        ];
         vi.mocked(confirmUser).mockResolvedValue(false);
     });
 
@@ -470,6 +474,35 @@ describe('RecentProjectsMenu', () => {
         expect(saveProject).toHaveBeenCalledTimes(1);
     });
 
+    it('opens a distinct saved project sharing createdAt without saving over it (#8460)', async () => {
+        mocks.projectStoreValue.value = {
+            dirty: false,
+            createdAt: 1_700_000_000_000,
+            projectId: '11111111-1111-4111-8111-111111111111',
+        };
+        mocks.recentEntries = [
+            {
+                key: 'sourdaw:project:1700000000000',
+                name: 'Saved Collision Project',
+                updatedAt: Date.now() - 1000,
+                projectId: '22222222-2222-4222-8222-222222222222',
+            },
+        ];
+        vi.mocked(loadRecentProject).mockResolvedValue('committed');
+
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+        fireEvent.click(screen.getByText('Saved Collision Project'));
+
+        await waitFor(() =>
+            expect(loadRecentProject).toHaveBeenCalledWith(
+                'sourdaw:project:1700000000000',
+                expect.objectContaining({ outgoingProject: 'discard' })
+            )
+        );
+        expect(saveProject).not.toHaveBeenCalled();
+    });
+
     it('withdraws a replacement already reading its project when the open project is chosen', async () => {
         mocks.projectStoreValue.value = { dirty: false, createdAt: 1_700_000_000_000 };
         vi.mocked(saveProject).mockResolvedValue(true);
@@ -580,16 +613,36 @@ describe('RecentProjectsMenu', () => {
         });
     });
 
-    it('removes only the entry whose remove button is clicked and does not load it', () => {
+    it('always shows All projects… even when Recent is empty and opens the dialog', () => {
+        mocks.recentEntries = [];
+
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+
+        const item = screen.getByTestId('menu-all-projects');
+        expect(item).toHaveTextContent('All projects…');
+        fireEvent.click(item);
+        expect(openAllProjectsDialog).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes only the entry whose remove button is clicked, clarifies it stays under All projects, and does not load it', () => {
         // Choosing a row captures a pending replacement synchronously, before any await, so it observes the load route.
         const captureReplacement = vi.spyOn(pendingProjectReplacements, 'capture');
         render(<RecentProjectsMenu />);
         openProjectMenu();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Remove Project One from recent projects' }));
+        const removeButton = screen.getByRole('button', {
+            name: 'Remove Project One from recent projects — stays under All projects',
+        });
+        expect(removeButton).toHaveAttribute('title', 'Remove from Recent — stays under All projects');
+        fireEvent.click(removeButton);
 
         expect(removeFromRecentProjects).toHaveBeenCalledTimes(1);
         expect(removeFromRecentProjects).toHaveBeenCalledWith('proj-1');
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Removed "Project One" from Recent. It stays under All projects.',
+            'info'
+        );
         expect(captureReplacement).not.toHaveBeenCalled();
         expect(loadRecentProject).not.toHaveBeenCalled();
         captureReplacement.mockRestore();
@@ -657,6 +710,10 @@ describe('RecentProjectsMenu', () => {
             fireEvent.keyDown(recent ?? document.body, { key: 'Delete' });
 
             expect(removeFromRecentProjects).toHaveBeenCalledWith('proj-1');
+            expect(notifyUser).toHaveBeenCalledWith(
+                'Removed "Project One" from Recent. It stays under All projects.',
+                'info'
+            );
             expect(loadRecentProject).not.toHaveBeenCalled();
         });
     });

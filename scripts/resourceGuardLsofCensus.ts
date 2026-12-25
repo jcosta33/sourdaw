@@ -1,5 +1,7 @@
 import { describeLsofInspection, lsofInspectionMatch } from './resourceGuardLsofDiagnostics.ts';
 
+const PATH_REQUIRED_TYPES = new Set(['REG', 'DIR', 'LINK']);
+
 function parseLsofFile(
     fields: string[],
     knownTypes: Set<string>,
@@ -34,16 +36,17 @@ function parseLsofFile(
     if (fields[0] === 'ferr') {
         return unavailable('invalid-descriptor');
     }
-    if (type === undefined && (fields.length !== 2 || name === undefined || name === '')) {
-        return unavailable('invalid-file-fields');
-    }
-    if (type === 'REG' || type === 'DIR' || type === 'LINK') {
-        if (name === undefined || !name.startsWith('/')) {
-            return unavailable('missing-file-path');
+    if (type === undefined) {
+        if (fields.length !== 2 || name === undefined || name === '') {
+            return unavailable('invalid-file-fields');
         }
-        return { path: name, missingType: false };
+        return { missingType: true };
     }
-    return { missingType: type === undefined };
+    const absolutePath = name?.startsWith('/') ? name : undefined;
+    if (PATH_REQUIRED_TYPES.has(type) && absolutePath === undefined) {
+        return unavailable('missing-file-path');
+    }
+    return { path: absolutePath, missingType: false };
 }
 
 export function parseLsofCensus(
@@ -74,6 +77,7 @@ export function parseLsofCensus(
         'IPv4',
         'IPv6',
         'unix',
+        'vsock',
         'PIPE',
         'KQUEUE',
         'NPOLICY',

@@ -12,6 +12,7 @@ import {
     enable_direct_e2e_viewport,
     launch_new_project,
     setupWorkspace,
+    show_variation_lanes,
     wait_for_launch_first_paint,
     wait_for_workspace_ready,
 } from './e2eUtils';
@@ -430,7 +431,7 @@ async function addTempoEvent(page: Page, beat: number, bpm: number, before: Snap
 }
 
 async function createComp(page: Page, snapshot: Snapshot): Promise<Snapshot> {
-    await trackRow(page).getByRole('button', { name: 'Variation lanes for Audio 1' }).click();
+    await show_variation_lanes(page, trackRow(page));
     await page.getByRole('button', { name: 'Add take', exact: true }).click();
     const promote = page.getByRole('button', { name: 'Promote Take 1 to main take', exact: true });
     await expect(promote).toBeVisible();
@@ -1930,7 +1931,7 @@ test('left trims rate2 across an interior tempo event with exact source ending a
     state = await trimPhysicalHead(page, before, 1.5, 60_000);
     const trimmed = onlyClip(state);
     expect([trimmed.startBeat, trimmed.endBeat, trimmed.audioOffsetSeconds]).toEqual([1.5, 4, 1.25]);
-    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(0.625);
+    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(1.25);
     const rendered = await waveform(page, state.trackId, trimmed.id);
     expectFrame(rendered.occurrences[0].startSample, 60_000, 'rate2 trimmed head');
     expectFrame(rendered.occurrences.at(-1)?.endSample ?? -1, 168_000, 'rate2 exclusive source end');
@@ -2418,7 +2419,7 @@ test('source-render UI Consolidate admits unchanged source with an unrelated tra
     await holdGenuineOfflineRender(page);
     await palette(page, 'Consolidate Selection');
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__renderAdmissionEntered'))).toBe(true);
-    await peer.getByText('Audio 2', { exact: true }).dblclick();
+    await peer.getByText('Audio 2', { exact: true }).dblclick({ position: { x: 4, y: 6 } });
     const rename = page.getByRole('textbox', { name: 'Rename track Audio 2', exact: true });
     await rename.fill('Unrelated renamed peer');
     await rename.press('Enter');

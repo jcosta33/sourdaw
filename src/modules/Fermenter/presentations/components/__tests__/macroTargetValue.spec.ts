@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FERMENTER_PARAMS } from '../../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
 import { formatMacroAmount, formatMacroDepth, formatMacroValue, parseMacroValue } from '../macroTargetValue';
 
 const EDITABLE_PARAMS = FERMENTER_PARAMS.filter((param) => !param.step);
@@ -46,8 +46,14 @@ describe('the amount a macro moves its target by', () => {
                 'additiveOdd',
                 'ampSustain',
                 'audioModDepth',
+                'chaosAmount',
+                'chorusDepth',
                 'chorusMix',
+                'compMix',
+                'delayFeedback',
+                'delayMix',
                 'distMix',
+                'distTone',
                 'filterEnvAmount',
                 'filterKeytrack',
                 'filterSustain',
@@ -61,14 +67,22 @@ describe('the amount a macro moves its target by', () => {
                 'grainSpray',
                 'ksBrightness',
                 'ksDamping',
+                'layerLevel',
+                'lfoFilterAmount',
+                'lfoPitchAmount',
                 'masterGain',
+                'msegToFilter',
                 'noiseLevel',
+                'oscDrift',
                 'oscLevel',
+                'phaserDepth',
                 'phaserMix',
                 'pulseWidth',
+                'reverbDecay',
                 'reverbMix',
                 'samplerEnd',
                 'samplerStart',
+                'seqToPitch',
                 'stereoWidth',
                 'unisonSpread',
                 'warpAmount',

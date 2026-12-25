@@ -2,7 +2,7 @@
  * The chosen macro's moves: a heading with the remove and add keys, then a display with one row for each
  * target and the fields of the chosen row.
  */
-import { useRef, type ReactElement } from 'react';
+import { useRef, type ReactElement, type Ref } from 'react';
 
 import { Trash2 } from 'lucide-react';
 
@@ -23,6 +23,57 @@ type MacroMovesProps = {
     onChooseRow: (row: number) => void;
     onChange: (targets: FermenterMacroTarget[], chosenRow: number) => void;
 };
+
+type MovesHeadingProps = {
+    macroName: string;
+    /** The target the remove key acts on. */
+    chosen: FermenterMacroTarget | undefined;
+    isFull: boolean;
+    addRef: Ref<HTMLButtonElement>;
+    onRemove: () => void;
+    onAdd: () => void;
+};
+
+const MovesHeading = ({ macroName, chosen, isFull, addRef, onRemove, onAdd }: MovesHeadingProps): ReactElement => (
+    <div className="mt-1 flex items-center gap-2">
+        <h4 className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-text-primary">{macroName} moves</h4>
+        {/* A key that is off stays focusable, so that its reason can be read. */}
+        <DeviceControlReason reason={chosen ? null : 'This macro has no target to remove.'}>
+            {(reasonId) => (
+                <div className="flex">
+                    <Button
+                        type="button"
+                        size="icon-panel-sm"
+                        aria-label={chosen ? `Remove ${targetLabel(String(chosen.target))}` : 'Remove target'}
+                        aria-disabled={chosen ? undefined : true}
+                        aria-describedby={reasonId}
+                        onKeyDown={claimRepeatedEnter}
+                        onClick={onRemove}
+                    >
+                        <Trash2 aria-hidden="true" className={chosen ? undefined : 'opacity-50'} />
+                    </Button>
+                </div>
+            )}
+        </DeviceControlReason>
+        <DeviceControlReason reason={isFull ? 'You can add up to three targets.' : null}>
+            {(reasonId) => (
+                <div className="flex">
+                    <Button
+                        ref={addRef}
+                        type="button"
+                        size="panel-sm"
+                        aria-disabled={isFull || undefined}
+                        aria-describedby={reasonId}
+                        onKeyDown={claimRepeatedEnter}
+                        onClick={onAdd}
+                    >
+                        <span className={isFull ? 'opacity-50' : undefined}>Add target</span>
+                    </Button>
+                </div>
+            )}
+        </DeviceControlReason>
+    </div>
+);
 
 export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChange }: MacroMovesProps): ReactElement => {
     const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -63,47 +114,16 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
 
     return (
         <div className="@container/moves flex min-w-0 flex-1 flex-col gap-2.5">
-            <div className="mt-1 flex items-center gap-2">
-                <h4 className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-text-primary">
-                    {macroName} moves
-                </h4>
-                {/* A key that is off stays focusable, so that its reason can be read. */}
-                <DeviceControlReason reason={chosen ? null : 'This macro has no target to remove.'}>
-                    {(reasonId) => (
-                        <div className="flex">
-                            <Button
-                                type="button"
-                                size="icon-panel-sm"
-                                aria-label={chosen ? `Remove ${targetLabel(String(chosen.target))}` : 'Remove target'}
-                                aria-disabled={chosen ? undefined : true}
-                                aria-describedby={reasonId}
-                                onKeyDown={claimRepeatedEnter}
-                                onClick={removeChosenTarget}
-                            >
-                                <Trash2 aria-hidden="true" className={chosen ? undefined : 'opacity-50'} />
-                            </Button>
-                        </div>
-                    )}
-                </DeviceControlReason>
-                <DeviceControlReason reason={isFull ? 'You can add up to three targets.' : null}>
-                    {(reasonId) => (
-                        <div className="flex">
-                            <Button
-                                ref={addRef}
-                                type="button"
-                                size="panel-sm"
-                                aria-disabled={isFull || undefined}
-                                aria-describedby={reasonId}
-                                onKeyDown={claimRepeatedEnter}
-                                onClick={addTarget}
-                            >
-                                <span className={isFull ? 'opacity-50' : undefined}>Add target</span>
-                            </Button>
-                        </div>
-                    )}
-                </DeviceControlReason>
-            </div>
-            <div className="daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px]">
+            <MovesHeading
+                macroName={macroName}
+                chosen={chosen}
+                isFull={isFull}
+                addRef={addRef}
+                onRemove={removeChosenTarget}
+                onAdd={addTarget}
+            />
+            {/* The 1px keeps a chosen row's fill off the line round the display, and its focus ring whole. */}
+            <div className="daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px] p-px">
                 {chosen ? (
                     <>
                         <ul aria-label={`${macroName} targets`}>

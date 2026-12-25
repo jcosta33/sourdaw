@@ -90,6 +90,7 @@ function cloneTrimClipEndForReplay(action: ActionOf<'trimClipEnd'>): AppAction {
 function cloneSlipClipContentForReplay(action: ActionOf<'slipClipContent'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedOffset;
+    delete replay.payload.expectedLoopOriginBeat;
     return replay;
 }
 
@@ -406,11 +407,6 @@ const lowerByActionType: {
     setProductionBrief: cloneForReplay,
     repairProjectData: cloneForReplay,
     setProjectTuning: cloneForReplay,
-    createVcaGroup: cloneForReplay,
-    assignToVca: cloneForReplay,
-    removeFromVca: cloneForReplay,
-    setVcaGain: cloneForReplay,
-    restoreLegacyVcaState: cloneForReplay,
     setMidiOutput: cloneForReplay,
     setTrackVca: cloneForReplay,
     clearMidiOutput: cloneForReplay,

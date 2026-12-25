@@ -9,9 +9,10 @@ import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { FloatingDevicePanel, type DevicePanelGeometry } from '../FloatingDevicePanel';
 
 const BankContext = createContext('no bank');
-const PRESETS = ['Drum Bus', 'Vocal Glue'];
+const PRESETS = ['Drum Bus', 'Vocal Glue'] as const;
+type PresetIndex = 0 | 1;
 
-function PresetName({ index, onStep }: { index: number; onStep: () => void }): ReactElement {
+function PresetName({ index, onStep }: { index: PresetIndex; onStep: () => void }): ReactElement {
     const bank = use(BankContext);
     return (
         <DevicePresetSlot
@@ -42,13 +43,13 @@ function Menu(): ReactElement {
 }
 
 function Panel(): ReactElement {
-    const [index, setIndex] = useState(0);
+    const [index, setIndex] = useState<PresetIndex>(0);
     const [presses, setPresses] = useState(0);
     return (
         <BankContext value="Factory">
             <div onClick={() => setPresses((count) => count + 1)}>
                 <DevicePanelHeaderSlots
-                    preset={<PresetName index={index} onStep={() => setIndex((current) => 1 - current)} />}
+                    preset={<PresetName index={index} onStep={() => setIndex((current) => (current === 0 ? 1 : 0))} />}
                     actions={
                         <>
                             <button>Delta</button>
@@ -126,7 +127,8 @@ function stubResizeObserver(): (selector: string) => void {
                 this.measure = measure;
             }
             observe(element: Element) {
-                observed.set(this.measure, [...(observed.get(this.measure) ?? []), element]);
+                const elements = observed.get(this.measure) ?? [];
+                observed.set(this.measure, [...elements, element]);
             }
             disconnect() {
                 observed.delete(this.measure);
@@ -170,7 +172,7 @@ function mockWidth(initial: number): { resizeTo: (width: number) => void } {
 }
 
 const tabStopNames = (dialog: HTMLElement): string[] =>
-    tabStops(dialog).map((stop) => stop.getAttribute('aria-label') ?? stop.textContent ?? '');
+    tabStops(dialog).map((stop) => stop.getAttribute('aria-label') ?? stop.textContent);
 
 const WIDE_ROW = ['Move Gluten panel', 'Previous preset', 'Next preset', 'Delta', 'Routing', 'Close Gluten'];
 const NARROW_ROW = ['Move Gluten panel', 'Delta', 'Routing', 'Close Gluten', 'Previous preset', 'Next preset'];
@@ -462,6 +464,7 @@ describe('FloatingDevicePanel device window row', () => {
         mockWorkspaceSize();
         const dialog = openEditor();
         const move = screen.getByRole('button', { name: 'Move Gluten panel' });
+        expect(move).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
         const capture = vi.fn();
         move.setPointerCapture = capture;
         move.hasPointerCapture = () => false;

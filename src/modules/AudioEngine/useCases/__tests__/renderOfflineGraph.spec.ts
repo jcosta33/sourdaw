@@ -219,6 +219,13 @@ vi.mock('../offlineRender/renderWithTimeout', () => ({
 vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
     webCompensationHeadFrames: () => 0,
 }));
+vi.mock('../offlineRender/resolveDynamicsWarmupFrameCount', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../offlineRender/resolveDynamicsWarmupFrameCount')>();
+    return {
+        ...actual,
+        resolveDynamicsWarmupFrameCount: () => 0,
+    };
+});
 
 function makeParam() {
     return {
@@ -959,7 +966,6 @@ describe('renderOffline — graph construction and lifecycle', () => {
             takeLanes: null,
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: null,
             chordTrack: null,
             yeastProcessorsByDevice: {},
@@ -1075,7 +1081,6 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 takeLanes: null,
                 gainEnvelopes: {},
                 sidechainRoutes: [],
-                vcaGroups: [],
                 grooveTemplates: null,
                 chordTrack: null,
                 yeastProcessorsByDevice: {},

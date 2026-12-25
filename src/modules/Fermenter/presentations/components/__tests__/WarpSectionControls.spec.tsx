@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-import { AUDIO_MOD_TARGET_NAMES, FERMENTER_PARAMS, WARP_MODE_NAMES } from '../../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
+import { AUDIO_MOD_TARGET_NAMES, WARP_MODE_NAMES } from '../../../models/FermenterPatch';
 import { WarpSection } from '../WarpSection';
 
 // The suite's tooltip stub prints every reason at rest; these cases are about when it shows.
@@ -64,10 +65,10 @@ describe('Warp and audio-rate modulation controls', () => {
         const { onParam } = renderSection({ warpMode: 5 });
 
         expect(warpKeys().getAllByRole('button')).toHaveLength(WARP_MODE_NAMES.length);
-        WARP_MODE_NAMES.forEach((name, index) => {
+        for (const [index, name] of WARP_MODE_NAMES.entries()) {
             fireEvent.click(warpKeys().getByRole('button', { name }));
             expect(onParam).toHaveBeenLastCalledWith('warpMode', index);
-        });
+        }
         expect(warpKeys().getByRole('button', { name: 'Formant' })).toHaveAttribute('aria-pressed', 'true');
         expect(warpKeys().getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'false');
     });
@@ -80,10 +81,10 @@ describe('Warp and audio-rate modulation controls', () => {
                 .getAllByRole('button')
                 .map((key) => key.textContent)
         ).toEqual(['Off', 'Pitch', 'Amp', 'Filter']);
-        AUDIO_MOD_TARGET_NAMES.forEach((name, index) => {
+        for (const [index, name] of AUDIO_MOD_TARGET_NAMES.entries()) {
             fireEvent.click(targetKeys().getByRole('button', { name }));
             expect(onParam).toHaveBeenLastCalledWith('audioModTarget', index);
-        });
+        }
         expect(targetKeys().getByRole('button', { name: 'Amp (AM)' })).toHaveAttribute('aria-pressed', 'true');
     });
 
@@ -170,8 +171,13 @@ describe('Warp and audio-rate modulation controls', () => {
         ({ rate, depth, rateReason, depthReason }) => {
             renderSection({ audioModTarget: 2, audioModRate: rate, audioModDepth: depth });
 
-            expectReason('Audio-rate modulation rate', rateReason);
-            expectReason('Audio-rate modulation depth', depthReason);
+            // A live knob has an empty description and no dimming.
+            const rateKnob = 'Audio-rate modulation rate';
+            const depthKnob = 'Audio-rate modulation depth';
+            expect(dial(rateKnob)?.classList.contains('opacity-45')).toBe(rateReason !== null);
+            expect(knob(rateKnob)).toHaveAccessibleDescription(rateReason ?? '');
+            expect(dial(depthKnob)?.classList.contains('opacity-45')).toBe(depthReason !== null);
+            expect(knob(depthKnob)).toHaveAccessibleDescription(depthReason ?? '');
         }
     );
 
@@ -183,8 +189,10 @@ describe('Warp and audio-rate modulation controls', () => {
     ])('names the missing target first, at a rate of %s and a depth of %s', (rate, depth) => {
         renderSection({ audioModTarget: 0, audioModRate: rate, audioModDepth: depth });
 
-        expectReason('Audio-rate modulation rate', NO_TARGET);
-        expectReason('Audio-rate modulation depth', NO_TARGET);
+        for (const name of ['Audio-rate modulation rate', 'Audio-rate modulation depth']) {
+            expect(dial(name)).toHaveClass('opacity-45');
+            expect(knob(name)).toHaveAccessibleDescription(NO_TARGET);
+        }
     });
 
     it('brightens a knob as soon as the other one is turned up, and still sets both while dimmed', () => {
@@ -254,7 +262,8 @@ describe('Warp and audio-rate modulation controls', () => {
     it.each([1, 2, 3, 4, 5, 6])('leaves Amount bright for warp mode %s', (warpMode) => {
         renderSection({ warpMode });
 
-        expectReason('Warp amount', null);
+        expect(dial('Warp amount')).not.toHaveClass('opacity-45');
+        expect(knob('Warp amount')).not.toHaveAccessibleDescription();
     });
 
     it.each([0, 1, 2, 3, 4, 5, 6])('chooses exactly one warp mode key for a stored mode of %s', (warpMode) => {

@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentProps, type ReactElement } from 'react';
+
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
 import {
     DEFAULT_PATCH,
-    FERMENTER_PARAMS,
     MACRO_LABELS,
     type FermenterMacroMapping,
     type FermenterMacroTarget,
@@ -354,6 +355,17 @@ describe('MacroRig target changes', () => {
         expect(next[0]?.targets[0]?.curve).toBe('linear');
     });
 
+    it('keeps a linear curve when selecting any non-exponential value', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={DEFAULT_PATCH.macroMappings} onMappingsChange={onMappingsChange} />);
+        chooseMacro('Motion');
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'bogus' } });
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[1]?.targets[0]?.curve).toBe('linear');
+    });
+
     it('writes every edit of the third row to the third target', () => {
         const onMappingsChange = vi.fn();
         const targets = ['oscLevel', 'oscFine', 'oscDrift'] as const;
@@ -362,10 +374,11 @@ describe('MacroRig target changes', () => {
         fireEvent.click(row(/^Drift/u));
         const written = () => (onMappingsChange.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets;
 
-        type('Max', '2');
-        expect(written()?.[2]?.max).toBe(2);
+        // Drift is typed in percent.
+        type('Max', '40');
+        expect(written()?.[2]?.max).toBe(0.4);
         fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'exponential' } });
-        expect(written()?.[2]).toEqual({ ...OSC_LEVEL_TARGET, target: 'oscDrift', max: 2, curve: 'exponential' });
+        expect(written()?.[2]).toEqual({ ...OSC_LEVEL_TARGET, target: 'oscDrift', max: 0.4, curve: 'exponential' });
         fireEvent.change(screen.getByRole('combobox', { name: 'Target 3' }), { target: { value: 'pulseWidth' } });
 
         expect(written()?.map((target) => target.target)).toEqual(['oscLevel', 'oscFine', 'pulseWidth']);
@@ -710,16 +723,19 @@ describe('a saved macro with any number of targets', () => {
     const written = (spy: ReturnType<typeof vi.fn>) =>
         (spy.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets.map((target) => target.target);
 
-    it.each([0, 3, 4, 5])('lists all %d and adds no more from three on', (count) => {
+    it.each([3, 4, 5])('lists all %d and adds no more from three on', (count) => {
         render(<Rig mappings={mappingsOf(count)} />);
 
         expect(listed()).toBe(count);
-        if (count >= 3) {
-            expect(addKey()).toHaveAttribute('aria-disabled', 'true');
-            expect(addKey()).toHaveAccessibleDescription('You can add up to three targets.');
-        } else {
-            expect(addKey()).not.toHaveAttribute('aria-disabled');
-        }
+        expect(addKey()).toHaveAttribute('aria-disabled', 'true');
+        expect(addKey()).toHaveAccessibleDescription('You can add up to three targets.');
+    });
+
+    it.each([0])('lists all %d and can still add one below three', (count) => {
+        render(<Rig mappings={mappingsOf(count)} />);
+
+        expect(listed()).toBe(count);
+        expect(addKey()).not.toHaveAttribute('aria-disabled');
     });
 
     it.each([4, 5])('chooses, edits and removes the last of %d', (count) => {
@@ -917,6 +933,12 @@ describe('what marks the column’s state', () => {
         expect(first).toHaveClass('daw-forced-on', 'bg-choice-fill');
         expect(second).not.toHaveClass('daw-forced-on');
         expect(second).not.toHaveClass('bg-choice-fill');
+    });
+
+    it('keeps the rows 1px free of the display’s edge', () => {
+        render(<Rig />);
+
+        expect(screen.getByRole('list').parentElement).toHaveClass('daw-screen', 'p-px');
     });
 
     it('fills and marks the chosen macro only', () => {

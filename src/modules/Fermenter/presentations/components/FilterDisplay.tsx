@@ -10,6 +10,7 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { fermenterFilterResponse } from '../../models/FermenterFilterResponse';
 import { filterModelName, filterTypeTitle, filterUsesType } from '../../models/FermenterFilterType';
+import { type ReadPatchValue } from '../hooks/readPatchValue';
 import { useElementVisible } from '../hooks/useElementVisible';
 import { useFilterDrag } from '../hooks/useFilterDrag';
 import { useFilterPicture } from '../hooks/useFilterPicture';
@@ -31,6 +32,7 @@ type FilterDisplayProps = {
     resonance: number;
     onCutoffChange: (cutoff: number) => void;
     onResonanceChange: (resonance: number) => void;
+    readPatchValue: ReadPatchValue;
 };
 
 export const FilterDisplay = ({
@@ -40,6 +42,7 @@ export const FilterDisplay = ({
     resonance,
     onCutoffChange,
     onResonanceChange,
+    readPatchValue,
 }: FilterDisplayProps): ReactElement => {
     const wellRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -50,7 +53,7 @@ export const FilterDisplay = ({
     const selfOscillating = fermenterFilterResponse(setting, []).kind !== 'response';
 
     useFilterPicture({ canvasRef, headerRef, setting, visible });
-    const drag = useFilterDrag({ cutoff, resonance, onCutoffChange, onResonanceChange });
+    const drag = useFilterDrag({ cutoff, resonance, onCutoffChange, onResonanceChange, readPatchValue });
 
     return (
         <div
@@ -66,7 +69,7 @@ export const FilterDisplay = ({
                 ref={canvasRef}
                 role="img"
                 aria-label={filterPictureName({ model, mode, cutoff, resonance, selfOscillating })}
-                className="absolute inset-0 size-full cursor-grab touch-none active:cursor-grabbing [@container_editor_(height<400px)]:touch-auto"
+                className="absolute inset-0 size-full cursor-grab touch-none [clip-path:inset(1px)] active:cursor-grabbing [@container_editor_(height<400px)]:touch-auto"
                 {...drag}
             />
             <div
@@ -80,7 +83,7 @@ export const FilterDisplay = ({
                     ) : null}
                     {selfOscillating ? <span className="text-screen-label">Self-oscillating</span> : null}
                 </div>
-                <span className="text-screen-label">
+                <span className="text-[11px] text-screen-label">
                     {formatHertz(cutoff)}, resonance {formatTenth(resonance)}
                 </span>
             </div>

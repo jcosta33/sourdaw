@@ -81,7 +81,6 @@ function projectContext(): ProjectContext {
         metronomeVolume: 0.5,
         masterGain: 0.8,
         automationLanes: [lane('lane-bass-gain', BASS.id), lane('lane-bus-gain', 'bus-bass')],
-        vcaGroups: [{ id: 'vca-rhythm', name: 'Rhythm', gain: 0.75, muted: false, trackIds: [BASS.id] }],
         adjustmentLayers: [
             {
                 id: 'layer-low',
@@ -125,6 +124,7 @@ function projectContext(): ProjectContext {
                 kind: 'bus',
                 devices: [{ id: 'device-bus', type: 'builtin-limiter', bypassed: false, parameters: [] }],
             }),
+            track({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca', gain: 0.75 }),
             track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
         ],
         selectedTrackId: null,
@@ -165,13 +165,6 @@ function compileAgainstApplicationProtection(action: AppAction, context: Project
 type Case = { label: string; action: AppAction };
 
 const ARRAY_TARGET_CASES: Case[] = [
-    {
-        label: 'a VCA group gathering every audio track',
-        action: {
-            type: 'createVcaGroup',
-            payload: { name: 'All', trackIds: ['track-drums', 'track-vocals', BASS.id] },
-        },
-    },
     {
         label: 'a section gain ride over every track',
         action: {
@@ -250,10 +243,13 @@ const NAMING_CASES: Case[] = [
         action: { type: 'addSend', payload: { trackId: BASS.id, busId: 'bus-bass', level: 0.3 } },
     },
     {
-        label: 'putting Bass in a VCA group',
-        action: { type: 'assignToVca', payload: { trackId: BASS.id, vcaGroupId: 'vca-rhythm' } },
+        label: 'putting Bass in a VCA track',
+        action: { type: 'setTrackVca', payload: { trackId: BASS.id, vcaTrackId: 'vca-rhythm' } },
     },
-    { label: 'taking Bass out of its VCA group', action: { type: 'removeFromVca', payload: { trackId: BASS.id } } },
+    {
+        label: 'taking Bass out of its VCA track',
+        action: { type: 'setTrackVca', payload: { trackId: BASS.id, vcaTrackId: null } },
+    },
     { label: 'duplicating the Bass track', action: { type: 'duplicateTrack', payload: { trackId: BASS.id } } },
     {
         label: 'the Bass fader',
@@ -324,8 +320,8 @@ const OWNED_OBJECT_CASES: Case[] = [
         action: { type: 'setAutomationLaneEnabled', payload: { laneId: 'lane-bass-gain', enabled: false } },
     },
     {
-        label: 'the gain of a VCA group Bass belongs to',
-        action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-rhythm', gain: 0.5 } },
+        label: 'the gain of a VCA track Bass belongs to',
+        action: { type: 'setTrackGain', payload: { trackId: 'vca-rhythm', gain: 0.5, expectedGain: 0.75 } },
     },
     {
         label: 'a region on an adjustment layer processing Bass',
@@ -384,6 +380,214 @@ describe('a command reaching Bass', () => {
         expect(() => compileAgainstApplicationProtection(action, projectContext())).toThrow(
             'Track removal targets protected objects: track-bass'
         );
+    });
+});
+
+describe('indirect edits that change a protected track', () => {
+    it('refuses adding a region to an all-tracks adjustment layer, and allows one targeting only Vocals', () => {
+        const base = projectContext();
+        const existingLayers = base.adjustmentLayers ?? [];
+        const context: ProjectContext = {
+            ...base,
+            adjustmentLayers: [
+                ...existingLayers,
+                {
+                    id: 'layer-all',
+                    name: 'All Tracks Shelf',
+                    effectType: 'eq',
+                    parameters: [],
+                    affectedTrackIds: [],
+                    insertionIndex: 1,
+                    regions: [],
+                    enabled: true,
+                    mix: 1,
+                    color: '#ffffff',
+                },
+                {
+                    id: 'layer-vocals',
+                    name: 'Vocals Shelf',
+                    effectType: 'eq',
+                    parameters: [],
+                    affectedTrackIds: ['track-vocals'],
+                    insertionIndex: 2,
+                    regions: [],
+                    enabled: true,
+                    mix: 1,
+                    color: '#ffffff',
+                },
+            ],
+        };
+
+        expect(
+            findBassChange(
+                { type: 'addAdjustmentRegion', payload: { layerId: 'layer-all', startBeat: 0, endBeat: 8 } },
+                context
+            )
+        ).toEqual(BASS);
+        expect(
+            findBassChange(
+                { type: 'addAdjustmentRegion', payload: { layerId: 'layer-vocals', startBeat: 0, endBeat: 8 } },
+                context
+            )
+        ).toBeNull();
+    });
+
+    it('refuses removing a track hosting a modulator mapped to Bass, allows unmapped removal and non-removal edits', () => {
+        const base = projectContext();
+        const context: ProjectContext = {
+            ...base,
+            tracks: [
+                ...base.tracks,
+                track({ id: 'track-synth', name: 'Synth', kind: 'midi' }),
+                track({ id: 'track-pad', name: 'Pad', kind: 'midi' }),
+            ],
+            modulators: [
+                {
+                    id: 'mod-lfo-1',
+                    trackId: 'track-synth',
+                    mappings: [{ targetTrackId: BASS.id, targetDeviceId: 'device-bass', targetParamId: 'threshold' }],
+                },
+            ],
+        };
+
+        expect(findBassChange({ type: 'removeTrack', payload: { trackId: 'track-synth' } }, context)).toEqual(BASS);
+        expect(findBassChange({ type: 'removeTrack', payload: { trackId: 'track-pad' } }, context)).toBeNull();
+        expect(
+            findBassChange(
+                { type: 'setTrackGain', payload: { trackId: 'track-synth', gain: 0.5, expectedGain: 0.8 } },
+                context
+            )
+        ).toBeNull();
+    });
+
+    it('refuses removing a track whose automation lane feeds a Bass lane directly or transitively, and handles cycles', () => {
+        const base = projectContext();
+        const context: ProjectContext = {
+            ...base,
+            tracks: [
+                ...base.tracks,
+                track({ id: 'track-synth', name: 'Synth', kind: 'midi' }),
+                track({ id: 'track-keys', name: 'Keys', kind: 'midi' }),
+                track({ id: 'track-pad', name: 'Pad', kind: 'midi' }),
+            ],
+            automationLanes: [
+                { ...lane('lane-synth-gain', 'track-synth'), linkedLaneId: 'lane-cycle-b' },
+                { ...lane('lane-keys-gain', 'track-keys'), linkedLaneId: 'lane-synth-gain' },
+                { ...lane('lane-bass-follower', BASS.id), linkedLaneId: 'lane-keys-gain' },
+                { ...lane('lane-cycle-b', 'track-synth'), linkedLaneId: 'lane-synth-gain' },
+                lane('lane-pad-gain', 'track-pad'),
+            ],
+        };
+
+        expect(findBassChange({ type: 'removeTrack', payload: { trackId: 'track-synth' } }, context)).toEqual(BASS);
+        expect(findBassChange({ type: 'removeTrack', payload: { trackId: 'track-keys' } }, context)).toEqual(BASS);
+        expect(findBassChange({ type: 'removeTrack', payload: { trackId: 'track-pad' } }, context)).toBeNull();
+        expect(
+            findBassChange(
+                { type: 'setTrackGain', payload: { trackId: 'track-synth', gain: 0.5, expectedGain: 0.8 } },
+                context
+            )
+        ).toBeNull();
+
+        const directContext: ProjectContext = {
+            ...context,
+            automationLanes: [
+                lane('lane-synth-direct', 'track-synth'),
+                { ...lane('lane-bass-direct', BASS.id), linkedLaneId: 'lane-synth-direct' },
+            ],
+        };
+        expect(findBassChange({ type: 'removeTrack', payload: { trackId: 'track-synth' } }, directContext)).toEqual(
+            BASS
+        );
+    });
+
+    it('refuses chord track edits when Bass follows the chord track, or when a Bass MIDI clip is protected', () => {
+        const base = projectContext();
+        const followingContext: ProjectContext = {
+            ...base,
+            tracks: base.tracks.map((candidate) =>
+                candidate.id === BASS.id ? { ...candidate, followChordTrack: true } : candidate
+            ),
+        };
+        const nonFollowingContext: ProjectContext = {
+            ...base,
+            tracks: base.tracks.map((candidate) =>
+                candidate.id === BASS.id ? { ...candidate, followChordTrack: false } : candidate
+            ),
+        };
+        const chordActions: AppAction[] = [
+            { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 4 } },
+            { type: 'toggleChordTrack', payload: undefined },
+            { type: 'clearChordTrack', payload: undefined },
+        ];
+
+        for (const action of chordActions) {
+            expect(findBassChange(action, followingContext)).toEqual(BASS);
+            expect(findBassChange(action, nonFollowingContext)).toBeNull();
+            expect(findBassChange(action, base)).toBeNull();
+        }
+        expect(
+            proposalProtection.findChange(
+                [chordActions[0]!],
+                { protectedUnchanged: [{ id: 'clip-bass', name: 'clip-bass' }], protectedControls: [] },
+                followingContext
+            )
+        ).toEqual({ id: 'clip-bass', name: 'clip-bass' });
+    });
+
+    it('rejects grounding addChordEvent when Bass follows the chord track, and allows it when not following', () => {
+        const base = projectContext();
+        const followingContext: ProjectContext = {
+            ...base,
+            tracks: base.tracks.map((candidate) =>
+                candidate.id === BASS.id ? { ...candidate, followChordTrack: true } : candidate
+            ),
+        };
+        const nonFollowingContext: ProjectContext = {
+            ...base,
+            tracks: base.tracks.map((candidate) =>
+                candidate.id === BASS.id ? { ...candidate, followChordTrack: false } : candidate
+            ),
+        };
+        const prompt = 'add a chord at beat 0, C major';
+        const groundAddChord = (context: ProjectContext) =>
+            groundCompiledCommandBatch({
+                toolCalls: [{ name: 'addChordEvent', arguments: { beat: 0, root: 0, quality: 'major' } }],
+                context,
+                prompt,
+                projectRevision: undefined,
+                compilerEvidence: undefined,
+                workflowCapabilityId: undefined,
+                selectedCompilations: [],
+                transformCommands: [],
+                transformTargetIds: [],
+                creativeAuthority: undefined,
+                requestProtections: {
+                    request: prompt,
+                    facts: { protectedUnchanged: [BASS], protectedControls: [] },
+                    resolvedTrackClauses: [],
+                },
+                providerProposal: {
+                    semantic: { classification: 'simple', uncertainty: [] },
+                    objective: prompt,
+                    constraints: [],
+                    scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                    capabilityIds: [],
+                    assetIds: [],
+                    alternatives: [],
+                    validationStrategy: [],
+                    stoppingConditions: [],
+                },
+            });
+
+        expect(groundAddChord(followingContext)).toMatchObject({
+            status: 'rejected',
+            rejectionReason:
+                'Provider action rejected: <batch>: Request changes "Bass", which a protection in it leaves alone',
+        });
+        expect(groundAddChord(nonFollowingContext)).toMatchObject({
+            status: 'grounded',
+        });
     });
 });
 

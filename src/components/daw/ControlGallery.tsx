@@ -72,13 +72,33 @@ const SWATCHES = [
     { value: 'var(--color-accent-amber)', label: 'Amber' },
     { value: 'var(--color-accent-indigo)', label: 'Indigo' },
 ] as const;
-const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-panel-sm', 'icon-panel'] as const;
+const ICON_SIZES = [
+    'icon-xs',
+    'icon-sm',
+    'icon-transport',
+    'icon-wide',
+    'icon',
+    'icon-panel-sm',
+    'icon-panel',
+] as const;
+const LATCH_SIZES = [
+    { size: 'xs', label: 'XS' },
+    { size: 'sm', label: 'SM' },
+    { size: 'md', label: 'MD' },
+    { size: 'lg', label: 'LG' },
+    { size: 'icon', label: 'IC' },
+    { size: 'icon-sm', label: 'S' },
+] as const;
 /** The drawn keys of the transport bar, shown at their sizes before the bar uses them. */
 const TRANSPORT_LATCHES = [
     { size: 'transport', label: 'Rec' },
     { size: 'transport-play', label: 'Play' },
     { size: 'transport-toggle', label: 'Loop' },
 ] as const;
+const LATCH_ROWS = [
+    { row: 'Latch sizes', sizes: LATCH_SIZES },
+    { row: 'Transport latches', sizes: TRANSPORT_LATCHES },
+];
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
 const LIT_LATCHES = [
     { variant: 'solo', label: 'S', name: 'Latched solo' },
@@ -260,8 +280,8 @@ function ChoiceBoxGallery(): ReactElement {
                         </label>
                     ))}
                     {type === 'checkbox' ? (
-                        <label className="flex items-center gap-1.5">
-                            <DawCompactCheckbox ref={markMixed} />
+                        <label className="flex items-center gap-1.5" htmlFor="gallery-mixed-checkbox">
+                            <DawCompactCheckbox id="gallery-mixed-checkbox" ref={markMixed} />
                             Mixed checkbox
                         </label>
                     ) : null}
@@ -391,13 +411,15 @@ function LatchGallery(): ReactElement {
                     </LatchButton>
                 ))}
             </div>
-            <div role="group" aria-label="Transport latches" className="flex items-center gap-2">
-                {TRANSPORT_LATCHES.map(({ size, label }) => (
-                    <LatchButton key={size} size={size} title={`size ${size}`}>
-                        {label}
-                    </LatchButton>
-                ))}
-            </div>
+            {LATCH_ROWS.map(({ row, sizes }) => (
+                <div key={row} role="group" aria-label={row} className="flex items-center gap-2">
+                    {sizes.map(({ size, label }) => (
+                        <LatchButton key={size} size={size} title={`size ${size}`}>
+                            {label}
+                        </LatchButton>
+                    ))}
+                </div>
+            ))}
             {LATCH_VARIANTS.map((variant) => (
                 <div key={variant} className="flex items-center gap-2">
                     <LatchButton variant={variant}>{variant}</LatchButton>

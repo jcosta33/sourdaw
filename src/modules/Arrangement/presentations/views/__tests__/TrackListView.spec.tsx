@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement } from 'react';
 
 import { act, render, screen, fireEvent, waitFor, createEvent, within } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
@@ -7,6 +7,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { VARIATION_LANE_HEIGHT } from '../../../models/TimelineTrackExtent';
 import { normalizeTrack } from '../../../models/Track';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
@@ -21,11 +22,6 @@ type TrackHeaderMockProps = {
         name: string;
     };
     isSelected: boolean;
-};
-
-type HeaderBandMockProps = {
-    children: ReactNode;
-    actions: ReactNode;
 };
 
 type EmptyStateMockProps = {
@@ -58,23 +54,6 @@ vi.mock('../TrackHeader', () => ({
         <div data-testid={`track-${track.id}`} data-selected={isSelected}>
             {track.name}
             {isSelected ? <input data-testid="inline-rename-input" aria-label="Rename track" /> : null}
-        </div>
-    ),
-}));
-
-vi.mock('../MiniMasterSpectrum', () => ({
-    MiniMasterSpectrum: () => (
-        <div data-testid="master-spectrum" role="button" tabIndex={0}>
-            Master
-        </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ children, actions }: HeaderBandMockProps): ReactElement => (
-        <div data-testid="header-band">
-            {children}
-            {actions}
         </div>
     ),
 }));
@@ -119,6 +98,7 @@ vi.mock('../../../stores/timelineViewStore', () => ({
 
 vi.mock('#/modules/AiRuntime/useCases', () => ({
     injectPromptDraft: vi.fn(),
+    submitAdmittedPromptRequest: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -155,6 +135,11 @@ vi.mock('../../../useCases/getTrackTemplates', () => ({
 
 const renderWithTooltip = (ui: ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
+};
+
+// Radix DropdownMenu triggers open on pointerdown.
+const openTrackOptions = (name = 'Track options'): void => {
+    fireEvent.pointerDown(screen.getByRole('button', { name }), { pointerId: 1, button: 0 });
 };
 
 describe('TrackListView', () => {
@@ -277,26 +262,37 @@ describe('TrackListView', () => {
             expect(screen.queryByTestId('track-t2')).toBeNull();
             expect(screen.getByTestId('track-t1')).toBeInTheDocument();
 
-            const toggle = screen.getByRole('button', { name: 'Show hidden tracks (1)' });
-            expect(toggle).toHaveAttribute('aria-pressed', 'false');
-            fireEvent.click(toggle);
+            const readToggle = () => screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' });
+            openTrackOptions('Track options, 1 hidden track');
+            expect(readToggle()).toHaveAttribute('aria-checked', 'false');
+            fireEvent.click(readToggle());
 
-            expect(toggle).toHaveAttribute('aria-pressed', 'true');
             expect(screen.getByTestId('track-t2')).toBeInTheDocument();
 
-            fireEvent.click(toggle);
+            openTrackOptions('Track options');
+            expect(readToggle()).toHaveAttribute('aria-checked', 'true');
+            fireEvent.click(readToggle());
 
-            expect(toggle).toHaveAttribute('aria-pressed', 'false');
             expect(screen.queryByTestId('track-t2')).toBeNull();
+            openTrackOptions('Track options, 1 hidden track');
+            expect(readToggle()).toHaveAttribute('aria-checked', 'false');
             expect(executeUserAppAction).not.toHaveBeenCalled();
         } finally {
             timelineEditingStore.set(defaultTimelineEditingState);
         }
     });
 
-    it('should render master spectrum in header', () => {
+    it('selects the master track from Track options in the header', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [normalizeTrack({ id: 'master', name: 'Master', kind: 'master' })],
+            selectedTrackId: null,
+        });
         renderWithTooltip(<TrackListView />);
-        expect(screen.getByTestId('master-spectrum')).toBeInTheDocument();
+
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Select master track' }));
+
+        expect(selectTrack).toHaveBeenCalledWith('master');
     });
 
     it('should have correct track grid role', () => {
@@ -310,6 +306,33 @@ describe('TrackListView', () => {
         const scroller = grid.parentElement;
         expect(scroller).toHaveAttribute('role', 'presentation');
         expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-gutter:stable]');
+    });
+
+    // No row draws a ring while the scroll area or the grid itself holds focus, and the browser would
+    // draw its own round the whole list.
+    it('gives the scroll area and the grid the shared 1px outline in place of the browser one', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+
+        for (const focusable of [grid, grid.parentElement]) {
+            expect(focusable).toHaveClass(
+                'focus-visible:outline-1',
+                'focus-visible:-outline-offset-1',
+                'focus-visible:outline-ring'
+            );
+        }
+    });
+
+    // A ring on the row itself lies under the neighbouring rows' grounds; `main.css` draws the mark
+    // inside the row instead.
+    it('gives a row no ring or outline of its own', () => {
+        renderWithTooltip(<TrackListView />);
+
+        for (const row of screen.getAllByRole('row')) {
+            // Every ring or outline utility on the row, under any variant.
+            const marks = row.className.split(/\s+/u).filter((name) => /(?:^|:)-?(?:ring|outline)(?:-|$)/u.test(name));
+            expect(marks.sort()).toEqual(['focus-visible:outline-none', 'outline-none']);
+        }
     });
 
     it('renders one outer row per track header with selection on that row', () => {
@@ -972,7 +995,7 @@ describe('TrackListView', () => {
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
     });
 
-    it('claims Delete pressed on the header-band spectrum for a hidden selection (#3602)', async () => {
+    it('claims Delete pressed on a header-band key for a hidden selection (#3602)', async () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         const { confirmUser } = await import('#/utils/Notification/confirmUser');
         const mockedUseTracks = vi.mocked(useTracks);
@@ -1003,7 +1026,7 @@ describe('TrackListView', () => {
                     height: 64,
                 }),
             ],
-            // The spectrum is focusable and sits beside the rows, and the
+            // The band's keys are focusable and sit beside the rows, and the
             // master track never appears in `visibleTracks` — the claim on
             // the outermost element must still cut the key from window.
             selectedTrackId: 't3',
@@ -1011,7 +1034,7 @@ describe('TrackListView', () => {
         const windowKeyDown = vi.fn();
         window.addEventListener('keydown', windowKeyDown);
         renderWithTooltip(<TrackListView />);
-        fireEvent.keyDown(screen.getByTestId('master-spectrum'), { key: 'Delete' });
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Inline automation' }), { key: 'Delete' });
         expect(windowKeyDown).not.toHaveBeenCalled();
         window.removeEventListener('keydown', windowKeyDown);
         await Promise.resolve();
@@ -1020,17 +1043,41 @@ describe('TrackListView', () => {
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
     });
 
-    it('claims Delete pressed on the header-band spectrum and confirms for a visible selection (#3602)', async () => {
+    it('claims Delete pressed on a header-band key and confirms for a visible selection (#3602)', async () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         const { confirmUser } = await import('#/utils/Notification/confirmUser');
         const windowKeyDown = vi.fn();
         window.addEventListener('keydown', windowKeyDown);
         renderWithTooltip(<TrackListView />);
-        fireEvent.keyDown(screen.getByTestId('master-spectrum'), { key: 'Delete' });
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Inline automation' }), { key: 'Delete' });
         // Synchronous: the outermost-element claim cuts the bubble path to
         // window even though the gesture started in the header band, and
         // the header-band Delete opens the same confirmed track deletion
         // as a Delete from the rows.
+        expect(windowKeyDown).not.toHaveBeenCalled();
+        window.removeEventListener('keydown', windowKeyDown);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(confirmUser).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+    });
+
+    it.each(
+        ['Track options', 'Inline automation', 'Add track'].flatMap((keyName) => [
+            { keyName, key: 'Delete' },
+            { keyName, key: 'Backspace' },
+        ])
+    )('deletes no track on $key pressed on the $keyName header key (#3602)', async ({ keyName, key }) => {
+        const { executeUserAppAction } = await import('#/modules/Command/useCases');
+        const { confirmUser } = await import('#/utils/Notification/confirmUser');
+        vi.mocked(confirmUser).mockResolvedValueOnce(false);
+        const windowKeyDown = vi.fn();
+        window.addEventListener('keydown', windowKeyDown);
+        renderWithTooltip(<TrackListView />);
+
+        fireEvent.keyDown(screen.getByRole('button', { name: keyName }), { key });
+
+        // The list owns the key: the window layer would delete the selected clips unasked.
         expect(windowKeyDown).not.toHaveBeenCalled();
         window.removeEventListener('keydown', windowKeyDown);
         await Promise.resolve();
@@ -1056,18 +1103,124 @@ describe('TrackListView', () => {
         });
     });
 
-    it('cycles track height on the height button click', async () => {
+    it('marks the row under a drag as the drop target the forced-colours rule draws', () => {
+        const drop = stylesheetRules().find((rule) => rule.selector.includes('[data-drop-target]'))!;
+        const { container } = renderWithTooltip(<TrackListView />);
+        const rows = container.querySelectorAll('[role="row"]');
+        const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+
+        fireEvent.dragStart(rows[1]!, { dataTransfer });
+        expect(rows[0]!.matches(drop.selector)).toBe(false);
+        fireEvent.dragOver(rows[0]!, { dataTransfer });
+
+        expect(rows[0]!.matches(drop.selector)).toBe(true);
+    });
+
+    it.each(['mouse', 'pen'])(
+        'marks the rows pressing, then used once the tap ends, until a %s moves over or enters them',
+        (pointerType) => {
+            renderWithTooltip(<TrackListView />);
+            const grid = screen.getByRole('grid', { name: 'Track list' });
+            const row = screen.getByTestId('track-t2');
+            const touch = () => fireEvent.pointerDown(row, { pointerType: 'touch' });
+            const mark = () => grid.getAttribute('data-touch-pointer');
+            expect(mark()).toBeNull();
+
+            touch();
+            expect(mark()).toBe('pressing');
+
+            fireEvent.pointerMove(row, { pointerType: 'touch' });
+            fireEvent.pointerEnter(grid, { pointerType: 'touch' });
+            touch();
+            expect(mark()).toBe('pressing');
+
+            fireEvent.click(row);
+            expect(mark()).toBe('used');
+
+            touch();
+            expect(mark()).toBe('used');
+
+            fireEvent.pointerMove(row, { pointerType });
+            expect(mark()).toBeNull();
+
+            touch();
+            fireEvent.pointerEnter(grid, { pointerType });
+            expect(mark()).toBeNull();
+
+            touch();
+            fireEvent.click(row);
+            fireEvent.pointerEnter(grid, { pointerType });
+            expect(mark()).toBeNull();
+        }
+    );
+
+    it('marks the rows used when a touch press turns into a scroll', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const row = screen.getByTestId('track-t2');
+
+        fireEvent.pointerDown(row, { pointerType: 'touch' });
+        fireEvent.pointerCancel(row, { pointerType: 'touch' });
+
+        expect(grid).toHaveAttribute('data-touch-pointer', 'used');
+    });
+
+    it('leaves the rows unmarked on a click or a cancel that no touch press led to', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const row = screen.getByTestId('track-t2');
+
+        fireEvent.click(row);
+        fireEvent.pointerCancel(row, { pointerType: 'mouse' });
+
+        expect(grid).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each(['mouse', 'pen'])('leaves the rows unmarked on a %s press', (pointerType) => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+
+        fireEvent.pointerDown(screen.getByTestId('track-t2'), { pointerType });
+
+        expect(grid).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each([
+        { hovered: true, pressed: 'a key', mark: null },
+        { hovered: false, pressed: 'a key', mark: 'pressing' },
+        { hovered: true, pressed: 'the row beside its keys', mark: 'pressing' },
+    ])('marks $mark on a touch press on $pressed of a row, hovered: $hovered', ({ hovered, pressed, mark }) => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const header = screen.getByTestId('track-t2');
+        const row = header.closest('[data-track-id]')!;
+        const key = document.createElement('button');
+        header.append(key);
+        // jsdom hovers nothing.
+        const matches = row.matches.bind(row);
+        vi.spyOn(row, 'matches').mockImplementation((selector) =>
+            selector === ':hover' ? hovered : matches(selector)
+        );
+
+        fireEvent.pointerDown(pressed === 'a key' ? key : header, { pointerType: 'touch' });
+
+        expect(grid.getAttribute('data-touch-pointer')).toBe(mark);
+    });
+
+    it('cycles track height from the Track options item', async () => {
         const { setTrackHeight } = await import('#/modules/Preferences/useCases');
         renderWithTooltip(<TrackListView />);
-        fireEvent.click(screen.getByLabelText(/Track height/));
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Track height: Normal' }));
         // 'normal' -> next in [compact, normal, large] = 'large'.
         expect(setTrackHeight).toHaveBeenCalledWith('large');
     });
 
-    it('creates a folder on the add-folder button click', async () => {
+    it('creates a folder from the Track options item', async () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         renderWithTooltip(<TrackListView />);
-        fireEvent.click(screen.getByLabelText('Add folder'));
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder' }));
         // The undoable `createFolder` action, not the bare use case (#4617).
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'createFolder',
@@ -1099,11 +1252,32 @@ describe('TrackListView', () => {
         expect(addTrack).not.toHaveBeenCalled();
     });
 
-    it('seeds the canonical prompt draft without submitting the request', async () => {
-        const { injectPromptDraft } = await import('#/modules/AiRuntime/useCases');
+    it('adds a VCA track through the registered addTrack action from the add-track menu', async () => {
+        const { executeUserAppAction } = await import('#/modules/Command/useCases');
         renderWithTooltip(<TrackListView />);
-        fireEvent.click(screen.getByLabelText('Auto-organize with AI'));
-        expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1 });
+        await waitFor(() => {
+            expect(screen.getByTestId('add-track-vca')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByTestId('add-track-vca'));
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addTrack',
+            payload: { kind: 'vca' },
+        });
+    });
+
+    it('seeds the canonical prompt draft without submitting the request', async () => {
+        const { injectPromptDraft, submitAdmittedPromptRequest } = await import('#/modules/AiRuntime/useCases');
+        renderWithTooltip(<TrackListView />);
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
+        await waitFor(() => {
+            expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
+        });
+        expect(injectPromptDraft).toHaveBeenCalledTimes(1);
+        expect(submitAdmittedPromptRequest).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('hides children of a collapsed folder from the visible list', () => {

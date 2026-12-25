@@ -286,7 +286,7 @@ describe('Fermenter engine row', () => {
         seedProjectPatch({ ...DEFAULT_PATCH, numLayers: 2, activeLayer: 1 });
         renderPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 2' }));
         await waitFor(() => expect(readProjectPatch()?.activeLayer).toBe(0));
 
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
@@ -391,7 +391,7 @@ describe('Fermenter engine row', () => {
     it('writes every warp mode, target and knob to its own project parameter', async () => {
         seedProjectPatch({ ...DEFAULT_PATCH, ...SEEDED_WARP });
         renderPanel();
-        let expected = { ...SEEDED_WARP };
+        let expected = SEEDED_WARP;
         const writes = async (change: Partial<typeof SEEDED_WARP>, act: () => void): Promise<void> => {
             expected = { ...expected, ...change };
             act();

@@ -1,7 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
 import { fireEvent, render, screen } from '@testing-library/react';
+import { compile } from 'tailwindcss';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Switch } from '../switch';
+
+const stylesDirectory = resolve(process.cwd(), 'src/styles');
+const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
+
+const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+    base: stylesDirectory,
+    loadStylesheet: (id, base) => {
+        const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+    },
+});
 
 /** The switch, drawn, and the cap inside it. */
 function drawn(checked: boolean): { track: HTMLElement; cap: Element | null } {
@@ -72,6 +87,46 @@ describe('Switch', () => {
         expect(off.track).not.toHaveClass('before:daw-bulb');
         expect(off.cap).toHaveClass('absolute', 'top-0.5', 'left-0.5');
         expect(off.cap?.getAttribute('class')).not.toMatch(/(?:^|\s)-?translate-/u);
+    });
+
+    it.each([true, false])('keeps its full strength while it cannot be used, checked=%s', (checked) => {
+        render(<Switch checked={checked} onCheckedChange={vi.fn()} aria-label="Snap" disabled />);
+        const track = screen.getByRole('switch', { name: 'Snap' });
+
+        expect(track).toHaveClass('disabled:opacity-100');
+        expect(track).not.toHaveClass('disabled:opacity-50');
+    });
+
+    it('keeps the bulb lit, and on apart from off, while it cannot be used', () => {
+        const { track, cap } = drawn(true);
+        const off = render(<Switch checked={false} onCheckedChange={vi.fn()} aria-label="Loop" disabled />);
+        const offTrack = off.getByRole('switch', { name: 'Loop' });
+
+        expect(track).toHaveClass('before:daw-bulb');
+        expect(cap).toHaveClass('translate-x-4');
+        expect(offTrack).not.toHaveClass('before:daw-bulb');
+        expect(offTrack.firstElementChild).not.toHaveClass('translate-x-4');
+    });
+
+    // The cap draws its shadow itself, so the class that lifts it off has to come later in the built stylesheet.
+    it('lays the cap flat while the switch cannot be used', () => {
+        expect(drawn(true).cap).toHaveClass('daw-cap', 'in-disabled:shadow-none');
+
+        const css = compiler.build(['daw-cap', 'in-disabled:shadow-none']);
+        const lift = css.indexOf('.in-disabled\\:shadow-none');
+        expect(css.indexOf('.daw-cap')).toBeGreaterThan(-1);
+        expect(lift).toBeGreaterThan(css.indexOf('.daw-cap'));
+        expect(css).toMatch(/:where\(:disabled\) \.in-disabled\\:shadow-none \{\s*--tw-shadow: 0 0 #0000;/u);
+    });
+
+    it('takes the system grey for its line and the cap under forced colours while it cannot be used', () => {
+        const { track, cap } = drawn(true);
+
+        expect(track).toHaveClass('disabled:forced-colors:after:border-[GrayText]');
+        expect(cap).toHaveClass(
+            'in-disabled:forced-colors:border-[GrayText]',
+            'in-disabled:forced-colors:after:bg-[GrayText]'
+        );
     });
 
     it('jumps the cap to its place under reduced motion', () => {

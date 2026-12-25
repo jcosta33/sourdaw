@@ -21,6 +21,8 @@ type PresetFilterState = {
 };
 
 export type PresetFilter = PresetFilterState & {
+    /** The tag last pressed in this category, chosen or since taken off. The list keeps offering it. */
+    pressedTag: string | null;
     setSearch: (search: string) => void;
     /** Also drops the selected tag, which the new category may not have. */
     chooseCategory: (category: string) => void;
@@ -32,15 +34,18 @@ export function filterPresets(
     userPatches: UserPatch[],
     { search, category, selectedTag }: PresetFilterState
 ): Required<SoundPreset>[] {
-    let filtered =
-        category === 'user'
-            ? userPatches.map((p) => ({ id: p.id, name: p.name, category: 'user', tags: [] as string[] }))
-            : presets.map((p) => ({
-                  id: p.id,
-                  name: p.name.replace('Fermenter — ', ''),
-                  category: p.category,
-                  tags: p.tags || [],
-              }));
+    let filtered: Required<SoundPreset>[];
+
+    if (category === 'user') {
+        filtered = userPatches.map((p) => ({ id: p.id, name: p.name, category: 'user', tags: [] }));
+    } else {
+        filtered = presets.map((p) => ({
+            id: p.id,
+            name: p.name.replace('Fermenter — ', ''),
+            category: p.category,
+            tags: p.tags || [],
+        }));
+    }
 
     if (category !== 'all' && category !== 'user') {
         filtered = filtered.filter((p) => p.category === category);
@@ -84,14 +89,19 @@ export function usePresetFilter({
     const [search, setSearch] = useState('');
     const [category, setCategory] = useState('all');
     const [selectedTag, setSelectedTag] = useState<string | null>(null);
+    const [pressedTag, setPressedTag] = useState<string | null>(null);
     const filtered = filterPresets(presets, userPatches, { search, category, selectedTag });
 
     function chooseCategory(next: string): void {
+        if (next !== category) {
+            setPressedTag(null);
+        }
         setCategory(next);
         setSelectedTag(null);
     }
 
     function toggleTag(tag: string): void {
+        setPressedTag(tag);
         setSelectedTag(selectedTag === tag ? null : tag);
     }
 
@@ -110,7 +120,7 @@ export function usePresetFilter({
     }
 
     return {
-        filter: { search, category, selectedTag, setSearch, chooseCategory, toggleTag },
+        filter: { search, category, selectedTag, pressedTag, setSearch, chooseCategory, toggleTag },
         canStep: filtered.length > 0,
         stepPreset,
     };

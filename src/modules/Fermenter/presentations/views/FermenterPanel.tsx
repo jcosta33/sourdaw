@@ -15,12 +15,12 @@ import { X } from 'lucide-react';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { cn } from '#/utils/Styles/cn';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
+import { getEditedLayerIndex } from '../../models/FermenterLayerCount';
 import { DEFAULT_PATCH, type FermenterPatch } from '../../models/FermenterPatch';
 import {
     cloneFermenterPatch,
@@ -42,6 +42,7 @@ import { hydrateFermenterFromProject } from '../../useCases/hydrateFermenterFrom
 import { isLocalFermenterPatchWrite } from '../../useCases/isLocalFermenterPatchWrite';
 import { randomizeFermenterPatch } from '../../useCases/randomizeFermenterPatch';
 import { readFermenterPatchOwner } from '../../useCases/readFermenterPatchOwner';
+import { readFermenterRemountKey } from '../../useCases/readFermenterRemountKey';
 import { selectFermenterFilterChoice } from '../../useCases/selectFermenterFilterChoice';
 import { selectFermenterOscillatorEngine } from '../../useCases/selectFermenterOscillatorEngine';
 import { subscribeToFermenterPatchOwner } from '../../useCases/subscribeToFermenterPatchOwner';
@@ -50,8 +51,8 @@ import { saveUserPatch } from '../../useCases/user-patches/save-user-patch';
 import { EffectsSection } from '../components/EffectsSection';
 import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
-import { fermenterMacroReach } from '../components/fermenterMacroReach';
 import { FilterSection } from '../components/FilterSection';
+import { LayerDisplay } from '../components/LayerDisplay';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
 import { MacroReachContext } from '../components/MacroReachContext';
@@ -70,7 +71,9 @@ import { XYPad } from '../components/XYPad';
 import { useDeviceWindowBands } from '../hooks/useDeviceWindowBands';
 import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
 import { usePresetFilter } from '../hooks/usePresetFilter';
+import { useSignalFlowJump } from '../hooks/useSignalFlowJump';
 
+import { fermenterMacroReach } from './fermenterMacroReach';
 import { MacroReachKnob } from './MacroReachKnob';
 import { SpectrumSection } from './SpectrumSection';
 import { TransformPad } from './TransformPad';
@@ -107,13 +110,13 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
             <div className="flex min-w-0 flex-1 flex-col gap-2.5">
                 <EngineRow
-                    activeLayer={patch.activeLayer}
+                    activeLayer={getEditedLayerIndex(patch.activeLayer)}
                     numLayers={patch.numLayers}
                     engine={patch.oscEngine}
                     onLayerChange={(value) => onParam('activeLayer', value)}
                     onEngineChange={(value) => onParam('oscEngine', value)}
                 />
-                <OscillatorDisplay key={deviceId} deviceId={deviceId} patch={patch} onParam={onParam} />
+                <OscillatorDisplay deviceId={deviceId} patch={patch} onParam={onParam} />
             </div>
             <SourceRow rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />
             <div aria-hidden="true" className="daw-groove-x h-0.5" />
@@ -132,23 +135,22 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
 function SectionContent({
     section,
     deviceId,
-    patchOwner,
     patch,
     onParam,
-    onSelectFlowSection,
+    flow,
 }: {
     section: FermenterSection;
     deviceId: string;
-    patchOwner: string | null;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
-    onSelectFlowSection: (section: Extract<FermenterSection, 'osc' | 'filter' | 'fx'>) => void;
+    flow: ReturnType<typeof useSignalFlowJump>;
 }): ReactElement | null {
     if (section === 'layers') {
         return (
             <LayerStack
+                rotaryKnob={MacroReachKnob}
                 numLayers={patch.numLayers}
-                activeLayer={patch.activeLayer}
+                activeLayer={getEditedLayerIndex(patch.activeLayer)}
                 layerLevel={patch.layerLevel}
                 layerPan={patch.layerPan}
                 currentEngine={patch.oscEngine}
@@ -156,19 +158,13 @@ function SectionContent({
                 onNumLayersChange={(value) => onParam('numLayers', value)}
                 onLevelChange={(value) => onParam('layerLevel', value)}
                 onPanChange={(value) => onParam('layerPan', value)}
+                display={<LayerDisplay deviceId={deviceId} patch={patch} />}
             />
         );
     }
 
     if (section === 'flow') {
-        return (
-            <SignalFlowView
-                patch={patch}
-                numLayers={patch.numLayers}
-                activeLayer={patch.activeLayer}
-                onSelectSection={onSelectFlowSection}
-            />
-        );
+        return <SignalFlowView patch={patch} onOpen={flow.openDestination} />;
     }
 
     if (section === 'spectrum') {
@@ -186,7 +182,6 @@ function SectionContent({
     if (section === 'filter') {
         return (
             <FilterSection
-                key={`${deviceId}:${patchOwner}`}
                 rotaryKnob={MacroReachKnob}
                 model={patch.filterModel}
                 cutoff={patch.filterCutoff}
@@ -198,6 +193,7 @@ function SectionContent({
                 onModelChange={(value) => onParam('filterModel', value)}
                 onCutoffChange={(value) => onParam('filterCutoff', value)}
                 onResonanceChange={(value) => onParam('filterResonance', value)}
+                readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 onModeChange={(value) => onParam('filterMode', value)}
                 onEnvAmountChange={(value) => onParam('filterEnvAmount', value)}
                 onDriveChange={(value) => onParam('filterDrive', value)}
@@ -208,7 +204,7 @@ function SectionContent({
 
     if (section === 'env') {
         return (
-            <Row align="start" wrap gap={4}>
+            <div className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <EnvelopeSection
                     rotaryKnob={MacroReachKnob}
                     ampA={patch.ampAttack}
@@ -221,97 +217,35 @@ function SectionContent({
                     filterR={patch.filterRelease}
                     onAmpChange={(key, value) => onParam(key, value)}
                     onFilterChange={(key, value) => onParam(key, value)}
+                    readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 />
-                <div className="border-l border-border/15 pl-4">
-                    <LfoSection
-                        rotaryKnob={MacroReachKnob}
-                        rate={patch.lfoRate}
-                        shape={patch.lfoShape}
-                        pitchAmount={patch.lfoPitchAmount}
-                        filterAmount={patch.lfoFilterAmount}
-                        onRateChange={(value) => onParam('lfoRate', value)}
-                        onShapeChange={(value) => onParam('lfoShape', value)}
-                        onPitchAmountChange={(value) => onParam('lfoPitchAmount', value)}
-                        onFilterAmountChange={(value) => onParam('lfoFilterAmount', value)}
-                    />
-                </div>
-            </Row>
+                <div aria-hidden="true" className="daw-groove-x h-0.5" />
+                <LfoSection
+                    rotaryKnob={MacroReachKnob}
+                    rate={patch.lfoRate}
+                    shape={patch.lfoShape}
+                    pitchAmount={patch.lfoPitchAmount}
+                    filterAmount={patch.lfoFilterAmount}
+                    onRateChange={(value) => onParam('lfoRate', value)}
+                    onShapeChange={(value) => onParam('lfoShape', value)}
+                    onPitchAmountChange={(value) => onParam('lfoPitchAmount', value)}
+                    onFilterAmountChange={(value) => onParam('lfoFilterAmount', value)}
+                />
+            </div>
         );
     }
 
     if (section === 'mod') {
-        return (
-            <Row align="start" wrap gap={6}>
-                <ModulationSection
-                    msegToFilter={patch.msegToFilter}
-                    seqRate={patch.seqRate}
-                    seqToPitch={patch.seqToPitch}
-                    onParam={onParam}
-                />
-                <Stack gap={2} className="border-l border-border/20 pl-4">
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Glide</div>
-                    <Row gap={3} className="fermenter-window px-3 py-2">
-                        <Stack gap={1}>
-                            <div className="text-[8px] uppercase tracking-[0.22em] text-muted-foreground/55">Time</div>
-                            <div className="font-mono text-[12px] text-foreground">
-                                {patch.portamentoTime === 0 ? 'Off' : `${(patch.portamentoTime * 1000).toFixed(0)} ms`}
-                            </div>
-                        </Stack>
-                        <Slider
-                            value={[patch.portamentoTime]}
-                            min={0}
-                            max={2}
-                            step={0.01}
-                            className="flex-1"
-                            aria-label="Portamento time"
-                            onValueChange={(values) => {
-                                const nextValue = values[0];
-                                if (nextValue !== undefined) {
-                                    onParam('portamentoTime', nextValue);
-                                }
-                            }}
-                        />
-                    </Row>
-                </Stack>
-            </Row>
-        );
+        return <ModulationSection rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />;
     }
 
     return (
         <EffectsSection
+            initialEffect={flow.initialEffect}
             rotaryKnob={MacroReachKnob}
-            reverbType={patch.reverbType}
-            reverbMix={patch.reverbMix}
-            reverbDecay={patch.reverbDecay}
-            delayTime={patch.delayTime}
-            delayFeedback={patch.delayFeedback}
-            delayMix={patch.delayMix}
-            chorusRate={patch.chorusRate}
-            chorusDepth={patch.chorusDepth}
-            chorusMix={patch.chorusMix}
-            phaserRate={patch.phaserRate}
-            phaserDepth={patch.phaserDepth}
-            phaserMix={patch.phaserMix}
-            distDrive={patch.distDrive}
-            distTone={patch.distTone}
-            distMix={patch.distMix}
-            compThreshold={patch.compThreshold}
-            compRatio={patch.compRatio}
-            compAttack={patch.compAttack}
-            compRelease={patch.compRelease}
-            compMix={patch.compMix}
-            stereoWidth={patch.stereoWidth}
-            masterGain={patch.masterGain}
-            eqLowFreq={patch.eqLowFreq}
-            eqLowGain={patch.eqLowGain}
-            eqLowQ={patch.eqLowQ}
-            eqMidFreq={patch.eqMidFreq}
-            eqMidGain={patch.eqMidGain}
-            eqMidQ={patch.eqMidQ}
-            eqHighFreq={patch.eqHighFreq}
-            eqHighGain={patch.eqHighGain}
-            eqHighQ={patch.eqHighQ}
+            {...patch}
             onParam={onParam}
+            readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
         />
     );
 }
@@ -323,6 +257,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
     const patchOwner = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterPatchOwner(deviceId));
+    const remountKey = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterRemountKey(deviceId));
 
     useEffect(() => {
         hydrateFermenterFromProject(deviceId);
@@ -350,6 +285,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const sectionId = useId();
     const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
     const sectionPanelId = `fermenter-${sectionId}-panel`;
+    const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
     const presetsId = useId();
     const presetsRef = useRef<HTMLElement>(null);
     const editorRef = useRef<HTMLElement>(null);
@@ -451,8 +387,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }, [leftView]);
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
-    // The Oscillator, Filter and Spectrum tabs fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight = (section === 'osc' || section === 'filter' || section === 'spectrum') && !presetsOpen;
+    // Every tab fills the editor's height, so each box down to it hands the height on.
+    const tabFillsHeight = !presetsOpen;
 
     function closePresets(): void {
         setLeftView('section');
@@ -467,8 +403,12 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         setLeftView('presets');
     }
 
+    /** The whole panel's: while the list is open, an Escape that nothing inside has claimed closes it. */
     function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
-        if (event.nativeEvent.isComposing || !isPlainEscapePress(event.nativeEvent)) {
+        // Safari ends a composition before the key press that cancelled it, so 229 marks that press.
+        const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+        const unclaimed = !event.defaultPrevented && !composing;
+        if (!presetsOpen || !unclaimed || !isPlainEscapePress(event.nativeEvent)) {
             return;
         }
         // The floating device window closes on any Escape that nothing inside it has claimed.
@@ -478,11 +418,23 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function showSection(next: FermenterSection): void {
+        flow.forgetEffect();
         setSection(next);
         setLeftView('section');
     }
 
+    /**
+     * Whether the device is still the one this render drew. A held knob that goes away settles its last value
+     * after another project has taken the device's place.
+     */
+    function ownsDevice(): boolean {
+        return readFermenterPatchOwner(deviceId) === patchOwner;
+    }
+
     function onParam(key: string, value: number): void {
+        if (!ownsDevice()) {
+            return;
+        }
         if (key === 'oscEngine') {
             void selectFermenterOscillatorEngine(deviceId, value);
             return;
@@ -519,10 +471,16 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function setMacro(index: number, value: number): void {
+        if (!ownsDevice()) {
+            return;
+        }
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
     }
 
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
+        if (!ownsDevice()) {
+            return;
+        }
         const value = patch.macros[index] ?? 0.5;
         loadFermenterPatchWithAudio(
             deviceId,
@@ -644,7 +602,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     });
 
     return (
-        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
+        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0" onKeyDown={handlePresetsKeyDown}>
             <PatchHeader
                 patchName={patch.name}
                 modified={modified}
@@ -688,7 +646,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
                     {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
                     <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
-                        <div className={cn('min-w-0', tabFillsHeight && 'flex flex-col')}>
+                        <div className="flex min-w-0 flex-col">
                             <section
                                 aria-label="Fermenter inspector"
                                 hidden={presetsOpen}
@@ -702,23 +660,17 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     tabIndex={0}
                                 >
                                     <MacroReachContext value={fermenterMacroReach(patch, chosenMacro)}>
+                                        {/* A held knob goes away with its project. */}
                                         <SectionContent
+                                            key={remountKey}
                                             section={section}
                                             deviceId={deviceId}
-                                            patchOwner={patchOwner}
                                             patch={patch}
                                             onParam={onParam}
-                                            onSelectFlowSection={(nextSection) => {
-                                                setSection(nextSection);
-                                                document
-                                                    .getElementById(getDawTabId(sectionTabIdPrefix, nextSection))
-                                                    ?.focus();
-                                            }}
+                                            flow={flow}
                                         />
                                     </MacroReachContext>
-                                    <div hidden={section !== 'scene'}>
-                                        <TransformPad key={deviceId} deviceId={deviceId} />
-                                    </div>
+                                    <TransformPad key={`${deviceId}:${patchOwner}`} deviceId={deviceId} hidden={section !== 'scene'} />
                                 </div>
                             </section>
 
@@ -729,12 +681,9 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 aria-label="Preset bench"
                                 tabIndex={-1}
                                 hidden={!presetsOpen}
-                                onKeyDown={handlePresetsKeyDown}
-                                className="relative min-w-0 scroll-my-2"
+                                className={cn('relative min-w-0 scroll-my-2', presetsOpen && 'flex flex-1 flex-col')}
                             >
-                                <Row align="center" className="h-6">
-                                    <h3 className="text-xs font-semibold text-foreground">Preset bench</h3>
-                                </Row>
+                                <h3 className="sr-only">Preset bench</h3>
                                 <PresetBrowser
                                     currentPresetId={currentPresetId}
                                     userPatches={userPatches}
@@ -742,13 +691,13 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     filter={presetList.filter}
                                     onLoadPreset={loadPreset}
                                 />
-                                {/* Sits in the heading row, but follows the browser so the first Tab reaches search. */}
+                                {/* Sits in the search row, but follows the browser so the first Tab reaches search. */}
                                 <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon-xs"
+                                    size="icon-panel"
                                     aria-label="Close presets"
-                                    className="absolute top-0.5 right-0"
+                                    className="absolute top-0 right-0"
                                     onClick={closePresets}
                                 >
                                     <X aria-hidden="true" className="size-3" />
@@ -781,6 +730,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 />
                             </div>
                             <MacroRig
+                                key={remountKey}
                                 macros={macroGesture.macros}
                                 draggedMacros={macroGesture.draggedMacros}
                                 mappings={patch.macroMappings}

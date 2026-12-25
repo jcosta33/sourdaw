@@ -11,6 +11,7 @@ import {
 import { cn } from '#/utils/Styles/cn';
 
 import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
+import { KnobModulationHalos, type ModulationHalo } from './KnobModulationHalos';
 import { KnobReachArc, type KnobReach } from './KnobReachArc';
 
 type Tone =
@@ -46,17 +47,6 @@ const TONE_COLORS: Record<Tone, string> = {
     gluten: 'var(--color-device-gluten)',
     fermenter: 'var(--color-device-fermenter)',
     toaster: 'var(--color-device-toaster)',
-};
-
-type ModulationHalo = {
-    id: string;
-    /** Fraction of full sweep (-1 to +1) representing modulation depth */
-    amount: number;
-    /** CSS color string for this modulation source */
-    color: string;
-    /** Current source output, used for emphasis without hiding its mapped range at zero. */
-    activity?: number;
-    preview?: boolean;
 };
 
 export type GestureAuthority = {
@@ -146,6 +136,14 @@ const SIZES = {
 } as const;
 /** How far inside the cap the pointer starts, clear of the copper rim. */
 const POINTER_INSET = 2;
+
+/** The root's cursor, and the fade of a disabled knob whose dial does not already carry it. */
+function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: boolean }): string {
+    if (!disabled) {
+        return 'cursor-ns-resize';
+    }
+    return cn('cursor-not-allowed', !dimmed && 'opacity-45');
+}
 
 /**
  * RotaryKnob
@@ -516,7 +514,7 @@ export const RotaryKnob = ({
             title={title}
             className={cn(
                 'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
-                disabled ? cn('cursor-not-allowed', !dimmed && 'opacity-45') : 'cursor-ns-resize',
+                rootStateClassName({ disabled, dimmed }),
                 label && 'min-w-fit',
                 className
             )}
@@ -543,31 +541,7 @@ export const RotaryKnob = ({
                 className={cn('relative rounded-full', dimmed && 'opacity-45')}
                 style={{ width: px, height: px, background: arcBg }}
             >
-                {/* R-C1: Modulation halo arcs — one layer per connected modulator */}
-                {modulations?.map((mod, index) => {
-                    const sweepDeg = Math.min(270, Math.abs(mod.amount * 270));
-                    const rangeStart = mod.amount >= 0 ? arcAngleDeg : arcAngleDeg - sweepDeg;
-                    const rangeEnd = mod.amount >= 0 ? arcAngleDeg + sweepDeg : arcAngleDeg;
-                    const lo = Math.max(0, Math.min(270, rangeStart));
-                    const hi = Math.max(0, Math.min(270, rangeEnd));
-                    const haloBg = `conic-gradient(from 225deg, transparent 0deg, transparent ${lo}deg, ${mod.color} ${lo}deg, ${mod.color} ${hi}deg, transparent ${hi}deg)`;
-                    return (
-                        <div
-                            key={mod.id}
-                            data-modulation-halo={mod.id}
-                            data-preview={mod.preview || undefined}
-                            className="absolute rounded-full pointer-events-none"
-                            style={{
-                                inset: -(index + 1) * 5,
-                                background: haloBg,
-                                mask: 'radial-gradient(circle, transparent 63%, black 66%, black 70%, transparent 73%)',
-                                WebkitMask:
-                                    'radial-gradient(circle, transparent 63%, black 66%, black 70%, transparent 73%)',
-                                opacity: mod.preview ? 0.65 : 0.65 + 0.3 * Math.abs(mod.activity ?? 0),
-                            }}
-                        />
-                    );
-                })}
+                <KnobModulationHalos modulations={modulations} arcAngleDeg={arcAngleDeg} />
                 <KnobReachArc reach={reach} min={min} max={max} scale={scale} />
 
                 <div className="daw-knob-cap pointer-events-none absolute rounded-full" style={{ inset: ringPx }} />

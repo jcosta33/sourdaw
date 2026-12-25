@@ -20,27 +20,37 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
     },
 });
 
-const pad = readFileSync(resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/XYPad.tsx'), 'utf8');
-function classesAfter(marker: RegExp): string[] {
-    const classes = new RegExp(`${marker.source}([^"']+)["']`, 'u').exec(pad)?.[1];
+const pad = readFileSync(
+    resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/PadArtwork.tsx'),
+    'utf8'
+);
+// The labels are the motion pad's own; the artwork they sit on is shared with the other pads.
+const motionPad = readFileSync(
+    resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/XYPad.tsx'),
+    'utf8'
+);
+function classesAfter(marker: RegExp, source = pad): string[] {
+    const classes = new RegExp(`${marker.source}([^"']+)["']`, 'u').exec(source)?.[1];
     if (classes === undefined) {
-        throw new Error(`XYPad.tsx has no classes after ${marker.source}`);
+        throw new Error(`The pad has no classes after ${marker.source}`);
     }
     return classes.split(' ');
 }
 
-const displayClasses = classesAfter(/role="group"[\s\S]*?className=\{cn\(\s*'/u);
-const dotClasses = classesAfter(/data-pad-puck\s+className="/u);
+const displayClasses = classesAfter(/PAD_SCREEN_CLASS_NAME =\s*'/u);
+const dotClasses = classesAfter(/ PAD_PUCK_CLASS_NAME =\s*'/u);
 const haloClasses = classesAfter(/data-pad-halo\s+className="/u);
 const crosshairClasses = (['x', 'y'] as const).map((axis) =>
     classesAfter(new RegExp(`data-pad-crosshair="${axis}"\\s+className="`, 'u'))
 );
+const labelClasses = classesAfter(/const LABEL_CLASS =\s*'/u, motionPad);
 const LIGHT_ONLY = '[:root.light_&]:';
 const FORCED_ONLY = 'forced-colors:';
 
 /** One property's value from the classes' compiled rules, as one theme applies them. */
 function declared(classes: readonly string[], property: string, theme: Theme): string | undefined {
-    const resting = classes.filter((name) => !name.includes(':'));
+    // A colon inside parentheses names a value's type, as in `shadow-(color:--name)`, not a variant.
+    const resting = classes.filter((name) => !name.replaceAll(/\([^)]*\)/gu, '').includes(':'));
     const lightOnly = classes.filter((name) => name.startsWith(LIGHT_ONLY));
     // A theme's own rule is the more specific one, so it has the last word.
     const applied = theme === 'light' ? [...resting, ...lightOnly] : resting;
@@ -91,6 +101,11 @@ describe("Fermenter's motion pad on a device screen", () => {
         expect(contrastOnScreen(theme, '--color-screen-label')).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(THEMES)('softens the patch under each label in the %s theme with the screen colour', (theme) => {
+        expect(declared(labelClasses, '--tw-shadow', theme)).toContain('0 0 4px 3px');
+        expect(declared(labelClasses, '--tw-shadow-color', theme)).toContain('var(--color-screen)');
+    });
+
     it.each(THEMES)('fills the display with its own ground in the %s theme', (theme) => {
         expect(fillOf(displayClasses, theme)).toEqual({ token: '--color-screen', alpha: 1 });
     });
@@ -111,7 +126,7 @@ describe("Fermenter's motion pad on a device screen", () => {
     // The dot carries the position and the crosshair only helps, so these lines stay fainter than 3:1.
     it.each([
         ['dark', 1.6],
-        ['light', 1.5],
+        ['light', 1.6],
     ] as const)('draws the crosshair faintly in the %s theme, at %s to 1', (theme, ratio) => {
         const screen = readThemeToken(theme, '--color-screen');
         for (const part of crosshairClasses) {
@@ -120,5 +135,66 @@ describe("Fermenter's motion pad on a device screen", () => {
 
             expect(contrastRatio(line, screen)).toBeCloseTo(ratio, 1);
         }
+    });
+});
+
+/** A part's compiled rule for the one class that holds every fragment. */
+function ruleWith(classes: readonly string[], ...fragments: readonly string[]): { rule: string; at: number } {
+    const name = classes.find((candidate) => fragments.every((fragment) => candidate.includes(fragment)));
+    if (name === undefined) {
+        throw new Error(`No class holds ${fragments.join(' and ')} among ${classes.join(' ')}`);
+    }
+    const css = compiler.build([...classes]);
+    // A group variant writes the class last inside `:is(…)`, under its media query when it has one.
+    const at = css.indexOf(`.${name.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}) {`);
+    const rule = at === -1 ? '' : css.slice(css.lastIndexOf('\n', at), css.indexOf('}', at));
+    return { rule: `${enclosingQuery(css, at)}${rule}`, at };
+}
+
+/** The media query still open at a place in the stylesheet, or nothing. */
+function enclosingQuery(css: string, at: number): string {
+    const start = css.lastIndexOf('@media', at);
+    if (at === -1 || start === -1) {
+        return '';
+    }
+    const since = css.slice(start, at);
+    const open = since.split('{').length - since.split('}').length;
+    return open > 0 ? since.slice(0, since.indexOf('{')) : '';
+}
+
+const slider = readFileSync(
+    resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/PadAxisSlider.tsx'),
+    'utf8'
+);
+
+describe("the crosshair of a pad whose slider has the keyboard's focus", () => {
+    // X moves the upright line and Y the level one.
+    const lines = [
+        ['X', crosshairClasses[0] ?? [], 'horizontal', 'vertical'],
+        ['Y', crosshairClasses[1] ?? [], 'vertical', 'horizontal'],
+    ] as const;
+
+    it('finds the pad and each slider by what the rules name', () => {
+        expect(displayClasses).toContain('group/pad');
+        expect(slider).toContain('aria-orientation={orientation}');
+    });
+
+    it.each(lines)('draws the %s line at the full accent colour', (_axis, classes, own, other) => {
+        const { rule } = ruleWith(classes, 'group-has-', ':bg-accent-lavender');
+
+        expect(rule).toContain(':where(.group\\/pad):has(');
+        expect(rule).toContain(`[aria-orientation=${own}]:focus-visible`);
+        expect(rule).not.toContain(other);
+        expect(rule).toContain('background-color: var(--color-accent-lavender);');
+    });
+
+    it.each(lines)('paints the %s line in Highlight under forced colours', (_axis, classes, own) => {
+        const forced = ruleWith(classes, 'forced-colors:group-has-');
+
+        expect(forced.rule).toContain('@media (forced-colors: active)');
+        expect(forced.rule).toContain(`[aria-orientation=${own}]:focus-visible`);
+        expect(forced.rule).toContain('background-color: Highlight;');
+        // Of two rules of equal weight the later one paints, so this one has to follow the accent's.
+        expect(forced.at).toBeGreaterThan(ruleWith(classes, 'group-has-', ':bg-accent-lavender').at);
     });
 });

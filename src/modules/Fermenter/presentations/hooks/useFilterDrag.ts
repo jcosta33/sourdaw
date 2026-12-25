@@ -2,11 +2,10 @@
  * Dragging on the filter picture: across is the cutoff, up and down the resonance, both counted from the values
  * held at the press, so a press alone moves nothing.
  */
-import { type PointerEvent, useLayoutEffect, useRef } from 'react';
-
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
-import { watchDragEscape } from './watchDragEscape';
+import { type ReadPatchValue } from './readPatchValue';
+import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
 
 const MIN_RESONANCE = 0.5;
 const MAX_RESONANCE = 20;
@@ -15,39 +14,21 @@ const RESONANCE_PER_HEIGHT = 20;
 
 type Values = { cutoff: number; resonance: number };
 
-type FilterDragOptions = Values & {
+type Writers = {
     onCutoffChange: (cutoff: number) => void;
     onResonanceChange: (resonance: number) => void;
 };
 
-type Drag = {
-    pointerId: number;
-    pointerX: number;
-    pointerY: number;
-    width: number;
-    height: number;
-    held: Values;
-    sent: Values;
-    /** The writers as they were at the press, so a drag stays with the device it started on. */
-    write: Pick<FilterDragOptions, 'onCutoffChange' | 'onResonanceChange'>;
-    stopWatching: () => void;
-};
-
-type FilterDragHandlers = {
-    onPointerDown: (event: PointerEvent<HTMLElement>) => void;
-    onPointerMove: (event: PointerEvent<HTMLElement>) => void;
-    onPointerUp: (event: PointerEvent<HTMLElement>) => void;
-    onPointerCancel: (event: PointerEvent<HTMLElement>) => void;
-    onLostPointerCapture: (event: PointerEvent<HTMLElement>) => void;
-};
+type FilterDragOptions = Values &
+    Writers & {
+        readPatchValue: ReadPatchValue;
+    };
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 /** An axis the pointer has not moved along keeps the held value exactly. */
-function draggedValues(drag: Drag, event: PointerEvent<HTMLElement>): Values {
-    const across = (event.clientX - drag.pointerX) / drag.width;
-    const up = (drag.pointerY - event.clientY) / drag.height;
-    let { cutoff, resonance } = drag.held;
+function draggedValues(held: Values, across: number, up: number): Values {
+    let { cutoff, resonance } = held;
 
     if (across !== 0) {
         const moved = cutoff * (MAX_AUDIBLE_FREQ_HZ / MIN_AUDIBLE_FREQ_HZ) ** across;
@@ -61,119 +42,30 @@ function draggedValues(drag: Drag, event: PointerEvent<HTMLElement>): Values {
     return { cutoff, resonance };
 }
 
-function send(drag: Drag, next: Values): void {
-    if (next.cutoff !== drag.sent.cutoff) {
-        drag.write.onCutoffChange(next.cutoff);
-    }
-    if (next.resonance !== drag.sent.resonance) {
-        drag.write.onResonanceChange(next.resonance);
-    }
-    drag.sent = next;
-}
-
-/** Captures the pointer on the picture and notes where the drag starts from. */
-function beginDrag(
-    event: PointerEvent<HTMLElement>,
-    { width, height }: DOMRect,
-    held: Values,
-    write: Drag['write'],
-    onEscape: () => void
-): Drag {
-    const target = event.currentTarget;
-    const pointerId = event.pointerId;
-    target.setPointerCapture(pointerId);
-    const stopWatching = watchDragEscape(() => {
-        onEscape();
-        target.releasePointerCapture(pointerId);
-    });
-
-    return {
-        pointerId,
-        pointerX: event.clientX,
-        pointerY: event.clientY,
-        width,
-        height,
-        held,
-        sent: held,
-        write,
-        stopWatching,
-    };
-}
-
 export function useFilterDrag({
     cutoff,
     resonance,
     onCutoffChange,
     onResonanceChange,
-}: FilterDragOptions): FilterDragHandlers {
-    const dragRef = useRef<Drag | null>(null);
+    readPatchValue,
+}: FilterDragOptions): PictureDragHandlers {
+    const begin = (_event: unknown, { width, height }: DOMRect): PictureGesture<Values, Writers> => {
+        const held = { cutoff, resonance };
 
-    /** Ends the drag, and gives it back to the caller. */
-    function release(): Drag | null {
-        const drag = dragRef.current;
-        dragRef.current = null;
-        drag?.stopWatching();
-        return drag;
-    }
-
-    /** Ends the drag and puts back the values it started from. */
-    function cancel(): void {
-        const drag = release();
-        if (drag) {
-            send(drag, drag.held);
-        }
-    }
-
-    // A drag still live when the picture goes away ends without writing, since the device may by then belong to
-    // another project. A layout effect ends it before the canvas leaves the page, so that the capture lost with
-    // the canvas finds no drag to put back.
-    useLayoutEffect(
-        () => () => {
-            dragRef.current?.stopWatching();
-            dragRef.current = null;
-        },
-        []
-    );
-
-    function onPointerDown(event: PointerEvent<HTMLElement>): void {
-        const bounds = event.currentTarget.getBoundingClientRect();
-        if (event.button !== 0 || dragRef.current !== null || !(bounds.width > 0) || !(bounds.height > 0)) {
-            return;
-        }
-        // Focus stays where it is, and no text is selected while the pointer moves.
-        event.preventDefault();
-
-        const write = { onCutoffChange, onResonanceChange };
-        dragRef.current = beginDrag(event, bounds, { cutoff, resonance }, write, cancel);
-    }
-
-    function onPointerMove(event: PointerEvent<HTMLElement>): void {
-        const drag = dragRef.current;
-        if (drag?.pointerId === event.pointerId) {
-            send(drag, draggedValues(drag, event));
-        }
-    }
-
-    function onPointerUp(event: PointerEvent<HTMLElement>): void {
-        const drag = dragRef.current;
-        if (drag?.pointerId === event.pointerId) {
-            send(drag, draggedValues(drag, event));
-            release();
-        }
-    }
-
-    // After a release the browser reports the capture as lost too, when there is no drag left to cancel.
-    function onPointerAbort(event: PointerEvent<HTMLElement>): void {
-        if (dragRef.current?.pointerId === event.pointerId) {
-            cancel();
-        }
-    }
-
-    return {
-        onPointerDown,
-        onPointerMove,
-        onPointerUp,
-        onPointerCancel: onPointerAbort,
-        onLostPointerCapture: onPointerAbort,
+        return {
+            held,
+            valuesAt: (across, up) => draggedValues(held, across / width, up / height),
+            read: () => ({ cutoff: readPatchValue('filterCutoff'), resonance: readPatchValue('filterResonance') }),
+            send: (next, sent, write) => {
+                if (next.cutoff !== sent.cutoff) {
+                    write.onCutoffChange(next.cutoff);
+                }
+                if (next.resonance !== sent.resonance) {
+                    write.onResonanceChange(next.resonance);
+                }
+            },
+        };
     };
+
+    return usePictureDrag(begin, { onCutoffChange, onResonanceChange });
 }

@@ -44,6 +44,81 @@ const FlatSelect = ({ arrow, children }: { arrow: string; children: ReactNode })
     </span>
 );
 
+type TargetNameCellProps = {
+    paramId: string;
+    number: number;
+    chosen: boolean;
+    onChange: (target: FermenterMacroTarget) => void;
+    onKeyDown: (event: KeyboardEvent) => void;
+};
+
+const TargetNameCell = ({ paramId, number, chosen, onChange, onKeyDown }: TargetNameCellProps): ReactElement => (
+    <span className="flex h-full min-w-0 items-center gap-2 text-text-primary">
+        <span aria-hidden="true" className="h-0.5 w-3 shrink-0 rounded-[1px] bg-accent-lavender" />
+        {chosen ? (
+            <FlatSelect arrow="right-0">
+                <select
+                    aria-label={`Target ${number}`}
+                    value={paramId}
+                    onChange={(event) => onChange(createMacroTarget(event.target.value))}
+                    onKeyDown={onKeyDown}
+                    className={cn(SELECT_CLASS_NAME, 'pr-3.5')}
+                >
+                    {TARGET_PARAMS.map((param) => (
+                        <option key={param.id} value={param.id}>
+                            {param.label}
+                        </option>
+                    ))}
+                </select>
+            </FlatSelect>
+        ) : (
+            <span aria-hidden="true" className="truncate">
+                {targetLabel(paramId)}
+            </span>
+        )}
+    </span>
+);
+
+type CurveCellProps = {
+    target: FermenterMacroTarget;
+    chosen: boolean;
+    onChange: (target: FermenterMacroTarget) => void;
+    onKeyDown: (event: KeyboardEvent) => void;
+};
+
+const CurveCell = ({ target, chosen, onChange, onKeyDown }: CurveCellProps): ReactElement => {
+    if (!chosen) {
+        return (
+            <span aria-hidden="true" className="text-right text-[11px] text-screen-label">
+                {CURVE_NAMES[target.curve]}
+            </span>
+        );
+    }
+
+    return (
+        // On the chosen row's fill the label colour is too faint in light, so it takes the target name's there.
+        <span className="flex h-full min-w-0 text-[11px] text-screen-label [:root.light_&]:text-text-primary">
+            <FlatSelect arrow="left-0">
+                <select
+                    aria-label="Curve"
+                    value={target.curve}
+                    onChange={(event) =>
+                        onChange({
+                            ...target,
+                            curve: event.target.value === 'exponential' ? 'exponential' : 'linear',
+                        })
+                    }
+                    onKeyDown={onKeyDown}
+                    className={cn(SELECT_CLASS_NAME, 'text-right [text-align-last:right]')}
+                >
+                    <option value="linear">{CURVE_NAMES.linear}</option>
+                    <option value="exponential">{CURVE_NAMES.exponential}</option>
+                </select>
+            </FlatSelect>
+        </span>
+    );
+};
+
 export const MacroMoveRow = ({
     target,
     number,
@@ -93,61 +168,20 @@ export const MacroMoveRow = ({
                 className="absolute inset-0 focus-visible:ring-inset"
             />
             <div className="pointer-events-none relative grid h-full grid-cols-[minmax(0,1fr)_minmax(0,72px)_80px] items-center px-2.5 text-xs @min-[20rem]/moves:grid-cols-[minmax(0,1fr)_96px_92px]">
-                <span className="flex h-full min-w-0 items-center gap-2 text-text-primary">
-                    <span aria-hidden="true" className="h-0.5 w-3 shrink-0 rounded-[1px] bg-accent-lavender" />
-                    {chosen ? (
-                        <FlatSelect arrow="right-0">
-                            <select
-                                aria-label={`Target ${number}`}
-                                value={paramId}
-                                onChange={(event) => onChange(createMacroTarget(event.target.value))}
-                                onKeyDown={handleKeyDown}
-                                className={cn(SELECT_CLASS_NAME, 'pr-3.5')}
-                            >
-                                {TARGET_PARAMS.map((param) => (
-                                    <option key={param.id} value={param.id}>
-                                        {param.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </FlatSelect>
-                    ) : (
-                        <span aria-hidden="true" className="truncate">
-                            {name}
-                        </span>
-                    )}
-                </span>
+                <TargetNameCell
+                    paramId={paramId}
+                    number={number}
+                    chosen={chosen}
+                    onChange={onChange}
+                    onKeyDown={handleKeyDown}
+                />
                 <span
                     aria-hidden="true"
                     className="text-right font-mono whitespace-nowrap tabular-nums text-accent-lavender"
                 >
                     {amount}
                 </span>
-                {chosen ? (
-                    <span className="flex h-full min-w-0 text-[11px] text-screen-label">
-                        <FlatSelect arrow="left-0">
-                            <select
-                                aria-label="Curve"
-                                value={target.curve}
-                                onChange={(event) =>
-                                    onChange({
-                                        ...target,
-                                        curve: event.target.value === 'exponential' ? 'exponential' : 'linear',
-                                    })
-                                }
-                                onKeyDown={handleKeyDown}
-                                className={cn(SELECT_CLASS_NAME, 'text-right [text-align-last:right]')}
-                            >
-                                <option value="linear">{CURVE_NAMES.linear}</option>
-                                <option value="exponential">{CURVE_NAMES.exponential}</option>
-                            </select>
-                        </FlatSelect>
-                    </span>
-                ) : (
-                    <span aria-hidden="true" className="text-right text-[11px] text-screen-label">
-                        {curve}
-                    </span>
-                )}
+                <CurveCell target={target} chosen={chosen} onChange={onChange} onKeyDown={handleKeyDown} />
             </div>
         </li>
     );

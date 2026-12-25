@@ -23,7 +23,7 @@ describe('TimelineMinimapResizeHandle keyboard semantics', () => {
 
         const handle = screen.getByRole('separator', { name: 'Resize timeline minimap' });
         expect(handle).toHaveAttribute('aria-orientation', 'horizontal');
-        expect(handle).toHaveAttribute('aria-valuemin', '28');
+        expect(handle).toHaveAttribute('aria-valuemin', '18');
         expect(handle).toHaveAttribute('aria-valuemax', '160');
         expect(handle).toHaveAttribute('aria-valuenow', '72');
         expect(handle).toHaveAttribute('tabindex', '0');
@@ -46,6 +46,17 @@ describe('TimelineMinimapResizeHandle keyboard semantics', () => {
         expect(dispatched).toBe(false);
         expect(onCommit).toHaveBeenCalledTimes(1);
         expect(onCommit).toHaveBeenCalledWith(expected);
+    });
+
+    it.each([
+        { key: 'ArrowUp', shiftKey: false, expected: 32 },
+        { key: 'ArrowUp', shiftKey: true, expected: 29 },
+    ])('grows from the compact strip on the first $key with shift=$shiftKey', ({ key, shiftKey, expected }) => {
+        const { onCommit } = renderHandle(28);
+
+        fireEvent.keyDown(screen.getByRole('separator'), { key, shiftKey });
+
+        expect(onCommit).toHaveBeenCalledExactlyOnceWith(expected);
     });
 
     it('clamps handled keys and leaves unrelated keys untouched', () => {

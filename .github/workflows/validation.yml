@@ -37,6 +37,9 @@ on:
       tooling:
         description: Whether known review tooling requires the script unit suite.
         value: ${{ jobs.decide.outputs.tooling }}
+      guard:
+        description: Whether the head touches the resource guard storage census closure or its test configuration.
+        value: ${{ jobs.decide.outputs.guard }}
 
 permissions:
   contents: read
@@ -58,6 +61,7 @@ jobs:
       web: ${{ steps.scope.outputs.web }}
       code: ${{ steps.scope.outputs.code }}
       tooling: ${{ steps.scope.outputs.tooling }}
+      guard: ${{ steps.scope.outputs.guard }}
     steps:
       # Both callers run only on pull_request. With the default token and inline filters,
       # paths-filter lists files through the API; no repository checkout is needed.
@@ -88,6 +92,12 @@ jobs:
               - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
+              - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'
+              - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'
+              - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'
+              - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
+              - 'src/modules/AudioEngine/wasm/daw_dsp.js'
+              - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
             server:
               - 'server/**'
               - 'scripts/health-gates-server.sh'
@@ -115,6 +125,38 @@ jobs:
               - 'eslint-suppressions.json'
               - 'oxlint-quality-baseline.json'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
+            guard:
+              - 'scripts/resourceGuard*.ts'
+              - 'scripts/__tests__/resourceGuardStorage.spec.ts'
+              - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
+              - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
+              - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
+              - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'
+              - 'scripts/customLanePath.ts'
+              - 'scripts/e2eServerIdentity.ts'
+              - 'scripts/gitCheckpointMount.ts'
+              - 'scripts/githubAppIdentity.ts'
+              - 'scripts/guardFailureReceipt.ts'
+              - 'scripts/guardRecoveryProof.ts'
+              - 'scripts/pnpmModulesPreflight.ts'
+              - 'scripts/prContract.ts'
+              - 'scripts/processSnapshot.ts'
+              - 'scripts/runVitestZeroTestGuard.ts'
+              - 'scripts/tokenBearingChildPlacement.ts'
+              - 'scripts/vitestChildStop.ts'
+              - 'scripts/vitestProgressDiagnostics.ts'
+              - 'scripts/vitestProgressReporter.ts'
+              - 'scripts/vitestProgressSetup.ts'
+              - 'scripts/vitestUnitShardExclusions.ts'
+              - 'scripts/vitestZeroTestReport.ts'
+              - 'src/setupTests.ts'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/nightly.yml'
+              - '.github/workflows/health-gates.yml'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -184,6 +226,12 @@ jobs:
               - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
+              - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'
+              - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'
+              - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'
+              - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
+              - 'src/modules/AudioEngine/wasm/daw_dsp.js'
+              - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
             server:
               - 'server/**'
               - 'scripts/health-gates-server.sh'
@@ -211,6 +259,38 @@ jobs:
               - 'eslint-suppressions.json'
               - 'oxlint-quality-baseline.json'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
+            guard:
+              - 'scripts/resourceGuard*.ts'
+              - 'scripts/__tests__/resourceGuardStorage.spec.ts'
+              - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
+              - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
+              - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
+              - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'
+              - 'scripts/customLanePath.ts'
+              - 'scripts/e2eServerIdentity.ts'
+              - 'scripts/gitCheckpointMount.ts'
+              - 'scripts/githubAppIdentity.ts'
+              - 'scripts/guardFailureReceipt.ts'
+              - 'scripts/guardRecoveryProof.ts'
+              - 'scripts/pnpmModulesPreflight.ts'
+              - 'scripts/prContract.ts'
+              - 'scripts/processSnapshot.ts'
+              - 'scripts/runVitestZeroTestGuard.ts'
+              - 'scripts/tokenBearingChildPlacement.ts'
+              - 'scripts/vitestChildStop.ts'
+              - 'scripts/vitestProgressDiagnostics.ts'
+              - 'scripts/vitestProgressReporter.ts'
+              - 'scripts/vitestProgressSetup.ts'
+              - 'scripts/vitestUnitShardExclusions.ts'
+              - 'scripts/vitestZeroTestReport.ts'
+              - 'src/setupTests.ts'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/nightly.yml'
+              - '.github/workflows/health-gates.yml'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -254,12 +334,13 @@ jobs:
           SERVER: ${{ steps.filter-retry.outputs.server || steps.filter.outputs.server }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
           WEB: ${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}
+          GUARD: ${{ steps.filter-retry.outputs.guard || steps.filter.outputs.guard }}
           UNCLASSIFIED: ${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}
         run: |
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$GUARD" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -275,11 +356,13 @@ jobs:
           server=$SERVER
           e2e=$E2E
           web=$WEB
+          guard=$GUARD
           if [ "$UNCLASSIFIED" = "true" ]; then
             rust=true
             server=true
             e2e=true
             web=true
+            guard=true
           fi
           tooling=false
           if [ "$EVENT" = "pull_request" ]; then
@@ -289,6 +372,7 @@ jobs:
                 server=false
                 e2e=false
                 web=false
+                guard=false
                 if [ "$PROFILE" = "tooling" ]; then tooling=true; fi
                 ;;
             esac
@@ -300,7 +384,7 @@ jobs:
           # even when no path filter claims the change (a non-Markdown file under
           # docs/, say); lint and boundaries must never skip it.
           code=false
-          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ]; then
+          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$guard" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
@@ -313,6 +397,7 @@ jobs:
             printf 'web=%s\n' "$web"
             printf 'code=%s\n' "$code"
             printf 'tooling=%s\n' "$tooling"
+            printf 'guard=%s\n' "$guard"
           } >> "$GITHUB_OUTPUT"
 
   # The fast lane is three concurrent jobs rather than one serial one. Measured
@@ -1080,6 +1165,39 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon
 
+  guard-storage-macos:
+    name: Guard storage census (macOS)
+    needs: decide
+    if: (needs.decide.outputs.guard == 'true')
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run guard storage census specs
+        env:
+          VITEST_MAX_WORKERS: 1
+        run: pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts
+
   dependency-review:
     name: Dependency review
     needs: decide
@@ -1270,6 +1388,7 @@ jobs:
       - native-windows
       - native-linux
       - native-windows-crate
+      - guard-storage-macos
       - dependency-review
       - pr-secrets
     runs-on: ubuntu-latest
@@ -1287,9 +1406,9 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.code) and
             .["tooling-unit"].result == selected(.decide.outputs.tooling) and
@@ -1299,5 +1418,6 @@ jobs:
             .["native-windows"].result == selected(.decide.outputs.rust) and
             .["native-linux"].result == selected(.decide.outputs.rust) and
             .["native-windows-crate"].result == selected(.decide.outputs.rust) and
+            .["guard-storage-macos"].result == selected(.decide.outputs.guard) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'

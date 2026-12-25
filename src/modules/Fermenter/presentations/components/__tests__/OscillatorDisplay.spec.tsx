@@ -76,6 +76,14 @@ function nextFrame(): void {
     });
 }
 
+function reportResize(): void {
+    act(() => {
+        for (const resized of surroundings.resizeObservers) {
+            resized();
+        }
+    });
+}
+
 const pictures = (): OscillatorPicture[] => vi.mocked(drawOscillatorLines).mock.calls.map(([, picture]) => picture);
 
 function lastPicture(): OscillatorPicture {
@@ -198,7 +206,7 @@ describe('OscillatorDisplay calculated lines', () => {
         view.rerender(display({ filterCutoff: 300 }));
         expect(frames).not.toHaveBeenCalled();
         nextFrame();
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         nextFrame();
 
         expect(fermenterWaveLines).not.toHaveBeenCalled();
@@ -211,7 +219,7 @@ describe('OscillatorDisplay calculated lines', () => {
         vi.stubGlobal('devicePixelRatio', 2);
         surroundings.width = 300;
 
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         nextFrame();
 
         expect(lastPicture()).toMatchObject({ width: 300, height: 260, pixelRatio: 2 });
@@ -246,6 +254,12 @@ describe('OscillatorDisplay calculated lines', () => {
         renderDisplay();
 
         expect(lastPicture()).toMatchObject({ ground: 'Canvas', stroke: 'CanvasText', fade: false });
+    });
+
+    it('keeps the drawing 1px free of the display’s edge', () => {
+        renderDisplay();
+
+        expect(screen.getByRole('img')).toHaveClass('[clip-path:inset(1px)]');
     });
 
     it('draws the analog square at its pulse width, and again when that changes', () => {
@@ -311,6 +325,19 @@ describe('OscillatorDisplay real output', () => {
         }
 
         expect(lineValues()).toEqual(Array.from({ length: 15 }, (_, index) => (index + 3) / 100));
+    });
+
+    it('shows only the newest pieces where the picture is short, scaled by those alone', () => {
+        surroundings.height = 131;
+        const instrument = startInstrument();
+        renderDisplay({ oscEngine: STRING });
+        instrument.send(piece(2));
+
+        for (let number = 1; number <= 9; number += 1) {
+            instrument.send(piece(number / 100));
+        }
+
+        expect(lineValues()).toEqual(Array.from({ length: 9 }, (_, index) => (index + 1) / 100));
     });
 
     it('takes a piece once, and nothing when another instrument sends one', () => {
@@ -409,7 +436,11 @@ describe('OscillatorDisplay real output', () => {
 describe('OscillatorDisplay while it cannot be seen', () => {
     function scroll(onScreen: boolean): void {
         surroundings.onScreen = onScreen;
-        act(() => surroundings.visibilityObservers.forEach((report) => report(onScreen)));
+        act(() => {
+            for (const report of surroundings.visibilityObservers) {
+                report(onScreen);
+            }
+        });
         nextFrame();
     }
 
@@ -460,7 +491,7 @@ describe('OscillatorDisplay while it cannot be seen', () => {
         const view = renderDisplay({ oscEngine: STRING });
         instrument.send(piece(0.4));
         // A frame still to be drawn, and the timer of the last piece.
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         expect(vi.getTimerCount()).toBeGreaterThan(1);
         expect(surroundings.resizeObservers.size).toBe(1);
 

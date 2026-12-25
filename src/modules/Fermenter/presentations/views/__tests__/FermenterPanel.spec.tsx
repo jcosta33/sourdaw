@@ -149,7 +149,11 @@ function renderPanelWithTabRow(): HTMLElement {
     };
     hosts.tabs.dataset.testid = 'floating-device-panel-tabs';
     document.body.append(hosts.preset, hosts.actions, hosts.tabs);
-    onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+    onTestFinished(() => {
+        for (const host of Object.values(hosts)) {
+            host.remove();
+        }
+    });
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -241,6 +245,32 @@ describe('FermenterPanel', () => {
             expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
         });
 
+        it('presses and names the layer the engine edits for a fractional activeLayer', () => {
+            storeState.value = makeState({ numLayers: 2, activeLayer: 1.7 });
+            const { container } = renderPanel();
+
+            const rowKeys = within(screen.getByRole('group', { name: 'Layer' }));
+            expect(rowKeys.getByRole('button', { name: 'Layer 2' })).toHaveAttribute('aria-pressed', 'true');
+            const display = container.querySelector<HTMLElement>('[data-oscillator-display]');
+            expect(within(display!).getByText('Layer 2')).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
+            const stack = within(screen.getByRole('tabpanel', { name: 'Layers' }));
+            expect(stack.getByRole('button', { name: /^Layer 2/u })).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('fills the Layers tab with the chosen layer’s picture, which has no keys', () => {
+            storeState.value = makeState({ numLayers: 2, activeLayer: 1 });
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
+            const panel = screen.getByRole('tabpanel', { name: 'Layers' });
+            const display = panel.querySelector<HTMLElement>('[data-oscillator-display]');
+
+            expect(within(display!).getByText('Layer 2')).toBeInTheDocument();
+            expect(within(display!).queryByRole('button')).not.toBeInTheDocument();
+            expect(panel).toHaveClass('flex', 'flex-1', 'flex-col');
+        });
+
         it('shows the filter controls when the Filter tab is clicked', () => {
             renderPanel();
             // The SectionNav "Filter" tab — use getAllByRole since "filter" may match chips too.
@@ -290,25 +320,27 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'AMP' })
+                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'Amp' })
             ).toBeInTheDocument();
         });
 
         it('shows the modulation controls when the Modulation tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
+            const panel = within(screen.getByRole('tabpanel', { name: 'Modulation' }));
+            expect(panel.getByRole('img', { name: /^Contour:/u })).toBeInTheDocument();
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Modulation' })).getByRole('slider', {
-                    name: 'MSEG to filter',
-                })
-            ).toBeInTheDocument();
+                within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')
+            ).toHaveAttribute('data-paramid', 'msegToFilter');
         });
 
         it('shows the effect controls when the Effects tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /effects/i }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', { name: 'Dist' })
+                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', {
+                    name: 'Distortion, Off',
+                })
             ).toBeInTheDocument();
         });
 
@@ -330,9 +362,9 @@ describe('FermenterPanel', () => {
                     return within(screen.getByRole('tabpanel', { name }));
                 }
 
-                expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
-                expect(openTask('Signal Flow').getByText(/Signal flow/i)).toBeInTheDocument();
-                expect(openTask('Scene Morph').getByText('Scene morph')).toBeInTheDocument();
+                expect(openTask('Layers').getByRole('button', { name: 'Add layer' })).toBeInTheDocument();
+                expect(openTask('Signal Flow').getByRole('group', { name: 'Signal flow' })).toBeInTheDocument();
+                expect(openTask('Scene Morph').getByRole('group', { name: 'Scene morph' })).toBeInTheDocument();
                 expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum, no sound' })).toBeInTheDocument();
 
                 expect({
@@ -561,14 +593,36 @@ describe('FermenterPanel', () => {
             expectRouted('lfoFilterAmount', 1.3);
         });
 
-        it('renders the portamento slider and its zero-state readout', () => {
+        it('renders the portamento knob and its zero-state readout', () => {
             storeState.value = makeState({ portamentoTime: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            // The Slider has an accessible name via aria-label.
-            expect(screen.getByLabelText('Portamento time')).toBeInTheDocument();
-            // portamentoTime 0 → "Off" readout (the falsy branch of the ternary).
+            expect(within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')).toHaveAttribute(
+                'data-paramid',
+                'portamentoTime'
+            );
             expect(screen.getByText('Off')).toBeInTheDocument();
+        });
+
+        it('routes the modulation knobs and glide keys to their param keys', () => {
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
+            const emitted = [
+                ['msegToFilter', 1],
+                ['seqRate', 5],
+                ['seqToPitch', 1],
+                ['chaosAmount', 1],
+                ['chaosSpeed', 2],
+                ['oscDrift', 1],
+                ['portamentoTime', 1],
+            ] as const;
+            for (const [paramId, value] of emitted) {
+                clickKnobByParamId(paramId);
+                expectRouted(paramId, value);
+            }
+            fireEvent.click(screen.getByRole('button', { name: 'Legato' }));
+            const legato = setFermenterParamWithAudioMock.mock.calls.find(([, key]) => key === 'portamentoMode');
+            expect(legato?.slice(0, 3)).toEqual(['fermenter-1', 'portamentoMode', 1]);
         });
 
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {
@@ -626,8 +680,8 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ lfoShape: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
-            // LFO_SHAPE_NAMES sliced to 3 chars: 'Sin','Tri','Saw','Squ'. Click 'Tri' (index 1).
-            fireEvent.click(screen.getByText('Tri'));
+            // LFO_SHAPE_NAMES[1] = 'Triangle'.
+            fireEvent.click(screen.getByRole('button', { name: 'Triangle' }));
             expectRouted('lfoShape', 1);
         });
     });
@@ -637,8 +691,8 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ numLayers: 2, activeLayer: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
-            // Click the "+" button to increment numLayers (2 → 3).
-            const plusBtn = screen.getByRole('button', { name: 'Increase layer count' });
+            // Click "Add layer" to increment numLayers (2 → 3).
+            const plusBtn = screen.getByRole('button', { name: 'Add layer' });
             fireEvent.click(plusBtn);
             expectRouted('numLayers', 3);
             // Click "Layer 2" to set activeLayer.
@@ -650,7 +704,9 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByText(/Signal flow/i)
+                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByRole('group', {
+                    name: 'Signal flow',
+                })
             ).toBeInTheDocument();
         });
 
@@ -659,15 +715,50 @@ describe('FermenterPanel', () => {
             fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
 
             const flowPanel = screen.getByRole('tabpanel', { name: 'Signal Flow' });
-            const canvas = flowPanel.querySelector('canvas');
-            if (!canvas) {
-                throw new Error('Signal Flow canvas did not mount');
-            }
-            fireEvent.click(canvas, { clientX: 55, clientY: 24 });
+            fireEvent.click(within(flowPanel).getByRole('button', { name: /^Oscillator,/ }));
 
             const oscillator = screen.getByRole('tab', { name: 'Oscillator' });
             expect(oscillator).toHaveFocus();
             expect(screen.getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
+        });
+
+        function openFromFlow(stage: RegExp): void {
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+            fireEvent.click(
+                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByRole('button', { name: stage })
+            );
+        }
+
+        const chainKey = (name: RegExp) =>
+            within(screen.getByRole('group', { name: 'Effect chain' })).getByRole('button', { name });
+
+        it('focuses the Filter tab after its stage is opened', () => {
+            renderPanel();
+            openFromFlow(/^Filter,/);
+
+            expect(screen.getByRole('tab', { name: 'Filter' })).toHaveFocus();
+        });
+
+        it.each([
+            ['Voice', /^Voice,/],
+            ['Reverb', /^Reverb,/],
+            ['Output', /^Output,/],
+        ])('opens Effects with %s chosen and focused from its stage', (_name, stage) => {
+            renderPanel();
+            openFromFlow(stage);
+
+            expect(screen.getByRole('tab', { name: 'Effects' })).toHaveAttribute('aria-selected', 'true');
+            expect(chainKey(stage)).toHaveAttribute('aria-pressed', 'true');
+            expect(chainKey(stage)).toHaveFocus();
+        });
+
+        it('opens Effects on Distortion again from its own tab after a stage opened another effect', () => {
+            renderPanel();
+            openFromFlow(/^Reverb,/);
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+            fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+
+            expect(chainKey(/^Distortion,/)).toHaveAttribute('aria-pressed', 'true');
         });
     });
 
@@ -793,15 +884,16 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
             const scenePanel = screen.getByRole('tabpanel', { name: 'Scene Morph' });
-            const transformCanvas = within(scenePanel)
-                .getByText('Scene morph')
-                .parentElement?.parentElement?.querySelector('canvas');
-            expect(transformCanvas).not.toBeNull();
+            const morphPad = within(scenePanel).getByRole('group', { name: 'Scene morph' });
 
             fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
-            expect(transformCanvas?.closest('[hidden]')).toHaveAttribute('hidden');
+            expect(morphPad.closest('[hidden]')).toHaveAttribute('hidden');
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
-            expect(screen.getByRole('tabpanel', { name: 'Scene Morph' }).querySelector('canvas')).toBe(transformCanvas);
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Scene Morph' })).getByRole('group', {
+                    name: 'Scene morph',
+                })
+            ).toBe(morphPad);
         });
     });
 
@@ -840,6 +932,14 @@ describe('FermenterPanel', () => {
             expect(presetsKey()).toHaveFocus();
         });
 
+        it('heads the open list with a heading only a screen reader reads', () => {
+            renderPanel();
+
+            const heading = within(openList()).getByRole('heading', { level: 3, name: 'Preset bench' });
+
+            expect(heading).toHaveClass('sr-only');
+        });
+
         it('closes from its Close key and returns focus to the Presets key', () => {
             renderPanel();
             const bench = openList();
@@ -875,6 +975,21 @@ describe('FermenterPanel', () => {
             fireEvent.keyDown(search, { key: 'Escape' });
 
             expectListClosed();
+        });
+
+        // Safari ends a composition before the key press that cancelled it, so that press carries only the code.
+        it('stays open on the Escape that cancels a composition in the name field, as Safari reports it', () => {
+            renderPanel();
+            openList();
+            fireEvent.click(screen.getByRole('button', { name: 'Open save preset dialog' }));
+            const field = screen.getByRole('textbox', { name: 'Preset name' });
+            field.focus();
+
+            const unclaimed = fireEvent.keyDown(field, { key: 'Escape', keyCode: 229, isComposing: false });
+
+            expect(unclaimed).toBe(true);
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(field).toHaveFocus();
         });
 
         it.each(['Filter', 'Oscillator'])('closes when the %s tab is chosen and leaves focus on the tab', (name) => {

@@ -125,10 +125,33 @@ describe('Button', () => {
         );
         const button = screen.getByRole('button', { name: 'Loop', pressed });
 
-        expect(button).not.toHaveClass('daw-lamp', 'daw-lamp-over', 'daw-lamp-line');
         expect(button.className).not.toMatch(/(?:^|\s)daw-lamp/u);
         // The one rule that draws the line waits for the pressed state.
         expect(button).toHaveClass('aria-pressed:daw-lamp-line');
+    });
+
+    // A toggle is `ghost` off and `default` on, so anything that differs in its box moves its neighbours.
+    it.each(
+        (['default', 'xs', 'sm', 'icon', 'icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+            [undefined, 'px-2'].map((className) => ({ size, className }))
+        )
+    )('keeps a $size key with $className the same width when it is turned on', ({ size, className }) => {
+        render(
+            <>
+                <Button type="button" variant="ghost" size={size} className={className} aria-pressed={false}>
+                    Fold
+                </Button>
+                <Button type="button" variant="default" size={size} className={className} aria-pressed>
+                    Fold
+                </Button>
+            </>
+        );
+        const boxOf = (pressed: boolean): string[] =>
+            Array.from(screen.getByRole('button', { name: 'Fold', pressed }).classList)
+                .filter((name) => /^(?:p[xytblr]?-|border(?:-|$)|[wh]-|size-|gap-)/u.test(name))
+                .toSorted();
+
+        expect(boxOf(false)).toEqual(boxOf(true));
     });
 
     it('draws a pressed primary button pressed in, unless it is disabled', () => {
@@ -179,7 +202,7 @@ describe('Button', () => {
         expect(button.className).not.toContain('daw-key');
         expect(button.className).not.toContain('text-white');
         expect(button).toHaveClass('disabled:bg-surface-inset');
-        expect(button).toHaveClass('disabled:text-text-secondary');
+        expect(button).toHaveClass('disabled:text-label-unavailable');
         expect(button).toHaveClass('disabled:opacity-100');
     });
 
@@ -193,11 +216,11 @@ describe('Button', () => {
         const button = screen.getByRole('button', { name: 'Press' });
         expect(button).toHaveClass('active:daw-key-on');
         // Ghost changes its text class; a key moves the variable its one text class reads.
-        expect(button).toHaveClass(
-            ...(variant === 'ghost'
-                ? ['text-text-secondary', 'active:text-text-primary']
-                : ['text-(--key-text)', 'active:[--key-text:var(--color-text-primary)]'])
-        );
+        let textClasses = ['text-(--key-text)', 'active:[--key-text:var(--color-text-primary)]'];
+        if (variant === 'ghost') {
+            textClasses = ['text-text-secondary', 'active:text-text-primary'];
+        }
+        expect(button).toHaveClass(...textClasses);
     });
 
     it.each(['default', 'ghost'] as const)('leaves a pressed %s button the text colour its caller gave', (variant) => {
@@ -214,7 +237,7 @@ describe('Button', () => {
         expect(restingAndOnColours).toEqual(['text-accent-mint']);
     });
 
-    it('leaves a segment flat at rest and presses it in from each selection attribute', () => {
+    it('leaves a segment flat at rest and fills it quietly from each selection attribute', () => {
         render(
             <>
                 <Button type="button" variant="segment">
@@ -239,13 +262,15 @@ describe('Button', () => {
             const button = screen.getByRole('button', { name });
             expect(button).toHaveClass(
                 'text-choice-idle',
-                'hover:bg-key-hover-bottom',
-                'active:daw-recess',
+                'hover:bg-choice-fill-hover',
+                'active:bg-choice-fill',
                 'active:text-choice'
             );
             expect(button).not.toHaveClass('daw-recess');
+            expect(button).not.toHaveClass('bg-choice-fill');
             expect(button).not.toHaveClass('daw-forced-on');
-            expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
+            expect(button).not.toHaveClass('daw-key-on');
+            expect(button).not.toHaveClass('active:daw-key-on');
             expect(button).not.toHaveClass('daw-key');
         }
         for (const button of [
@@ -253,9 +278,10 @@ describe('Button', () => {
             screen.getByRole('radio', { name: 'Checked' }),
             screen.getByRole('tab', { name: 'Selected' }),
         ]) {
-            expect(button).toHaveClass('daw-recess', 'daw-forced-on', 'text-choice');
-            expect(button).not.toHaveClass('hover:bg-key-hover-bottom');
-            expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
+            expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+            expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
+            expect(button).not.toHaveClass('daw-key-on');
+            expect(button).not.toHaveClass('active:daw-key-on');
         }
         // No border in either state, so the face reaches the key's edge and choosing a key moves nothing.
         for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked|Selected|Expanded)$/u)) {
@@ -291,8 +317,12 @@ describe('Button', () => {
             expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
         }
         // Nothing is pressed in, at rest, chosen or held down.
+        // Named like a key surface, but `main.css` draws it only while the button is disabled.
+        const disabledLook = 'daw-key-quiet';
         for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked)$/u)) {
-            const pressedIn = Array.from(button.classList).filter((name) => /recess|daw-key|shadow-/u.test(name));
+            const pressedIn = Array.from(button.classList).filter(
+                (name) => name !== disabledLook && /recess|daw-key|shadow-/u.test(name)
+            );
             expect(pressedIn).toEqual([]);
         }
     });
@@ -311,7 +341,9 @@ describe('Button', () => {
 
         for (const button of screen.getAllByRole('button')) {
             expect(button).toHaveClass('text-xs', 'font-[450]', 'rounded-md');
-            expect(button).not.toHaveClass('text-[11px]', 'font-medium', 'rounded-sm', 'rounded-micro');
+            for (const other of ['text-[11px]', 'font-medium', 'rounded-sm', 'rounded-micro']) {
+                expect(button).not.toHaveClass(other);
+            }
         }
     });
 
@@ -332,17 +364,37 @@ describe('Button', () => {
 
         const row = screen.getByRole('button', { name: 'Line' });
         expect(row).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
-        expect(row).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '));
+        for (const idle of PICK_ONE_ROW_CLASS_NAMES.idle.split(' ')) {
+            expect(row).not.toHaveClass(idle);
+        }
         expect(row).not.toHaveClass('hover:bg-surface-raised/60');
     });
 
+    it.each([{}, { 'aria-expanded': true }] as const)(
+        'gives a row marked %o, with no chosen state, a bright name and a hover surface',
+        (selection) => {
+            render(
+                <Button type="button" variant="row" {...selection}>
+                    Line
+                </Button>
+            );
+
+            const row = screen.getByRole('button', { name: 'Line' });
+            for (const selected of PICK_ONE_ROW_CLASS_NAMES.selected.split(' ')) {
+                expect(row).not.toHaveClass(selected);
+            }
+            expect(row).not.toHaveClass('text-choice-idle');
+            expect(row).toHaveClass('text-text-primary', 'hover:bg-surface-raised/60', 'w-full', 'justify-start');
+        }
+    );
+
     it.each([
-        {},
         { 'aria-pressed': false },
         { 'aria-pressed': 'mixed' },
+        { 'aria-checked': false },
+        { 'aria-selected': false },
         { 'aria-current': false },
         { 'aria-current': 'false' },
-        { 'aria-expanded': true },
     ] as const)('leaves a row marked %o at rest with a hover surface', (selection) => {
         render(
             <Button type="button" variant="row" {...selection}>
@@ -351,7 +403,9 @@ describe('Button', () => {
         );
 
         const row = screen.getByRole('button', { name: 'Line' });
-        expect(row).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+        for (const selected of PICK_ONE_ROW_CLASS_NAMES.selected.split(' ')) {
+            expect(row).not.toHaveClass(selected);
+        }
         expect(row).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), 'hover:bg-surface-raised/60');
         expect(row).toHaveClass('w-full', 'justify-start');
     });
@@ -409,6 +463,25 @@ describe('Button', () => {
         const button = screen.getByRole('button', { name: 'Remove' });
         expect(button).toHaveClass('text-text-secondary', 'hover:text-state-danger');
         expect(button.className).not.toMatch(/hover:bg-/u);
+    });
+
+    it('presses an open default key in with a bright label, and lights no lamp or line', () => {
+        render(
+            <Button type="button" variant="default" size="icon-xs" aria-expanded>
+                Snapshots
+            </Button>
+        );
+        render(
+            <Button type="button" variant="ghost" size="xs" aria-expanded={false}>
+                Closed
+            </Button>
+        );
+
+        const open = screen.getByRole('button', { name: 'Snapshots' });
+        expect(open).toHaveAttribute('aria-expanded', 'true');
+        expect(open).toHaveClass('aria-expanded:daw-key-on', 'aria-expanded:[--key-text:var(--color-text-primary)]');
+        expect(Array.from(open.classList).filter((name) => name.startsWith('aria-expanded:daw-lamp'))).toEqual([]);
+        expect(screen.getByRole('button', { name: 'Closed' })).not.toHaveClass('aria-expanded:daw-key-on');
     });
 
     it('should forward click handlers', () => {

@@ -7,7 +7,7 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 /** The size, text and disabled look of a field that stands as a box, whatever its surface. */
 const BOXED_FIELD =
-    'h-8 w-full min-w-0 rounded-sm px-3 py-1 text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50';
+    'h-8 w-full min-w-0 rounded-sm px-[13px] py-[5px] text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50';
 const BOXED_FIELD_STATES = [
     'focus-visible:ring-1 focus-visible:ring-ring',
     'aria-invalid:ring-1 aria-invalid:ring-destructive/70',
@@ -16,7 +16,7 @@ const BOXED_FIELD_STATES = [
 const inputVariants = cva('', {
     variants: {
         variant: {
-            default: [`daw-recess ${BOXED_FIELD}`, ...BOXED_FIELD_STATES],
+            default: [`daw-recess ${BOXED_FIELD}`, FORCED_EDGE_CLASS_NAME, ...BOXED_FIELD_STATES],
             /**
              * For a field already inside a recess: no second floor, only a resting line. The line is an inset ring,
              * so the field keeps the default's size and text position.

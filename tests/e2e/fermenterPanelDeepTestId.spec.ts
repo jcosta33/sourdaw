@@ -16,9 +16,11 @@ async function committedMacros(page: import('@playwright/test').Page): Promise<n
         const device = root?.tracks.tracks
             .flatMap((track) => [...track.devices])
             .find((candidate) => candidate.type === 'fermenter');
-        const saved: { macros?: number[] } | undefined =
-            device && JSON.parse(JSON.stringify(device)).deviceState?.data?.patch;
-        return saved?.macros?.slice(0, 2) ?? null;
+        const patch = device?.deviceState?.data.patch;
+        if (patch && typeof patch === 'object' && 'macros' in patch && Array.isArray(patch.macros)) {
+            return patch.macros.slice(0, 2).map(Number);
+        }
+        return null;
     }, ENTRY);
 }
 
@@ -104,13 +106,13 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         // Before the switch the Oscillator tab owns the tabpanel: its Level
         // slider is present and the Effects chip is not rendered at all.
         await expect(panel.getByRole('slider', { name: 'Level', exact: true })).toBeVisible();
-        await expect(panel.getByRole('button', { name: 'Dist', exact: true })).toHaveCount(0);
+        await expect(panel.getByRole('button', { name: /^Distortion,/u })).toHaveCount(0);
         // The tabs are in the window's tab row, outside the panel's own element.
         await page
             .getByRole('dialog', { name: 'Fermenter', exact: true })
             .getByRole('tab', { name: 'Effects', exact: true })
             .click();
-        await expect(panel.getByRole('button', { name: 'Dist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(panel.getByRole('button', { name: /^Distortion,/u })).toHaveAttribute('aria-pressed', 'true');
         // After the switch the Oscillator content is gone, not merely hidden.
         await expect(panel.getByRole('slider', { name: 'Level', exact: true })).toHaveCount(0);
     });
@@ -256,7 +258,7 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         ]);
         expect(await bounds(macros)).toEqual(desktopRight);
 
-        await presets.getByPlaceholder('Search presets…').fill('no matching preset');
+        await presets.getByPlaceholder('Search presets').fill('no matching preset');
         await expect(presets.getByText('No presets found', { exact: true })).toBeVisible();
         const emptyRight = await bounds(macros);
         expect([emptyRight.top, emptyRight.left, emptyRight.width]).toEqual([

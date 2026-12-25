@@ -1,6 +1,7 @@
+import { type ComponentProps } from 'react';
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -11,7 +12,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     createTrack,
@@ -23,6 +24,7 @@ import { clearUndoHistory } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -36,6 +38,7 @@ import { fermenterStore, getFermenterState } from '../../../stores/fermenterStor
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
+import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { FermenterPanel } from '../FermenterPanel';
 
 const DEVICE = 'fermenter-macro-rig';
@@ -126,7 +129,11 @@ describe('Fermenter macro rig writes', () => {
             tabs: document.createElement('div'),
         };
         document.body.append(hosts.preset, hosts.actions, hosts.tabs);
-        onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+        onTestFinished(() => {
+            for (const host of Object.values(hosts)) {
+                host.remove();
+            }
+        });
         renderPanel(hosts);
         return hosts.tabs;
     }
@@ -312,6 +319,39 @@ describe('Fermenter macro rig writes', () => {
         });
     });
 
+    it('keeps a target’s typed text while its track is moved, and saves it when the field is left', async () => {
+        const tracks = trackStore.value!;
+        trackStore.set({ ...tracks, tracks: [...tracks.tracks, createTrack({ id: 'b', name: 'B', kind: 'midi' })] });
+        flushAutomergeStorageWrites();
+        renderPanel();
+        const depth = screen.getByRole<HTMLInputElement>('textbox', { name: 'Depth' });
+        depth.focus();
+        fireEvent.change(depth, { target: { value: '+1000 Hz' } });
+        const owner = readFermenterPatchOwner(DEVICE);
+
+        act(() => {
+            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    // A row already in a document cannot be inserted again, so the move inserts a copy.
+                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
+                    doc.tracks.tracks.splice(0, 1);
+                    doc.tracks.tracks.push(row);
+                },
+            });
+            trackStore.hydrate();
+        });
+
+        expect(readFermenterPatchOwner(DEVICE)).not.toBe(owner);
+        expect(screen.getByRole('textbox', { name: 'Depth' })).toBe(depth);
+        expect(depth).toHaveFocus();
+        expect(depth).toHaveValue('+1000 Hz');
+        act(() => depth.blur());
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[0]?.targets[0]?.depth).toBe(1000);
+        });
+    });
+
     it('cancels only the drag on Escape, and keeps the typed text', async () => {
         const { depth, pad, writes } = typeThenDragPad();
 
@@ -366,7 +406,7 @@ describe('Fermenter macro rig writes', () => {
             vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
             const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
             const dragged = () =>
-                [...document.querySelectorAll('[data-macro-unit][data-pad-dragging]')].map((unit) =>
+                Array.from(document.querySelectorAll('[data-macro-unit][data-pad-dragging]'), (unit) =>
                     unit.getAttribute('data-macro-unit')
                 );
             expect(dragged()).toEqual([]);

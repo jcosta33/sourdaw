@@ -81,17 +81,17 @@ describe('ExportDialog controls', () => {
         expect(marquee).toBeDisabled();
     });
 
-    it('fades a disabled render range once, by its text colour, with no hover colour', () => {
+    it('draws a disabled render range with a quiet label at full strength and no hover colour', () => {
         render(<ExportDialog open onClose={() => {}} />);
 
         const range = screen.getByRole('radiogroup', { name: 'Render range' });
         const frameOf = (name: string) => within(range).getByRole('radio', { name }).closest('label');
         const disabled = frameOf('Loop region (set a loop first)');
 
-        expect(disabled).toHaveClass('text-text-disabled', 'cursor-not-allowed');
-        // The radio fades itself, so a faded frame would fade it twice.
+        expect(disabled).toHaveClass('text-label-unavailable', 'cursor-not-allowed');
         expect(disabled?.className).not.toMatch(/(?:^|\s|:)(?:opacity-|hover:)/u);
-        expect(frameOf('Whole project')).not.toHaveClass('text-text-disabled');
+        expect(frameOf('Whole project')).toHaveClass('text-choice');
+        expect(frameOf('Whole project')).not.toHaveClass('cursor-not-allowed');
     });
 
     it('shows WAV as the selected default and enables the default Export mixdown button when the browser has a Save File picker', () => {
@@ -177,5 +177,19 @@ describe('ExportDialog controls', () => {
         await waitFor(() => {
             expect(screen.queryByRole('dialog', { name: 'Export audio' })).not.toBeInTheDocument();
         });
+    });
+
+    it('gives the title, description and footer the Bounce dialog’s classes', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const title = screen.getByRole('heading', { name: 'Export audio' });
+        const description = screen.getByText('The Sourdaw bakery — fresh mixes, ready to share.');
+        const footer = screen.getByTestId('export-cancel').parentElement;
+
+        expect(title).toHaveClass('text-base', 'font-semibold');
+        expect(title).not.toHaveClass('tracking-tight');
+        expect(description).toHaveClass('mt-0.5', 'text-xs', 'tracking-wide', 'text-muted-foreground');
+        expect(description).not.toHaveClass('tracking-tight');
+        expect(footer).toHaveClass('px-6');
     });
 });

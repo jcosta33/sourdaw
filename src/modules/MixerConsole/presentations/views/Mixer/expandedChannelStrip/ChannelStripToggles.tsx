@@ -25,7 +25,7 @@ function MuteToggle({ track, actions }: ToggleProps): ReactElement {
                     size="icon-sm"
                     aria-label={track.muted ? 'Unmute' : 'Mute'}
                     data-testid={`channel-mute-${track.id}`}
-                    className="font-bold focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1"
+                    className="font-bold focus-visible:[outline:1px_solid_var(--color-ring)] focus-visible:outline-offset-1"
                     onClick={(event) => {
                         event.stopPropagation();
                         actions.toggleMute();

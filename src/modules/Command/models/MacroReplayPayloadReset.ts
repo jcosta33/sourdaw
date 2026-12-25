@@ -12,6 +12,7 @@ export function keepRecordedPayload(action: AppAction): AppAction {
 function dropSlipRestorationHints(action: ActionOf<'slipClipContent'>): AppAction {
     delete action.payload.midiRowCoordinates;
     delete action.payload.rowLiftBeats;
+    delete action.payload.loopOriginBeat;
     return action;
 }
 
@@ -73,6 +74,19 @@ function dropRecordedListSlot(action: ActionOf<'addSection'> | ActionOf<'addMark
     delete action.payload.beforeId;
     delete action.payload.afterId;
     return action;
+}
+
+// Recorded note ids stay on the clip written during recording; replaying them duplicates ids
+// across clips (conflicting with uniqueness checks on later edits) or collides inside the same
+// clip. Clearing them lets materializeCommandArguments mint fresh ids for the replay.
+function dropAddNotesIds(action: ActionOf<'addNotes'>): AppAction {
+    return {
+        type: 'addNotes',
+        payload: {
+            ...action.payload,
+            notes: action.payload.notes.map(({ id: _droppedId, ...withoutId }) => withoutId),
+        },
+    };
 }
 
 /** Clears what a recorded gesture captured that a replay must recompute against today's project. */
@@ -369,16 +383,11 @@ export const macroReplayPayloadResetByActionType: {
     setProductionBrief: keepRecordedPayload,
     repairProjectData: keepRecordedPayload,
     setProjectTuning: keepRecordedPayload,
-    createVcaGroup: keepRecordedPayload,
-    assignToVca: keepRecordedPayload,
-    removeFromVca: keepRecordedPayload,
-    setVcaGain: keepRecordedPayload,
-    restoreLegacyVcaState: keepRecordedPayload,
     setMidiOutput: keepRecordedPayload,
     setTrackVca: keepRecordedPayload,
     clearMidiOutput: keepRecordedPayload,
     restoreMidiOutput: keepRecordedPayload,
-    addNotes: keepRecordedPayload,
+    addNotes: dropAddNotesIds,
     completeMidi: keepRecordedPayload,
     variationMidi: keepRecordedPayload,
     generateBassline: keepRecordedPayload,

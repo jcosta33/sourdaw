@@ -227,7 +227,7 @@ export const RetainedSectionRenderManualReview = ({
 
     const hasUnavailableEvidence = review.jobs.some(({ availability }) => availability === 'unavailable');
     return (
-        <section className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs">
+        <section className="rounded-lg border border-edge-sheet bg-amber-500/10 px-3 py-2.5 text-xs">
             <p className="font-medium text-foreground">Retained section render requires review</p>
             <p className="mt-1 text-muted-foreground">
                 Receipt {review.binding.receiptIdentity}; {review.binding.commands.length} render command(s).

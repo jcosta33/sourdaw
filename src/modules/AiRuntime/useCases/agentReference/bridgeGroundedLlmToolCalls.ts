@@ -124,8 +124,10 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
+import { adjustLevelContinuationClause } from './groundingStrategies/adjustLevelContinuationClause';
 import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
+import { bindLevelScopeNumber } from './groundingStrategies/bindLevelScopeNumber';
 import { canonicalJson } from './groundingStrategies/canonicalJson';
 import {
     classifyPromptDecibelFigures,
@@ -138,9 +140,9 @@ import {
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesActionFaderLevel } from './groundingStrategies/continuesActionFaderLevel';
+import { crossFaderLevelContinuation } from './groundingStrategies/crossFaderLevelContinuation';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
-import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -192,12 +194,13 @@ import { readsPurePercentList } from './groundingStrategies/readsPurePercentList
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
-import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
+import { readTrailingLevelScopeAdjustment } from './groundingStrategies/readTrailingLevelScopeAdjustment';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { resolveOtherIntentLevelStep } from './groundingStrategies/resolveOtherIntentLevelStep';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
@@ -228,7 +231,14 @@ import { refinementRequestReading, type ReferenceCandidate } from './refinementR
 import { refusesCreativeWholePromptScope } from './refusesCreativeWholePromptScope';
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
-import { retainsCourtesyLevelContinuation } from './retainsCourtesyLevelContinuation';
+import { vcaTargetPromptScope } from './vcaTargetPromptScope';
+
+const {
+    collectNamedProjectTracks,
+    getUnassignTrackVcaTargetPrompt,
+    isTrackVcaUnassignTarget,
+    stripProtectedVcaClausesFromTargetPrompt,
+} = vcaTargetPromptScope;
 
 type BridgeGroundedLlmToolCallsInput = {
     calls: readonly ToolCallResult[];
@@ -1216,7 +1226,7 @@ function readsAsTrackLevelClause(
  */
 function mergeLevelContinuation(
     scope: PromptClauseScope,
-    continuation: { start: number; end: number },
+    continuation: { start: number; end: number; masked: string },
     prompt: string,
     maskedPrompt: string
 ): PromptClauseScope {
@@ -1229,7 +1239,7 @@ function mergeLevelContinuation(
         ...scope,
         continuationStarts: [...earlierContinuationStarts, continuation.start - scope.start],
         end: continuation.end,
-        masked: maskedPrompt.slice(scope.start, continuation.end),
+        masked: `${scope.masked}${maskedPrompt.slice(scope.end, continuation.start)}${continuation.masked}`,
         referenceSlots: (scope.referenceSlots ?? 1) + 1,
         roleTexts: {
             destination: roleTexts.destination,
@@ -1723,9 +1733,17 @@ function resolveActionPromptScope({
     });
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
+    let continuationLead: PromptClause | undefined;
+    let skipThroughClauseIndex = -1;
+    const trackDeclaresRange = declaresRange('setTrackGain');
     for (const [clauseIndex, clause] of clauses.entries()) {
+        if (clauseIndex <= skipThroughClauseIndex) {
+            continue;
+        }
         const continuesScope = takesContinuation;
+        const previousContinuationLead = continuationLead;
         takesContinuation = false;
+        continuationLead = undefined;
         const coordinatedList = coordinatedLevelLists.find(
             (list) => clauseIndex >= list.firstClauseIndex && clauseIndex <= list.lastClauseIndex
         );
@@ -1758,9 +1776,15 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (namesLevelOutsideActionFader(actionName, clause, context)) {
-                    // The clause carries the level verb even though another fader owns its level,
-                    // so the next clause may still continue that verb onto this action's fader.
-                    takesContinuation = decibelLevelForms.length > 0;
+                    ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.openOutsideFaderContinuation(
+                        {
+                            actionName,
+                            catalog,
+                            clause,
+                            context,
+                            decibelLevelForms,
+                        }
+                    ));
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
@@ -1775,19 +1799,30 @@ function resolveActionPromptScope({
                     intentPhrase: intent.phrase,
                     sameActionAssertedArguments,
                 });
-                if (sendSetScope !== null) {
-                    matchingScopes.push(sendSetScope);
-                    continue;
-                }
-                matchingScopes.push({
-                    ...clause,
-                    directional: false,
-                    matchedIntentPhrase: intent.phrase,
-                    referencedSlot:
-                        intent.referenceSlot && clause.text.slice(intent.referenceSlot.start, intent.referenceSlot.end),
-                    referencedKindNoun: intent.referenceKindNoun,
+                const adjusted = readTrailingLevelScopeAdjustment(actionName, clauses, clauseIndex, {
+                    clause,
+                    decibelLevelFormCount: decibelLevelForms.length,
+                    intent,
+                    maskedPrompt,
+                    sendSetScope,
                 });
-                takesContinuation = decibelLevelForms.length > 0;
+                skipThroughClauseIndex = adjusted.consumedLastIndex;
+                matchingScopes.push(adjusted.scope);
+                takesContinuation = adjusted.takesContinuation;
+            } else {
+                ({ takesContinuation, continuationLead } = resolveOtherIntentLevelStep({
+                    actionName,
+                    catalog,
+                    clause,
+                    context,
+                    decibelLevelForms,
+                    intentActionType: intent.actionType,
+                    intentPhrase: intent.phrase,
+                    matchingScopes,
+                    previousClause: clauses[clauseIndex - 1],
+                    previousContinuationLead,
+                    trackDeclaresRange,
+                }));
             }
             continue;
         }
@@ -1798,25 +1833,26 @@ function resolveActionPromptScope({
                 actionName,
                 clause,
                 context,
+                continuationLead: previousContinuationLead,
                 decibelLevelForms,
                 inPurePercentList,
                 previousScope,
                 targetRules: groundingRules.targetRules,
             })
         ) {
-            if (previousScope) {
-                matchingScopes[matchingScopes.length - 1] = mergeLevelContinuation(
-                    previousScope,
-                    clause,
-                    prompt,
-                    maskedPrompt
-                );
-            } else {
-                // The verb lives on a clause another fader owns, so the continuation opens this
-                // action's first scope carrying only its own reference and figure.
-                matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: '' });
-            }
-            takesContinuation = true;
+            const cont = adjustLevelContinuationClause({ actionName, clauses, clauseIndex, clause, maskedPrompt });
+            skipThroughClauseIndex = cont.consumedLastIndex;
+            ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.applyMatchedLevelContinuation({
+                actionName,
+                clause: cont.clause,
+                context,
+                decibelLevelForms,
+                matchingScopes,
+                merge: (scope) => mergeLevelContinuation(scope, cont.clause, prompt, maskedPrompt),
+                newScope: { ...cont.clause, directional: false, matchedIntentPhrase: '' },
+                previousContinuationLead,
+                previousScope,
+            }));
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
@@ -1829,7 +1865,20 @@ function resolveActionPromptScope({
             matchingScopes.push({ ...clause, directional: true, matchedIntentPhrase: directionalIntentPhrase });
             continue;
         }
-        takesContinuation = retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms);
+        ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.resolveCrossFaderContinuation({
+            actionName,
+            catalog,
+            clause,
+            context,
+            continuesScope,
+            decibelLevelForms,
+            intentActionType: undefined,
+            previousClause: clauses[clauseIndex - 1],
+            previousContinuationLead,
+            previousScope,
+            retainCourtesy: true,
+            trackDeclaresRange,
+        }));
     }
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);
@@ -1951,46 +2000,6 @@ function resolvesToListScope(list: CoordinatedLevelList): boolean {
  * can enumerate which ("instead", "actually", "on the Reverb send", "turn the Comp off"), so the phrase
  * then names nothing and the request is read as main reads it.
  */
-function readsOnlyReferencedVcaLevel(input: {
-    calls: readonly ToolCallResult[];
-    catalog: GroundingCatalog;
-    context: ProjectContext;
-    prompt: string;
-}): boolean {
-    if (input.calls.length !== 1 || input.calls[0]?.name !== 'setVcaGain') {
-        return false;
-    }
-    const id = input.calls[0].arguments.vcaGroupId;
-    const group = input.context.vcaGroups?.find((candidate) => candidate.id === id);
-    if (!group) {
-        return false;
-    }
-    const masked = maskQuotedLabels(maskProjectReferences(input.prompt, input.context));
-    const clauses = splitAttachedSourceClauses(getPromptClauses(input.prompt, masked), input.catalog);
-    if (clauses.length !== 1) {
-        return false;
-    }
-    const clause = clauses[0]!;
-    const referenceSlot = readVcaLevelReferenceSlot(
-        resolveClauseActionIntent(clause.masked, input.catalog, 'setVcaGain')
-    );
-    if (!referenceSlot) {
-        return false;
-    }
-    const reference = normalizePromptText(clause.text.slice(referenceSlot.start, referenceSlot.end));
-    const matches = (input.context.vcaGroups ?? []).filter((candidate) =>
-        [candidate.id, candidate.name].some((name) => normalizePromptText(name) === reference)
-    );
-    const collidesWithTrack = input.context.tracks.some((track) =>
-        [track.id, track.name].some((name) => normalizePromptText(name) === reference)
-    );
-    return (
-        matches.length === 1 &&
-        matches[0]?.id === group.id &&
-        (reference === normalizePromptText(group.id) || !collidesWithTrack)
-    );
-}
-
 function readsOnlyReferencedLevelClauses(input: {
     catalog: GroundingCatalog;
     context: ProjectContext;
@@ -2051,30 +2060,6 @@ function clauseNamesProjectTrack(clauseText: string, tracks: readonly { id: stri
         );
         return references.some((reference) => normalized.includes(reference));
     });
-}
-
-function collectNamedProjectTracks(text: string, tracks: readonly { id: string; name: string }[]): readonly string[] {
-    const normalized = normalizePromptText(text);
-    const evidenced = tracks.flatMap((track) => {
-        const references = [normalizePromptText(track.id), normalizePromptText(track.name)]
-            .filter((reference) => reference.length > 0)
-            .sort((left, right) => right.length - left.length);
-        const matchedReference = references.find((reference) =>
-            new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(reference)}(?![\\p{L}\\p{N}])`, 'u').test(normalized)
-        );
-        return matchedReference === undefined ? [] : [{ id: track.id, reference: matchedReference }];
-    });
-    return evidenced
-        .filter(
-            ({ id, reference }) =>
-                !evidenced.some(
-                    (other) =>
-                        other.id !== id &&
-                        other.reference.length > reference.length &&
-                        ` ${other.reference} `.includes(` ${reference} `)
-                )
-        )
-        .map(({ id }) => id);
 }
 
 function followingClauseStillNamesTrackControlTarget(
@@ -2694,10 +2679,6 @@ function isBoundBeatDurationNumber(maskedScope: string, number: PromptNumber): b
     );
 }
 
-function findDirectionBoundNumber(maskedScope: string, numbers: readonly PromptNumber[]): PromptNumber | null {
-    return numbers.find((number) => /^\s*(?:left|right)\b/iu.test(maskedScope.slice(number.end))) ?? null;
-}
-
 type AutomationLaneValueRange = NonNullable<ProjectContext['automationLanes']>[number];
 
 function scalePromptNumber(
@@ -3023,12 +3004,19 @@ function getExpectedFromNumbers(
         }
         return [normalizePromptNumber(connectorBoundNumber, actionScope, valueRule, automationLane)];
     }
-    const boundNumber =
-        findConnectorBoundNumber(actionScope.masked, numbers) ?? findDirectionBoundNumber(actionScope.masked, numbers);
+    const { boundNumber, remainingNumbers, refuseAllNonLevel } = bindLevelScopeNumber({
+        direction: valueRule.direction,
+        levelForm: valueRule.levelForm,
+        maskedScope: actionScope.masked,
+        numbers,
+    });
+    if (refuseAllNonLevel) {
+        return null;
+    }
     if (boundNumber) {
         return [normalizePromptNumber(boundNumber, actionScope, valueRule, automationLane)];
     }
-    return getSoleNormalizedNumber(actionScope, numbers, valueRule, automationLane);
+    return getSoleNormalizedNumber(actionScope, remainingNumbers, valueRule, automationLane);
 }
 
 function getTextAfterKeyword(
@@ -3554,12 +3542,10 @@ function validateNumberValue(
     expectedValueOverride?: number,
     unclaimedFigureCount = 0
 ): string | null {
-    const refusal = describeLinearLevelFormRefusal(
-        valueRule.levelForm,
-        valueRule.argument,
-        actionScope.masked,
-        actionScope.continuationStarts
-    );
+    const refusal = describeLinearLevelFormRefusal(valueRule.levelForm, valueRule.argument, actionScope.masked, {
+        continuationStarts: actionScope.continuationStarts,
+        trailingRelativePercent: actionScope.trailingRelativePercent,
+    });
     if (refusal !== null) {
         return refusal;
     }
@@ -4659,6 +4645,43 @@ function hasEmptyClipRestriction(prompt: string, clipName: string): boolean {
  * batch creates therefore trades prompt vocabulary for structural bounds: a safe name, and a clip
  * span the user can still inspect and undo.
  */
+function isOmittedTargetArgument(targetRule: GroundingRules['targetRules'][number], assertedValue: unknown): boolean {
+    return (
+        (targetRule.optional === true && assertedValue === undefined) ||
+        (targetRule.nullable === true && assertedValue === null)
+    );
+}
+
+function resolveGroundTargetPrompt(input: {
+    actionScope: ActionPromptScope;
+    callName: string;
+    catalog: GroundingCatalog;
+    clipRenameCarrier: ValidClipRenameCarrier | null;
+    context: ProjectContext;
+    groundedArguments: Readonly<Record<string, unknown>>;
+    prompt: string;
+    targetRule: GroundingRules['targetRules'][number];
+}): string {
+    const { actionScope, callName, catalog, clipRenameCarrier, context, groundedArguments, prompt, targetRule } = input;
+    const targetPrompt = getTargetPromptScope(actionScope, targetRule.promptRole);
+    if (callName === 'renameClip' && targetRule.argument === 'clipId') {
+        return getClipRenameTargetPrompt(clipRenameCarrier, targetPrompt);
+    }
+    if (callName === 'removeTrack' || targetRule.capability === 'removable-track') {
+        return prompt;
+    }
+    if (isTrackVcaUnassignTarget(callName, targetRule, groundedArguments)) {
+        return getUnassignTrackVcaTargetPrompt(actionScope);
+    }
+    if (callName === 'muteTrack' || callName === 'soloTrack') {
+        return getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
+    }
+    if (callName === 'setTrackGain' && targetRule.argument === 'trackId') {
+        return stripProtectedVcaClausesFromTargetPrompt(targetPrompt, context);
+    }
+    return targetPrompt;
+}
+
 function resolvePlanCreatedObjectAdmission({
     batchLocalCreationBindings,
     call,
@@ -4683,7 +4706,7 @@ function resolvePlanCreatedObjectAdmission({
     let targetClipSpanBeats: number | undefined;
     for (const targetRule of groundingRules.targetRules) {
         const assertedValue = call.arguments[targetRule.argument];
-        if (targetRule.optional && assertedValue === undefined) {
+        if (isOmittedTargetArgument(targetRule, assertedValue)) {
             continue;
         }
         const reference = resolveBatchLocalCreationReference(
@@ -4914,6 +4937,7 @@ function groundToolCall({
         admitsCreativeCall &&
         !refusesCreativeWholePromptScope({
             actionName: call.name,
+            assertedArguments: call.arguments,
             catalog,
             context,
             groundingRules,
@@ -4983,17 +5007,19 @@ function groundToolCall({
             groundedArguments.afterDeviceId = anchor.afterDeviceId;
             continue;
         }
-        if (targetRule.optional && assertedValue === undefined) {
+        if (isOmittedTargetArgument(targetRule, assertedValue)) {
             continue;
         }
-        let targetPrompt = getTargetPromptScope(actionScope, targetRule.promptRole);
-        if (call.name === 'renameClip' && targetRule.argument === 'clipId') {
-            targetPrompt = getClipRenameTargetPrompt(clipRenameCarrier, targetPrompt);
-        } else if (call.name === 'removeTrack' || targetRule.capability === 'removable-track') {
-            targetPrompt = prompt;
-        } else if (call.name === 'muteTrack' || call.name === 'soloTrack') {
-            targetPrompt = getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
-        }
+        let targetPrompt = resolveGroundTargetPrompt({
+            actionScope,
+            callName: call.name,
+            catalog,
+            clipRenameCarrier,
+            context,
+            groundedArguments,
+            prompt,
+            targetRule,
+        });
         if (targetRule.promptRole === undefined && typeof assertedValue === 'string') {
             const member = actionScope.coordinatedTargets?.references.find(
                 (reference) => reference.id === assertedValue
@@ -7507,12 +7533,11 @@ function bridgeOriginalRequestToolCalls(input: BridgeGroundedLlmToolCallsInput):
     const catalog = getExecutableAppActionGroundingCatalog();
     if (
         main.rejections.some((mainRejection) => mainRejection.name === '<batch>') ||
-        (!readsOnlyReferencedLevelClauses({
+        !readsOnlyReferencedLevelClauses({
             catalog,
             context: input.context,
             prompt: input.prompt,
-        }) &&
-            !readsOnlyReferencedVcaLevel({ calls: input.calls, catalog, context: input.context, prompt: input.prompt }))
+        })
     ) {
         return main;
     }
@@ -8532,10 +8557,6 @@ function bridgeUnrefinedLlmToolCalls(
                         expectedClipIds: target.clips.map((clip) => clip.id),
                         expectedAlternativeClipIds: target.alternativeClipIds,
                         expectedVcaGroupId: target.vcaGroupId ?? null,
-                        expectedVcaMembershipGroupIds: (context.vcaGroups ?? [])
-                            .filter((group) => group.trackIds.includes(target.id))
-                            .map((group) => group.id)
-                            .sort(),
                     },
                 };
             }),

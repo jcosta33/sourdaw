@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -39,6 +39,7 @@ import {
     hasExplicitTarget,
     main as runGuardCli,
     parseCgroupAvailableBytes,
+    parseCgroupLimitBytes,
     parseCliArgs,
     parseMemAvailableBytes,
     parsePsProcessCensus,
@@ -284,6 +285,252 @@ describe('resource admission', () => {
             const second = await secondPromise;
             expect(admitted).toBe(true);
             second.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('admits waiters in FIFO arrival order so a smaller job cannot starve a larger one', async () => {
+        const root = fixtureRoot('fifo-queue');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let availableBytes = 6 * GiB;
+        let aSamples = 0;
+        let bSamples = 0;
+        let bAdmitted = false;
+        const aWaits: string[] = [];
+        const bWaits: string[] = [];
+        const admissionOrder: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        let promiseB: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 8 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                memorySampler: () => {
+                    aSamples += 1;
+                    return availableBytes;
+                },
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            }).then((session) => {
+                admissionOrder.push('A');
+                return session;
+            });
+
+            await vi.waitFor(() => expect(aSamples).toBeGreaterThanOrEqual(1));
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(aWaits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
+
+            promiseB = enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                memorySampler: () => {
+                    bSamples += 1;
+                    return availableBytes;
+                },
+                waitIntervalMs: 10,
+                onWait: (message) => bWaits.push(message),
+            }).then((session) => {
+                bAdmitted = true;
+                admissionOrder.push('B');
+                return session;
+            });
+
+            await vi.waitFor(() => expect(bSamples >= 3 || bAdmitted).toBe(true));
+            expect(bAdmitted).toBe(false);
+            expect(bWaits).toEqual([
+                'waiting for validation queue: 1 older waiter(s) ahead (oldest needs 10240 MiB, 6144 MiB available)',
+            ]);
+
+            availableBytes = 12 * GiB;
+            const [sessionA, sessionB] = await Promise.all([promiseA, promiseB]);
+            expect(admissionOrder).toEqual(['A', 'B']);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            sessionA.release();
+            sessionB.release();
+        } finally {
+            availableBytes = 24 * GiB;
+            await Promise.allSettled([
+                promiseA?.then((session) => session.release()),
+                promiseB?.then((session) => session.release()),
+            ]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('reaps a dead waiter so it does not block subsequent admissions', async () => {
+        const root = fixtureRoot('dead-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        mkdirSync(queueRoot, { recursive: true });
+        const deadPath = join(queueRoot, 'dead.json');
+        writeFileSync(
+            deadPath,
+            JSON.stringify({
+                token: 'dead',
+                pid: 2 ** 22 + 12_345,
+                cwd: 'fixture',
+                command: 'fixture',
+                startedAt: 'Mon Nov  9 10:00:00 2026',
+                processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                sequence: 1,
+                enqueuedAt: Date.now() - 10_000,
+                requiredRssBytes: 8 * GiB,
+                memoryReserveBytes: 2 * GiB,
+            })
+        );
+        try {
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 4 * GiB,
+                totalMemoryBytes: 24 * GiB,
+            });
+
+            expect(existsSync(deadPath)).toBe(false);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            session.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('does not let an infeasible older waiter deadlock smaller runnable jobs and cleans up on error', async () => {
+        const root = fixtureRoot('infeasible-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let aAvailableBytes: number | undefined = 6 * GiB;
+        const aWaits: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 20 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                memorySampler: () => aAvailableBytes,
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            });
+
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(existsSync(queueRoot)).toBe(true);
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            const sessionB = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 6 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                waitIntervalMs: 10,
+            });
+            sessionB.release();
+
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            aAvailableBytes = undefined;
+            await expect(promiseA).rejects.toThrow('available memory could not be measured');
+            expect(readdirSync(queueRoot)).toEqual([]);
+        } finally {
+            aAvailableBytes = undefined;
+            await Promise.allSettled([promiseA]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('does not let an older waiter needing exact totalMemoryBytes deadlock smaller runnable jobs', async () => {
+        const root = fixtureRoot('exact-capacity-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let aAvailableBytes: number | undefined = 6 * GiB;
+        const aWaits: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 14 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                memorySampler: () => aAvailableBytes,
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            });
+
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            const sessionB = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 6 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                waitIntervalMs: 10,
+            });
+            sessionB.release();
+
+            aAvailableBytes = undefined;
+            await expect(promiseA).rejects.toThrow('available memory could not be measured');
+            expect(readdirSync(queueRoot)).toEqual([]);
+        } finally {
+            aAvailableBytes = undefined;
+            await Promise.allSettled([promiseA]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.each([
+        ['invalid JSON', '{ not json'],
+        [
+            'invalid schema',
+            JSON.stringify({
+                token: 'bad-schema',
+                pid: process.pid,
+                processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                sequence: 0,
+                enqueuedAt: Date.now(),
+                requiredRssBytes: 8 * 1024 ** 3,
+                memoryReserveBytes: 2 * 1024 ** 3,
+            }),
+        ],
+    ])('reaps a corrupt waiter file (%s) and ignores directories named like a waiter', async (_label, content) => {
+        const root = fixtureRoot('corrupt-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        const directoryPath = join(queueRoot, 'dir.json');
+        mkdirSync(directoryPath, { recursive: true });
+        const keptPath = join(directoryPath, 'kept.txt');
+        writeFileSync(keptPath, 'not ours');
+        const corruptPath = join(queueRoot, 'corrupt.json');
+        writeFileSync(corruptPath, content);
+        const liveWaiterHost: ProcessTreeHost = {
+            platform: () => 'linux',
+            processTable: () => [],
+            processStartedAt: (pid) => (pid === process.pid ? 'Mon Nov  9 10:00:00 2026' : undefined),
+            terminateWindowsTree: () => undefined,
+            kill: () => true,
+        };
+        try {
+            expect(isSameProcess(process.pid, 'Mon Nov  9 10:00:00 2026', liveWaiterHost)).toBe(true);
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 4 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                processHost: liveWaiterHost,
+            });
+
+            expect(existsSync(corruptPath)).toBe(false);
+            expect(existsSync(keptPath)).toBe(true);
+            session.release();
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -1333,6 +1580,15 @@ describe('linux memory sampling', () => {
     it('caps host availability at the cgroup remainder', () => {
         expect(parseCgroupAvailableBytes('8589934592', '2147483648')).toBe(6 * 1024 ** 3);
         expect(parseCgroupAvailableBytes('max', '2147483648')).toBeUndefined();
+    });
+
+    it('parses finite positive cgroup memory limits with parseCgroupLimitBytes', () => {
+        expect(parseCgroupLimitBytes('8589934592\n')).toBe(8 * 1024 ** 3);
+        expect(parseCgroupLimitBytes('max')).toBeUndefined();
+        expect(parseCgroupLimitBytes(String(2 ** 60))).toBeUndefined();
+        expect(parseCgroupLimitBytes('0')).toBeUndefined();
+        expect(parseCgroupLimitBytes('-1024')).toBeUndefined();
+        expect(parseCgroupLimitBytes('not-a-number')).toBeUndefined();
     });
 });
 
@@ -2987,44 +3243,151 @@ describe('resource enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         expect(result.output).toContain('"processGroup":{"status":"unavailable"}');
     });
 
-    it(
-        'kills detached descendants after a deadline',
-        async ({ onTestFailed }) => {
-            const root = fixtureRoot('descendant');
-            const pidPath = join(root, 'pid');
-            let descendantPid: number | undefined;
-            const diagnostics = captureGuardedFailure(onTestFailed, 'detached deadline');
-            try {
-                const result = await runIsolatedGuardedCommand({
-                    command: process.execPath,
-                    args: [
-                        '-e',
-                        `const { spawn } = require('node:child_process'); const { writeFileSync } = require('node:fs'); const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { detached: true, stdio: 'ignore' }); writeFileSync(process.argv[1], String(child.pid)); setInterval(() => {}, 1000);`,
-                        pidPath,
-                    ],
-                    profile: 'focused',
-                    timeoutMs: 100,
-                    maxRssBytes: 2 * 1024 ** 3,
-                    availableMemoryBytes: abundantMemoryBytes,
-                    sampleIntervalMs: 20,
-                });
-                diagnostics.recordResult(result);
-                const recordedPid = Number(readFileSync(pidPath, 'utf8'));
-                descendantPid = recordedPid;
+    it('kills detached descendants after a deadline', async ({ onTestFailed }) => {
+        const root = fixtureRoot('descendant');
+        const readyPath = join(root, 'descendant-ready.json');
+        const readinessWriter = resolve('scripts/__tests__/fixtures/guardReadinessMarkers.cjs');
+        const heldDeadlineMs = 45_000;
+        const readinessTimeoutMs = 15_000;
+        const originalSetTimeout = globalThis.setTimeout;
+        const originalClearTimeout = globalThis.clearTimeout;
+        let timeoutCallback: (() => void) | undefined;
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+        let timersRestored = false;
+        let descendantPid: number | undefined;
+        const runState = { settled: false, outcome: '' };
+        let observedRun: Promise<void> | undefined;
+        const diagnostics = captureGuardedFailure(onTestFailed, 'detached deadline');
 
-                expect(result.reason, result.output).toBe('timeout');
-                expect(() => process.kill(recordedPid, 0)).toThrow();
-            } finally {
-                try {
-                    await killAndWait(descendantPid);
-                    rmSync(root, { recursive: true, force: true });
-                } finally {
-                    diagnostics.finish();
-                }
+        const restoreTimers = (): void => {
+            if (timersRestored) {
+                return;
             }
-        },
-        GUARDED_CASE_TIMEOUT_MS
-    );
+            timersRestored = true;
+            globalThis.setTimeout = originalSetTimeout;
+            globalThis.clearTimeout = originalClearTimeout;
+        };
+        const cancelHeldTimer = (): void => {
+            if (timeoutHandle !== undefined) {
+                originalClearTimeout(timeoutHandle);
+                timeoutHandle = undefined;
+            }
+        };
+        const controlledSetTimeout = (...parameters: Parameters<typeof setTimeout>): ReturnType<typeof setTimeout> => {
+            const [callback, delay, ...args] = parameters;
+            if (delay === heldDeadlineMs) {
+                if (timeoutCallback !== undefined || timeoutHandle !== undefined) {
+                    throw new Error('ambiguous deadline timer for detached-descendant test');
+                }
+                timeoutCallback = () => {
+                    callback(...args);
+                };
+                timeoutHandle = originalSetTimeout(() => {}, heldDeadlineMs);
+                return timeoutHandle;
+            }
+            return originalSetTimeout(callback, delay, ...args);
+        };
+        const controlledClearTimeout: typeof globalThis.clearTimeout = (handle) => {
+            if (timeoutHandle !== undefined && handle === timeoutHandle) {
+                timeoutCallback = undefined;
+                timeoutHandle = undefined;
+            }
+            originalClearTimeout(handle);
+        };
+
+        const descendantScript = [
+            "process.on('SIGTERM', () => {});",
+            'require(process.argv[2]).publishDescendantReady(process.argv[1], { pid: process.pid });',
+            'setInterval(() => {}, 1000);',
+        ].join(' ');
+        const launcherScript = [
+            "const { spawn } = require('node:child_process');",
+            "spawn(process.execPath, ['-e', process.argv[1], process.argv[2], process.argv[3]], { detached: true, stdio: 'ignore' });",
+            'setInterval(() => {}, 1000);',
+        ].join(' ');
+
+        try {
+            globalThis.setTimeout = Object.assign(controlledSetTimeout, originalSetTimeout);
+            globalThis.clearTimeout = controlledClearTimeout;
+
+            const runPromise = runIsolatedGuardedCommand({
+                command: process.execPath,
+                args: ['-e', launcherScript, descendantScript, readyPath, readinessWriter],
+                profile: 'focused',
+                timeoutMs: heldDeadlineMs,
+                maxRssBytes: 2 * 1024 ** 3,
+                availableMemoryBytes: abundantMemoryBytes,
+                sampleIntervalMs: 20,
+            });
+            observedRun = runPromise.then(
+                (res) => {
+                    runState.settled = true;
+                    runState.outcome = `resolved:${JSON.stringify({ code: res.code, signal: res.signal, reason: res.reason })}`;
+                    return undefined;
+                },
+                (error: unknown) => {
+                    runState.settled = true;
+                    runState.outcome = `rejected:${error instanceof Error ? error.message : String(error)}`;
+                    return undefined;
+                }
+            );
+
+            await waitUntil(
+                () => runState.settled || (existsSync(readyPath) && timeoutCallback !== undefined),
+                readinessTimeoutMs
+            );
+
+            if (!existsSync(readyPath)) {
+                throw new Error(`descendant readiness marker missing (${runState.outcome || 'run still pending'})`);
+            }
+            if (timeoutCallback === undefined) {
+                throw new Error(`deadline timer was not scheduled (${runState.outcome || 'run still pending'})`);
+            }
+
+            const parsedReady: unknown = JSON.parse(readFileSync(readyPath, 'utf8'));
+            if (
+                typeof parsedReady !== 'object' ||
+                parsedReady === null ||
+                !('pid' in parsedReady) ||
+                typeof parsedReady.pid !== 'number' ||
+                !Number.isSafeInteger(parsedReady.pid) ||
+                parsedReady.pid <= 0
+            ) {
+                throw new Error(`invalid descendant readiness record: ${JSON.stringify(parsedReady)}`);
+            }
+            const recordedPid = parsedReady.pid;
+            descendantPid = recordedPid;
+
+            expect(isAlive(recordedPid)).toBe(true);
+
+            restoreTimers();
+            cancelHeldTimer();
+            const triggerTimeout = timeoutCallback;
+            timeoutCallback = undefined;
+            triggerTimeout();
+
+            const result = await runPromise;
+            diagnostics.recordResult(result);
+
+            expect(result.reason, result.output).toBe('timeout');
+            expect(() => process.kill(recordedPid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+        } finally {
+            try {
+                restoreTimers();
+                cancelHeldTimer();
+                if (!runState.settled && timeoutCallback !== undefined) {
+                    const triggerTimeout = timeoutCallback;
+                    timeoutCallback = undefined;
+                    triggerTimeout();
+                    await observedRun;
+                }
+                await killAndWait(descendantPid);
+                rmSync(root, { recursive: true, force: true });
+            } finally {
+                diagnostics.finish();
+            }
+        }
+    }, 45_000);
 
     it(
         'cleans a detached child that outlives its launcher',
@@ -3630,8 +3993,8 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             args: ['--filter-prod=sourdaw', 'exec', 'eslint', 'scripts/resourceGuard.ts'],
             expected: 4608 * 1024 ** 2,
         },
-        { profile: 'focused' as const, command: 'pnpm', args: ['deps:validate'], expected: 7424 * 1024 ** 2 },
-        { profile: 'broad' as const, command: 'pnpm', args: ['run', 'deps:validate'], expected: 7424 * 1024 ** 2 },
+        { profile: 'focused' as const, command: 'pnpm', args: ['deps:validate'], expected: 9472 * 1024 ** 2 },
+        { profile: 'broad' as const, command: 'pnpm', args: ['run', 'deps:validate'], expected: 9472 * 1024 ** 2 },
         { profile: 'focused' as const, command: 'pnpm', args: ['test:e2e'], expected: 8 * 1024 ** 3 },
         { profile: 'broad' as const, command: 'pnpm', args: ['run', 'test:e2e'], expected: 8 * 1024 ** 3 },
         {
@@ -3662,13 +4025,13 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             profile: 'focused' as const,
             command: 'pnpm',
             args: ['--filter', 'sourdaw', 'deps:validate'],
-            expected: 7424 * 1024 ** 2,
+            expected: 9472 * 1024 ** 2,
         },
         {
             profile: 'focused' as const,
             command: 'pnpm',
             args: ['--filter=sourdaw', 'deps:validate'],
-            expected: 7424 * 1024 ** 2,
+            expected: 9472 * 1024 ** 2,
         },
         {
             profile: 'focused' as const,

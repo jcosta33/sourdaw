@@ -66,6 +66,64 @@
     /* A light, not a paint: on, selected, active, in progress, drop target, lit readout. */
     --color-lit: #f4c480;
 
+    /* Timeline */
+    --color-timeline-grid-bar: rgba(255, 240, 218, 0.1);
+    --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
+    --color-timeline-row-line: rgba(255, 240, 218, 0.045);
+    --color-timeline-folder-lane: #080807;
+    /* Timeline header: the slot its rows sit in, the track list band, and the well round the arrangement. */
+    --color-timeline-header-slot: #060505;
+    /* The ground inside the overview's view frame, one step above the strip. */
+    --color-timeline-overview-view: var(--surface-raised);
+    /* The view frame's line: in dark one faint neutral, at rest and under the pointer alike. */
+    --color-timeline-overview-frame: #837e78;
+    --color-timeline-overview-frame-bright: #837e78;
+    /* A clip on the tall overview: its strength, and the share of text colour mixed into it. */
+    --timeline-overview-clip-alpha: 0.8;
+    --timeline-overview-clip-ink-share: 0%;
+    --color-timeline-band-line: var(--color-edge-sheet);
+    /* A region's grips are hidden until wanted, so they stand at 3:1 whenever they show. */
+    --color-timeline-edge-grip: #736f69;
+    --color-timeline-fade-grip: #9f9993;
+    --color-timeline-loop: #d98a45;
+    --color-timeline-loop-off: #2b2927;
+    --color-timeline-ruler-bar: rgba(255, 240, 218, 0.2);
+    --color-timeline-chord-chip: #0f0e0d;
+    --color-timeline-section-base: #0b0a0a;
+    --color-timeline-section-ink: #fff0da;
+    --color-timeline-section-line: #0b0a0a;
+    --timeline-section-line-mix: 72%;
+    /* The same line along the top of a band (`SIGNAL_TOP_LINE_CLASS`). */
+    --signal-top-line-mix: 72%;
+    /* A marker flag: its cloth keeps 3:1, and its pole falls to the bar line it stands beside. */
+    --timeline-flag-cloth-mix: 75%;
+    --timeline-flag-pole-share: 0%;
+    --color-timeline-flag-pole-ground: var(--color-timeline-ruler-bar);
+    --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
+    /* What the timeline mixes a clip's body and notes with, and the colour it mixes: `raw` is the
+       stored track colour, `lifted` the signal colour. */
+    --color-clip-body-top-ground: #171412;
+    --color-clip-body-bottom-ground: #110f0e;
+    --color-clip-note-ground: #f3e2c8;
+    --timeline-clip-source: raw;
+    /* The most chroma a track colour is shown at. Dark shows colours as stored, so no colour reaches it. */
+    --track-color-max-chroma: 1;
+    /* The line along a clip's top, and how much of the clip's colour it keeps. */
+    --color-clip-edge: #171412;
+    --timeline-clip-edge-weight: 58%;
+    /* How much of the clip's colour a resting body keeps at its top and bottom; a selected one keeps more. */
+    --timeline-clip-body-top-weight: 40%;
+    --timeline-clip-body-bottom-weight: 27%;
+    /* What a generating clip's pulse and outline are mixed with: they carry their meaning themselves. */
+    --color-clip-mark: #d8c8b0;
+    /* The ring and handles of a selected clip, and how strong the handles are. */
+    --color-clip-ring: #a87b34;
+    --timeline-clip-handle-alpha: 100%;
+    --color-clip-name: #f4ebdf;
+    --color-playhead: #f6d3a0;
+    /* The alpha is the glow's strength over a 1 px line. */
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
+
     /* LED tinted off-states */
     --color-led-off-green: #0d1e0d;
     --color-led-off-amber: #1e180d;
@@ -106,16 +164,13 @@
     --color-device-fermenter: #9dbb9d;
     --color-device-toaster: #d1a87f;
 
-    /* A device's screen: its bed, its labels, its grid and the reference line a reading is compared with. */
-    --color-screen: #040303;
-    --color-screen-label: #a39e98;
-    --color-screen-grid: rgba(255, 238, 214, 0.055);
+    /* The reference line a reading on a device's screen is compared with. */
     --color-screen-reference: #6b655e;
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
-    --color-border-soft: rgba(255, 238, 214, 0.08);
-    --color-border-focus: #8fd0de;
+    --color-border-soft: rgba(255, 238, 214, 0.055);
+    --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
 
     --color-text-primary: #f0ece7;
@@ -125,7 +180,7 @@
 
     /* Recess and lift constants: the lip under a recess, the line round it, its inner shadow and the drop
        shadow of floating surfaces. */
-    --color-light-edge: rgba(255, 238, 214, 0.1);
+    --color-light-edge: rgba(255, 238, 214, 0.055);
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
     --color-edge-sheet: rgba(255, 238, 214, 0.055);
     --color-recess-cut: #000000;
@@ -133,8 +188,7 @@
     --color-groove-cut: #000000;
     --color-groove-light: rgba(255, 238, 214, 0.05);
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
-    /* Sheet edge and drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
-    --shadow-plate-edge: inset 0 0 0 1px var(--color-edge-sheet);
+    /* Drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
     --shadow-sheet-menu:
         0 4.63px 3.61px 0.78px rgba(0, 0, 0, 0.72), 0 5.2px 2.34px 0.26px rgba(0, 0, 0, 0.379),
         0 0.67px 9.79px 0.52px rgba(0, 0, 0, 0.242);
@@ -155,15 +209,21 @@
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
         0 0.5px 0 rgb(255 238 214 / 0.016);
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
+    --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    /* The quiet fill under a chosen one that lies flat, and half of it under the pointer. */
-    --color-choice-fill: rgba(255, 238, 214, 0.06);
-    --color-choice-fill-hover: rgba(255, 238, 214, 0.03);
+    /* The label and icons of a key, choice or row that can't be used. Never a value. */
+    --color-label-unavailable: #88837d;
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
+    /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
+    --color-swatch-ring: #66615b;
+    /* What lies flat under a chosen row, segment or card, and half of it under the one pointed at. */
+    --color-choice-fill: rgb(255 238 214 / 0.06);
+    --color-choice-fill-hover: rgb(255 238 214 / 0.03);
 
     /* The lamp of a key that is on or off by itself: unlit, lit, and lit by what the key means. */
     --color-lamp-off: #3b332a;
@@ -180,10 +240,9 @@
     --color-letter-solo: #ebdf66;
     /* The mute and solo line: how far above the foot it stands. */
     --lamp-line-foot: 1px;
-    /* What a lit lamp sits in: a dark socket and its lip in light, its own glow in dark. */
+    /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;
-    --lamp-glow: 60%;
     /* A chip or key tone as its lamp's colour: its own lightness and colour strength here, fixed ones in
        light, where a dark accent has to read as lit. The hue is always the tone's. */
     --lamp-lightness: l;
@@ -209,6 +268,9 @@
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
+    /* The thumb of the global scrollbar: a quiet warm grey, just over 3:1 against the hardest surface it sits on (raised).
+       scrollbarThumbContrast.spec.ts holds it there in both themes. */
+    --color-scrollbar-thumb: #6f675e;
     /* The slider: a flat slot, a line along it where it is empty, a flat fill and a small copper cap. The line
        runs this far in from the slot's upper or left edge. */
     --slider-line-edge: 1px;
@@ -248,7 +310,7 @@
     --shadow-knob-cap: inset 0 0 0 1.5px #8a5536, inset 0 2px 1px 1px rgba(0, 0, 0, 0.55), 0 1.5px 1.5px #000000;
     /* The fader: a slot, marks either side of it, and a copper cap with a line, lit from above. */
     --color-fader-slot: #040303;
-    --color-fader-mark: #d9c7ac;
+    --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
@@ -407,6 +469,38 @@
     --text-label: 0.75rem;
     --text-value: 0.75rem;
     --text-body: 0.75rem;
+
+    /* Arrangement track rows: the lamp's light on the top edge; how much of the track colour the
+       selected wash and the edge strip carry, and what each mixes it with. */
+    --track-row-light: inset 0 1px var(--color-border-hairline);
+    --track-wash-weight: 17%;
+    --track-wash-min-lightness: 0;
+    --track-strip-weight: 85%;
+    --track-strip-min-lightness: 0.545;
+    --track-strip-max-lightness: 1;
+    --color-track-wash-base: #121110;
+    --color-track-wash-end: var(--color-surface-overlay);
+    --color-track-strip-mix: #131211;
+    --color-track-focus: #4e8586;
+
+    /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
+    --color-meter-unlit: rgba(6, 5, 5, 0.88);
+
+    /* Instrument screens: dark bed in Dark, light well in Light; each theme meets the screen contrast limits */
+    --color-screen: #040303;
+    --color-screen-grid: rgba(255, 255, 255, 0.06);
+    --color-screen-grid-strong: rgba(255, 255, 255, 0.12);
+    --color-screen-label: #a39e98;
+    --color-screen-trace: #7fa6c9;
+    --color-screen-trace-wave: #7fbf93;
+    --color-screen-trace-stereo: #b0a2cc;
+    --color-screen-meter-safe: #5f9c74;
+    --color-screen-meter-hot: #cda75a;
+    --color-screen-meter-clip: #c4574a;
+    --color-screen-heat: #cda75a;
+    --color-screen-lit: #f4c480;
+    /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
+    --screen-dim-alpha: 0.75;
 }
 
 :root {
@@ -463,15 +557,18 @@
 
     --color-recess-floor: #e0d8cf;
     --shadow-recess:
-        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+    --shadow-screen: var(--shadow-recess);
 
-    --color-choice: #171411;
-    --color-choice-idle: #6c635b;
-    --color-choice-fill: rgba(60, 40, 20, 0.08);
-    --color-choice-fill-hover: rgba(60, 40, 20, 0.04);
+    --color-choice: #14110f;
+    --color-choice-idle: #5f5750;
+    --color-label-unavailable: #776d64;
     --color-choice-edge: #776e66;
+    --color-swatch-ring: #8a8178;
+    --color-choice-fill: rgb(60 40 20 / 0.08);
+    --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
     --color-lamp-off: #9a9187;
@@ -487,7 +584,6 @@
     --lamp-line-foot: 1.5px;
     --color-lamp-seat: #2a231e;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
-    --lamp-glow: 0%;
     --lamp-lightness: 0.74;
     --lamp-chroma: 0.15;
 
@@ -512,9 +608,6 @@
     --color-device-fermenter: #355436;
     --color-device-toaster: #6e4514;
 
-    --color-screen: #c9c4bd;
-    --color-screen-label: #4d4640;
-    --color-screen-grid: rgba(40, 31, 24, 0.05);
     --color-screen-reference: #66605a;
 
     --color-state-record: #af1d24;
@@ -524,6 +617,49 @@
     --color-state-play: #1b6339;
     --color-state-selection: #305f88;
     --color-lit: #5a2c12;
+
+    /* Timeline */
+    --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);
+    --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
+    --color-timeline-row-line: rgba(61, 50, 42, 0.12);
+    --color-timeline-folder-lane: var(--color-bg-tray);
+    --color-clip-body-top-ground: var(--surface-plate-top);
+    --color-clip-body-bottom-ground: var(--surface-base);
+    --color-clip-note-ground: var(--color-text-primary);
+    --timeline-clip-source: lifted;
+    --track-color-max-chroma: 0.14;
+    --color-clip-edge: #3d322a;
+    --color-timeline-header-slot: var(--color-bg-well);
+    --color-timeline-overview-view: var(--surface-base);
+    --color-timeline-overview-frame: var(--color-choice-idle);
+    --color-timeline-overview-frame-bright: var(--color-text-secondary);
+    --timeline-overview-clip-alpha: 1;
+    --timeline-overview-clip-ink-share: 10%;
+    --color-timeline-band-line: rgba(255, 254, 250, 0.5);
+    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 57%, transparent);
+    --color-timeline-fade-grip: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
+    --color-timeline-loop: #a35512;
+    --color-timeline-loop-off: #9a9187;
+    --color-timeline-ruler-bar: rgba(48, 42, 36, 0.3);
+    --color-timeline-chord-chip: var(--surface-base);
+    --color-timeline-section-base: var(--color-bg-well);
+    --color-timeline-section-ink: #26221f;
+    --color-timeline-section-line: #2a1a0e;
+    --timeline-section-line-mix: 72%;
+    --signal-top-line-mix: 100%;
+    --timeline-flag-cloth-mix: var(--timeline-section-line-mix);
+    --timeline-flag-pole-share: 40%;
+    --color-timeline-flag-pole-ground: transparent;
+    --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
+    --timeline-clip-edge-weight: 70%;
+    --timeline-clip-body-top-weight: 36%;
+    --timeline-clip-body-bottom-weight: 25%;
+    --color-clip-mark: #3d322a;
+    --color-clip-ring: #5a2c12;
+    --timeline-clip-handle-alpha: 80%;
+    --color-clip-name: var(--color-text-primary);
+    --color-playhead: #5a2c12;
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
     --color-primary: #c08f4c;
 
     --color-led-off-green: #d5e3d2;
@@ -544,6 +680,8 @@
     --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 
     --color-control-rail-edge: #6b625a;
+    /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
+    --color-scrollbar-thumb: #7b7368;
     --slider-line-edge: 0px;
     --color-slider-slot: #8f877d;
     --color-slider-line: var(--color-choice-edge);
@@ -595,4 +733,32 @@
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+
+    --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
+    --track-wash-weight: 13%;
+    /* Keeps the row text readable on the wash of a near-black track colour. */
+    --track-wash-min-lightness: 0.86;
+    --color-track-wash-base: var(--color-surface-panel);
+    --color-track-wash-end: var(--color-surface-panel);
+    --color-track-strip-mix: #2a1a0e;
+    --color-track-focus: var(--color-border-focus);
+    --track-strip-weight: 62%;
+    --track-strip-min-lightness: 0;
+    --track-strip-max-lightness: 0.56;
+    --color-meter-unlit: rgba(190, 184, 176, 0.86);
+
+    /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */
+    --color-screen: var(--color-bg-well);
+    --color-screen-grid: rgba(70, 55, 40, 0.14);
+    --color-screen-grid-strong: rgba(70, 55, 40, 0.28);
+    --color-screen-label: #5f5750;
+    --color-screen-trace: #2f6390;
+    --color-screen-trace-wave: #2d673f;
+    --color-screen-trace-stereo: #5c497d;
+    --color-screen-meter-safe: #2d673f;
+    --color-screen-meter-hot: #745716;
+    --color-screen-meter-clip: #983c32;
+    --color-screen-heat: #654509;
+    --color-screen-lit: #5a2c12;
+    --screen-dim-alpha: 0.85;
 }

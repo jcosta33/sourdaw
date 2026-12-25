@@ -143,8 +143,8 @@ describe('the Fermenter patch row', () => {
         }
         expect(patch.getByText(DEFAULT_PATCH.name)).toHaveAttribute('title', DEFAULT_PATCH.name);
         const compare = within(within(hosts.actions).getByRole('group', { name: 'Compare patches' }));
-        expect(compare.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(compare.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(compare.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(compare.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(within(hosts.tabs).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
         expect(screen.getAllByRole('button', { name: 'Next preset' })).toHaveLength(1);
     });
@@ -207,18 +207,14 @@ describe('the Fermenter patch row', () => {
         renderInWindow();
         fireEvent.click(button('Presets'));
         fireEvent.click(button('Bass'));
-        const tag = screen.getAllByRole('button', { name: /^#/u })[0];
-        if (!tag) {
-            throw new Error('Expected the bass presets to offer a tag');
-        }
-        fireEvent.click(tag);
-        const tagName = tag.textContent;
+        // Every factory preset carries this tag, so the bass presets offer it.
+        fireEvent.click(button('fermenter'));
         fireEvent.click(button('Close presets'));
 
         fireEvent.click(button('Presets'));
 
         expect(button('Bass')).toHaveAttribute('aria-pressed', 'true');
-        expect(button(tagName)).toHaveAttribute('aria-pressed', 'true');
+        expect(button('fermenter')).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('says which of A and B is on', () => {
@@ -231,6 +227,76 @@ describe('the Fermenter patch row', () => {
 
         expect(button('Show patch A')).toHaveAttribute('aria-pressed', 'true');
         expect(button('Show patch B')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    describe('Escape with the preset list open', () => {
+        function openList(): void {
+            fireEvent.click(button('Presets'));
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'true');
+        }
+
+        /** Presses Escape on the element; false means the panel claimed it from the window round it. */
+        function pressEscape(element: HTMLElement): boolean {
+            element.focus();
+            return fireEvent.keyDown(element, { key: 'Escape' });
+        }
+
+        it.each([
+            ['the Presets key', () => button('Presets')],
+            ['a tab', () => screen.getByRole('tab', { name: 'Oscillator' })],
+            ['a macro knob', () => screen.getByRole('slider', { name: /^Brightness$/ })],
+        ])('closes the list from %s and puts the focus on the Presets key', (_from, element) => {
+            renderInWindow();
+            openList();
+
+            const unclaimed = pressEscape(element());
+
+            expect(unclaimed).toBe(false);
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'false');
+            expect(button('Presets')).toHaveFocus();
+        });
+
+        it('closes only the name field from the name field', () => {
+            renderInWindow();
+            openList();
+            fireEvent.click(button('Open save preset dialog'));
+
+            const unclaimed = pressEscape(screen.getByRole('textbox', { name: 'Preset name' }));
+
+            expect(unclaimed).toBe(false);
+            expect(screen.queryByRole('textbox', { name: 'Preset name' })).toBeNull();
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'true');
+        });
+
+        it('leaves the list open for an Escape something in the panel has already claimed', () => {
+            renderInWindow();
+            openList();
+            const claim = (event: KeyboardEvent): void => event.preventDefault();
+            window.addEventListener('keydown', claim, true);
+
+            pressEscape(button('Presets'));
+            window.removeEventListener('keydown', claim, true);
+
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'true');
+        });
+
+        it('leaves it to the window once the list is closed', () => {
+            renderInWindow();
+
+            const unclaimed = pressEscape(button('Presets'));
+
+            expect(unclaimed).toBe(true);
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'false');
+        });
+    });
+
+    it.each(['Reset patch to default', 'Randomize patch'])('runs "%s" once however long Enter is held', (name) => {
+        renderInWindow();
+        button(name).focus();
+
+        holdEnter();
+
+        expect(commitFermenterPatchMock).toHaveBeenCalledOnce();
     });
 
     describe('saving', () => {

@@ -2,6 +2,7 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { getExplicitClipProtection } from '../getExplicitlyProtectedClips';
+import { readExplicitProtections } from '../readExplicitProtections';
 import { resolveAgentReference } from '../resolveAgentReference';
 
 import { collectClearSolosRestrictionClauses } from './collectClearSolosRestrictionClauses';
@@ -76,7 +77,7 @@ function isExplicitTrackDeletionScope({
     }
     commandText = normalizePromptText(commandText);
     commandText = commandText.slice(getPoliteCommandPrefixLength(commandText));
-    return /^(?:delete|remove)(?: the)?(?: (?:selected|current|this)(?: (?:audio|midi|bus|folder))?)?(?: track)?(?: from (?:the )?project)?$/u.test(
+    return /^(?:delete|remove)(?: the)?(?: (?:selected|current|this)(?: (?:audio|midi|bus|folder|vca))?)?(?: track)?(?: from (?:the )?project)?$/u.test(
         commandText
     );
 }
@@ -127,11 +128,11 @@ const universalClearSolosIntentPhrases: ReadonlySet<string> = new Set([
     'unsolo everything',
 ]);
 
-function promptHasForeignControlIntent(text: string): boolean {
+function promptHasForeignControlIntent(text: string, excludedActionType: PostTargetScopeActionName | null): boolean {
     const catalog = getExecutableAppActionGroundingCatalog();
     const normalized = ` ${normalizePromptText(text)} `;
     return catalog.some((entry) => {
-        if (entry.actionType === 'clearSolos') {
+        if (entry.actionType === excludedActionType) {
             return false;
         }
         return entry.intentPhrases.some((phrase) => {
@@ -154,23 +155,33 @@ function getPromptSegments(prompt: string): string[] {
         .filter((segment) => segment.length > 0);
 }
 
-function getClearSolosFollowingNoIntentText(prompt: string, actionScope: PostTargetActionScope): string {
+function getFollowingNoIntentText(
+    prompt: string,
+    actionScope: PostTargetActionScope,
+    excludedActionType: PostTargetScopeActionName | null,
+    stopOnUnrelatedMuteContinuation: boolean
+): string {
     const segments = getPromptSegments(prompt);
     if (segments.length === 0) {
         return '';
     }
-    const startIndex = segments.findIndex(
-        (segment) =>
-            segment === actionScope.text.trim() ||
+    let startIndex = segments.findIndex((segment) => segment === actionScope.text.trim());
+    if (startIndex < 0) {
+        startIndex = segments.findIndex((segment) =>
             normalizePromptText(segment).includes(normalizePromptText(actionScope.matchedIntentPhrase))
-    );
+        );
+    }
     if (startIndex < 0) {
         return '';
     }
     let endIndex = startIndex;
     for (let index = startIndex + 1; index < segments.length; index += 1) {
         const segment = segments[index];
-        if (!segment || promptHasForeignControlIntent(segment) || isUnrelatedMuteContinuation(segment)) {
+        if (
+            !segment ||
+            promptHasForeignControlIntent(segment, excludedActionType) ||
+            (stopOnUnrelatedMuteContinuation && isUnrelatedMuteContinuation(segment))
+        ) {
             break;
         }
         endIndex = index;
@@ -197,7 +208,7 @@ function getClearSolosFollowingNoIntentText(prompt: string, actionScope: PostTar
 }
 
 function getClearSolosRestrictionScanText(prompt: string, actionScope: PostTargetActionScope): string {
-    const followingText = getClearSolosFollowingNoIntentText(prompt, actionScope);
+    const followingText = getFollowingNoIntentText(prompt, actionScope, 'clearSolos', true);
     if (followingText.length === 0) {
         return actionScope.text;
     }
@@ -236,39 +247,63 @@ function isUniversalClearSolosScope(
     );
 }
 
-function validateRemoveFromVcaGroupEvidence(trackId: unknown, context: ProjectContext, prompt: string): string | null {
+function getSetTrackVcaUnassignScanText(
+    prompt: string,
+    actionScope: PostTargetActionScope,
+    plannedActionNames: readonly string[]
+): string {
+    if (plannedActionNames.length === 1) {
+        return prompt;
+    }
+    const followingText = getFollowingNoIntentText(prompt, actionScope, null, false);
+    if (followingText.length === 0) {
+        return actionScope.text;
+    }
+    return followingText;
+}
+
+function validateSetTrackVcaUnassignGroupEvidence(
+    trackId: unknown,
+    vcaTrackId: unknown,
+    context: ProjectContext,
+    scopeText: string
+): string | null {
+    if (vcaTrackId !== null) {
+        return null;
+    }
     if (typeof trackId !== 'string') {
         return 'Provider VCA membership target is not grounded in the user request';
     }
-    const referencedGroupIds = new Set<string>();
+    const protectionClauses = readExplicitProtections(scopeText, context).resolvedTrackClauses;
+    const unassignText = protectionClauses.reduce(
+        (text, { start, end }) => `${text.slice(0, start)}${' '.repeat(end - start)}${text.slice(end)}`,
+        scopeText
+    );
+    const referencedVcaTrackIds = new Set<string>();
     let hasAmbiguousGroupReference = false;
-    for (const group of context.vcaGroups ?? []) {
+    for (const vcaTrack of context.tracks.filter((candidate) => candidate.kind === 'vca')) {
         const result = resolveAgentReference({
-            prompt,
-            assertedId: group.id,
+            prompt: unassignText,
+            assertedId: vcaTrack.id,
             capability: 'vca-group',
             context,
         });
         if (result.status === 'resolved') {
-            referencedGroupIds.add(result.id);
+            referencedVcaTrackIds.add(result.id);
         } else if (result.reason === 'ambiguous-target') {
             hasAmbiguousGroupReference = true;
         }
     }
-    if (referencedGroupIds.size === 0 && !hasAmbiguousGroupReference) {
+    if (referencedVcaTrackIds.size === 0 && !hasAmbiguousGroupReference) {
         return null;
     }
     const track = context.tracks.find((candidate) => candidate.id === trackId);
-    const currentGroupIds = new Set(
-        (context.vcaGroups ?? [])
-            .filter((group) => group.trackIds.includes(trackId) || group.id === track?.vcaGroupId)
-            .map((group) => group.id)
-    );
+    const currentVcaId = track?.vcaGroupId ?? null;
     if (
         hasAmbiguousGroupReference ||
-        referencedGroupIds.size !== 1 ||
-        currentGroupIds.size !== 1 ||
-        !currentGroupIds.has([...referencedGroupIds][0]!)
+        referencedVcaTrackIds.size !== 1 ||
+        currentVcaId === null ||
+        !referencedVcaTrackIds.has(currentVcaId)
     ) {
         return 'Provider VCA group reference does not match the track current membership';
     }
@@ -330,9 +365,14 @@ export const postTargetScopeAdmissionStrategyDefinitions = [
                 : 'Provider clear-solos scope is not explicitly universal',
     },
     {
-        name: 'removeFromVca',
-        transform: ({ context, groundedArguments, prompt }) =>
-            validateRemoveFromVcaGroupEvidence(groundedArguments.trackId, context, prompt),
+        name: 'setTrackVca',
+        transform: ({ actionScope, context, groundedArguments, plannedActionNames, prompt }) =>
+            validateSetTrackVcaUnassignGroupEvidence(
+                groundedArguments.trackId,
+                groundedArguments.vcaTrackId,
+                context,
+                getSetTrackVcaUnassignScanText(prompt, actionScope, plannedActionNames)
+            ),
     },
     { name: 'quantizeNotes', transform: midiWholeClipStrategy },
     { name: 'transposeNotes', transform: midiWholeClipStrategy },

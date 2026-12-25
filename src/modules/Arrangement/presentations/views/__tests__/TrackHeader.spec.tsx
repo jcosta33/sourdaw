@@ -1,14 +1,16 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { setTrackHeight } from '#/modules/Preferences/useCases';
 
 // Import mocked functions
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { toggleFolderCollapse } from '../../../useCases/folder/toggleFolderCollapse';
 import { setInputMonitoring } from '../../../useCases/setTrackGainPan/setInputMonitoring';
 import { TrackHeader } from '../TrackHeader';
@@ -67,10 +69,6 @@ vi.mock('../TrackHeader/ResizeHandle', async (importOriginal) => {
     };
 });
 
-vi.mock('../TrackHeader/InputSelector', () => ({
-    InputSelector: () => <div data-testid="input-selector" />,
-}));
-
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({
     TrackLevelIndicator: () => <div data-testid="level-indicator" />,
 }));
@@ -120,7 +118,7 @@ const renderWithTooltip = (ui: React.ReactElement) => {
 };
 
 const getHeader = (name: string): HTMLElement => {
-    const header = screen.getByText(name).closest<HTMLElement>('.relative');
+    const header = screen.getByText(name).closest<HTMLElement>('[data-track-menu-anchor]');
     if (!header) {
         throw new Error(`Expected header container for ${name}`);
     }
@@ -158,8 +156,25 @@ describe('TrackHeader', () => {
         const mute = on ? 'Unmute Test Track' : 'Mute Test Track';
         const solo = on ? 'Unsolo Test Track' : 'Solo Test Track';
 
-        expectLatchKey(screen.getByRole('button', { name: mute }), { light: 'mute', on });
-        expectLatchKey(screen.getByRole('button', { name: solo }), { light: 'solo', on });
+        expect(latchKeyPaint(screen.getByRole('button', { name: mute }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: solo }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
+    });
+
+    it.each([true, false])('draws Arm and Monitor as latch keys lit by their meaning (on: %s)', (on) => {
+        const inputMonitoring = on ? 'on' : 'off';
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, armed: on, inputMonitoring }} isSelected={false} />);
+        const arm = on ? 'Disarm Test Track' : 'Arm Test Track';
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: arm }))).toEqual(
+            expectedLatchKey({ light: 'record', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: /^Input monitoring for Test Track:/ }))).toEqual(
+            expectedLatchKey({ light: 'play', on })
+        );
     });
 
     it('should render Mute button', () => {
@@ -191,12 +206,12 @@ describe('TrackHeader', () => {
     it('marks a hidden track as hidden and dims it, and marks nothing on a shown track', () => {
         const { unmount } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
         expect(screen.queryByTestId('track-hidden-badge')).not.toBeInTheDocument();
-        expect(getHeader('Test Track')).not.toHaveClass('opacity-50');
+        expect(getHeader('Test Track')).not.toHaveClass('track-row-hidden');
         unmount();
 
         renderWithTooltip(<TrackHeader track={{ ...mockTrack, hidden: true }} isSelected={false} />);
         expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
-        expect(getHeader('Test Track')).toHaveClass('opacity-50');
+        expect(getHeader('Test Track')).toHaveClass('track-row-hidden');
     });
 
     it('marks a hidden folder row as hidden', () => {
@@ -204,9 +219,59 @@ describe('TrackHeader', () => {
         expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
     });
 
+    it('draws a glyph inside the Frozen, out-of-date, freeze error and Hidden marks', () => {
+        const stale = { ...mockTrack, frozen: true, hidden: true, freezeState: { status: 'stale' as const } };
+        const { unmount } = renderWithTooltip(<TrackHeader track={stale} isSelected={false} />);
+        for (const mark of [
+            screen.getByRole('img', { name: 'Frozen' }),
+            screen.getByRole('img', { name: 'Freeze out of date' }),
+            screen.getByTestId('track-hidden-badge'),
+        ]) {
+            expect(mark.querySelector('svg')).toBeInTheDocument();
+        }
+        unmount();
+
+        renderWithTooltip(
+            <TrackHeader track={{ ...mockTrack, freezeState: { status: 'error' } }} isSelected={false} />
+        );
+        expect(screen.getByTestId('track-freeze-error-badge').querySelector('svg')).toBeInTheDocument();
+    });
+
+    it('stands a colour strip down the whole height of a channel row', () => {
+        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+
+        const strip = getHeader('Test Track').querySelector('.track-row-strip');
+
+        expect(strip).toHaveAttribute('aria-hidden', 'true');
+        expect(strip).toHaveClass('w-0.5', 'self-stretch');
+    });
+
+    it.each([
+        ['channel', mockTrack, 'Test Track', 2],
+        ['folder', mockFolderTrack, 'Folder Track', 1],
+    ])('draws More on a selected %s row where the pointer cannot hover, and only there', (_row, track, name, rules) => {
+        const drawing = stylesheetRules().filter(
+            (rule) =>
+                rule.conditional.includes('@media (hover: none)') &&
+                rule.selector.endsWith('[data-more]') &&
+                rule.declarations.some(({ property, value }) => property === 'opacity' && value === '1') &&
+                rule.declarations.some(({ property, value }) => property === 'width' && value === '1.25rem')
+        );
+        const drawnFor = (selected: boolean) => {
+            const { unmount } = renderWithTooltip(<TrackHeader track={track} isSelected={selected} />);
+            const more = within(getHeader(name)).getByRole('button', { name: `More actions for ${name}` });
+            const count = drawing.filter((rule) => more.closest('[data-more]')!.matches(rule.selector)).length;
+            unmount();
+            return count;
+        };
+
+        expect(drawnFor(true)).toBe(rules);
+        expect(drawnFor(false)).toBe(0);
+    });
+
     it('should render folder track differently', () => {
         renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
-        expect(screen.getByLabelText(/folder/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Collapse folder Folder Track' })).toBeInTheDocument();
     });
 
     it('offers the track height handle on an ordinary track but not on a folder row', () => {
@@ -233,11 +298,11 @@ describe('TrackHeader', () => {
             const readHeights = () =>
                 ['Test Track', 'Taller Track', 'Folder Track'].map((name) => getHeader(name).style.height);
 
-            expect(readHeights()).toEqual(['64px', '80px', '26px']);
+            expect(readHeights()).toEqual(['64px', '80px', '27px']);
             act(() => setTrackHeight('large'));
-            expect(readHeights()).toEqual(['96px', '120px', '26px']);
+            expect(readHeights()).toEqual(['96px', '120px', '27px']);
             act(() => setTrackHeight('compact'));
-            expect(readHeights()).toEqual(['40px', '50px', '26px']);
+            expect(readHeights()).toEqual(['40px', '50px', '27px']);
             expect(executeUserAppAction).not.toHaveBeenCalled();
             expect(tallerTrack.height).toBe(80);
         } finally {
@@ -247,7 +312,7 @@ describe('TrackHeader', () => {
 
     it('should toggle folder collapse', () => {
         renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
-        const collapseButton = screen.getByLabelText(/folder/i);
+        const collapseButton = screen.getByRole('button', { name: 'Collapse folder Folder Track' });
         fireEvent.click(collapseButton);
         expect(toggleFolderCollapse).toHaveBeenCalledWith('folder1');
     });
@@ -255,7 +320,7 @@ describe('TrackHeader', () => {
     it('should show frozen indicator when frozen', () => {
         const frozenTrack = { ...mockTrack, frozen: true };
         renderWithTooltip(<TrackHeader track={frozenTrack} isSelected={false} />);
-        expect(screen.getByText('FROZEN')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Frozen' })).toBeInTheDocument();
     });
 
     it.each(['audio', 'midi', 'bus', 'master', 'folder'] as const)(
@@ -268,9 +333,10 @@ describe('TrackHeader', () => {
                 freezeState: { status: 'error' as const, errorMessage: 'Renderer ran out of memory' },
             };
             const { rerender } = renderWithTooltip(<TrackHeader track={track} isSelected={false} />);
-            expect(screen.getByRole('button', { name: 'Freeze error: Renderer ran out of memory' })).toHaveTextContent(
-                'ERROR'
-            );
+            expect(
+                screen.getByRole('button', { name: 'Freeze error: Renderer ran out of memory' })
+            ).toBeInTheDocument();
+            expect(screen.getByTestId('track-freeze-error-badge')).not.toHaveTextContent('ERROR');
             expect(screen.queryByTestId('track-frozen-badge')).not.toBeInTheDocument();
 
             rerender(
@@ -281,6 +347,17 @@ describe('TrackHeader', () => {
             expect(screen.queryByTestId('track-freeze-error-badge')).not.toBeInTheDocument();
         }
     );
+
+    it('outlines the focused freeze error in the one outline colour', () => {
+        renderWithTooltip(
+            <TrackHeader track={{ ...mockTrack, freezeState: { status: 'error' } }} isSelected={false} />
+        );
+
+        const badge = screen.getByRole('button', { name: 'Freeze error: Freeze failed. Try again.' });
+
+        expect(badge).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
+        expect(badge).not.toHaveClass('focus-visible:ring-state-danger');
+    });
 
     it('uses a fallback for a freeze error without a reason', () => {
         renderWithTooltip(
@@ -313,9 +390,74 @@ describe('TrackHeader', () => {
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Render failed');
     });
 
-    it('should render InputSelector for selected audio track', () => {
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={true} />);
-        expect(screen.getByTestId('input-selector')).toBeInTheDocument();
+    it.each(['audio', 'midi'] as const)('keeps the input choice out of a selected %s row', (kind) => {
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, kind }} isSelected={true} />);
+        expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+        expect(screen.getByLabelText('Input monitoring for Test Track: Auto')).toBeInTheDocument();
+    });
+
+    it.each([
+        ['an armed track', { armed: true }, ['Disarm Test Track']],
+        ['monitoring on', { inputMonitoring: 'on' as const }, ['Input monitoring for Test Track: On']],
+        ['shown variation lanes', { showVariationLanes: true }, ['Variation lanes for Test Track']],
+        ['monitoring off', { inputMonitoring: 'off' as const }, []],
+        ['nothing switched on', {}, []],
+    ])('keeps only what is switched on drawn at rest for %s', (_case, overrides, switchedOn) => {
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, ...overrides }} isSelected={false} />);
+
+        const drawnAtRest = screen
+            .getAllByRole('button')
+            .filter((button) => button.closest('[data-rest="shown"]') !== null)
+            .map((button) => button.getAttribute('aria-label'));
+
+        expect(drawnAtRest).toEqual(switchedOn);
+    });
+
+    it('lays the row out as name, secondary controls, mute, solo and meter', () => {
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, showVariationLanes: true }} isSelected={false} />);
+        const inOrder = [
+            screen.getByText('Test Track'),
+            screen.getByRole('button', { name: 'Variation lanes for Test Track' }),
+            screen.getByRole('button', { name: 'Input monitoring for Test Track: Auto' }),
+            screen.getByRole('button', { name: 'Arm Test Track' }),
+            screen.getByRole('button', { name: 'More actions for Test Track' }),
+            screen.getByRole('button', { name: 'Mute Test Track' }),
+            screen.getByRole('button', { name: 'Solo Test Track' }),
+            screen.getByTestId('level-indicator'),
+        ];
+
+        const positions = inOrder.slice(1).map((next, index) => inOrder[index]?.compareDocumentPosition(next));
+        expect(positions).toEqual(Array(inOrder.length - 1).fill(Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+
+    it('keeps a freeze error badge between the name and the keys in the tab order', () => {
+        const failed = { ...mockTrack, freezeState: { status: 'error' as const, errorMessage: 'Disk full' } };
+        renderWithTooltip(<TrackHeader track={failed} isSelected={false} />);
+
+        const stops = within(getHeader('Test Track'))
+            .getAllByRole('button')
+            .map((button) => button.getAttribute('aria-label'));
+
+        expect(stops).toEqual([
+            'Freeze error: Disk full',
+            'Input monitoring for Test Track: Auto',
+            'Arm Test Track',
+            'More actions for Test Track',
+            'Mute Test Track',
+            'Solo Test Track',
+        ]);
+    });
+
+    it('asks for the row menu at the More button', () => {
+        const { container } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+        const more = screen.getByRole('button', { name: 'More actions for Test Track' });
+        vi.spyOn(more, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 70, 20, 20));
+        const asked: [number, number][] = [];
+        container.addEventListener('contextmenu', (event) => asked.push([event.clientX, event.clientY]));
+
+        fireEvent.click(more);
+
+        expect(asked).toEqual([[40, 90]]);
     });
 
     it('should render level indicator', () => {
@@ -386,18 +528,18 @@ describe('TrackHeader', () => {
             freezeState: { status: 'stale' as const },
         };
         renderWithTooltip(<TrackHeader track={staleTrack} isSelected={false} />);
-        expect(screen.getByText('FROZEN')).toBeInTheDocument();
-        expect(screen.getByText('STALE')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Frozen' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Freeze out of date' })).toBeInTheDocument();
     });
 
     it('toggles variation lanes on click', async () => {
         const { toggleVariationLanes } = await import('../../../useCases/toggleTrackState/toggleVariationLanes');
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, showVariationLanes: true }} isSelected={false} />);
         fireEvent.click(screen.getByLabelText('Variation lanes for Test Track'));
         expect(toggleVariationLanes).toHaveBeenCalledWith('track1');
     });
 
-    it('exposes the Variation Lanes pressed state for omitted, closed, and open lanes', () => {
+    it('draws the variation lanes key, pressed, only while the lanes are shown', () => {
         expect(mockTrack).not.toHaveProperty('showVariationLanes');
         renderWithTooltip(
             <>
@@ -413,26 +555,62 @@ describe('TrackHeader', () => {
             </>
         );
 
-        expect(screen.getByRole('button', { name: 'Variation lanes for Test Track' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
-        expect(screen.getByRole('button', { name: 'Variation lanes for Closed' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        expect(screen.queryByRole('button', { name: 'Variation lanes for Test Track' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Variation lanes for Closed' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Variation lanes for Open' })).toHaveAttribute(
             'aria-pressed',
             'true'
         );
     });
 
+    it.each(['audio', 'midi', 'bus', 'master'] as const)('draws no kind icon in a %s row', (kind) => {
+        const { container } = renderWithTooltip(<TrackHeader track={{ ...mockTrack, kind }} isSelected={false} />);
+
+        expect(
+            container.querySelector('.lucide-music, .lucide-audio-lines, .lucide-radio, .lucide-monitor')
+        ).toBeNull();
+    });
+
+    it('carries the track colour as chosen for the edge strip and the wash', () => {
+        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={true} />);
+
+        expect(getHeader('Test Track').style.getPropertyValue('--track-color')).toBe('#ff0000');
+    });
+
+    // With no property the stylesheet's own fallback colours the strip and the wash.
+    it.each([
+        ['Test Track', { ...mockTrack, color: 'not a colour' }],
+        ['Folder Track', { ...mockFolderTrack, color: 'oklch(broken)' }],
+    ])('sets no track colour on the %s row when its colour cannot be read', (name, track) => {
+        renderWithTooltip(<TrackHeader track={track} isSelected={true} />);
+
+        expect(getHeader(name).style.getPropertyValue('--track-color')).toBe('');
+    });
+
+    const padHost = { id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} };
+
+    it.each([true, false])('says in the row of a folder with a live strip whether it is muted: %s', (muted) => {
+        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, devices: [padHost], muted }} isSelected={false} />);
+
+        const row = getHeader('Folder Track');
+        expect(within(row).queryByText('Muted') !== null).toBe(muted);
+        expect(row.querySelector('.lucide-volume-x') !== null).toBe(muted);
+        // A pointer resting on the sign reads the word.
+        expect(within(row).queryByTitle('Muted') !== null).toBe(muted);
+    });
+
+    it('says nothing of the mute of a folder with no live strip, which silences nothing', () => {
+        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, muted: true }} isSelected={false} />);
+
+        expect(within(getHeader('Folder Track')).queryByText('Muted')).toBeNull();
+    });
+
     it('names the variation and monitoring buttons of two tracks after their own track', () => {
         const otherTrack = { ...mockTrack, id: 'track2', name: 'Second Track' };
         renderWithTooltip(
             <>
-                <TrackHeader track={mockTrack} isSelected={false} />
-                <TrackHeader track={otherTrack} isSelected={false} />
+                <TrackHeader track={{ ...mockTrack, showVariationLanes: true }} isSelected={false} />
+                <TrackHeader track={{ ...otherTrack, showVariationLanes: true }} isSelected={false} />
             </>
         );
         expect(screen.getByRole('button', { name: 'Variation lanes for Test Track' })).toBeInTheDocument();
@@ -460,7 +638,100 @@ describe('TrackHeader', () => {
         }
     });
 
-    it('renders a drum-machine folder with the drum icon and toaster device', () => {
+    it.each([
+        ['two direct children and a grandchild', ['folder1', 'folder1', 'sub'], '2', '2 tracks'],
+        ['one child', ['folder1'], '1', '1 track'],
+        ['no children', [], '0', '0 tracks'],
+    ] as const)('counts the direct children of a folder with %s', (_case, parents, shown, spoken) => {
+        const children = parents.map((parentId, index) =>
+            TrackDummy.create({ id: index === 1 ? 'sub' : `child-${index}`, kind: 'audio', parentId })
+        );
+        trackStore.set({ ...defaultTrackState, tracks: [mockFolderTrack, ...children] });
+
+        renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
+
+        expect(screen.getByText(shown)).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByText(spoken)).toBeInTheDocument();
+        trackStore.set(defaultTrackState);
+    });
+
+    it('draws a folder row as its name in its own case behind a single chevron', () => {
+        const drumFolder = {
+            ...mockFolderTrack,
+            name: 'Drum Bus',
+            devices: [{ id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+        };
+        const { container } = renderWithTooltip(<TrackHeader track={drumFolder} isSelected={false} />);
+
+        expect(screen.getByText('Drum Bus')).not.toHaveClass('uppercase');
+        const drawnAtRest = Array.from(container.querySelectorAll('svg')).filter(
+            (glyph) => glyph.closest('[data-rest="hidden"]') === null
+        );
+        expect(drawnAtRest).toHaveLength(1);
+    });
+
+    it('keeps the menu button of a folder row away at rest', () => {
+        renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
+        const more = within(getHeader('Folder Track')).getByRole('button', { name: 'More actions for Folder Track' });
+        // The stylesheet draws this place for the hovered, focused and, on touch, selected row.
+        const place = more.closest('[data-rest]');
+        expect(place).toHaveAttribute('data-rest', 'hidden');
+        expect(place).toHaveAttribute('data-more', 'true');
+    });
+
+    describe('a folder inside folders', () => {
+        const folder = (id: string, parentId: string | null) =>
+            TrackDummy.create({ id, name: `Folder ${id}`, kind: 'folder', parentId });
+        const chain = [folder('a', null), folder('b', 'a'), folder('c', 'b'), folder('d', 'c'), folder('e', 'd')];
+
+        afterEach(() => trackStore.set(defaultTrackState));
+
+        it.each([
+            ['a', ''],
+            ['b', '24px'],
+            ['c', '36px'],
+            ['d', '48px'],
+            ['e', '48px'],
+        ])('moves folder %s in 12px a level, three levels at most', (id, padding) => {
+            trackStore.set({ ...defaultTrackState, tracks: chain });
+            const track = chain.find((candidate) => candidate.id === id)!;
+
+            renderWithTooltip(<TrackHeader track={track} isSelected={false} />);
+
+            expect(getHeader(`Folder ${id}`).style.paddingLeft).toBe(padding);
+        });
+
+        it('counts a parent cycle once round', () => {
+            const looped = [folder('a', 'b'), folder('b', 'a')];
+            trackStore.set({ ...defaultTrackState, tracks: looped });
+
+            renderWithTooltip(<TrackHeader track={looped[0]!} isSelected={false} />);
+
+            expect(getHeader('Folder a').style.paddingLeft).toBe('24px');
+        });
+
+        it('leaves a track inside a folder where it was', () => {
+            const child = TrackDummy.create({ id: 'child', name: 'Child', kind: 'audio', parentId: 'b' });
+            trackStore.set({ ...defaultTrackState, tracks: [...chain, child] });
+
+            renderWithTooltip(<TrackHeader track={child} isSelected={false} />);
+
+            expect(getHeader('Child').style.paddingLeft).toBe('');
+        });
+    });
+
+    it('gives a selected folder row the selection wash in the folder colour', () => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
+        expect(getHeader('Folder Track')).not.toHaveAttribute('data-selected');
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={true} />);
+        const row = getHeader('Folder Track');
+        expect(row).toHaveAttribute('data-selected', 'true');
+        expect(row.style.getPropertyValue('--track-color')).toBe('#00ff00');
+    });
+
+    it('renders a drum-machine folder like any other folder', () => {
         const drumFolder = {
             ...mockFolderTrack,
             devices: [{ id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
@@ -474,14 +745,6 @@ describe('TrackHeader', () => {
         const collapsedFolder = { ...mockFolderTrack, collapsed: true };
         renderWithTooltip(<TrackHeader track={collapsedFolder} isSelected={false} />);
         expect(screen.getByLabelText('Expand folder Folder Track')).toBeInTheDocument();
-    });
-
-    it('omits the InputSelector for a midi track even when selected', () => {
-        const midiTrack = { ...mockTrack, kind: 'midi' as const };
-        renderWithTooltip(<TrackHeader track={midiTrack} isSelected={true} />);
-        expect(screen.queryByTestId('input-selector')).not.toBeInTheDocument();
-        // midi tracks still expose input monitoring.
-        expect(screen.getByLabelText('Input monitoring for Test Track: Auto')).toBeInTheDocument();
     });
 
     it('omits the input monitoring button for a bus track', () => {

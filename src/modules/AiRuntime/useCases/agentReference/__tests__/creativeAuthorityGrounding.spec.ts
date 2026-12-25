@@ -1283,3 +1283,185 @@ describe('creative authority grounding in the tool-call bridge', () => {
         ]);
     });
 });
+
+describe('device bypass prohibitions in open-ended requests (#8949)', () => {
+    const eqDevice = {
+        id: 'keys-eq',
+        name: 'Keys EQ',
+        type: 'builtin-eq',
+        bypassed: false,
+        parameters: [],
+    };
+
+    const mixingTracks: ProjectContextTrack[] = [
+        { ...guitarTrack, id: 'vocals', name: 'Vocals', clips: [], clipCount: 0, devices: [], deviceCount: 0 },
+        { ...guitarTrack, id: 'keys', name: 'Keys', clips: [], clipCount: 0, devices: [eqDevice], deviceCount: 1 },
+        { ...guitarTrack, id: 'drums', name: 'Drums', clips: [], clipCount: 0, devices: [], deviceCount: 0 },
+        { ...guitarTrack, id: 'bass', name: 'Bass', clips: [], clipCount: 0, devices: [], deviceCount: 0 },
+    ];
+
+    const mixingContext: ProjectContext = {
+        ...context,
+        selectedTrackId: 'keys',
+        availableDeviceTypes: [{ id: 'builtin-eq', name: 'EQ' }],
+        tracks: mixingTracks,
+    };
+
+    const mixingAuthority = buildAuthority({
+        selection: { trackId: 'keys', clipId: null, clipIds: [], activeView: 'mix' },
+        targets: mixingTracks.map((track) => ({
+            provenance: 'agent-decided' as const,
+            objectType: 'track' as const,
+            objectIds: [track.id],
+            parentTrackId: null,
+        })),
+        editDimensions: ['processing'],
+        creationSlots: [],
+    });
+
+    const bypassKeysEqCall: ToolCallResult = {
+        name: 'bypassDevice',
+        arguments: { deviceId: 'keys-eq', bypassed: true },
+    };
+
+    const failingPhrasings = [
+        'balance the levels without bypassing the Keys EQ',
+        'balance the levels with no bypassing',
+        'balance the levels, keep the Keys EQ on',
+        'balance the levels, keep the Keys EQ active',
+        'balance the levels, leave the Keys EQ alone',
+        'balance the levels, leave the Keys EQ enabled',
+        "balance the levels, don't turn off the Keys EQ",
+        "balance the levels, don't turn anything off",
+        'balance the levels, keep all the EQs on',
+    ];
+
+    const controlPhrasings = [
+        "balance the levels, don't bypass the Keys EQ",
+        "balance the levels, don't bypass anything",
+        "balance the levels, don't bypass any EQ",
+        'balance the levels, never bypass the Keys EQ',
+        "balance the levels, don't disable the Keys EQ",
+    ];
+
+    it.each(failingPhrasings)('refuses bypassDevice for %j', (prompt) => {
+        const result = bridge({
+            calls: [bypassKeysEqCall],
+            creativeAuthority: mixingAuthority,
+            projectContext: mixingContext,
+            prompt,
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toMatchObject([
+            { name: 'bypassDevice', reason: 'Provider action is not grounded in the user request' },
+        ]);
+    });
+
+    it.each(controlPhrasings)('continues to refuse bypassDevice for control %j', (prompt) => {
+        const result = bridge({
+            calls: [bypassKeysEqCall],
+            creativeAuthority: mixingAuthority,
+            projectContext: mixingContext,
+            prompt,
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toMatchObject([
+            { name: 'bypassDevice', reason: 'Provider action is not grounded in the user request' },
+        ]);
+    });
+
+    it.each(['balance the levels, keep the Keys EQ on', 'balance the levels, leave the Keys EQ alone'])(
+        'still grounds non-bypass setTrackGain on Keys for %j',
+        (prompt) => {
+            const result = bridge({
+                calls: [{ name: 'setTrackGain', arguments: { trackId: 'keys', gain: 0.7 } }],
+                creativeAuthority: mixingAuthority,
+                projectContext: mixingContext,
+                prompt,
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toMatchObject([{ type: 'setTrackGain', payload: { trackId: 'keys', gain: 0.7 } }]);
+        }
+    );
+
+    it('admits bypassDevice when no bypass prohibition applies', () => {
+        const result = bridge({
+            calls: [bypassKeysEqCall],
+            creativeAuthority: mixingAuthority,
+            projectContext: mixingContext,
+            prompt: 'balance the levels',
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toMatchObject([
+            { type: 'bypassDevice', payload: { deviceId: 'keys-eq', bypassed: true } },
+        ]);
+    });
+
+    it('admits bypassDevice on Keys EQ when only Vocals EQ is protected', () => {
+        const vocalsEqContext: ProjectContext = {
+            ...mixingContext,
+            tracks: mixingTracks.map((track) => {
+                if (track.id !== 'vocals') {
+                    return track;
+                }
+                return {
+                    ...track,
+                    deviceCount: 1,
+                    devices: [
+                        {
+                            id: 'vocals-eq',
+                            name: 'Vocals EQ',
+                            type: 'builtin-eq',
+                            bypassed: false,
+                            parameters: [],
+                        },
+                    ],
+                };
+            }),
+        };
+        const result = bridge({
+            calls: [bypassKeysEqCall],
+            creativeAuthority: mixingAuthority,
+            projectContext: vocalsEqContext,
+            prompt: 'balance the levels, keep the Vocals EQ on',
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toMatchObject([
+            { type: 'bypassDevice', payload: { deviceId: 'keys-eq', bypassed: true } },
+        ]);
+    });
+
+    it('admits unbypassing (bypassed: false) for active-state closer and refuses it for leave-alone closer', () => {
+        const unbypassKeysEqCall: ToolCallResult = {
+            name: 'bypassDevice',
+            arguments: { deviceId: 'keys-eq', bypassed: false },
+        };
+
+        const allowed = bridge({
+            calls: [unbypassKeysEqCall],
+            creativeAuthority: mixingAuthority,
+            projectContext: mixingContext,
+            prompt: 'balance the levels, keep the Keys EQ on',
+        });
+        expect(allowed.rejections).toEqual([]);
+        expect(allowed.actions).toMatchObject([
+            { type: 'bypassDevice', payload: { deviceId: 'keys-eq', bypassed: false } },
+        ]);
+
+        const refused = bridge({
+            calls: [unbypassKeysEqCall],
+            creativeAuthority: mixingAuthority,
+            projectContext: mixingContext,
+            prompt: 'balance the levels, leave the Keys EQ alone',
+        });
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toMatchObject([
+            { name: 'bypassDevice', reason: 'Provider action is not grounded in the user request' },
+        ]);
+    });
+});

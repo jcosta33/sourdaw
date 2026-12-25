@@ -50,6 +50,7 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
         onEnvAmountChange: vi.fn(),
         onDriveChange: vi.fn(),
         onKeytrackChange: vi.fn(),
+        readPatchValue: () => 0,
         ...overrides,
     };
 }
@@ -115,6 +116,16 @@ describe('FilterSection', () => {
             expect(onModeChange).toHaveBeenLastCalledWith(2);
             fireEvent.click(typeKey('Notch'));
             expect(onModeChange).toHaveBeenLastCalledWith(3);
+        });
+
+        it('centres the type keys on the knobs’ height, as Warp’s keys are centred', () => {
+            render(<FilterSection {...defaultProps()} />);
+            const keys = screen.getByRole('group', { name: 'Filter type' });
+
+            const box = keys.closest<HTMLElement>('.items-center');
+
+            expect(box).toHaveClass('flex', 'flex-1', 'items-center');
+            expect(screen.getByRole('group', { name: 'Type' })).toContainElement(box);
         });
     });
 
@@ -242,7 +253,11 @@ describe('FilterSection', () => {
             render(<FilterSection {...defaultProps({ model: 1, cutoff: 845.6, resonance: 2.5 })} />);
 
             const pictureLabel = screen.getByText('846 Hz, resonance 2.5');
-            expect(pictureLabel.closest('[class*="text-["]')).toHaveClass('text-[11px]');
+            // On the label itself, so that no size set on it can pass under its container's.
+            const sizes = [...pictureLabel.classList].filter((name) =>
+                /(?:^|:)text-(?:\[|(?:xs|sm|base|lg|[2-9]?xl)(?:\/|$))/u.test(name)
+            );
+            expect(sizes).toEqual(['text-[11px]']);
             expect(screen.getByText('Cutoff')).toHaveClass('text-[11px]');
             expect(screen.getByText('846 Hz')).toHaveClass('text-[11px]');
             expect(screen.getByText('Resonance')).toHaveClass('text-[11px]');

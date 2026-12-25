@@ -7,6 +7,7 @@ import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { expandRoutingStripIds } from './expandRoutingStripIds';
+import { resolveDynamicsWarmupFrameCount } from './resolveDynamicsWarmupFrameCount';
 import { resolveOfflineMixAudibility } from './resolveOfflineMixAudibility';
 import { resolveOutputTarget } from './resolveOutputTarget';
 import { resolvePrintReachability } from './resolvePrintReachability';
@@ -47,29 +48,43 @@ function resolveBaseSpan(
  */
 function resolveRenderSpan(
     captured: ReturnType<typeof captureOfflineRenderInput>,
+    allRenderableTracks: readonly Track[],
     printsCompensationHead: boolean,
     onWarning?: OfflineRenderOptions['onWarning']
 ) {
-    if (!printsCompensationHead) {
-        return resolveBaseSpan(captured, onWarning);
-    }
     const { sampleRate, historyFrameCount, outputFrameCount } = captured;
-    const wantedHeadFrames = webCompensationHeadFrames(captured.scheduling.latency, sampleRate);
-    const roomFrames = MAX_OFFLINE_FRAMES - historyFrameCount - outputFrameCount;
-    if (wantedHeadFrames === 0 || roomFrames < 0) {
-        return resolveBaseSpan(captured, onWarning);
+    let compensationHeadFrameCount = 0;
+    if (printsCompensationHead) {
+        const wantedHeadFrames = webCompensationHeadFrames(captured.scheduling.latency, sampleRate);
+        const roomFramesBeforeHead = MAX_OFFLINE_FRAMES - historyFrameCount - outputFrameCount;
+        if (wantedHeadFrames > 0 && roomFramesBeforeHead >= 0) {
+            compensationHeadFrameCount = Math.min(wantedHeadFrames, roomFramesBeforeHead);
+            if (compensationHeadFrameCount < wantedHeadFrames) {
+                const cutSeconds = ((wantedHeadFrames - compensationHeadFrameCount) / sampleRate).toFixed(3);
+                onWarning?.(
+                    `This export is at the renderer's ${MAX_OFFLINE_FRAMES}-frame cap, so ${cutSeconds} s of the ` +
+                        'latency compensation its master arrives late by is not printed ahead of it: the export lands ' +
+                        `that much late and its last ${cutSeconds} s is not printed.`
+                );
+            }
+        }
     }
-    const compensationHeadFrameCount = Math.min(wantedHeadFrames, roomFrames);
-    if (compensationHeadFrameCount < wantedHeadFrames) {
-        const cutSeconds = ((wantedHeadFrames - compensationHeadFrameCount) / sampleRate).toFixed(3);
-        onWarning?.(
-            `This export is at the renderer's ${MAX_OFFLINE_FRAMES}-frame cap, so ${cutSeconds} s of the ` +
-                'latency compensation its master arrives late by is not printed ahead of it: the export lands ' +
-                `that much late and its last ${cutSeconds} s is not printed.`
-        );
+    const roomFrames = MAX_OFFLINE_FRAMES - historyFrameCount - outputFrameCount - compensationHeadFrameCount;
+    const dynamicsWarmupFrameCount = resolveDynamicsWarmupFrameCount({
+        tracks: allRenderableTracks,
+        sampleRate,
+        roomFrames,
+    });
+    if (compensationHeadFrameCount === 0 && dynamicsWarmupFrameCount === 0) {
+        return { ...resolveBaseSpan(captured, onWarning), dynamicsWarmupFrameCount: 0 };
     }
-    const frameCount = historyFrameCount + compensationHeadFrameCount + outputFrameCount;
-    return { frameCount, durationSeconds: frameCount / sampleRate, compensationHeadFrameCount };
+    const frameCount = historyFrameCount + compensationHeadFrameCount + dynamicsWarmupFrameCount + outputFrameCount;
+    return {
+        frameCount,
+        durationSeconds: frameCount / sampleRate,
+        compensationHeadFrameCount,
+        dynamicsWarmupFrameCount,
+    };
 }
 
 function resolveMixContributingTrackIds({
@@ -133,7 +148,14 @@ export function resolveOfflineMixPlan(
     onWarning?: OfflineRenderOptions['onWarning'],
     { printsCompensationHead = false }: OfflineMixPlanOptions = {}
 ) {
-    const { durationSeconds, ...span } = resolveRenderSpan(input, printsCompensationHead, onWarning);
+    const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
+        resolveOfflineMixAudibility(input);
+    const { durationSeconds, ...span } = resolveRenderSpan(
+        input,
+        allRenderableTracks,
+        printsCompensationHead,
+        onWarning
+    );
     const renderContext = { ...input.renderContext, durationSeconds };
     const {
         transport,
@@ -158,11 +180,6 @@ export function resolveOfflineMixPlan(
     // matching what `createWebAudioEngine.setMasterGain` clamps live playback to.
     const masterGainValue = Math.max(0, Math.min(FADER_MAX_GAIN, (transport?.masterGain ?? 80) / 100));
 
-    const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
-        resolveOfflineMixAudibility(input);
-    // Snapshot once: every strip and every gain lane in this render must see
-    // the same group levels, however long the render takes.
-    const vcaGroups = input.vcaGroups;
     const contributingTrackIds = resolveMixContributingTrackIds({
         input,
         allRenderableTracks,
@@ -180,7 +197,7 @@ export function resolveOfflineMixPlan(
     const vcaMultiplierByTrackId = new Map(
         allRenderableTracks.map((track): [string, number] => [
             track.id,
-            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups, tracks: projectTracks }),
+            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, tracks: projectTracks }),
         ])
     );
 

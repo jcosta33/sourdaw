@@ -1,15 +1,26 @@
 /**
- * LFO section — visualization-first.
- * Large shape preview with shape selector, rate + mod amount knobs.
+ * The LFO of the Envelopes tab: its knobs and shapes, and beside them the picture of its wave.
  */
-import { type ReactElement, useRef, useEffect } from 'react';
+import { type ReactElement } from 'react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
-import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
-import { Row, Stack } from '#/components/layout';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
+import { Button } from '#/components/ui/button';
 
+import { lfoShapeOf } from '../../models/FermenterLfoWave';
 import { LFO_SHAPE_NAMES } from '../../models/FermenterPatch';
+
+import { fermenterParamDefault } from './fermenterParamDefault';
+import { formatRate, formatSignedPercent, speakRate, speakSignedPercent } from './knobValueText';
+import { LfoDisplay } from './LfoDisplay';
+import { namedKnob, NamedKnobBase } from './namedKnob';
+import { PartGroove, PartGroup } from './PartGroup';
+import { ReachKnob } from './ReachKnob';
+
+const RateKnob = namedKnob('LFO rate');
+const PitchKnob = namedKnob('LFO to pitch');
+const FilterKnob = namedKnob('LFO to filter');
 
 type LfoSectionProps = {
     rotaryKnob?: RotaryKnobComponent;
@@ -23,145 +34,123 @@ type LfoSectionProps = {
     onFilterAmountChange: (v: number) => void;
 };
 
-const LfoPreview = ({ shape, rate }: { shape: number; rate: number }): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return;
-        }
-        const w = 200,
-            h = 60;
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = w * dpr;
-        canvas.height = h * dpr;
-        ctx.scale(dpr, dpr);
+/** A stored value that is no number is shown as the parameter's default. */
+const readable = (paramId: string, value: number): number =>
+    Number.isFinite(value) ? value : fermenterParamDefault(paramId);
 
-        ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(0,0,0,0.2)';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, h / 2);
-        ctx.lineTo(w, h / 2);
-        ctx.stroke();
+type LfoKnobsProps = Pick<
+    LfoSectionProps,
+    'rate' | 'pitchAmount' | 'filterAmount' | 'onRateChange' | 'onPitchAmountChange' | 'onFilterAmountChange'
+>;
 
-        ctx.strokeStyle = 'var(--color-accent-peach)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        const cycles = Math.max(1, Math.min(4, rate));
-        for (let i = 0; i < w; i++) {
-            const phase = ((i / w) * cycles) % 1;
-            let v = 0;
-            switch (shape) {
-                case 0:
-                    v = Math.sin(phase * Math.PI * 2);
-                    break;
-                case 1:
-                    v = phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4;
-                    break;
-                case 2:
-                    v = 1 - phase * 2;
-                    break;
-                case 3:
-                    v = phase < 0.5 ? 1 : -1;
-                    break;
-            }
-            const y = ((1 - v) / 2) * (h - 4) + 2;
-            if (i === 0) {
-                ctx.moveTo(i, y);
-            } else {
-                ctx.lineTo(i, y);
-            }
-        }
-        ctx.stroke();
-    }, [shape, rate]);
-    return <canvas ref={canvasRef} style={{ width: 200, height: 60 }} className="rounded" />;
-};
-
-export const LfoSection = ({
-    rotaryKnob: Knob = RotaryKnob,
+const LfoKnobs = ({
     rate,
-    shape,
     pitchAmount,
     filterAmount,
     onRateChange,
-    onShapeChange,
     onPitchAmountChange,
     onFilterAmountChange,
-}: LfoSectionProps): ReactElement => (
-    <Stack gap={2} className="w-full max-w-[260px]">
-        <DawPluginSectionHeader
-            title="LFO"
-            titleClassName="text-muted-foreground"
-            actions={
-                <Row align="stretch" gap={0.5}>
-                    {LFO_SHAPE_NAMES.map((name, i) => (
-                        <DawPluginChip
-                            key={name}
-                            active={shape === i}
-                            tone="peach"
-                            size="xs"
-                            onClick={() => onShapeChange(i)}
-                        >
-                            {name.slice(0, 3)}
-                        </DawPluginChip>
-                    ))}
-                </Row>
-            }
-        />
+}: LfoKnobsProps): ReactElement => {
+    const hertz = readable('lfoRate', rate);
+    const toPitch = readable('lfoPitchAmount', pitchAmount);
+    const toFilter = readable('lfoFilterAmount', filterAmount);
 
-        {/* HERO: Large LFO preview */}
-        <div className="rounded-md overflow-hidden border border-border/20 bg-black/20">
-            <LfoPreview shape={shape} rate={rate} />
-        </div>
-
-        {/* Knobs */}
-        <Row align="end" gap={2}>
-            <Stack align="center">
-                <Knob
-                    paramId="lfoRate"
-                    value={rate}
-                    onChange={onRateChange}
-                    min={0}
-                    max={20}
-                    step={0.1}
-                    defaultValue={0}
-                    size="lg"
-                    tone="sage"
-                />
-                <span className="text-[7px] text-muted-foreground">Rate</span>
-                <span className="text-[6px] text-muted-foreground/50 font-mono">{rate.toFixed(1)}Hz</span>
-            </Stack>
-            <Knob
+    return (
+        <div className="grid grid-cols-[repeat(3,3.5rem)] justify-items-center">
+            <DeviceKnob
+                size="panel-sm"
+                tone="fermenter"
+                rotaryKnob={RateKnob}
+                paramId="lfoRate"
+                name="Rate"
+                valueText={formatRate(hertz)}
+                spokenText={speakRate(hertz)}
+                value={hertz}
+                onChange={onRateChange}
+                min={0}
+                max={20}
+                step={0.1}
+                defaultValue={fermenterParamDefault('lfoRate')}
+            />
+            <DeviceKnob
+                size="panel-sm"
+                tone="fermenter"
+                rotaryKnob={PitchKnob}
                 paramId="lfoPitchAmount"
-                value={pitchAmount}
+                name="Pitch"
+                valueText={formatSignedPercent(toPitch)}
+                spokenText={speakSignedPercent(toPitch)}
+                value={toPitch}
                 onChange={onPitchAmountChange}
                 min={-1}
                 max={1}
                 step={0.01}
-                defaultValue={0}
-                size="lg"
-                label="→ Pitch"
-                tone="sage"
+                defaultValue={fermenterParamDefault('lfoPitchAmount')}
             />
-            <Knob
+            <DeviceKnob
+                size="panel-sm"
+                tone="fermenter"
+                rotaryKnob={FilterKnob}
                 paramId="lfoFilterAmount"
-                value={filterAmount}
+                name="Filter"
+                valueText={formatSignedPercent(toFilter)}
+                spokenText={speakSignedPercent(toFilter)}
+                value={toFilter}
                 onChange={onFilterAmountChange}
                 min={-1}
                 max={1}
                 step={0.01}
-                defaultValue={0}
-                size="lg"
-                label="→ Filter"
-                tone="sage"
+                defaultValue={fermenterParamDefault('lfoFilterAmount')}
             />
-        </Row>
-    </Stack>
+        </div>
+    );
+};
+
+// The picture stands beside its group from 40rem, and under it below that.
+const LAYOUT = {
+    grid: '@min-[40rem]/inspector:grid-cols-[auto_2px_minmax(0,1fr)]',
+    groove: '@min-[40rem]/inspector:daw-groove-y @min-[40rem]/inspector:h-auto',
+};
+
+export const LfoSection = ({
+    rotaryKnob = ReachKnob,
+    shape,
+    onShapeChange,
+    ...props
+}: LfoSectionProps): ReactElement => (
+    <NamedKnobBase value={rotaryKnob}>
+        <div className={`grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5 ${LAYOUT.grid}`}>
+            <PartGroup name="LFO" className="">
+                <div className="flex min-w-0 flex-wrap items-start gap-x-[18px] gap-y-3.5">
+                    <LfoKnobs {...props} />
+                    {/* Centred on the height of the knobs beside them, as Warp's keys are. */}
+                    <div className="flex w-[158px] items-center self-stretch">
+                        <div className="min-w-0 flex-1">
+                            <DawKeySlot
+                                size="panel"
+                                role="group"
+                                aria-label="LFO shape"
+                                columns={{ most: 2, minWidth: 64 }}
+                            >
+                                {LFO_SHAPE_NAMES.map((name, index) => (
+                                    <Button
+                                        key={name}
+                                        type="button"
+                                        variant="segment"
+                                        size="panel-segment"
+                                        aria-pressed={lfoShapeOf(shape) === index}
+                                        onClick={() => onShapeChange(index)}
+                                    >
+                                        {name}
+                                    </Button>
+                                ))}
+                            </DawKeySlot>
+                        </div>
+                    </div>
+                </div>
+            </PartGroup>
+            <PartGroove className={LAYOUT.groove} />
+            <LfoDisplay shape={shape} rate={props.rate} />
+        </div>
+    </NamedKnobBase>
 );

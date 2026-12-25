@@ -1,10 +1,14 @@
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
+import { SECTION_COLORS } from '../../../models/ColorPalette';
 import { type ArrangementSection } from '../../../models/Marker';
+import { markerStore } from '../../../stores/markerStore';
 import { ArrangementBar } from '../ArrangementBar';
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -13,12 +17,14 @@ vi.mock('#/infra/store/useStore', () => ({
 
 vi.mock('../../../stores/markerStore', () => ({
     markerStore: {},
+    defaultMarkerStoreState: { markers: [], sections: [] },
 }));
 
 // Add, delete, rename, move, resize, recolour and reorder dispatch through the
 // command path (#4617); the assertions below pin the dispatched actions, not
 // the bare use cases.
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
 }));
 
@@ -36,21 +42,27 @@ const section = (overrides: Partial<ArrangementSection> & Pick<ArrangementSectio
     ...overrides,
 });
 
+/** The marker store holds the sections; every other store reads as its fallback. */
 const setSections = (sections: ArrangementSection[]) => {
-    vi.mocked(useStore).mockReturnValue({ markers: [], sections });
+    const markers = { markers: [], sections };
+    // A released drag asks the store itself whether its section is still there.
+    Object.assign(markerStore, { value: markers });
+    vi.mocked(useStore).mockImplementation((store: unknown, fallback?: unknown) =>
+        store === markerStore ? markers : fallback
+    );
 };
 
 // Capture the window mousemove/mouseup listeners a drag attaches, so we can
 // drive the drag-commit math. ArrangementBar adds listeners on mousedown.
 const captureWindowListeners = () => {
-    const moves: Array<(e: { clientX: number }) => void> = [];
-    const ups: Array<() => void> = [];
+    const moves: Array<(event: MouseEvent) => void> = [];
+    const ups: Array<(event: MouseEvent) => void> = [];
     const addSpy = vi.spyOn(window, 'addEventListener').mockImplementation(((
         type: string,
-        listener: (...args: never[]) => void
+        listener: (event: MouseEvent) => void
     ) => {
         if (type === 'mousemove') {
-            moves.push(listener as unknown as (e: { clientX: number }) => void);
+            moves.push(listener);
         } else if (type === 'mouseup') {
             ups.push(listener);
         }
@@ -59,12 +71,12 @@ const captureWindowListeners = () => {
     return {
         move: (clientX: number) => {
             for (const m of moves) {
-                m({ clientX });
+                m(new MouseEvent('mousemove', { clientX }));
             }
         },
         up: () => {
             for (const u of ups) {
-                u();
+                u(new MouseEvent('mouseup', { button: 0 }));
             }
         },
         restore: () => {
@@ -77,12 +89,33 @@ const captureWindowListeners = () => {
 describe('ArrangementBar', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(useStore).mockReturnValue({ markers: [], sections: [] });
+        setSections([]);
     });
 
-    it('renders the hint when there are no sections', () => {
+    it('keeps an empty bar, with no hint in it, where the row always shows', () => {
         render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
-        expect(screen.getByText('Right-click to add arrangement sections')).toBeInTheDocument();
+
+        expect(screen.getByRole('region', { name: 'Arrangement sections' })).toHaveTextContent('');
+    });
+
+    it('has no row for an empty project where the row collapses', () => {
+        render(<ArrangementBar pixelsPerBeat={12} scrollX={0} focusAfterCollapse={vi.fn()} />);
+
+        expect(screen.queryByRole('region', { name: 'Arrangement sections' })).not.toBeInTheDocument();
+    });
+
+    it('measures a row that appears with the first section', () => {
+        const widths = vi
+            .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(new DOMRect(0, 0, 100, 21));
+        const view = () => <ArrangementBar pixelsPerBeat={10} scrollX={0} focusAfterCollapse={vi.fn()} />;
+        const { rerender } = render(view());
+
+        setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 40 })]);
+        rerender(view());
+
+        expect(screen.getByTitle('Intro')).toHaveStyle({ width: '100px' });
+        widths.mockRestore();
     });
 
     it('renders each section name', () => {
@@ -104,12 +137,11 @@ describe('ArrangementBar', () => {
         const named = container.querySelectorAll('[title]');
         const intro = Array.from(named).find((el) => el.getAttribute('title') === 'Intro') as HTMLElement;
         const verse = Array.from(named).find((el) => el.getAttribute('title') === 'Verse') as HTMLElement;
-        // The section's explicit color (#ff0000) is applied directly (browsers
-        // normalize the hex to rgb for the computed style).
-        expect(intro.style.backgroundColor).toBe('rgb(255, 0, 0)');
+        // The section's explicit color (#ff0000), lifted, carries the line and tint.
+        expect(intro.style.getPropertyValue('--signal')).toBe(liftSignalColor('#ff0000'));
         // Palette fallback is a non-empty, non-red colour.
-        expect(verse.style.backgroundColor).toBeTruthy();
-        expect(verse.style.backgroundColor).not.toBe('rgb(255, 0, 0)');
+        expect(verse.style.getPropertyValue('--signal')).toBeTruthy();
+        expect(verse.style.getPropertyValue('--signal')).not.toBe(liftSignalColor('#ff0000'));
     });
 
     it('anchors Add Section outside the clipped bar and retains the clicked beat across scrolling', () => {
@@ -321,21 +353,72 @@ describe('ArrangementBar', () => {
         });
     });
 
-    it('sets the section colour from a swatch and closes the menu', () => {
-        setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+    it('enables and disables Move Left and Move Right by song order when sections are out of creation order', () => {
+        setSections([
+            section({ id: 'verse', name: 'Verse', startBeat: 16, endBeat: 32 }),
+            section({ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16 }),
+        ]);
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
         const bar = container.querySelector('[role="region"]')!;
+
+        // Intro is first in song order despite being second in the stored list.
         fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        const swatches = screen
-            .getAllByRole('button')
-            .filter((b) => b.hasAttribute('aria-label') && b.getAttribute('aria-label')!.startsWith('Set color'));
-        expect(swatches.length).toBeGreaterThan(0);
-        const firstColor = swatches[0]!.getAttribute('aria-label')!.replace('Set color ', '');
-        fireEvent.click(swatches[0]!);
-        expect(executeUserAppAction).toHaveBeenCalledWith({
-            type: 'setSectionColor',
-            payload: { sectionId: 's1', color: firstColor },
+        expect(screen.getByRole('button', { name: 'Move Left' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Right' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Move Right' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'reorderSection',
+            payload: { sectionId: 'intro', direction: 'right' },
         });
+
+        // Verse is last in song order despite being first in the stored list.
+        vi.clearAllMocks();
+        fireEvent.contextMenu(bar, { clientX: 200, clientY: 10 });
+        expect(screen.getByRole('button', { name: 'Move Right' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Left' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Move Left' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'reorderSection',
+            payload: { sectionId: 'verse', direction: 'left' },
+        });
+    });
+
+    const openIntroMenu = (color: string): void => {
+        setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16, color })]);
+        render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
+        fireEvent.contextMenu(screen.getByTitle('Intro'), { clientX: 50, clientY: 10 });
+    };
+
+    it('sets the section colour from a swatch called by its name and closes the menu', () => {
+        openIntroMenu(SECTION_COLORS[0]);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Set color sage' }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setSectionColor',
+            payload: { sectionId: 's1', color: SECTION_COLORS[1] },
+        });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['its stored colour', SECTION_COLORS[2], 'coral'],
+        ['the colour its place gives it', '', 'blue'],
+    ])('shows %s as chosen and writes nothing when it is picked again', (_case, color, chosen) => {
+        openIntroMenu(color);
+
+        const swatches = screen.getAllByRole('button', { name: /^Set color/ });
+        expect(swatches.map((swatch) => swatch.getAttribute('aria-label'))).toEqual(
+            ['blue', 'sage', 'coral', 'rose', 'teal', 'amber'].map((name) => `Set color ${name}`)
+        );
+        expect(screen.getAllByRole('button', { pressed: true })).toEqual([
+            screen.getByRole('button', { name: `Set color ${chosen}` }),
+        ]);
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${chosen}` }));
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     describe('ArrangementBar — section drag', () => {
@@ -381,6 +464,33 @@ describe('ArrangementBar', () => {
                 act(() => {
                     listeners.up();
                 });
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+            } finally {
+                listeners.restore();
+            }
+        });
+
+        it('writes nothing for a drag out and back to where it was pressed', () => {
+            setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+            const listeners = captureWindowListeners();
+            try {
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                const intro = screen.getByTitle('Intro');
+                act(() => {
+                    fireEvent.mouseDown(intro, { button: 0, clientX: 50 });
+                });
+                act(() => {
+                    listeners.move(90);
+                });
+                // Four beats on, so the drag is live.
+                expect(intro).toHaveStyle({ left: '40px' });
+                act(() => {
+                    listeners.move(50);
+                });
+                act(() => {
+                    listeners.up();
+                });
+
                 expect(executeUserAppAction).not.toHaveBeenCalled();
             } finally {
                 listeners.restore();
@@ -498,6 +608,33 @@ describe('ArrangementBar', () => {
             });
         });
 
+        it('leaves a section between two beats where it is for a pixel of jitter in a click', () => {
+            dragIntro({ startBeat: 2.5, endBeat: 16 }, 50, 51);
+
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('does not grow a section under four beats for a press on its edge', () => {
+            dragIntro({ startBeat: 0, endBeat: 2 }, 20, 21);
+
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('opens the menu for a Ctrl-press on macOS without starting a drag', () => {
+            vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+            setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+            const intro = screen.getByTitle('Intro');
+
+            fireEvent.mouseDown(intro, { button: 0, ctrlKey: true, clientX: 50 });
+            fireEvent.contextMenu(intro, { button: 0, ctrlKey: true, clientX: 50, clientY: 10 });
+            fireEvent.mouseMove(window, { clientX: 90 });
+            fireEvent.mouseUp(window);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
         it('ignores a non-primary-button mousedown on a section', () => {
             setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
             const listeners = captureWindowListeners();
@@ -518,6 +655,144 @@ describe('ArrangementBar', () => {
             } finally {
                 listeners.restore();
             }
+        });
+    });
+
+    describe('ArrangementBar — long press', () => {
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        const touch = { pointerType: 'touch', pointerId: 7, button: 0 };
+
+        const renderIntro = (): HTMLElement => {
+            setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+            render(<ArrangementBar pixelsPerBeat={2} scrollX={0} />);
+            return screen.getByTitle('Intro');
+        };
+
+        const holdFor = (ms: number): void => {
+            act(() => {
+                vi.advanceTimersByTime(ms);
+            });
+        };
+
+        it('opens a section’s menu after a held press that jitters 8px, and abandons its drag', () => {
+            const intro = renderIntro();
+
+            // A pen emits its mouse press at contact, so a drag is armed while the press is held.
+            fireEvent.pointerDown(intro, { ...touch, pointerType: 'pen', clientX: 20, clientY: 10 });
+            fireEvent.mouseDown(intro, { button: 0, clientX: 20 });
+            fireEvent.pointerMove(window, { ...touch, clientX: 28, clientY: 10 });
+            fireEvent.mouseMove(window, { clientX: 28 });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            fireEvent.mouseMove(window, { clientX: 60 });
+            fireEvent.mouseUp(window);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(intro).toHaveStyle({ opacity: '1' });
+        });
+
+        it('asks for the pressed one of two overlapping sections', () => {
+            setSections([
+                section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 }),
+                section({ id: 's2', name: 'Verse', startBeat: 8, endBeat: 24 }),
+            ]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+
+            // Both sections span 100px, and the first in the list is Intro.
+            fireEvent.pointerDown(screen.getByTitle('Verse'), { ...touch, clientX: 100, clientY: 10 });
+            holdFor(500);
+            fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'removeSection',
+                payload: { sectionId: 's2' },
+            });
+        });
+
+        it('lets nothing the browser emulates afterwards drag, rename or open a second menu', () => {
+            const intro = renderIntro();
+            fireEvent.pointerDown(intro, { ...touch, clientX: 20, clientY: 10 });
+            holdFor(500);
+            const menu = screen.getByRole('menu');
+
+            fireEvent.mouseDown(intro, { button: 0, clientX: 20 });
+            fireEvent.mouseMove(window, { clientX: 60 });
+            fireEvent.mouseUp(window);
+            fireEvent.doubleClick(intro);
+            fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
+
+            expect(screen.getAllByRole('menu')).toEqual([menu]);
+            expect(menu).toHaveStyle({ left: '20px' });
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('opens one menu when the platform asks for it before the timer does', () => {
+            const intro = renderIntro();
+            fireEvent.pointerDown(intro, { ...touch, clientX: 20, clientY: 10 });
+
+            fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveStyle({ left: '25px' });
+        });
+
+        it('is cancelled by a drag past the tolerance', () => {
+            const intro = renderIntro();
+            fireEvent.pointerDown(intro, { ...touch, clientX: 20, clientY: 10 });
+
+            fireEvent.pointerMove(window, { ...touch, clientX: 29, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+
+        it('offers a section at the pressed beat on the empty part of the bar', () => {
+            renderIntro();
+            const bar = screen.getByRole('region', { name: 'Arrangement sections' });
+
+            fireEvent.pointerDown(bar, { ...touch, clientX: 101, clientY: 10 });
+            holdFor(500);
+            fireEvent.click(screen.getByRole('button', { name: 'Add Section' }));
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'addSection',
+                payload: { startBeat: 50, endBeat: 66, name: 'New Section' },
+            });
+        });
+
+        it('keeps the open menu for a press held inside it', () => {
+            const intro = renderIntro();
+            fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
+            const menu = screen.getByRole('menu');
+
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Rename' }), {
+                ...touch,
+                clientX: 100,
+                clientY: 60,
+            });
+            holdFor(500);
+
+            expect(screen.getAllByRole('menu')).toEqual([menu]);
+            expect(menu).toHaveStyle({ left: '25px' });
+        });
+
+        it('opens nothing for a press held on the name field', () => {
+            const intro = renderIntro();
+            fireEvent.doubleClick(intro);
+
+            fireEvent.pointerDown(screen.getByRole('textbox'), { ...touch, clientX: 20, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(screen.getByRole('textbox')).toBeInTheDocument();
         });
     });
 
@@ -544,15 +819,12 @@ describe('ArrangementBar', () => {
             expect(intro.style.cursor).toBe('grab');
         });
 
-        it('ignores section mouse-move while a drag is in progress', () => {
+        it('takes no edge hover from a mouse move during a drag, so the release leaves the grab cursor', () => {
             setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
             const listeners = captureWindowListeners();
             try {
-                const { container } = render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
-                const named = container.querySelectorAll('[title]');
-                const intro = Array.from(named).find((el) => el.getAttribute('title') === 'Intro') as HTMLElement;
-                // Start a move drag and advance it via the window mousemove so the
-                // dragPreview state updates (cursor flips to grabbing).
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                const intro = screen.getByTitle('Intro');
                 act(() => {
                     fireEvent.mouseDown(intro, { button: 0, clientX: 50 });
                 });
@@ -560,9 +832,6 @@ describe('ArrangementBar', () => {
                     listeners.move(90);
                 });
                 expect(intro.style.cursor).toBe('grabbing');
-                // While the drag is active, a section-level mouse-move over the
-                // edge must NOT switch the cursor to col-resize (the hover handler
-                // early-returns when a drag is in progress).
                 act(() => {
                     fireEvent.mouseMove(intro, { clientX: 160 });
                 });
@@ -570,9 +839,135 @@ describe('ArrangementBar', () => {
                 act(() => {
                     listeners.up();
                 });
+                expect(intro.style.cursor).toBe('grab');
             } finally {
                 listeners.restore();
             }
+        });
+    });
+
+    describe('ArrangementBar — boxes', () => {
+        const mockBarWidth = (width: number): void => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 21));
+        };
+
+        const renderSections = (sections: ArrangementSection[], scrollX = 0): void => {
+            setSections(sections);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={scrollX} />);
+        };
+
+        const intro = section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('parts neighbouring sections by one pixel', () => {
+            renderSections([intro, section({ id: 's2', name: 'Verse', startBeat: 16, endBeat: 32 })]);
+
+            expect(screen.getByTitle('Intro')).toHaveStyle({ left: '0px', width: '159px' });
+            expect(screen.getByTitle('Verse')).toHaveStyle({ left: '160px' });
+        });
+
+        it('gives a section without a colour the palette colour of its place in the list', () => {
+            renderSections([intro, section({ id: 's2', name: 'Verse', startBeat: 16, endBeat: 32 })]);
+
+            expect(screen.getByTitle('Verse').style.getPropertyValue('--signal')).toBe(
+                liftSignalColor(SECTION_COLORS[1])
+            );
+        });
+
+        it.each([
+            ['both edges in view', 300, 0, ['section-resize-start', 'section-resize-end']],
+            ['the start scrolled off', 300, 20, ['section-resize-end']],
+            ['the end past the view', 100, 0, ['section-resize-start']],
+        ])('has resize handles only for the edges in view, with %s', (_case, width, scrollX, handles) => {
+            mockBarWidth(width);
+
+            renderSections([intro], scrollX);
+
+            const drawn = screen.getAllByTestId(/^section-resize-/).map((handle) => handle.dataset.testid);
+            expect(drawn).toEqual(handles);
+        });
+
+        it('keeps an outline in forced colours and a full-strength ring on the section button', () => {
+            renderSections([intro]);
+
+            const button = screen.getByRole('button', { name: /^Intro/ });
+
+            expect(button).toHaveClass('outline-hidden', 'focus-visible:-outline-offset-2', 'focus-visible:ring-ring');
+            expect(button).not.toHaveClass('outline-none');
+        });
+
+        it('keeps an edge on a section under forced colours, inside the box that clips it', () => {
+            renderSections([intro]);
+
+            expect(screen.getByRole('button', { name: /^Intro/ })).toHaveClass(
+                ...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '),
+                'forced-colors:-outline-offset-1'
+            );
+        });
+    });
+
+    describe('ArrangementBar — name field', () => {
+        const rename = (bounds: Pick<ArrangementSection, 'startBeat' | 'endBeat'>): HTMLElement => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+            setSections([section({ id: 's1', name: 'Intro', ...bounds })]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+            fireEvent.doubleClick(screen.getByTitle('Intro'));
+            return screen.getByRole('textbox', { name: 'Section name' });
+        };
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('keeps the section being named drawn out of view, and no other out of view', () => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+            setSections([
+                section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 8 }),
+                section({ id: 's2', name: 'Verse', startBeat: 8, endBeat: 16 }),
+                section({ id: 's3', name: 'Outro', startBeat: 16, endBeat: 24 }),
+            ]);
+            const view = (scrollX: number) => <ArrangementBar pixelsPerBeat={10} scrollX={scrollX} />;
+            const { rerender } = render(view(0));
+            fireEvent.doubleClick(screen.getByTitle('Verse'));
+
+            rerender(view(1000));
+
+            expect(screen.getByRole('textbox', { name: 'Section name' })).toHaveValue('Verse');
+            expect(screen.queryByTitle('Outro')).not.toBeInTheDocument();
+        });
+
+        it.each(['Enter', 'Escape'])('leaves %s to an input method that is composing', (key) => {
+            const field = rename({ startBeat: 0, endBeat: 16 });
+            fireEvent.change(field, { target: { value: 'Verse' } });
+
+            fireEvent.keyDown(field, { key, isComposing: true });
+
+            expect(field).toBeInTheDocument();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('takes the text direction from the name', () => {
+            expect(rename({ startBeat: 0, endBeat: 16 })).toHaveAttribute('dir', 'auto');
+        });
+
+        it.each([
+            // The field's place is counted from its box, which starts at 0px and at 280px.
+            ['in the middle of the view', { startBeat: 0, endBeat: 4 }, '0px'],
+            ['at the right edge of the view', { startBeat: 28, endBeat: 30 }, '-124px'],
+        ])('widens a narrow section’s field to 144px within the view, %s', (_case, bounds, left) => {
+            const field = rename(bounds);
+
+            expect(field).toHaveStyle({ width: '144px', left });
+        });
+
+        it('leaves the field of a wide section to fill its box', () => {
+            const field = rename({ startBeat: 0, endBeat: 16 });
+
+            expect(field.style.width).toBe('');
+            expect(field.style.left).toBe('');
         });
     });
 });

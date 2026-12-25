@@ -1,17 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    defaultTrackState,
-    gainEnvelopeStore,
-    markerStore,
-    trackStore,
-    vcaGroupStore,
-} from '#/modules/Arrangement/stores';
+import { defaultTrackState, gainEnvelopeStore, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     createTrack,
     setArrangementEventBus,
@@ -47,7 +42,7 @@ beforeEach(() => {
 });
 
 // Audit #4591 — timeline and mixer surfaces edit project truth by calling these
-// use cases directly (MarkerLane, ArrangementBar, InlineTrackName,
+// use cases directly (the ruler's marker flags, ArrangementBar, InlineTrackName,
 // TrackListView, ClipGainEnvelopeSection, the channel strip VCA menu). None of
 // them records history, so Undo skips the edit and reverts the one before it.
 // Real production handlers, stores, dispatch and undo machinery.
@@ -82,6 +77,7 @@ describe('direct timeline and mixer edits and Undo', () => {
     beforeEach(() => {
         setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain: vi.fn() });
         Container.clear();
+        fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {
@@ -136,14 +132,14 @@ describe('direct timeline and mixer edits and Undo', () => {
         await undo();
     }
 
-    it('undoes a marker deleted from the marker lane', async () => {
+    it('undoes a marker deleted from its flag', async () => {
         markerStore.set({ markers: [{ id: 'm1', beat: 8, name: 'Chorus', color: '#f00' }], sections: [] });
         await colourTrackThenEdit(() => executeAppAction({ type: 'removeMarker', payload: { markerId: 'm1' } }));
         expect.soft(markerStore.value?.markers.map((marker) => marker.id)).toEqual(['m1']);
         expect.soft(trackColor()).toBe('#222222');
     });
 
-    it('undoes a marker renamed in the marker lane', async () => {
+    it('undoes a marker renamed at its flag', async () => {
         markerStore.set({ markers: [{ id: 'm1', beat: 8, name: 'Chorus', color: '#f00' }], sections: [] });
         await colourTrackThenEdit(() =>
             executeAppAction({ type: 'renameMarker', payload: { markerId: 'm1', name: 'Bridge' } })
@@ -239,12 +235,20 @@ describe('direct timeline and mixer edits and Undo', () => {
     });
 
     it('undoes a VCA assignment toggled from the channel strip menu', async () => {
-        vcaGroupStore.set({ groups: [{ id: 'vca-1', name: 'Rhythm', gain: 1, muted: false, trackIds: [] }] });
-        // The strip toggles by membership: an unassigned track dispatches `assignToVca`.
+        const currentTracks = trackStore.value?.tracks ?? [];
+        const baseTrack = currentTracks[0]!;
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: [
+                ...currentTracks,
+                { ...baseTrack, id: 'vca-1', name: 'Rhythm', kind: 'vca', clips: [], devices: [] },
+            ],
+        });
         await colourTrackThenEdit(() =>
-            executeAppAction({ type: 'assignToVca', payload: { trackId: 't-bass', vcaGroupId: 'vca-1' } })
+            executeAppAction({ type: 'setTrackVca', payload: { trackId: 't-bass', vcaTrackId: 'vca-1' } })
         );
-        expect.soft(vcaGroupStore.value?.groups[0]?.trackIds).toEqual([]);
+        const bass = trackStore.value?.tracks.find((track) => track.id === 't-bass');
+        expect.soft(bass?.vcaGroupId ?? null).toBeNull();
         expect.soft(trackColor()).toBe('#222222');
     });
 });

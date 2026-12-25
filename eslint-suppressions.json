@@ -113,18 +113,7 @@
       "count": 1
     }
   },
-  "src/modules/Arrangement/presentations/views/ArrangementBar.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/Arrangement/presentations/views/BeatRulerBar.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
     "react-hooks/refs": {
       "count": 2
     }
@@ -132,11 +121,6 @@
   "src/modules/Arrangement/presentations/views/ClipContextMenu.tsx": {
     "no-void": {
       "count": 2
-    }
-  },
-  "src/modules/Arrangement/presentations/views/MiniMasterSpectrum.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
     }
   },
   "src/modules/Arrangement/presentations/views/TimelineClipNavigator.tsx": {
@@ -156,11 +140,6 @@
     },
     "react-hooks/refs": {
       "count": 1
-    }
-  },
-  "src/modules/Arrangement/presentations/views/TrackListView.tsx": {
-    "no-void": {
-      "count": 2
     }
   },
   "src/modules/Arrangement/presentations/views/__tests__/TimelineClipNavigator.spec.tsx": {
@@ -356,11 +335,6 @@
       "count": 1
     }
   },
-  "src/modules/Fermenter/presentations/components/XYPad.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
@@ -490,11 +464,6 @@
   "src/modules/Proof/presentations/components/ProofEqCurve.tsx": {
     "@eslint-react/no-array-index-key": {
       "count": 1
-    }
-  },
-  "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": {
-    "react-hooks/refs": {
-      "count": 2
     }
   },
   "src/modules/ProofChamber/presentations/views/__tests__/proofChamberAlgorithmGating.spec.tsx": {

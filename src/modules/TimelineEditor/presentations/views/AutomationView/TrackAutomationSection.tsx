@@ -7,11 +7,12 @@ import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { setAutomationMode } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { addAutomationLane, getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type AutomationMode } from '../../../models/TrackViewTypes';
+import { addAutomationLaneWithBaseValue } from '../../helpers/addBuiltinAutomationLane';
 import { getAutomatableParams } from '../../helpers/automationViewHelpers';
 
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationControls';
@@ -73,7 +74,13 @@ const LaneSparkline = ({
                 style={{ height: SPARKLINE_HEIGHT }}
                 className="relative block w-full bg-surface-base/20 border-b border-border/10 text-left font-normal whitespace-nowrap"
             >
-                <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10">
+                {/* The name's ground is what the lane shows here, the base and lane tints over the app's ground, so
+                    the curve ends at the name instead of running through it. */}
+                <Row
+                    as="span"
+                    gap={1}
+                    className="absolute top-0.5 left-1 z-10 rounded-micro bg-[color-mix(in_srgb,var(--color-surface-base)_60%,var(--color-surface-app))] px-0.5"
+                >
                     <ChevronRight className="size-2.5 text-muted-foreground/50" />
                     <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>
@@ -104,7 +111,7 @@ export const TrackAutomationSection = ({
     const unusedParams = availableParams.filter((param) => !trackLanes.some((lane) => lane.parameterId === param.id));
 
     const handleAddLane = (paramId: string, paramName: string) => {
-        addAutomationLane(trackId, paramId, paramName);
+        addAutomationLaneWithBaseValue(trackId, paramId, paramName);
     };
 
     return (

@@ -27,9 +27,13 @@ function over(theme: Theme, token: string, ground: string): string {
 }
 
 /** The display, and the display under the chosen and pointed-at row fills. */
-function screenGrounds(theme: Theme): string[] {
-    const display = readThemeToken(theme, '--color-screen');
-    return [display, over(theme, '--color-choice-fill', display), over(theme, '--color-choice-fill-hover', display)];
+function screenGrounds(theme: Theme): { plain: string; chosen: string; hovered: string } {
+    const plain = readThemeToken(theme, '--color-screen');
+    return {
+        plain,
+        chosen: over(theme, '--color-choice-fill', plain),
+        hovered: over(theme, '--color-choice-fill-hover', plain),
+    };
 }
 
 /** The faceplate at both ends of its gradient, bare and under the chosen macro's fill. */
@@ -40,18 +44,32 @@ function plateGrounds(theme: Theme): string[] {
     });
 }
 
+const LIGHT_ONLY = '[:root.light_&]:';
+
+/** An element's classes as one theme paints them: in light, a light-only class comes first, over the plain one. */
+function paintedClasses(element: Element, theme: Theme): string[] {
+    const classes = Array.from(element.classList);
+    if (theme !== 'light') {
+        return classes;
+    }
+    const lightOnly = classes
+        .filter((name) => name.startsWith(LIGHT_ONLY))
+        .map((name) => name.slice(LIGHT_ONLY.length));
+    return [...lightOnly, ...classes];
+}
+
 /**
  * The text colour an element renders in: its own class, or the nearest ancestor's. A colour or an opacity
- * this cannot measure fails instead of being passed over. A class under a variant is some other state's.
+ * this cannot measure fails instead of being passed over. A class under any other variant is some other state's.
  */
 function textColor(element: Element, theme: Theme): string {
     let color: string | undefined;
     for (let node: Element | null = element; node; node = node.parentElement) {
-        const classes = Array.from(node.classList);
-        const unknown = [
-            ...classes.filter((name) => name.startsWith('opacity-')),
-            ...(color ? [] : classes.filter((name) => isTextColor(name) && !COLOR_CLASS.test(name))),
-        ];
+        const classes = paintedClasses(node, theme);
+        const unknown = classes.filter((name) => name.startsWith('opacity-'));
+        if (!color) {
+            unknown.push(...classes.filter((name) => isTextColor(name) && !COLOR_CLASS.test(name)));
+        }
         if (unknown.length > 0) {
             throw new Error(`Cannot tell how "${unknown.join(' ')}" paints`);
         }
@@ -83,10 +101,9 @@ function renderRig(): void {
     );
 }
 
-function expectReadable(element: Element, theme: Theme, grounds: readonly string[]): void {
-    for (const ground of grounds) {
-        expect(contrastRatio(textColor(element, theme), ground), ground).toBeGreaterThanOrEqual(4.5);
-    }
+/** The element's contrast on the ground it reads worst on. */
+function lowestContrast(element: Element, theme: Theme, grounds: readonly string[]): number {
+    return Math.min(...grounds.map((ground) => contrastRatio(textColor(element, theme), ground)));
 }
 
 describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
@@ -97,30 +114,58 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
             throw new Error('The list has no display around it');
         }
         expect(display).toHaveClass('daw-screen');
+        const [chosenRow, otherRow] = within(display).getAllByRole('listitem');
+        if (!chosenRow || !otherRow) {
+            throw new Error('The display does not hold two rows');
+        }
+        expect(within(chosenRow).getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+        expect(chosenRow).toHaveClass('bg-choice-fill');
+        expect(within(otherRow).getByRole('button')).toHaveAttribute('aria-pressed', 'false');
+        expect(otherRow).toHaveClass('hover:bg-choice-fill-hover');
+        expect(otherRow).not.toHaveClass('bg-choice-fill');
 
-        const texts = [
-            within(display).getByText('+5.9 kHz'),
-            screen.getByRole('combobox', { name: 'Target 1' }),
-            screen.getByRole('combobox', { name: 'Curve' }),
-            within(display).getByText('Dist Mix', { selector: 'span' }),
-            within(display).getByText('Linear', { selector: 'span' }),
-            ...['Center', 'Depth', 'Min', 'Max'].flatMap((name) => [
-                screen.getByText(name, { selector: 'label' }),
-                screen.getByRole('textbox', { name }),
-            ]),
+        const chosenTexts = [
+            within(chosenRow).getByText('+5.9 kHz'),
+            within(chosenRow).getByRole('combobox', { name: 'Target 1' }),
+            within(chosenRow).getByRole('combobox', { name: 'Curve' }),
         ];
-        for (const text of texts) {
-            expectReadable(text, theme, screenGrounds(theme));
+        const otherTexts = [
+            within(otherRow).getByText('Dist Mix', { selector: 'span' }),
+            within(otherRow).getByText(/^[+−]\d/u),
+            within(otherRow).getByText('Linear', { selector: 'span' }),
+        ];
+        const fieldTexts = ['Center', 'Depth', 'Min', 'Max'].flatMap((name) => [
+            screen.getByText(name, { selector: 'label' }),
+            screen.getByRole('textbox', { name }),
+        ]);
+        for (const text of fieldTexts) {
+            expect(text.closest('li'), text.outerHTML).toBeNull();
+        }
+
+        // Each text on the grounds it can stand on, and on no other.
+        const { plain, chosen, hovered } = screenGrounds(theme);
+        const placed = [
+            { texts: chosenTexts, grounds: [chosen] },
+            { texts: otherTexts, grounds: [plain, hovered] },
+            { texts: fieldTexts, grounds: [plain] },
+        ];
+        for (const { texts, grounds } of placed) {
+            for (const text of texts) {
+                expect(lowestContrast(text, theme, grounds), text.outerHTML).toBeGreaterThanOrEqual(4.5);
+            }
         }
     });
 
     it('keeps every macro name and the heading at 4.5:1 on the faceplate', () => {
         renderRig();
 
-        for (const name of MACRO_LABELS) {
-            expectReadable(screen.getByRole('button', { name }), theme, plateGrounds(theme));
+        const texts = [
+            ...MACRO_LABELS.map((name) => screen.getByRole('button', { name })),
+            screen.getByRole('heading', { name: 'Brightness moves' }),
+        ];
+        for (const text of texts) {
+            expect(lowestContrast(text, theme, plateGrounds(theme)), text.outerHTML).toBeGreaterThanOrEqual(4.5);
         }
-        expectReadable(screen.getByRole('heading', { name: 'Brightness moves' }), theme, plateGrounds(theme));
     });
 
     it('keeps the lavender dash, foot line and knob arcs at 3:1', () => {
@@ -136,7 +181,7 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
             const dial = screen.getByRole('slider', { name }).querySelector<HTMLElement>('[style*="conic-gradient"]');
             expect(dial?.style.background, name).toContain('var(--color-accent-lavender)');
         }
-        for (const ground of [...screenGrounds(theme), ...plateGrounds(theme)]) {
+        for (const ground of [...Object.values(screenGrounds(theme)), ...plateGrounds(theme)]) {
             expect(contrastRatio(lavender, ground), ground).toBeGreaterThanOrEqual(3);
         }
     });
