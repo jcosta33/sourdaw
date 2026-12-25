@@ -17,8 +17,9 @@ const advance = (): void => {
     }
 };
 
-// The read subscribes at most once per font set and never changes the count within the same call, so a repeated
-// or discarded render, including Strict Mode's double call, leaves one listener for the page's life and a stable snapshot.
+// The read subscribes at most once per font set and never changes the count within the same call, so a
+// repeated or discarded render, including Strict Mode's double call, leaves one listener for the page's
+// life and a stable snapshot.
 const readRevision = (): number => {
     // jsdom has no font set.
     if (!('fonts' in document)) {

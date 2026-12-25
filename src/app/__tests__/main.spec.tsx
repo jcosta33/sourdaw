@@ -45,6 +45,7 @@ function deferredGate(): { promise: Promise<void>; release: () => void } {
 let pendingStartupCompletion: Promise<void> | undefined;
 let releaseDesktopReset: (() => void) | undefined;
 let releaseAppImport: (() => void) | undefined;
+let releaseAppFonts: (() => void) | undefined;
 let restoreAppRender: (() => void) | undefined;
 let appRenderObserved = false;
 let startupSettled = false;
@@ -75,6 +76,7 @@ function observeFinalAppRender(): void {
 async function settlePendingStartup(): Promise<void> {
     releaseDesktopReset?.();
     releaseAppImport?.();
+    releaseAppFonts?.();
     if (pendingStartupCompletion) {
         await pendingStartupCompletion;
         pendingStartupCompletion = undefined;
@@ -83,6 +85,7 @@ async function settlePendingStartup(): Promise<void> {
     }
     releaseDesktopReset = undefined;
     releaseAppImport = undefined;
+    releaseAppFonts = undefined;
 }
 
 function observeNextRender(): Promise<void> {
@@ -356,6 +359,7 @@ describe('app main composition', () => {
     afterEach(async () => {
         releaseDesktopReset?.();
         releaseAppImport?.();
+        releaseAppFonts?.();
         await settlePendingStartup();
         expect(mocks.isExactMidiClipDataActionSnapshot).not.toHaveBeenCalled();
         vi.unstubAllEnvs();
@@ -661,6 +665,7 @@ describe('app main composition', () => {
         Reflect.set(window, 'sourdaw', {});
         mocks.resolveAppComposition.mockReturnValue('application');
         const fontGate = deferredGate();
+        releaseAppFonts = fontGate.release;
         mocks.loadAppFonts.mockReturnValueOnce(fontGate.promise);
 
         const mainImport = import('../main');
