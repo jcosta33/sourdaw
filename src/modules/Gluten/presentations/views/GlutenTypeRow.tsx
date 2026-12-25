@@ -25,13 +25,14 @@ export const GlutenTypeRow = ({
     patch: GlutenPatch;
     savedParameterValues: Readonly<Record<string, number>> | undefined;
 }): ReactElement => {
-    const savedStage = `${savedParameterValues?.blendTopology}:${savedParameterValues?.blendAmount}`;
+    const savedStage = `${String(savedParameterValues?.blendTopology)}:${String(savedParameterValues?.blendAmount)}`;
 
     // Said in words, since the menu reads Nothing for a stage the engine skips.
-    const skippedStageNotice =
-        isGlutenStageTwoRaised(patch) && glutenBlendStage(patch) === null
-            ? glutenControlGate({ patch, paramKey: 'blendAmount', controlLabel: 'The second stage' }).explanation
-            : null;
+    let skippedStageNotice: string | null = null;
+    if (isGlutenStageTwoRaised(patch) && glutenBlendStage(patch) === null) {
+        const gate = glutenControlGate({ patch, paramKey: 'blendAmount', controlLabel: 'The second stage' });
+        skippedStageNotice = gate.explanation;
+    }
 
     function applyStyle(style: GlutenStyle): void {
         loadGlutenPatchWithAudio(deviceId, buildStylePatch(style, patch));

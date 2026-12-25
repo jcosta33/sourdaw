@@ -5,7 +5,7 @@ import { glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stor
 import { reductionY } from '../../helpers/glutenLevelHistory';
 import { GlutenPanel } from '../GlutenPanel';
 
-const renders = vi.hoisted(() => ({ panel: 0, curve: 0, knobRow: 0 }));
+const renders = vi.hoisted(() => ({ panel: vi.fn(), curve: vi.fn(), knobRow: vi.fn() }));
 
 // The row calls no hook of its own, and the compiler skips its plain calls, so a profiler counts its renders.
 vi.mock('../GlutenKnobRow', async (importOriginal) => {
@@ -15,7 +15,7 @@ vi.mock('../GlutenKnobRow', async (importOriginal) => {
         <Profiler
             id="knob-row"
             onRender={() => {
-                renders.knobRow += 1;
+                renders.knobRow();
             }}
         >
             <original.GlutenKnobRow {...props} />
@@ -31,7 +31,7 @@ vi.mock('#/infra/store/useStore', async (importOriginal) => {
     const { trackStore } = await import('#/modules/Arrangement/stores');
     const useStore: typeof original.useStore = (store, defaultValue) => {
         if (Object.is(store, trackStore)) {
-            renders.panel += 1;
+            renders.panel();
         }
         return original.useStore(store, defaultValue);
     };
@@ -40,7 +40,7 @@ vi.mock('#/infra/store/useStore', async (importOriginal) => {
 vi.mock('../../hooks/useThresholdDrag', async (importOriginal) => {
     const original = await importOriginal<typeof import('../../hooks/useThresholdDrag')>();
     const useThresholdDrag: typeof original.useThresholdDrag = (threshold, onThresholdChange) => {
-        renders.curve += 1;
+        renders.curve();
         return original.useThresholdDrag(threshold, onThresholdChange);
     };
     return { useThresholdDrag };
@@ -79,10 +79,12 @@ describe('GlutenPanel meter ticks', () => {
         vi.stubGlobal('cancelAnimationFrame', () => undefined);
 
         const { container } = render(<GlutenPanel deviceId={DEVICE_ID} />);
-        const before = { ...renders };
-        expect(before.panel).toBeGreaterThan(0);
-        expect(before.curve).toBeGreaterThan(0);
-        expect(before.knobRow).toBeGreaterThan(0);
+        const panelRenders = renders.panel.mock.calls.length;
+        const curveRenders = renders.curve.mock.calls.length;
+        const knobRowRenders = renders.knobRow.mock.calls.length;
+        expect(panelRenders).toBeGreaterThan(0);
+        expect(curveRenders).toBeGreaterThan(0);
+        expect(knobRowRenders).toBeGreaterThan(0);
 
         for (const tick of TICKS) {
             // Far enough apart that no two ticks share a point of the history.
@@ -115,7 +117,9 @@ describe('GlutenPanel meter ticks', () => {
             );
         }
 
-        expect(renders).toEqual(before);
+        expect(renders.panel).toHaveBeenCalledTimes(panelRenders);
+        expect(renders.curve).toHaveBeenCalledTimes(curveRenders);
+        expect(renders.knobRow).toHaveBeenCalledTimes(knobRowRenders);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
