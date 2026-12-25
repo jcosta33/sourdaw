@@ -1,4 +1,4 @@
-import { useRef, useEffect, type MouseEvent, type PointerEvent } from 'react';
+import { useRef, useEffect, useEffectEvent, type MouseEvent, type PointerEvent } from 'react';
 
 import { useFontRevision } from '#/components/useFontRevision';
 import { useStore } from '#/infra/store/useStore';
@@ -233,11 +233,15 @@ export const BeatRulerBar = ({
         }
     };
 
-    // Neither a theme change nor a late font renders anything new, so either one repaints here.
-    useEffect(() => {
+    const repaint = useEffectEvent(() => {
         if (canvasRef.current) {
             drawRuler(canvasRef.current);
         }
+    });
+
+    // Neither a theme change nor a late font renders anything new, so either one repaints here.
+    useEffect(() => {
+        repaint();
     }, [themeRevision, fontRevision]);
 
     // Redraw on discrete state change
