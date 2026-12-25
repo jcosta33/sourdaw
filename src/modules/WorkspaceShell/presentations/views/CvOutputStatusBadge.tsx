@@ -23,7 +23,7 @@ export const CvOutputStatusBadge = (): ReactElement | null => {
 
     return (
         <Row as="span" className="h-5 text-[var(--color-accent-cyan)]" aria-label={ariaLabel} title={ariaLabel}>
-            <span className="truncate tabular-nums">{label}</span>
+            <span className="tabular-nums">{label}</span>
         </Row>
     );
 };

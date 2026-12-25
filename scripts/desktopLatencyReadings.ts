@@ -113,7 +113,7 @@ export function readStatusBarInDocument(input: { selector: string }): StatusBarR
     const figure = (testId: string): HTMLElement => {
         const element = footer.querySelector(`[data-testid="${testId}"]`);
         if (!(element instanceof HTMLElement)) {
-            throw new Error(`the status bar has no "${testId}" readout`);
+            throw new TypeError(`the status bar has no "${testId}" readout`);
         }
         return element;
     };

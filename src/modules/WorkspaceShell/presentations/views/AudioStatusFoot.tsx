@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { Row } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
 import { PROJECT_LINKS } from '../../models/projectLinks';
@@ -17,21 +17,29 @@ const LINKS = [
 export const AudioStatusFoot = ({ onOpenLicenses }: { onOpenLicenses: () => void }): ReactElement => (
     // The negative margin takes the rule to both edges of the card.
     <div className="-mx-2 mt-2 border-t border-border-soft px-2 pt-2">
-        <Row gap={2} className="min-w-0">
-            <UndoHistoryButton />
-            <LastActionReadout className="min-w-0 truncate text-[11px] text-text-tertiary" />
-        </Row>
-        <Row gap={1} wrap>
-            <Button variant="ghost" size="default" onClick={onOpenLicenses} title="Third-party licenses and source">
+        {/* Each key pads its words by the card's own inset, and reaches out by as much, so that the words
+            line up with the labels above and the key's faces stay inside the card. */}
+        <Stack gap={0.5} className="-mx-2">
+            <Row gap={2} className="min-w-0 pr-2">
+                <UndoHistoryButton />
+                <LastActionReadout className="min-w-0 truncate text-[11px] text-text-tertiary" />
+            </Row>
+            <Button
+                variant="row"
+                size="sm"
+                className="h-7"
+                onClick={onOpenLicenses}
+                title="Third-party licenses and source"
+            >
                 Third-party licenses
             </Button>
             {LINKS.map((link) => (
-                <Button key={link.label} asChild variant="ghost" size="default">
+                <Button key={link.label} asChild variant="row" size="sm" className="h-7">
                     <a href={link.href} target="_blank" rel="noopener noreferrer">
                         {link.label}
                     </a>
                 </Button>
             ))}
-        </Row>
+        </Stack>
     </div>
 );

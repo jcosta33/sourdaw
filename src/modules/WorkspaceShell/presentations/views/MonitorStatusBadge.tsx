@@ -57,7 +57,7 @@ export const MonitorStatusBadge = (): ReactElement | null => {
 
     return (
         <Row as="span" className="h-5 text-[var(--color-state-warning)]" aria-label={ariaLabel} title={ariaLabel}>
-            <span className="truncate tabular-nums">{label}</span>
+            <span className="tabular-nums">{label}</span>
         </Row>
     );
 };

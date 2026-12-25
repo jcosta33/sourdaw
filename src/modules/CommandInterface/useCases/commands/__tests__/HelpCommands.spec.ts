@@ -13,7 +13,7 @@ vi.mock('#/modules/WorkspaceShell/useCases', () => ({
 function runCommand(id: string, onCommitted: () => void): void {
     const action = helpCommands.find((command) => command.id === id)?.action;
     if (typeof action !== 'function') {
-        throw new Error(`no callable command "${id}"`);
+        throw new TypeError(`no callable command "${id}"`);
     }
     action(onCommitted);
 }

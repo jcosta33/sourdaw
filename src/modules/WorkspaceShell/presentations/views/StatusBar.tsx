@@ -1,7 +1,6 @@
 import { type ReactElement } from 'react';
 
 import { DawMeterBar } from '#/components/daw/DawMeterBar';
-import { DawMetricCluster } from '#/components/daw/DawMetricCluster';
 import { Row } from '#/components/layout';
 
 import { useStatusBarMetricRefs } from '../hooks/useStatusBarMetricRefs';
@@ -30,14 +29,18 @@ export const StatusBar = (): ReactElement => {
         // that changes at human pace and carries meaning: the clip-selection label.
         <footer
             aria-label="Application status"
-            className="@container h-5 shrink-0 text-[11px] tabular-nums text-text-tertiary"
+            className="@container min-h-5 shrink-0 text-[11px] leading-5 tabular-nums text-text-tertiary"
         >
             {/* As the footer narrows, latency leaves first, then the sample rate, both of which the card
-                holds, then the meter's label and drawn bar. The output level in dB always stays. */}
-            <Row className="h-full gap-[18px] whitespace-nowrap px-2 @max-[680px]:gap-2 @max-[400px]:gap-1.5">
+                holds. What still does not fit goes onto further lines of the same height, never cut off. */}
+            <Row
+                wrap
+                className="min-h-5 gap-x-[18px] whitespace-nowrap px-2 @max-[680px]:gap-x-2 @max-[400px]:gap-x-1.5"
+            >
                 <AudioStatus refs={refs} onOpenLicenses={openThirdPartyLicenses} />
-                {/* Shown by the frame tick only while the main thread is busy. */}
-                <span ref={refs.cpuAlert} data-testid="status-cpu-alert" className="min-w-0 truncate" hidden />
+                {/* Shown by the frame tick only while the main thread is busy. Its width holds "100%", so that
+                    a changing load does not move the line breaks. */}
+                <span ref={refs.cpuAlert} data-testid="status-cpu-alert" className="min-w-[12ch]" hidden />
                 {/* The names are spoken and not drawn, and stand outside the figures, which scripts read bare. */}
                 <span className="@max-[830px]:hidden">
                     <span className="sr-only">Sample rate </span>
@@ -47,34 +50,27 @@ export const StatusBar = (): ReactElement => {
                 </span>
                 <span className="@max-[900px]:hidden">
                     <span className="sr-only">Output latency </span>
-                    <span ref={refs.latency} data-testid="status-latency">
+                    <span ref={refs.latency} data-testid="status-latency" className="inline-block min-w-[7ch]">
                         –
                     </span>
                 </span>
-                <DawMetricCluster
-                    aria-hidden="true"
-                    label={<span className="@max-[770px]:hidden">Out</span>}
-                    meter={
-                        <DawMeterBar
-                            className="w-16 @max-[770px]:hidden"
-                            fillRef={refs.masterLevelBar}
-                            fillClassName="duration-75"
-                        />
-                    }
-                    value={
-                        <span
-                            ref={refs.masterLevelText}
-                            data-testid="status-level"
-                            // The word "Out" leaves a narrow bar, so the figure names itself on hover.
-                            title="Output level"
-                            className="w-[9ch] text-right"
-                        >
-                            {/* Before the first meter tick, no output level has been measured. */}
-                            n/a
-                        </span>
-                    }
-                />
-                <div className="flex-1" />
+                {/* One item, so that a line never breaks between the word, the meter and the figure. */}
+                <Row aria-hidden="true" gap={1} shrink={false} className="h-5">
+                    <span>Out</span>
+                    <DawMeterBar className="w-16" fillRef={refs.masterLevelBar} fillClassName="duration-75" />
+                    <span
+                        ref={refs.masterLevelText}
+                        data-testid="status-level"
+                        title="Output level"
+                        className="w-[9ch] text-right"
+                    >
+                        {/* Before the first meter tick, no output level has been measured. */}
+                        n/a
+                    </span>
+                </Row>
+                {/* Sends what follows to the right edge. Its margin cancels the gap before it, so that it never
+                    starts a line: what wraps starts at the left. */}
+                <div className="-ml-[18px] flex-1 @max-[680px]:-ml-2 @max-[400px]:-ml-1.5" />
                 <MonitorStatusBadge />
                 <CvOutputStatusBadge />
                 <MidiStatusBadge />

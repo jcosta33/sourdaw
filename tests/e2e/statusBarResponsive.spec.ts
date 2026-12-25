@@ -7,14 +7,19 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 const CARD_LABELS = ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency'] as const;
-/** The footer widths under which a readout leaves the bar. The output level in dB never does. */
-const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
+/** The footer widths under which a readout leaves the bar. The output level and its meter never do. */
+const READOUT_FLOORS = { latency: 900, rate: 830 } as const;
+/** From this footer width up, everything in the bar fits one line. */
+const ONE_LINE_WIDTH = 683;
+const LINE_HEIGHT = 20;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type StatusGeometry = {
     footer: Rect | null;
     shown: { latency: boolean; rate: boolean; meterDrawing: boolean; level: boolean };
     controls: Array<{ name: string; rect: Rect }>;
+    /** Elements holding more than their box shows, spoken-only text aside. */
+    cutOff: string[];
 };
 
 function requireValue<Value>(value: Value | null | undefined, label: string): Value {
@@ -92,6 +97,9 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
         const meterLabel = Array.from(footer?.querySelectorAll('span') ?? []).find(
             (element) => element.children.length === 0 && element.textContent.trim() === 'Out'
         );
+        // The level stands for the whole Out group, so that its label and meter are checked with the figure.
+        const box = (element: HTMLElement): Element =>
+            element.dataset.testid === 'status-level' ? (element.parentElement ?? element) : element;
         const controls = Array.from(
             footer?.querySelectorAll<HTMLElement>(
                 'button, [data-testid^="status-"], [aria-label^="Monitoring:"], [aria-label*="CV/Gate"]'
@@ -100,9 +108,14 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
             .filter(visible)
             .map((element) => ({
                 name: element.getAttribute('aria-label') ?? element.textContent.trim(),
-                rect: copy(element.getBoundingClientRect()),
+                rect: copy(box(element).getBoundingClientRect()),
             }));
+        const cutOff = Array.from(footer ? [footer, ...footer.querySelectorAll<HTMLElement>('*')] : [])
+            .filter((element) => !element.closest('.sr-only') && element.clientWidth > 0)
+            .filter((element) => element.scrollWidth > element.clientWidth)
+            .map((element) => element.getAttribute('aria-label') ?? element.textContent.trim());
         return {
+            cutOff,
             footer: footer ? copy(footer.getBoundingClientRect()) : null,
             shown: {
                 latency: shown('[data-testid="status-latency"]'),
@@ -112,6 +125,25 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
             },
             controls,
         };
+    });
+}
+
+/** How wide the widest level the meter can write is, against the box kept for it. */
+async function widestLevelFit(frame: Frame): Promise<{ text: number; box: number }> {
+    return frame.evaluate(() => {
+        const level = document.querySelector('footer[aria-label="Application status"] [data-testid="status-level"]');
+        const written = level?.firstChild;
+        if (!level || !written) {
+            throw new Error('The output level readout is unavailable');
+        }
+        // Written and put back in one task, so that no frame of the meter comes between.
+        const before = written.nodeValue;
+        written.nodeValue = '-897.1 dB';
+        const range = document.createRange();
+        range.selectNodeContents(level);
+        const fit = { text: range.getBoundingClientRect().width, box: level.getBoundingClientRect().width };
+        written.nodeValue = before;
+        return fit;
     });
 }
 
@@ -129,13 +161,18 @@ function isContained(inner: Rect, outer: Rect): boolean {
 
 function expectStatusLayout(geometry: StatusGeometry): void {
     const footer = requireValue(geometry.footer, 'status footer');
-    expect(footer.height).toBeCloseTo(20, 0);
+    if (footer.width >= ONE_LINE_WIDTH) {
+        expect(footer.height).toBeCloseTo(LINE_HEIGHT, 0);
+    } else {
+        expect(Math.round(footer.height) % LINE_HEIGHT, 'whole lines').toBe(0);
+    }
     expect(geometry.shown).toEqual({
         latency: footer.width >= READOUT_FLOORS.latency,
         rate: footer.width >= READOUT_FLOORS.rate,
-        meterDrawing: footer.width >= READOUT_FLOORS.meterDrawing,
+        meterDrawing: true,
         level: true,
     });
+    expect(geometry.cutOff, 'status cut off').toEqual([]);
 
     const names = geometry.controls.map((control) => control.name);
     for (const essential of [/^Audio /, /MIDI/, /Toggle collaboration panel$/]) {
@@ -199,6 +236,10 @@ for (const scale of [0.5, 1, 1.25, 2]) {
             evidence.geometry = geometry;
             expectStatusLayout(geometry);
 
+            const levelFit = await widestLevelFit(frame);
+            evidence.levelFit = levelFit;
+            expect(levelFit.text, 'widest level fits its box').toBeLessThanOrEqual(levelFit.box);
+
             const key = app.getByRole('button', { name: /^Audio / });
             await key.click();
             const card = app.getByRole('dialog', { name: 'Audio status' });
@@ -229,7 +270,7 @@ for (const scale of [0.5, 1, 1.25, 2]) {
 /** A footer width inside each band between the floors, where only the readouts under their floor have left. */
 const BAND_WIDTHS = [865, 800, 725] as const;
 
-test('drops the drawn meter after latency and rate, and keeps the keys, as the footer narrows', async ({ page }) => {
+test('keeps the drawn meter and the keys as latency and rate leave a narrowing footer', async ({ page }) => {
     test.setTimeout(240_000);
     const { frame, app } = await openScaledApplication(page);
     await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
@@ -244,6 +285,51 @@ test('drops the drawn meter after latency and rate, and keeps the keys, as the f
     }
 });
 
+/** Footer widths too narrow for one line. */
+const WRAPPING_WIDTHS = [256, 320, 341, 410, 512] as const;
+
+test('wraps a narrow footer onto whole lines, with nothing cut off and the card above it', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+    await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
+    await runPaletteCommand(page, app, 'Add CV Pitch Output');
+
+    for (const width of WRAPPING_WIDTHS) {
+        await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
+        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
+        const geometry = await statusGeometry(frame);
+        expectStatusLayout(geometry);
+
+        await app.getByRole('button', { name: /^Audio / }).click();
+        const card = app.getByRole('dialog', { name: 'Audio status' });
+        await expect(card).toBeVisible();
+        const footerBox = requireValue(await app.getByRole('contentinfo').boundingBox(), 'footer box');
+        // Polled, as the card settles into its place after it opens.
+        await expect
+            .poll(async () => {
+                const cardBox = requireValue(await card.boundingBox(), 'card box');
+                return cardBox.y + cardBox.height;
+            })
+            .toBeLessThanOrEqual(footerBox.y);
+        await page.keyboard.press('Escape');
+        await expect(card).toHaveCount(0);
+    }
+});
+
+test('keeps an idle footer on one line from the width that holds it', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+
+    for (const width of [ONE_LINE_WIDTH, 800, OUTER_VIEWPORT.width]) {
+        await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
+        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
+        const geometry = await statusGeometry(frame);
+        expect(requireValue(geometry.footer, 'status footer').height).toBeCloseTo(LINE_HEIGHT, 0);
+        expect(geometry.cutOff, 'status cut off').toEqual([]);
+    }
+    await expect(app.getByRole('contentinfo')).toBeVisible();
+});
+
 test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
     test.setTimeout(240_000);
     const { frame, app } = await openScaledApplication(page);
@@ -253,7 +339,15 @@ test('keeps the audio card and its focus through a footer width change at 2 UI s
     await key.click();
     const card = app.getByRole('dialog', { name: 'Audio status' });
     const source = card.getByRole('link', { name: 'Source' });
-    await source.focus();
+    // The card takes focus as it opens, and Source is a few stops further on.
+    await expect.poll(() => card.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    for (let stop = 0; stop < 10; stop += 1) {
+        if (await source.evaluate((element) => element === document.activeElement)) {
+            break;
+        }
+        await page.keyboard.press('Tab');
+    }
+    await expect(source).toBeFocused();
 
     await page.setViewportSize({ width: 2400, height: OUTER_VIEWPORT.height });
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(1200);

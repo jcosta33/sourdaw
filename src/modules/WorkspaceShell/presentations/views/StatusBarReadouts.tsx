@@ -39,8 +39,10 @@ export const UndoHistoryButton = (): ReactElement => {
     const words = `${String(undoCount)} undo${undoCount !== 1 ? 's' : ''}`;
     return (
         <Button
-            variant="ghost"
-            size="xs"
+            variant="row"
+            size="sm"
+            // As wide as its words, so that the last action stays beside it.
+            className="h-7 w-auto"
             onClick={toggleUndoHistory}
             aria-label={`${words}. Toggle undo history panel`}
             title="Undo history"
@@ -59,7 +61,7 @@ export const CollaborationButton = (): ReactElement => {
             data-testid="toggle-collaboration"
             title={words}
         >
-            <span className="truncate">{words}</span>
+            {words}
         </StatusBarKey>
     );
 };

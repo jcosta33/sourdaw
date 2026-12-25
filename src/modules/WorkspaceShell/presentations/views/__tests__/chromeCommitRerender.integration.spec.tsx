@@ -156,8 +156,20 @@ describe('workspace chrome around one committed action', () => {
         expect(counts.actionHistoryPanel).toBe(0);
     });
 
-    it('leaves the status bar untouched by a clip edit that adds no undo step', () => {
+    /** Mounts the undo count and the last action, which are drawn in the Audio status card. */
+    const openAudioStatus = async (): Promise<void> => {
+        const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+        fireEvent.click(within(footer).getByRole('button', { name: /^Audio / }));
+        // Lets the popover settle its position, so that only the commit is counted.
+        await act(async () => {});
+        resetCounts();
+    };
+
+    it('leaves the status bar untouched by a clip edit that adds no undo step', async () => {
         mountChrome();
+        await openAudioStatus();
+        expect(screen.getByText('1 undo')).toBeTruthy();
+        expect(screen.getByText('Last: Earlier edit')).toBeTruthy();
 
         act(() => {
             setTrackState({ tracks: [makeTrack(false, 8)], selectedTrackId: null });
@@ -169,12 +181,7 @@ describe('workspace chrome around one committed action', () => {
 
     it('renders the status bar again when the commit adds an undo step it counts', async () => {
         mountChrome();
-        // The undo count is drawn in the Audio status card.
-        const footer = screen.getByRole('contentinfo', { name: 'Application status' });
-        fireEvent.click(within(footer).getByRole('button', { name: /^Audio / }));
-        // Lets the popover settle its position, so that only the commit is counted.
-        await act(async () => {});
-        resetCounts();
+        await openAudioStatus();
         expect(screen.getByText('1 undo')).toBeTruthy();
 
         act(() => {

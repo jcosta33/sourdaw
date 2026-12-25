@@ -20,12 +20,12 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
         <PopoverTrigger asChild>
             <StatusBarKey ref={refs.engineState} className="gap-[7px]" title="Engine: suspended">
                 <span ref={refs.engineLamp} aria-hidden="true" className={getEngineLampClassName('muted')} />
-                {/* The unseen second row holds the width of the running word, so that ready, starting and
-                    running move nothing beside them. It adds no text to the page or to the key's name. */}
-                <span className="grid min-w-0 grid-cols-[minmax(0,max-content)] after:invisible after:h-0 after:overflow-hidden after:content-['Audio_running'_/_'']">
-                    <span ref={refs.engineWord} className="truncate">
-                        Audio starting
-                    </span>
+                {/* Two unseen rows hold the widths of "starting" and "running", whichever is wider in the font in
+                    use, so that ready, starting and running move nothing beside them. They add no text to the page
+                    or to the key's name. A shorter word starts the width rather than sitting centred in it, as a
+                    button's text would. */}
+                <span className="grid text-start before:invisible before:h-0 before:overflow-hidden before:content-['Audio_starting'_/_''] after:invisible after:h-0 after:overflow-hidden after:content-['Audio_running'_/_'']">
+                    <span ref={refs.engineWord}>Audio starting</span>
                 </span>
             </StatusBarKey>
         </PopoverTrigger>

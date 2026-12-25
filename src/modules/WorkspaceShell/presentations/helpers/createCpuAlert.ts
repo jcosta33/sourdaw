@@ -29,7 +29,7 @@ export function createCpuAlert(): (element: HTMLElement | null, cpuPct: number, 
         }
         const text = `UI CPU ${String(cpuPct)}%`;
         updateTextNode(element, text);
-        // A narrow bar truncates the warning, so the title keeps the whole of it.
+        // The title follows the words, so that hovering the warning says what it shows.
         if (element.title !== text) {
             element.title = text;
         }

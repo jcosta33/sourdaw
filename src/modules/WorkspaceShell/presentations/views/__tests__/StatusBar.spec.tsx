@@ -207,10 +207,37 @@ describe('StatusBar', () => {
                 expect(link).toHaveClass('h-7');
             }
         });
+
+        it('starts the words of every action at one left edge', () => {
+            renderWithTooltip(<StatusBar />);
+            const card = openAudioStatus();
+
+            const undo = within(card).getByRole('button', { name: /Toggle undo history panel$/ });
+            const licenses = within(card).getByRole('button', { name: 'Third-party licenses' });
+            const links = ['Source', 'Discussions', 'Report a bug'].map((name) =>
+                within(card).getByRole('link', { name })
+            );
+            for (const key of [undo, licenses, ...links]) {
+                expect(key).toHaveClass('px-2', 'justify-start', 'h-7');
+            }
+            // One stack holds them all, and reaches out by the inset each key pads its words with.
+            const stack = licenses.parentElement;
+            expect(stack).toHaveClass('flex-col', '-mx-2');
+            expect(undo.parentElement?.parentElement).toBe(stack);
+            for (const link of links) {
+                expect(link.parentElement).toBe(stack);
+            }
+        });
+
+        it('starts a short engine word beside the lamp, in the width kept for the running word', () => {
+            renderWithTooltip(<StatusBar />);
+
+            expect(screen.getByText('Audio starting').parentElement).toHaveClass('text-start');
+        });
     });
 
     describe('narrow footer', () => {
-        it('draws no compact mode and lets only latency, rate and the drawn meter leave', () => {
+        it('draws no compact mode and lets only latency and rate leave', () => {
             setViewportWidth(256);
             renderWithTooltip(<StatusBar />);
 
@@ -218,9 +245,11 @@ describe('StatusBar', () => {
             // Each figure leaves with its spoken name, which shares its wrapper.
             expect(screen.getByTestId('status-latency').parentElement).toHaveClass('@max-[900px]:hidden');
             expect(screen.getByTestId('status-sample-rate').parentElement).toHaveClass('@max-[830px]:hidden');
-            expect(screen.getByText('Out')).toHaveClass('@max-[770px]:hidden');
-            expect(screen.getByTestId('status-cpu-alert')).toHaveClass('min-w-0', 'truncate');
-            expect(screen.getByTestId('status-cpu-alert')).not.toHaveClass('shrink-0');
+            // The word and its meter stay at every width: nothing hides them, and nothing cuts the warning off.
+            expect(screen.getByText('Out').className).not.toContain('hidden');
+            expect(screen.getByText('Out').nextElementSibling?.className).not.toContain('@max-');
+            expect(screen.getByTestId('status-cpu-alert')).toHaveClass('min-w-[12ch]');
+            expect(screen.getByTestId('status-cpu-alert')).not.toHaveClass('truncate', 'min-w-0');
             // The level in dB never leaves, so nothing from it up to the footer may hide it.
             const footer = screen.getByRole('contentinfo', { name: 'Application status' });
             let ancestor: HTMLElement | null = screen.getByTestId('status-level');
@@ -230,6 +259,44 @@ describe('StatusBar', () => {
             }
             expect(screen.getByRole('button', { name: 'Audio starting' })).toBeInTheDocument();
             expect(collaborationKey()).toBeInTheDocument();
+        });
+
+        it('wraps onto further lines of its own height instead of cutting words off', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+            expect(footer).toHaveClass('min-h-5', 'leading-5');
+            expect(footer).not.toHaveClass('h-5');
+            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-5', 'gap-x-[18px]');
+            expect(footer.firstElementChild).not.toHaveClass('h-full');
+
+            for (const key of [screen.getByRole('button', { name: 'Audio starting' }), collaborationKey()]) {
+                expect(key).toHaveClass('max-w-full');
+                expect(key).not.toHaveClass('min-w-0', 'shrink');
+                expect(key.querySelector('.truncate')).toBeNull();
+            }
+        });
+
+        it('draws the output group in the bar’s own text, as one item', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const word = screen.getByText('Out');
+            expect(word.getAttribute('class')).toBeNull();
+            const group = word.parentElement;
+            expect(group).toHaveAttribute('aria-hidden', 'true');
+            expect(group).toHaveClass('shrink-0', 'h-5');
+            expect(group?.lastElementChild).toBe(screen.getByTestId('status-level'));
+            expect(group?.children).toHaveLength(3);
+        });
+
+        it('keeps the width of the wider of the starting and running words', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const word = screen.getByText('Audio starting');
+            expect(word.parentElement).toHaveClass(
+                "before:content-['Audio_starting'_/_'']",
+                "after:content-['Audio_running'_/_'']"
+            );
         });
     });
 
