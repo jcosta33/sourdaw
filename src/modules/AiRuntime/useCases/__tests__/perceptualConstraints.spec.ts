@@ -45,6 +45,7 @@ import {
 } from '../perceptualConstraints/constraintClauseWords';
 import { findExcludedDimensionEdit } from '../perceptualConstraints/findExcludedDimensionEdit';
 import { PERCEPTUAL_CONSTRAINT_INVARIANTS } from '../perceptualConstraints/perceptualConstraintInvariants';
+import { readHoldClauses } from '../perceptualConstraints/readHoldClauses';
 import { resolveConstraintObject } from '../perceptualConstraints/resolveConstraintObject';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
@@ -5554,4 +5555,388 @@ describe('recording prevented qualities chained in a keep chain unsupported', ()
             [],
         ],
     ])('reads "%s"', readsAs);
+});
+
+describe('linear scaling on stressing adverbs and unmeasured list members', () => {
+    const VOCAL_LOUDER = measured('loudness-not-raised-v1', "don't make the vocal louder", onTracks('vocal'));
+    const VOCAL_BRIGHT = measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal'));
+
+    it.each<ReadingRow>([
+        whole("don't, really, ever, make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't , ever , make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't\t, ever\t, make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't really ever make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't  really  ever make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't, really, , ever, make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't, really,, ever, make the vocal louder", LOUDER_ON_VOCAL),
+        ["don't, really, , ever, keep the vocal bright", [], []],
+        whole('the vocal must, really, , ever, never get louder', LOUDER_ON_VOCAL),
+        whole('never, ever raise the vocal', LOUDER_ON_VOCAL),
+        ["don't,really make the vocal louder", [], []],
+        ["don't really,keep the vocal bright", [VOCAL_BRIGHT], []],
+        [
+            "don't make the vocal louder, the drums and the bass punchier.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the drums and the bass punchier", unmeasured('punchier'))],
+        ],
+        ["don't make the vocal louder, the drums and master.", [VOCAL_LOUDER], []],
+        [
+            'keep the vocal from getting louder, the drums&master.',
+            [measured('loudness-not-raised-v1', 'keep the vocal from getting louder', onTracks('vocal'))],
+            [],
+        ],
+        ["don't make the vocal louder, the drums and master, punchier", [VOCAL_LOUDER], []],
+        [
+            "don't make the vocal louder, the a xer, the drums and master.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the a xer", unmeasured('xer'))],
+        ],
+        [
+            "don't make the vocal louder, the drums and master, the a xer.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the drums and master, the a xer", unmeasured('xer'))],
+        ],
+        [
+            'keep the mix from getting louder, the drums punchier or the bass boomier.',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the mix from getting louder, the drums punchier or the bass boomier',
+                    MIX
+                ),
+            ],
+            [
+                unread(
+                    'keep the mix from getting louder, the drums punchier or the bass boomier',
+                    'No measurement the application takes shows that “punchier” and “boomier” holds.'
+                ),
+            ],
+        ],
+        [
+            "don't make the vocal louder, the fader warmer.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the fader warmer", unmeasured('warmer'))],
+        ],
+        [
+            "don't make the vocal louder, the vocal&the drums punchier.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the vocal&the drums punchier", unmeasured('punchier'))],
+        ],
+        ["don't make the vocal louder, the drums, harsher, or muddier.", [VOCAL_LOUDER], []],
+        [
+            "don't make the vocal louder, the drums punchier, the vocal",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the drums punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the vocal louder, the drums punchier, the vocal louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't make the vocal louder, the drums punchier, the vocal louder",
+                    onTracks('vocal')
+                ),
+            ],
+            [
+                unread(
+                    "don't make the vocal louder, the drums punchier, the vocal louder",
+                    '“the drums punchier, the vocal” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "the vocal mustn't get louder and the bass shouldn't get quieter",
+            [
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
+                measured('loudness-not-lowered-v1', "the bass shouldn't get quieter", onTracks('bass')),
+            ],
+            [],
+        ],
+        [
+            "make it warm; the vocal mustn't get louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "make it warm—the vocal mustn't get louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the lead vocal mustn't get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the lead vocal mustn't get louder",
+                    onTracks('vocal', 'drums', 'louder-pad', 'extra-0')
+                ),
+            ],
+            [],
+        ],
+        [
+            "the master bus mustn't get louder",
+            [measured('loudness-not-raised-v1', "the master bus mustn't get louder", MIX)],
+            [],
+        ],
+        [
+            "them all mustn't get louder",
+            [],
+            [unread("them all mustn't get louder", '“them all” names no track or mix whose loudness can be measured.')],
+        ],
+        [
+            "foo mustn't get punchier, the drums shouldn't get louder",
+            [measured('loudness-not-raised-v1', "the drums shouldn't get louder", onTracks('drums'))],
+            [],
+        ],
+        [
+            "don't make the a b wider or master\nharsher plus the bass darker and brighten the drums",
+            [],
+            [unread("don't make the a b wider", NET_REASON)],
+        ],
+        [
+            "don't make the vocal louder, the a xer\nwarmer, the bass boomier.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the a xer", unmeasured('xer'))],
+        ],
+        [
+            "the mix mustn't get narrower & it  xer plus the b warmer\nfader as well as fader.",
+            [measured('stereo-width-not-narrowed-v1', "the mix mustn't get narrower", MIX)],
+            [
+                unread(
+                    "the mix mustn't get narrower & it  xer plus the b warmer",
+                    'No measurement the application takes shows that “xer” and “warmer” holds.'
+                ),
+            ],
+        ],
+        [
+            "don't make vocal wider or the drums master master and master\r\nfader as well as the fader except the bass",
+            [],
+            [unread("don't make vocal wider", NET_REASON)],
+        ],
+        [
+            "don't make the drums get warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't make the drums get warmer or the bass punchier or louder",
+                    '“the drums get warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "don't make the drums any warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't make the drums any warmer or the bass punchier or louder",
+                    '“the drums any warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "I don't want the drums really warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't want the drums really warmer or the bass punchier or louder",
+                    '“the drums really warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        ['without the drums getting warmer or the bass punchier or louder', [], []],
+        [
+            'without the drums getting warmer or the bass getting punchier or louder',
+            [],
+            [
+                unread(
+                    'without the drums getting warmer or the bass getting punchier or louder',
+                    '“the drums getting warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "don't make the drums warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't make the drums warmer or the bass punchier or louder",
+                    '“the drums warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "don't make the vocal louder or the a—or the fader\ncrisper.",
+            [VOCAL_LOUDER],
+            [
+                unread(
+                    "don't make the vocal louder or the a—or the fader",
+                    'No measurement the application takes shows that “fader” holds.'
+                ),
+            ],
+        ],
+        [
+            "please don't make the a-b brighter or duller—the a b tighter— and the lead vocal  duller— and the b\ntighter—the a—or\npunchier and the drums mustn't get wider",
+            [],
+            [
+                unread(
+                    "don't make the a-b brighter or duller",
+                    '“the a-b” names no track or mix whose brightness can be measured.'
+                ),
+                unread(
+                    "the a—or\npunchier and the drums mustn't get wider",
+                    '“the a—or\npunchier and the drums” names no track or mix whose stereo width can be measured.'
+                ),
+            ],
+        ],
+        [
+            "keys\nnever turn\nmaster or the vocal\r\nmustn't get louder",
+            [],
+            [
+                unread(
+                    "master or the vocal\r\nmustn't get louder",
+                    '“master or the vocal” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+    ])('preserves exact reading for "%s"', readsAs);
+
+    it('preserves opening-move and modal-boundary spans for complex separator inputs', () => {
+        const fullerPrompt = "don't make the a xer fuller&the a xer or the a&the b, and bass xer or the mix will clip";
+        expect(readHoldClauses(fullerPrompt, fullerPrompt)).toMatchObject([
+            {
+                clause: "don't make the a xer fuller&the a xer or the a&the b, and bass xer",
+                start: 0,
+                end: 66,
+                parts: [{ object: 'the a xer fuller&the a xer or the a&the b, and bass', unmeasured: 'xer' }],
+            },
+        ]);
+
+        const modalPrompt = "keys\nnever turn\nmaster or the vocal\r\nmustn't get louder";
+        expect(readHoldClauses(modalPrompt, modalPrompt)).toMatchObject([
+            {
+                clause: "master or the vocal\r\nmustn't get louder",
+                start: 16,
+                end: 55,
+                parts: [{ constraintIds: ['loudness-not-raised-v1'], object: 'master or the vocal' }],
+            },
+        ]);
+
+        const withoutPrompt = 'without the a&b\r\ngo warmer as well as everything\nget any clearer\n';
+        expect(readHoldClauses(withoutPrompt, withoutPrompt)).toMatchObject([
+            {
+                clause: 'without the a&b\r\ngo warmer as well as everything\nget any clearer',
+                start: 0,
+                end: 64,
+                parts: [{ object: 'the a&b\r\ngo warmer as well as everything', unmeasured: 'clearer' }],
+            },
+        ]);
+
+        const wantMasterPrompt = "I don't want master\r\ndarker or the b\r\ncrisper or duller";
+        expect(readHoldClauses(wantMasterPrompt, wantMasterPrompt)).toMatchObject([
+            {
+                clause: "don't want master",
+                start: 2,
+                end: 19,
+                parts: [{ object: null, unmeasured: 'master' }],
+            },
+        ]);
+    });
+
+    it('reads stressing-adverb chains up to 64 KB without backtracking stalls', () => {
+        const shapeA = `the vocal mustn't get louder and the drums${', really'.repeat(8_000)} qq`;
+        const shapeB = `keep the drums from${', really'.repeat(8_000)} qq`;
+        const shapeC = `don't${', ever'.repeat(10_000)} qq`;
+        const shapeCDoubleComma = `don't${', , really'.repeat(6_000)} qq`;
+        const shapeG = `don't${'  really'.repeat(8_000)} qq`;
+        const shapeH = `don't${', really'.repeat(7_900)} keep the vocal bright`;
+        const shapeI = `the vocal must${', really'.repeat(7_900)} never get louder`;
+
+        expect(readOnFixture(shapeA)).toEqual({
+            constraints: [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            unsupported: [],
+        });
+        expect(readOnFixture(shapeB)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeC)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeCDoubleComma)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeG)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeH)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeI)).toEqual({
+            constraints: [measured('loudness-not-raised-v1', shapeI, onTracks('vocal'))],
+            unsupported: [],
+        });
+    }, 10_000);
+
+    it('reads unmeasured list tails and modal holds up to 65 KB without backtracking stalls', () => {
+        const commaItems = ', the a xer'.repeat(5_900);
+        const shapeD = `don't make the vocal louder${commaItems} qq`;
+        const shapeE = `don't make the vocal louder${' or the a xer'.repeat(5_000)} qq`;
+        const shapeF = `don't make the vocal louder${' and the a xer'.repeat(4_600)} qq`;
+        const shapeJ = `don't make the vocal louder${commaItems} and the drums mustn't get louder`;
+        const shapeK = `don't make the vocal louder${commaItems} zz mustn't get louder`;
+        const shapeEWarmer = `don't make the drums warmer${' or the a xer'.repeat(5_000)} qq`;
+        const shapeEWarmerHit = `don't make the drums warmer${' or the a xer'.repeat(4_990)} or the bass punchier or louder`;
+
+        expect(readOnFixture(shapeD)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [unread(`don't make the vocal louder${', the a xer'.repeat(5_899)}`, unmeasured('xer'))],
+        });
+        expect(readOnFixture(shapeE)).toEqual({
+            constraints: [],
+            unsupported: [unread("don't make the vocal louder", NET_REASON)],
+        });
+        expect(readOnFixture(shapeF)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [unread(`don't make the vocal louder${' and the a xer'.repeat(4_599)}`, unmeasured('xer'))],
+        });
+        expect(readOnFixture(shapeJ)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [
+                unread(`don't make the vocal louder${commaItems}`, unmeasured('xer')),
+                unread(
+                    `${commaItems.slice(2)} and the drums mustn't get louder`,
+                    `“${commaItems.slice(2)} and the drums” names no track or mix whose loudness can be measured.`
+                ),
+            ],
+        });
+        expect(readOnFixture(shapeK)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [
+                unread(`don't make the vocal louder${', the a xer'.repeat(5_899)}`, unmeasured('xer')),
+                unread(
+                    `${commaItems.slice(2)} zz mustn't get louder`,
+                    `“${commaItems.slice(2)} zz” names no track or mix whose loudness can be measured.`
+                ),
+            ],
+        });
+        expect(readOnFixture(shapeEWarmer)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeEWarmerHit)).toEqual({
+            constraints: [],
+            unsupported: [
+                unread(
+                    shapeEWarmerHit,
+                    `“the drums warmer${' or the a xer'.repeat(4_990)} or the bass” names no track or mix whose loudness can be measured.`
+                ),
+            ],
+        });
+    }, 10_000);
+
+    it.each([' ', '\t'])(
+        'reads a modal hold across a long whitespace run without quadratic retries (%#)',
+        (whitespace) => {
+            const run = whitespace.repeat(16_000);
+            const modalPrompt = `the vocal${run}mustn't get louder`;
+            const plainPrompt = `the vocal${run}louder`;
+
+            expect(readHoldClauses(modalPrompt, modalPrompt)).toMatchObject([
+                {
+                    clause: modalPrompt,
+                    start: 0,
+                    end: modalPrompt.length,
+                    parts: [{ constraintIds: ['loudness-not-raised-v1'], object: 'the vocal' }],
+                },
+            ]);
+            expect(readHoldClauses(plainPrompt, plainPrompt)).toEqual([]);
+        },
+        10_000
+    );
 });

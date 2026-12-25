@@ -214,6 +214,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/resolveThread.ts',
     'scripts/sharedGitConfig.ts',
     'scripts/resourceGuard.ts',
+    'scripts/resourceGuardAdmissionRoot.ts',
     'scripts/resourceGuardCgroup.ts',
     'scripts/resourceGuardDarwinFileProof.ts',
     'scripts/resourceGuardDisk.ts',

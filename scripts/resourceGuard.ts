@@ -16,7 +16,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import { freemem, platform, tmpdir, totalmem } from 'node:os';
+import { freemem, platform, totalmem } from 'node:os';
 import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +45,11 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import {
+    RESOURCE_ROOT_ENV,
+    resolveAdmissionRoot,
+    type DefaultAdmissionRootPorts,
+} from './resourceGuardAdmissionRoot.ts';
 import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
 import {
     darwinExternalBorrowers,
@@ -108,6 +113,11 @@ import {
     type WaiterRecord,
 } from './resourceGuardWaiterQueue.ts';
 
+export {
+    RESOURCE_ROOT_ENV,
+    defaultAdmissionRoot,
+    type DefaultAdmissionRootPorts,
+} from './resourceGuardAdmissionRoot.ts';
 export { parseCgroupAvailableBytes, parseCgroupLimitBytes } from './resourceGuardCgroup.ts';
 export { readGuardFailureReceipt };
 export {
@@ -124,7 +134,6 @@ function errorMessage(error: unknown): string {
 }
 
 export const RESOURCE_SESSION_ENV = 'SOURDAW_RESOURCE_SESSION';
-export const RESOURCE_ROOT_ENV = 'SOURDAW_RESOURCE_ROOT';
 const PROCESS_SESSION_ENV = 'SOURDAW_PROCESS_SESSION';
 
 export type ResourceProfile = 'focused' | 'broad' | 'extended';
@@ -554,8 +563,10 @@ function withReaper<Result>(path: string, action: () => Result): Result {
     }
 }
 
-export function acquireResourceLock(input: { root?: string; command?: string } = {}): ResourceLock {
-    const root = input.root ?? tmpdir();
+export function acquireResourceLock(
+    input: { root?: string; command?: string; admissionRootPorts?: DefaultAdmissionRootPorts } = {}
+): ResourceLock {
+    const root = resolveAdmissionRoot(input.root, process.env, input.admissionRootPorts);
     const path = resourceLockPath(root);
     const token = randomUUID();
     const candidatePath = `${path}.candidate-${token}`;
@@ -662,6 +673,7 @@ export function acquireResourceLock(input: { root?: string; command?: string } =
 
 type ResourceSessionInput = {
     root?: string;
+    admissionRootPorts?: DefaultAdmissionRootPorts;
     command?: string;
     requiredRssBytes?: number;
     availableMemoryBytes?: number;
@@ -898,7 +910,7 @@ function inheritedResourceSession(root: string): ResourceSession | undefined {
 }
 
 export async function enterResourceSession(input: ResourceSessionInput = {}): Promise<ResourceSession> {
-    const root = input.root ?? process.env[RESOURCE_ROOT_ENV] ?? tmpdir();
+    const root = resolveAdmissionRoot(input.root, process.env, input.admissionRootPorts);
     const inherited = inheritedResourceSession(root);
     if (inherited !== undefined) {
         return inherited;

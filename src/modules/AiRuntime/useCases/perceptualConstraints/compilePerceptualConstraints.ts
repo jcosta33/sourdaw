@@ -56,17 +56,24 @@ import {
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
+import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
-import { describeUnmeasuredTerms, UNMEASURED_MEMBER_TAIL, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
+import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
 import { readUnmeasuredTerms } from './readUnmeasuredTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
+import {
+    CONTINUATION_OBJECT_CHARACTER,
+    PREVENTING_VERB,
+    type QualityPattern,
+    readQualityPattern,
+} from './readQualityPattern';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
-import { HYPHEN_OR_SPACE, words } from './words';
+import { trimToValidDirectionEnd } from './trimToValidDirectionEnd';
 
 type ClauseMatch = { clause: string; object: string | null; start: number; end: number };
 
@@ -81,12 +88,6 @@ const LOW_END_PRESERVATION = new RegExp(
     String.raw`${NOT_PERMITTED}\b(?:${LEAVE_VERB}|${KEEP_VERBS})\s+${THE}\s+${LOW_END}${OBJECT_TAIL}\s+${LEFT_STATE}${CLAUSE_END}`,
     'dgiu'
 );
-/**
- * At most four words, so a quality later in the request never reads as this clause's object, and never
- * "from", after which a keep names the move it prevents ("keep the mix from getting wider").
- */
-const QUALITY_OBJECT_WORD = String.raw`(?!${FROM}\b)${WORD_CHARACTER}+`;
-const QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|(?:${QUALITY_OBJECT_WORD}\s+){0,3}?${QUALITY_OBJECT_WORD})`;
 const SCOPE_NAMED = new RegExp(String.raw`${MASK_GLYPH}|\b${ROLE_WORD}\b`, 'iu');
 /**
  * The qualities whose preservation a measured hold verifies. Keys are the catalog's descriptor ids and
@@ -99,18 +100,8 @@ const DESCRIPTOR_HOLDS: ReadonlyMap<string, MeasuredConstraintId> = new Map([
     ['bright', FAMILY_IDS.brightness.held],
     [DYNAMIC_TERM, FAMILY_IDS.dynamics.held],
 ]);
-/** A kept term may stand behind a linking verb or "as": "keep the vocal sounding bright", "as dynamic". */
-const TERM_LEAD = String.raw`(?:(?:${LINKING_VERB}|${AS})\s+)?`;
-/** A keep, stop or prevent, which names after "from" the move it prevents: "keep the mix from …". */
-const PREVENTING_VERB = String.raw`${NOT_PERMITTED}\b(?:${KEEP}|${STOP_VERB})`;
 /** Every kept quality and kept move opens on a keep, preserve, stop or prevent verb, so a request with none holds no keep. */
 const KEEP_OR_STOP_WORD = new RegExp(String.raw`${KEEP_VERBS}|${STOP_VERB}`, 'iu');
-/**
- * What a keep, stop or prevent names before "from" when the quality it prevents is no measured one: an
- * object list, or any other words of its own clause ("them", "every track", "all of it"). Such a quality
- * is quoted unsupported and never measured, so its object is never resolved.
- */
-const PREVENTED_QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|${IN_CLAUSE_CHARACTER}+?)`;
 
 function readClauses(pattern: RegExp, masked: string, prompt: string): ClauseMatch[] {
     return matchesOf(pattern, masked).map((match) => {
@@ -261,80 +252,6 @@ function readLowEndConstraints(reader: RequestReader): ConsumedSpan[] {
     return clauses;
 }
 
-type QualityPattern = {
-    /** The pattern of the terms a kept quality holds, which the net reads its keeps with too. */
-    terms: string;
-    pattern: RegExp;
-    prevented: RegExp;
-    continuation: RegExp;
-    preventedContinuation: RegExp;
-    termPattern: RegExp;
-    descriptorOf: (term: string) => string | undefined;
-};
-
-/**
- * A kept quality: a catalog term, or "dynamic", which no recipe produces but a crest factor measures.
- * Further terms joined by "and", "but" or commas share the object ("keep the vocal intimate and
- * dynamic"), and are read only when the clause ends after them, so "and warm up the drums" is not one.
- * A later object with its own term continues the keep ("keep the vocal warm and the drums bright"),
- * while one with a direction asks for a move and continues nothing ("and the mix wider").
- */
-function buildQualityPattern(): QualityPattern {
-    const catalog = getMixRecipeCatalog();
-    const entries = [
-        ...catalog.descriptors.flatMap((descriptor) =>
-            catalog.descriptorTerms[descriptor].map((term) => ({ term, descriptor }))
-        ),
-        { term: DYNAMIC_TERM, descriptor: DYNAMIC_TERM },
-    ];
-    const terms = words(
-        entries.map((entry) => entry.term),
-        HYPHEN_OR_SPACE
-    );
-    const term = String.raw`${terms}${WORD_END}`;
-    const more = String.raw`(?<more>(?:${TERM_JOIN}(?:${AS}\s+)?${term})+${JOINED_CLAUSE_END})?`;
-    const pattern = new RegExp(
-        String.raw`\b${holdingKeep(terms)}\s+${QUALITY_OBJECT}\s+${TERM_LEAD}(?<term>${term})${more}`,
-        'dgiu'
-    );
-    // The words of the move stand between "from" and the quality: "from getting muddy", "from losing the punch",
-    // and any unmeasured comparative chained before it ("from getting punchier or sounding thin").
-    const preventedWords = String.raw`(?:\s+${QUALITY_OBJECT_WORD}){1,2}?\s+(?:${UNMEASURED_COMPARATIVE}${LIST_JOIN}(?:${QUALITY_OBJECT_WORD}\s+){0,2})?`;
-    const prevented = new RegExp(
-        String.raw`${PREVENTING_VERB}\s+(?=\S)${PREVENTED_QUALITY_OBJECT}\s+${FROM}${preventedWords}${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}`,
-        'dgiu'
-    );
-    const continuation = new RegExp(
-        String.raw`${TERM_JOIN}(?<object>${OBJECT_MEMBER})\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}${CLAUSE_END}`,
-        'dyiu'
-    );
-    const preventedContinuation = new RegExp(
-        String.raw`${LIST_JOIN}(?:(?<object>${OBJECT_MEMBERS}|${CONTINUATION_OBJECT_CHARACTER}+?)\s+)?${FROM}${preventedWords}${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}${JOINED_CLAUSE_END}`,
-        'dyiu'
-    );
-    const descriptorOf = (candidate: string): string | undefined => {
-        const normalized = normalizePhrase(candidate.replaceAll('-', ' '));
-        return entries.find((entry) => entry.term.replaceAll('-', ' ') === normalized)?.descriptor;
-    };
-    return {
-        terms,
-        pattern,
-        prevented,
-        continuation,
-        preventedContinuation,
-        termPattern: new RegExp(term, 'giu'),
-        descriptorOf,
-    };
-}
-
-let qualityPattern: QualityPattern | undefined;
-
-/** The kept-quality patterns, built from the catalog's terms the first time a request needs them. */
-function readQualityPattern(): QualityPattern {
-    qualityPattern ??= buildQualityPattern();
-    return qualityPattern;
-}
-
 function pushUnmeasuredQuality(reader: RequestReader, clause: ReadClause, term: string) {
     pushUnsupported(reader, clause, `No measurement the application takes shows that “${term}” holds.`);
 }
@@ -389,25 +306,32 @@ type KeepPart =
     | { kind: 'prevented-quality'; part: QualityPart }
     | { kind: 'move'; part: MovePart };
 
+const JOINED_CLAUSE_END_Y = new RegExp(JOINED_CLAUSE_END, 'dyiu');
+
+function hasJoinedClauseEnd(text: string, index: number): boolean {
+    JOINED_CLAUSE_END_Y.lastIndex = index;
+    const matched = JOINED_CLAUSE_END_Y.exec(text) !== null;
+    JOINED_CLAUSE_END_Y.lastIndex = 0;
+    return matched;
+}
+
 /** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
 const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
-const CONTINUATION_OBJECT_CHARACTER = String.raw`(?:(?!\b(?:${KEEP_VERBS}|${STOP_VERB}|${NEGATION})${WORD_END})${IN_CLAUSE_CHARACTER})`;
-/** A later move whose object is not in the object list, so it can be recorded unsupported rather than dropped. */
 const KEPT_MOVE_UNREADABLE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?<object>${CONTINUATION_OBJECT_CHARACTER}+?)\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?<object>${CONTINUATION_OBJECT_CHARACTER}+?)\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 /** A kept move opening on an unmeasured direction, so any measured later part or trailing direction is still read. */
 const UNMEASURED_KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${UNMEASURED_OPENING_MOVE}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${UNMEASURED_OPENING_MOVE}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 
@@ -420,22 +344,29 @@ function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart |
     return before?.part.object ?? null;
 }
 
-function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart | undefined): KeepPart {
-    const object = moveObjectOf(match, prompt, before);
-    const constraintIds = directionConstraintIds(match.groups?.direction ?? '');
-    const tail = match.groups?.skipped;
-    const skipped = tail === undefined ? null : describeUnmeasuredTerms(readUnmeasuredTerms(tail));
-    return { kind: 'move', part: { start: match.index, object, constraintIds, unmeasured: null, skipped } };
+function isValidMoveEnd(text: string, end: number): boolean {
+    return createUnmeasuredMatcher(text)(end) !== null || hasJoinedClauseEnd(text, end);
 }
 
-function readUnmeasuredMovePart(match: RegExpExecArray, prompt: string): KeepPart {
-    const object = moveObjectOf(match, prompt, undefined);
-    const trailing = match.groups?.trailing;
-    const constraintIds = trailing === undefined ? [] : directionConstraintIds(trailing);
-    const tail = match.groups?.skipped;
-    const skipped = tail === undefined ? null : describeUnmeasuredTerms(readUnmeasuredTerms(tail));
-    const unmeasured = match.groups?.unmeasured ?? null;
-    return { kind: 'move', part: { start: match.index, object, constraintIds, unmeasured, skipped } };
+function readMovePart(match: RegExpExecArray, unread: string, prompt: string, before?: KeepPart): ReadKeepPart | null {
+    const valid = trimToValidDirectionEnd(match, unread, isValidMoveEnd);
+    if (valid === null) {
+        return null;
+    }
+    const baseEnd = valid.index + valid[0].length;
+    const skippedEnd = createUnmeasuredMatcher(unread)(baseEnd);
+    const object = moveObjectOf(valid, prompt, before);
+    const unmeasured = valid.groups?.unmeasured ?? null;
+    const direction = unmeasured === null ? valid.groups?.direction : valid.groups?.trailing;
+    const constraintIds = direction === undefined ? [] : directionConstraintIds(direction);
+    let skipped: string | null = null;
+    if (skippedEnd !== null) {
+        skipped = describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
+    }
+    return {
+        part: { kind: 'move', part: { start: valid.index, object, constraintIds, unmeasured, skipped } },
+        end: skippedEnd ?? baseEnd,
+    };
 }
 
 /** A keep part and where it ends in the text. */
@@ -459,15 +390,12 @@ function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | nu
     KEPT_MOVE_CONTINUATION.lastIndex = last.end;
     const move = KEPT_MOVE_CONTINUATION.exec(unread);
     if (move !== null) {
-        return { part: readMovePart(move, prompt, last.part), end: move.index + move[0].length };
+        return readMovePart(move, unread, prompt, last.part);
     }
     KEPT_MOVE_UNREADABLE_CONTINUATION.lastIndex = last.end;
     const unreadableMove = KEPT_MOVE_UNREADABLE_CONTINUATION.exec(unread);
     if (unreadableMove !== null) {
-        return {
-            part: readMovePart(unreadableMove, prompt, last.part),
-            end: unreadableMove.index + unreadableMove[0].length,
-        };
+        return readMovePart(unreadableMove, unread, prompt, last.part);
     }
     preventedContinuation.lastIndex = last.end;
     const prevented = preventedContinuation.exec(unread);
@@ -530,14 +458,14 @@ function readKeepOpenings(
         part: { kind: 'prevented-quality', part: readQualityPart(match, prompt, termPattern) } satisfies KeepPart,
         end: match.index + match[0].length,
     }));
-    const moves = matchesOf(KEPT_MOVE, unread).map((match) => ({
-        part: readMovePart(match, prompt, undefined),
-        end: match.index + match[0].length,
-    }));
-    const unmeasuredMoves = matchesOf(UNMEASURED_KEPT_MOVE, unread).map((match) => ({
-        part: readUnmeasuredMovePart(match, prompt),
-        end: match.index + match[0].length,
-    }));
+    const moves = matchesOf(KEPT_MOVE, unread).flatMap((match) => {
+        const read = readMovePart(match, unread, prompt, undefined);
+        return read === null ? [] : [read];
+    });
+    const unmeasuredMoves = matchesOf(UNMEASURED_KEPT_MOVE, unread).flatMap((match) => {
+        const read = readMovePart(match, unread, prompt);
+        return read === null ? [] : [read];
+    });
     return [...qualities, ...preventedQualities, ...moves, ...unmeasuredMoves].toSorted(
         (left, right) => left.part.part.start - right.part.part.start
     );
