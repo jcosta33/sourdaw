@@ -20,7 +20,7 @@ import {
     persistDevicePatch,
 } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory } from '#/modules/Command/useCases';
+import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -38,10 +38,11 @@ import {
     fermenterPatchesEqual,
     readFermenterPatchFromProjectDevice,
 } from '../../../models/FermenterPatchState';
-import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
+import { fermenterStore, getFermenterState, loadFermenterPatch } from '../../../stores/fermenterStore';
 import { beginFermenterMorphGesture } from '../../../useCases/beginFermenterMorphGesture';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
+import { loadFermenterPatchWithAudio } from '../../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
 import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
 import { FermenterPanel } from '../FermenterPanel';
@@ -302,6 +303,124 @@ describe('Fermenter scene morph drag', () => {
             )
         );
         expect(getFermenterState(DEVICE).patch.filterCutoff).toBe(300);
+    });
+
+    /** What the pad shows and says of whether its place is in the sound. */
+    function claim() {
+        const pad = screen.getByRole('group', { name: 'Scene morph' });
+        const valueText = screen.getByRole('slider', { name: 'Scene morph X' }).getAttribute('aria-valuetext');
+        return {
+            ring: pad.querySelector('[data-pad-puck]')?.classList.contains('border-2'),
+            notApplied: valueText?.endsWith(', not applied'),
+            shares: pad.querySelectorAll('[data-scene-corner] > span').length > 4,
+        };
+    }
+    const APPLIED = { ring: false, notApplied: false, shares: true };
+    const NOT_APPLIED = { ring: true, notApplied: true, shares: false };
+
+    const spokenByPad = () =>
+        screen.getByRole('group', { name: 'Scene morph' }).querySelector('[aria-live="polite"]')?.textContent;
+
+    /** Releases a drag at the top right corner. */
+    async function morphToCorner() {
+        const { pad } = await dragToCorner();
+        fireEvent.pointerUp(pad, { clientX: 500, clientY: 0, pointerId: 1 });
+        expect(claim()).toEqual(APPLIED);
+        return pad;
+    }
+
+    async function loadNextPreset(): Promise<void> {
+        const morphed = projectPatch().name;
+        fireEvent.click(screen.getByRole('button', { name: 'Next preset' }));
+        await waitFor(() => expect(projectPatch().name).not.toBe(morphed));
+    }
+
+    it('calls its place not applied once a preset is loaded, and keeps the place', async () => {
+        const pad = await morphToCorner();
+        expect(spokenByPad()).toContain('100%');
+        const dot = () => pad.querySelector<HTMLElement>('[data-pad-puck]')?.style;
+
+        await loadNextPreset();
+
+        expect(claim()).toEqual(NOT_APPLIED);
+        expect(spokenByPad()).toBe('');
+        expect(pad.getAttribute('aria-describedby')).not.toBeNull();
+        const readable = document.getElementById(pad.getAttribute('aria-describedby') ?? '');
+        expect(readable?.textContent).not.toContain('%');
+        expect(readable?.textContent).toContain('not applied');
+        expect(readable).toHaveClass('sr-only');
+        expect([dot()?.left, dot()?.top]).toEqual(['100%', '0%']);
+    });
+
+    it('calls its place not applied once a knob changes one parameter', async () => {
+        await morphToCorner();
+
+        await changeElsewhere('reverbMix', 0.9);
+
+        expect(claim()).toEqual(NOT_APPLIED);
+    });
+
+    it('is applied again when Undo brings its sound back, and not after Redo', async () => {
+        await morphToCorner();
+        await loadNextPreset();
+        expect(claim()).toEqual(NOT_APPLIED);
+
+        await act(() => undo());
+        await waitFor(() => expect(claim()).toEqual(APPLIED));
+
+        await act(() => redo());
+        await waitFor(() => expect(claim()).toEqual(NOT_APPLIED));
+    });
+
+    it.each([
+        ['the patch is only renamed', { name: 'Kept' }],
+        ['only the layer being edited changes', { activeLayer: 1 }],
+    ])('stays applied when %s', async (_when, change) => {
+        await morphToCorner();
+
+        act(() => loadFermenterPatchWithAudio(DEVICE, { ...getFermenterState(DEVICE).patch, ...change }));
+        await waitFor(() => expect(projectPatch()).toMatchObject(change));
+
+        expect(claim()).toEqual(APPLIED);
+    });
+
+    it('stays applied through a drag while the panel holds an older sound, until the release', async () => {
+        const { pad, held } = await dragToCorner();
+
+        act(() => loadFermenterPatch(DEVICE, held));
+        expect(claim()).toEqual(APPLIED);
+
+        fireEvent.pointerUp(pad, { clientX: 500, clientY: 0, pointerId: 1 });
+        expect(claim()).toEqual(NOT_APPLIED);
+    });
+
+    it.each([
+        ['applied', APPLIED, async () => undefined],
+        ['not applied', NOT_APPLIED, () => changeElsewhere('reverbMix', 0.9)],
+    ])('goes back to a place that was %s on Escape', async (_state, expected, after) => {
+        const pad = await morphToCorner();
+        await after();
+        expect(claim()).toEqual(expected);
+
+        fireEvent.pointerDown(pad, { clientX: 100, clientY: 100, pointerId: 2 });
+        expect(claim()).toEqual(APPLIED);
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        await waitFor(() => expect(claim()).toEqual(expected));
+    });
+
+    it('writes nothing for a press on the ring, and applies an arrow key from it', async () => {
+        const pad = await morphToCorner();
+        await changeElsewhere('reverbMix', 0.9);
+        const schedule = vi.spyOn(fermenterPatchBatcher, 'schedule');
+
+        fireEvent.pointerDown(pad, { clientX: 500, clientY: 0, pointerId: 2 });
+        fireEvent.pointerUp(pad, { clientX: 500, clientY: 0, pointerId: 2 });
+        expect(schedule).not.toHaveBeenCalled();
+        expect(claim()).toEqual(NOT_APPLIED);
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'ArrowLeft' });
+        expect(claim()).toEqual(APPLIED);
     });
 
     it('writes nothing into a device that took the dragged one’s id', async () => {

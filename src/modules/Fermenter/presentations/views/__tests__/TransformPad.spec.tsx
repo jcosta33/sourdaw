@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
@@ -63,6 +63,11 @@ function part(pad: HTMLElement, selector: string): HTMLElement {
 const corner = (pad: HTMLElement, name: string) => part(pad, `[data-scene-corner="${name}"]`);
 const cornerTexts = (pad: HTMLElement) => NAMES.map((name) => corner(pad, name).textContent);
 const spoken = (pad: HTMLElement) => part(pad, '[aria-live="polite"]').textContent;
+/** The pad's description as a screen reader reading through the panel meets it. */
+const readable = (pad: HTMLElement) => part(pad, `[id="${pad.getAttribute('aria-describedby') ?? ''}"]`);
+
+const AT_REST =
+    'From the top left, the corners are Init, Supersaw, Dark Drone, Acid Bass. The pad’s place is not applied to the sound.';
 
 describe('TransformPad', () => {
     // The pad writes only into an open project, so each case opens one.
@@ -76,6 +81,7 @@ describe('TransformPad', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
@@ -83,9 +89,7 @@ describe('TransformPad', () => {
         const pad = renderPad();
 
         expect(pad).toHaveClass('flex-1', 'min-h-[200px]', 'w-full', 'daw-screen');
-        expect(pad).toHaveAccessibleDescription(
-            'From the top left, the corners are Init, Supersaw, Dark Drone, Acid Bass.'
-        );
+        expect(pad).toHaveAccessibleDescription(AT_REST);
         expect(cornerTexts(pad)).toEqual(NAMES);
         expect(spoken(pad)).toBe('');
         expect(part(pad, '[data-pad-puck]')).toHaveClass('border-2');
@@ -298,9 +302,7 @@ describe('TransformPad', () => {
 
         it('adds each corner’s share to the pad’s description once a key has moved it', () => {
             const pad = renderPad();
-            expect(pad).toHaveAccessibleDescription(
-                'From the top left, the corners are Init, Supersaw, Dark Drone, Acid Bass.'
-            );
+            expect(pad).toHaveAccessibleDescription(AT_REST);
 
             press('X', 'End');
 
@@ -335,6 +337,61 @@ describe('TransformPad', () => {
 
             press('X', 'End');
             expect(spoken(pad)).toBe('');
+        });
+    });
+
+    describe('what a screen reader can read and hears', () => {
+        const toTopRight = { clientX: 200, clientY: 0, pointerId: 1 };
+        const SHARES = 'Init 0%, Supersaw 100%, Dark Drone 0%, Acid Bass 0%';
+
+        function release(pad: HTMLElement): void {
+            fireEvent.pointerDown(pad, toTopRight);
+            fireEvent.pointerUp(pad, toTopRight);
+        }
+
+        it('has the corners readable before the first touch, in a text that is not live', () => {
+            const text = readable(renderPad());
+
+            expect(text).toHaveTextContent(AT_REST);
+            expect(text).toHaveClass('sr-only');
+            expect(text.closest('[hidden], [aria-hidden="true"], [aria-live]')).toBeNull();
+        });
+
+        it('has the shares readable after a key’s step, though the live region says nothing', () => {
+            const pad = renderPad();
+
+            fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'End' });
+
+            expect(readable(pad)).toHaveTextContent(
+                'From the top left, the corners are Init 0%, Supersaw 50%, Dark Drone 0%, Acid Bass 50%.'
+            );
+            expect(readable(pad)).toHaveClass('sr-only');
+            expect(spoken(pad)).toBe('');
+        });
+
+        it('empties the live region a second after a release, while the readable text keeps the shares', () => {
+            vi.useFakeTimers();
+            const pad = renderPad();
+            release(pad);
+
+            act(() => vi.advanceTimersByTime(999));
+            expect(spoken(pad)).toBe(SHARES);
+            act(() => vi.advanceTimersByTime(1));
+
+            expect(spoken(pad)).toBe('');
+            expect(readable(pad)).toHaveTextContent(`From the top left, the corners are ${SHARES}.`);
+        });
+
+        it('drops the sentence and its timer at the next press', () => {
+            vi.useFakeTimers();
+            const pad = renderPad();
+            release(pad);
+            const timers = vi.getTimerCount();
+
+            fireEvent.pointerDown(pad, { ...toTopRight, pointerId: 2 });
+
+            expect(spoken(pad)).toBe('');
+            expect(vi.getTimerCount()).toBe(timers - 1);
         });
     });
 });
