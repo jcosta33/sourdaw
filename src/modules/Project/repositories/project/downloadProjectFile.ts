@@ -25,6 +25,43 @@ class DownloadWriteStaleError extends Error {
     override readonly name = 'DownloadWriteStaleError';
 }
 
+async function writeToPickerHandle(
+    handle: FileSystemFileHandle,
+    writeBundle: DownloadProjectFileInput['writeBundle'],
+    shouldWrite: () => boolean,
+    checkContinue: () => void
+): Promise<DownloadProjectFileOutcome> {
+    if (!shouldWrite()) {
+        return 'rejected-stale';
+    }
+    const writable = await handle.createWritable();
+    let closed = false;
+    try {
+        checkContinue();
+        await writeBundle(async (chunk) => {
+            checkContinue();
+            await writable.write(chunk);
+            checkContinue();
+        }, checkContinue);
+        checkContinue();
+        await writable.close();
+        closed = true;
+        return 'written';
+    } catch (error) {
+        if (!closed) {
+            try {
+                await writable.abort();
+            } catch (abortError) {
+                logger.warn('[downloadProjectFile] Failed to abort writable save stream', { abortError });
+            }
+        }
+        if (error instanceof DownloadWriteStaleError) {
+            return 'rejected-stale';
+        }
+        throw error;
+    }
+}
+
 /**
  * Download a portable `.sourdaw` project bundle.
  * Streams through the native export transaction on desktop, or
@@ -55,11 +92,11 @@ export async function downloadProjectFile({
         return saveProjectToFile(filePath, writeBundle, shouldWrite);
     }
 
-    const checkContinue = (): void => {
+    function checkContinue(): void {
         if (!shouldWrite()) {
             throw new DownloadWriteStaleError('Project export became stale during write');
         }
-    };
+    }
 
     if ('showSaveFilePicker' in window) {
         let handle: FileSystemFileHandle | null = null;
@@ -81,35 +118,7 @@ export async function downloadProjectFile({
         }
 
         if (handle !== null) {
-            if (!shouldWrite()) {
-                return 'rejected-stale';
-            }
-            const writable = await handle.createWritable();
-            let closed = false;
-            try {
-                checkContinue();
-                await writeBundle(async (chunk) => {
-                    checkContinue();
-                    await writable.write(chunk);
-                    checkContinue();
-                }, checkContinue);
-                checkContinue();
-                await writable.close();
-                closed = true;
-                return 'written';
-            } catch (error) {
-                if (!closed) {
-                    try {
-                        await writable.abort();
-                    } catch {
-                        // Best-effort abort so the original error is preserved.
-                    }
-                }
-                if (error instanceof DownloadWriteStaleError) {
-                    return 'rejected-stale';
-                }
-                throw error;
-            }
+            return writeToPickerHandle(handle, writeBundle, shouldWrite, checkContinue);
         }
     }
 

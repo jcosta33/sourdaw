@@ -29,7 +29,7 @@ export type ExportableAudioBuffer = {
 type CaptureAudioBuffersForExportDeps = {
     ids: string[];
     cache: ReadonlyMap<string, AudioBuffer>;
-    residentFreezeProjectIdById: ReadonlyMap<string, number>;
+    residentFreezeProjectIdById: ReadonlyMap<string, number | undefined>;
     openDb: () => Promise<IDBDatabase>;
     refreshAccessTime: (id: string) => void;
     preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>;
@@ -52,10 +52,12 @@ function createResidentReader(buffer: AudioBuffer, freezeProjectId: number | und
 }
 
 function createStoredReader(data: OrdinaryStoredBuffer, freezeProjectId: number | undefined): ExportableAudioBuffer {
-    const length =
-        'channelData' in data
-            ? (data.channelData[0]?.length ?? 0)
-            : (data.channelBlobs[0]?.size ?? 0) / Float32Array.BYTES_PER_ELEMENT;
+    let length: number;
+    if ('channelData' in data) {
+        length = data.channelData[0]?.length ?? 0;
+    } else {
+        length = (data.channelBlobs[0]?.size ?? 0) / Float32Array.BYTES_PER_ELEMENT;
+    }
 
     const entry: ExportableAudioBuffer = {
         sampleRate: data.sampleRate,
@@ -96,18 +98,13 @@ function createStoredReader(data: OrdinaryStoredBuffer, freezeProjectId: number 
     return entry;
 }
 
-export async function captureAudioBuffersForExport({
-    ids,
-    cache,
-    residentFreezeProjectIdById,
-    openDb,
-    refreshAccessTime,
-    preparedAudioBufferLifecycle,
-}: CaptureAudioBuffersForExportDeps): Promise<Record<string, ExportableAudioBuffer>> {
-    const result: Record<string, ExportableAudioBuffer> = {};
+async function readMetadataForExport(
+    ids: string[],
+    openDb: () => Promise<IDBDatabase>,
+    preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>
+): Promise<{ metadataById: Map<string, BufferMeta>; temporaryIds: Set<string> }> {
     const metadataById = new Map<string, BufferMeta>();
     const temporaryIds = new Set(ids.filter((id) => preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, null)));
-
     try {
         const db = await openDb();
         const tx = db.transaction(META_STORE_NAME, 'readonly');
@@ -117,8 +114,8 @@ export async function captureAudioBuffersForExport({
         );
         for (let index = 0; index < ids.length; index += 1) {
             const metadata = metadataRows[index];
-            const id = ids[index]!;
-            if (!metadata) {
+            const id = ids[index];
+            if (id === undefined || !metadata) {
                 continue;
             }
             metadataById.set(id, metadata);
@@ -134,27 +131,18 @@ export async function captureAudioBuffersForExport({
     } catch (error) {
         logger.warn('[audioBufferCache] Binary export could not read buffer metadata from IndexedDB', { ids, error });
     }
+    return { metadataById, temporaryIds };
+}
 
-    for (const id of ids) {
-        if (temporaryIds.has(id)) {
-            continue;
-        }
-        const buffer = cache.get(id);
-        if (!buffer) {
-            continue;
-        }
-        refreshAccessTime(id);
-        const freezeProjectId = residentFreezeProjectIdById.has(id)
-            ? residentFreezeProjectIdById.get(id)
-            : metadataById.get(id)?.freezeProjectId;
-        result[id] = createResidentReader(buffer, freezeProjectId);
-    }
-
-    const missingIds = ids.filter((id) => !(id in result) && !temporaryIds.has(id));
-    if (missingIds.length === 0) {
-        return result;
-    }
-
+async function readEvictedBuffersForExport(input: {
+    missingIds: string[];
+    metadataById: ReadonlyMap<string, BufferMeta>;
+    result: Record<string, ExportableAudioBuffer>;
+    openDb: () => Promise<IDBDatabase>;
+    refreshAccessTime: (id: string) => void;
+    preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>;
+}): Promise<void> {
+    const { missingIds, metadataById, result, openDb, refreshAccessTime, preparedAudioBufferLifecycle } = input;
     try {
         const db = await openDb();
         for (const id of missingIds) {
@@ -180,6 +168,47 @@ export async function captureAudioBuffersForExport({
             error,
         });
     }
+}
 
+export async function captureAudioBuffersForExport({
+    ids,
+    cache,
+    residentFreezeProjectIdById,
+    openDb,
+    refreshAccessTime,
+    preparedAudioBufferLifecycle,
+}: CaptureAudioBuffersForExportDeps): Promise<Record<string, ExportableAudioBuffer>> {
+    const result: Record<string, ExportableAudioBuffer> = {};
+    const { metadataById, temporaryIds } = await readMetadataForExport(ids, openDb, preparedAudioBufferLifecycle);
+
+    for (const id of ids) {
+        if (temporaryIds.has(id)) {
+            continue;
+        }
+        const buffer = cache.get(id);
+        if (!buffer) {
+            continue;
+        }
+        refreshAccessTime(id);
+        let freezeProjectId = metadataById.get(id)?.freezeProjectId;
+        if (residentFreezeProjectIdById.has(id)) {
+            freezeProjectId = residentFreezeProjectIdById.get(id);
+        }
+        result[id] = createResidentReader(buffer, freezeProjectId);
+    }
+
+    const missingIds = ids.filter((id) => !(id in result) && !temporaryIds.has(id));
+    if (missingIds.length === 0) {
+        return result;
+    }
+
+    await readEvictedBuffersForExport({
+        missingIds,
+        metadataById,
+        result,
+        openDb,
+        refreshAccessTime,
+        preparedAudioBufferLifecycle,
+    });
     return result;
 }

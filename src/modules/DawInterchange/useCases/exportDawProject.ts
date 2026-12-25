@@ -86,14 +86,17 @@ export async function exportDawProject(): ExportDawProjectOutput {
 
     for (const id of bufferIds) {
         const resident = residentById.get(id);
-        const evicted = resident ? undefined : capturedEvicted[id];
-        if (!resident && !evicted) {
-            missingAudioCount++;
-            continue;
+        let wavBytes: Uint8Array<ArrayBuffer>;
+        if (resident) {
+            wavBytes = new Uint8Array(await audioBufferToWav(resident, 24));
+        } else {
+            const evicted = capturedEvicted[id];
+            if (!evicted) {
+                missingAudioCount++;
+                continue;
+            }
+            wavBytes = await encodeCapturedBufferToWav(evicted);
         }
-        const wavBytes = resident
-            ? new Uint8Array(await audioBufferToWav(resident, 24))
-            : await encodeCapturedBufferToWav(evicted!);
         const contentHash = hashBytesSha256(wavBytes);
         const relativePath = formatContentAddressedWavPath('audio', contentHash);
         if (!audioFiles.has(relativePath)) {

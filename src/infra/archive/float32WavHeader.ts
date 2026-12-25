@@ -81,107 +81,121 @@ export class WavHeaderReader {
         }
     }
 
+    private appendPending(bytes: Uint8Array, cursor: number, targetSize: number): number {
+        this.ensurePendingCapacity(targetSize);
+        const take = Math.min(targetSize - this.pendingLength, bytes.byteLength - cursor);
+        this.pending.set(bytes.subarray(cursor, cursor + take), this.pendingLength);
+        this.pendingLength += take;
+        this.bytesConsumed += take;
+        return cursor + take;
+    }
+
+    private consumeRiff(bytes: Uint8Array, cursor: number): number {
+        const nextCursor = this.appendPending(bytes, cursor, 12);
+        if (this.pendingLength < 12) {
+            return nextCursor;
+        }
+        const view = new DataView(this.pending.buffer, 0, 12);
+        if (view.getUint32(0, true) !== WAV_RIFF_TAG || view.getUint32(8, true) !== WAV_WAVE_TAG) {
+            throw new Error('Invalid IEEE Float32 WAV header: expected RIFF/WAVE signature');
+        }
+        this.riffEndOffset = view.getUint32(4, true) + 8;
+        this.pendingLength = 0;
+        this.state = { kind: 'chunk-header' };
+        return nextCursor;
+    }
+
+    private consumeChunkHeader(bytes: Uint8Array, cursor: number): number {
+        const nextCursor = this.appendPending(bytes, cursor, 8);
+        if (this.pendingLength < 8) {
+            return nextCursor;
+        }
+        const view = new DataView(this.pending.buffer, 0, 8);
+        const id = view.getUint32(0, true);
+        const size = view.getUint32(4, true);
+        this.pendingLength = 0;
+        if (id === WAV_DATA_TAG) {
+            this.enterDataChunk(size);
+            return nextCursor;
+        }
+        if (id === WAV_FMT_TAG) {
+            if (this.fmt !== null) {
+                throw new Error('Invalid IEEE Float32 WAV: duplicate fmt chunk');
+            }
+            if (size !== 16 && size !== 18) {
+                throw new Error(`Unsupported IEEE Float32 WAV fmt chunk size: ${String(size)}`);
+            }
+            this.fmtScratch = new Uint8Array(size);
+            this.fmtWritten = 0;
+        }
+        this.state = { kind: 'chunk-body', id, remaining: size, padByte: size % 2 };
+        return nextCursor;
+    }
+
+    private enterDataChunk(size: number): void {
+        if (!this.fmt) {
+            throw new Error('Invalid IEEE Float32 WAV: data chunk preceded fmt chunk');
+        }
+        if (size === 0 || size % this.fmt.blockAlign !== 0) {
+            throw new Error(`Invalid IEEE Float32 WAV data chunk size: ${String(size)}`);
+        }
+        if (this.riffEndOffset !== null && this.riffEndOffset !== this.bytesConsumed + size) {
+            throw new Error('Invalid IEEE Float32 WAV: RIFF size does not match data chunk extent');
+        }
+        const header: Float32WavHeader = {
+            sampleRate: this.fmt.sampleRate,
+            numberOfChannels: this.fmt.numberOfChannels,
+            length: size / this.fmt.blockAlign,
+            dataSize: size,
+        };
+        this.state = { kind: 'data', header, blockAlign: this.fmt.blockAlign, remaining: size };
+    }
+
+    private consumeChunkBody(
+        state: { kind: 'chunk-body'; id: number; remaining: number; padByte: number },
+        bytes: Uint8Array,
+        cursor: number
+    ): number {
+        let nextCursor = cursor;
+        if (state.remaining > 0) {
+            const take = Math.min(state.remaining, bytes.byteLength - nextCursor);
+            if (state.id === WAV_FMT_TAG && this.fmtScratch) {
+                this.fmtScratch.set(bytes.subarray(nextCursor, nextCursor + take), this.fmtWritten);
+                this.fmtWritten += take;
+            }
+            state.remaining -= take;
+            nextCursor += take;
+            this.bytesConsumed += take;
+            if (state.remaining > 0) {
+                return nextCursor;
+            }
+            if (state.id === WAV_FMT_TAG && this.fmtScratch) {
+                this.fmt = parseFmtChunk(this.fmtScratch);
+                this.fmtScratch = null;
+            }
+        }
+        if (state.padByte > 0) {
+            const take = Math.min(state.padByte, bytes.byteLength - nextCursor);
+            state.padByte -= take;
+            nextCursor += take;
+            this.bytesConsumed += take;
+            if (state.padByte > 0) {
+                return nextCursor;
+            }
+        }
+        this.state = { kind: 'chunk-header' };
+        return nextCursor;
+    }
+
     consume(bytes: Uint8Array, offset: number): number {
         let cursor = offset;
         while (cursor < bytes.byteLength && this.state.kind !== 'data') {
             if (this.state.kind === 'riff') {
-                this.ensurePendingCapacity(12);
-                const take = Math.min(12 - this.pendingLength, bytes.byteLength - cursor);
-                this.pending.set(bytes.subarray(cursor, cursor + take), this.pendingLength);
-                this.pendingLength += take;
-                cursor += take;
-                this.bytesConsumed += take;
-                if (this.pendingLength < 12) {
-                    continue;
-                }
-                const view = new DataView(this.pending.buffer, 0, 12);
-                if (view.getUint32(0, true) !== WAV_RIFF_TAG || view.getUint32(8, true) !== WAV_WAVE_TAG) {
-                    throw new Error('Invalid IEEE Float32 WAV header: expected RIFF/WAVE signature');
-                }
-                this.riffEndOffset = view.getUint32(4, true) + 8;
-                this.pendingLength = 0;
-                this.state = { kind: 'chunk-header' };
-                continue;
-            }
-
-            if (this.state.kind === 'chunk-header') {
-                this.ensurePendingCapacity(8);
-                const take = Math.min(8 - this.pendingLength, bytes.byteLength - cursor);
-                this.pending.set(bytes.subarray(cursor, cursor + take), this.pendingLength);
-                this.pendingLength += take;
-                cursor += take;
-                this.bytesConsumed += take;
-                if (this.pendingLength < 8) {
-                    continue;
-                }
-                const view = new DataView(this.pending.buffer, 0, 8);
-                const id = view.getUint32(0, true);
-                const size = view.getUint32(4, true);
-                this.pendingLength = 0;
-
-                if (id === WAV_DATA_TAG) {
-                    if (!this.fmt) {
-                        throw new Error('Invalid IEEE Float32 WAV: data chunk preceded fmt chunk');
-                    }
-                    if (size === 0 || size % this.fmt.blockAlign !== 0) {
-                        throw new Error(`Invalid IEEE Float32 WAV data chunk size: ${String(size)}`);
-                    }
-                    if (this.riffEndOffset !== null && this.riffEndOffset !== this.bytesConsumed + size) {
-                        throw new Error('Invalid IEEE Float32 WAV: RIFF size does not match data chunk extent');
-                    }
-                    const header: Float32WavHeader = {
-                        sampleRate: this.fmt.sampleRate,
-                        numberOfChannels: this.fmt.numberOfChannels,
-                        length: size / this.fmt.blockAlign,
-                        dataSize: size,
-                    };
-                    this.state = { kind: 'data', header, blockAlign: this.fmt.blockAlign, remaining: size };
-                    continue;
-                }
-
-                if (id === WAV_FMT_TAG) {
-                    if (this.fmt !== null) {
-                        throw new Error('Invalid IEEE Float32 WAV: duplicate fmt chunk');
-                    }
-                    if (size !== 16 && size !== 18) {
-                        throw new Error(`Unsupported IEEE Float32 WAV fmt chunk size: ${String(size)}`);
-                    }
-                    this.fmtScratch = new Uint8Array(size);
-                    this.fmtWritten = 0;
-                }
-
-                this.state = { kind: 'chunk-body', id, remaining: size, padByte: size % 2 };
-                continue;
-            }
-
-            if (this.state.kind === 'chunk-body') {
-                if (this.state.remaining > 0) {
-                    const take = Math.min(this.state.remaining, bytes.byteLength - cursor);
-                    if (this.state.id === WAV_FMT_TAG && this.fmtScratch) {
-                        this.fmtScratch.set(bytes.subarray(cursor, cursor + take), this.fmtWritten);
-                        this.fmtWritten += take;
-                    }
-                    this.state.remaining -= take;
-                    cursor += take;
-                    this.bytesConsumed += take;
-                    if (this.state.remaining > 0) {
-                        continue;
-                    }
-                    if (this.state.id === WAV_FMT_TAG && this.fmtScratch) {
-                        this.fmt = parseFmtChunk(this.fmtScratch);
-                        this.fmtScratch = null;
-                    }
-                }
-                if (this.state.padByte > 0) {
-                    const take = Math.min(this.state.padByte, bytes.byteLength - cursor);
-                    this.state.padByte -= take;
-                    cursor += take;
-                    this.bytesConsumed += take;
-                    if (this.state.padByte > 0) {
-                        continue;
-                    }
-                }
-                this.state = { kind: 'chunk-header' };
+                cursor = this.consumeRiff(bytes, cursor);
+            } else if (this.state.kind === 'chunk-header') {
+                cursor = this.consumeChunkHeader(bytes, cursor);
+            } else {
+                cursor = this.consumeChunkBody(this.state, bytes, cursor);
             }
         }
         return cursor;

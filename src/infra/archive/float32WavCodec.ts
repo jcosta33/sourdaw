@@ -86,6 +86,38 @@ function buildFloat32WavHeader(source: Float32PcmSliceSource): Uint8Array<ArrayB
     return header;
 }
 
+async function fillInterleavedBlock(input: {
+    block: Uint8Array<ArrayBuffer>;
+    source: Float32PcmSliceSource;
+    startFrame: number;
+    frameCount: number;
+    checkContinue?: () => void;
+}): Promise<void> {
+    const { block, source, startFrame, frameCount, checkContinue } = input;
+    const channels = source.numberOfChannels;
+    const interleaved = IS_LITTLE_ENDIAN ? new Float32Array(block.buffer) : null;
+    const view = IS_LITTLE_ENDIAN ? null : new DataView(block.buffer);
+
+    for (let channel = 0; channel < channels; channel += 1) {
+        checkContinue?.();
+        const slice = await source.readChannelSlice(channel, startFrame, frameCount);
+        if (slice.length !== frameCount) {
+            throw new Error(
+                `WAV channel ${String(channel)} returned ${String(slice.length)} frames; expected ${String(frameCount)}`
+            );
+        }
+        if (interleaved) {
+            for (let frame = 0; frame < frameCount; frame += 1) {
+                interleaved[frame * channels + channel] = slice[frame] ?? 0;
+            }
+        } else if (view) {
+            for (let frame = 0; frame < frameCount; frame += 1) {
+                view.setFloat32((frame * channels + channel) * 4, slice[frame] ?? 0, true);
+            }
+        }
+    }
+}
+
 export async function streamFloat32Wav(
     source: Float32PcmSliceSource,
     onChunk: (chunk: Uint8Array<ArrayBuffer>) => void | Promise<void>,
@@ -94,8 +126,7 @@ export async function streamFloat32Wav(
     const checkContinue = options.checkContinue;
     checkContinue?.();
     const header = buildFloat32WavHeader(source);
-    const channels = source.numberOfChannels;
-    const blockAlign = channels * Float32Array.BYTES_PER_ELEMENT;
+    const blockAlign = source.numberOfChannels * Float32Array.BYTES_PER_ELEMENT;
     const requestedBlockFrames = options.blockFrames ?? DEFAULT_BLOCK_FRAMES;
     if (!Number.isInteger(requestedBlockFrames) || requestedBlockFrames < 1) {
         throw new Error(`Invalid WAV blockFrames: ${String(requestedBlockFrames)}`);
@@ -121,58 +152,33 @@ export async function streamFloat32Wav(
     for (let startFrame = 0; startFrame < source.length; startFrame += blockFrames) {
         const frameCount = Math.min(blockFrames, source.length - startFrame);
         const block = new Uint8Array(new ArrayBuffer(frameCount * blockAlign));
-
-        if (IS_LITTLE_ENDIAN) {
-            const interleaved = new Float32Array(block.buffer);
-            for (let channel = 0; channel < channels; channel += 1) {
-                checkContinue?.();
-                const slice = await source.readChannelSlice(channel, startFrame, frameCount);
-                if (slice.length !== frameCount) {
-                    throw new Error(
-                        `WAV channel ${String(channel)} returned ${String(slice.length)} frames; expected ${String(frameCount)}`
-                    );
-                }
-                for (let frame = 0; frame < frameCount; frame += 1) {
-                    interleaved[frame * channels + channel] = slice[frame] ?? 0;
-                }
-            }
-        } else {
-            const view = new DataView(block.buffer);
-            for (let channel = 0; channel < channels; channel += 1) {
-                checkContinue?.();
-                const slice = await source.readChannelSlice(channel, startFrame, frameCount);
-                if (slice.length !== frameCount) {
-                    throw new Error(
-                        `WAV channel ${String(channel)} returned ${String(slice.length)} frames; expected ${String(frameCount)}`
-                    );
-                }
-                for (let frame = 0; frame < frameCount; frame += 1) {
-                    view.setFloat32((frame * channels + channel) * 4, slice[frame] ?? 0, true);
-                }
-            }
-        }
-
+        await fillInterleavedBlock({ block, source, startFrame, frameCount, checkContinue });
         await emit(block);
     }
 
     return { byteLength: totalWritten, crc32: crc.digest(), sha256: sha.digest() };
 }
 
-function deinterleaveFrames(
-    raw: Uint8Array,
-    frameCount: number,
-    channels: number,
-    target: CopyToChannelTarget,
-    startFrame: number
-): void {
+function deinterleaveFrames(input: {
+    raw: Uint8Array;
+    frameCount: number;
+    channels: number;
+    target: CopyToChannelTarget;
+    startFrame: number;
+}): void {
+    const { raw, frameCount, channels, target, startFrame } = input;
     const blockAlign = channels * Float32Array.BYTES_PER_ELEMENT;
-    const view = IS_LITTLE_ENDIAN ? null : new DataView(raw.buffer, raw.byteOffset, frameCount * blockAlign);
-    const aligned =
-        IS_LITTLE_ENDIAN && (raw.byteOffset & 3) === 0
-            ? new Float32Array(raw.buffer, raw.byteOffset, frameCount * channels)
-            : null;
-    const scratch =
-        IS_LITTLE_ENDIAN && aligned === null ? new Float32Array(raw.slice(0, frameCount * blockAlign).buffer) : aligned;
+    let scratch: Float32Array | null = null;
+    let view: DataView | null = null;
+    if (IS_LITTLE_ENDIAN) {
+        if ((raw.byteOffset & 3) === 0) {
+            scratch = new Float32Array(raw.buffer, raw.byteOffset, frameCount * channels);
+        } else {
+            scratch = new Float32Array(raw.slice(0, frameCount * blockAlign).buffer);
+        }
+    } else {
+        view = new DataView(raw.buffer, raw.byteOffset, frameCount * blockAlign);
+    }
 
     for (let channel = 0; channel < channels; channel += 1) {
         const channelFrames = new Float32Array(new ArrayBuffer(frameCount * Float32Array.BYTES_PER_ELEMENT));
@@ -236,7 +242,13 @@ export function createFloat32WavStreamDecoder<TBuffer extends CopyToChannelTarge
                 if (remainderLength < blockAlign) {
                     return;
                 }
-                deinterleaveFrames(remainder, 1, header.numberOfChannels, target, frameCursor);
+                deinterleaveFrames({
+                    raw: remainder,
+                    frameCount: 1,
+                    channels: header.numberOfChannels,
+                    target,
+                    startFrame: frameCursor,
+                });
                 frameCursor += 1;
                 remainderLength = 0;
             }
@@ -244,13 +256,13 @@ export function createFloat32WavStreamDecoder<TBuffer extends CopyToChannelTarge
             const completeFrames = Math.floor((chunk.byteLength - cursor) / blockAlign);
             if (completeFrames > 0) {
                 const sliceBytes = completeFrames * blockAlign;
-                deinterleaveFrames(
-                    chunk.subarray(cursor, cursor + sliceBytes),
-                    completeFrames,
-                    header.numberOfChannels,
+                deinterleaveFrames({
+                    raw: chunk.subarray(cursor, cursor + sliceBytes),
+                    frameCount: completeFrames,
+                    channels: header.numberOfChannels,
                     target,
-                    frameCursor
-                );
+                    startFrame: frameCursor,
+                });
                 frameCursor += completeFrames;
                 cursor += sliceBytes;
             }
@@ -276,6 +288,80 @@ export type Float32WavChannelStreamDecoder = {
     finish: () => Promise<Float32WavHeader>;
 };
 
+async function emitSingleChannelFrames(input: {
+    raw: Uint8Array;
+    frameCount: number;
+    channels: number;
+    targetChannel: number;
+    write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
+}): Promise<void> {
+    const { raw, frameCount, channels, targetChannel, write } = input;
+    const out = new Uint8Array(new ArrayBuffer(frameCount * Float32Array.BYTES_PER_ELEMENT));
+    const sampleOffset = targetChannel * Float32Array.BYTES_PER_ELEMENT;
+    const blockAlign = channels * Float32Array.BYTES_PER_ELEMENT;
+    for (let frame = 0; frame < frameCount; frame += 1) {
+        const src = frame * blockAlign + sampleOffset;
+        const dst = frame * Float32Array.BYTES_PER_ELEMENT;
+        out[dst] = raw[src] ?? 0;
+        out[dst + 1] = raw[src + 1] ?? 0;
+        out[dst + 2] = raw[src + 2] ?? 0;
+        out[dst + 3] = raw[src + 3] ?? 0;
+    }
+    await write(out);
+}
+
+async function consumeChannelPcmBytes(input: {
+    chunk: Uint8Array;
+    startCursor: number;
+    header: Float32WavHeader;
+    blockAlign: number;
+    targetChannel: number;
+    remainder: Uint8Array;
+    remainderLength: number;
+    write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
+}): Promise<number> {
+    const { chunk, header, blockAlign, targetChannel, remainder, write } = input;
+    let cursor = input.startCursor;
+    let nextRemainderLength = input.remainderLength;
+
+    if (nextRemainderLength > 0) {
+        const take = Math.min(blockAlign - nextRemainderLength, chunk.byteLength - cursor);
+        remainder.set(chunk.subarray(cursor, cursor + take), nextRemainderLength);
+        nextRemainderLength += take;
+        cursor += take;
+        if (nextRemainderLength < blockAlign) {
+            return nextRemainderLength;
+        }
+        await emitSingleChannelFrames({
+            raw: remainder,
+            frameCount: 1,
+            channels: header.numberOfChannels,
+            targetChannel,
+            write,
+        });
+    }
+
+    const completeFrames = Math.floor((chunk.byteLength - cursor) / blockAlign);
+    if (completeFrames > 0) {
+        const sliceBytes = completeFrames * blockAlign;
+        await emitSingleChannelFrames({
+            raw: chunk.subarray(cursor, cursor + sliceBytes),
+            frameCount: completeFrames,
+            channels: header.numberOfChannels,
+            targetChannel,
+            write,
+        });
+        cursor += sliceBytes;
+    }
+
+    const tailBytes = chunk.byteLength - cursor;
+    if (tailBytes > 0) {
+        remainder.set(chunk.subarray(cursor), 0);
+        return tailBytes;
+    }
+    return 0;
+}
+
 export function createFloat32WavChannelStreamDecoder(
     targetChannel: number,
     write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
@@ -288,24 +374,9 @@ export function createFloat32WavChannelStreamDecoder(
     let remainderLength = 0;
     let validatedChannel = false;
 
-    async function emitChannelFrames(raw: Uint8Array, frameCount: number, channels: number): Promise<void> {
-        const out = new Uint8Array(new ArrayBuffer(frameCount * Float32Array.BYTES_PER_ELEMENT));
-        const sampleOffset = targetChannel * Float32Array.BYTES_PER_ELEMENT;
-        const blockAlign = channels * Float32Array.BYTES_PER_ELEMENT;
-        for (let frame = 0; frame < frameCount; frame += 1) {
-            const src = frame * blockAlign + sampleOffset;
-            const dst = frame * Float32Array.BYTES_PER_ELEMENT;
-            out[dst] = raw[src] ?? 0;
-            out[dst + 1] = raw[src + 1] ?? 0;
-            out[dst + 2] = raw[src + 2] ?? 0;
-            out[dst + 3] = raw[src + 3] ?? 0;
-        }
-        await write(out);
-    }
-
     return {
         async push(chunk: Uint8Array): Promise<void> {
-            let cursor = reader.dataState ? 0 : reader.consume(chunk, 0);
+            const cursor = reader.dataState ? 0 : reader.consume(chunk, 0);
             if (!reader.dataState) {
                 return;
             }
@@ -323,42 +394,27 @@ export function createFloat32WavChannelStreamDecoder(
                 return;
             }
             reader.consumeDataBytes(chunk.byteLength - cursor);
-
-            if (remainderLength > 0) {
-                const take = Math.min(blockAlign - remainderLength, chunk.byteLength - cursor);
-                remainder.set(chunk.subarray(cursor, cursor + take), remainderLength);
-                remainderLength += take;
-                cursor += take;
-                if (remainderLength < blockAlign) {
-                    return;
-                }
-                await emitChannelFrames(remainder, 1, header.numberOfChannels);
-                remainderLength = 0;
-            }
-
-            const completeFrames = Math.floor((chunk.byteLength - cursor) / blockAlign);
-            if (completeFrames > 0) {
-                const sliceBytes = completeFrames * blockAlign;
-                await emitChannelFrames(
-                    chunk.subarray(cursor, cursor + sliceBytes),
-                    completeFrames,
-                    header.numberOfChannels
-                );
-                cursor += sliceBytes;
-            }
-
-            const tailBytes = chunk.byteLength - cursor;
-            if (tailBytes > 0) {
-                remainder.set(chunk.subarray(cursor), 0);
-                remainderLength = tailBytes;
-            }
+            remainderLength = await consumeChannelPcmBytes({
+                chunk,
+                startCursor: cursor,
+                header,
+                blockAlign,
+                targetChannel,
+                remainder,
+                remainderLength,
+                write,
+            });
         },
-        async finish(): Promise<Float32WavHeader> {
-            const header = reader.assertFinished();
-            if (remainderLength !== 0) {
-                throw new Error('Incomplete IEEE Float32 WAV channel stream');
+        finish(): Promise<Float32WavHeader> {
+            try {
+                const header = reader.assertFinished();
+                if (remainderLength !== 0) {
+                    throw new Error('Incomplete IEEE Float32 WAV channel stream');
+                }
+                return Promise.resolve(header);
+            } catch (error) {
+                return Promise.reject(error instanceof Error ? error : new Error(String(error)));
             }
-            return header;
         },
     };
 }

@@ -9,7 +9,7 @@ import {
     type PortableOriginalMediaAsset,
     type PortableProjectManifest,
     type PortableStoredFile,
-} from '../../models/PortableProjectBundle';
+} from './PortableProjectBundle';
 
 const SNAPSHOT_PATH_PATTERN = /^snapshot\.([a-f0-9]{64})\.json$/;
 const DOCUMENT_PATH_PATTERN = /^document\.([a-f0-9]{64})\.automerge$/;
@@ -33,7 +33,7 @@ function parseStoredFile(value: unknown, pathPattern: RegExp, label: string, all
         throw new Error(`Invalid portable manifest ${label} descriptor`);
     }
     const match = pathPattern.exec(path);
-    if (!match || `sha256:${match[1]}` !== contentHash) {
+    if (!match || `sha256:${match[1] ?? ''}` !== String(contentHash)) {
         throw new Error(`Portable manifest ${label} path does not match its content hash: ${path}`);
     }
     if (
@@ -66,6 +66,47 @@ function parseFreezeProjectIds(value: unknown, bufferIdSet: ReadonlySet<string>)
     return parsed;
 }
 
+function parseAssetDimensions(
+    value: Record<string, unknown>,
+    stored: PortableStoredFile
+): { sampleRate: number; numberOfChannels: number; length: number } {
+    const { sampleRate, numberOfChannels, length } = value;
+    if (typeof sampleRate !== 'number' || !Number.isInteger(sampleRate) || sampleRate <= 0) {
+        throw new Error(`Invalid portable manifest sampleRate: ${String(sampleRate)}`);
+    }
+    if (typeof numberOfChannels !== 'number' || !Number.isInteger(numberOfChannels) || numberOfChannels < 1) {
+        throw new Error(`Invalid portable manifest numberOfChannels: ${String(numberOfChannels)}`);
+    }
+    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length <= 0) {
+        throw new Error(`Invalid portable manifest length: ${String(length)}`);
+    }
+    if (computeFloat32WavByteLength(numberOfChannels, length) !== stored.byteLength) {
+        throw new Error(`Portable manifest asset byteLength disagrees with WAV dimensions: ${stored.path}`);
+    }
+    return { sampleRate, numberOfChannels, length };
+}
+
+function parseAssetBufferIds(
+    bufferIds: unknown,
+    path: string,
+    seenBufferIds: Set<string>
+): { parsedBufferIds: string[]; localIds: Set<string> } {
+    if (!Array.isArray(bufferIds) || bufferIds.length === 0) {
+        throw new Error(`Portable manifest asset "${path}" must declare at least one bufferId`);
+    }
+    const parsedBufferIds: string[] = [];
+    const localIds = new Set<string>();
+    for (const bufferId of bufferIds) {
+        if (typeof bufferId !== 'string' || bufferId.length === 0 || seenBufferIds.has(bufferId)) {
+            throw new Error(`Invalid or duplicate portable manifest bufferId: ${String(bufferId)}`);
+        }
+        seenBufferIds.add(bufferId);
+        localIds.add(bufferId);
+        parsedBufferIds.push(bufferId);
+    }
+    return { parsedBufferIds, localIds };
+}
+
 function parseMediaAsset(value: unknown, seenHashes: Set<string>, seenBufferIds: Set<string>): PortableMediaAsset {
     if (!isRecord(value)) {
         throw new Error('Invalid portable manifest asset entry');
@@ -79,32 +120,8 @@ function parseMediaAsset(value: unknown, seenHashes: Set<string>, seenBufferIds:
     }
     seenHashes.add(stored.contentHash);
 
-    const { sampleRate, numberOfChannels, length, bufferIds } = value;
-    if (typeof sampleRate !== 'number' || !Number.isInteger(sampleRate) || sampleRate <= 0) {
-        throw new Error(`Invalid portable manifest sampleRate: ${String(sampleRate)}`);
-    }
-    if (typeof numberOfChannels !== 'number' || !Number.isInteger(numberOfChannels) || numberOfChannels < 1) {
-        throw new Error(`Invalid portable manifest numberOfChannels: ${String(numberOfChannels)}`);
-    }
-    if (typeof length !== 'number' || !Number.isSafeInteger(length) || length <= 0) {
-        throw new Error(`Invalid portable manifest length: ${String(length)}`);
-    }
-    if (computeFloat32WavByteLength(numberOfChannels, length) !== stored.byteLength) {
-        throw new Error(`Portable manifest asset byteLength disagrees with WAV dimensions: ${stored.path}`);
-    }
-    if (!Array.isArray(bufferIds) || bufferIds.length === 0) {
-        throw new Error(`Portable manifest asset "${stored.path}" must declare at least one bufferId`);
-    }
-    const parsedBufferIds: string[] = [];
-    const localIds = new Set<string>();
-    for (const bufferId of bufferIds) {
-        if (typeof bufferId !== 'string' || bufferId.length === 0 || seenBufferIds.has(bufferId)) {
-            throw new Error(`Invalid or duplicate portable manifest bufferId: ${String(bufferId)}`);
-        }
-        seenBufferIds.add(bufferId);
-        localIds.add(bufferId);
-        parsedBufferIds.push(bufferId);
-    }
+    const { sampleRate, numberOfChannels, length } = parseAssetDimensions(value, stored);
+    const { parsedBufferIds, localIds } = parseAssetBufferIds(value.bufferIds, stored.path, seenBufferIds);
 
     const asset: PortableMediaAsset = {
         mode: value.mode,
@@ -147,7 +164,31 @@ function parseOriginalMediaAsset(value: unknown, seenOriginalHashes: Set<string>
     };
 }
 
-export function parsePortableProjectManifest(raw: unknown): PortableProjectManifest {
+function parseMissingBufferIds(rawIds: readonly unknown[], seenBufferIds: Set<string>): string[] {
+    const missingBufferIds: string[] = [];
+    for (const id of rawIds) {
+        if (typeof id !== 'string' || id.length === 0 || seenBufferIds.has(id)) {
+            throw new Error(`Invalid or duplicate missingBufferId in manifest: ${String(id)}`);
+        }
+        seenBufferIds.add(id);
+        missingBufferIds.push(id);
+    }
+    return missingBufferIds;
+}
+
+function parseUnavailableOriginals(rawHashes: readonly unknown[], seenOriginalHashes: Set<string>): string[] {
+    const unavailableOriginals: string[] = [];
+    for (const hash of rawHashes) {
+        if (!isSha256Hash(hash) || seenOriginalHashes.has(hash)) {
+            throw new Error(`Invalid or duplicate unavailableOriginal hash in manifest: ${String(hash)}`);
+        }
+        seenOriginalHashes.add(hash);
+        unavailableOriginals.push(hash);
+    }
+    return unavailableOriginals;
+}
+
+function assertManifestEnvelope(raw: unknown): { envelope: Record<string, unknown>; projectId: string } {
     if (!isRecord(raw)) {
         throw new Error('Portable project manifest must be an object');
     }
@@ -155,48 +196,39 @@ export function parsePortableProjectManifest(raw: unknown): PortableProjectManif
         throw new Error(`Unsupported portable project format: ${String(raw.format)} v${String(raw.version)}`);
     }
     if (typeof raw.projectId !== 'string' || raw.projectId.length === 0) {
-        throw new Error('Portable project manifest is missing projectId');
+        throw new TypeError('Portable project manifest is missing projectId');
     }
-    const snapshot = parseStoredFile(raw.snapshot, SNAPSHOT_PATH_PATTERN, 'snapshot');
-    const document =
-        raw.document === undefined ? undefined : parseStoredFile(raw.document, DOCUMENT_PATH_PATTERN, 'document', true);
+    return { envelope: raw, projectId: raw.projectId };
+}
 
-    if (!Array.isArray(raw.assets) || !Array.isArray(raw.missingBufferIds)) {
-        throw new Error('Portable project manifest is missing assets or missingBufferIds');
+export function parsePortableProjectManifest(raw: unknown): PortableProjectManifest {
+    const { envelope, projectId } = assertManifestEnvelope(raw);
+    const snapshot = parseStoredFile(envelope.snapshot, SNAPSHOT_PATH_PATTERN, 'snapshot');
+    let document: PortableStoredFile | undefined;
+    if (envelope.document !== undefined) {
+        document = parseStoredFile(envelope.document, DOCUMENT_PATH_PATTERN, 'document', true);
     }
-    if (!Array.isArray(raw.originalMedia) || !Array.isArray(raw.unavailableOriginals)) {
-        throw new Error('Portable project manifest is missing originalMedia or unavailableOriginals');
+
+    if (!Array.isArray(envelope.assets) || !Array.isArray(envelope.missingBufferIds)) {
+        throw new TypeError('Portable project manifest is missing assets or missingBufferIds');
+    }
+    if (!Array.isArray(envelope.originalMedia) || !Array.isArray(envelope.unavailableOriginals)) {
+        throw new TypeError('Portable project manifest is missing originalMedia or unavailableOriginals');
     }
 
     const seenAssetHashes = new Set<string>();
     const seenBufferIds = new Set<string>();
-    const assets = raw.assets.map((entry) => parseMediaAsset(entry, seenAssetHashes, seenBufferIds));
-
-    const missingBufferIds: string[] = [];
-    for (const id of raw.missingBufferIds) {
-        if (typeof id !== 'string' || id.length === 0 || seenBufferIds.has(id)) {
-            throw new Error(`Invalid or duplicate missingBufferId in manifest: ${String(id)}`);
-        }
-        seenBufferIds.add(id);
-        missingBufferIds.push(id);
-    }
+    const assets = envelope.assets.map((entry) => parseMediaAsset(entry, seenAssetHashes, seenBufferIds));
+    const missingBufferIds = parseMissingBufferIds(envelope.missingBufferIds, seenBufferIds);
 
     const seenOriginalHashes = new Set<string>();
-    const originalMedia = raw.originalMedia.map((entry) => parseOriginalMediaAsset(entry, seenOriginalHashes));
-
-    const unavailableOriginals: string[] = [];
-    for (const hash of raw.unavailableOriginals) {
-        if (!isSha256Hash(hash) || seenOriginalHashes.has(hash)) {
-            throw new Error(`Invalid or duplicate unavailableOriginal hash in manifest: ${String(hash)}`);
-        }
-        seenOriginalHashes.add(hash);
-        unavailableOriginals.push(hash);
-    }
+    const originalMedia = envelope.originalMedia.map((entry) => parseOriginalMediaAsset(entry, seenOriginalHashes));
+    const unavailableOriginals = parseUnavailableOriginals(envelope.unavailableOriginals, seenOriginalHashes);
 
     const manifest: PortableProjectManifest = {
         format: PORTABLE_BUNDLE_FORMAT,
         version: PORTABLE_BUNDLE_VERSION,
-        projectId: raw.projectId,
+        projectId,
         snapshot,
         assets,
         missingBufferIds,

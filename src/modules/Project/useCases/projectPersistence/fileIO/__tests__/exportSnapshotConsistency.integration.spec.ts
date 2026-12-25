@@ -124,32 +124,6 @@ function deferred<Value>(): {
     return { promise, resolve: resolveDeferred };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
-}
-
-function assertCoherentProjectShape(value: unknown): asserts value is CoherentProjectSnapshot {
-    if (!isRecord(value)) {
-        throw new TypeError('Expected serialized project data');
-    }
-    const meta = value.meta;
-    const arrangement = value.arrangement;
-    const tempoMap = value.tempoMap;
-    if (
-        !isRecord(meta) ||
-        typeof meta.projectId !== 'string' ||
-        typeof meta.name !== 'string' ||
-        !isRecord(arrangement) ||
-        !Array.isArray(arrangement.tracks) ||
-        !Array.isArray(value.markers) ||
-        !isRecord(tempoMap) ||
-        !Array.isArray(tempoMap.changes) ||
-        !isRecord(value.audioBuffers)
-    ) {
-        throw new TypeError('Expected coherent project identity, tracks, markers, tempo, and media');
-    }
-}
-
 function createBrowserFileHandle(writable: FileSystemWritableFileStream): FileSystemFileHandle {
     const name = 'Project_A.sourdaw';
     const handle: FileSystemFileHandle = {

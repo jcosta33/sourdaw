@@ -82,6 +82,71 @@ export function findEndRecordOffset(tail: Uint8Array): number {
     throw new Error('Input is not a supported ZIP archive');
 }
 
+function parseEntryFlagsAndCompression(view: DataView, offset: number): { flags: number; compression: number } {
+    const creator = view.getUint16(offset + 4, true) >>> 8;
+    const unixMode = view.getUint32(offset + 38, true) >>> 16;
+    if (creator === UNIX_CREATOR && (unixMode & UNIX_FILE_TYPE_MASK) === UNIX_SYMLINK_TYPE) {
+        throw new Error('ZIP symbolic links are not allowed');
+    }
+    const flags = view.getUint16(offset + 8, true);
+    if ((flags & ENCRYPTED_FLAG) !== 0) {
+        throw new Error('ZIP encrypted entries are not allowed');
+    }
+    if ((flags & DATA_DESCRIPTOR_FLAG) !== 0) {
+        throw new Error('ZIP data-descriptor entries are not supported');
+    }
+    const compression = view.getUint16(offset + 10, true);
+    if (compression !== STORE_METHOD) {
+        throw new Error(`Unsupported ZIP compression method: ${String(compression)}`);
+    }
+    return { flags, compression };
+}
+
+function parseSingleCentralDirectoryEntry(
+    centralBytes: Uint8Array,
+    view: DataView,
+    offset: number,
+    archiveSize: number
+): { entry: RandomAccessZipEntry; nextOffset: number } {
+    if (offset + CENTRAL_ENTRY_BYTES > centralBytes.byteLength) {
+        throw new Error('ZIP central directory entry extends beyond bounds');
+    }
+    if (view.getUint32(offset, true) !== CENTRAL_ENTRY_SIGNATURE) {
+        throw new Error('ZIP central directory entry signature is invalid');
+    }
+    const { flags, compression } = parseEntryFlagsAndCompression(view, offset);
+    const crc32 = view.getUint32(offset + 16, true);
+    const compressedSize = view.getUint32(offset + 20, true);
+    const uncompressedSize = view.getUint32(offset + 24, true);
+    if (compressedSize !== uncompressedSize) {
+        throw new Error('ZIP STORE entry compressed and uncompressed sizes disagree');
+    }
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const recordBytes = CENTRAL_ENTRY_BYTES + nameLength + extraLength + commentLength;
+    if (offset + recordBytes > centralBytes.byteLength) {
+        throw new Error('ZIP central directory entry extends beyond bounds');
+    }
+    const nameBytes = centralBytes.slice(offset + CENTRAL_ENTRY_BYTES, offset + CENTRAL_ENTRY_BYTES + nameLength);
+    const path = strFromU8(nameBytes, (flags & UTF8_FLAG) === 0);
+    validatePath(path);
+    if (!path.endsWith('/') && NESTED_ARCHIVE_EXTENSION.test(path)) {
+        throw new Error(`Nested archive entries are not allowed: ${path}`);
+    }
+    if (uncompressedSize > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+        throw new Error(`ZIP entry exceeds uncompressed byte limit: ${path}`);
+    }
+    const localHeaderOffset = view.getUint32(offset + 42, true);
+    if (localHeaderOffset + LOCAL_ENTRY_BYTES > archiveSize) {
+        throw new Error(`ZIP local header extends beyond archive bounds: ${path}`);
+    }
+    return {
+        entry: { path, nameBytes, flags, compression, crc32, compressedSize, uncompressedSize, localHeaderOffset },
+        nextOffset: offset + recordBytes,
+    };
+}
+
 export function parseCentralDirectory(
     centralBytes: Uint8Array,
     entryCount: number,
@@ -94,74 +159,17 @@ export function parseCentralDirectory(
     let totalUncompressed = 0;
 
     for (let index = 0; index < entryCount; index += 1) {
-        if (offset + CENTRAL_ENTRY_BYTES > centralBytes.byteLength) {
-            throw new Error('ZIP central directory entry extends beyond bounds');
+        const { entry, nextOffset } = parseSingleCentralDirectoryEntry(centralBytes, view, offset, archiveSize);
+        if (entries.has(entry.path)) {
+            throw new Error(`Duplicate ZIP entry path: ${entry.path}`);
         }
-        if (view.getUint32(offset, true) !== CENTRAL_ENTRY_SIGNATURE) {
-            throw new Error('ZIP central directory entry signature is invalid');
-        }
-        const creator = view.getUint16(offset + 4, true) >>> 8;
-        const unixMode = view.getUint32(offset + 38, true) >>> 16;
-        if (creator === UNIX_CREATOR && (unixMode & UNIX_FILE_TYPE_MASK) === UNIX_SYMLINK_TYPE) {
-            throw new Error('ZIP symbolic links are not allowed');
-        }
-        const flags = view.getUint16(offset + 8, true);
-        if ((flags & ENCRYPTED_FLAG) !== 0) {
-            throw new Error('ZIP encrypted entries are not allowed');
-        }
-        if ((flags & DATA_DESCRIPTOR_FLAG) !== 0) {
-            throw new Error('ZIP data-descriptor entries are not supported');
-        }
-        const compression = view.getUint16(offset + 10, true);
-        if (compression !== STORE_METHOD) {
-            throw new Error(`Unsupported ZIP compression method: ${String(compression)}`);
-        }
-        const crc32 = view.getUint32(offset + 16, true);
-        const compressedSize = view.getUint32(offset + 20, true);
-        const uncompressedSize = view.getUint32(offset + 24, true);
-        if (compressedSize !== uncompressedSize) {
-            throw new Error('ZIP STORE entry compressed and uncompressed sizes disagree');
-        }
-        const nameLength = view.getUint16(offset + 28, true);
-        const extraLength = view.getUint16(offset + 30, true);
-        const commentLength = view.getUint16(offset + 32, true);
-        const recordBytes = CENTRAL_ENTRY_BYTES + nameLength + extraLength + commentLength;
-        if (offset + recordBytes > centralBytes.byteLength) {
-            throw new Error('ZIP central directory entry extends beyond bounds');
-        }
-        const nameBytes = centralBytes.slice(offset + CENTRAL_ENTRY_BYTES, offset + CENTRAL_ENTRY_BYTES + nameLength);
-        const path = strFromU8(nameBytes, (flags & UTF8_FLAG) === 0);
-        validatePath(path);
-        if (entries.has(path)) {
-            throw new Error(`Duplicate ZIP entry path: ${path}`);
-        }
-        if (!path.endsWith('/') && NESTED_ARCHIVE_EXTENSION.test(path)) {
-            throw new Error(`Nested archive entries are not allowed: ${path}`);
-        }
-        if (uncompressedSize > MAX_ENTRY_UNCOMPRESSED_BYTES) {
-            throw new Error(`ZIP entry exceeds uncompressed byte limit: ${path}`);
-        }
-        totalUncompressed += uncompressedSize;
+        totalUncompressed += entry.uncompressedSize;
         if (totalUncompressed > MAX_GUARDED_ZIP_BYTES) {
             throw new Error('ZIP total uncompressed bytes exceed the archive limit');
         }
-        const localHeaderOffset = view.getUint32(offset + 42, true);
-        if (localHeaderOffset + LOCAL_ENTRY_BYTES > archiveSize) {
-            throw new Error(`ZIP local header extends beyond archive bounds: ${path}`);
-        }
-
-        entries.set(path, {
-            path,
-            nameBytes,
-            flags,
-            compression,
-            crc32,
-            compressedSize,
-            uncompressedSize,
-            localHeaderOffset,
-        });
-        entryOrder.push(path);
-        offset += recordBytes;
+        entries.set(entry.path, entry);
+        entryOrder.push(entry.path);
+        offset = nextOffset;
     }
 
     if (offset !== centralBytes.byteLength) {

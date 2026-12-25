@@ -74,6 +74,64 @@ function mapNote(note: { pitch: number; startBeat: number; duration: number; vel
     };
 }
 
+function resolveAudioClipAsset(input: {
+    parsedClip: DawProjectParsedClip;
+    bufferIdsByPath: Map<string, string>;
+    assetHashesByPath: Map<string, string> | undefined;
+    trackName: string;
+    warnings?: DawProjectImportWarning[];
+}): { bufferId: string | undefined; assetHash: string | undefined } {
+    const { parsedClip, bufferIdsByPath, assetHashesByPath, trackName, warnings } = input;
+    const isReference = parsedClip.audioAssetMode === 'reference';
+    const assetPath = parsedClip.audioAssetPath;
+    const bufferId = !isReference && assetPath ? bufferIdsByPath.get(assetPath) : undefined;
+    if (!bufferId) {
+        warnings?.push({
+            kind: 'missing-audio',
+            name: parsedClip.name,
+            sourceType: 'Clip',
+            sourceId: parsedClip.sourceId ?? assetPath,
+            context: trackName,
+            handling: 'dropped',
+            sourceOrder: parsedClip.sourceOrder ?? -1,
+        });
+    }
+    const assetHash = bufferId && assetPath ? assetHashesByPath?.get(assetPath) : undefined;
+    return { bufferId, assetHash };
+}
+
+function mapAudioClip(input: {
+    parsedClip: DawProjectParsedClip;
+    trackId: string;
+    bufferIdsByPath: Map<string, string>;
+    assetHashesByPath: Map<string, string> | undefined;
+    trackName: string;
+    warnings?: DawProjectImportWarning[];
+}): ProjectClip {
+    const { parsedClip, trackId } = input;
+    const { bufferId, assetHash } = resolveAudioClipAsset(input);
+    const clip: ProjectClip = {
+        id: parsedClip.id,
+        trackId,
+        name: parsedClip.name,
+        startBeat: parsedClip.startBeat,
+        endBeat: parsedClip.endBeat,
+        type: 'audio',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '',
+        locked: false,
+        muted: parsedClip.muted ?? false,
+        bufferId,
+        sampleStartBeat: parsedClip.playStartBeat ?? 0,
+    };
+    if (assetHash !== undefined) {
+        clip.assetHash = assetHash;
+    }
+    return clip;
+}
+
 function mapClip(
     parsedClip: DawProjectParsedClip,
     trackId: string,
@@ -83,42 +141,10 @@ function mapClip(
     warnings?: DawProjectImportWarning[]
 ): { clip: ProjectClip; notes: ProjectMidiNote[] } {
     if (parsedClip.type === 'audio') {
-        const isReference = parsedClip.audioAssetMode === 'reference';
-        const bufferId =
-            !isReference && parsedClip.audioAssetPath ? bufferIdsByPath.get(parsedClip.audioAssetPath) : undefined;
-        if (!bufferId) {
-            warnings?.push({
-                kind: 'missing-audio',
-                name: parsedClip.name,
-                sourceType: 'Clip',
-                sourceId: parsedClip.sourceId ?? parsedClip.audioAssetPath,
-                context: trackName,
-                handling: 'dropped',
-                sourceOrder: parsedClip.sourceOrder ?? -1,
-            });
-        }
-        const assetHash =
-            bufferId && parsedClip.audioAssetPath ? assetHashesByPath?.get(parsedClip.audioAssetPath) : undefined;
-        const clip: ProjectClip = {
-            id: parsedClip.id,
-            trackId,
-            name: parsedClip.name,
-            startBeat: parsedClip.startBeat,
-            endBeat: parsedClip.endBeat,
-            type: 'audio',
-            fadeInBeats: 0,
-            fadeOutBeats: 0,
-            gain: 1,
-            color: '',
-            locked: false,
-            muted: parsedClip.muted ?? false,
-            bufferId,
-            sampleStartBeat: parsedClip.playStartBeat ?? 0,
+        return {
+            clip: mapAudioClip({ parsedClip, trackId, bufferIdsByPath, assetHashesByPath, trackName, warnings }),
+            notes: [],
         };
-        if (assetHash !== undefined) {
-            clip.assetHash = assetHash;
-        }
-        return { clip, notes: [] };
     }
 
     const notes = (parsedClip.notes ?? []).map(mapNote);
@@ -154,6 +180,62 @@ type MapTrackInput = {
     warnings?: DawProjectImportWarning[];
 };
 
+function pushDeviceWarning(input: {
+    device: ProjectDevice;
+    rawType: string;
+    source: NonNullable<DawProjectParsedTrack['deviceSources']>[number] | undefined;
+    trackName: string;
+    warnings: DawProjectImportWarning[];
+}): void {
+    const { device, rawType, source, trackName, warnings } = input;
+    if (device.type === 'builtin-gain' && !PASS_THROUGH_DEVICE_TYPES.has(rawType.toLowerCase())) {
+        const warning: DawProjectImportWarning = {
+            kind: 'unsupported-device',
+            name: source?.name ?? rawType,
+            sourceType: source?.sourceType ?? rawType,
+            sourceId: source?.sourceId,
+            context: trackName,
+            handling: 'substituted',
+            sourceOrder: source?.sourceOrder ?? -1,
+        };
+        if (source?.hasSettings) {
+            warning.details = ['settings'];
+        }
+        warnings.push(warning);
+        return;
+    }
+    if (source?.hasSettings) {
+        warnings.push({
+            kind: 'unsupported-device-settings',
+            name: source.name,
+            sourceType: source.sourceType,
+            sourceId: source.sourceId,
+            context: trackName,
+            handling: 'dropped',
+            sourceOrder: source.sourceOrder,
+        });
+    }
+}
+
+function mapTrackDevice(
+    rawType: string,
+    index: number,
+    parsed: DawProjectParsedTrack,
+    warnings?: DawProjectImportWarning[]
+): ProjectDevice {
+    const device = normalizeDeviceType(rawType);
+    if (warnings) {
+        pushDeviceWarning({
+            device,
+            rawType,
+            source: parsed.deviceSources?.[index],
+            trackName: parsed.name,
+            warnings,
+        });
+    }
+    return device;
+}
+
 function mapTrack({ parsed, bufferIdsByPath, assetHashesByPath, masterTrackId, warnings }: MapTrackInput): {
     track: ProjectTrack;
     notesByClipId: Record<string, ProjectMidiNote[]>;
@@ -179,36 +261,7 @@ function mapTrack({ parsed, bufferIdsByPath, assetHashesByPath, masterTrackId, w
                       parameterValues: {},
                   },
               ]
-            : parsed.deviceTypes.map((rawType, index) => {
-                  const device = normalizeDeviceType(rawType);
-                  const source = parsed.deviceSources?.[index];
-                  if (device.type === 'builtin-gain' && !PASS_THROUGH_DEVICE_TYPES.has(rawType.toLowerCase())) {
-                      const warning: DawProjectImportWarning = {
-                          kind: 'unsupported-device',
-                          name: source?.name ?? rawType,
-                          sourceType: source?.sourceType ?? rawType,
-                          sourceId: source?.sourceId,
-                          context: parsed.name,
-                          handling: 'substituted',
-                          sourceOrder: source?.sourceOrder ?? -1,
-                      };
-                      if (source?.hasSettings) {
-                          warning.details = ['settings'];
-                      }
-                      warnings?.push(warning);
-                  } else if (source?.hasSettings) {
-                      warnings?.push({
-                          kind: 'unsupported-device-settings',
-                          name: source.name,
-                          sourceType: source.sourceType,
-                          sourceId: source.sourceId,
-                          context: parsed.name,
-                          handling: 'dropped',
-                          sourceOrder: source.sourceOrder,
-                      });
-                  }
-                  return device;
-              });
+            : parsed.deviceTypes.map((rawType, index) => mapTrackDevice(rawType, index, parsed, warnings));
 
     const altId = `${parsed.id}-alt-default`;
     const alternatives: ProjectTrackAlternative[] = [{ id: altId, name: 'Alternative 1', clips: [] }];

@@ -113,27 +113,30 @@ function stripEmbeddedAudioBuffers(snapshot: ProjectData): ProjectData {
     return rest;
 }
 
-export async function writePortableProjectBundle(
-    input: WritePortableProjectBundleInput
-): Promise<PortableProjectManifest> {
-    const {
-        projectId,
-        snapshot,
-        audioBuffers,
-        missingBufferIds,
-        originalMedia,
-        unavailableOriginals,
-        rootDocumentBytes,
-        sink,
-        maxChunkBytes,
-        checkContinue,
-    } = input;
-
-    if (!projectId) {
-        throw new Error('Portable project export requires a non-empty projectId');
+function mergeDuplicateAudioAsset(
+    existing: PortableMediaAsset,
+    bufferId: string,
+    source: PortableAudioExportSource
+): void {
+    if (
+        existing.sampleRate !== source.sampleRate ||
+        existing.numberOfChannels !== source.numberOfChannels ||
+        existing.length !== source.length
+    ) {
+        throw new Error(`Hash collision or format mismatch for audio buffer "${bufferId}"`);
     }
+    existing.bufferIds.push(bufferId);
+    if (source.freezeProjectId !== undefined) {
+        existing.freezeProjectIds ??= {};
+        existing.freezeProjectIds[bufferId] = source.freezeProjectId;
+    }
+}
 
-    const zip = createStreamingStoreZipWriter({ sink, maxChunkBytes, checkContinue });
+async function writeAudioAssets(
+    zip: ReturnType<typeof createStreamingStoreZipWriter>,
+    audioBuffers: Record<string, PortableAudioExportSource>,
+    checkContinue?: () => void
+): Promise<PortableMediaAsset[]> {
     const assets: PortableMediaAsset[] = [];
     const assetsByHash = new Map<string, PortableMediaAsset>();
 
@@ -145,18 +148,7 @@ export async function writePortableProjectBundle(
         const summary = await streamFloat32Wav(source, () => undefined, { checkContinue });
         const existing = assetsByHash.get(summary.sha256);
         if (existing) {
-            if (
-                existing.sampleRate !== source.sampleRate ||
-                existing.numberOfChannels !== source.numberOfChannels ||
-                existing.length !== source.length
-            ) {
-                throw new Error(`Hash collision or format mismatch for audio buffer "${bufferId}"`);
-            }
-            existing.bufferIds.push(bufferId);
-            if (source.freezeProjectId !== undefined) {
-                existing.freezeProjectIds ??= {};
-                existing.freezeProjectIds[bufferId] = source.freezeProjectId;
-            }
+            mergeDuplicateAudioAsset(existing, bufferId, source);
             continue;
         }
 
@@ -189,11 +181,19 @@ export async function writePortableProjectBundle(
         assets.push(asset);
     }
 
+    return assets;
+}
+
+async function writeOriginalMediaAssets(
+    zip: ReturnType<typeof createStreamingStoreZipWriter>,
+    originalMedia: ReadonlyMap<string, Blob>,
+    checkContinue?: () => void
+): Promise<PortableOriginalMediaAsset[]> {
     const originalEntries: PortableOriginalMediaAsset[] = [];
     for (const [assetHash, blob] of originalMedia) {
         checkContinue?.();
         if (!isSha256Hash(assetHash)) {
-            throw new Error(`Invalid original media hash: ${assetHash}`);
+            throw new Error(`Invalid original media hash: ${String(assetHash)}`);
         }
         const summary = await measureBlob(blob, checkContinue);
         if (summary.sha256 !== assetHash) {
@@ -211,6 +211,31 @@ export async function writePortableProjectBundle(
             byteLength: summary.byteLength,
         });
     }
+    return originalEntries;
+}
+
+export async function writePortableProjectBundle(
+    input: WritePortableProjectBundleInput
+): Promise<PortableProjectManifest> {
+    const {
+        projectId,
+        snapshot,
+        audioBuffers,
+        missingBufferIds,
+        originalMedia,
+        unavailableOriginals,
+        rootDocumentBytes,
+        sink,
+        maxChunkBytes,
+        checkContinue,
+    } = input;
+    if (!projectId) {
+        throw new Error('Portable project export requires a non-empty projectId');
+    }
+
+    const zip = createStreamingStoreZipWriter({ sink, maxChunkBytes, checkContinue });
+    const assets = await writeAudioAssets(zip, audioBuffers, checkContinue);
+    const originalEntries = await writeOriginalMediaAssets(zip, originalMedia, checkContinue);
 
     let documentFile: PortableStoredFile | undefined;
     if (rootDocumentBytes !== null) {

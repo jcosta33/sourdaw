@@ -35,8 +35,6 @@ import { parseDawProject } from '../parseDawProject';
 import { parseProjectXml } from '../parseProjectXml';
 import { serializeProjectXml } from '../serializeProjectXml';
 
-import type { ProjectData } from '../projectDataContract';
-
 function createAudioBuffer(samples: Float32Array): AudioBuffer {
     return {
         sampleRate: 48_000,
@@ -139,7 +137,7 @@ describe('DAWproject content-addressed audio and external reference mode', () =>
                 mixer: { master: { gain: 1, pan: 0 }, buses: [] },
                 markers: [],
                 history: { checkpoints: [] },
-            } as ProjectData,
+            },
             audioPathByBufferId: new Map([['b1', 'audio/abc.wav']]),
         });
         expect(xml).toContain('<File path="audio/abc.wav" external="false"/>');
@@ -164,7 +162,7 @@ describe('DAWproject content-addressed audio and external reference mode', () =>
             warnings,
         });
         expect(mapped.arrangement.tracks.find((t) => t.id !== 'master')?.clips[0]?.bufferId).toBeUndefined();
-        expect(warnings?.some((w) => w.kind === 'missing-audio')).toBe(true);
+        expect(warnings.some((w) => w.kind === 'missing-audio')).toBe(true);
     });
 
     it('deduplicates identical WAV bytes, exports evicted buffers, verifies content-addressed hashes, and propagates assetHash', async () => {

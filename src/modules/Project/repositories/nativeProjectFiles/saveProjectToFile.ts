@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import {
     abortExportFiles,
     appendExportFile,
@@ -32,11 +33,11 @@ export async function saveProjectToFile(
         return 'rejected-stale';
     }
     const token = await beginExportFile(path);
-    const checkContinue = (): void => {
+    function checkContinue(): void {
         if (!shouldWrite()) {
             throw new ExportWriteStaleError('Project export became stale during native write');
         }
-    };
+    }
     let committed = false;
     try {
         checkContinue();
@@ -60,8 +61,8 @@ export async function saveProjectToFile(
         if (!committed) {
             try {
                 await abortExportFiles([token]);
-            } catch {
-                // Best-effort abort so the original error is preserved.
+            } catch (abortError) {
+                logger.warn('[saveProjectToFile] Failed to abort native export transaction', { path, abortError });
             }
         }
         if (error instanceof ExportWriteStaleError) {

@@ -12372,7 +12372,7 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1
@@ -14394,7 +14394,7 @@
     },
     "src/modules/PluginHost/useCases/pluginLifecycle/__tests__/externalPluginPendingRestore.capture.integration.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
-            "count": 4
+            "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
@@ -14848,11 +14848,6 @@
             "count": 2
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/useCases/projectPersistence/fileIO/exportProjectFile.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
@@ -18256,9 +18251,6 @@
         }
     },
     "tests/e2e/pianoRollDockAcceptance.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 1
         }

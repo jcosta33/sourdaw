@@ -4,9 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashBytesSha256 } from '#/infra/archive/contentHash';
 import { createCrc32 } from '#/infra/archive/crc32';
 import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingStoreZipWriter';
-import { blobToRandomAccessZipSource, readRandomAccessZip } from '#/infra/archive/readRandomAccessZip';
 
-import { concatBundleChunks } from '../../../../__tests__/portableBundleTestHelper';
+import { concatBundleChunks, readPortableBundleBlob } from '../../../../__tests__/portableBundleTestHelper';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { buildPortableSourdawFile } from '../../helpers/__tests__/buildPortableSourdawFile';
@@ -158,16 +157,19 @@ async function rewriteManifest(
     file: File,
     transform: (manifest: PortableProjectManifest) => PortableProjectManifest
 ): Promise<File> {
-    const zip = await readRandomAccessZip(blobToRandomAccessZipSource(file));
-    const manifestBytes = await zip.readEntryBytes('manifest.json');
-    const manifest = transform(JSON.parse(new TextDecoder().decode(manifestBytes)) as PortableProjectManifest);
+    const bundle = await readPortableBundleBlob(file);
+    const manifest = transform(bundle.manifest);
     const chunks: Uint8Array<ArrayBuffer>[] = [];
-    const writer = createStreamingStoreZipWriter({ sink: (chunk) => void chunks.push(chunk) });
-    for (const path of zip.entryOrder) {
+    const writer = createStreamingStoreZipWriter({
+        sink: (chunk) => {
+            chunks.push(chunk);
+        },
+    });
+    for (const path of bundle.entryOrder) {
         if (path === 'manifest.json') {
             continue;
         }
-        const entryBytes = await zip.readEntryBytes(path);
+        const entryBytes = await bundle.zip.readEntryBytes(path);
         const crc = createCrc32();
         crc.update(entryBytes);
         await writer.beginEntry({ path, byteLength: entryBytes.byteLength, crc32: crc.digest() });

@@ -6,6 +6,7 @@ import {
     installNativePreparationWorker,
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
+import { blobToRandomAccessZipSource, readRandomAccessZip } from '#/infra/archive/readRandomAccessZip';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
     installTransactionalIndexedDb,
@@ -13,7 +14,6 @@ import {
 } from '#/infra/testing/installTransactionalIndexedDb';
 import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
 
-import { readPortableBundleBlob } from '#/modules/Project/__tests__/portableBundleTestHelper';
 import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
 
 beforeEach(() => {
@@ -420,8 +420,23 @@ describe('external plugin capture while saved-state restore is pending (issue 36
         if (!(blob instanceof Blob)) {
             throw new TypeError('Expected the real browser export serializer to produce a Blob');
         }
-        const bundle = await readPortableBundleBlob(blob);
-        const chunk = serializedDeviceChunk(bundle.snapshot as PersistedSnapshot);
+        const zip = await readRandomAccessZip(blobToRandomAccessZipSource(blob));
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        const manifestRaw: unknown = JSON.parse(decoder.decode(await zip.readEntryBytes('manifest.json')));
+        if (
+            typeof manifestRaw !== 'object' ||
+            manifestRaw === null ||
+            !('snapshot' in manifestRaw) ||
+            typeof manifestRaw.snapshot !== 'object' ||
+            manifestRaw.snapshot === null ||
+            !('path' in manifestRaw.snapshot) ||
+            typeof manifestRaw.snapshot.path !== 'string'
+        ) {
+            throw new Error('Expected valid portable manifest snapshot path');
+        }
+        const snapshotRaw: unknown = JSON.parse(decoder.decode(await zip.readEntryBytes(manifestRaw.snapshot.path)));
+        const snapshot = snapshotRaw as PersistedSnapshot;
+        const chunk = serializedDeviceChunk(snapshot);
         expect(chunk).toBe(originalChunk);
         expectNoAutomaticReplacement(EXPORT_INSTANCE_ID);
     }, 20_000);

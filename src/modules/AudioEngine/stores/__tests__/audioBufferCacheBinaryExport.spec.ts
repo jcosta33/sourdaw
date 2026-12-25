@@ -39,7 +39,7 @@ function openAudioDb(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
         const req = indexedDB.open(AUDIO_BUFFER_DATABASE_NAME);
         req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        req.onerror = () => reject(req.error ?? new Error('Failed to open audio IndexedDB'));
     });
 }
 
@@ -49,7 +49,7 @@ function writeIdbRow(db: IDBDatabase, id: string, data: unknown, metadata: unkno
         tx.objectStore(AUDIO_BUFFER_PCM_STORE).put(data, id);
         tx.objectStore(AUDIO_BUFFER_METADATA_STORE).put(metadata, id);
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to write audio IndexedDB row'));
     });
 }
 

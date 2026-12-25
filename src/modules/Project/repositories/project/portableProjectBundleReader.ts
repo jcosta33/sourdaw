@@ -6,7 +6,7 @@ import {
     type RandomAccessZipSource,
 } from '#/infra/archive/readRandomAccessZip';
 
-import { parsePortableProjectManifest } from './portableProjectBundleManifest';
+import { parsePortableProjectManifest } from '../../models/PortableProjectManifestParser';
 
 import type {
     PortableMediaAsset,
@@ -93,11 +93,11 @@ function createZipDurabilitySource(
             isCurrent: () => boolean,
             write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
         ): Promise<void> {
-            const checkCurrent = (): void => {
+            function checkCurrent(): void {
                 if (!isCurrent()) {
                     throw new Error('Portable bundle durability read was superseded');
                 }
-            };
+            }
             const sha = createSha256Hasher();
             const decoder = createFloat32WavChannelStreamDecoder(channel, async (bytes) => {
                 checkCurrent();
@@ -127,15 +127,127 @@ function createZipDurabilitySource(
     };
 }
 
+type AttachBufferOwnershipInput = {
+    asset: PortableMediaAsset;
+    buffer: AudioBuffer;
+    decodedAudioBuffers: Record<string, AudioBuffer>;
+    decodedFreezeProjectIds: Record<string, number>;
+    durabilitySource?: PortableBundleDurabilitySource;
+    decodedDurabilitySources?: Record<string, PortableBundleDurabilitySource>;
+};
+
+function attachBufferOwnership({
+    asset,
+    buffer,
+    decodedAudioBuffers,
+    decodedFreezeProjectIds,
+    durabilitySource,
+    decodedDurabilitySources,
+}: AttachBufferOwnershipInput): void {
+    for (const bufferId of asset.bufferIds) {
+        decodedAudioBuffers[bufferId] = buffer;
+        const owner = asset.freezeProjectIds?.[bufferId];
+        if (owner !== undefined) {
+            decodedFreezeProjectIds[bufferId] = owner;
+        } else if (durabilitySource && decodedDurabilitySources) {
+            decodedDurabilitySources[bufferId] = durabilitySource;
+        }
+    }
+}
+
+async function resolveReferencedAudioAsset<TProjectData>(
+    asset: PortableMediaAsset,
+    options: ReadPortableProjectBundleOptions<TProjectData>,
+    checkContinue: () => void
+): Promise<AudioBuffer | null> {
+    const resolved = options.resolveReference ? await options.resolveReference(asset, checkContinue) : null;
+    if (!resolved) {
+        return null;
+    }
+    if (
+        resolved.sampleRate !== asset.sampleRate ||
+        resolved.numberOfChannels !== asset.numberOfChannels ||
+        resolved.length !== asset.length
+    ) {
+        throw new Error(`Referenced audio asset dimensions disagree with manifest: ${asset.path}`);
+    }
+    return resolved;
+}
+
+async function decodeManifestAudioAssets<TProjectData>(
+    zip: RandomAccessZipReader,
+    assets: readonly PortableMediaAsset[],
+    options: ReadPortableProjectBundleOptions<TProjectData>,
+    checkContinue: () => void
+): Promise<{
+    decodedAudioBuffers: Record<string, AudioBuffer>;
+    decodedDurabilitySources: Record<string, PortableBundleDurabilitySource>;
+    decodedFreezeProjectIds: Record<string, number>;
+    unresolvedReferenceBufferIds: string[];
+}> {
+    const decodedAudioBuffers: Record<string, AudioBuffer> = {};
+    const decodedDurabilitySources: Record<string, PortableBundleDurabilitySource> = {};
+    const decodedFreezeProjectIds: Record<string, number> = {};
+    const unresolvedReferenceBufferIds: string[] = [];
+
+    for (const asset of assets) {
+        checkContinue();
+        if (asset.mode === 'reference') {
+            const resolved = await resolveReferencedAudioAsset(asset, options, checkContinue);
+            if (!resolved) {
+                unresolvedReferenceBufferIds.push(...asset.bufferIds);
+                continue;
+            }
+            attachBufferOwnership({ asset, buffer: resolved, decodedAudioBuffers, decodedFreezeProjectIds });
+            continue;
+        }
+
+        const entry = zip.entries.get(asset.path);
+        if (!entry || entry.uncompressedSize !== asset.byteLength) {
+            throw new Error(`Portable bundle audio asset missing or size mismatch: ${asset.path}`);
+        }
+        const sha = createSha256Hasher();
+        const decoder = createFloat32WavStreamDecoder(options.createAudioBuffer);
+        await zip.streamEntry(
+            asset.path,
+            (chunk) => {
+                checkContinue();
+                sha.update(chunk);
+                decoder.push(chunk);
+            },
+            { windowBytes: STREAM_WINDOW_BYTES, checkContinue }
+        );
+        const { buffer, header } = decoder.finish();
+        if (
+            sha.digest() !== asset.contentHash ||
+            header.sampleRate !== asset.sampleRate ||
+            header.numberOfChannels !== asset.numberOfChannels ||
+            header.length !== asset.length
+        ) {
+            throw new Error(`Portable bundle audio asset failed verification: ${asset.path}`);
+        }
+        attachBufferOwnership({
+            asset,
+            buffer,
+            decodedAudioBuffers,
+            decodedFreezeProjectIds,
+            durabilitySource: createZipDurabilitySource(zip, asset),
+            decodedDurabilitySources,
+        });
+    }
+
+    return { decodedAudioBuffers, decodedDurabilitySources, decodedFreezeProjectIds, unresolvedReferenceBufferIds };
+}
+
 export async function readPortableProjectBundle<TProjectData>(
     source: RandomAccessZipSource,
     options: ReadPortableProjectBundleOptions<TProjectData>
 ): Promise<PortableProjectBundleResult<TProjectData>> {
-    const checkContinue = (): void => {
+    function checkContinue(): void {
         if (options.shouldContinue?.() === false) {
             throw new Error('Portable project bundle read was superseded');
         }
-    };
+    }
 
     const zip = await readRandomAccessZip(source, { checkContinue });
     if (!zip.entries.has('manifest.json')) {
@@ -168,75 +280,11 @@ export async function readPortableProjectBundle<TProjectData>(
     }
     assertExactCoverage(expectedOriginalHashes, describedOriginalHashes, 'original media');
 
-    const rootDocumentBytes = manifest.document
-        ? await readVerifiedEntry(zip, manifest.document, MAX_DOCUMENT_BYTES, checkContinue)
-        : null;
-
-    const decodedAudioBuffers: Record<string, AudioBuffer> = {};
-    const decodedDurabilitySources: Record<string, PortableBundleDurabilitySource> = {};
-    const decodedFreezeProjectIds: Record<string, number> = {};
-    const unresolvedReferenceBufferIds: string[] = [];
-
-    for (const asset of manifest.assets) {
-        checkContinue();
-        if (asset.mode === 'reference') {
-            const resolved = options.resolveReference ? await options.resolveReference(asset, checkContinue) : null;
-            if (!resolved) {
-                unresolvedReferenceBufferIds.push(...asset.bufferIds);
-                continue;
-            }
-            if (
-                resolved.sampleRate !== asset.sampleRate ||
-                resolved.numberOfChannels !== asset.numberOfChannels ||
-                resolved.length !== asset.length
-            ) {
-                throw new Error(`Referenced audio asset dimensions disagree with manifest: ${asset.path}`);
-            }
-            for (const bufferId of asset.bufferIds) {
-                decodedAudioBuffers[bufferId] = resolved;
-                const owner = asset.freezeProjectIds?.[bufferId];
-                if (owner !== undefined) {
-                    decodedFreezeProjectIds[bufferId] = owner;
-                }
-            }
-            continue;
-        }
-
-        const entry = zip.entries.get(asset.path);
-        if (!entry || entry.uncompressedSize !== asset.byteLength) {
-            throw new Error(`Portable bundle audio asset missing or size mismatch: ${asset.path}`);
-        }
-        const sha = createSha256Hasher();
-        const decoder = createFloat32WavStreamDecoder(options.createAudioBuffer);
-        await zip.streamEntry(
-            asset.path,
-            (chunk) => {
-                checkContinue();
-                sha.update(chunk);
-                decoder.push(chunk);
-            },
-            { windowBytes: STREAM_WINDOW_BYTES, checkContinue }
-        );
-        const { buffer, header } = decoder.finish();
-        if (
-            sha.digest() !== asset.contentHash ||
-            header.sampleRate !== asset.sampleRate ||
-            header.numberOfChannels !== asset.numberOfChannels ||
-            header.length !== asset.length
-        ) {
-            throw new Error(`Portable bundle audio asset failed verification: ${asset.path}`);
-        }
-        const durabilitySource = createZipDurabilitySource(zip, asset);
-        for (const bufferId of asset.bufferIds) {
-            decodedAudioBuffers[bufferId] = buffer;
-            const owner = asset.freezeProjectIds?.[bufferId];
-            if (owner !== undefined) {
-                decodedFreezeProjectIds[bufferId] = owner;
-            } else {
-                decodedDurabilitySources[bufferId] = durabilitySource;
-            }
-        }
+    let rootDocumentBytes: Uint8Array | null = null;
+    if (manifest.document) {
+        rootDocumentBytes = await readVerifiedEntry(zip, manifest.document, MAX_DOCUMENT_BYTES, checkContinue);
     }
+    const decodedAudio = await decodeManifestAudioAssets(zip, manifest.assets, options, checkContinue);
 
     const originalMedia = new Map<string, Uint8Array>();
     const unresolvedReferenceOriginals: string[] = [];
@@ -253,11 +301,8 @@ export async function readPortableProjectBundle<TProjectData>(
         manifest,
         data,
         rootDocumentBytes,
-        decodedAudioBuffers,
-        decodedDurabilitySources,
-        decodedFreezeProjectIds,
+        ...decodedAudio,
         originalMedia,
-        unresolvedReferenceBufferIds,
         unresolvedReferenceOriginals,
         entryOrder: zip.entryOrder,
     };

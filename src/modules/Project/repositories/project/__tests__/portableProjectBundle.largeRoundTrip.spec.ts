@@ -161,7 +161,7 @@ function createMemoryAudioBuffer(numberOfChannels: number, length: number, sampl
         copyToChannel: (src: Float32Array<ArrayBuffer>, ch: number, offset = 0) => {
             channels[ch]!.set(src, offset);
         },
-    } as AudioBuffer;
+    };
 }
 
 describe('portableProjectBundle large round-trip and safety', () => {
@@ -178,6 +178,7 @@ describe('portableProjectBundle large round-trip and safety', () => {
         }
 
         const handle = await open(tempPath, 'w');
+        let handleClosed = false;
         try {
             const startHeap = process.memoryUsage().heapUsed;
             const manifest = await writePortableProjectBundle({
@@ -194,6 +195,7 @@ describe('portableProjectBundle large round-trip and safety', () => {
                 },
             });
             await handle.close();
+            handleClosed = true;
 
             const info = await stat(tempPath);
             expect(info.size).toBeGreaterThan(552_960_000);
@@ -236,7 +238,9 @@ describe('portableProjectBundle large round-trip and safety', () => {
             const heapDelta = process.memoryUsage().heapUsed - startHeap;
             expect(heapDelta).toBeLessThan(64 * 1024 * 1024);
         } finally {
-            await handle.close().catch(() => undefined);
+            if (!handleClosed) {
+                await handle.close();
+            }
             await rm(tempPath, { force: true });
         }
     }, 120_000);
@@ -324,7 +328,11 @@ describe('portableProjectBundle large round-trip and safety', () => {
             assets: manifest.assets.map((asset) => ({ ...asset, mode: 'reference' as const })),
         };
         const refChunks: Uint8Array<ArrayBuffer>[] = [];
-        const zipWriter = createStreamingStoreZipWriter({ sink: (c) => void refChunks.push(c) });
+        const zipWriter = createStreamingStoreZipWriter({
+            sink: (c) => {
+                refChunks.push(c);
+            },
+        });
         const reader = await readRandomAccessZip(source);
         for (const path of reader.entryOrder) {
             if (path === 'manifest.json') {

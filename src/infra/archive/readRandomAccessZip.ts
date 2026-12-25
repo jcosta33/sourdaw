@@ -115,18 +115,119 @@ async function resolveValidatedEntryDataOffset(
     return dataOffset;
 }
 
-export async function readRandomAccessZip(
+async function readZipEntryBytes(
     source: RandomAccessZipSource,
-    options: { checkContinue?: () => void } = {}
-): Promise<RandomAccessZipReader> {
-    if (!Number.isSafeInteger(source.size) || source.size < END_BYTES) {
-        throw new Error('Input is not a supported ZIP archive');
+    entries: ReadonlyMap<string, RandomAccessZipEntry>,
+    path: string,
+    entryOptions: { maxBytes?: number; checkContinue?: () => void } = {}
+): Promise<Uint8Array<ArrayBuffer>> {
+    const entry = entries.get(path);
+    if (!entry) {
+        throw new Error(`ZIP entry not found: ${path}`);
     }
-    if (source.size > MAX_GUARDED_ZIP_BYTES) {
-        throw new Error(`ZIP archive byte limit exceeds ${String(MAX_GUARDED_ZIP_BYTES)}`);
+    const maxBytes = entryOptions.maxBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES;
+    if (entry.uncompressedSize > maxBytes) {
+        throw new Error(`ZIP entry "${path}" exceeds maxBytes limit (${String(maxBytes)})`);
     }
-    const tailStart = Math.max(0, source.size - MAX_EOCD_SEARCH_BYTES);
-    const tail = await readExactRange(source, tailStart, source.size, options.checkContinue);
+    const dataOffset = await resolveValidatedEntryDataOffset(source, entry, entryOptions.checkContinue);
+    const data = await readExactRange(
+        source,
+        dataOffset,
+        dataOffset + entry.compressedSize,
+        entryOptions.checkContinue
+    );
+    const crc = createCrc32();
+    crc.update(data);
+    if (crc.digest() !== entry.crc32) {
+        throw new Error(`ZIP entry CRC does not match its output: ${path}`);
+    }
+    if (hasPrefixNestedArchiveMagic(data)) {
+        throw new Error(`Nested archive content is not allowed: ${path}`);
+    }
+    return data;
+}
+
+function checkStreamingMagic(
+    magicProbe: Uint8Array<ArrayBuffer>,
+    chunk: Uint8Array,
+    isFinalChunk: boolean,
+    path: string
+): { nextProbe: Uint8Array<ArrayBuffer>; magicChecked: boolean } {
+    const needed = Math.min(262 - magicProbe.byteLength, chunk.byteLength);
+    let nextProbe = magicProbe;
+    if (needed > 0) {
+        nextProbe = new Uint8Array(new ArrayBuffer(magicProbe.byteLength + needed));
+        nextProbe.set(magicProbe);
+        nextProbe.set(chunk.subarray(0, needed), magicProbe.byteLength);
+    }
+    if (nextProbe.byteLength >= 262 || isFinalChunk) {
+        if (hasPrefixNestedArchiveMagic(nextProbe)) {
+            throw new Error(`Nested archive content is not allowed: ${path}`);
+        }
+        return { nextProbe, magicChecked: true };
+    }
+    return { nextProbe, magicChecked: false };
+}
+
+type StreamZipEntryInput = {
+    source: RandomAccessZipSource;
+    entries: ReadonlyMap<string, RandomAccessZipEntry>;
+    path: string;
+    onChunk: (chunk: Uint8Array<ArrayBuffer>) => void | Promise<void>;
+    entryOptions?: { windowBytes?: number; checkContinue?: () => void };
+};
+
+async function streamZipEntry({
+    source,
+    entries,
+    path,
+    onChunk,
+    entryOptions = {},
+}: StreamZipEntryInput): Promise<void> {
+    const entry = entries.get(path);
+    if (!entry) {
+        throw new Error(`ZIP entry not found: ${path}`);
+    }
+    const windowBytes = entryOptions.windowBytes ?? DEFAULT_STREAM_WINDOW_BYTES;
+    if (!Number.isInteger(windowBytes) || windowBytes < 1) {
+        throw new Error(`Invalid stream windowBytes: ${String(windowBytes)}`);
+    }
+    const dataOffset = await resolveValidatedEntryDataOffset(source, entry, entryOptions.checkContinue);
+    const crc = createCrc32();
+    let magicProbe = new Uint8Array(new ArrayBuffer(0));
+    let magicChecked = false;
+    let bytesRead = 0;
+
+    for (let cursor = 0; cursor < entry.compressedSize; cursor += windowBytes) {
+        const end = Math.min(cursor + windowBytes, entry.compressedSize);
+        const chunk = await readExactRange(source, dataOffset + cursor, dataOffset + end, entryOptions.checkContinue);
+        if (!magicChecked) {
+            const check = checkStreamingMagic(
+                magicProbe,
+                chunk,
+                cursor + chunk.byteLength === entry.compressedSize,
+                path
+            );
+            magicProbe = check.nextProbe;
+            magicChecked = check.magicChecked;
+        }
+        crc.update(chunk);
+        bytesRead += chunk.byteLength;
+        await onChunk(chunk);
+        entryOptions.checkContinue?.();
+    }
+    if (bytesRead !== entry.uncompressedSize) {
+        throw new Error(`ZIP entry does not match its declared size: ${path}`);
+    }
+    if (crc.digest() !== entry.crc32) {
+        throw new Error(`ZIP entry CRC does not match its output: ${path}`);
+    }
+}
+
+function parseEndRecord(
+    tail: Uint8Array,
+    tailStart: number
+): { totalEntries: number; centralSize: number; centralOffset: number } {
     const eocdOffsetInTail = findEndRecordOffset(tail);
     const eocdOffset = tailStart + eocdOffsetInTail;
     const view = new DataView(tail.buffer, tail.byteOffset + eocdOffsetInTail, END_BYTES);
@@ -149,6 +250,22 @@ export async function readRandomAccessZip(
     if (centralOffset + centralSize !== eocdOffset) {
         throw new Error('ZIP central directory bounds are inconsistent');
     }
+    return { totalEntries, centralSize, centralOffset };
+}
+
+export async function readRandomAccessZip(
+    source: RandomAccessZipSource,
+    options: { checkContinue?: () => void } = {}
+): Promise<RandomAccessZipReader> {
+    if (!Number.isSafeInteger(source.size) || source.size < END_BYTES) {
+        throw new Error('Input is not a supported ZIP archive');
+    }
+    if (source.size > MAX_GUARDED_ZIP_BYTES) {
+        throw new Error(`ZIP archive byte limit exceeds ${String(MAX_GUARDED_ZIP_BYTES)}`);
+    }
+    const tailStart = Math.max(0, source.size - MAX_EOCD_SEARCH_BYTES);
+    const tail = await readExactRange(source, tailStart, source.size, options.checkContinue);
+    const { totalEntries, centralSize, centralOffset } = parseEndRecord(tail, tailStart);
 
     const centralBytes = await readExactRange(
         source,
@@ -162,91 +279,7 @@ export async function readRandomAccessZip(
         size: source.size,
         entries,
         entryOrder,
-
-        async readEntryBytes(
-            path: string,
-            entryOptions: { maxBytes?: number; checkContinue?: () => void } = {}
-        ): Promise<Uint8Array<ArrayBuffer>> {
-            const entry = entries.get(path);
-            if (!entry) {
-                throw new Error(`ZIP entry not found: ${path}`);
-            }
-            const maxBytes = entryOptions.maxBytes ?? MAX_ENTRY_UNCOMPRESSED_BYTES;
-            if (entry.uncompressedSize > maxBytes) {
-                throw new Error(`ZIP entry "${path}" exceeds maxBytes limit (${String(maxBytes)})`);
-            }
-            const dataOffset = await resolveValidatedEntryDataOffset(source, entry, entryOptions.checkContinue);
-            const data = await readExactRange(
-                source,
-                dataOffset,
-                dataOffset + entry.compressedSize,
-                entryOptions.checkContinue
-            );
-            const crc = createCrc32();
-            crc.update(data);
-            if (crc.digest() !== entry.crc32) {
-                throw new Error(`ZIP entry CRC does not match its output: ${path}`);
-            }
-            if (hasPrefixNestedArchiveMagic(data)) {
-                throw new Error(`Nested archive content is not allowed: ${path}`);
-            }
-            return data;
-        },
-
-        async streamEntry(
-            path: string,
-            onChunk: (chunk: Uint8Array<ArrayBuffer>) => void | Promise<void>,
-            entryOptions: { windowBytes?: number; checkContinue?: () => void } = {}
-        ): Promise<void> {
-            const entry = entries.get(path);
-            if (!entry) {
-                throw new Error(`ZIP entry not found: ${path}`);
-            }
-            const windowBytes = entryOptions.windowBytes ?? DEFAULT_STREAM_WINDOW_BYTES;
-            if (!Number.isInteger(windowBytes) || windowBytes < 1) {
-                throw new Error(`Invalid stream windowBytes: ${String(windowBytes)}`);
-            }
-            const dataOffset = await resolveValidatedEntryDataOffset(source, entry, entryOptions.checkContinue);
-            const crc = createCrc32();
-            let magicProbe = new Uint8Array(0);
-            let magicChecked = false;
-            let bytesRead = 0;
-
-            for (let cursor = 0; cursor < entry.compressedSize; cursor += windowBytes) {
-                const end = Math.min(cursor + windowBytes, entry.compressedSize);
-                const chunk = await readExactRange(
-                    source,
-                    dataOffset + cursor,
-                    dataOffset + end,
-                    entryOptions.checkContinue
-                );
-                if (!magicChecked) {
-                    const needed = Math.min(262 - magicProbe.byteLength, chunk.byteLength);
-                    if (needed > 0) {
-                        const next = new Uint8Array(magicProbe.byteLength + needed);
-                        next.set(magicProbe);
-                        next.set(chunk.subarray(0, needed), magicProbe.byteLength);
-                        magicProbe = next;
-                    }
-                    if (magicProbe.byteLength >= 262 || cursor + chunk.byteLength === entry.compressedSize) {
-                        if (hasPrefixNestedArchiveMagic(magicProbe)) {
-                            throw new Error(`Nested archive content is not allowed: ${path}`);
-                        }
-                        magicChecked = true;
-                    }
-                }
-                crc.update(chunk);
-                bytesRead += chunk.byteLength;
-                await onChunk(chunk);
-                entryOptions.checkContinue?.();
-            }
-
-            if (bytesRead !== entry.uncompressedSize) {
-                throw new Error(`ZIP entry does not match its declared size: ${path}`);
-            }
-            if (crc.digest() !== entry.crc32) {
-                throw new Error(`ZIP entry CRC does not match its output: ${path}`);
-            }
-        },
+        readEntryBytes: (path, entryOptions) => readZipEntryBytes(source, entries, path, entryOptions),
+        streamEntry: (path, onChunk, entryOptions) => streamZipEntry({ source, entries, path, onChunk, entryOptions }),
     };
 }

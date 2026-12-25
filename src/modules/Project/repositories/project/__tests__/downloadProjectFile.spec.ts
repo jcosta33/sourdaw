@@ -238,6 +238,7 @@ describe('downloadProjectFile', () => {
     it('falls back to bounded Blob anchor download when picker is missing or fails to open', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(false);
         const mockAnchor = { click: vi.fn(), style: {}, href: '', download: '' };
+        // @ts-expect-error Electron's DOM augmentation adds a createElement("webview") overload this mock does not satisfy
         vi.spyOn(document, 'createElement').mockReturnValue(mockAnchor as unknown as HTMLElement);
         vi.spyOn(document.body, 'appendChild').mockImplementation(() => mockAnchor as unknown as Node);
         vi.spyOn(document.body, 'removeChild').mockImplementation(() => mockAnchor as unknown as Node);

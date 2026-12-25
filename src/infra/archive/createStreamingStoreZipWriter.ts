@@ -77,6 +77,134 @@ function assertUint32(value: number, label: string): void {
     }
 }
 
+function buildLocalHeader(
+    pathBytes: Uint8Array<ArrayBuffer>,
+    byteLength: number,
+    crc32: number
+): Uint8Array<ArrayBuffer> {
+    const header = new Uint8Array(new ArrayBuffer(LOCAL_HEADER_BYTES + pathBytes.byteLength));
+    const view = new DataView(header.buffer);
+    view.setUint32(0, LOCAL_ENTRY_SIGNATURE, true);
+    view.setUint16(4, ZIP_VERSION, true);
+    view.setUint16(6, UTF8_FLAG, true);
+    view.setUint16(8, STORE_METHOD, true);
+    view.setUint16(10, 0, true);
+    view.setUint16(12, 0, true);
+    view.setUint32(14, crc32, true);
+    view.setUint32(18, byteLength, true);
+    view.setUint32(22, byteLength, true);
+    view.setUint16(26, pathBytes.byteLength, true);
+    view.setUint16(28, 0, true);
+    header.set(pathBytes, LOCAL_HEADER_BYTES);
+    return header;
+}
+
+function buildCentralHeader(record: CentralDirectoryRecord): Uint8Array<ArrayBuffer> {
+    const header = new Uint8Array(new ArrayBuffer(CENTRAL_HEADER_BYTES + record.pathBytes.byteLength));
+    const view = new DataView(header.buffer);
+    view.setUint32(0, CENTRAL_ENTRY_SIGNATURE, true);
+    view.setUint16(4, ZIP_VERSION, true);
+    view.setUint16(6, ZIP_VERSION, true);
+    view.setUint16(8, UTF8_FLAG, true);
+    view.setUint16(10, STORE_METHOD, true);
+    view.setUint16(12, 0, true);
+    view.setUint16(14, 0, true);
+    view.setUint32(16, record.crc32, true);
+    view.setUint32(20, record.byteLength, true);
+    view.setUint32(24, record.byteLength, true);
+    view.setUint16(28, record.pathBytes.byteLength, true);
+    view.setUint16(30, 0, true);
+    view.setUint16(32, 0, true);
+    view.setUint16(34, 0, true);
+    view.setUint16(36, 0, true);
+    view.setUint32(38, 0, true);
+    view.setUint32(42, record.localHeaderOffset, true);
+    header.set(record.pathBytes, CENTRAL_HEADER_BYTES);
+    return header;
+}
+
+function buildEndRecord(
+    entryCount: number,
+    centralDirBytes: number,
+    centralDirOffset: number
+): Uint8Array<ArrayBuffer> {
+    const endRecord = new Uint8Array(new ArrayBuffer(END_RECORD_BYTES));
+    const endView = new DataView(endRecord.buffer);
+    endView.setUint32(0, END_SIGNATURE, true);
+    endView.setUint16(4, 0, true);
+    endView.setUint16(6, 0, true);
+    endView.setUint16(8, entryCount, true);
+    endView.setUint16(10, entryCount, true);
+    endView.setUint32(12, centralDirBytes, true);
+    endView.setUint32(16, centralDirOffset, true);
+    endView.setUint16(20, 0, true);
+    return endRecord;
+}
+
+function createOpenEntry(
+    entry: { path: string; byteLength: number; crc32: number },
+    recordCount: number,
+    seenPaths: Set<string>,
+    offset: number
+): OpenEntryState {
+    if (recordCount >= MAX_ENTRIES) {
+        throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
+    }
+    const pathBytes = validateSafeArchivePath(entry.path);
+    if (seenPaths.has(entry.path)) {
+        throw new Error(`Duplicate ZIP entry path: ${entry.path}`);
+    }
+    assertUint32(entry.byteLength, `Entry "${entry.path}" byteLength`);
+    const normalizedCrc = entry.crc32 >>> 0;
+    assertUint32(offset + LOCAL_HEADER_BYTES + pathBytes.byteLength + entry.byteLength, 'Archive offset');
+    seenPaths.add(entry.path);
+    return {
+        path: entry.path,
+        pathBytes,
+        declaredByteLength: entry.byteLength,
+        declaredCrc32: normalizedCrc,
+        localHeaderOffset: offset,
+        written: 0,
+        crc: createCrc32(),
+    };
+}
+
+function finalizeOpenEntry(entry: OpenEntryState): CentralDirectoryRecord {
+    if (entry.written !== entry.declaredByteLength) {
+        throw new Error(
+            `ZIP entry "${entry.path}" wrote ${String(entry.written)} byte(s); expected ${String(entry.declaredByteLength)}`
+        );
+    }
+    const actualCrc = entry.crc.digest();
+    if (actualCrc !== entry.declaredCrc32) {
+        throw new Error(
+            `ZIP entry "${entry.path}" CRC-32 mismatch: expected ${entry.declaredCrc32.toString(16)}, got ${actualCrc.toString(16)}`
+        );
+    }
+    return {
+        pathBytes: entry.pathBytes,
+        byteLength: entry.declaredByteLength,
+        crc32: entry.declaredCrc32,
+        localHeaderOffset: entry.localHeaderOffset,
+    };
+}
+
+async function finishZipArchive(
+    records: readonly CentralDirectoryRecord[],
+    offset: number,
+    emitBounded: (bytes: Uint8Array) => Promise<void>
+): Promise<void> {
+    assertUint32(offset, 'ZIP central directory offset');
+    let centralDirBytes = 0;
+    for (const record of records) {
+        const header = buildCentralHeader(record);
+        centralDirBytes += header.byteLength;
+        assertUint32(centralDirBytes, 'ZIP central directory size');
+        await emitBounded(header);
+    }
+    await emitBounded(buildEndRecord(records.length, centralDirBytes, offset));
+}
+
 export function createStreamingStoreZipWriter(options: StreamingStoreZipWriterOptions): StreamingStoreZipWriter {
     const { sink, checkContinue } = options;
     const maxChunkBytes = options.maxChunkBytes ?? DEFAULT_MAX_CHUNK_BYTES;
@@ -106,51 +234,15 @@ export function createStreamingStoreZipWriter(options: StreamingStoreZipWriterOp
     }
 
     return {
-        async beginEntry({ path, byteLength, crc32 }): Promise<void> {
-            if (finished) {
-                throw new Error('Streaming ZIP writer has already finished');
+        async beginEntry(entry): Promise<void> {
+            if (finished || openEntry !== null) {
+                throw new Error(`Cannot begin ZIP entry "${entry.path}"`);
             }
-            if (openEntry !== null) {
-                throw new Error(`Cannot begin ZIP entry "${path}" before closing "${openEntry.path}"`);
-            }
-            if (records.length >= MAX_ENTRIES) {
-                throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
-            }
-            const pathBytes = validateSafeArchivePath(path);
-            if (seenPaths.has(path)) {
-                throw new Error(`Duplicate ZIP entry path: ${path}`);
-            }
-            assertUint32(byteLength, `Entry "${path}" byteLength`);
-            const normalizedCrc = crc32 >>> 0;
-            const localHeaderOffset = offset;
-            assertUint32(localHeaderOffset + LOCAL_HEADER_BYTES + pathBytes.byteLength + byteLength, `Archive offset`);
-
-            const header = new Uint8Array(new ArrayBuffer(LOCAL_HEADER_BYTES + pathBytes.byteLength));
-            const view = new DataView(header.buffer);
-            view.setUint32(0, LOCAL_ENTRY_SIGNATURE, true);
-            view.setUint16(4, ZIP_VERSION, true);
-            view.setUint16(6, UTF8_FLAG, true);
-            view.setUint16(8, STORE_METHOD, true);
-            view.setUint16(10, 0, true);
-            view.setUint16(12, 0, true);
-            view.setUint32(14, normalizedCrc, true);
-            view.setUint32(18, byteLength, true);
-            view.setUint32(22, byteLength, true);
-            view.setUint16(26, pathBytes.byteLength, true);
-            view.setUint16(28, 0, true);
-            header.set(pathBytes, LOCAL_HEADER_BYTES);
-
-            seenPaths.add(path);
-            openEntry = {
-                path,
-                pathBytes,
-                declaredByteLength: byteLength,
-                declaredCrc32: normalizedCrc,
-                localHeaderOffset,
-                written: 0,
-                crc: createCrc32(),
-            };
-            await emitBounded(header);
+            const nextEntry = createOpenEntry(entry, records.length, seenPaths, offset);
+            openEntry = nextEntry;
+            await emitBounded(
+                buildLocalHeader(nextEntry.pathBytes, nextEntry.declaredByteLength, nextEntry.declaredCrc32)
+            );
         },
 
         async write(chunk: Uint8Array): Promise<void> {
@@ -168,79 +260,25 @@ export function createStreamingStoreZipWriter(options: StreamingStoreZipWriterOp
             await emitBounded(chunk);
         },
 
-        async endEntry(): Promise<void> {
+        endEntry(): Promise<void> {
             if (finished || openEntry === null) {
-                throw new Error('No open ZIP entry to end');
+                return Promise.reject(new Error('No open ZIP entry to end'));
             }
             const entry = openEntry;
             openEntry = null;
-            if (entry.written !== entry.declaredByteLength) {
-                throw new Error(
-                    `ZIP entry "${entry.path}" wrote ${String(entry.written)} byte(s); expected ${String(entry.declaredByteLength)}`
-                );
+            try {
+                records.push(finalizeOpenEntry(entry));
+                return Promise.resolve();
+            } catch (error) {
+                return Promise.reject(error instanceof Error ? error : new Error(String(error)));
             }
-            const actualCrc = entry.crc.digest();
-            if (actualCrc !== entry.declaredCrc32) {
-                throw new Error(
-                    `ZIP entry "${entry.path}" CRC-32 mismatch: expected ${entry.declaredCrc32.toString(16)}, got ${actualCrc.toString(16)}`
-                );
-            }
-            records.push({
-                pathBytes: entry.pathBytes,
-                byteLength: entry.declaredByteLength,
-                crc32: entry.declaredCrc32,
-                localHeaderOffset: entry.localHeaderOffset,
-            });
         },
 
         async finish(): Promise<void> {
-            if (finished) {
-                throw new Error('Streaming ZIP writer has already finished');
+            if (finished || openEntry !== null) {
+                throw new Error('Cannot finish ZIP archive in its current state');
             }
-            if (openEntry !== null) {
-                throw new Error(`Cannot finish ZIP archive while entry "${openEntry.path}" is still open`);
-            }
-            const centralDirOffset = offset;
-            assertUint32(centralDirOffset, 'ZIP central directory offset');
-
-            let centralDirBytes = 0;
-            for (const record of records) {
-                const header = new Uint8Array(new ArrayBuffer(CENTRAL_HEADER_BYTES + record.pathBytes.byteLength));
-                const view = new DataView(header.buffer);
-                view.setUint32(0, CENTRAL_ENTRY_SIGNATURE, true);
-                view.setUint16(4, ZIP_VERSION, true);
-                view.setUint16(6, ZIP_VERSION, true);
-                view.setUint16(8, UTF8_FLAG, true);
-                view.setUint16(10, STORE_METHOD, true);
-                view.setUint16(12, 0, true);
-                view.setUint16(14, 0, true);
-                view.setUint32(16, record.crc32, true);
-                view.setUint32(20, record.byteLength, true);
-                view.setUint32(24, record.byteLength, true);
-                view.setUint16(28, record.pathBytes.byteLength, true);
-                view.setUint16(30, 0, true);
-                view.setUint16(32, 0, true);
-                view.setUint16(34, 0, true);
-                view.setUint16(36, 0, true);
-                view.setUint32(38, 0, true);
-                view.setUint32(42, record.localHeaderOffset, true);
-                header.set(record.pathBytes, CENTRAL_HEADER_BYTES);
-                centralDirBytes += header.byteLength;
-                assertUint32(centralDirBytes, 'ZIP central directory size');
-                await emitBounded(header);
-            }
-
-            const endRecord = new Uint8Array(new ArrayBuffer(END_RECORD_BYTES));
-            const endView = new DataView(endRecord.buffer);
-            endView.setUint32(0, END_SIGNATURE, true);
-            endView.setUint16(4, 0, true);
-            endView.setUint16(6, 0, true);
-            endView.setUint16(8, records.length, true);
-            endView.setUint16(10, records.length, true);
-            endView.setUint32(12, centralDirBytes, true);
-            endView.setUint32(16, centralDirOffset, true);
-            endView.setUint16(20, 0, true);
-            await emitBounded(endRecord);
+            await finishZipArchive(records, offset, emitBounded);
             finished = true;
         },
     };

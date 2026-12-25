@@ -390,10 +390,23 @@ async function exportProject(frame: Frame, page: Page): Promise<ProjectSnapshot>
     });
     expect(zip.entryOrder.at(-1)).toBe('manifest.json');
     const decoder = new TextDecoder('utf-8', { fatal: true });
-    const manifest = JSON.parse(decoder.decode(await zip.readEntryBytes('manifest.json'))) as {
-        snapshot: { path: string };
-    };
-    return JSON.parse(decoder.decode(await zip.readEntryBytes(manifest.snapshot.path))) as ProjectSnapshot;
+    const manifestRaw: unknown = JSON.parse(decoder.decode(await zip.readEntryBytes('manifest.json')));
+    if (
+        typeof manifestRaw !== 'object' ||
+        manifestRaw === null ||
+        !('snapshot' in manifestRaw) ||
+        typeof manifestRaw.snapshot !== 'object' ||
+        manifestRaw.snapshot === null ||
+        !('path' in manifestRaw.snapshot) ||
+        typeof manifestRaw.snapshot.path !== 'string'
+    ) {
+        throw new Error('Expected portable manifest snapshot path in exported bundle');
+    }
+    const snapshotRaw: unknown = JSON.parse(decoder.decode(await zip.readEntryBytes(manifestRaw.snapshot.path)));
+    if (typeof snapshotRaw !== 'object' || snapshotRaw === null || !('midi' in snapshotRaw)) {
+        throw new Error('Expected portable snapshot midi section in exported bundle');
+    }
+    return snapshotRaw as ProjectSnapshot;
 }
 
 async function toolbarState(frame: Frame): Promise<ToolbarState> {

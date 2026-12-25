@@ -57,11 +57,12 @@ vi.mock('../../saveProject/captureExternalPluginStates', () => ({
     captureExternalPluginStates: vi.fn(() => Promise.resolve({ rejectedPlugins: [] })),
 }));
 vi.mock('../../../fileDialog', () => ({
-    pickFiles: vi.fn(() =>
-        capturedFile.blob
-            ? Promise.resolve([new File([capturedFile.blob], 'roundtrip.sourdaw')])
-            : Promise.resolve(null)
-    ),
+    pickFiles: vi.fn(() => {
+        if (!capturedFile.blob) {
+            return Promise.resolve(null);
+        }
+        return Promise.resolve([new File([capturedFile.blob], 'roundtrip.sourdaw')]);
+    }),
 }));
 vi.mock('#/utils/downloadFile', () => ({
     downloadBlob: vi.fn((blob: Blob) => {
@@ -83,9 +84,12 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { audioBufferCache } from '#/modules/AudioEngine/stores/audioBufferCache';
-import { setDurableAudioBufferOwnershipProvider } from '#/modules/AudioEngine/stores/durableAudioBufferOwnership';
-import { installTestAudioBufferConstructor } from '#/modules/AudioEngine/stores/__tests__/preparedAudioBufferTestSupport';
+import {
+    cacheAudioBuffer,
+    clearCachedAudioBuffers,
+    configureDurableAudioBufferOwnership,
+    getCachedAudioBuffer,
+} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
@@ -148,8 +152,33 @@ describe('portableProjectRoundTrip integration', () => {
             }
             return cloned;
         });
-        setDurableAudioBufferOwnershipProvider(() => Promise.resolve([]));
-        installTestAudioBufferConstructor();
+        configureDurableAudioBufferOwnership(() => Promise.resolve([]));
+        vi.stubGlobal(
+            'AudioBuffer',
+            class TestAudioBuffer {
+                readonly sampleRate: number;
+                readonly numberOfChannels: number;
+                readonly length: number;
+                readonly duration: number;
+                private readonly channels: Float32Array[];
+                constructor(init: { numberOfChannels?: number; length: number; sampleRate: number }) {
+                    this.numberOfChannels = init.numberOfChannels ?? 1;
+                    this.length = init.length;
+                    this.sampleRate = init.sampleRate;
+                    this.duration = init.length / init.sampleRate;
+                    this.channels = Array.from({ length: this.numberOfChannels }, () => new Float32Array(init.length));
+                }
+                getChannelData(ch: number): Float32Array {
+                    return this.channels[ch]!;
+                }
+                copyFromChannel(dest: Float32Array<ArrayBuffer>, ch: number, offset = 0): void {
+                    dest.set(this.channels[ch]!.subarray(offset, offset + dest.length));
+                }
+                copyToChannel(src: Float32Array<ArrayBuffer>, ch: number, offset = 0): void {
+                    this.channels[ch]!.set(src, offset);
+                }
+            }
+        );
         Container.clear();
         fillAudioEngineToken();
         localStorage.clear();
@@ -217,9 +246,13 @@ describe('portableProjectRoundTrip integration', () => {
         const originalHash = hashBytesSha256(originalBytes);
         capturedFile.media.set(originalHash, new Blob([originalBytes]));
 
-        audioBufferCache.set('buf-active', makeAudioBuffer(activeSamples));
-        audioBufferCache.set('buf-alt', makeAudioBuffer(altSamples));
-        audioBufferCache.set('buf-frozen', makeAudioBuffer(frozenSamples), { freezeProjectId: 1234 });
+        cacheAudioBuffer({ bufferId: 'buf-active', buffer: makeAudioBuffer(activeSamples) });
+        cacheAudioBuffer({ bufferId: 'buf-alt', buffer: makeAudioBuffer(altSamples) });
+        cacheAudioBuffer({
+            bufferId: 'buf-frozen',
+            buffer: makeAudioBuffer(frozenSamples),
+            freezeProjectId: 1234,
+        });
 
         await executeAppAction({
             type: 'addTrack',
@@ -327,20 +360,31 @@ describe('portableProjectRoundTrip integration', () => {
         expect(zip.entryOrder.some((path) => /^document\.[a-f0-9]{64}\.automerge$/.test(path))).toBe(true);
 
         // Simulate importing into a completely empty cache & IndexedDB & original media store
-        audioBufferCache.clear();
+        clearCachedAudioBuffers();
         installMultiDatabaseIndexedDb();
         capturedFile.media.clear();
         missingMediaStore.set({ items: [] });
 
         await expect(pickAndImportProjectFile()).resolves.toBe(true);
-        expect(missingMediaStore.value.items).toEqual([]);
+        expect(missingMediaStore.value?.items).toEqual([]);
         expect(capturedFile.restored.get(originalHash)).toEqual(originalBytes);
         expect(capturedFile.activated).toEqual([originalHash]);
-        expect(Array.from(audioBufferCache.get('buf-active')?.getChannelData(0) ?? [])).toEqual(
+        expect(Array.from(getCachedAudioBuffer({ bufferId: 'buf-active' })?.getChannelData(0) ?? [])).toEqual(
             Array.from(activeSamples)
         );
         const manifestBytes = await zip.readEntryBytes('manifest.json');
-        const manifest = JSON.parse(new TextDecoder().decode(manifestBytes)) as {
+        const manifestRaw: unknown = JSON.parse(new TextDecoder().decode(manifestBytes));
+        if (
+            typeof manifestRaw !== 'object' ||
+            manifestRaw === null ||
+            !('assets' in manifestRaw) ||
+            !Array.isArray(manifestRaw.assets) ||
+            !('missingBufferIds' in manifestRaw) ||
+            !Array.isArray(manifestRaw.missingBufferIds)
+        ) {
+            throw new Error('Expected valid portable manifest in exported bundle');
+        }
+        const manifest = manifestRaw as {
             assets: Array<{ bufferIds: string[]; freezeProjectIds?: Record<string, number> }>;
             missingBufferIds: string[];
         };

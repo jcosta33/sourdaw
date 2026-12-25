@@ -34,7 +34,7 @@ export function isSha256Hash(value: unknown): value is string {
 
 export function extractSha256Hex(hash: string): string {
     if (!isSha256Hash(hash)) {
-        throw new Error(`Invalid canonical SHA-256 hash: ${hash}`);
+        throw new Error(`Invalid canonical SHA-256 hash: ${String(hash)}`);
     }
     return hash.slice(SHA256_PREFIX.length);
 }
