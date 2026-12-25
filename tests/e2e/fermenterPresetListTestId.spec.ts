@@ -182,7 +182,9 @@ test.describe('Fermenter preset list', () => {
             results(page),
             fermenter(page).getByRole('region', { name: 'Fermenter editor controls', exact: true }),
         ]) {
-            expect(await region.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+            expect(await region.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(
+                0
+            );
         }
         const close = bench(page).getByRole('button', { name: 'Close presets', exact: true });
         await close.scrollIntoViewIfNeeded();
