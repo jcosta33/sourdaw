@@ -230,13 +230,6 @@ export const BeatRulerBar = (): React.ReactElement => {
         }
     };
 
-    // A stopped ruler has no frame loop, so a theme change repaints it here.
-    useEffect(() => {
-        if (canvasRef.current) {
-            drawRuler(canvasRef.current);
-        }
-    }, [themeRevision]);
-
     // Redraw on discrete state change (non-playhead)
     if (canvasRef.current) {
         drawRuler(canvasRef.current, playheadPositionRef.current);
