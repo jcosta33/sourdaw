@@ -5,7 +5,6 @@ import { type TransportState } from '../../models/TransportState';
 
 import { applyMidiPassIdentity } from './applyMidiPassIdentity';
 import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
-import { type schedulerSession } from './schedulerSession';
 
 type WrapKind = 'all' | 'audio' | 'midi';
 
@@ -85,36 +84,6 @@ function stageTrackLoopWrapTake(input: {
         boundary.recordStagedAudioClipIds.add(recordingClip.id);
     }
     return finalizeClock;
-}
-
-export function unstagedAudioClipIds(stagedAudioClipIds?: ReadonlySet<string>): Set<string> {
-    return new Set(getOwnedRecordingClipIds().filter((id) => !stagedAudioClipIds?.has(id)));
-}
-
-export function stageUnstagedSeamAudioTakes(input: {
-    current: TransportState;
-    seam: NonNullable<typeof schedulerSession.pendingSeam>;
-    planned: boolean;
-}): void {
-    const { current, seam, planned } = input;
-    const stagedAudioClipIds = seam.stagedAudioClipIds ?? new Set<string>();
-    seam.stagedAudioClipIds = stagedAudioClipIds;
-    const unstaged = unstagedAudioClipIds(stagedAudioClipIds);
-    if (unstaged.size === 0) {
-        return;
-    }
-    stageLoopWrapTakes(
-        current,
-        seam.seamAudioTime,
-        {
-            planned,
-            startBeat: seam.destinationBeat,
-            endBeat: seam.endBeat,
-            onlyClipIds: unstaged,
-            recordStagedAudioClipIds: stagedAudioClipIds,
-        },
-        'audio'
-    );
 }
 
 /**

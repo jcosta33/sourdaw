@@ -68,7 +68,8 @@ import { retireSupersededMidiMedia } from './retireSupersededMidiMedia';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
 import { schedulerTimingDiagnostics } from './schedulerTimingDiagnostics';
-import { stageLoopWrapTakes, stageUnstagedSeamAudioTakes } from './stageLoopWrapTakes';
+import { stageLoopWrapTakes } from './stageLoopWrapTakes';
+import { stageUnstagedSeamAudioTakes } from './stageUnstagedSeamAudioTakes';
 
 import type { LiveYeastIteration } from '../scheduling/processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from '../scheduling/schedulerCancellation';
