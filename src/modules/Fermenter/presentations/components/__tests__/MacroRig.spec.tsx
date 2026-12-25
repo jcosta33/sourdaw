@@ -362,10 +362,11 @@ describe('MacroRig target changes', () => {
         fireEvent.click(row(/^Drift/u));
         const written = () => (onMappingsChange.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets;
 
-        type('Max', '2');
-        expect(written()?.[2]?.max).toBe(2);
+        // Drift is typed in percent.
+        type('Max', '40');
+        expect(written()?.[2]?.max).toBe(0.4);
         fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'exponential' } });
-        expect(written()?.[2]).toEqual({ ...OSC_LEVEL_TARGET, target: 'oscDrift', max: 2, curve: 'exponential' });
+        expect(written()?.[2]).toEqual({ ...OSC_LEVEL_TARGET, target: 'oscDrift', max: 0.4, curve: 'exponential' });
         fireEvent.change(screen.getByRole('combobox', { name: 'Target 3' }), { target: { value: 'pulseWidth' } });
 
         expect(written()?.map((target) => target.target)).toEqual(['oscLevel', 'oscFine', 'pulseWidth']);
