@@ -117,7 +117,8 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }
 
     return (
-        <div className="@container/panel flex h-full min-h-0 min-w-0 flex-col">
+        // The root draws the workspace's focus outline, because the readings are painted over the workspace's own.
+        <div className="@container/panel relative flex h-full min-h-0 min-w-0 flex-col has-[>section:focus-visible]:after:pointer-events-none has-[>section:focus-visible]:after:absolute has-[>section:focus-visible]:after:inset-0 has-[>section:focus-visible]:after:z-20 has-[>section:focus-visible]:after:outline-1 has-[>section:focus-visible]:after:-outline-offset-1 has-[>section:focus-visible]:after:outline-ring has-[>section:focus-visible]:after:outline-solid">
             <DevicePanelHeaderSlots
                 preset={
                     <>
@@ -184,7 +185,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 aria-label="Gluten workspace"
                 tabIndex={0}
                 // While the readings stick to the bottom edge, the scroll padding keeps a focused control above them.
-                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [--readout-strip-height:94px] @[24rem]:[--readout-strip-height:66px] @[43rem]:[--readout-strip-height:42px] [@container_device-window_(height>=400px)]:scroll-pb-(--readout-strip-height)"
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain outline-none [--readout-strip-height:94px] @[24rem]:[--readout-strip-height:66px] @[43rem]:[--readout-strip-height:42px] [@container_device-window_(height>=400px)]:scroll-pb-(--readout-strip-height)"
             >
                 {/* Directly inside the scroller, where the shared class can measure the room left of its edge. */}
                 <Stack gap={3} shrink={false} className="device-window-content pt-3.5 pb-[11px]">

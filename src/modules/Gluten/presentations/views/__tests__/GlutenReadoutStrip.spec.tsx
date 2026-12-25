@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
 import { act, render, screen, within } from '@testing-library/react';
+import { compile } from 'tailwindcss';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 
 import { type GlutenMeterValues, glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stores/glutenStore';
 import { GlutenPanel } from '../GlutenPanel';
@@ -113,5 +119,65 @@ describe('the readings at the foot of the Gluten panel', () => {
 
         expect(group.closest('[aria-live]')).toBeNull();
         expect(group.querySelector('[aria-live], [role="status"]')).toBeNull();
+    });
+});
+
+const stylesDirectory = resolve(process.cwd(), 'src/styles');
+const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
+
+async function compiledCss(classNames: string[]): Promise<string> {
+    const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+        base: stylesDirectory,
+        loadStylesheet: (id, base) => {
+            const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);
+            return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+        },
+    });
+    return compiler.build(classNames);
+}
+
+// jsdom paints nothing, so this compiles the real stylesheet and reads when each outline rule applies.
+describe("the Gluten workspace's focus outline", () => {
+    it('is drawn over the readings by the root, only while the workspace itself is focus-visible', async () => {
+        render(
+            <DevicePanelHeaderProvider hosts={{ preset: null, actions: null, tabs: null }}>
+                <GlutenPanel deviceId={DEVICE_ID} />
+            </DevicePanelHeaderProvider>
+        );
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        const root = workspace.parentElement;
+        if (!root) {
+            throw new Error('The workspace has no root');
+        }
+
+        const css = await compiledCss([...root.classList, ...workspace.classList]);
+        const overlay = [
+            ...css.matchAll(
+                /:has\( > section:focus-visible\)::after \{\s*content: var\(--tw-content\);\s*([^}]*?)\s*\}/gu
+            ),
+        ].flatMap((rule) => (rule[1] ?? '').split(/\s*\n\s*/u));
+
+        // In a device window the root holds the workspace alone, so the two have one box.
+        expect(Array.from(root.children)).toEqual([workspace]);
+        expect(root).toHaveClass('relative');
+        expect(workspace).toHaveClass('outline-none');
+        expect(overlay).toEqual(
+            expect.arrayContaining([
+                'position: absolute;',
+                'inset: 0px;',
+                'z-index: 20;',
+                'pointer-events: none;',
+                'outline-style: solid;',
+                'outline-width: 1px;',
+                'outline-offset: calc(1px * -1);',
+                'outline-color: var(--color-ring);',
+            ])
+        );
+        expect(screen.getByRole('group', { name: 'Meter readings' })).toHaveClass('z-10');
+        expect(
+            Array.from(root.classList).filter(
+                (name) => name.includes('after:') && !name.startsWith('has-[>section:focus-visible]:after:')
+            )
+        ).toEqual([]);
     });
 });

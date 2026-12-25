@@ -200,7 +200,7 @@ describe('the Sidechain strip', () => {
     );
 
     it('says why the bell has no frequency or width at 0 dB, and writes nothing to them', async () => {
-        renderSidechain({ scEqGain: 0 });
+        renderSidechain({ scEqGain: 0, scEqEnabled: 1 });
         updateDeviceParam.mockClear();
 
         for (const name of ['SC EQ', 'EQ Q']) {
@@ -227,6 +227,16 @@ describe('the Sidechain strip', () => {
         expect(undoStepCount()).toBe(0);
         for (const name of ['SC HPF', 'SC LPF', 'EQ Gain']) {
             expect(knob(name)).not.toHaveAttribute('aria-disabled');
+        }
+    });
+
+    it('also says to turn on SC EQ while the flat bell is switched off', () => {
+        renderSidechain({ scEqGain: 0, scEqEnabled: 0 });
+
+        for (const name of ['SC EQ', 'EQ Q']) {
+            expect(knob(name)).toHaveAccessibleDescription(
+                `${name} has nothing to shape while EQ Gain is 0 dB. Set EQ Gain first, then turn on SC EQ.`
+            );
         }
     });
 
