@@ -636,14 +636,6 @@
       "count": 3
     }
   },
-  "src/modules/Toaster/presentations/components/PadGrid.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    },
-    "@eslint-react/use-state": {
-      "count": 1
-    }
-  },
   "src/modules/Toaster/presentations/components/PadMixer.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 1
