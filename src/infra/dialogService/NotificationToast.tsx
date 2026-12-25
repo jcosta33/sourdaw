@@ -1,6 +1,6 @@
 import { type ReactElement, useState } from 'react';
 
-import { AlertTriangle, Bell, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Bell, CheckCircle2, Info, type LucideIcon, X } from 'lucide-react';
 
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -175,6 +175,18 @@ const NotificationHistory = ({
     );
 };
 
+const LEVEL_ICON: Record<AppNotification['level'], { Icon: LucideIcon; className: string }> = {
+    error: { Icon: AlertCircle, className: 'text-[var(--color-state-danger)]' },
+    warning: { Icon: AlertTriangle, className: 'text-[var(--color-state-warning)]' },
+    success: { Icon: CheckCircle2, className: 'text-[var(--color-state-success)]' },
+    info: { Icon: Info, className: 'text-[var(--color-accent-cyan)]' },
+};
+
+const NotificationLevelIcon = ({ level }: { level: AppNotification['level'] }): ReactElement => {
+    const { Icon, className } = LEVEL_ICON[level];
+    return <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', className)} />;
+};
+
 const NotificationLiveRegions = ({ current }: { current: AppNotification | undefined }): ReactElement => (
     <>
         <div role="status" className="sr-only">
@@ -220,14 +232,7 @@ export const NotificationToast = (): ReactElement | null => {
                     )}
                 >
                     <Row align="start" gap={2}>
-                        <AlertTriangle
-                            className={cn(
-                                'mt-0.5 size-4 shrink-0',
-                                current.level === 'error'
-                                    ? 'text-[var(--color-state-danger)]'
-                                    : 'text-[var(--color-state-warning)]'
-                            )}
-                        />
+                        <NotificationLevelIcon level={current.level} />
                         <p aria-hidden="true" className="flex-1 text-xs text-foreground">
                             {current.message}
                         </p>
