@@ -533,22 +533,14 @@ function configurePromptPlanning(
                 }
             }
         }
-        const result: {
-            actions: (typeof action)[];
-            rawText: string;
-            requiresConfirmation: boolean;
-            providerProposal?: typeof providerProposal;
-        } = {
-            actions: [action],
-            rawText: 'fixture plan',
-            requiresConfirmation: true,
-        };
-        if (providerProposal !== undefined) {
-            result.providerProposal = providerProposal;
-        }
         return {
             context: {},
-            result,
+            result: {
+                actions: [action],
+                rawText: 'fixture plan',
+                requiresConfirmation: true,
+                ...(providerProposal === undefined ? {} : { providerProposal }),
+            },
             projectRevision: 'revision-fixture',
         };
     });
