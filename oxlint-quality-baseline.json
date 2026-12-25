@@ -152,9 +152,6 @@
         }
     },
     "scripts/__tests__/cleanupLanes.spec.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
         "vitest/no-conditional-expect": {
             "count": 8
         }
