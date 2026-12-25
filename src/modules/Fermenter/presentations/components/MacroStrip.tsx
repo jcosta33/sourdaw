@@ -25,8 +25,7 @@ const NAME_CLASS_NAME =
     'peer col-start-1 row-start-1 rounded-micro px-0.5 text-[11px] leading-[15px] after:absolute after:inset-x-0 after:bottom-0 after:h-6 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-0 group-data-[pad-dragging]/macro:opacity-0 hover:opacity-100! focus-visible:opacity-100!';
 const VALUE_CLASS_NAME =
     'pointer-events-none col-start-1 row-start-1 font-mono text-[11px] leading-[15px] tabular-nums text-text-primary opacity-0 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-100 group-data-[pad-dragging]/macro:opacity-100 peer-hover:opacity-0! peer-focus-visible:opacity-0!';
-const CHOSEN_CLASS_NAME =
-    'daw-forced-on bg-choice-fill shadow-[inset_0_1px_var(--color-light-edge),inset_0_-2px_var(--color-accent-lavender)]';
+const CHOSEN_CLASS_NAME = 'daw-forced-on bg-choice-fill';
 
 /** Spoken to a decimal, so that a Shift step, a thousandth of the range, is heard; the printed value stays whole. */
 function speakPercent(value: number): string {
