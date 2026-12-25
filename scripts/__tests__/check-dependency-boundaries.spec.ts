@@ -45,6 +45,7 @@ import {
     judgeModuleTierRows,
     moduleTiersVerdict,
     refusesBaselineWrite,
+    runCruise,
 } from '../check-dependency-boundaries.mjs';
 
 const [mainConfig, reachabilityConfig, testConfig, typeConfig] = await Promise.all([
@@ -3013,5 +3014,190 @@ describe('check-dependency-boundaries', () => {
                 expect(readlinkSync(providerPath)).toBe('AGENTS.md');
             }
         }
+    });
+});
+
+describe('runCruise', () => {
+    const validCruiseJson = '{"modules":[],"summary":{"violations":[]}}';
+    const validCruise = { modules: [], summary: { violations: [] } };
+
+    it('reports signal and null status when child is signaled with no output', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: null, signal: 'SIGKILL', stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with signal SIGKILL (status null)');
+    });
+
+    it('reports signal, null status, and trimmed stderr when child is signaled with stderr', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: null, signal: 'SIGTERM', stdout: '', stderr: 'terminated\n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with signal SIGTERM (status null): terminated');
+    });
+
+    it('rejects a non-zero exit even when stdout contains valid JSON', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 1, signal: null, stdout: validCruiseJson, stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status 1');
+    });
+
+    it('reports status and trimmed stderr when exiting non-zero with empty stdout', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 2, signal: null, stdout: '', stderr: 'bad config\n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status 2: bad config');
+    });
+
+    it('reports status alone when exiting non-zero with empty stdout and stderr', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 137, signal: null, stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status 137');
+    });
+
+    it('reports null status when both status and signal are null without error', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: null, signal: null, stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status null');
+    });
+
+    it('rethrows the exact spawn error instance', () => {
+        const spawnError = new Error('ENOENT');
+
+        let thrown: unknown;
+        try {
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ error: spawnError, status: null, signal: null, stdout: '', stderr: '' }),
+                }
+            );
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBe(spawnError);
+    });
+
+    it('reports no JSON with status 0 when stdout and stderr are empty', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null, stdout: '', stderr: '' }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0)');
+    });
+
+    it('reports no JSON with status 0 and trimmed stderr when stdout has no JSON', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null, stdout: '', stderr: 'warning only\n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0): warning only');
+    });
+
+    it('parses JSON after prefix text when status is 0', () => {
+        const result = runCruise(
+            {},
+            {
+                spawn: () => ({ status: 0, signal: null, stdout: `note\n${validCruiseJson}`, stderr: '' }),
+            }
+        );
+
+        expect(result).toEqual(validCruise);
+    });
+
+    it('passes expected args without config and with resolved config when status is 0 and stderr is whitespace', () => {
+        const receivedArgs: Array<readonly string[]> = [];
+        const configPath = 'scripts/boundaries/dependency-cruiser.types.cjs';
+        const repoRoot = resolve(import.meta.dirname, '../..');
+
+        const withoutConfig = runCruise(
+            {},
+            {
+                spawn: (_command, args) => {
+                    receivedArgs.push(args);
+                    return { status: 0, signal: null, stdout: validCruiseJson, stderr: '   \n\t  ' };
+                },
+            }
+        );
+        const withConfig = runCruise(
+            { config: configPath },
+            {
+                spawn: (_command, args) => {
+                    receivedArgs.push(args);
+                    return { status: 0, signal: null, stdout: validCruiseJson, stderr: '   \n' };
+                },
+            }
+        );
+
+        expect(withoutConfig).toEqual(validCruise);
+        expect(withConfig).toEqual(validCruise);
+        expect(receivedArgs).toEqual([
+            ['src', '--output-type', 'json', '--no-cache'],
+            ['src', '--config', resolve(repoRoot, configPath), '--output-type', 'json', '--no-cache'],
+        ]);
+    });
+
+    it('handles undefined or null stdout and stderr without throwing TypeError', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0)');
+
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: null, stdout: null, stderr: null }),
+                }
+            )
+        ).toThrow('dependency-cruiser produced no JSON (status 0)');
+    });
+
+    it('falls back to trimmed stdout when stderr is whitespace-only on non-zero exit', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 1, signal: null, stdout: 'crash detail\n', stderr: '   \n' }),
+                }
+            )
+        ).toThrow('dependency-cruiser failed with status 1: crash detail');
     });
 });

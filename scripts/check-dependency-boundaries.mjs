@@ -2488,24 +2488,44 @@ function depcruiseBin() {
     return existsSync(localBinary) ? localBinary : 'depcruise';
 }
 
-function runCruise(gate) {
+export function runCruise(gate, { spawn = spawnSync } = {}) {
     const args = ['src'];
     if (gate.config) {
         args.push('--config', resolve(root, gate.config));
     }
     args.push('--output-type', 'json', '--no-cache');
 
-    const result = spawnSync(depcruiseBin(), args, {
+    const result = spawn(depcruiseBin(), args, {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, FORCE_COLOR: '0' },
         maxBuffer: 128 * 1024 * 1024,
         shell: false,
     });
+    if (result.error) {
+        throw result.error;
+    }
+
     const stdout = result.stdout ?? '';
+    const stderr = result.stderr ?? '';
+    if (result.signal || result.status !== 0) {
+        const outcome = result.signal
+            ? `signal ${result.signal} (status ${String(result.status)})`
+            : `status ${String(result.status)}`;
+        const detail = stderr.trim() || stdout.trim();
+        const message = detail
+            ? `dependency-cruiser failed with ${outcome}: ${detail}`
+            : `dependency-cruiser failed with ${outcome}`;
+        throw new Error(message);
+    }
+
     const jsonStart = stdout.indexOf('{');
-    if (result.error || jsonStart < 0) {
-        throw result.error ?? new Error(result.stderr || stdout || 'dependency-cruiser produced no JSON');
+    if (jsonStart < 0) {
+        const detail = stderr.trim() || stdout.trim();
+        const message = detail
+            ? `dependency-cruiser produced no JSON (status ${String(result.status)}): ${detail}`
+            : `dependency-cruiser produced no JSON (status ${String(result.status)})`;
+        throw new Error(message);
     }
     return JSON.parse(stdout.slice(jsonStart));
 }
