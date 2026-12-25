@@ -20,8 +20,16 @@ test.describe('Fermenter oscillator waveform', () => {
             await expect(key).toHaveAttribute('aria-pressed', 'true');
             await expect(key).not.toHaveAttribute('aria-disabled');
         };
+        // The picture says what it draws by its name, and prints the layer and engine at its top left.
+        const expectPicture = async (name: string, layer: number, engineName: string): Promise<void> => {
+            const picture = dialog.getByRole('img', { name, exact: true });
+            await expect(picture).toBeVisible();
+            const well = picture.locator('..');
+            await expect(well.getByText(`Layer ${layer}`, { exact: true })).toBeVisible();
+            await expect(well.getByText(engineName, { exact: true })).toBeVisible();
+        };
         await expectEdited(1);
-        await expect(dialog.getByText('Patch waveform model')).toBeVisible();
+        await expectPicture('Oscillator shape, Wavetable saw', 1, 'Wavetable');
         await dialog.getByRole('tab', { name: 'Layers', exact: true }).click();
         await dialog.getByRole('button', { name: 'Increase layer count' }).click();
         const layer2 = dialog.getByRole('button', { name: /^Layer 2/u });
@@ -43,8 +51,7 @@ test.describe('Fermenter oscillator waveform', () => {
             'aria-pressed',
             'true'
         );
-        await expect(dialog.getByRole('img', { name: 'square oscillator waveform' })).toBeVisible();
-        await expect(dialog.getByText('Patch waveform model · pulse width not shown')).toBeVisible();
+        await expectPicture('Oscillator shape, Analog square', 2, 'Analog');
         const pulseWidth = dialog.getByRole('slider', { name: 'Pulse width', exact: true });
         await expect(pulseWidth).toBeVisible();
         await expect(pulseWidth).toHaveAttribute('aria-valuenow', '0.5');
@@ -64,16 +71,25 @@ test.describe('Fermenter oscillator waveform', () => {
             .getByRole('group', { name: 'Oscillator engine' })
             .getByRole('button', { name: 'FM', exact: true })
             .click();
-        await expect(
-            dialog.getByText('Stored patch waveform setting · model available for Wavetable and Analog')
-        ).toBeVisible();
+        // FM does not use the wave shape: its picture names none, and the keys keep the stored one, dimmed,
+        // with the reason.
+        await expectPicture('Oscillator shape, FM', 1, 'FM');
+        const unused = 'Only Wavetable and Analog use the wave shape.';
+        for (const name of ['Sine', 'Saw', 'Square', 'Triangle']) {
+            const key = waveform.getByRole('button', { name, exact: true });
+            await expect(key).toHaveAccessibleDescription(unused);
+            await expect(key.locator('svg')).toHaveCSS('opacity', '0.45');
+        }
+        const square = waveform.getByRole('button', { name: 'Square', exact: true });
+        await expect(square).toHaveAttribute('aria-pressed', 'true');
+        await square.focus();
+        await expect(page.getByRole('tooltip')).toHaveText(unused);
     });
 
     test('Sine latches and releases default Saw', async ({ page }) => {
         const waveformRow = page
             .locator('.fermenter-faceplate')
-            .getByRole('button', { name: 'Triangle', exact: true })
-            .locator('xpath=..');
+            .getByRole('group', { name: 'Oscillator waveform', exact: true });
         const saw = waveformRow.getByRole('button', { name: 'Saw', exact: true });
         const sine = waveformRow.getByRole('button', { name: 'Sine', exact: true });
 
@@ -83,7 +99,7 @@ test.describe('Fermenter oscillator waveform', () => {
         await sine.dispatchEvent('click');
 
         await expect(sine).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.getByRole('img', { name: 'sine oscillator waveform' })).toBeVisible();
+        await expect(page.getByRole('img', { name: 'Oscillator shape, Wavetable sine', exact: true })).toBeVisible();
         await expect(saw).not.toHaveAttribute('aria-pressed', 'true');
     });
 });
