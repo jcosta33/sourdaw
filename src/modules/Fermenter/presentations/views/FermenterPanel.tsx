@@ -141,12 +141,14 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
 function SectionContent({
     section,
     deviceId,
+    patchOwner,
     patch,
     onParam,
     onSelectFlowSection,
 }: {
     section: FermenterSection;
     deviceId: string;
+    patchOwner: string | null;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
     onSelectFlowSection: (section: Extract<FermenterSection, 'osc' | 'filter' | 'fx'>) => void;
@@ -208,6 +210,7 @@ function SectionContent({
     if (section === 'filter') {
         return (
             <FilterSection
+                key={`${deviceId}:${patchOwner}`}
                 rotaryKnob={MacroReachKnob}
                 model={patch.filterModel}
                 cutoff={patch.filterCutoff}
@@ -472,8 +475,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }, [leftView]);
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
-    // The Oscillator tab fills the editor's height, so each box down to it hands the height on.
-    const tabFillsHeight = section === 'osc' && !presetsOpen;
+    // The Oscillator and Filter tabs fill the editor's height, so each box down to them hands the height on.
+    const tabFillsHeight = (section === 'osc' || section === 'filter') && !presetsOpen;
 
     function closePresets(): void {
         setLeftView('section');
@@ -726,6 +729,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                         <SectionContent
                                             section={section}
                                             deviceId={deviceId}
+                                            patchOwner={patchOwner}
                                             patch={patch}
                                             onParam={onParam}
                                             onSelectFlowSection={(nextSection) => {
