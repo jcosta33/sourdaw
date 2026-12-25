@@ -23,10 +23,9 @@ import {
 import {
     buildChordTrackBlocksProps,
     buildChordTrackControlsProps,
-    buildChordTrackHandlers,
     buildChordTrackMenuProps,
-    useChordTrackController,
-} from './chordTrack/useChordTrackController';
+} from './chordTrack/chordTrackProps';
+import { buildChordTrackHandlers, useChordTrackController } from './chordTrack/useChordTrackController';
 
 export { CHORD_TRACK_LANE_HEIGHT } from './chordTrack/chordTrackModel';
 
