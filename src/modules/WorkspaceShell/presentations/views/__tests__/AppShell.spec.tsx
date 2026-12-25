@@ -766,7 +766,8 @@ describe('AppShell', () => {
         const shell = screen.getByTestId('app-shell');
         expect(shell.classList.contains('flex')).toBe(true);
         expect(shell).toHaveClass('h-full', 'w-full');
-        expect(shell).not.toHaveClass('h-screen', 'w-screen');
+        expect(shell).not.toHaveClass('h-screen');
+        expect(shell).not.toHaveClass('w-screen');
     });
 
     it('shrinks default sidebar and inspector so the arrange column stays at least MIN_ARRANGE_COLUMN_WIDTH at 640px', () => {
@@ -843,6 +844,7 @@ describe('AppShell', () => {
             expect(dockHeader).toHaveClass('border-b', 'border-shadow-edge');
             expect(dockHeader).not.toHaveClass('bg-surface-panel');
             expect(dockHeader).not.toHaveAttribute('style');
+            expect(dockHeader).toHaveAttribute('data-slot', 'header-band');
             expect(dockHeader).toContainElement(tablist);
             expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');
         });
@@ -1820,7 +1822,7 @@ describe('AppShell', () => {
             label: string;
             kind: ActiveDevicePanel['kind'];
             expectedLabelColor: string;
-            expectedBorderColor: string;
+            removedBorderColor: string;
             deprecatedLabelColor: string;
             deprecatedBorderColor: string;
         }> = [
@@ -1828,7 +1830,7 @@ describe('AppShell', () => {
                 label: 'Levain',
                 kind: 'levain',
                 expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                expectedBorderColor: 'border-[var(--color-accent-amber)]/20',
+                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
                 deprecatedLabelColor: 'text-amber-400',
                 deprecatedBorderColor: 'border-amber-500/20',
             },
@@ -1836,7 +1838,7 @@ describe('AppShell', () => {
                 label: 'Bacteria',
                 kind: 'bacteria',
                 expectedLabelColor: 'text-[var(--color-accent-rose)]',
-                expectedBorderColor: 'border-[var(--color-accent-rose)]/20',
+                removedBorderColor: 'border-[var(--color-accent-rose)]/20',
                 deprecatedLabelColor: 'text-rose-400',
                 deprecatedBorderColor: 'border-rose-500/20',
             },
@@ -1844,7 +1846,7 @@ describe('AppShell', () => {
                 label: 'Grinder',
                 kind: 'grinder',
                 expectedLabelColor: 'text-[var(--color-accent-copper)]',
-                expectedBorderColor: 'border-[var(--color-accent-copper)]/20',
+                removedBorderColor: 'border-[var(--color-accent-copper)]/20',
                 deprecatedLabelColor: 'text-amber-500',
                 deprecatedBorderColor: 'border-amber-600/20',
             },
@@ -1852,15 +1854,15 @@ describe('AppShell', () => {
                 label: 'Grand Boule',
                 kind: 'grandBoule',
                 expectedLabelColor: 'text-[var(--color-accent-amber)]',
-                expectedBorderColor: 'border-[var(--color-accent-amber)]/20',
+                removedBorderColor: 'border-[var(--color-accent-amber)]/20',
                 deprecatedLabelColor: 'text-amber-400',
                 deprecatedBorderColor: 'border-amber-500/20',
             },
         ];
 
         it.each(editorTokenCases)(
-            'passes tokenized accent classes to $label editor and omits legacy Tailwind color classes',
-            ({ label, kind, expectedLabelColor, expectedBorderColor, deprecatedLabelColor, deprecatedBorderColor }) => {
+            'gives the $label editor a tokenized label colour, no accent border and no legacy Tailwind colour',
+            ({ label, kind, expectedLabelColor, removedBorderColor, deprecatedLabelColor, deprecatedBorderColor }) => {
                 activeDevicePanelStateMock.activePanel = { kind, deviceId: `device-${kind}`, trackId: null };
 
                 render(<AppShell>Content</AppShell>);
@@ -1876,8 +1878,9 @@ describe('AppShell', () => {
                 expect(labelElement).toHaveClass(expectedLabelColor);
                 expect(labelElement).not.toHaveClass(deprecatedLabelColor);
 
-                expect(panelContainer).toHaveClass(expectedBorderColor);
+                expect(panelContainer).not.toHaveClass(removedBorderColor);
                 expect(panelContainer).not.toHaveClass(deprecatedBorderColor);
+                expect(panelContainer.className).not.toMatch(/border(?:-[trblxy])?-\[var\(--color-accent/u);
             }
         );
     });

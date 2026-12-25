@@ -31,7 +31,7 @@ export function getVisibleTimelineTracks<TTrack extends VisibleTimelineTrack>(
     const tracksById = new Map<string, VisibleTimelineTrack>(tracks.map((track) => [track.id, track]));
 
     return filterTracksShownInViews(tracks, showHiddenTracks).filter((track) => {
-        if (track.kind === 'master') {
+        if (track.kind === 'master' || track.kind === 'vca') {
             return false;
         }
         return !hasCollapsedAncestor(track, tracksById);

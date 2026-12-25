@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deriveVcaMultiplier, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, trackStore } from '#/modules/Arrangement/stores';
 import { getEffectiveGain, normalizeTrack } from '#/modules/Arrangement/useCases';
 import { clampFaderGain, dbToGain, gainToDb } from '#/utils/audioLevelLaw';
 
@@ -59,11 +59,11 @@ type SeedVcaProjectInput = {
  */
 function seedVcaProject({ trackGain, groupGain }: SeedVcaProjectInput): void {
     trackStore.set({
-        tracks: [normalizeTrack({ id: 'track-1', name: 'Kick', kind: 'audio', gain: trackGain, vcaGroupId: 'vca-1' })],
+        tracks: [
+            normalizeTrack({ id: 'vca-1', name: 'Drums', kind: 'vca', gain: groupGain }),
+            normalizeTrack({ id: 'track-1', name: 'Kick', kind: 'audio', gain: trackGain, vcaGroupId: 'vca-1' }),
+        ],
         selectedTrackId: null,
-    });
-    vcaGroupStore.set({
-        groups: [{ id: 'vca-1', name: 'Drums', gain: groupGain, muted: false, trackIds: ['track-1'] }],
     });
 }
 
@@ -90,7 +90,7 @@ function liveFaderGain(trackId: string, faderLinearGain: number): number {
 function offlineVcaMultiplier(trackId: string): number {
     const tracks = trackStore.value?.tracks;
     const track = tracks?.find((candidate) => candidate.id === trackId);
-    return deriveVcaMultiplier({ vcaGroupId: track?.vcaGroupId, groups: vcaGroupStore.value?.groups ?? [], tracks });
+    return deriveVcaMultiplier({ vcaGroupId: track?.vcaGroupId, tracks });
 }
 
 describe('offline render composes the VCA multiplier the way live does', () => {
@@ -167,7 +167,6 @@ describe('offline render composes the VCA multiplier the way live does', () => {
             tracks: [normalizeTrack({ id: 'track-1', name: 'Kick', kind: 'audio', gain: 0.5 })],
             selectedTrackId: null,
         });
-        vcaGroupStore.set({ groups: [] });
 
         const strip = await createOfflineTrackStrip(
             makeOfflineCtx(),
@@ -184,7 +183,6 @@ describe('offline render composes the VCA multiplier the way live does', () => {
         const vcaHalf = normalizeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca', gain: 0.5 });
         const member = normalizeTrack({ id: 'track-1', name: 'Kick', kind: 'audio', gain: 0.8, vcaGroupId: 'vca-1' });
         trackStore.set({ tracks: [vcaUnity, member], selectedTrackId: null });
-        vcaGroupStore.set({ groups: [] });
 
         const unityStrip = await createOfflineTrackStrip(
             makeOfflineCtx(),

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { defaultTrackState, defaultVcaGroupState, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
-import { createTrack, hydrateTracksForProject, hydrateVcaGroups } from '#/modules/Arrangement/useCases';
+import { createTrack, hydrateTracksForProject } from '#/modules/Arrangement/useCases';
 
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
 import { hydrateArrangementTracks } from '../../fileIO/hydrateArrangementTracks';
@@ -124,7 +124,9 @@ describe('applyLegacyVcaGroupMigration and VCA persistence round-trip', () => {
         hydrateTracksForProject({
             tracks: [createTrack({ id: 't1', name: 'Kick', kind: 'audio' })],
         });
-        hydrateVcaGroups([{ id: 'vca-1', name: 'Drums VCA', gain: 0.5, muted: true, trackIds: ['t1'] }]);
+        vcaGroupStore.set({
+            groups: [{ id: 'vca-1', name: 'Drums VCA', gain: 0.5, muted: true, trackIds: ['t1'] }],
+        });
         arrangementStore.set({
             ...defaultArrangementStoreState,
             arrangements: [
@@ -182,7 +184,9 @@ describe('applyLegacyVcaGroupMigration and VCA persistence round-trip', () => {
                 createTrack({ id: 'master', name: 'Master', kind: 'master' }),
             ],
         });
-        hydrateVcaGroups([{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1', 'master'] }]);
+        vcaGroupStore.set({
+            groups: [{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1', 'master'] }],
+        });
         arrangementStore.set({
             ...defaultArrangementStoreState,
             arrangements: [
@@ -238,7 +242,9 @@ describe('applyLegacyVcaGroupMigration and VCA persistence round-trip', () => {
                 createTrack({ id: 'vca-existing', name: 'Existing VCA', kind: 'vca' }),
             ],
         });
-        hydrateVcaGroups([{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1'] }]);
+        vcaGroupStore.set({
+            groups: [{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1'] }],
+        });
         arrangementStore.set(defaultArrangementStoreState);
 
         expect(migrateLoadedLegacyVcaGroups()).toBe(false);

@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type ReactElement } from 'react';
 
 import { Plus } from 'lucide-react';
 
@@ -10,6 +10,9 @@ import { Switch } from '#/components/ui/switch';
 import tokenSource from '#/styles/tokens.css?raw';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
+import { DevicePanelGallery } from './ControlGalleryDevicePanel';
+import { GallerySection } from './ControlGallerySection';
+import { DesignTokenGallery } from './ControlGalleryTokens';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
@@ -19,6 +22,7 @@ import { DawPluginLed } from './DawPluginLed';
 import { DawPluginToggle } from './DawPluginToggle';
 import { DawSwatchRow } from './DawSwatchRow';
 import { DawTransportCluster } from './DawTransportCluster';
+import { DevicePresetSlot } from './DevicePresetSlot';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
 import { LED } from './LED';
@@ -55,9 +59,12 @@ const LED_TONES = [
     'sage',
     'copper',
 ] as const;
-const KNOB_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
+const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'panel-lg'] as const;
+// Only the knob takes the device colours, so they stay out of the tones the chips share.
+const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
+const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'default'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'default', 'panel-sm', 'panel'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const SWATCHES = [
     { value: 'var(--color-text-primary)', label: 'Text colour' },
@@ -65,13 +72,33 @@ const SWATCHES = [
     { value: 'var(--color-accent-amber)', label: 'Amber' },
     { value: 'var(--color-accent-indigo)', label: 'Indigo' },
 ] as const;
-const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-wide', 'icon'] as const;
+const ICON_SIZES = [
+    'icon-xs',
+    'icon-sm',
+    'icon-transport',
+    'icon-wide',
+    'icon',
+    'icon-panel-sm',
+    'icon-panel',
+] as const;
+const LATCH_SIZES = [
+    { size: 'xs', label: 'XS' },
+    { size: 'sm', label: 'SM' },
+    { size: 'md', label: 'MD' },
+    { size: 'lg', label: 'LG' },
+    { size: 'icon', label: 'IC' },
+    { size: 'icon-sm', label: 'S' },
+] as const;
 /** The drawn keys of the transport bar, shown at their sizes before the bar uses them. */
 const TRANSPORT_LATCHES = [
     { size: 'transport', label: 'Rec' },
     { size: 'transport-play', label: 'Play' },
     { size: 'transport-toggle', label: 'Loop' },
 ] as const;
+const LATCH_ROWS = [
+    { row: 'Latch sizes', sizes: LATCH_SIZES },
+    { row: 'Transport latches', sizes: TRANSPORT_LATCHES },
+];
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
 const LIT_LATCHES = [
     { variant: 'solo', label: 'S', name: 'Latched solo' },
@@ -80,47 +107,6 @@ const LIT_LATCHES = [
     { variant: 'play', label: 'O', name: 'Latched monitor' },
 ] as const;
 const CHIP_SHAPES = ['pill', 'soft'] as const;
-
-type DesignToken = { name: string; darkValue: string | undefined; lightValue: string | undefined };
-
-function readDesignTokenBlock(block: string): [string, string][] {
-    return Array.from(block.matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm), (match) => {
-        const name = match[1];
-        const value = match[2];
-        if (name === undefined || value === undefined) {
-            throw new Error('Expected a complete design token declaration');
-        }
-        return [name, value.trim()];
-    });
-}
-
-function readDesignTokens(source: string): DesignToken[] {
-    const uncommented = source.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
-    const darkBlock = /^@theme\s*\{([^}]*)\}/mu.exec(uncommented)?.[1] ?? '';
-    const lightBlock = /^:root\.light\s*\{([^}]*)\}/mu.exec(uncommented)?.[1] ?? '';
-    const tokens = new Map<string, DesignToken>();
-    for (const [name, darkValue] of readDesignTokenBlock(darkBlock)) {
-        tokens.set(name, { name, darkValue, lightValue: undefined });
-    }
-    for (const [name, lightValue] of readDesignTokenBlock(lightBlock)) {
-        tokens.set(name, { name, darkValue: tokens.get(name)?.darkValue, lightValue });
-    }
-    return Array.from(tokens.values());
-}
-
-const DEFAULT_DESIGN_TOKENS = readDesignTokens(tokenSource);
-
-function GallerySection({ title, children }: { title: string; children: ReactNode }): ReactElement {
-    const headingId = `control-gallery-${title.toLowerCase().replaceAll(' ', '-')}`;
-    return (
-        <section aria-labelledby={headingId} className="rounded-md border border-border bg-bg-panel p-4">
-            <h2 id={headingId} className="mb-4 text-sm font-semibold text-text-primary">
-                {title}
-            </h2>
-            <div className="flex flex-wrap items-center gap-5">{children}</div>
-        </section>
-    );
-}
 
 function KnobGallery(): ReactElement {
     const [knobValue, setKnobValue] = useState(0.62);
@@ -150,10 +136,54 @@ function KnobGallery(): ReactElement {
                 ))}
             </div>
             <div className="flex flex-wrap items-end gap-4">
-                {KNOB_TONES.map((tone) => (
+                {[...KNOB_TONES, ...DEVICE_KNOB_TONES].map((tone) => (
                     <RotaryKnob key={tone} value={0.7} onChange={() => {}} min={0} max={1} label={tone} tone={tone} />
                 ))}
             </div>
+        </GallerySection>
+    );
+}
+
+function PresetSlotGallery(): ReactElement {
+    const [index, setIndex] = useState(0);
+    const step = (direction: number): void =>
+        setIndex((current) => (current + direction + PRESET_NAMES.length) % PRESET_NAMES.length);
+    return (
+        <GallerySection title="Preset slot">
+            <DevicePresetSlot
+                name={PRESET_NAMES[index] ?? PRESET_NAMES[0]}
+                onPrevious={() => step(-1)}
+                onNext={() => step(1)}
+                previousLabel="Previous gallery preset"
+                nextLabel="Next gallery preset"
+            />
+            <DevicePresetSlot
+                name="Unavailable"
+                onPrevious={() => {}}
+                onNext={() => {}}
+                previousLabel="Previous unavailable preset"
+                nextLabel="Next unavailable preset"
+                disabled
+            />
+            <DevicePresetSlot
+                name="Locked"
+                onPrevious={() => {}}
+                onNext={() => {}}
+                previousLabel="Previous locked preset"
+                nextLabel="Next locked preset"
+                stepDisabledReason="Presets are locked while the device is matching."
+            />
+            {['Pattern A1', 'Breakbeat with ghost notes'].map((name) => (
+                <DevicePresetSlot
+                    key={name}
+                    width="compact"
+                    name={name}
+                    onPrevious={() => {}}
+                    onNext={() => {}}
+                    previousLabel={`Previous before ${name}`}
+                    nextLabel={`Next after ${name}`}
+                />
+            ))}
         </GallerySection>
     );
 }
@@ -373,13 +403,15 @@ function LatchGallery(): ReactElement {
                     </LatchButton>
                 ))}
             </div>
-            <div role="group" aria-label="Transport latches" className="flex items-center gap-2">
-                {TRANSPORT_LATCHES.map(({ size, label }) => (
-                    <LatchButton key={size} size={size} title={`size ${size}`}>
-                        {label}
-                    </LatchButton>
-                ))}
-            </div>
+            {LATCH_ROWS.map(({ row, sizes }) => (
+                <div key={row} role="group" aria-label={row} className="flex items-center gap-2">
+                    {sizes.map(({ size, label }) => (
+                        <LatchButton key={size} size={size} title={`size ${size}`}>
+                            {label}
+                        </LatchButton>
+                    ))}
+                </div>
+            ))}
             {LATCH_VARIANTS.map((variant) => (
                 <div key={variant} className="flex items-center gap-2">
                     <LatchButton variant={variant}>{variant}</LatchButton>
@@ -547,42 +579,7 @@ function DisplayGallery(): ReactElement {
     );
 }
 
-function DesignTokenGallery({ tokens }: { tokens: DesignToken[] }): ReactElement {
-    return (
-        <section aria-labelledby="design-tokens-heading" className="rounded-md border border-border bg-bg-panel p-4">
-            <h2 id="design-tokens-heading" className="mb-3 text-sm font-semibold">
-                Design tokens ({tokens.length})
-            </h2>
-            <p className="mb-3 text-xs text-text-secondary">
-                Names and values are parsed from <code>src/styles/tokens.css</code>.
-            </p>
-            <ul aria-label="Design tokens" className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
-                {tokens.map(({ name, darkValue, lightValue }) => (
-                    <li
-                        key={name}
-                        data-token-name={name}
-                        className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 rounded border border-border/50 px-2 py-1 text-xs"
-                    >
-                        <code className="truncate text-text-primary">{name}</code>
-                        <div className="flex min-w-0 flex-col gap-1 text-text-secondary">
-                            <span className="truncate" title={darkValue}>
-                                Dark <code data-theme-value="dark">{darkValue ?? '—'}</code>
-                            </span>
-                            {lightValue !== undefined ? (
-                                <span className="truncate" title={lightValue}>
-                                    Light <code data-theme-value="light">{lightValue}</code>
-                                </span>
-                            ) : null}
-                        </div>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
 export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }): ReactElement {
-    const designTokens = tokenCss === tokenSource ? DEFAULT_DESIGN_TOKENS : readDesignTokens(tokenCss);
     return (
         <main className="min-h-screen bg-bg-app p-6 text-text-primary">
             <div className="mx-auto flex max-w-6xl flex-col gap-6">
@@ -595,6 +592,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                     </p>
                 </header>
                 <KnobGallery />
+                <PresetSlotGallery />
                 <FaderGallery />
                 <ToggleGallery />
                 <ChoiceBoxGallery />
@@ -611,7 +609,8 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <LedGallery />
                 <MeterGallery />
                 <DisplayGallery />
-                <DesignTokenGallery tokens={designTokens} />
+                <DevicePanelGallery />
+                <DesignTokenGallery tokenCss={tokenCss} />
             </div>
         </main>
     );

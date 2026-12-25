@@ -411,6 +411,9 @@ export const DragResizeHandle = ({
             ref={ref}
             className={cn(
                 'shrink-0 select-none transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                // Forced colours drop the ring's shadow, so an outline stands for it, inside the bar for a handle
+                // on a frame that clips.
+                'forced-colors:focus-visible:outline-solid forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-[CanvasText]',
                 'bg-surface-tray hover:bg-surface-raised active:bg-surface-overlay',
                 vertical
                     ? [

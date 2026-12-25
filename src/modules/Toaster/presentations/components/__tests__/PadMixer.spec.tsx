@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 
 import { type PadState } from '../../../models/ToasterKit';
 import { PadMixer } from '../PadMixer';
@@ -47,8 +47,12 @@ describe('PadMixer', () => {
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
         render(<PadMixer pads={[{ ...makePad(0), muted: on, soloed: on }]} onPadParam={vi.fn()} />);
 
-        expectLatchKey(screen.getByRole('button', { name: 'Mute P0', pressed: on }), { light: 'mute', on });
-        expectLatchKey(screen.getByRole('button', { name: 'Solo P0', pressed: on }), { light: 'solo', on });
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Mute P0', pressed: on }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: 'Solo P0', pressed: on }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
     });
 
     it('should expose each volume fader as a focusable slider with aria value state', () => {

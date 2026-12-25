@@ -74,5 +74,6 @@ export const SectionNav = ({ active, onChange, idPrefix, panelId }: SectionNavPr
         onChange={onChange}
         className="max-w-full"
         scrollerClassName="pr-1"
+        tabClassName="h-6 px-1 py-0.5 text-[length:var(--text-metadata)]"
     />
 );
