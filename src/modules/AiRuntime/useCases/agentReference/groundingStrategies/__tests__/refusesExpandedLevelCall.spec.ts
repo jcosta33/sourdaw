@@ -279,4 +279,57 @@ describe('refusesExpandedLevelCall', () => {
             )
         ).toBe(true);
     });
+
+    it('isolates pre-scope and post-scope scan states and reads bulk scope before cause opener', () => {
+        expect(
+            check(
+                'Drums 75%. set Vocals volume to 75%, Drums 60% louder',
+                { trackId: drums.id, gain: 0.75 },
+                {
+                    scopeIndex: 1,
+                }
+            )
+        ).toBe(true);
+        expect(
+            check(
+                'Drums 75%. Drums 60% louder. set Vocals volume to 75%',
+                { trackId: drums.id, gain: 0.75 },
+                {
+                    scopeIndex: 2,
+                }
+            )
+        ).toBe(true);
+        expect(
+            check(
+                'Intro done. turn all tracks down 3 dB because the mix peaks at 90% and Drums at 80%',
+                { trackId: drums.id, deltaDb: -3 },
+                { scopeIndex: 1 }
+            )
+        ).toBe(false);
+        expect(
+            check(
+                'turn all tracks down 3 dB because Vocals peak at 90%. Gate thresholds: Vocals -40 dB, Drums -30 dB',
+                { trackId: drums.id, deltaDb: -3 }
+            )
+        ).toBe(false);
+        expect(
+            check(
+                'set Drums to 75% because Vocals peak at 90% and Drums at 80%, set Vocals volume to 75%',
+                { trackId: drums.id, gain: 0.75 },
+                { scopeIndex: 2 }
+            )
+        ).toBe(false);
+    });
+
+    it('recognizes hotter, attenuate, dip, and duck directional cues', () => {
+        expect(check('turn Vocals up 3 dB, Drums 3 dB hotter', { trackId: drums.id, deltaDb: 3 })).toBe(false);
+        expect(check('turn Vocals down 3 dB, Drums 3 dB hotter', { trackId: drums.id, deltaDb: -3 })).toBe(true);
+        expect(check('turn Vocals down 3 dB, attenuate Drums 3 dB', { trackId: drums.id, deltaDb: -3 })).toBe(false);
+        expect(check('turn Vocals down 3 dB, dip Drums 3 dB', { trackId: drums.id, deltaDb: -3 })).toBe(false);
+        expect(check('turn Vocals down 3 dB, duck Drums 3 dB', { trackId: drums.id, deltaDb: -3 })).toBe(false);
+        expect(check('set Vocals volume to 75%, Drums 75% hotter', { trackId: drums.id, gain: 0.75 })).toBe(true);
+        expect(check('set Vocals volume to 75%, attenuate Drums', { trackId: drums.id, gain: 0.75 })).toBe(true);
+        expect(check('set Vocals volume to 75%, dip Drums', { trackId: drums.id, gain: 0.75 })).toBe(true);
+        expect(check('set Vocals volume to 75%, duck Drums', { trackId: drums.id, gain: 0.75 })).toBe(true);
+    });
 });

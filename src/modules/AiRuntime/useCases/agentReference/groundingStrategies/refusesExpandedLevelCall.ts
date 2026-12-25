@@ -20,7 +20,7 @@ type LevelArgument =
 type ScanState = {
     inCauseClause: boolean;
     matchedClauseEnd: number | null;
-    previousClause: ClauseSpan;
+    previousClause: ClauseSpan | null;
 };
 
 /** The tolerance the grounding value rules compare a stated figure to a provider's number by. */
@@ -32,10 +32,10 @@ const ABSOLUTE_DB_KEYS = ['gainDb', 'levelDb', 'volumeDb', 'valueDb'] as const;
 const SENTENCE_PERIOD_PATTERN = /(?<!\bapprox)\.(?!\d)/u;
 const CAUSE_OPENER_PATTERN = new RegExp(`\\s+(?:${CAUSE_OPENER_WORDS.map(escapeRegExp).join('|')})\\b`, 'iu');
 const AND_SEPARATOR_PATTERN = /^\s*and\s*$/iu;
-const UPWARD_CUE_PATTERN = /\b(?:louder|higher|up|more|raise|boost|increase|lift|bump)\b/iu;
-const DOWNWARD_CUE_PATTERN = /\b(?:lower|quieter|softer|down|less|reduce|cut|decrease|drop)\b/iu;
+const UPWARD_CUE_PATTERN = /\b(?:louder|higher|hotter|up|more|raise|boost|increase|lift|bump)\b/iu;
+const DOWNWARD_CUE_PATTERN = /\b(?:lower|quieter|softer|down|less|reduce|cut|decrease|drop|attenuate|dip|duck)\b/iu;
 const RELATIVE_LEVEL_CUE_PATTERN =
-    /\b(?:louder|quieter|softer|higher|lower|more|less|up|down|raise|reduce|boost|cut|increase|decrease|turn|bring|pull|push|drop|lift|bump|by)\b/iu;
+    /\b(?:louder|quieter|softer|higher|hotter|lower|more|less|up|down|raise|reduce|boost|cut|increase|decrease|turn|bring|pull|push|drop|lift|bump|attenuate|dip|duck|by)\b/iu;
 
 function findTrailingCauseIndex(trimmedClause: string): number {
     const opener = CAUSE_OPENER_PATTERN.exec(trimmedClause);
@@ -53,6 +53,15 @@ function readClauseBeforeCause(maskedClause: string): string {
     const trimmed = maskedClause.trim();
     const causeIndex = findTrailingCauseIndex(trimmed);
     return causeIndex >= 0 ? trimmed.slice(0, causeIndex) : trimmed;
+}
+
+function readScopeHeadText(scope: ClauseSpan): string {
+    const leadingWhitespace = scope.masked.length - scope.masked.trimStart().length;
+    const causeIndex = findTrailingCauseIndex(scope.masked.trim());
+    if (causeIndex < 0) {
+        return scope.text;
+    }
+    return scope.text.slice(0, leadingWhitespace + causeIndex);
 }
 
 function readAbsolutePercentValue(clauseHead: string, number: PromptNumber): number | null {
@@ -210,11 +219,11 @@ function isAcrossMatchedSentence(prompt: string, matchedClauseEnd: number | null
     return matchedClauseEnd !== null && SENTENCE_PERIOD_PATTERN.test(prompt.slice(matchedClauseEnd, clauseStart));
 }
 
-function stepCauseState(prompt: string, clause: ClauseSpan, state: ScanState, isPostScope: boolean): boolean {
-    if (!isPostScope) {
-        return false;
-    }
-    const staysInCause = state.inCauseClause && continuesCauseAcrossAnd(prompt, state.previousClause, clause);
+function stepCauseState(prompt: string, clause: ClauseSpan, state: ScanState): boolean {
+    const staysInCause =
+        state.previousClause !== null &&
+        state.inCauseClause &&
+        continuesCauseAcrossAnd(prompt, state.previousClause, clause);
     state.previousClause = clause;
     state.inCauseClause = staysInCause;
     return staysInCause;
@@ -227,11 +236,12 @@ function evaluateClauseForTarget(input: {
     prompt: string;
     state: ScanState;
     targetId: string;
+    trackMatchedSentence: boolean;
 }): boolean {
-    const { assertedArguments, clause, context, prompt, state, targetId } = input;
+    const { assertedArguments, clause, context, prompt, state, targetId, trackMatchedSentence } = input;
     if (
         !clauseNamesTrack(clause.text, context.tracks, targetId) ||
-        isAcrossMatchedSentence(prompt, state.matchedClauseEnd, clause.start)
+        (trackMatchedSentence && isAcrossMatchedSentence(prompt, state.matchedClauseEnd, clause.start))
     ) {
         return false;
     }
@@ -239,8 +249,50 @@ function evaluateClauseForTarget(input: {
     if (refusesClauseHead(assertedArguments, clauseHead)) {
         return true;
     }
-    if (findPromptNumbers(clauseHead).length === 1) {
+    if (trackMatchedSentence && findPromptNumbers(clauseHead).length === 1) {
         state.matchedClauseEnd = clause.end;
+    }
+    return false;
+}
+
+function scanClausePass(input: {
+    assertedArguments: Readonly<Record<string, unknown>>;
+    clauses: readonly ClauseSpan[];
+    context: ProjectContext;
+    prompt: string;
+    scope: ClauseSpan;
+    scopeIsBulk: boolean;
+    state: ScanState;
+    targetId: string;
+    trackMatchedSentence: boolean;
+}): boolean {
+    const { assertedArguments, clauses, context, prompt, scope, scopeIsBulk, state, targetId, trackMatchedSentence } =
+        input;
+    for (const clause of clauses) {
+        if (scopeIsBulk && SENTENCE_PERIOD_PATTERN.test(gapBetween(prompt, scope, clause))) {
+            state.previousClause = clause;
+            state.inCauseClause = false;
+            continue;
+        }
+        if (stepCauseState(prompt, clause, state)) {
+            continue;
+        }
+        if (
+            evaluateClauseForTarget({
+                assertedArguments,
+                clause,
+                context,
+                prompt,
+                state,
+                targetId,
+                trackMatchedSentence,
+            })
+        ) {
+            return true;
+        }
+        if (hasTrailingCause(clause.masked)) {
+            state.inCauseClause = true;
+        }
     }
     return false;
 }
@@ -255,32 +307,40 @@ function refusesTarget(input: {
     targetId: string;
 }): boolean {
     const { assertedArguments, clauses, context, prompt, scope, scopeIsBulk, targetId } = input;
-    const state: ScanState = {
+    const preScopeClauses = clauses.filter((clause) => clause.end <= scope.start);
+    const preState: ScanState = { inCauseClause: false, matchedClauseEnd: null, previousClause: null };
+    if (
+        scanClausePass({
+            assertedArguments,
+            clauses: preScopeClauses,
+            context,
+            prompt,
+            scope,
+            scopeIsBulk,
+            state: preState,
+            targetId,
+            trackMatchedSentence: false,
+        })
+    ) {
+        return true;
+    }
+    const postScopeClauses = clauses.filter((clause) => clause.start >= scope.end);
+    const postState: ScanState = {
         inCauseClause: hasTrailingCause(scope.masked),
         matchedClauseEnd: null,
         previousClause: scope,
     };
-    for (const clause of clauses) {
-        if (clause.end > scope.start && clause.start < scope.end) {
-            continue;
-        }
-        if (scopeIsBulk && SENTENCE_PERIOD_PATTERN.test(gapBetween(prompt, scope, clause))) {
-            state.previousClause = clause;
-            state.inCauseClause = false;
-            continue;
-        }
-        const isPostScope = clause.start >= scope.end;
-        if (stepCauseState(prompt, clause, state, isPostScope)) {
-            continue;
-        }
-        if (evaluateClauseForTarget({ assertedArguments, clause, context, prompt, state, targetId })) {
-            return true;
-        }
-        if (isPostScope && hasTrailingCause(clause.masked)) {
-            state.inCauseClause = true;
-        }
-    }
-    return false;
+    return scanClausePass({
+        assertedArguments,
+        clauses: postScopeClauses,
+        context,
+        prompt,
+        scope,
+        scopeIsBulk,
+        state: postState,
+        targetId,
+        trackMatchedSentence: true,
+    });
 }
 
 /**
@@ -306,7 +366,9 @@ export function refusesExpandedLevelCall(input: {
         return false;
     }
     const knownTrackIds = new Set(context.tracks.map((track) => track.id));
-    const scopeTrackIds = new Set(getNamedReferenceSpans(scope.text, context.tracks).map((span) => span.id));
+    const scopeTrackIds = new Set(
+        getNamedReferenceSpans(readScopeHeadText(scope), context.tracks).map((span) => span.id)
+    );
     const unscopedTargetIds = getUnscopedTargetIds(assertedArguments, targetRules, knownTrackIds, scopeTrackIds);
     const scopeIsBulk = scopeTrackIds.size === 0;
     return unscopedTargetIds.some((targetId) =>
