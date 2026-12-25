@@ -151,10 +151,11 @@ describe('StepSequencer', () => {
         expect(onToggleStep).toHaveBeenCalledWith(0, 1);
     });
 
-    it('should surface the Alt-drag velocity gesture in the per-cell tooltip', () => {
+    it('should surface the Alt-drag velocity gesture and the settings key in the per-cell tooltip', () => {
         renderSeq();
         const cell = screen.getAllByRole('checkbox')[0];
         expect(cell?.getAttribute('title')).toMatch(/alt-drag/i);
+        expect(cell?.getAttribute('title')).toContain('press L for step settings');
     });
 });
 
