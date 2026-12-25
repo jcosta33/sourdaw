@@ -26,7 +26,7 @@ function StepSequencerRulerStep({ stepIndex, isCurrent }: { stepIndex: number; i
             data-beat-start={isBeatStart(stepIndex) ? 'true' : undefined}
             data-current={isCurrent ? 'true' : undefined}
             aria-current={isCurrent ? 'step' : undefined}
-            className={`min-w-[19px] flex-1 text-center font-mono text-[11px] leading-[15px] text-text-tertiary tabular-nums data-current:text-(--color-accent-peach) ${getStepGroupMarginClass(stepIndex)}`}
+            className={`min-w-[19px] flex-1 text-center font-mono text-[11px] leading-[15px] text-text-tertiary tabular-nums data-current:text-(--color-screen-lit) ${getStepGroupMarginClass(stepIndex)}`}
         >
             {stepIndex + 1}
         </div>
