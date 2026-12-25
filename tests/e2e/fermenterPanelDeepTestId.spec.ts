@@ -174,7 +174,7 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(spectrum).toBeInViewport({ ratio: 1 });
         const spectrumPanel = dialog.getByRole('tabpanel', { name: 'Spectrum', exact: true });
         await expect(spectrumPanel).toBeVisible();
-        await expect(spectrumPanel.getByRole('img', { name: 'Spectrum analyzer', exact: true })).toBeVisible();
+        await expect(spectrumPanel.getByRole('img', { name: 'Spectrum, no sound', exact: true })).toBeVisible();
 
         const search = dialog.getByRole('textbox', { name: 'Search presets', exact: true });
         await dialog.getByRole('button', { name: 'Presets', exact: true }).click();

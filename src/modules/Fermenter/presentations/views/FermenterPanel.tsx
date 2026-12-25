@@ -61,12 +61,10 @@ import { OscillatorDisplay } from '../components/OscillatorDisplay';
 import { OutputReadouts } from '../components/OutputReadouts';
 import { PatchHeader } from '../components/PatchHeader';
 import { PresetBrowser } from '../components/PresetBrowser';
-import { ResponsiveOutputTrace } from '../components/ResponsiveOutputTrace';
 import { type FermenterSection } from '../components/SectionNav';
 import { SectionRow } from '../components/SectionRow';
 import { SignalFlowView } from '../components/SignalFlowView';
 import { SourceRow } from '../components/SourceRow';
-import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
 import { useDeviceWindowBands } from '../hooks/useDeviceWindowBands';
@@ -74,6 +72,7 @@ import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
 import { usePresetFilter } from '../hooks/usePresetFilter';
 
 import { MacroReachKnob } from './MacroReachKnob';
+import { SpectrumSection } from './SpectrumSection';
 import { TransformPad } from './TransformPad';
 
 const USER_PATCHES_QUERY_KEY = ['fermenter', 'user-patches'] as const;
@@ -173,22 +172,7 @@ function SectionContent({
     }
 
     if (section === 'spectrum') {
-        return (
-            <Stack gap={3} shrink={false} className="min-w-0">
-                <Stack gap={2} shrink={false} className="fermenter-window min-w-0 p-3">
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                        Spectrum
-                    </div>
-                    <div className="[&>canvas]:max-w-full">
-                        <SpectrumAnalyzer deviceId={deviceId} width={210} height={62} />
-                    </div>
-                </Stack>
-                <Stack gap={1} className="min-w-0">
-                    <h3 className="text-xs font-semibold text-foreground">Output waveform</h3>
-                    <ResponsiveOutputTrace deviceId={deviceId} />
-                </Stack>
-            </Stack>
-        );
+        return <SpectrumSection deviceId={deviceId} />;
     }
 
     if (section === 'scene') {
@@ -467,8 +451,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }, [leftView]);
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
-    // The Oscillator and Filter tabs fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight = (section === 'osc' || section === 'filter') && !presetsOpen;
+    // The Oscillator, Filter and Spectrum tabs fill the editor's height, so each box down to them hands the height on.
+    const tabFillsHeight = (section === 'osc' || section === 'filter' || section === 'spectrum') && !presetsOpen;
 
     function closePresets(): void {
         setLeftView('section');

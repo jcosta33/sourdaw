@@ -78,6 +78,12 @@ vi.mock('#/infra/store/useStoreSelector', async (importOriginal) => {
     };
 });
 
+// The Spectrum tab asks the engine for its sample rate, and no engine is composed here.
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: () => 48_000,
+}));
+
 vi.mock('../../components/PresetBrowser', () => ({
     PresetBrowser: presetBrowserMock,
 }));
@@ -330,7 +336,7 @@ describe('FermenterPanel', () => {
                 expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
                 expect(openTask('Signal Flow').getByText(/Signal flow/i)).toBeInTheDocument();
                 expect(openTask('Scene Morph').getByText('Scene morph')).toBeInTheDocument();
-                expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum analyzer' })).toBeInTheDocument();
+                expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum, no sound' })).toBeInTheDocument();
 
                 expect({
                     params: setFermenterParamWithAudioMock.mock.calls.length,
@@ -775,13 +781,13 @@ describe('FermenterPanel', () => {
             expect(screen.getByRole('tab', { name: 'Spectrum' })).toBeInTheDocument();
             expect(
                 within(screen.getByRole('tabpanel', { name: 'Oscillator' })).queryByRole('img', {
-                    name: 'Spectrum analyzer',
+                    name: 'Spectrum, no sound',
                 })
             ).not.toBeInTheDocument();
             fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
             expect(
                 within(screen.getByRole('tabpanel', { name: 'Spectrum' })).getByRole('img', {
-                    name: 'Spectrum analyzer',
+                    name: 'Spectrum, no sound',
                 })
             ).toBeInTheDocument();
         });
