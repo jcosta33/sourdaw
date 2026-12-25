@@ -115,6 +115,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getDefaultBendRangeSemitones: vi.fn(),
         getNoteExpressionDimensions: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getDrumKitByIndex: vi.fn(),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
