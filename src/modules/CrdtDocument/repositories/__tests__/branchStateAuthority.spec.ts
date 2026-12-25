@@ -1292,6 +1292,76 @@ describe('branchStateAuthority', () => {
         });
     });
 
+    describe('readStoredState, readDurableState, and registerDetachedBranch', () => {
+        it('returns null from readStoredState when nothing is stored and seed from readDurableState', async () => {
+            const instance = await loadBranchStateInstance();
+
+            expect(instance.authority.readStoredState()).toBeNull();
+            expect(instance.authority.readDurableState()).toMatchObject({ activeBranchId: 'main' });
+        });
+
+        it('returns the stored list without hydrating memory', async () => {
+            const instance = await bootAt(5, branchList(feature));
+            const remote = { ...branchList(feature, hotfix), activeBranchId: hotfix.branchId };
+            writeStoredEnvelope({ version: 1, revision: 6, current: remote, session: null, reset: null });
+
+            expect(instance.authority.readStoredState()).toEqual(remote);
+            expect(instance.authority.readDurableState()).toEqual(remote);
+            expect(instance.store.value).toEqual(branchList(feature));
+            expect(instance.authority.captureRevision()).toBe(5);
+        });
+
+        it('appends a detached recovery branch without changing activeBranchId or hydrating branchStore', async () => {
+            const instance = await bootAt(5, branchList(feature));
+            const remote = { ...branchList(hotfix), activeBranchId: hotfix.branchId };
+            writeStoredEnvelope({ version: 1, revision: 6, current: remote, session: null, reset: null });
+            const recovered = forkedBranch('recovered-1', 'Feature (recovered)');
+
+            const result = await instance.authority.registerDetachedBranch(recovered);
+
+            expect(result).toEqual({ status: 'committed', revision: 7 });
+            expect(readStoredEnvelope()).toEqual({
+                version: 1,
+                revision: 7,
+                current: { ...branchList(hotfix, recovered), activeBranchId: hotfix.branchId },
+                session: null,
+                reset: null,
+            });
+            // Memory projection stays on this tab's detached branch.
+            expect(instance.store.value).toEqual(branchList(feature));
+            expect(instance.authority.captureRevision()).toBe(5);
+
+            // Idempotent when called again for the same branchId.
+            await expect(instance.authority.registerDetachedBranch(recovered)).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+        });
+
+        it('refuses registerDetachedBranch while a foreign session or reset owns the envelope', async () => {
+            await beginForeignSession(5, branchList(feature));
+            const observer = await bootBranchStateInstance();
+            const recovered = forkedBranch('recovered-2', 'Feature (recovered)');
+
+            await expect(observer.authority.registerDetachedBranch(recovered)).resolves.toEqual({
+                status: 'refused',
+                reason: 'session-active',
+            });
+
+            writeStoredEnvelope({
+                version: 1,
+                revision: 9,
+                current: branchList(feature),
+                session: null,
+                reset: storedReset('other-reset', branchList(feature), branchList()),
+            });
+            await expect(observer.authority.registerDetachedBranch(recovered)).resolves.toEqual({
+                status: 'refused',
+                reason: 'reset-pending',
+            });
+        });
+    });
+
     function storedReset(owner: string, previous: BranchStoreState, intended: BranchStoreState): StoredResetRecord {
         return { owner, old: outgoingAuthority, target: replacementAuthority, previous, intended };
     }

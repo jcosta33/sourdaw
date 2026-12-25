@@ -149,10 +149,15 @@ default refusal has to hold, and adoption only re-creates the same refusal.
 
 `review:publish:recover` refuses a live fence, authenticates the recorded
 publication identity, and requires the retained payload digest to match the
-bundle document plus two stable inspections of the same head. When the journal
-itself proves no mutation landed — the owner is still `prepared`, or it carries
-an HTTP 422 marker — absence releases the owner, and its receipt makes repeat
-recovery idempotent without GitHub access.
+bundle document plus two stable inspections of the same head. Only a `prepared`
+owner (or the pinned legacy incident) proves no mutation landed and authorizes
+absent release without `--attest-absent`. HTTP 422 from the review POST is
+indeterminate because GitHub can return 422 while persisting the review: when
+the exact review landed, recovery binds it into the dossier without a duplicate
+post and releases the lock; absent release after any attempted review POST
+(including historical v3 owners carrying `definitiveNoMutationHttpStatus: 422`)
+requires `--attest-absent`. Recovery receipts make repeat recovery idempotent
+without GitHub access.
 
 The live main ruleset dismisses a reviewer approval when the pull request head moves
 past it, so a landed approval then reads back as DISMISSED. Recovery accepts that one
