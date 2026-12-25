@@ -89,4 +89,21 @@ describe('drawEffectPicture', () => {
 
         expect(context.rect).toHaveBeenCalledWith(0, 42, 400, 166);
     });
+
+    it('draws a dot for each handle, whole at either edge', () => {
+        const { context } = recordingContext();
+        const handles = [
+            { name: 'Low', x: 0, y: 0.5 },
+            { name: 'Mid', x: 0.5, y: 1 },
+            { name: 'High', x: 1, y: 0 },
+        ];
+
+        drawEffectPicture(context, { ...SHAPES, dot: null, handles }, FRAME);
+
+        expect(context.arc.mock.calls.map(([x, y]) => [x, y])).toEqual([
+            [4, 118],
+            [200, 28],
+            [396, 208],
+        ]);
+    });
 });

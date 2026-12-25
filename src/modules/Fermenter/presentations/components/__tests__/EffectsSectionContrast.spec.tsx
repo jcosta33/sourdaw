@@ -88,6 +88,20 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         ['Chorus', ['Chorus rate', 'Chorus depth', 'Chorus mix']],
         ['Phaser', ['Phaser rate', 'Phaser depth', 'Phaser mix']],
         ['Output', ['Output width', 'Output master']],
+        [
+            'EQ',
+            [
+                'EQ low frequency',
+                'EQ low gain',
+                'EQ low Q',
+                'EQ mid frequency',
+                'EQ mid gain',
+                'EQ mid Q',
+                'EQ high frequency',
+                'EQ high gain',
+                'EQ high Q',
+            ],
+        ],
     ])('keeps the knob names and values of %s at 4.5:1', (effect, knobs) => {
         renderSection();
         fireEvent.click(chainKey(effect));
@@ -114,6 +128,7 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         ['Delay', ['500 ms', '1 s', '1.5 s']],
         ['Chorus', ['1 s', 'Right']],
         ['Phaser', ['100 Hz', '1 kHz', '10 kHz']],
+        ['EQ', ['100 Hz', '1 kHz', '10 kHz', 'Off']],
     ])('keeps the words on the picture of %s at 4.5:1', (effect, labels) => {
         renderSection();
         fireEvent.click(chainKey(effect));
@@ -125,6 +140,29 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         for (const label of labels) {
             expectReadable(within(well).getByText(label), theme, 'screen-label', ground);
         }
+    });
+
+    it('keeps the EQ bands’ headings at 4.5:1', () => {
+        renderSection();
+        fireEvent.click(chainKey('EQ'));
+
+        for (const band of ['Low', 'Mid', 'High']) {
+            expectReadable(screen.getByRole('heading', { name: band }), theme, 'text-primary', plates(theme));
+        }
+    });
+
+    it('keeps the EQ handles’ names at 4.5:1 on the screen', () => {
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(180);
+        renderSection();
+        fireEvent.click(chainKey('EQ'));
+        const well = document.querySelector<HTMLElement>('[data-effect-display]')!;
+
+        // The dots share the sum line's colour, whose 3:1 the chorus's case measures.
+        for (const band of ['Low', 'Mid', 'High']) {
+            expectReadable(within(well).getByText(band), theme, 'screen-label', [color(theme, 'screen')]);
+        }
+        vi.restoreAllMocks();
     });
 
     it('keeps the chorus’s left name at 4.5:1 and both lines at 3:1 on the screen', () => {

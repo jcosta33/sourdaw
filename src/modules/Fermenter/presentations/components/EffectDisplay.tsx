@@ -14,6 +14,7 @@ import { useElementVisible } from '../hooks/useElementVisible';
 import { drawEffectPicture } from '../renderers/drawEffectPicture';
 
 import { effectPicture, type PicturedEffect } from './effectPicture';
+import { HandleLabels } from './HandleLabels';
 
 /** In an editor too low to scroll past the picture, a finger's swipe scrolls instead of dragging. */
 const DRAG_CLASS_NAME = 'touch-none [@container_editor_(height<400px)]:touch-auto';
@@ -25,6 +26,7 @@ const CURSOR_CLASS_NAMES: Readonly<Record<PicturedEffect, string | false>> = {
     delay: cn('cursor-grab active:cursor-grabbing', DRAG_CLASS_NAME),
     chorus: false,
     phaser: false,
+    eq: cn('cursor-grab active:cursor-grabbing', DRAG_CLASS_NAME),
 };
 
 type EffectDisplayProps = {
@@ -72,6 +74,7 @@ export const EffectDisplay = ({ effect, values, onParam }: EffectDisplayProps): 
                     ))}
                 </div>
             </div>
+            {shapes.handles ? <HandleLabels handles={shapes.handles} /> : null}
             {labels.map(({ text, share }) => (
                 <span
                     key={text}

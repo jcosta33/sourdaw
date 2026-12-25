@@ -1,6 +1,5 @@
 /**
- * The Effects tab: the engine's chain as keys, then the chosen effect's knobs under it. The EQ brings its own
- * curve and readouts.
+ * The Effects tab: the engine's chain as keys, then the chosen effect's picture and knobs under it.
  */
 import { type ReactElement, useState } from 'react';
 
@@ -12,7 +11,6 @@ import { EffectChain } from './EffectChain';
 import { EffectDisplay } from './EffectDisplay';
 import { EffectKnobs } from './EffectKnobs';
 import { isPicturedEffect } from './effectPicture';
-import { EqPanel } from './EqPanel';
 
 type EqProps = {
     eqLowFreq?: number;
@@ -36,9 +34,15 @@ export const EffectsSection = ({ rotaryKnob, onParam, ...props }: EffectsSection
     const [chosen, setChosen] = useState<FermenterEffect>('distortion');
     const values: FermenterEffectValues = {
         ...props,
+        eqLowFreq: props.eqLowFreq ?? 100,
         eqLowGain: props.eqLowGain ?? 0,
+        eqLowQ: props.eqLowQ ?? 1,
+        eqMidFreq: props.eqMidFreq ?? 1000,
         eqMidGain: props.eqMidGain ?? 0,
+        eqMidQ: props.eqMidQ ?? 1,
+        eqHighFreq: props.eqHighFreq ?? 8000,
         eqHighGain: props.eqHighGain ?? 0,
+        eqHighQ: props.eqHighQ ?? 1,
     };
 
     return (
@@ -47,22 +51,7 @@ export const EffectsSection = ({ rotaryKnob, onParam, ...props }: EffectsSection
             {isPicturedEffect(chosen) ? (
                 <EffectDisplay key={chosen} effect={chosen} values={values} onParam={onParam} />
             ) : null}
-            {chosen === 'eq' ? (
-                <EqPanel
-                    lowGain={values.eqLowGain}
-                    lowFreq={props.eqLowFreq ?? 100}
-                    lowQ={props.eqLowQ ?? 1}
-                    midGain={values.eqMidGain}
-                    midFreq={props.eqMidFreq ?? 1000}
-                    midQ={props.eqMidQ ?? 1}
-                    highGain={values.eqHighGain}
-                    highFreq={props.eqHighFreq ?? 8000}
-                    highQ={props.eqHighQ ?? 1}
-                    onParam={onParam}
-                />
-            ) : (
-                <EffectKnobs effect={chosen} rotaryKnob={rotaryKnob} values={values} onParam={onParam} />
-            )}
+            <EffectKnobs effect={chosen} rotaryKnob={rotaryKnob} values={values} onParam={onParam} />
         </div>
     );
 };
