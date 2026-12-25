@@ -134,6 +134,17 @@ function planWith(overrides: Partial<AgentPlanProposal> & Pick<AgentPlanProposal
     };
 }
 
+function hasObservedDrumBus(result: Awaited<ReturnType<typeof submitAdmittedPromptRequest>>): boolean {
+    if (result.status === 'awaiting-approval') {
+        return (pendingActionConfirmationStore.value?.confirmations ?? []).some(
+            (confirmation) =>
+                confirmation.id === result.confirmationId &&
+                confirmation.actions.some((action) => action.type === 'createBus')
+        );
+    }
+    return trackStore.value?.tracks.some((track) => track.name === 'Drum Bus') ?? false;
+}
+
 describe('Prompt Bar planAgentRun scope enforcement', () => {
     const notifications: AiChangeNotification[] = [];
     let unsubscribeAiChange: () => void = () => undefined;
@@ -482,15 +493,7 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         const result = await submitAdmittedPromptRequest({ prompt, source: 'prompt-bar' });
 
         expect(['committed', 'executed', 'awaiting-approval'], JSON.stringify(notifications)).toContain(result.status);
-        const drumBusObserved =
-            result.status === 'awaiting-approval'
-                ? (pendingActionConfirmationStore.value?.confirmations ?? []).some(
-                      (confirmation) =>
-                          confirmation.id === result.confirmationId &&
-                          confirmation.actions.some((action) => action.type === 'createBus')
-                  )
-                : (trackStore.value?.tracks.some((track) => track.name === 'Drum Bus') ?? false);
-        expect(drumBusObserved).toBe(true);
+        expect(hasObservedDrumBus(result)).toBe(true);
     });
 
     it('keeps valid primitive commands createBus proposals with application-assigned ids working', async () => {
@@ -527,15 +530,7 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         const result = await submitAdmittedPromptRequest({ prompt, source: 'prompt-bar' });
 
         expect(['committed', 'executed', 'awaiting-approval'], JSON.stringify(notifications)).toContain(result.status);
-        const drumBusObserved =
-            result.status === 'awaiting-approval'
-                ? (pendingActionConfirmationStore.value?.confirmations ?? []).some(
-                      (confirmation) =>
-                          confirmation.id === result.confirmationId &&
-                          confirmation.actions.some((action) => action.type === 'createBus')
-                  )
-                : (trackStore.value?.tracks.some((track) => track.name === 'Drum Bus') ?? false);
-        expect(drumBusObserved).toBe(true);
+        expect(hasObservedDrumBus(result)).toBe(true);
     });
 
     it('refuses a Prompt Bar plan that requests a deferred capability', async () => {
