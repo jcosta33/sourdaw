@@ -281,7 +281,7 @@ function readBoundaryCutAt(masked: string, match: RegExpExecArray): number {
 }
 
 function hasAnyCloser(masked: string, from: number, end: number): boolean {
-    return findCloser(masked, from, end, closerPattern, 'keep') !== null;
+    return findCloser(masked, { start: from, end }, closerPattern, 'keep') !== null;
 }
 
 function collectEvents(masked: string, names: readonly Range[]): Event[] {
@@ -331,10 +331,15 @@ function continuesProtectionOwner(masked: string, event: Event, lead: Piece['lea
     if (lead === null || lead.kind === 'carve-out') {
         return false;
     }
-    if (findCloser(masked, lead.end, event.index, closerPattern, lead.text) !== null) {
+    if (findCloser(masked, { start: lead.end, end: event.index }, closerPattern, lead.text) !== null) {
         return false;
     }
-    const closer = findCloser(masked, event.end, clauseEndAfter(masked, event.end), closerPattern, lead.text);
+    const closer = findCloser(
+        masked,
+        { start: event.end, end: clauseEndAfter(masked, event.end) },
+        closerPattern,
+        lead.text
+    );
     if (closer === null) {
         return false;
     }
@@ -376,7 +381,7 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
         masked,
         events: collectEvents(masked, names),
         continuesOpenProtection,
-        findVerbCloser: (text, from, end, verb) => findCloser(text, from, end, closerPattern, verb),
+        findVerbCloser: (text, from, end, verb) => findCloser(text, { start: from, end }, closerPattern, verb),
         statesAction,
         hasMemberText: (text) => memberTextPattern.test(text),
         hasAnyCloser,
@@ -415,7 +420,8 @@ function closesAsHeldState(
 }
 
 /** The first closing word of a text whose closure is sound: "the same" closes only the clause it ends. */
-function findCloser(masked: string, from: number, end: number, pattern: RegExp, verb: string | null): Closer | null {
+function findCloser(masked: string, range: Range, pattern: RegExp, verb: string | null): Closer | null {
+    const { start: from, end } = range;
     for (const match of masked.slice(from, end).matchAll(pattern)) {
         const word = match[0].toLowerCase();
         const closerEnd = from + match.index + match[0].length;
@@ -482,19 +488,19 @@ function continuesList(between: string): boolean {
 }
 
 function findHeadlessCloser(masked: string, from: number, end: number): Closer | null {
-    return findCloser(masked, from, end, headlessCloserPattern, HEADLESS);
+    return findCloser(masked, { start: from, end }, headlessCloserPattern, HEADLESS);
 }
 
 /**
  * The closer that ends a list slot. A closed member followed by a separator and another member that closes under the
  * same pattern continues the list, so the slot ends at the last such closer.
  */
-function findLastListCloser(masked: string, from: number, end: number, pattern: RegExp, verb: string): Closer | null {
+function findLastListCloser(masked: string, range: Range, pattern: RegExp, verb: string): Closer | null {
     return staySlot.findLastListCloser({
         masked,
-        from,
-        end,
-        findCloser: (text, start, stop) => findCloser(text, start, stop, pattern, verb),
+        from: range.start,
+        end: range.end,
+        findCloser: (text, start, stop) => findCloser(text, { start, end: stop }, pattern, verb),
         continuesList,
     });
 }
@@ -513,7 +519,7 @@ function readSlot(
             opensWithProtectionVerb: (text) => OPENS_WITH_PROTECTION_VERB.test(text),
             findHeadlessCloser,
             findLastHeadlessCloser: (text, from, end) =>
-                findLastListCloser(text, from, end, headlessCloserPattern, HEADLESS),
+                findLastListCloser(text, { start: from, end }, headlessCloserPattern, HEADLESS),
             readCompleteRange,
             skippedThrough: protectionSlotContext.skippedThrough,
         });
@@ -530,7 +536,7 @@ function readSlot(
         };
     }
     if (lead.kind === 'prohibition') {
-        const closer = findCloser(masked, lead.end, piece.end, closerPattern, null);
+        const closer = findCloser(masked, { start: lead.end, end: piece.end }, closerPattern, null);
         return {
             ...shared,
             start: lead.end,
@@ -541,7 +547,7 @@ function readSlot(
             closerRange: colonProtectionSlot.readCloserRange(closer),
         };
     }
-    const closer = findLastListCloser(masked, lead.end, piece.end, closerPattern, lead.text);
+    const closer = findLastListCloser(masked, { start: lead.end, end: piece.end }, closerPattern, lead.text);
     return {
         ...shared,
         start: lead.end,
@@ -556,7 +562,7 @@ function readSlot(
 const colonHelpers = {
     intensifierWords: INTENSIFIER_WORDS,
     findCloser: (m: string, from: number, end: number, verb: string | null) =>
-        findCloser(m, from, end, closerPattern, verb),
+        findCloser(m, { start: from, end }, closerPattern, verb),
     readCompleteRange,
 };
 

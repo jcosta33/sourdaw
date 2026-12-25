@@ -44,13 +44,14 @@ function findLastListCloser(input: {
     return null;
 }
 
-function findLetSearchEnd(
-    masked: string,
-    events: readonly EventLike[],
-    letEnd: number,
-    clauseEnd: number,
-    hasAnyCloser: (masked: string, from: number, end: number) => boolean
-): number {
+function findLetSearchEnd(input: {
+    masked: string;
+    events: readonly EventLike[];
+    letEnd: number;
+    clauseEnd: number;
+    hasAnyCloser: (masked: string, from: number, end: number) => boolean;
+}): number {
+    const { masked, events, letEnd, clauseEnd, hasAnyCloser } = input;
     for (const event of events) {
         if (event.index < letEnd) {
             continue;
@@ -94,7 +95,13 @@ function collectLetStayEvents(input: {
         ) {
             continue;
         }
-        const searchEnd = findLetSearchEnd(masked, events, end, input.clauseEndAfter(masked, end), hasAnyCloser);
+        const searchEnd = findLetSearchEnd({
+            masked,
+            events,
+            letEnd: end,
+            clauseEnd: input.clauseEndAfter(masked, end),
+            hasAnyCloser,
+        });
         const closer = findHeadlessCloser(masked, end, searchEnd);
         if (closer === null || !stayVerbBefore.test(masked.slice(end, closer.start))) {
             continue;
@@ -144,8 +151,16 @@ function continuesThenStayList(input: {
     return findHeadlessCloser(masked, event.end, nextBoundary) !== null;
 }
 
-/** Cuts the text at boundaries, instruction verbs, conjunctions, `let-stay` openers, and protection starts. */
-function splitPieces(input: {
+type SplitState = {
+    cursor: number;
+    lead: LeadLike;
+    memberSeparators: Span[];
+    skipped: Span | null;
+    letEnd: number | null;
+    afterInstruction: boolean;
+};
+
+type SplitInput = {
     masked: string;
     events: readonly EventLike[];
     continuesOpenProtection: (masked: string, event: EventLike, lead: LeadLike) => boolean;
@@ -155,62 +170,105 @@ function splitPieces(input: {
     hasAnyCloser: (masked: string, from: number, end: number) => boolean;
     findHeadlessCloser: (masked: string, from: number, end: number) => Closer | null;
     afterThenCut: (masked: string, pieces: readonly Span[], event: EventLike) => Span | null;
-}): PieceResult[] {
+};
+
+function keepsThenSeparator(input: SplitInput, state: SplitState, eventIndex: number, event: EventLike): boolean {
+    if (!isThenCut(input.masked, event)) {
+        return false;
+    }
+    if (state.lead?.kind === 'verb') {
+        return input.findVerbCloser(input.masked, state.lead.end, event.index, state.lead.text) === null;
+    }
+    if (state.lead !== null) {
+        return false;
+    }
+    return continuesThenStayList({
+        masked: input.masked,
+        events: input.events,
+        eventIndex,
+        contentStart: state.letEnd ?? state.cursor,
+        afterInstruction: state.afterInstruction,
+        statesAction: input.statesAction,
+        hasMemberText: input.hasMemberText,
+        hasAnyCloser: input.hasAnyCloser,
+        findHeadlessCloser: input.findHeadlessCloser,
+    });
+}
+
+function nextSplitState(input: SplitInput, pieces: readonly PieceResult[], event: EventLike): SplitState {
+    const { masked, afterThenCut } = input;
+    if (event.kind === 'cut' || event.kind === 'instruction') {
+        return {
+            cursor: event.end,
+            lead: null,
+            memberSeparators: [],
+            skipped: afterThenCut(masked, pieces, event),
+            letEnd: null,
+            afterInstruction: event.kind === 'instruction',
+        };
+    }
+    if (event.kind === 'let-stay') {
+        return {
+            cursor: event.index,
+            lead: null,
+            memberSeparators: [],
+            skipped: null,
+            letEnd: event.end,
+            afterInstruction: false,
+        };
+    }
+    return {
+        cursor: event.index,
+        lead: { kind: event.kind, end: event.end, text: masked.slice(event.index, event.end) },
+        memberSeparators: [],
+        skipped: afterThenCut(masked, pieces, event),
+        letEnd: null,
+        afterInstruction: false,
+    };
+}
+
+/** Cuts the text at boundaries, instruction verbs, conjunctions, `let-stay` openers, and protection starts. */
+function splitPieces(input: SplitInput): PieceResult[] {
     const { masked, events } = input;
     const pieces: PieceResult[] = [];
-    let cursor = 0;
-    let lead: LeadLike = null;
-    let memberSeparators: Span[] = [];
-    let skipped: Span | null = null;
-    let letEnd: number | null = null;
-    let afterInstruction = false;
+    let state: SplitState = {
+        cursor: 0,
+        lead: null,
+        memberSeparators: [],
+        skipped: null,
+        letEnd: null,
+        afterInstruction: false,
+    };
     for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
         const event = events[eventIndex];
-        if (event === undefined || event.index < cursor || input.continuesOpenProtection(masked, event, lead)) {
+        if (event === undefined || event.index < state.cursor) {
             continue;
         }
-        if (isThenCut(masked, event)) {
-            const keepsVerbList =
-                lead?.kind === 'verb' && input.findVerbCloser(masked, lead.end, event.index, lead.text) === null;
-            const keepsStayList =
-                lead === null &&
-                continuesThenStayList({
-                    masked,
-                    events,
-                    eventIndex,
-                    contentStart: letEnd ?? cursor,
-                    afterInstruction,
-                    statesAction: input.statesAction,
-                    hasMemberText: input.hasMemberText,
-                    hasAnyCloser: input.hasAnyCloser,
-                    findHeadlessCloser: input.findHeadlessCloser,
-                });
-            if (keepsVerbList || keepsStayList) {
-                memberSeparators.push({ start: event.index, end: event.end });
-                continue;
-            }
+        if (input.continuesOpenProtection(masked, event, state.lead)) {
+            continue;
         }
-        pieces.push({ start: cursor, end: Math.max(cursor, event.cutAt), lead, memberSeparators, skipped, letEnd });
-        skipped = event.kind === 'let-stay' ? null : input.afterThenCut(masked, pieces, event);
-        memberSeparators = [];
-        if (event.kind === 'cut' || event.kind === 'instruction') {
-            cursor = event.end;
-            lead = null;
-            letEnd = null;
-            afterInstruction = event.kind === 'instruction';
-        } else if (event.kind === 'let-stay') {
-            cursor = event.index;
-            lead = null;
-            letEnd = event.end;
-            afterInstruction = false;
-        } else {
-            cursor = event.index;
-            lead = { kind: event.kind, end: event.end, text: masked.slice(event.index, event.end) };
-            letEnd = null;
-            afterInstruction = false;
+        if (keepsThenSeparator(input, state, eventIndex, event)) {
+            state.memberSeparators.push({ start: event.index, end: event.end });
+            continue;
         }
+        pieces.push({
+            start: state.cursor,
+            end: Math.max(state.cursor, event.cutAt),
+            lead: state.lead,
+            memberSeparators: state.memberSeparators,
+            skipped: state.skipped,
+            letEnd: state.letEnd,
+        });
+        state = nextSplitState(input, pieces, event);
     }
-    pieces.push({ start: cursor, end: masked.length, lead, memberSeparators, skipped, letEnd });
+    pieces.push({
+        start: state.cursor,
+        end: masked.length,
+        lead: state.lead,
+        memberSeparators: state.memberSeparators,
+        skipped: state.skipped,
+        letEnd: state.letEnd,
+    });
     return pieces;
 }
 
@@ -252,7 +310,7 @@ function readHeadlessStaySlot(input: {
     const start = contentStart + (withEnd === null ? 0 : withEnd.index + withEnd[0].length);
     const beforeLast = masked.slice(start, closer.start);
     const end = closer.start - (input.stateVerbs.exec(beforeLast)?.[0].length ?? 0);
-    return {
+    const slot: HeadlessSlotResult = {
         memberSeparators: piece.memberSeparators,
         exempts: false,
         otherwise: false,
@@ -263,8 +321,11 @@ function readHeadlessStaySlot(input: {
         closer: closer.word,
         closerRange: { start: closer.start, end: closer.end },
         skipped: input.skippedThrough({ start: contentStart, end: piece.end, skipped: piece.skipped }, start),
-        ...(piece.letEnd === null ? {} : { letOpened: true }),
     };
+    if (piece.letEnd !== null) {
+        slot.letOpened = true;
+    }
+    return slot;
 }
 
 export const staySlot = {
