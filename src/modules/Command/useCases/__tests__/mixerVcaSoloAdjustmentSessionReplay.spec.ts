@@ -14,7 +14,6 @@ import {
     type AdjustmentLayer,
     defaultTrackState,
     defaultVcaGroupState,
-    getVcaGroupsState,
     trackStore,
     vcaGroupStore,
 } from '#/modules/Arrangement/stores';
@@ -47,7 +46,6 @@ import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
-import { dbToGain } from '#/utils/audioLevelLaw';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -143,13 +141,9 @@ function seedProject(): void {
         soloed: true,
     };
     const trackC = createTrack({ id: TRACK_C, name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
-    setTrackStoreState({ ...defaultTrackState, tracks: [trackA, trackB, trackC] });
-    vcaGroupStore.set({
-        groups: [
-            { id: 'vca-a', name: 'A', gain: 1, muted: false, trackIds: [TRACK_A] },
-            { id: 'vca-b', name: 'B', gain: 1, muted: false, trackIds: [] },
-        ],
-    });
+    const vcaA = createTrack({ id: 'vca-a', name: 'A', kind: 'vca', withoutDefaultDevice: true });
+    const vcaB = createTrack({ id: 'vca-b', name: 'B', kind: 'vca', withoutDefaultDevice: true });
+    setTrackStoreState({ ...defaultTrackState, tracks: [trackA, trackB, trackC, vcaA, vcaB] });
     adjustmentLayerStore.set({ layers: [makeLayer()] });
     flushAutomergeStorageWrites();
     reconcile();
@@ -209,9 +203,8 @@ describe('solo, VCA, and adjustment layer session replay contracts (#8312 slice 
         vi.unstubAllGlobals();
     });
 
-    it('registers all four new internal replay types as required', () => {
+    it('registers all three remaining internal replay types as required', () => {
         expect(internalReplayOwnerValidationByActionType.restoreTrackSoloStates).toBe('required');
-        expect(internalReplayOwnerValidationByActionType.restoreLegacyVcaState).toBe('required');
         expect(internalReplayOwnerValidationByActionType.restoreAdjustmentLayerMutation).toBe('required');
         expect(internalReplayOwnerValidationByActionType.removeAdjustmentRegion).toBe('required');
     });
@@ -242,55 +235,20 @@ describe('solo, VCA, and adjustment layer session replay contracts (#8312 slice 
         expect(findTrack(TRACK_C)?.color).toBe(sentinelColor);
     });
 
-    it('replays createVcaGroup without caller id, setVcaGain forms, assignToVca, and removeFromVca', async () => {
+    it('replays canonical setTrackVca assign, reassign, and unassign across reload', async () => {
         const sentinelColor = await seedEarlierSentinelEdit();
         await executeAppAction({
-            type: 'createVcaGroup',
-            payload: { name: 'Created', trackIds: [TRACK_A, TRACK_B] },
+            type: 'setTrackVca',
+            payload: { trackId: TRACK_A, vcaTrackId: 'vca-b', expectedVcaTrackId: 'vca-a' },
         });
-        const createdGroup = getVcaGroupsState().find((group) => group.name === 'Created');
-        if (!createdGroup) {
-            throw new Error('Expected created VCA group');
-        }
-        expect(findTrack(TRACK_A)?.vcaGroupId).toBe(createdGroup.id);
-        expect(findTrack(TRACK_B)?.vcaGroupId).toBe(createdGroup.id);
-
-        reloadSavedProject();
-        expect((await undo()).headConsumed).toBe(true);
-        expect(getVcaGroupsState().some((group) => group.id === createdGroup.id)).toBe(false);
-        expect(findTrack(TRACK_A)?.vcaGroupId).toBe('vca-a');
-        expect(findTrack(TRACK_B)?.vcaGroupId).toBeNull();
-
-        reloadSavedProject();
-        expect(liveTypes('future')).toEqual(['createVcaGroup']);
-        await redo();
-        expect(getVcaGroupsState().some((group) => group.id === createdGroup.id)).toBe(true);
-        expect(findTrack(TRACK_A)?.vcaGroupId).toBe(createdGroup.id);
-        expect(findTrack(TRACK_B)?.vcaGroupId).toBe(createdGroup.id);
-
-        await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5 } });
-        await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gainDb: -3 } });
-        await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', deltaDb: -3 } });
-        const afterDeltaGain = getVcaGroupsState().find((group) => group.id === 'vca-a')?.gain;
-        expect(afterDeltaGain).toBeCloseTo(dbToGain(-6), 10);
-
-        reloadSavedProject();
-        expect((await undo()).headConsumed).toBe(true);
-        expect(getVcaGroupsState().find((group) => group.id === 'vca-a')?.gain).toBeCloseTo(dbToGain(-3), 10);
-        expect((await undo()).headConsumed).toBe(true);
-        expect(getVcaGroupsState().find((group) => group.id === 'vca-a')?.gain).toBe(0.5);
-        expect((await undo()).headConsumed).toBe(true);
-        expect(getVcaGroupsState().find((group) => group.id === 'vca-a')?.gain).toBe(1);
-
-        reloadSavedProject();
-        await redo();
-        await redo();
-        await redo();
-        expect(getVcaGroupsState().find((group) => group.id === 'vca-a')?.gain).toBeCloseTo(dbToGain(-6), 10);
-
-        await executeAppAction({ type: 'assignToVca', payload: { trackId: TRACK_A, vcaGroupId: 'vca-b' } });
-        await executeAppAction({ type: 'assignToVca', payload: { trackId: TRACK_C, vcaGroupId: 'vca-b' } });
-        await executeAppAction({ type: 'removeFromVca', payload: { trackId: TRACK_A } });
+        await executeAppAction({
+            type: 'setTrackVca',
+            payload: { trackId: TRACK_C, vcaTrackId: 'vca-b', expectedVcaTrackId: null },
+        });
+        await executeAppAction({
+            type: 'setTrackVca',
+            payload: { trackId: TRACK_A, vcaTrackId: null, expectedVcaTrackId: 'vca-b' },
+        });
 
         reloadSavedProject();
         expect((await undo()).headConsumed).toBe(true);
@@ -298,7 +256,7 @@ describe('solo, VCA, and adjustment layer session replay contracts (#8312 slice 
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrack(TRACK_C)?.vcaGroupId).toBeNull();
         expect((await undo()).headConsumed).toBe(true);
-        expect(findTrack(TRACK_A)?.vcaGroupId).toBe(createdGroup.id);
+        expect(findTrack(TRACK_A)?.vcaGroupId).toBe('vca-a');
 
         reloadSavedProject();
         await redo();
@@ -307,7 +265,7 @@ describe('solo, VCA, and adjustment layer session replay contracts (#8312 slice 
         expect(findTrack(TRACK_A)?.vcaGroupId).toBeNull();
         expect(findTrack(TRACK_C)?.vcaGroupId).toBe('vca-b');
 
-        for (let step = 0; step < 8; step++) {
+        for (let step = 0; step < 4; step++) {
             expect((await undo()).headConsumed).toBe(true);
         }
         expect(findTrack(TRACK_C)?.color).toBe(sentinelColor);

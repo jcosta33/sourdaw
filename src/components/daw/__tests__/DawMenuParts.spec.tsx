@@ -42,4 +42,10 @@ describe('DawMenuParts', () => {
         expect(onClick).toHaveBeenCalled();
         expect(screen.getByText('⌘S')).toBeInTheDocument();
     });
+
+    it('fades a disabled DawMenuButton to 30 percent opacity', () => {
+        render(<DawMenuButton disabled>Save</DawMenuButton>);
+        expect(screen.getByRole('button', { name: /Save/ })).toHaveClass('disabled:opacity-30');
+        expect(screen.getByRole('button', { name: /Save/ })).not.toHaveClass('disabled:opacity-45');
+    });
 });

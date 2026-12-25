@@ -50,7 +50,7 @@ export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSe
         <section>
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Gain Envelope"
                 startSlot={<Activity className="size-3 text-muted-foreground" aria-hidden="true" />}
             />
