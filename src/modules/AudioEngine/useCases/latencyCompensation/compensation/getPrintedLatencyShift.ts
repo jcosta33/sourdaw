@@ -1,5 +1,5 @@
 import { getCompensationDelay } from './getCompensationDelay';
-import { getOutputRouteDelayMs } from './getRouteDelay';
+import { getOutputRouteDelayMs } from './getOutputRouteDelayMs';
 import { getTrackLatency } from './getTrackLatency';
 import { type LatencyCompensationInput } from './LatencyCompensationInput';
 

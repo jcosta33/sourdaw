@@ -572,14 +572,16 @@ code: no (all dormant).
   the remap. Source: `src/modules/AudioEngine/engine/AdjustmentBusNode.ts:42,45`,
   `repositories/devices/reverbDelay/applyReverbParams.ts`.
 - ~~**No live-playback PDC delay path**~~: **RESOLVED (ADR 0016 / #8997).**
-  Shared route-delay calculation (`getRouteDelay.ts`) now drives both live Web
-  Audio (`RouteDelaySlot` on `TrackNode` outputs and `createSendRouting` sends
-  with ~10 ms linear crossfade during playback and zero allocated delay nodes at
-  zero delay) and offline Web Audio / stem / subgraph exports, with parity on
-  `getPrintedLatencyShift`, `estimateRenderTailSeconds`, and native
-  `daw-engine` input-monitoring bypass and pre-route-delay track metering.
-  Source: `src/modules/AudioEngine/engine/routeDelaySlot.ts`,
-  `src/modules/AudioEngine/useCases/latencyCompensation/compensation/getRouteDelay.ts`.
+  Shared route-delay calculation (`getStripDownstreamLatenciesMs.ts`,
+  `getOutputRouteDelaySeconds.ts`, `getSendRouteDelaySeconds.ts`) now drives
+  both live Web Audio (`RouteDelaySlot` on `TrackNode` outputs and
+  `createSendRouting` sends with ~10 ms linear crossfade during playback and
+  zero allocated delay nodes at zero delay) and offline Web Audio / stem /
+  subgraph exports, with parity on `getPrintedLatencyShift`,
+  `estimateRenderTailSeconds`, and native `daw-engine` input-monitoring bypass
+  and pre-route-delay track metering. Source:
+  `src/modules/AudioEngine/engine/routeDelaySlot.ts`,
+  `src/modules/AudioEngine/useCases/latencyCompensation/compensation/getOutputRouteDelaySeconds.ts`.
 - **NativePluginBridgeNode per-block IPC ceiling (architecture).** An async
   desktop-IPC `process_plugin_audio` call per audio block means per-block IPC
   dominates the budget with many native plugins. Options: accept + cap

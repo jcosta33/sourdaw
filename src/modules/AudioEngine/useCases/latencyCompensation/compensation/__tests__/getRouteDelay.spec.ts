@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-    getOutputRouteDelayMs,
-    getOutputRouteDelaySeconds,
-    getSendRouteDelayMs,
-    getSendRouteDelaySeconds,
-    getStripDownstreamLatenciesMs,
-    getStripRouteDelays,
-    roundRouteDelayToWholeFrames,
-} from '../getRouteDelay';
+import { getOutputRouteDelayMs } from '../getOutputRouteDelayMs';
+import { getOutputRouteDelaySeconds } from '../getOutputRouteDelaySeconds';
+import { getSendRouteDelayMs } from '../getSendRouteDelayMs';
+import { getSendRouteDelaySeconds } from '../getSendRouteDelaySeconds';
+import { getStripDownstreamLatenciesMs } from '../getStripDownstreamLatenciesMs';
+import { getStripRouteDelays } from '../getStripRouteDelays';
+import { roundRouteDelayToWholeFrames } from '../roundRouteDelayToWholeFrames';
 import { type LatencyCompensationInput } from '../LatencyCompensationInput';
 
 function makeDevice(id: string, type = 'knead', bypassed = false) {

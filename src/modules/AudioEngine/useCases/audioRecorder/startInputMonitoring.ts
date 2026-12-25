@@ -4,7 +4,7 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { isAutoInputMonitoringHeld } from '../../services/autoInputMonitoringSuspension';
 import { readCommittedInputMonitoringTrack } from '../../stores/inputMonitoringProjectAccess';
 import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
-import { tryRefreshRouteDelays } from '../engineAccess/refreshRouteDelays';
+import { tryRefreshRouteDelays } from '../engineAccess/tryRefreshRouteDelays';
 
 import { admitInputMonitoring } from './admitInputMonitoring';
 import { deriveAutoMonitorEdge } from './deriveAutoInputMonitoring';

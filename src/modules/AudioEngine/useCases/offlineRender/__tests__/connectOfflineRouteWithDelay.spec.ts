@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { connectOfflineRouteWithDelay, connectOfflineSubgraphRoutes } from '../connectOfflineRouteWithDelay';
+import { connectOfflineRouteWithDelay } from '../connectOfflineRouteWithDelay';
+import { connectOfflineSubgraphRoutes } from '../connectOfflineSubgraphRoutes';
 
 import type { OfflineAdjustmentBus } from '../createOfflineAdjustmentBusChain';
 import type { OfflineTrackStrip } from '../types';

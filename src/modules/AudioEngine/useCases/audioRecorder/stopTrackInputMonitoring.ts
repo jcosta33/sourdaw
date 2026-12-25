@@ -1,5 +1,5 @@
 import { stopTrackInputMonitoring as stopTrackInputMonitoringRepo } from '../../repositories/audioRecorder/stopTrackInputMonitoring';
-import { tryRefreshRouteDelays } from '../engineAccess/refreshRouteDelays';
+import { tryRefreshRouteDelays } from '../engineAccess/tryRefreshRouteDelays';
 import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { forgetInputMonitoringAdmission } from './forgetInputMonitoringAdmission';

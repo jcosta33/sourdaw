@@ -28,7 +28,7 @@ import { captureLiveLatencyInput } from './offlineRender/captureLiveLatencyInput
 import { checkCancel } from './offlineRender/checkCancel';
 import { collectDeviceRuntimeFailures } from './offlineRender/collectDeviceRuntimeFailures';
 import { connectOfflinePadOutputs } from './offlineRender/connectOfflinePadOutputs';
-import { connectOfflineOutputWithRouteDelay } from './offlineRender/connectOfflineRouteWithDelay';
+import { connectOfflineOutputWithRouteDelay } from './offlineRender/connectOfflineOutputWithRouteDelay';
 import { connectOfflineToasterPadRoutes } from './offlineRender/connectOfflineToasterPadRoutes';
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './offlineRender/constants';
 import { createOfflineTrackStrip } from './offlineRender/createOfflineTrackStrip';

@@ -127,18 +127,7 @@ export class RouteDelaySlot {
         }
         const previousDestination = this._destination;
         if (nextDestination === null) {
-            this.cancelTimersAndFadingBranches();
-            if (previousDestination) {
-                const tailNode = this._activeGain ?? this._source;
-                if (this._activeGain) {
-                    safeDisconnectEdge(tailNode, previousDestination);
-                } else {
-                    for (const source of this.allSources()) {
-                        safeDisconnectEdge(source, previousDestination);
-                    }
-                }
-            }
-            this._destination = null;
+            this.detachDestination(previousDestination);
             return;
         }
 
@@ -147,78 +136,85 @@ export class RouteDelaySlot {
 
         // If a non-zero delay was set while destination was null, construct it now.
         if (this._delaySeconds > 0 && this._activeDelay === null) {
-            const { delayNode, maxDelaySeconds } = this.createDelayNode(this._delaySeconds);
-            const gainNode = this.createUnityGainNode();
-            try {
-                gainNode.connect(nextDestination);
-            } catch (error) {
-                safeDisconnectNode(gainNode);
-                throw new RouteDelayDestinationError('before-change', error);
-            }
-            for (const source of this.allSources()) {
-                source.connect(delayNode);
-            }
-            delayNode.connect(gainNode);
-            this._activeDelay = delayNode;
-            this._activeDelayMaxSeconds = maxDelaySeconds;
-            this._activeGain = gainNode;
-            this._destination = nextDestination;
+            this.materializePendingDelay(nextDestination);
             return;
         }
 
-        const tailNode = this._activeGain;
+        this.switchTailDestination(previousDestination, nextDestination, options?.tolerateDisconnectError === true);
+        this._destination = nextDestination;
+    }
+
+    private detachDestination(previousDestination: AudioNode | null): void {
+        this.cancelTimersAndFadingBranches();
+        if (previousDestination) {
+            this.disconnectTailNodes(previousDestination, true);
+        }
+        this._destination = null;
+    }
+
+    private materializePendingDelay(nextDestination: AudioNode): void {
+        const { delayNode, maxDelaySeconds } = this.createDelayNode(this._delaySeconds);
+        const gainNode = this.createUnityGainNode();
+        try {
+            gainNode.connect(nextDestination);
+        } catch (error) {
+            safeDisconnectNode(gainNode);
+            throw new RouteDelayDestinationError('before-change', error);
+        }
+        for (const source of this.allSources()) {
+            source.connect(delayNode);
+        }
+        delayNode.connect(gainNode);
+        this._activeDelay = delayNode;
+        this._activeDelayMaxSeconds = maxDelaySeconds;
+        this._activeGain = gainNode;
+        this._destination = nextDestination;
+    }
+
+    private disconnectTailNodes(destination: AudioNode, tolerateError: boolean): void {
+        const nodes = this._activeGain ? [this._activeGain] : this.allSources();
+        for (const node of nodes) {
+            if (tolerateError) {
+                safeDisconnectEdge(node, destination);
+            } else {
+                node.disconnect(destination);
+            }
+        }
+    }
+
+    private connectTailNodes(destination: AudioNode): void {
+        const nodes = this._activeGain ? [this._activeGain] : this.allSources();
+        for (const node of nodes) {
+            node.connect(destination);
+        }
+    }
+
+    private switchTailDestination(
+        previousDestination: AudioNode | null,
+        nextDestination: AudioNode,
+        tolerateDisconnectError: boolean
+    ): void {
         let disconnectedPrevious = false;
         try {
             if (previousDestination) {
-                if (options?.tolerateDisconnectError) {
-                    if (tailNode) {
-                        safeDisconnectEdge(tailNode, previousDestination);
-                    } else {
-                        for (const source of this.allSources()) {
-                            safeDisconnectEdge(source, previousDestination);
-                        }
-                    }
-                } else if (tailNode) {
-                    tailNode.disconnect(previousDestination);
-                } else {
-                    for (const source of this.allSources()) {
-                        source.disconnect(previousDestination);
-                    }
-                }
+                this.disconnectTailNodes(previousDestination, tolerateDisconnectError);
                 disconnectedPrevious = true;
             }
-            if (tailNode) {
-                tailNode.connect(nextDestination);
-            } else {
-                for (const source of this.allSources()) {
-                    source.connect(nextDestination);
-                }
-            }
+            this.connectTailNodes(nextDestination);
         } catch (error) {
             if (!disconnectedPrevious) {
                 throw new RouteDelayDestinationError('before-change', error);
             }
             try {
-                if (tailNode) {
-                    safeDisconnectEdge(tailNode, nextDestination);
-                    if (previousDestination) {
-                        tailNode.connect(previousDestination);
-                    }
-                } else {
-                    for (const source of this.allSources()) {
-                        safeDisconnectEdge(source, nextDestination);
-                        if (previousDestination) {
-                            source.connect(previousDestination);
-                        }
-                    }
+                this.disconnectTailNodes(nextDestination, true);
+                if (previousDestination) {
+                    this.connectTailNodes(previousDestination);
                 }
             } catch (rollbackError) {
                 throw new RouteDelayDestinationError('rollback-failed', error, rollbackError);
             }
             throw new RouteDelayDestinationError('restored', error);
         }
-
-        this._destination = nextDestination;
     }
 
     /**
@@ -391,6 +387,21 @@ export class RouteDelaySlot {
         param.value = 1;
     }
 
+    private teardownBranchNodes(delay: DelayNode | null, gain: GainNode | null, destination: AudioNode | null): void {
+        if (delay && gain) {
+            safeDisconnectEdge(delay, gain);
+        }
+        if (gain && destination) {
+            safeDisconnectEdge(gain, destination);
+        }
+        if (delay) {
+            safeDisconnectNode(delay);
+        }
+        if (gain) {
+            safeDisconnectNode(gain);
+        }
+    }
+
     private applyImmediateDelay(nextDelay: number, destination: AudioNode): void {
         this._generation += 1;
         this.cancelTimersAndFadingBranches();
@@ -401,22 +412,12 @@ export class RouteDelaySlot {
             const oldDelay = this._activeDelay;
             const oldGain = this._activeGain;
             if (oldDelay || oldGain) {
+                const oldEntry = oldDelay ?? oldGain!;
                 for (const source of sources) {
                     source.connect(destination);
-                    safeDisconnectEdge(source, oldDelay ?? oldGain!);
+                    safeDisconnectEdge(source, oldEntry);
                 }
-                if (oldDelay && oldGain) {
-                    safeDisconnectEdge(oldDelay, oldGain);
-                }
-                if (oldGain) {
-                    safeDisconnectEdge(oldGain, destination);
-                }
-                if (oldDelay) {
-                    safeDisconnectNode(oldDelay);
-                }
-                if (oldGain) {
-                    safeDisconnectNode(oldGain);
-                }
+                this.teardownBranchNodes(oldDelay, oldGain, destination);
                 this._activeDelay = null;
                 this._activeDelayMaxSeconds = 0;
                 this._activeGain = null;
@@ -442,22 +443,12 @@ export class RouteDelaySlot {
         const newGain = this.createUnityGainNode();
         newDelay.connect(newGain);
         newGain.connect(destination);
+        const oldEntry = oldDelay ?? oldGain ?? destination;
         for (const source of sources) {
             source.connect(newDelay);
-            safeDisconnectEdge(source, oldDelay ?? oldGain ?? destination);
+            safeDisconnectEdge(source, oldEntry);
         }
-        if (oldDelay && oldGain) {
-            safeDisconnectEdge(oldDelay, oldGain);
-        }
-        if (oldGain) {
-            safeDisconnectEdge(oldGain, destination);
-        }
-        if (oldDelay) {
-            safeDisconnectNode(oldDelay);
-        }
-        if (oldGain) {
-            safeDisconnectNode(oldGain);
-        }
+        this.teardownBranchNodes(oldDelay, oldGain, destination);
         this._activeDelay = newDelay;
         this._activeDelayMaxSeconds = maxDelaySeconds;
         this._activeGain = newGain;

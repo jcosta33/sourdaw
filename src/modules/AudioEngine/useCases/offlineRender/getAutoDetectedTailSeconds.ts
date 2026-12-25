@@ -4,10 +4,8 @@ import { resolveFrozenBufferTail } from '#/utils/frozenBufferTail';
 
 import { estimateRenderTailSeconds, type TailDeclarationLike } from '../../services/estimateRenderTailSeconds';
 import { getDeviceLatencyMs } from '../latencyCompensation/compensation/getDeviceLatencyMs';
-import {
-    getStripDownstreamLatenciesMs,
-    roundRouteDelayToWholeFrames,
-} from '../latencyCompensation/compensation/getRouteDelay';
+import { getStripDownstreamLatenciesMs } from '../latencyCompensation/compensation/getStripDownstreamLatenciesMs';
+import { roundRouteDelayToWholeFrames } from '../latencyCompensation/compensation/roundRouteDelayToWholeFrames';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 
 import { type HostedTailSamplesByInstanceId } from './hostedPluginTail';

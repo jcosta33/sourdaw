@@ -9,7 +9,7 @@ import { readMonitorTeardownEpoch } from '../../repositories/audioRecorder/readM
 import { stopTrackInputMonitoring as stopTrackInputMonitoringRepo } from '../../repositories/audioRecorder/stopTrackInputMonitoring';
 import { isAutoInputMonitoringHeld } from '../../services/autoInputMonitoringSuspension';
 import { readCommittedInputMonitoringTrack } from '../../stores/inputMonitoringProjectAccess';
-import { tryRefreshRouteDelays } from '../engineAccess/refreshRouteDelays';
+import { tryRefreshRouteDelays } from '../engineAccess/tryRefreshRouteDelays';
 import { retireNativeInputMonitoring } from '../livePlayback/retireNativeInputMonitoring';
 
 import { admitInputMonitoring } from './admitInputMonitoring';

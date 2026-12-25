@@ -1,35 +1,14 @@
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { readInputMonitoringTrackIds } from '../../repositories/audioRecorder/readInputMonitoringTrackIds';
-import { deriveAutoMonitorEdge } from '../audioRecorder/deriveAutoInputMonitoring';
-import {
-    getOutputRouteDelaySeconds,
-    getSendRouteDelaySeconds,
-} from '../latencyCompensation/compensation/getRouteDelay';
+import { getOutputRouteDelaySeconds } from '../latencyCompensation/compensation/getOutputRouteDelaySeconds';
+import { getSendRouteDelaySeconds } from '../latencyCompensation/compensation/getSendRouteDelaySeconds';
 
+import { isTrackInputMonitoringActive } from './isTrackInputMonitoringActive';
 import { readAudioEngine } from './readAudioEngine';
 
 import type { AudioEngine } from '../../models/AudioEngineState';
-
-export function isTrackInputMonitoringActive(
-    track: Pick<Track, 'id' | 'kind' | 'inputMonitoring' | 'armed'>,
-    transport: { isPlaying: boolean; isRecording: boolean },
-    activeMonitorIds: ReadonlySet<string>
-): boolean {
-    if (activeMonitorIds.has(track.id) || track.inputMonitoring === 'on') {
-        return true;
-    }
-    return (
-        track.kind === 'audio' &&
-        deriveAutoMonitorEdge({
-            inputMonitoring: track.inputMonitoring,
-            armed: track.armed,
-            isPlaying: transport.isPlaying,
-            isRecording: transport.isRecording,
-        }) === 'open'
-    );
-}
 
 /**
  * Re-resolve and apply PDC route delays across every live track output and
@@ -69,21 +48,4 @@ export function refreshRouteDelays(engine?: AudioEngine): void {
                 bypass: shouldBypass(sourceTrackId, nativeCarried),
             }),
     }));
-}
-
-/**
- * Refresh route delays when an AudioEngine has been registered; no-op when
- * running outside a live engine container (for example pure latency unit tests).
- */
-export function tryRefreshRouteDelays(): void {
-    let engine: AudioEngine;
-    try {
-        engine = readAudioEngine();
-    } catch (error) {
-        if (error instanceof Error && error.message.startsWith('Token not registered:')) {
-            return;
-        }
-        throw error;
-    }
-    refreshRouteDelays(engine);
 }

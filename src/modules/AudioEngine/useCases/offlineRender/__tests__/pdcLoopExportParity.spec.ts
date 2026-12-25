@@ -11,10 +11,8 @@ import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiE
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
 import { configureOfflineYeastMidiProcessing } from '../../configureOfflineYeastMidiProcessing';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
-import {
-    getOutputRouteDelaySeconds,
-    getSendRouteDelaySeconds,
-} from '../../latencyCompensation/compensation/getRouteDelay';
+import { getOutputRouteDelaySeconds } from '../../latencyCompensation/compensation/getOutputRouteDelaySeconds';
+import { getSendRouteDelaySeconds } from '../../latencyCompensation/compensation/getSendRouteDelaySeconds';
 import { buildOfflineWebAudioGraph } from '../buildOfflineWebAudioGraph';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { createWebAudioOfflineBackend } from '../createWebAudioOfflineBackend';

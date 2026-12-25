@@ -1,9 +1,7 @@
 import { createRenderBusyError } from '../../errors/RenderBusyError';
 import { makeOfflineFrameScheduler } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
-import {
-    getOutputRouteDelaySeconds,
-    getSendRouteDelaySeconds,
-} from '../latencyCompensation/compensation/getRouteDelay';
+import { getOutputRouteDelaySeconds } from '../latencyCompensation/compensation/getOutputRouteDelaySeconds';
+import { getSendRouteDelaySeconds } from '../latencyCompensation/compensation/getSendRouteDelaySeconds';
 
 import { acquireRenderLock } from './acquireRenderLock';
 import { acquireRenderLockFromAgentRender } from './acquireRenderLockFromAgentRender';
