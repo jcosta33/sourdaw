@@ -340,6 +340,8 @@ describe('CommandPalette', () => {
         expect(option).toHaveAccessibleName(
             /Node-based insert routing view is unavailable; use Mixer inserts or Routing and Signal Flow\./
         );
+        expect(option).toHaveClass('whitespace-normal');
+        expect(option).not.toHaveClass('whitespace-nowrap');
         fireEvent.click(option);
         fireEvent.keyDown(input, { key: 'Enter' });
 
