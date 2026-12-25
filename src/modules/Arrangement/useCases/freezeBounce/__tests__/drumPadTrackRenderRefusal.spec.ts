@@ -98,7 +98,7 @@ function createPadHostDevice(): Device {
         type: 'toaster',
         name: 'Toaster',
         bypassed: false,
-        params: {},
+        parameterValues: {},
     };
 }
 

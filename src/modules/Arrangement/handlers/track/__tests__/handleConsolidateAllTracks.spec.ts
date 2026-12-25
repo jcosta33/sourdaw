@@ -43,7 +43,7 @@ const tracksWithDrumPadAndRegularFolder = () => {
     const drumParent = TrackDummy.create({
         id: 'drum-parent',
         kind: 'folder',
-        devices: [{ id: 'dev-toaster', type: 'toaster', name: 'Toaster', bypassed: false, params: {} }],
+        devices: [{ id: 'dev-toaster', type: 'toaster', name: 'Toaster', bypassed: false, parameterValues: {} }],
     });
     const drumPadChild = TrackDummy.create({
         id: 'pad-child',
@@ -89,7 +89,7 @@ const onlyDrumPadTracks = () => {
     const drumParent = TrackDummy.create({
         id: 'drum-parent',
         kind: 'folder',
-        devices: [{ id: 'dev-toaster', type: 'toaster', name: 'Toaster', bypassed: false, params: {} }],
+        devices: [{ id: 'dev-toaster', type: 'toaster', name: 'Toaster', bypassed: false, parameterValues: {} }],
     });
     const drumPadChild = TrackDummy.create({
         id: 'pad-child',
