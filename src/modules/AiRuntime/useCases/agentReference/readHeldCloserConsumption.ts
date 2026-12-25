@@ -100,7 +100,7 @@ function followsInstructionVerb(masked: string, memberStart: number, memberEnd: 
  * conjunctions, and the courtesy openers. The list is closed (any other word is content), and the longer phrases come
  * before the words they hold. `refinementCourtesy` lists whole clauses, not words, so no shared list fits.
  */
-const NO_CONTENT_WORDS = String.raw`as\s+well\s+as|along\s+with|together\s+with|the|an?|and|or|then|plus|but|so|because|with|please|ok|okay|also|now|just`;
+const NO_CONTENT_WORDS = String.raw`as\s+well\s+as|along\s+with|together\s+with|the|an?|and|or|then|plus|but|so|because|while|whilst|with|please|ok|okay|also|now|just`;
 const NO_CONTENT = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${NO_CONTENT_WORDS})(?![\p{L}\p{N}])|&`, 'giu');
 const CONTENT_CHARACTER = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 
@@ -180,7 +180,8 @@ function isOrdinaryInstruction(lead: string): boolean {
 /** The marks that end a sentence: a lead never reaches back past one, and an ellipsis ends none. */
 const HARD_BOUNDARY = /[;:\n]|[!?](?=\s|$)|(?<!\.)\.(?=\s|$)/gu;
 /** The joiners and courtesy words an instruction may open with; unlike the action test's, it leaves a masked name be. */
-const LEADING_JOINERS = /^[\s,]*(?:(?:and|or|then|plus|but|so|because|please|ok|okay|also|now|just)\b[\s,]*)*/iu;
+const LEADING_JOINERS =
+    /^[\s,]*(?:(?:and|or|then|plus|but|so|because|while|whilst|please|ok|okay|also|now|just)\b[\s,]*)*/iu;
 
 /** Where the lead of a clause opening at `clauseStart` begins: right after the last hard boundary before it. */
 function readLeadStart(masked: string, clauseStart: number): number {
@@ -273,7 +274,7 @@ function skippedStretchUnread(
  */
 function leadStretchUnread(
     input: {
-        slot: { lead: unknown; skipped: Range | null; clause: Range };
+        slot: { lead: unknown; skipped: Range | null; clause: Range; closerRange: Range | null };
         masked: string;
         firstMemberStart: number | undefined;
     },
@@ -284,7 +285,9 @@ function leadStretchUnread(
     if (slot.lead !== null || slot.skipped !== null || firstMemberStart === undefined) {
         return false;
     }
-    const lead = { start: readLeadStart(masked, slot.clause.start), end: firstMemberStart };
+    const leadEnd =
+        slot.closerRange !== null && slot.closerRange.end <= firstMemberStart ? slot.clause.start : firstMemberStart;
+    const lead = { start: readLeadStart(masked, slot.clause.start), end: leadEnd };
     if (!holdsContent(masked, lead, quoted, readByEarlierSlots)) {
         return false;
     }
