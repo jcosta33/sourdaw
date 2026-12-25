@@ -10,7 +10,6 @@
 //! the callback. Removal hands ownership back over the scheduler's retirement
 //! channel (ADR 0020), so nothing is freed here either.
 
-use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -1637,15 +1636,324 @@ pub struct InitialStripGates {
 /// web engine's `setTargetAtTime(…, 0.005)` gates ride — so toggling either
 /// control mid-playback glides to silence or back without a click, on native
 /// exactly as on web.
+const CLIP_SLOT_NONE: u16 = u16::MAX;
+const CLIP_INDEX_CAPACITY: usize = MAX_TRACK_CLIPS * 2;
+const CLIP_INDEX_MASK: usize = CLIP_INDEX_CAPACITY - 1;
+
+const _: () = {
+    assert!(MAX_TRACK_CLIPS < CLIP_SLOT_NONE as usize);
+    assert!(CLIP_INDEX_CAPACITY.is_power_of_two());
+    assert!(CLIP_INDEX_CAPACITY > MAX_TRACK_CLIPS);
+};
+
+#[inline]
+fn clip_id_bucket(clip_id: usize) -> usize {
+    let mut x = clip_id as u64;
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^= x >> 31;
+    (x as usize) & CLIP_INDEX_MASK
+}
+
+struct ClipSlot {
+    clip: Option<Box<TimelineClip>>,
+    prev: u16,
+    next: u16,
+}
+
+impl ClipSlot {
+    const EMPTY: Self = Self {
+        clip: None,
+        prev: CLIP_SLOT_NONE,
+        next: CLIP_SLOT_NONE,
+    };
+}
+
+#[derive(Clone, Copy)]
+struct ClipIndexEntry {
+    clip_id: usize,
+    slot: u16,
+}
+
+impl ClipIndexEntry {
+    const EMPTY: Self = Self {
+        clip_id: 0,
+        slot: CLIP_SLOT_NONE,
+    };
+}
+
+enum InsertClipError {
+    DuplicateId,
+    Full,
+}
+
+/// Fixed-capacity, insertion-ordered clip container with O(1) lookup, insert,
+/// and tombstone-free removal for arbitrary clip IDs.
+///
+/// Storage is allocated once on the control thread: `slots` holds an intrusive
+/// doubly-linked list in insertion order plus an intrusive free list (reusing
+/// `next`), while `index` is a boxed open-addressed slice at load factor <= 0.5
+/// that cannot grow on the audio thread.
+struct TrackClips {
+    slots: Vec<ClipSlot>,
+    index: Box<[ClipIndexEntry]>,
+    head: u16,
+    tail: u16,
+    free_head: u16,
+    len: usize,
+    #[cfg(test)]
+    probe_steps: usize,
+}
+
+impl TrackClips {
+    fn new() -> Self {
+        Self {
+            slots: Vec::with_capacity(MAX_TRACK_CLIPS),
+            index: vec![ClipIndexEntry::EMPTY; CLIP_INDEX_CAPACITY].into_boxed_slice(),
+            head: CLIP_SLOT_NONE,
+            tail: CLIP_SLOT_NONE,
+            free_head: CLIP_SLOT_NONE,
+            len: 0,
+            #[cfg(test)]
+            probe_steps: 0,
+        }
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[cfg(test)]
+    fn front(&self) -> Option<&TimelineClip> {
+        if self.head == CLIP_SLOT_NONE {
+            return None;
+        }
+        self.slots[self.head as usize].clip.as_deref()
+    }
+
+    fn find_slot(&self, clip_id: usize) -> Option<u16> {
+        let mut bucket = clip_id_bucket(clip_id);
+        loop {
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                return None;
+            }
+            if entry.clip_id == clip_id {
+                return Some(entry.slot);
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        }
+    }
+
+    fn get(&self, clip_id: usize) -> Option<&TimelineClip> {
+        let slot = self.find_slot(clip_id)?;
+        self.slots[slot as usize].clip.as_deref()
+    }
+
+    fn get_mut(&mut self, clip_id: usize) -> Option<&mut TimelineClip> {
+        let mut bucket = clip_id_bucket(clip_id);
+        let slot = loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                return None;
+            }
+            if entry.clip_id == clip_id {
+                break entry.slot;
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        };
+        self.slots[slot as usize].clip.as_deref_mut()
+    }
+
+    fn insert(
+        &mut self,
+        clip: Box<TimelineClip>,
+    ) -> Result<(), (InsertClipError, Box<TimelineClip>)> {
+        let clip_id = clip.clip_id;
+        let mut bucket = clip_id_bucket(clip_id);
+        loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                break;
+            }
+            if entry.clip_id == clip_id {
+                return Err((InsertClipError::DuplicateId, clip));
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        }
+
+        if self.len == MAX_TRACK_CLIPS {
+            return Err((InsertClipError::Full, clip));
+        }
+
+        let slot_index = if self.free_head != CLIP_SLOT_NONE {
+            let index = self.free_head;
+            let slot = &mut self.slots[index as usize];
+            debug_assert!(slot.clip.is_none());
+            self.free_head = slot.next;
+            index
+        } else {
+            debug_assert!(self.slots.len() < self.slots.capacity());
+            let index = self.slots.len() as u16;
+            self.slots.push(ClipSlot::EMPTY);
+            index
+        };
+
+        let old_tail = self.tail;
+        let slot = &mut self.slots[slot_index as usize];
+        slot.clip = Some(clip);
+        slot.prev = old_tail;
+        slot.next = CLIP_SLOT_NONE;
+        if old_tail != CLIP_SLOT_NONE {
+            self.slots[old_tail as usize].next = slot_index;
+        } else {
+            self.head = slot_index;
+        }
+        self.tail = slot_index;
+
+        self.index[bucket] = ClipIndexEntry {
+            clip_id,
+            slot: slot_index,
+        };
+        self.len += 1;
+        Ok(())
+    }
+
+    fn remove(&mut self, clip_id: usize) -> Option<Box<TimelineClip>> {
+        let mut bucket = clip_id_bucket(clip_id);
+        let slot_index = loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[bucket];
+            if entry.slot == CLIP_SLOT_NONE {
+                return None;
+            }
+            if entry.clip_id == clip_id {
+                break entry.slot;
+            }
+            bucket = (bucket + 1) & CLIP_INDEX_MASK;
+        };
+
+        // Tombstone-free backward-shift deletion keeps probe chains short under
+        // sustained arbitrary add/remove churn.
+        let mut hole = bucket;
+        let mut scan = (hole + 1) & CLIP_INDEX_MASK;
+        loop {
+            #[cfg(test)]
+            {
+                self.probe_steps += 1;
+            }
+            let entry = self.index[scan];
+            if entry.slot == CLIP_SLOT_NONE {
+                self.index[hole] = ClipIndexEntry::EMPTY;
+                break;
+            }
+            let home = clip_id_bucket(entry.clip_id);
+            let dist_hole = hole.wrapping_sub(home) & CLIP_INDEX_MASK;
+            let dist_scan = scan.wrapping_sub(home) & CLIP_INDEX_MASK;
+            if dist_hole < dist_scan {
+                self.index[hole] = entry;
+                hole = scan;
+            }
+            scan = (scan + 1) & CLIP_INDEX_MASK;
+        }
+
+        let (clip, prev, next) = {
+            let slot = &mut self.slots[slot_index as usize];
+            (slot.clip.take(), slot.prev, slot.next)
+        };
+        if prev != CLIP_SLOT_NONE {
+            self.slots[prev as usize].next = next;
+        } else {
+            self.head = next;
+        }
+        if next != CLIP_SLOT_NONE {
+            self.slots[next as usize].prev = prev;
+        } else {
+            self.tail = prev;
+        }
+
+        let slot = &mut self.slots[slot_index as usize];
+        slot.prev = CLIP_SLOT_NONE;
+        slot.next = self.free_head;
+        self.free_head = slot_index;
+        self.len -= 1;
+        clip
+    }
+
+    fn iter(&self) -> TrackClipsIter<'_> {
+        TrackClipsIter {
+            slots: &self.slots,
+            current: self.head,
+        }
+    }
+
+    fn for_each_mut(&mut self, mut visit: impl FnMut(&mut TimelineClip)) {
+        let mut current = self.head;
+        while current != CLIP_SLOT_NONE {
+            let slot = &mut self.slots[current as usize];
+            let next = slot.next;
+            if let Some(clip) = slot.clip.as_deref_mut() {
+                visit(clip);
+            }
+            current = next;
+        }
+    }
+
+    #[cfg(test)]
+    fn reset_probe_steps(&mut self) {
+        self.probe_steps = 0;
+    }
+
+    #[cfg(test)]
+    const fn probe_steps(&self) -> usize {
+        self.probe_steps
+    }
+}
+
+struct TrackClipsIter<'a> {
+    slots: &'a [ClipSlot],
+    current: u16,
+}
+
+impl<'a> Iterator for TrackClipsIter<'a> {
+    type Item = &'a TimelineClip;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.current == CLIP_SLOT_NONE {
+            return None;
+        }
+        let slot = &self.slots[self.current as usize];
+        self.current = slot.next;
+        slot.clip.as_deref()
+    }
+}
+
 pub struct TimelineTrack {
     id: usize,
     monitors_input: bool,
     owns_source: bool,
     input_left: Vec<f32>,
     input_right: Vec<f32>,
-    clips: VecDeque<Box<TimelineClip>>,
-    // An upper bound, not necessarily a live ID after removals.
-    max_seen_clip_id: Option<usize>,
+    clips: TrackClips,
     /// The effects that make up this track's device chain, in order.
     chain: Vec<ChainEntry>,
     sends: Vec<StripSend>,
@@ -1702,8 +2010,7 @@ impl TimelineTrack {
             owns_source: true,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
             input_right: vec![0.0; MAX_CALLBACK_FRAMES],
-            clips: VecDeque::with_capacity(MAX_TRACK_CLIPS),
-            max_seen_clip_id: None,
+            clips: TrackClips::new(),
             chain: Vec::with_capacity(MAX_TRACK_DEVICES),
             sends: Vec::with_capacity(MAX_TRACK_SENDS),
             gain: RampedParam::new(1.0),
@@ -2635,8 +2942,7 @@ impl TimelineGraph {
     pub fn clip_placement(&self, track_id: usize, clip_id: usize) -> Option<ClipPlacement> {
         self.track(track_id)?
             .clips
-            .iter()
-            .find(|clip| clip.clip_id == clip_id)
+            .get(clip_id)
             .map(|clip| clip.placement)
     }
 
@@ -3308,30 +3614,21 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return Some(clip);
         };
-        if track
-            .max_seen_clip_id
-            .is_some_and(|bound| clip.clip_id <= bound)
-            && track
-                .clips
-                .iter()
-                .any(|existing| existing.clip_id == clip.clip_id)
-        {
-            self.diagnostics.record_id_collision();
-            return Some(clip);
+        let is_windowed = clip.has_windowed_source();
+        match track.clips.insert(clip) {
+            Ok(()) => {
+                self.windowed_clips += usize::from(is_windowed);
+                None
+            }
+            Err((InsertClipError::DuplicateId, clip)) => {
+                self.diagnostics.record_id_collision();
+                Some(clip)
+            }
+            Err((InsertClipError::Full, clip)) => {
+                self.diagnostics.record_capacity_refusal();
+                Some(clip)
+            }
         }
-        if track.clips.len() == MAX_TRACK_CLIPS {
-            self.diagnostics.record_capacity_refusal();
-            return Some(clip);
-        }
-
-        self.windowed_clips += usize::from(clip.has_windowed_source());
-        track.max_seen_clip_id = Some(
-            track
-                .max_seen_clip_id
-                .map_or(clip.clip_id, |bound| bound.max(clip.clip_id)),
-        );
-        track.clips.push_back(clip);
-        None
     }
 
     pub(crate) fn remove_clip(
@@ -3343,22 +3640,10 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return None;
         };
-        let clip = if track
-            .clips
-            .front()
-            .is_some_and(|clip| clip.clip_id == clip_id)
-        {
-            track.clips.pop_front()
-        } else {
-            let Some(index) = track.clips.iter().position(|clip| clip.clip_id == clip_id) else {
-                self.diagnostics.record_unknown_target();
-                return None;
-            };
-            track.clips.remove(index)
-        }?;
-        if track.clips.is_empty() {
-            track.max_seen_clip_id = None;
-        }
+        let Some(clip) = track.clips.remove(clip_id) else {
+            self.diagnostics.record_unknown_target();
+            return None;
+        };
         self.windowed_clips -= usize::from(clip.has_windowed_source());
         Some(clip)
     }
@@ -3375,7 +3660,7 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return;
         };
-        let Some(clip) = track.clips.iter_mut().find(|clip| clip.clip_id == clip_id) else {
+        let Some(clip) = track.clips.get_mut(clip_id) else {
             self.diagnostics.record_unknown_target();
             return;
         };
@@ -3407,7 +3692,7 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return;
         };
-        let Some(clip) = track.clips.iter_mut().find(|clip| clip.clip_id == clip_id) else {
+        let Some(clip) = track.clips.get_mut(clip_id) else {
             self.diagnostics.record_unknown_target();
             return;
         };
@@ -3424,8 +3709,7 @@ impl TimelineGraph {
     pub fn clip_playback(&self, track_id: usize, clip_id: usize) -> Option<ClipPlayback> {
         self.track(track_id)?
             .clips
-            .iter()
-            .find(|clip| clip.clip_id == clip_id)
+            .get(clip_id)
             .map(|clip| clip.playback)
     }
 
@@ -3870,9 +4154,9 @@ impl TimelineGraph {
     pub(crate) fn prime_windowed_clips(&mut self, block_start: u64, frames: usize, pass: LoopPass) {
         if self.windowed_clips != 0 {
             for track in self.tracks.iter_mut().filter(|track| track.owns_source) {
-                for clip in &mut track.clips {
+                track.clips.for_each_mut(|clip| {
                     clip.prime_windows(block_start, frames, pass, self.window_playback_epoch);
-                }
+                });
             }
         }
     }
@@ -3907,9 +4191,9 @@ impl TimelineGraph {
     ) {
         if clip_pass.is_none() && self.windowed_clips != 0 {
             for track in &mut self.tracks {
-                for clip in &mut track.clips {
+                track.clips.for_each_mut(|clip| {
                     clip.idle_windows(self.window_playback_epoch);
-                }
+                });
             }
         }
         let Self {
@@ -4418,7 +4702,7 @@ fn render_track_source(
     source_left.fill(0.0);
     source_right.fill(0.0);
     if let Some(pass) = clip_pass {
-        for clip in &mut track.clips {
+        track.clips.for_each_mut(|clip| {
             clip.render_on_span(
                 block_start,
                 frames,
@@ -4427,7 +4711,7 @@ fn render_track_source(
                 source_left,
                 source_right,
             );
-        }
+        });
     }
     track.source_delay.run(source_left, source_right, frames);
     sum_into(left, source_left);
@@ -7273,10 +7557,8 @@ mod ordered_clip_tests {
             assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
         }
         let track = graph.track(1).unwrap();
-        assert!(
-            !track.clips.as_slices().1.is_empty(),
-            "exercise wrapped storage"
-        );
+        assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+        assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
         assert_eq!(
             track.clips.iter().map(|c| c.clip_id).collect::<Vec<_>>(),
             (MAX_TRACK_CLIPS - 2..2 * MAX_TRACK_CLIPS - 2).collect::<Vec<_>>()
@@ -7289,15 +7571,492 @@ mod ordered_clip_tests {
         while let Some(id) = graph.track(1).unwrap().clips.front().map(|c| c.clip_id) {
             assert!(graph.remove_clip(1, id).is_some());
         }
-        assert_eq!(graph.track(1).unwrap().max_seen_clip_id, None);
+        assert!(graph.track(1).unwrap().clips.is_empty());
         assert!(graph.add_clip(1, clip(0, 1.0)).is_none());
-        assert_eq!(graph.track(1).unwrap().max_seen_clip_id, Some(0));
+        assert_eq!(
+            graph.track(1).unwrap().clip_ids().collect::<Vec<_>>(),
+            vec![0]
+        );
         assert!(graph.add_clip(999, clip(1, 0.0)).is_some());
         let mut invalid = clip(2, 0.0);
         invalid.playback.playback_rate = 0.0;
         assert!(graph.add_clip(1, invalid).is_some());
         assert_eq!(graph.diagnostics().unknown_targets, 2);
         assert_eq!(graph.diagnostics().invalid_clip_playbacks, 1);
+    }
+
+    #[test]
+    fn reverse_and_arbitrary_clip_batches_keep_linear_probes_and_exact_order() {
+        let orders: [(&str, Vec<usize>, Vec<usize>); 3] = [
+            (
+                "reverse",
+                (0..MAX_TRACK_CLIPS).rev().collect(),
+                (0..MAX_TRACK_CLIPS).rev().collect(),
+            ),
+            (
+                "middle_out",
+                (0..MAX_TRACK_CLIPS).rev().collect(),
+                (0..MAX_TRACK_CLIPS / 2)
+                    .flat_map(|offset| {
+                        let mid = MAX_TRACK_CLIPS / 2;
+                        [mid - 1 - offset, mid + offset]
+                    })
+                    .collect(),
+            ),
+            (
+                "interleaved",
+                (0..MAX_TRACK_CLIPS)
+                    .filter(|id| id % 2 == 1)
+                    .rev()
+                    .chain((0..MAX_TRACK_CLIPS).filter(|id| id % 2 == 0))
+                    .collect(),
+                (0..MAX_TRACK_CLIPS)
+                    .filter(|id| id % 2 == 0)
+                    .rev()
+                    .chain((0..MAX_TRACK_CLIPS).filter(|id| id % 2 == 1))
+                    .collect(),
+            ),
+        ];
+
+        for (name, add_order, remove_order) in orders {
+            let mut graph = TimelineGraph::new();
+            assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+            graph.track_mut(1).unwrap().clips.reset_probe_steps();
+
+            for &id in &add_order {
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+            }
+            let track = graph.track(1).unwrap();
+            let add_probes = track.clips.probe_steps();
+            assert!(
+                add_probes <= 8 * MAX_TRACK_CLIPS,
+                "{name} add probes exceeded linear bound: {add_probes}"
+            );
+            assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clip_ids().collect::<Vec<_>>(), add_order);
+
+            graph.track_mut(1).unwrap().clips.reset_probe_steps();
+            for &id in &remove_order {
+                assert!(graph.remove_clip(1, id).is_some());
+            }
+            let track = graph.track(1).unwrap();
+            let remove_probes = track.clips.probe_steps();
+            assert!(
+                remove_probes <= 8 * MAX_TRACK_CLIPS,
+                "{name} remove probes exceeded linear bound: {remove_probes}"
+            );
+            assert!(track.clips.is_empty());
+            assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
+        }
+    }
+
+    #[test]
+    fn strided_and_edge_clip_ids_stay_bounded_and_addressable() {
+        let mut graph = TimelineGraph::new();
+        assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+
+        let mut ids: Vec<usize> = (0..MAX_TRACK_CLIPS - 4)
+            .map(|k| k * CLIP_INDEX_CAPACITY)
+            .collect();
+        ids.extend([1, usize::MAX, 1 << (usize::BITS - 1), usize::MAX - 1]);
+        assert_eq!(ids.len(), MAX_TRACK_CLIPS);
+
+        graph.track_mut(1).unwrap().clips.reset_probe_steps();
+        for &id in &ids {
+            assert!(graph.add_clip(1, clip(id, 0.5)).is_none());
+        }
+        let add_probes = graph.track(1).unwrap().clips.probe_steps();
+        assert!(
+            add_probes <= 8 * MAX_TRACK_CLIPS,
+            "strided/edge add probes exceeded linear bound: {add_probes}"
+        );
+
+        let moved = ClipPlacement {
+            start_frame: 128,
+            source_offset_frames: 4,
+            length_frames: 32,
+        };
+        let tuned = ClipPlayback::at_gain(0.25);
+        graph.track_mut(1).unwrap().clips.reset_probe_steps();
+        for &id in &[
+            0,
+            1,
+            usize::MAX,
+            1 << (usize::BITS - 1),
+            17 * CLIP_INDEX_CAPACITY,
+        ] {
+            graph.set_clip_placement(1, id, moved);
+            graph.set_clip_playback(1, id, tuned);
+            assert_eq!(graph.clip_placement(1, id), Some(moved));
+            assert_eq!(graph.clip_playback(1, id), Some(tuned));
+        }
+        let edit_probes = graph.track(1).unwrap().clips.probe_steps();
+        assert!(
+            edit_probes <= 8 * 10,
+            "edge edit probes exceeded bound: {edit_probes}"
+        );
+
+        graph.track_mut(1).unwrap().clips.reset_probe_steps();
+        for &id in ids.iter().rev() {
+            assert!(graph.remove_clip(1, id).is_some());
+        }
+        let remove_probes = graph.track(1).unwrap().clips.probe_steps();
+        assert!(
+            remove_probes <= 8 * MAX_TRACK_CLIPS,
+            "strided/edge remove probes exceeded linear bound: {remove_probes}"
+        );
+        assert!(graph.track(1).unwrap().clips.is_empty());
+    }
+
+    #[test]
+    fn repeated_churn_without_tombstones_stays_bounded() {
+        let mut graph = TimelineGraph::new();
+        assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+
+        let mut live: Vec<usize> = (0..MAX_TRACK_CLIPS).collect();
+        for &id in &live {
+            assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+        }
+        let mut next_id = MAX_TRACK_CLIPS;
+
+        for round in 0..10usize {
+            let mut removed = Vec::with_capacity(MAX_TRACK_CLIPS / 2);
+            let mut kept = Vec::with_capacity(MAX_TRACK_CLIPS / 2);
+            for (pos, &id) in live.iter().enumerate() {
+                if pos % 2 == round % 2 {
+                    removed.push(id);
+                } else {
+                    kept.push(id);
+                }
+            }
+
+            let mut added = Vec::with_capacity(removed.len());
+            for _ in 0..removed.len() {
+                added.push(next_id);
+                next_id += 1;
+            }
+
+            graph.track_mut(1).unwrap().clips.reset_probe_steps();
+            for &id in removed.iter().rev() {
+                assert!(graph.remove_clip(1, id).is_some());
+            }
+            for &id in &added {
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+            }
+
+            kept.extend_from_slice(&added);
+            live = kept;
+
+            let track = graph.track(1).unwrap();
+            let round_probes = track.clips.probe_steps();
+            assert!(
+                round_probes <= 8 * MAX_TRACK_CLIPS,
+                "round {round} probes exceeded linear bound: {round_probes}"
+            );
+            assert_eq!(track.clips.slots.len(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clips.slots.capacity(), MAX_TRACK_CLIPS);
+            assert_eq!(track.clip_ids().collect::<Vec<_>>(), live);
+            for &id in &removed {
+                assert!(track.clips.get(id).is_none());
+            }
+            for &id in &live {
+                assert!(track.clips.get(id).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn backward_shift_wrap_around_preserves_cluster_lookups() {
+        fn find_ids_for_bucket(
+            target_bucket: usize,
+            count: usize,
+            start: &mut usize,
+        ) -> Vec<usize> {
+            let mut found = Vec::with_capacity(count);
+            while found.len() < count {
+                let candidate = *start;
+                *start += 1;
+                if clip_id_bucket(candidate) == target_bucket {
+                    found.push(candidate);
+                }
+            }
+            found
+        }
+
+        let mut search = 0usize;
+        let b_m2 = find_ids_for_bucket(CLIP_INDEX_CAPACITY - 2, 2, &mut search);
+        let b_m1 = find_ids_for_bucket(CLIP_INDEX_CAPACITY - 1, 2, &mut search);
+        let b_0 = find_ids_for_bucket(0, 2, &mut search);
+        let b_1 = find_ids_for_bucket(1, 1, &mut search);
+
+        // Insert order forces a contiguous cluster spanning
+        // [CAP - 2, CAP - 1, 0, 1, 2, 3, 4], with b_m2[1]/b_m1[1] displaced past
+        // the wrap boundary while b_0[0] sits at its home bucket after the wrap.
+        let ordered = [b_m2[0], b_m2[1], b_m1[0], b_m1[1], b_0[0], b_0[1], b_1[0]];
+        let deletions_to_test = [
+            // Start of wrapped cluster
+            vec![ordered[0]],
+            // Slot right before wrap boundary
+            vec![ordered[1]],
+            // Slot right after wrap boundary
+            vec![ordered[2]],
+            // Middle and end combinations
+            vec![ordered[0], ordered[3]],
+            vec![ordered[1], ordered[4], ordered[6]],
+            vec![ordered[6], ordered[2], ordered[0]],
+        ];
+
+        for remove_list in deletions_to_test {
+            let mut graph = TimelineGraph::new();
+            assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+            for &id in &ordered {
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_none());
+            }
+
+            let mut expected = ordered.to_vec();
+            for id in remove_list {
+                assert!(graph.remove_clip(1, id).is_some());
+                expected.retain(|&live| live != id);
+                assert!(graph.remove_clip(1, id).is_none());
+            }
+
+            assert_eq!(
+                graph.track(1).unwrap().clip_ids().collect::<Vec<_>>(),
+                expected
+            );
+            for &id in &expected {
+                assert_eq!(
+                    graph.track(1).unwrap().clips.get(id).map(|c| c.clip_id),
+                    Some(id)
+                );
+                assert!(graph.add_clip(1, clip(id, 0.0)).is_some());
+            }
+            assert_eq!(graph.diagnostics().id_collisions, expected.len() as u64);
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn fenced_large_arbitrary_clip_batch_renders_in_insertion_order_and_retires_all() {
+        use crate::plugin_slot::TransportState;
+        use crate::scheduler::{AudioScheduler, GraphCommand};
+
+        let (mut tx, rx) = rtrb::RingBuffer::new(MAX_TRACK_CLIPS + 8);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(MAX_TRACK_CLIPS + 9);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+
+        tx.push(GraphCommand::BeginBatch { commands: 1 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+
+        // Insert 1,024 clips in reverse order; the three non-zero clips sum to
+        // 1.0 ONLY in insertion order (1e20 + -1e20 + 1.0 == 1.0).
+        let id_pos_huge = 900;
+        let id_neg_huge = 500;
+        let id_unit = 123;
+        tx.push(GraphCommand::BeginBatch {
+            commands: MAX_TRACK_CLIPS + 1,
+        })
+        .unwrap();
+        for id in (0..MAX_TRACK_CLIPS).rev() {
+            let sample = if id == id_pos_huge {
+                1.0e20
+            } else if id == id_neg_huge {
+                -1.0e20
+            } else if id == id_unit {
+                1.0
+            } else {
+                0.0
+            };
+            tx.push(GraphCommand::AddClip(1, clip(id, sample))).unwrap();
+        }
+        tx.push(GraphCommand::SetTransport(TransportState {
+            is_playing: true,
+            ..TransportState::default()
+        }))
+        .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+
+        // Initial reverse-order insertion yields [1e20, -1e20, 1.0] -> 1.0.
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [1.0; 4]);
+        assert_eq!(right, [1.0; 4]);
+
+        // Verify duplicate and over-capacity rejections both retire without
+        // audio-thread drops.
+        tx.push(GraphCommand::BeginBatch { commands: 2 }).unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(id_unit, 0.0)))
+            .unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(MAX_TRACK_CLIPS + 7, 0.0)))
+            .unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(scheduler.timeline().diagnostics().id_collisions, 1);
+        assert_eq!(scheduler.timeline().diagnostics().capacity_refusals, 1);
+        for _ in 0..2 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
+
+        // Remove and re-insert around the overlapping clips to prove slot reuse
+        // preserves exact insertion-order FP mixing, and edit an arbitrary ID.
+        let edited_placement = ClipPlacement {
+            start_frame: 64,
+            source_offset_frames: 2,
+            length_frames: 16,
+        };
+        let edited_playback = ClipPlayback::at_gain(0.25);
+        tx.push(GraphCommand::BeginBatch { commands: 5 }).unwrap();
+        tx.push(GraphCommand::RemoveClip(1, id_neg_huge)).unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(id_neg_huge, -1.0e20)))
+            .unwrap();
+        tx.push(GraphCommand::SetClipPlacement(1, 0, edited_placement))
+            .unwrap();
+        tx.push(GraphCommand::SetClipPlayback(1, 0, edited_playback))
+            .unwrap();
+        tx.push(GraphCommand::SeekFrames(0)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(
+            scheduler.timeline().clip_placement(1, 0),
+            Some(edited_placement)
+        );
+        assert_eq!(
+            scheduler.timeline().clip_playback(1, 0),
+            Some(edited_playback)
+        );
+        // Now order is [1e20, 1.0, -1e20] which rounds to 0.0!
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [0.0; 4]);
+        assert_eq!(right, [0.0; 4]);
+        assert!(retired_rx.pop().is_ok());
+        assert!(retired_rx.pop().is_err());
+
+        // Remove id_unit and re-append at tail so order is [1e20, -1e20, 1.0] -> 1.0.
+        tx.push(GraphCommand::BeginBatch { commands: 3 }).unwrap();
+        tx.push(GraphCommand::RemoveClip(1, id_unit)).unwrap();
+        tx.push(GraphCommand::AddClip(1, clip(id_unit, 1.0)))
+            .unwrap();
+        tx.push(GraphCommand::SeekFrames(0)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        let mut left = [0.0; 4];
+        let mut right = [0.0; 4];
+        assert_no_alloc::assert_no_alloc(|| scheduler.process_block(&mut left, &mut right, 4));
+        assert_eq!(left, [1.0; 4]);
+        assert_eq!(right, [1.0; 4]);
+        assert!(retired_rx.pop().is_ok());
+        assert!(retired_rx.pop().is_err());
+
+        // Remove all 1,024 clips in arbitrary/reverse order and verify all retire.
+        tx.push(GraphCommand::BeginBatch {
+            commands: MAX_TRACK_CLIPS,
+        })
+        .unwrap();
+        for id in (0..MAX_TRACK_CLIPS).rev() {
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert!(scheduler.timeline().track(1).unwrap().clips.is_empty());
+        for _ in 0..MAX_TRACK_CLIPS {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn fenced_clip_removal_defers_under_retirement_backpressure() {
+        use crate::scheduler::{AudioScheduler, GraphCommand};
+
+        let (mut tx, rx) = rtrb::RingBuffer::new(16);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(17);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+
+        tx.push(GraphCommand::BeginBatch { commands: 5 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        for id in [40, 10, 30, 20] {
+            tx.push(GraphCommand::AddClip(1, clip(id, 0.5))).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+
+        // Fill the retirement ring so fewer than 5 slots remain free (batch of 4
+        // needs retired_tx.slots() > 4).
+        for id in 100..113 {
+            tx.push(GraphCommand::AddClip(1, clip(id, 0.0))).unwrap();
+            assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+            assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        }
+        assert_eq!(retired_rx.slots(), 13);
+
+        tx.push(GraphCommand::BeginBatch { commands: 4 }).unwrap();
+        for id in [40, 20, 30, 10] {
+            tx.push(GraphCommand::RemoveClip(1, id)).unwrap();
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(
+            scheduler
+                .timeline()
+                .track(1)
+                .unwrap()
+                .clip_ids()
+                .collect::<Vec<_>>(),
+            vec![40, 10, 30, 20],
+            "entire removal batch must defer when retirement ring lacks headroom"
+        );
+
+        for _ in 0..13 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert!(scheduler.timeline().track(1).unwrap().clips.is_empty());
+        for _ in 0..4 {
+            assert!(retired_rx.pop().is_ok());
+        }
+        assert!(retired_rx.pop().is_err());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn remove_track_with_windowed_clips_clears_count_and_retires_without_alloc() {
+        use crate::scheduler::{AudioScheduler, GraphCommand};
+
+        let (mut tx, rx) = rtrb::RingBuffer::new(8);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(9);
+        let mut scheduler = AudioScheduler::new(rx, retired_tx, 48_000.0);
+
+        let (windowed, _reader) = TimelineClip::new_windowed(
+            77,
+            ClipPlacement {
+                start_frame: 0,
+                source_offset_frames: 0,
+                length_frames: 64,
+            },
+            ClipPlayback::at_gain(1.0),
+            1,
+            64,
+        )
+        .unwrap();
+
+        tx.push(GraphCommand::BeginBatch { commands: 2 }).unwrap();
+        tx.push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+            .unwrap();
+        tx.push(GraphCommand::AddClip(1, windowed)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(scheduler.timeline().windowed_clips, 1);
+
+        tx.push(GraphCommand::BeginBatch { commands: 1 }).unwrap();
+        tx.push(GraphCommand::RemoveTrack(1)).unwrap();
+        assert_no_alloc::assert_no_alloc(|| scheduler.update_graph());
+        assert_eq!(scheduler.timeline().windowed_clips, 0);
+        assert!(retired_rx.pop().is_ok());
+        assert!(retired_rx.pop().is_err());
     }
 }
 
