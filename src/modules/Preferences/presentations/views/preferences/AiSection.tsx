@@ -248,7 +248,7 @@ export const AiSection = (): ReactElement => {
                             setAiBackendPreference(selection);
                         }
                     }}
-                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    className="h-8 w-full text-xs"
                     aria-label="AI execution backend"
                 >
                     <option value="auto">Automatic</option>
@@ -303,7 +303,7 @@ export const AiSection = (): ReactElement => {
                                 setThinkingBudget(String(DEFAULT_THINKING_BUDGET_TOKENS));
                                 setConfigurationError(null);
                             }}
-                            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                            className="h-8 text-xs"
                             aria-label="Hosted AI provider"
                         >
                             <option value="anthropic">Anthropic</option>
@@ -333,7 +333,7 @@ export const AiSection = (): ReactElement => {
                                     setModel(event.target.value === CUSTOM_MODEL_VALUE ? '' : event.target.value);
                                     setConfigurationError(null);
                                 }}
-                                className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                                className="h-8 text-xs"
                                 aria-label="Hosted AI model"
                             >
                                 {HOSTED_MODEL_OPTIONS[provider].map((option) => (
@@ -379,7 +379,7 @@ export const AiSection = (): ReactElement => {
                                     setReasoningEffort(nextReasoningEffort);
                                     setConfigurationError(null);
                                 }}
-                                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                                className="h-8 w-full text-xs"
                                 aria-label="Reasoning effort"
                             >
                                 <option value="">Provider default</option>
@@ -410,7 +410,7 @@ export const AiSection = (): ReactElement => {
                                     setThinking(nextThinking);
                                     setConfigurationError(null);
                                 }}
-                                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                                className="h-8 w-full text-xs"
                                 aria-label="Extended thinking"
                             >
                                 <option value="">Provider default</option>
@@ -457,7 +457,7 @@ export const AiSection = (): ReactElement => {
                                 setApiKey('');
                                 setConfigurationError(null);
                             }}
-                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs mb-1.5"
+                            className="h-8 w-full text-xs mb-1.5"
                             aria-label="OpenAI-compatible authentication"
                         >
                             <option value="api-key">API key</option>

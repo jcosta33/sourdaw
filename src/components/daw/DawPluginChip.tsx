@@ -90,10 +90,13 @@ type ChipState = {
     oneOfSeveral: boolean;
 };
 
-/** The key and label of a chip, by whether it is on and whether it is one of several. */
+/**
+ * The key and label of a chip, by whether it is on and whether it is one of several. A chosen one of several lies
+ * flat with the quiet choice fill; an unchosen one is a bare label, and its edge stays only in forced colours.
+ */
 function keyClassNames({ active, oneOfSeveral, tone }: ChipState & Pick<Required<DawPluginChipProps>, 'tone'>): string {
     if (oneOfSeveral) {
-        return active ? 'daw-key-on text-choice' : 'daw-key text-choice-idle';
+        return active ? 'bg-choice-fill daw-forced-on text-choice' : 'daw-ghost-edge text-choice-idle';
     }
     return active ? cn('daw-key-on text-text-primary', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary';
 }
@@ -106,8 +109,9 @@ function hoverClassNames({ active, oneOfSeveral, inert }: ChipState & { inert: b
     if (active || inert) {
         return '';
     }
+    // One of several is never pressed in: pressing is for keys that are on, not for every choice.
     return oneOfSeveral
-        ? 'hover:daw-key-hover hover:text-text-primary active:daw-key-on active:text-choice'
+        ? 'hover:bg-choice-fill-hover hover:text-text-primary'
         : 'hover:daw-key-hover hover:text-text-primary active:daw-key-on active:text-text-primary';
 }
 

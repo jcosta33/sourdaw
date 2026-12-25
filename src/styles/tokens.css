@@ -24,7 +24,7 @@
     --surface-plate-top: #151413;
     --surface-raised: #1c1b1a;
     --surface-overlay: #171615;
-    --surface-dialog: #191817;
+    --surface-dialog: #131211;
 
     /* == Layer 2: Surfaces (Aliases for Tailwind bg-* classes) == */
     --color-bg-app: var(--surface-deep);
@@ -106,8 +106,8 @@
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
-    --color-border-soft: rgba(255, 238, 214, 0.08);
-    --color-border-focus: #8fd0de;
+    --color-border-soft: rgba(255, 238, 214, 0.055);
+    --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
 
     --color-text-primary: #f0ece7;
@@ -117,10 +117,25 @@
 
     /* Recess and lift constants: the lip under a recess, the line round it, its inner shadow and the drop
        shadow of floating surfaces. */
-    --color-light-edge: rgba(255, 238, 214, 0.1);
+    --color-light-edge: rgba(255, 238, 214, 0.055);
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
+    --color-edge-sheet: rgba(255, 238, 214, 0.055);
     --color-recess-cut: #000000;
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
+    /* Drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
+    --shadow-sheet-menu:
+        0 4.63px 3.61px 0.78px rgba(0, 0, 0, 0.72), 0 5.2px 2.34px 0.26px rgba(0, 0, 0, 0.379),
+        0 0.67px 9.79px 0.52px rgba(0, 0, 0, 0.242);
+    --shadow-sheet-dialog:
+        0 8.68px 11.22px 0.22px rgba(0, 0, 0, 0.51), 0 12.17px 3.99px 0.24px rgba(0, 0, 0, 0.571),
+        0 3.77px 11.34px -1px rgba(0, 0, 0, 0.447);
+    --shadow-sheet-tooltip:
+        0 2.32px 1.81px 0.39px rgba(0, 0, 0, 0.72), 0 2.6px 1.17px 0.13px rgba(0, 0, 0, 0.379),
+        0 0.34px 4.9px 0.26px rgba(0, 0, 0, 0.242);
+
+    /* Inset tint: the cream sheen over a recess. Dark keeps the recess pure near-black. */
+    --inset-tint-top: transparent;
+    --inset-tint-bottom: transparent;
 
     /* The one recess, pressed into a sheet, and the seam of a face that sits level with it. */
     --color-recess-floor: #0b0a09;
@@ -132,6 +147,9 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The quiet fill under a chosen row that lies flat, and half of it under a row pointed at but not chosen. */
+    --color-choice-fill: rgb(255 238 214 / 0.06);
+    --color-choice-fill-hover: rgb(255 238 214 / 0.03);
 
     /* The lamp of a key that is on or off by itself: unlit, lit, and lit by what the key means. */
     --color-lamp-off: #3b332a;
@@ -177,6 +195,9 @@
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
+    /* The thumb of the global scrollbar: a quiet warm grey, just over 3:1 against the hardest surface it sits on (raised).
+       scrollbarThumbContrast.spec.ts holds it there in both themes. */
+    --color-scrollbar-thumb: #6f675e;
     /* The slider: a flat slot, a line along it where it is empty, a flat fill and a small copper cap. The line
        runs this far in from the slot's upper or left edge. */
     --slider-line-edge: 1px;
@@ -217,7 +238,7 @@
     --shadow-knob-cap: inset 0 0 0 1.5px #8a5536, inset 0 2px 1px 1px rgba(0, 0, 0, 0.55), 0 1.5px 1.5px #000000;
     /* The fader: a slot, marks either side of it, and a copper cap with a line, lit from above. */
     --color-fader-slot: #040303;
-    --color-fader-mark: #d9c7ac;
+    --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
@@ -238,9 +259,9 @@
 
     /* Radii */
     --radius-micro: 2px;
-    --radius-sm: 3px;
+    --radius-sm: 4px;
     --radius-md: 4px;
-    --radius-lg: 5px;
+    --radius-lg: 6px;
     --radius-round: 9999px;
 
     /* == Layer 7: Shadows and Interaction == */
@@ -437,8 +458,20 @@
     --color-border-active: rgba(61, 50, 42, 0.35);
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
+    --color-edge-sheet: rgba(61, 50, 42, 0.14);
     --color-recess-cut: rgba(70, 55, 40, 0.34);
     --color-cast-shadow: rgba(70, 55, 40, 0.28);
+    --shadow-sheet-menu:
+        0 4.63px 3.61px 0.78px rgba(58, 44, 30, 0.104), 0 5.2px 2.34px 0.26px rgba(58, 44, 30, 0.029),
+        0 0.67px 9.79px 0.52px rgba(58, 44, 30, 0.034);
+    --shadow-sheet-dialog:
+        0 8.68px 11.22px 0.22px rgba(58, 44, 30, 0.007), 0 12.17px 3.99px 0.24px rgba(58, 44, 30, 0.078),
+        0 3.77px 11.34px -1px rgba(58, 44, 30, 0.1);
+    --shadow-sheet-tooltip:
+        0 2.32px 1.81px 0.39px rgba(58, 44, 30, 0.104), 0 2.6px 1.17px 0.13px rgba(58, 44, 30, 0.029),
+        0 0.34px 4.9px 0.26px rgba(58, 44, 30, 0.034);
+    --inset-tint-top: rgba(255, 249, 242, 0.02);
+    --inset-tint-bottom: rgba(255, 249, 242, 0.008);
 
     --color-recess-floor: #e0d8cf;
     --shadow-recess:
@@ -448,6 +481,8 @@
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
+    --color-choice-fill: rgb(60 40 20 / 0.08);
+    --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
     --color-lamp-off: #9a9187;
@@ -511,6 +546,8 @@
     --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 
     --color-control-rail-edge: #6b625a;
+    /* The global scrollbar thumb: the light theme's grey, just over 3:1 against the hardest surface (deep). */
+    --color-scrollbar-thumb: #7b7368;
     --slider-line-edge: 0px;
     --color-slider-slot: #8f877d;
     --color-slider-line: #776e66;

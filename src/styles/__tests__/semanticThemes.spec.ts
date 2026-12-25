@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
+import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactTextarea } from '#/components/daw/DawCompactTextarea';
 import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
@@ -17,7 +18,7 @@ import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
-import { gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
+import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
@@ -189,7 +190,7 @@ const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
     // The surfaces a caller measures are read from the key utility, so nothing else may paint behind the label:
     // the lamp is a dot before it, whose tone class only names a colour.
     expect(backgroundPaint(chip)).toEqual(['daw-lamp', 'daw-key-on', 'daw-lamp-tone']);
-    return { chip, foreground };
+    return { foreground };
 };
 
 type MainWindowStops = {
@@ -257,13 +258,15 @@ describe('semantic light theme', () => {
         const markup = renderToStaticMarkup(createElement(DawEyebrowLabel, null, 'Add parameter'));
         const eyebrow = parseActiveHtml(markup).querySelector('span');
         expect(eyebrow).not.toBeNull();
-        expect(eyebrow?.getAttribute('class')).toContain('text-muted-foreground');
-        expect(eyebrow?.getAttribute('class')).not.toContain('text-muted-foreground/');
+        expect(eyebrow?.getAttribute('class')).toContain('text-text-tertiary');
+        expect(eyebrow?.getAttribute('class')).not.toContain('text-text-tertiary/');
         expect(automationSource).not.toMatch(/\btext-muted-foreground\/\d+/u);
 
-        const muted = readLightColor('--color-muted-foreground');
+        const tertiary = readLightColor('--color-text-tertiary');
         for (const background of surfaceBackdrops('light', 'daw-floating-surface')) {
-            expect(contrast(muted, background), `Automation muted text on ${background}`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(tertiary, background), `Automation tertiary text on ${background}`).toBeGreaterThanOrEqual(
+                4.5
+            );
         }
     });
 
@@ -412,23 +415,38 @@ describe('semantic light theme', () => {
         return placeholderClass;
     };
 
+    const PLACEHOLDER_FOREGROUND_TOKENS = new Map<string, string>([
+        ['muted-foreground', '--color-muted-foreground'],
+        ['text-primary', '--color-text-primary'],
+        ['text-tertiary', '--color-text-tertiary'],
+    ]);
+
     const placeholderColor = (
         placeholderClass: string,
         background: string,
         readColor: ThemeColorReader = readLightColor
     ): string => {
-        const match = /^placeholder:text-(muted-foreground|text-primary)(?:\/(\d+))?$/u.exec(placeholderClass);
+        const match = /^placeholder:text-(muted-foreground|text-primary|text-tertiary)(?:\/(\d+))?$/u.exec(
+            placeholderClass
+        );
         if (match === null) {
             throw new Error(`Unsupported search placeholder foreground: ${placeholderClass}`);
         }
-        const token = match[1] === 'muted-foreground' ? '--color-muted-foreground' : '--color-text-primary';
+        const group = match[1];
+        if (group === undefined) {
+            throw new Error(`Missing search placeholder foreground group: ${placeholderClass}`);
+        }
+        const token = PLACEHOLDER_FOREGROUND_TOKENS.get(group);
+        if (token === undefined) {
+            throw new Error(`Unmapped search placeholder foreground: ${placeholderClass}`);
+        }
         const foreground = readColor(token);
         return match[2] === undefined ? foreground : composite(foreground, background, Number(match[2]) / 100);
     };
 
     it('keeps the shared default search placeholder opaque and readable on its inset surface', () => {
         const placeholderClass = renderedPlaceholderClass();
-        expect(placeholderClass).toBe('placeholder:text-muted-foreground');
+        expect(placeholderClass).toBe('placeholder:text-text-tertiary');
 
         const background = readLightColor('--color-bg-panelInset');
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
@@ -448,7 +466,7 @@ describe('semantic light theme', () => {
         expect(searchRoute).toContain('variant="ghost"');
         const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
         const placeholderClass = renderedPlaceholderClass({ variant: 'ghost', inputClassName: routeInputClass });
-        expect(placeholderClass).toBe('placeholder:text-muted-foreground');
+        expect(placeholderClass).toBe('placeholder:text-text-tertiary');
 
         const background = readLightColor('--surface-base');
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
@@ -459,9 +477,10 @@ describe('semantic light theme', () => {
         background: string,
         readColor: ThemeColorReader = readLightColor
     ): string => {
-        const match = /^(?:placeholder:)?text-(white|muted-foreground|text-primary|text-disabled)(?:\/(\d+))?$/u.exec(
-            foregroundClass
-        );
+        const match =
+            /^(?:placeholder:)?text-(white|muted-foreground|text-primary|text-disabled|text-tertiary)(?:\/(\d+))?$/u.exec(
+                foregroundClass
+            );
         if (match === null) {
             throw new Error(`Unsupported control foreground: ${foregroundClass}`);
         }
@@ -480,14 +499,20 @@ describe('semantic light theme', () => {
         return (title.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
     };
 
+    const dawRecessStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => ({
+        floor: readColor('--color-recess-floor'),
+    });
+
     const dawInsetSurfaceStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
-        const backgroundSource =
-            /background:([\s\S]*?);\n {4}border:/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
-        const layers = Array.from(backgroundSource.matchAll(/rgba\([^)]*\)/gu), (match) => parseCssColor(match[0]));
-        const [topWhite, bottomWhite] = layers;
-        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
-            throw new Error('Missing daw-inset-surface gradient layers');
-        }
+        const insetBackground =
+            /(?:^|;)\s*background\s*:\s*([^;]+);/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
+        expect(insetBackground).toMatch(/var\(--inset-tint-top\)[\s\S]*var\(--inset-tint-bottom\)/u);
+        const insetTint = (token: string): CssColor => {
+            const value = readColor(token);
+            return value === 'transparent' ? { color: '#000000', alpha: 0 } : parseCssColor(value);
+        };
+        const topWhite = insetTint('--inset-tint-top');
+        const bottomWhite = insetTint('--inset-tint-bottom');
         const panelInset = readColor('--color-bg-panelInset');
         const at = (position: number): string => {
             const whiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (position / 100);
@@ -530,15 +555,45 @@ describe('semantic light theme', () => {
             throw new Error('Expected the compact textarea to render');
         }
         const classes = (textarea.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('bg-surface-inset');
+        expect(classes).toContain('daw-recess');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
             throw new Error('Missing final compact textarea placeholder foreground');
         }
-        const background = readLightColor('--color-surface-inset');
-        expect(contrast(controlForeground(foregroundClass, background), background)).toBeGreaterThanOrEqual(4.5);
-        expect(foregroundClass).toBe('placeholder:text-muted-foreground');
+        expect(foregroundClass).toBe('placeholder:text-text-tertiary');
+        for (const [stop, background] of Object.entries(dawRecessStops())) {
+            const placeholderForeground = controlForeground(foregroundClass, background);
+            expect(
+                contrast(placeholderForeground, background),
+                `Compact textarea placeholder on ${stop}: ${placeholderForeground} over ${background}`
+            ).toBeGreaterThanOrEqual(4.5);
+        }
     });
+
+    it.each([
+        { theme: 'Dark', readColor: readDarkColor },
+        { theme: 'Light', readColor: readLightColor },
+    ])(
+        'keeps the $theme compact checkbox on an inset surface with a visible lit mark on every stop',
+        ({ readColor }) => {
+            const markup = renderToStaticMarkup(createElement(DawCompactCheckbox, { defaultChecked: true }));
+            const checkbox = parseActiveHtml(markup).querySelector('input');
+            if (checkbox === null) {
+                throw new Error('Expected the compact checkbox to render');
+            }
+            const classes = (checkbox.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
+            expect(classes).toContain('daw-inset-surface');
+
+            // The checked mark is non-text UI, so WCAG 1.4.11 asks for 3:1 against every stop it sits on.
+            const mark = readColor('--color-lit');
+            for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {
+                expect(
+                    contrast(mark, background),
+                    `Compact checkbox mark on ${stop}: ${mark} over ${background}`
+                ).toBeGreaterThanOrEqual(3);
+            }
+        }
+    );
 
     it.each([
         { theme: 'Dark', readColor: readDarkColor },
@@ -550,16 +605,16 @@ describe('semantic light theme', () => {
             throw new Error('Expected the shared input to render');
         }
         const classes = (input.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('daw-inset-surface');
+        expect(classes).toContain('daw-recess');
         expect(classes).toContain('text-text-primary');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
             throw new Error('Missing final shared input placeholder foreground');
         }
-        expect(foregroundClass).toBe('placeholder:text-text-primary/85');
+        expect(foregroundClass).toBe('placeholder:text-text-tertiary');
 
         const enteredForeground = readColor('--color-text-primary');
-        for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {
+        for (const [stop, background] of Object.entries(dawRecessStops(readColor))) {
             const placeholderForeground = placeholderColor(foregroundClass, background, readColor);
             expect(placeholderForeground).not.toBe(enteredForeground);
             expect(
@@ -581,28 +636,24 @@ describe('semantic light theme', () => {
         );
         expect(preferencesSource).toContain('<DialogContent size="workspace">');
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
-        expect(workspaceClass).toContain('bg-surface-raised');
-        expect(workspaceClass).not.toContain('bg-surface-raised/');
+        expect(workspaceClass).not.toContain('bg-surface-raised');
+        const sheetClass = /\bsheet:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
+        expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
-        const bodyAlphaSource = /\bbg-surface-base\/(\d+)/u.exec(bodyClass)?.[1];
-        if (bodyAlphaSource === undefined) {
-            throw new Error('Missing Preferences dialog body surface and alpha');
-        }
+        expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
         const labelClass = /<span className="([^"]*)">\{group\.label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
         const mutedClass = /\btext-muted-foreground(?:\/(\d+))?\b/u.exec(labelClass ?? '');
         if (mutedClass === null) {
             throw new Error('Missing Preferences grid group muted foreground');
         }
 
-        const background = composite(
-            readLightColor('--surface-base'),
-            readLightColor('--surface-raised'),
-            Number(bodyAlphaSource) / 100
-        );
         const muted = readLightColor('--color-muted-foreground');
-        const foreground =
-            mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
-        expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
+        for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
+            const background = sheet;
+            const foreground =
+                mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
+            expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+        }
     });
 
     it.each([
@@ -917,7 +968,9 @@ describe('semantic light theme', () => {
                 expect.arrayContaining([expectedForeground, lampClass, 'daw-lamp', 'daw-key-on'])
             );
 
-            const foregroundClasses = finalClasses.filter((name) => /(?:^|:)text-/u.test(name));
+            const foregroundClasses = finalClasses.filter(
+                (name) => name.startsWith('text-') || name.includes(':text-')
+            );
             expect(foregroundClasses).toEqual([expectedForeground]);
             const foreground = chip === null ? undefined : textColor('light', expectedForeground, chip);
             if (chip === null || foreground === undefined) {
@@ -932,16 +985,15 @@ describe('semantic light theme', () => {
                 // A flat face is its one token, which the grounds below require to be opaque.
                 expect(body, utility).not.toMatch(/(?<![\w-])background-color\s*:(?!\s*var\(--)/u);
             }
-            const groundToken = '--color-recess-floor';
             for (const theme of THEMES) {
-                const grounds = [tokenColor(theme, groundToken), ...gradientSurfaces(theme, 'daw-key')];
+                const grounds = [flatSurface(theme, 'daw-recess'), ...gradientSurfaces(theme, 'daw-key')];
                 for (const ground of grounds) {
                     expect(ground.color, `${theme} ${ground.name}`).toMatch(/^#[0-9a-f]{6}$/iu);
                 }
             }
 
             const surfaces = [
-                tokenColor('light', groundToken),
+                flatSurface('light', 'daw-recess'),
                 ...gradientSurfaces('light', 'daw-key'),
                 litKeySurface('light'),
             ];

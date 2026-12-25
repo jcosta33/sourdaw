@@ -229,15 +229,14 @@
  * the other classes. `surfaceUtilityOrder.spec.ts` checks the result.
  */
 @utility daw-panel-surface {
-    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base));
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
     border: 1px solid var(--color-border-soft);
     border-top-color: var(--color-border-soft);
     border-bottom-color: var(--color-border-soft);
 }
 
 @utility daw-inset-surface {
-    background:
-        linear-gradient(180deg, rgba(255, 249, 242, 0.02), rgba(255, 249, 242, 0.008)), var(--color-bg-panelInset);
+    background: linear-gradient(180deg, var(--inset-tint-top), var(--inset-tint-bottom)), var(--color-bg-panelInset);
     border: 1px solid var(--color-shadow-edge);
     border-top-color: var(--color-shadow-edge);
     border-bottom-color: var(--color-shadow-edge);
@@ -247,12 +246,14 @@
 }
 
 @utility daw-floating-surface {
-    background: linear-gradient(180deg, rgba(255, 249, 242, 0.04), rgba(255, 249, 242, 0.016)), var(--color-bg-overlay);
-    border: 1px solid var(--color-border-soft);
-    border-top-color: rgba(255, 249, 242, 0.12);
-    box-shadow:
-        0 0 0 1px var(--color-shadow-edge),
-        0 12px 32px var(--color-cast-shadow);
+    /* The metal gradient paints the padding box only. The solid sheet colour is the last layer, and the
+       last clip applies to the colour, so it paints under the border too. The see-through hairline then
+       sits on that solid colour, so what lies behind the sheet never shows through the edge. */
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
+    background-clip: padding-box, border-box;
+    border: 1px solid var(--color-edge-sheet);
+    border-top-color: var(--color-edge-sheet);
+    box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
 @utility daw-seam {
@@ -266,7 +267,7 @@
 }
 
 @utility daw-header-band {
-    background: linear-gradient(180deg, var(--surface-plate-top) 0%, var(--surface-base) 100%);
+    background: linear-gradient(180deg, var(--surface-plate-top) 0%, var(--surface-base) 100%), var(--surface-base);
     box-shadow: 0 1px 0 var(--color-light-edge);
     border-top: 1px solid var(--color-border-soft);
     border-bottom: 1px solid var(--color-shadow-edge);
@@ -344,12 +345,62 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* A select's own arrow: a small solid triangle pointing down, two 4px gradient halves side by side. The
+   halves sit at --select-chevron-inset from the right edge (10px by default, 6px on micro), and the
+   component keeps the lane free. Forced colours keep the browser's arrow, which they can draw. */
+@utility daw-select-chevron {
+    appearance: none;
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
+        linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);
+    background-repeat: no-repeat;
+    background-size: 4px 4px;
+    background-position:
+        right calc(var(--select-chevron-inset, 10px) + 4px) center,
+        right var(--select-chevron-inset, 10px) center;
+
+    @media (forced-colors: active) {
+        appearance: auto;
+        background-image: none;
+    }
+}
+
 /* The seam of a face level with its sheet, over whatever fill it has. */
 @utility daw-flush {
     --tw-shadow: var(--shadow-seam);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* Forced colours drop fills and every shadow, so the edge is what still says on, and its thicker foot
+ * says it by shape, where the lamp or the recess was. The foot is an absolutely positioned bar over the
+ * item's bottom, so the item's own border and box stay as they are. */
+@utility daw-forced-on {
+    @media (forced-colors: active) {
+        position: relative;
+        border-color: Highlight;
+    }
+}
+
+@media (forced-colors: active) {
+    .daw-forced-on::after {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        bottom: 0;
+        height: 3px;
+        background-color: Highlight;
+        pointer-events: none;
+    }
+}
+
+/* Forced colours drop the focus ring, which is a shadow; a dashed box inside the edge stands for it. */
+@utility daw-forced-focus {
+    @media (forced-colors: active) {
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
 }
 
 /* ── Control utilities ──────────────────────────────────────────────────── */
@@ -1168,7 +1219,7 @@
 /* ── Global scrollbar styling ───────────────────────────────────────────── */
 * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-muted-foreground) var(--color-background);
+    scrollbar-color: var(--color-scrollbar-thumb) transparent;
 }
 
 @media (prefers-contrast: more) {

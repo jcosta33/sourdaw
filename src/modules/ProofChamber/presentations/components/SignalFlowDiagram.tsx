@@ -332,7 +332,7 @@ export const SignalFlowDiagram = ({
                             height={NODE_HEIGHT}
                             rx="5"
                             fill={node.active ? 'var(--color-surface-raised)' : 'var(--color-surface-well)'}
-                            stroke={node.active ? node.color : 'var(--color-border-active)'}
+                            stroke={node.active ? node.color : 'var(--color-border-focus)'}
                             strokeDasharray={node.active ? undefined : '3 2'}
                             strokeWidth="1.25"
                         />

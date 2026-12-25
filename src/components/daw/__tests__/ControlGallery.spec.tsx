@@ -42,7 +42,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(305);
+        expect(rows).toHaveLength(314);
     });
 
     it('renders every exact Dark value and only source-declared Light overrides', () => {
@@ -63,11 +63,8 @@ describe('ControlGallery', () => {
                 token.darkValue ?? '—'
             );
             const light = row.querySelector('[data-theme-value="light"]');
-            if (token.lightValue === null) {
-                expect(light, `${token.name} has no Light override`).toBeNull();
-            } else {
-                expect(light?.textContent, `${token.name} Light`).toBe(token.lightValue);
-            }
+            // A missing Light cell reads as null, so it matches only a token with no Light override.
+            expect(light?.textContent ?? null, `${token.name} Light`).toBe(token.lightValue);
         }
         // Keep one fixed expectation outside the source-derived oracle so a
         // shared source/parser regression cannot move both sides together.

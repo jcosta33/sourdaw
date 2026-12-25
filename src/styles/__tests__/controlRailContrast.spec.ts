@@ -66,22 +66,28 @@ const color = (name: string): Rgba => parseColor(readToken(name));
 const lerp = (from: number, to: number, t: number): number => from + (to - from) * t;
 
 /**
- * The `daw-floating-surface` background over `base`: the cream sheen fades from its first to its second
- * alpha down the surface, so sample the whole height.
+ * The `daw-floating-surface` background over `base`: the metal gradient runs from its top token to its
+ * bottom token down the surface, so sample the whole height. The gradient is opaque, so `base` only
+ * shows through if a later layer is ever added.
  */
 const floatingSurfaceBackgrounds = (base: Rgba): Rgba[] => {
     const block = /@utility daw-floating-surface \{([^}]*)\}/.exec(floatingSurfaceCss)?.[1];
-    const layers = /linear-gradient\(180deg, (rgba\([^)]*\)), (rgba\([^)]*\))\),\s*var\(--color-bg-overlay\)/.exec(
-        block ?? ''
-    );
-    if (layers === null) {
-        throw new Error('daw-floating-surface background layers not found in main.css');
+    const stops = /linear-gradient\(180deg, var\((--[\w-]+)\), var\((--[\w-]+)\)\)/.exec(block ?? '');
+    if (stops === null) {
+        throw new Error('daw-floating-surface background gradient not found in main.css');
     }
-    const sheenTop = parseColor(layers[1] ?? '');
-    const sheenBottom = parseColor(layers[2] ?? '');
-    return Array.from({ length: 101 }, (_, step) =>
-        over({ ...sheenTop, a: lerp(sheenTop.a, sheenBottom.a, step / 100) }, base)
-    );
+    const top = color(stops[1] ?? '');
+    const bottom = color(stops[2] ?? '');
+    return Array.from({ length: 101 }, (_, step) => {
+        const t = step / 100;
+        const sheet = {
+            r: lerp(top.r, bottom.r, t),
+            g: lerp(top.g, bottom.g, t),
+            b: lerp(top.b, bottom.b, t),
+            a: lerp(top.a, bottom.a, t),
+        };
+        return over(sheet, base);
+    });
 };
 
 const surfaceTokens = [
@@ -226,7 +232,9 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
     });
 
     it.each(railOwners)('should paint the $name fill flat from its fill token', (owner) => {
-        const paints = classTokens(owner.range).filter((name) => /^(?:bg-|\[background)/.test(name));
+        const paints = classTokens(owner.range).filter(
+            (name) => name.startsWith('bg-') || name.startsWith('[background')
+        );
         expect(paints).toEqual([`bg-control-fill-${owner.fill}`]);
     });
 });

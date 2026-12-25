@@ -28,17 +28,17 @@ export const DawHierarchyRow = ({
     ...props
 }: DawHierarchyRowProps): ReactElement => {
     const classNames = cn(
-        'w-full rounded text-left transition-colors',
+        'w-full rounded-sm text-left transition-colors',
         active
-            ? 'bg-white/[0.08] text-foreground'
-            : 'text-muted-foreground hover:bg-white/[0.04] hover:text-foreground',
+            ? 'bg-lit/10 text-foreground shadow-[inset_2px_0_0_var(--color-lit)]'
+            : 'text-muted-foreground hover:bg-accent hover:text-foreground',
         className
     );
     const mergedStyle: CSSProperties = { paddingLeft: `${depth * indentStep + 4}px`, ...style };
     const content = (
         <>
             {startSlot}
-            <span className={cn('min-w-0 flex-1 truncate text-[10px]', titleClassName)}>{title}</span>
+            <span className={cn('min-w-0 flex-1 truncate text-caption', titleClassName)}>{title}</span>
             {endSlot}
         </>
     );
