@@ -30,11 +30,7 @@ import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry'
 import { commitManualTake } from './commitManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
-import {
-    hasSampleZeroCrossedDiscontinuity,
-    prepareManualCapture,
-    resolveOriginRecordPointSeconds,
-} from './prepareManualCapture';
+import { prepareManualCapture } from './prepareManualCapture';
 import { readTakeTargetAudioTracks } from './readTakeTargetAudioTracks';
 import { recordingLifecycle } from './recordingLifecycle';
 import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
@@ -316,23 +312,16 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
             buffer,
             clipId: recClip.id,
             recordPointBeat: recClip.startBeat,
-            originRecordPointSeconds: resolveOriginRecordPointSeconds({
-                relocation,
-                hold: transportHold,
-                admissionChanges,
-                admissionTempo,
-                recordPointBeat: recClip.startBeat,
-            }),
             rollLeadBeats,
-            sampleZeroDiscontinuous: hasSampleZeroCrossedDiscontinuity(
-                captureClock,
-                transportHold,
-                sampleZeroContextSeconds
-            ),
             originSeconds: rawOriginSeconds,
             tempoChanges,
             defaultTempo,
             audioContext: getAudioContext(),
+            captureClock,
+            hold: transportHold,
+            sampleZeroContextSeconds,
+            admissionChanges,
+            admissionTempo,
         });
         if (prepared.kind === 'discard') {
             notifyUser(prepared.warning, 'warning');

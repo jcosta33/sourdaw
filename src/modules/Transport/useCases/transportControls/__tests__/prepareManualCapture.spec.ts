@@ -71,13 +71,23 @@ function nativeSnapshot(contextSeconds: number, songSeconds: number, loopWraps: 
     } as NativeCaptureSnapshot;
 }
 
+function browserClock(discontinuityAtContextSeconds: number[] = []) {
+    return {
+        nativeOwned: false,
+        nativeHistory: createNativeRecordingCaptureHistory('track-1', null, 0.02, () => undefined),
+        latencySeconds: 0.02,
+        discontinuityAtContextSeconds,
+        relocation: null,
+    };
+}
+
 describe('prepareManualCapture', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.placeRecordingClipStart.mockReturnValue(8);
     });
 
-    it('keeps the original buffer untrimmed when sampleZeroWrapped is true', () => {
+    it('keeps the original buffer untrimmed when sample zero crossed a discontinuity', () => {
         const buffer = createTestAudioBuffer(1, 480_000, 48_000);
         buffer.getChannelData(0)[0] = 42;
         const audioContext = createAudioContextMock();
@@ -86,13 +96,16 @@ describe('prepareManualCapture', () => {
             buffer,
             clipId: 'rec-1',
             recordPointBeat: 12,
-            originRecordPointSeconds: 6,
             rollLeadBeats: 8,
-            sampleZeroDiscontinuous: true,
             originSeconds: 1.98,
             tempoChanges: [],
             defaultTempo: 120,
             audioContext,
+            captureClock: browserClock([6]),
+            hold: { rolledAtContextSeconds: 0, rollTempoChanges: [], rollDefaultTempo: 120 },
+            sampleZeroContextSeconds: 6.02,
+            admissionChanges: [],
+            admissionTempo: 120,
         });
 
         expect(result.kind).toBe('ready');
@@ -114,13 +127,16 @@ describe('prepareManualCapture', () => {
             buffer,
             clipId: 'rec-1',
             recordPointBeat: 12,
-            originRecordPointSeconds: 6,
             rollLeadBeats: 8,
-            sampleZeroDiscontinuous: false,
             originSeconds: 1.98,
             tempoChanges: [],
             defaultTempo: 120,
             audioContext,
+            captureClock: browserClock(),
+            hold: { rolledAtContextSeconds: 0, rollTempoChanges: [], rollDefaultTempo: 120 },
+            sampleZeroContextSeconds: 0,
+            admissionChanges: [],
+            admissionTempo: 120,
         });
 
         expect(result).toEqual({
@@ -138,13 +154,16 @@ describe('prepareManualCapture', () => {
             buffer,
             clipId: 'rec-1',
             recordPointBeat: 0,
-            originRecordPointSeconds: 0,
             rollLeadBeats: 0,
-            sampleZeroDiscontinuous: false,
             originSeconds: -0.02,
             tempoChanges: [],
             defaultTempo: 120,
             audioContext,
+            captureClock: browserClock(),
+            hold: { rolledAtContextSeconds: 0, rollTempoChanges: [], rollDefaultTempo: 120 },
+            sampleZeroContextSeconds: 0,
+            admissionChanges: [],
+            admissionTempo: 120,
         });
 
         expect(result).toEqual({
@@ -163,13 +182,16 @@ describe('prepareManualCapture', () => {
             buffer,
             clipId: 'rec-1',
             recordPointBeat: 12,
-            originRecordPointSeconds: 6,
             rollLeadBeats: 8,
-            sampleZeroDiscontinuous: true,
             originSeconds: 5.98,
             tempoChanges: [],
             defaultTempo: 120,
             audioContext,
+            captureClock: browserClock([6]),
+            hold: { rolledAtContextSeconds: 0, rollTempoChanges: [], rollDefaultTempo: 120 },
+            sampleZeroContextSeconds: 6.02,
+            admissionChanges: [],
+            admissionTempo: 120,
         });
 
         expect(result).toEqual({

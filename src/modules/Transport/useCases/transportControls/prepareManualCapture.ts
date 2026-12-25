@@ -6,6 +6,10 @@ import { type createRecordingCaptureClocks } from './createRecordingCaptureClock
 import { trimPreRollHead } from './trimPreRollHead';
 
 type CaptureClock = ReturnType<ReturnType<typeof createRecordingCaptureClocks>['create']>;
+type PrepareCaptureClock = Pick<
+    CaptureClock,
+    'nativeOwned' | 'nativeHistory' | 'latencySeconds' | 'discontinuityAtContextSeconds' | 'relocation'
+>;
 
 type OriginTempoContext = {
     rolledAtContextSeconds: number | null;
@@ -17,8 +21,8 @@ type OriginTempoContext = {
  * True when sample zero sits after a native wrap or after a browser loop wrap
  * or follow-action jump between roll start and `sampleZero - latencySeconds`.
  */
-export function hasSampleZeroCrossedDiscontinuity(
-    captureClock: CaptureClock,
+function hasSampleZeroCrossedDiscontinuity(
+    captureClock: PrepareCaptureClock,
     hold: Pick<OriginTempoContext, 'rolledAtContextSeconds'>,
     sampleZeroContextSeconds: number
 ): boolean {
@@ -39,7 +43,7 @@ export function hasSampleZeroCrossedDiscontinuity(
  * Record-point song time in the same tempo map that produced `rawOriginSeconds`:
  * the adopted relocation snapshot when present, otherwise the roll/admission map.
  */
-export function resolveOriginRecordPointSeconds(input: {
+function resolveOriginRecordPointSeconds(input: {
     relocation: CaptureClock['relocation'];
     hold: OriginTempoContext;
     admissionChanges: readonly TempoChange[];
@@ -121,13 +125,16 @@ type PrepareManualCaptureInput = {
     buffer: AudioBuffer;
     clipId: string;
     recordPointBeat: number;
-    originRecordPointSeconds: number;
     rollLeadBeats: number;
-    sampleZeroDiscontinuous: boolean;
     originSeconds: number;
     tempoChanges: readonly TempoChange[];
     defaultTempo: number;
     audioContext: Pick<AudioContext, 'createBuffer'>;
+    captureClock: PrepareCaptureClock;
+    hold: OriginTempoContext;
+    sampleZeroContextSeconds: number;
+    admissionChanges: readonly TempoChange[];
+    admissionTempo: number;
 };
 
 type PrepareManualCaptureResult =
@@ -152,22 +159,33 @@ export function prepareManualCapture(input: PrepareManualCaptureInput): PrepareM
         buffer,
         clipId,
         recordPointBeat,
-        originRecordPointSeconds,
         rollLeadBeats,
-        sampleZeroDiscontinuous,
         tempoChanges,
         defaultTempo,
         audioContext,
+        captureClock,
+        hold,
+        sampleZeroContextSeconds,
+        admissionChanges,
+        admissionTempo,
     } = input;
     let captureBuffer = buffer;
     let originSeconds = input.originSeconds;
     let trimSeconds = 0;
 
+    const sampleZeroDiscontinuous = hasSampleZeroCrossedDiscontinuity(captureClock, hold, sampleZeroContextSeconds);
     if (
         !sampleZeroDiscontinuous &&
         rollLeadBeats > 0 &&
         placeRecordingClipStart(clipId, recordPointBeat) < recordPointBeat
     ) {
+        const originRecordPointSeconds = resolveOriginRecordPointSeconds({
+            relocation: captureClock.relocation,
+            hold,
+            admissionChanges,
+            admissionTempo,
+            recordPointBeat,
+        });
         const trimmed = trimPreRollHead(buffer, originRecordPointSeconds - originSeconds, audioContext);
         if (trimmed.kind === 'empty') {
             return {
