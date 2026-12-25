@@ -977,14 +977,17 @@ describe('retired runtime action refusal', () => {
             retainedRenderReceipts.retain(retiredConfirmation.runId, renderedReceipt);
             mocks.admitReceipt.mockReturnValue({ status: 'rejected', reason: 'stale-revision' });
 
-            await expectAuthorizationPreflightFailure(
-                retiredConfirmation,
-                `This proposal contains an action the AI agent can no longer propose or execute: ${actionType}.`
-            );
+            try {
+                await expectAuthorizationPreflightFailure(
+                    retiredConfirmation,
+                    `This proposal contains an action the AI agent can no longer propose or execute: ${actionType}.`
+                );
 
-            expect(mocks.invalidate).not.toHaveBeenCalled();
-            expect(mocks.admitReceipt).not.toHaveBeenCalled();
-            retainedRenderReceipts.releaseRun(retiredConfirmation.runId);
+                expect(mocks.invalidate).not.toHaveBeenCalled();
+                expect(mocks.admitReceipt).not.toHaveBeenCalled();
+            } finally {
+                retainedRenderReceipts.releaseRun(retiredConfirmation.runId);
+            }
         }
     );
 

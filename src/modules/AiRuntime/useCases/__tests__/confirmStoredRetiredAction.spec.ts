@@ -627,6 +627,42 @@ describe('confirming stored proposals with retired runtime actions', () => {
         expect(view).not.toBeNull();
         expect(view?.canConfirm).toBe(false);
         expect(view?.freshness).toMatchObject({ status: 'mismatched', reason: expectedReason });
+        expect(view?.rePreview).toEqual({ available: false, reason: expectedReason });
+    });
+
+    it('reports retired declared actions as unconfirmable and non-repreviewable in getAgentApprovalView beside a valid commandBatch', () => {
+        setupCompiledProposal({
+            id: 'view-retired-declared-actions',
+            declaredActions: [BOUNCE_ACTION],
+            batchActions: [SET_GAIN_ACTION],
+            actionLabels: ['Set Verse gain'],
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: bounceSelection.';
+
+        const view = getAgentApprovalView({ confirmationId: 'view-retired-declared-actions' });
+
+        expect(view).not.toBeNull();
+        expect(view?.canConfirm).toBe(false);
+        expect(view?.freshness).toMatchObject({ status: 'mismatched', reason: expectedReason });
+        expect(view?.rePreview).toEqual({ available: false, reason: expectedReason });
+    });
+
+    it('rejects a prototype-key action type in stored proposal actions without throwing', async () => {
+        const prototypeKeyAction = { type: 'toString', payload: {} } as unknown as AppAction;
+        setupCompiledProposal({
+            id: 'confirm-prototype-key',
+            declaredActions: [prototypeKeyAction],
+            batchActions: [SET_GAIN_ACTION],
+            actionLabels: ['Prototype key'],
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: toString.';
+
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-prototype-key' });
+
+        expect(result).toEqual({ status: 'failed', reason: expectedReason });
+        expect(executeSetTrackGain).not.toHaveBeenCalled();
     });
 
     it('rejects reproposePendingChatActions when a compiled commandBatch holds setCompRegion even if actions are valid', async () => {
