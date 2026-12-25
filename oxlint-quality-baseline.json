@@ -12362,11 +12362,6 @@
             "count": 17
         }
     },
-    "src/modules/DawInterchange/useCases/decodeDawProjectAssets.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/DawInterchange/useCases/mapToProjectData.ts": {
         "eslint/complexity": {
             "count": 1
@@ -14578,11 +14573,6 @@
         }
     },
     "src/modules/Project/repositories/nativeTuning/parseScl.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/repositories/project/downloadProjectFile.ts": {
         "eslint/complexity": {
             "count": 1
         }

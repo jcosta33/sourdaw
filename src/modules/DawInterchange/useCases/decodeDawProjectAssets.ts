@@ -16,6 +16,32 @@ export type DecodeDawProjectAssetsInput = {
     shouldContinue?: () => boolean;
 };
 
+type DecodedAssetEntry = { path: string; bufferId: string; buffer: AudioBuffer; assetHash: string };
+
+async function decodeSingleDawProjectAsset(
+    context: AudioContext,
+    path: string,
+    bytes: Uint8Array,
+    shouldContinue?: () => boolean
+): Promise<DecodedAssetEntry | 'failed' | 'aborted'> {
+    const assetHash = hashBytesSha256(bytes);
+    const expectedHash = parseContentAddressedWavHash(path, 'audio');
+    if (expectedHash !== null && assetHash !== expectedHash) {
+        return 'failed';
+    }
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    try {
+        const buffer = await context.decodeAudioData(copy.buffer);
+        if (shouldContinue?.() === false) {
+            return 'aborted';
+        }
+        return { path, bufferId: `audio-${crypto.randomUUID()}`, buffer, assetHash };
+    } catch {
+        return 'failed';
+    }
+}
+
 export async function decodeDawProjectAssets({
     audioAssets,
     shouldContinue,
@@ -23,44 +49,31 @@ export async function decodeDawProjectAssets({
     const bufferIdsByPath = new Map<string, string>();
     const assetHashesByPath = new Map<string, string>();
     const failedPaths: string[] = [];
-    const decodedAssets: Array<{ path: string; bufferId: string; buffer: AudioBuffer; assetHash: string }> = [];
+    const decodedAssets: DecodedAssetEntry[] = [];
 
     const context = getAudioContext();
     if (!context || audioAssets.size === 0) {
-        if (audioAssets.size > 0) {
-            for (const path of audioAssets.keys()) {
-                failedPaths.push(path);
-            }
-        }
-        return { audioBuffers: {}, bufferIdsByPath, assetHashesByPath, failedPaths };
+        return {
+            audioBuffers: {},
+            bufferIdsByPath,
+            assetHashesByPath,
+            failedPaths: context ? failedPaths : [...audioAssets.keys()],
+        };
     }
 
     for (const [path, bytes] of audioAssets) {
         if (shouldContinue?.() === false) {
-            break;
+            return { audioBuffers: {}, bufferIdsByPath, assetHashesByPath, failedPaths };
         }
-        const assetHash = hashBytesSha256(bytes);
-        const expectedHash = parseContentAddressedWavHash(path, 'audio');
-        if (expectedHash !== null && assetHash !== expectedHash) {
+        const entry = await decodeSingleDawProjectAsset(context, path, bytes, shouldContinue);
+        if (entry === 'aborted') {
+            return { audioBuffers: {}, bufferIdsByPath, assetHashesByPath, failedPaths };
+        }
+        if (entry === 'failed') {
             failedPaths.push(path);
             continue;
         }
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        try {
-            const buffer = await context.decodeAudioData(copy.buffer);
-            if (shouldContinue?.() === false) {
-                break;
-            }
-            const id = `audio-${crypto.randomUUID()}`;
-            decodedAssets.push({ path, bufferId: id, buffer, assetHash });
-        } catch {
-            failedPaths.push(path);
-        }
-    }
-
-    if (shouldContinue?.() === false) {
-        return { audioBuffers: {}, bufferIdsByPath, assetHashesByPath, failedPaths };
+        decodedAssets.push(entry);
     }
 
     const audioBuffers: Record<string, AudioBuffer> = {};
