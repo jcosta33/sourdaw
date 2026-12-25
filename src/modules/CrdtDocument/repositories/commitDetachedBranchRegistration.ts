@@ -1,6 +1,5 @@
 import { type BranchRecord, type BranchStoreState } from '../stores/branchStore';
 
-import { type BranchStateCommitResult } from './branchStateAuthority';
 import { branchStateEnvelopeStorage, type BranchStateEnvelope } from './branchStateEnvelopeStorage';
 import { BRANCH_STATE_TRANSACTION_LOCK_NAME, withBranchStateLock } from './withBranchStateLock';
 
@@ -17,7 +16,12 @@ type DetachedRegistrationInput = {
     ) => BranchStateEnvelope;
 };
 
-type DetachedRegistrationResult = BranchStateCommitResult<'session-active' | 'reset-pending'>;
+type DetachedRegistrationResult =
+    | { status: 'committed'; revision: number }
+    | {
+          status: 'refused';
+          reason: 'session-active' | 'reset-pending' | 'write-failed' | 'storage-unavailable' | 'lock-unavailable';
+      };
 
 function applyDetachedBranchRegistration({
     record,
