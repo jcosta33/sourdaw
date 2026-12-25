@@ -100,3 +100,9 @@ Both commands accept a lane that is still registered but whose folder is gone. T
 the worktree registry, apply the same lock, ownership and open-PR checks to its registered head,
 still refuse an in-flight operation recorded in its administration directory, and unregister it
 natively.
+When `lane:remove` unlocks an author-locked branch lane and native `git worktree remove` fails after
+Git has already dropped the worktree registration while leaving the directory on disk, it records
+durable remainder ownership under the common Git directory (`sourdaw-failed-removal-ownership/`).
+Retrying `pnpm lane:remove <path>` (or `pnpm lane:cleanup`) re-proves live PR/supersession ownership
+and deletes only that exact unchanged directory, refusing foreign, replaced, recreated, symlinked,
+tampered, or dirty-changed remainders.

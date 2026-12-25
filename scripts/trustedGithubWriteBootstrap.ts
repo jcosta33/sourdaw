@@ -246,6 +246,8 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/laneActivity.ts',
         'scripts/laneOperationProbe.ts',
         'scripts/laneRemovalFetch.ts',
+        'scripts/laneRemovalOwnership.ts',
+        'scripts/laneRemovalOwnershipStore.ts',
         'scripts/lintLedgerCrossing.ts',
         'scripts/pnpmModulesPreflight.ts',
         ...prContractSources,
