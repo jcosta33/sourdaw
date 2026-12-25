@@ -233,6 +233,15 @@ describe('the Fermenter patch row', () => {
         expect(button('Show patch B')).toHaveAttribute('aria-pressed', 'false');
     });
 
+    it.each(['Reset patch to default', 'Randomize patch'])('runs "%s" once however long Enter is held', (name) => {
+        renderInWindow();
+        button(name).focus();
+
+        holdEnter();
+
+        expect(commitFermenterPatchMock).toHaveBeenCalledOnce();
+    });
+
     describe('saving', () => {
         function openNameField(): HTMLElement {
             fireEvent.click(button('Open save preset dialog'));

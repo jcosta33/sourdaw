@@ -94,7 +94,9 @@ function PresetNameField({
     );
 }
 
-/** For a key that takes focus after an action: the Enter still held from that action must not press it. */
+/**
+ * For a key that acts once a press, or takes focus after an action: an Enter still held must not press it again.
+ */
 function claimRepeatedEnter(event: KeyboardEvent<HTMLButtonElement>): void {
     if (event.key === 'Enter' && event.repeat) {
         event.preventDefault();
@@ -175,11 +177,23 @@ function PatchIconKeys({ saveKeyRef, saveLabel, onPressSave, onReset, onRandomiz
                 {/* Lucide's shapes fill more of their box than the drawn ones: 12px shows at the drawn size. */}
                 <Save aria-hidden="true" className="size-3" strokeWidth={2.25} />
             </Button>
-            <Button type="button" size="icon-panel" onClick={onReset} aria-label="Reset patch to default">
+            <Button
+                type="button"
+                size="icon-panel"
+                onKeyDown={claimRepeatedEnter}
+                onClick={onReset}
+                aria-label="Reset patch to default"
+            >
                 {/* The drawn arrow is taller than it is wide, so this square one takes a pixel more. */}
                 <RotateCcw aria-hidden="true" className="size-[13px]" strokeWidth={2.03} />
             </Button>
-            <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
+            <Button
+                type="button"
+                size="icon-panel"
+                onKeyDown={claimRepeatedEnter}
+                onClick={onRandomize}
+                aria-label="Randomize patch"
+            >
                 <Shuffle aria-hidden="true" className="size-3" strokeWidth={2.25} />
             </Button>
         </div>
