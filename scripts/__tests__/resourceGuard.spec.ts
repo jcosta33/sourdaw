@@ -7935,6 +7935,48 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
                 rmSync(repoRoot, { recursive: true, force: true });
             }
         });
+
+        it('preserves the stored receipt when --recover is refused before start for disk pressure', async () => {
+            const fixture = staleReceiptLane('recover-admission-pressure', ['test:run', 'test.spec.ts']);
+            const originalReceipt: GuardFailureReceipt = {
+                ...fixture.receipt,
+                census: 'original census',
+            };
+            writeGuardFailureReceipt(fixture.repoRoot, originalReceipt);
+            try {
+                const code = await runGuardCli(['--recover'], {
+                    cwd: fixture.lane.worktreePath,
+                    detectLane: () => fixture.lane,
+                    assertModulesPreflight: () => undefined,
+                    runCommand: async () =>
+                        fakeResult({
+                            code: null,
+                            reason: 'pressure',
+                            refusedBeforeStart: true,
+                            durationMs: 0,
+                        }),
+                    log: () => undefined,
+                    error: () => undefined,
+                });
+
+                expect(code).toBe(1);
+                const stored = readGuardFailureReceipt(fixture.repoRoot, fixture.laneName);
+                expect(stored).toEqual(originalReceipt);
+            } finally {
+                rmSync(fixture.repoRoot, { recursive: true, force: true });
+            }
+        });
+
+        it('rejects a fractional inherited SOURDAW_GUARD_DISK_RESERVE_MIB before starting the command', async () => {
+            await expect(
+                runGuardedCommand({
+                    command: process.execPath,
+                    args: ['-e', ''],
+                    profile: 'focused',
+                    env: { ...process.env, SOURDAW_GUARD_DISK_RESERVE_MIB: '1.5' },
+                })
+            ).rejects.toThrow('disk reserve SOURDAW_GUARD_DISK_RESERVE_MIB must be a positive safe integer MiB count');
+        });
     });
 });
 

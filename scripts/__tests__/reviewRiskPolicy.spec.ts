@@ -207,6 +207,24 @@ describe('planReviewRisk', () => {
         }
     });
 
+    it.each([
+        [
+            'src/modules/PluginHost/repositories/pluginBridge/setPluginParameter.ts',
+            'realtime-audio:src/modules/PluginHost/',
+        ],
+        [
+            'src/modules/AudioRendering/repositories/audioExport/writeNativeAudioMixdownFile.ts',
+            'realtime-audio:src/modules/AudioRendering/',
+        ],
+    ] as const)('should plan a small %s change realtime-audio with a floor of 3', (path, trigger) => {
+        const result = reviewPlan([handwritten(path, 4, 2)]);
+
+        expect(result.riskClasses).toEqual(['realtime-audio']);
+        expect(result.requiredStances).toEqual(['correctness', 'realtime-audio', 'test-validity']);
+        expect(result.triggers).toContain(trigger);
+        expect(reviewStanceFloor(result)).toBe(3);
+    });
+
     it('should call a one-line saved-document schema or slot-store change undo', () => {
         for (const path of [
             'src/modules/Project/models/ProjectData.ts',

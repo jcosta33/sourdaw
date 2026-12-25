@@ -5500,6 +5500,63 @@ describe('recording unresolvable objects in a keep chain later part unsupported'
     ])('reads "%s"', readsAs);
 });
 
+describe('recording prevented qualities chained in a keep chain unsupported', () => {
+    it.each<ReadingRow>([
+        [
+            'keep the vocal bright and the drums from sounding thin',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from sounding thin',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal bright and the drums from sounding thin', unmeasured('thin'))],
+        ],
+        [
+            'keep the vocal bright and the drums from getting punchier or sounding thin',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from getting punchier or sounding thin',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal bright and the drums from getting punchier or sounding thin', unmeasured('thin'))],
+        ],
+        [
+            'keep the vocal bright and the drums from getting muddy',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from getting muddy',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal bright and the drums from getting muddy', unmeasured('muddy'))],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from sounding thin',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from sounding thin',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal from getting louder and the drums from sounding thin', unmeasured('thin'))],
+        ],
+        [
+            'keep the vocal bright and stop the drums from getting louder',
+            [
+                measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal')),
+                measured('loudness-not-raised-v1', 'stop the drums from getting louder', onTracks('drums')),
+            ],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
 describe('linear scaling on stressing adverbs and unmeasured list members', () => {
     const VOCAL_LOUDER = measured('loudness-not-raised-v1', "don't make the vocal louder", onTracks('vocal'));
     const VOCAL_BRIGHT = measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal'));

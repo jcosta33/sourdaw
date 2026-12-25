@@ -1,6 +1,7 @@
 import { type CommandSourceProof } from '#/modules/CrdtDocument/events';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { midiClipSplitStateMatches } from '#/modules/MIDI/useCases';
+import { readMusicalPositionAtBeat } from '#/modules/Transport/stores';
 import { createHandler } from '#/utils/createHandler';
 import {
     type AppAction,
@@ -282,10 +283,7 @@ export const handleSplitClip = createHandler<'splitClip'>({
         // private admitted plan the forward source guard and execution consume.
         const snapshots = structuredClone({ previous: plan.previous, next: plan.next });
         const actualBeat = plan.next.leftClip.endBeat;
-        const label =
-            actualBeat === action.payload.beat
-                ? `Split clip "${plan.previous.leftClip.name}" (${action.payload.clipId}) at beat ${String(actualBeat)}`
-                : `Split clip "${plan.previous.leftClip.name}" (${action.payload.clipId}) near requested beat ${String(action.payload.beat)} at beat ${String(actualBeat)}`;
+        const label = `Split clip "${plan.previous.leftClip.name}" at ${readMusicalPositionAtBeat({ beat: actualBeat })}`;
         // Filled in place by the undo leg's `execute()` and read by the redo:
         // a take naming the right half can land after the split, so only the
         // undo can capture what filtering the right clip out retires.
