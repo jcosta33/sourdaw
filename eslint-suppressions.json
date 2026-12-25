@@ -356,11 +356,6 @@
       "count": 1
     }
   },
-  "src/modules/Fermenter/presentations/components/FmSection.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/Fermenter/presentations/components/XYPad.tsx": {
     "react-hooks/refs": {
       "count": 1

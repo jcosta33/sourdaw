@@ -2,7 +2,7 @@
  * The Oscillator tab's control row: Source, then Unison or the engine's own group, then Noise. FM's four
  * operators follow under the row.
  */
-import { createContext, use, type ReactElement } from 'react';
+import { use, type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
@@ -17,6 +17,7 @@ import { EngineControls } from './EngineControls';
 import { engineHasOwnControls } from './engineHasOwnControls';
 import { FmOperators } from './FmSection';
 import { formatCents, formatOffset, formatPercent, speakCents, speakOffset, speakPercent } from './knobValueText';
+import { namedKnob, NamedKnobBase } from './namedKnob';
 import { PartGroove, PartGroup } from './PartGroup';
 import { pulseWidthReason } from './pulseWidthReason';
 import { ReachKnob } from './ReachKnob';
@@ -29,24 +30,15 @@ type SourceRowProps = {
     onParam: (key: string, value: number) => void;
 };
 
-// A knob is named by what is printed under it. Where that alone would not say which part of the sound it
-// belongs to, one of these names it to a screen reader and draws it with the row's knob.
-const RowKnob = createContext<RotaryKnobComponent>(ReachKnob);
-
-const PulseWidthKnob: RotaryKnobComponent = (props) => {
-    const Knob = use(RowKnob);
-    return <Knob {...props} aria-label="Pulse width" />;
-};
-
-const NoiseLevelKnob: RotaryKnobComponent = (props) => {
-    const Knob = use(RowKnob);
-    return <Knob {...props} aria-label="Noise level" />;
-};
+// A knob is named by what is printed under it, except where that alone would not say which part of the sound it
+// belongs to.
+const PulseWidthKnob = namedKnob('Pulse width');
+const NoiseLevelKnob = namedKnob('Noise level');
 
 type KnobGroupProps = Pick<SourceRowProps, 'patch' | 'onParam'>;
 
 const SourceGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => {
-    const Knob = use(RowKnob);
+    const Knob = use(NamedKnobBase);
     const widthReason = pulseWidthReason({
         engine: patch.oscEngine,
         waveform: patch.oscWaveform,
@@ -121,7 +113,7 @@ const SourceGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => {
 };
 
 const UnisonGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => {
-    const Knob = use(RowKnob);
+    const Knob = use(NamedKnobBase);
     const voices = effectiveUnisonVoices(patch.unisonVoices);
 
     return (
@@ -221,7 +213,7 @@ export const SourceRow = ({ rotaryKnob = ReachKnob, patch, onParam }: SourceRowP
     const layout = ENGINE_LAYOUTS[patch.oscEngine] ?? UNISON_LAYOUT;
 
     return (
-        <RowKnob value={rotaryKnob}>
+        <NamedKnobBase value={rotaryKnob}>
             <div className="flex min-w-0 flex-col gap-3.5">
                 <div className={cn('grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5', layout.grid)}>
                     <PartGroup name="Source" className={layout.source}>
@@ -257,6 +249,6 @@ export const SourceRow = ({ rotaryKnob = ReachKnob, patch, onParam }: SourceRowP
                     </>
                 ) : null}
             </div>
-        </RowKnob>
+        </NamedKnobBase>
     );
 };

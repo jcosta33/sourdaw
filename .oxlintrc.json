@@ -1335,7 +1335,6 @@
                 "src/modules/BrowserAi/useCases/renderDdspInstrument.ts",
                 "src/modules/ControlSurface/presentations/views/__tests__/midiLearnCapability.integration.spec.tsx",
                 "src/modules/DawInterchange/useCases/__tests__/parseProjectXml.spec.ts",
-                "src/modules/Fermenter/presentations/components/FmSection.tsx",
                 "src/modules/GrandBoule/models/GrandBoulePerNoteParams.ts",
                 "src/modules/Grinder/presentations/views/GrinderPanel.tsx",
                 "src/modules/Levain/presentations/components/ArticulationList.tsx",

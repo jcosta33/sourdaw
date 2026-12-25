@@ -466,7 +466,7 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     },
 
     // Granular
-    { id: 'grainDensity', label: 'Density', min: 1, max: 100, default: 20, unit: 'g/s', group: 'granular' },
+    { id: 'grainDensity', label: 'Density', min: 1, max: 100, default: 20, unit: '/s', group: 'granular' },
     { id: 'grainSize', label: 'Size', min: 5, max: 500, default: 50, unit: 'ms', group: 'granular' },
     {
         id: 'grainPosition',
