@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +9,7 @@ import { normalizeTrack } from '../../../models/Track';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../../hooks/useTracks';
 import { MasterFreezeAlert } from '../MasterFreezeAlert';
+import { TrackListHeader } from '../TrackListHeader';
 
 vi.unmock('#/components/ui/tooltip');
 
@@ -184,6 +187,67 @@ describe('MasterFreezeAlert', () => {
         fireEvent.pointerMove(readAlert(), { pointerType: 'mouse' });
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Second failure');
         expect(readAlert()).toHaveAccessibleDescription('Second failure');
+    });
+
+    describe('when it goes away in the track list’s band', () => {
+        const header = () => (
+            <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+                <TrackListHeader height={43} />
+                <button type="button">Outside control</button>
+            </TooltipProvider>
+        );
+        const optionsKey = () => screen.getByRole('button', { name: 'Track options' });
+
+        // The header holds the alert's element, so only a subscription, as the real hook has, renders it again.
+        const listeners = new Set<() => void>();
+        const subscribe = (listener: () => void): (() => void) => {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
+        };
+        let held: ReturnType<typeof normalizeTrack>[] = [];
+        const holdTracks = (...tracks: ReturnType<typeof normalizeTrack>[]): void => {
+            held = tracks;
+            act(() => {
+                for (const listener of listeners) {
+                    listener();
+                }
+            });
+        };
+
+        beforeEach(() => {
+            vi.mocked(useTracks).mockImplementation(function useHeldTracks() {
+                return { tracks: useSyncExternalStore(subscribe, () => held), selectedTrackId: null };
+            });
+        });
+
+        it.each([
+            { way: 'the master recovers', remaining: [master] },
+            { way: 'the master leaves the tracks', remaining: [] },
+        ])('passes the focus it held to “Track options” when $way', ({ remaining }) => {
+            holdTracks(failedMaster('Retry failed'));
+            render(header());
+            act(() => readAlert().focus());
+
+            holdTracks(...remaining);
+
+            expect(screen.queryByRole('button', { name: ALERT_NAME })).not.toBeInTheDocument();
+            expect(optionsKey()).toHaveFocus();
+        });
+
+        it('leaves the focus that has moved on where it is', () => {
+            holdTracks(failedMaster('Retry failed'));
+            render(header());
+            act(() => readAlert().focus());
+            const outside = screen.getByRole('button', { name: 'Outside control' });
+            act(() => outside.focus());
+
+            holdTracks(master);
+
+            expect(screen.queryByRole('button', { name: ALERT_NAME })).not.toBeInTheDocument();
+            expect(outside).toHaveFocus();
+        });
     });
 
     it('selects the master track on click', () => {
