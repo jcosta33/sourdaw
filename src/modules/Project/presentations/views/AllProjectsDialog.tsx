@@ -48,18 +48,18 @@ function useStoredProjectsList(open: boolean) {
         if (!open) {
             return undefined;
         }
-        let cancelled = false;
+        const controller = new AbortController();
         void (async () => {
             try {
                 const nextEntries = await listStoredProjects();
-                if (cancelled) {
+                if (controller.signal.aborted) {
                     return;
                 }
                 setEntries(nextEntries);
                 setError(null);
                 setLoading(false);
             } catch {
-                if (cancelled) {
+                if (controller.signal.aborted) {
                     return;
                 }
                 setEntries([]);
@@ -68,7 +68,7 @@ function useStoredProjectsList(open: boolean) {
             }
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [open, loadGeneration]);
 
@@ -125,8 +125,8 @@ export const AllProjectsDialog = ({ open, onClose }: AllProjectsDialogProps): Re
     const sessionRef = useRef(0);
 
     const activeProject = useStore(projectStore, defaultProjectStoreState);
-    const activeKey = activeProject?.initialized ? getProjectSnapshotKey(activeProject.createdAt) : null;
-    const activeProjectId = activeProject?.projectId;
+    const activeKey = activeProject.initialized ? getProjectSnapshotKey(activeProject.createdAt) : null;
+    const activeProjectId = activeProject.projectId;
 
     const [prevOpen, setPrevOpen] = useState(open);
     if (prevOpen !== open) {

@@ -290,18 +290,18 @@ const useStoredProjectsState = () => {
     }, []);
 
     useEffect(() => {
-        let cancelled = false;
+        const controller = new AbortController();
         void (async () => {
             try {
                 const nextEntries = await listStoredProjects();
-                if (cancelled || !mountedRef.current) {
+                if (controller.signal.aborted || !mountedRef.current) {
                     return;
                 }
                 setStoredProjects(nextEntries);
                 setStoredProjectsError(null);
                 setStoredProjectsLoading(false);
             } catch {
-                if (cancelled || !mountedRef.current) {
+                if (controller.signal.aborted || !mountedRef.current) {
                     return;
                 }
                 setStoredProjects([]);
@@ -310,7 +310,7 @@ const useStoredProjectsState = () => {
             }
         })();
         return () => {
-            cancelled = true;
+            controller.abort();
         };
     }, [storedLoadGeneration]);
 
