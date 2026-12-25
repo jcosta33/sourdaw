@@ -50,6 +50,7 @@ const startFontWarmUp = (): void => {
         }
         for (const weight of WARM_UP_WEIGHTS) {
             void settleFontLoad(`${weight} 13px ${family}`, WARM_UP_SAMPLE);
+            void settleFontLoad(`italic ${weight} 13px ${family}`, WARM_UP_SAMPLE);
         }
         // The launch screen's tagline is italic.
         void settleFontLoad(`italic 400 13px ${family}`);

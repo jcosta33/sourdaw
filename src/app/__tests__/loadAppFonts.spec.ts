@@ -33,8 +33,11 @@ const WARM_UP_SAMPLE = 'Łệ Я Ҙ Ω ἀ';
 const ITALIC_TAGLINE_LOAD = "italic 400 13px 'Made Up Sans Variable'";
 const WARM_UP_LOADS = [
     "300 13px 'Made Up Sans Variable'",
+    "italic 300 13px 'Made Up Sans Variable'",
     "400 13px 'Made Up Sans Variable'",
+    "italic 400 13px 'Made Up Sans Variable'",
     "500 13px 'Made Up Sans Variable'",
+    "italic 500 13px 'Made Up Sans Variable'",
 ];
 
 const stubFontsLoad = (load: FontLoad): void => {
@@ -165,7 +168,7 @@ describe('loadAppFonts', () => {
         );
     });
 
-    it('requests the italic 14px tagline face in the background after the first screen', async () => {
+    it('requests the italic 13px tagline face in the background after the first screen', async () => {
         vi.useFakeTimers();
         const load = vi.fn<FontLoad>(() => Promise.resolve([]));
         stubFontsLoad(load);
@@ -175,7 +178,7 @@ describe('loadAppFonts', () => {
         await vi.advanceTimersByTimeAsync(0);
 
         expect(requestedBeforeWarmUp).not.toContain(ITALIC_TAGLINE_LOAD);
-        const italic = load.mock.calls.filter(([font]) => font === ITALIC_TAGLINE_LOAD);
+        const italic = load.mock.calls.filter(([font, sample]) => font === ITALIC_TAGLINE_LOAD && sample === undefined);
         expect(italic).toEqual([[ITALIC_TAGLINE_LOAD, undefined]]);
     });
 
