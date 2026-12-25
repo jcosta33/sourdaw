@@ -16,8 +16,8 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import { freemem, platform, tmpdir, totalmem } from 'node:os';
-import { basename, dirname, join, parse, resolve } from 'node:path';
+import { freemem, platform, totalmem } from 'node:os';
+import { basename, dirname, join, parse, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
@@ -472,6 +472,50 @@ class OutputTail {
     }
 }
 
+export type DefaultAdmissionRootPorts = {
+    platform?: NodeJS.Platform;
+    env?: NodeJS.ProcessEnv;
+    readDarwinUserTempDir?: () => { status: number | null; stdout: string | null; error?: Error };
+};
+
+function readDarwinUserTempDirFromSystem() {
+    return spawnSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', env: {} });
+}
+
+export function defaultAdmissionRoot(ports: DefaultAdmissionRootPorts = {}): string {
+    const hostPlatform = ports.platform ?? platform();
+    if (hostPlatform === 'darwin') {
+        const result = (ports.readDarwinUserTempDir ?? readDarwinUserTempDirFromSystem)();
+        if (result.status !== 0 || result.error !== undefined || typeof result.stdout !== 'string') {
+            throw new Error(
+                'cannot determine shared macOS admission root via /usr/bin/getconf DARWIN_USER_TEMP_DIR',
+                result.error === undefined ? undefined : { cause: result.error }
+            );
+        }
+        const raw = result.stdout.trim();
+        if (raw === '' || !raw.startsWith('/') || /[\0\r\n]/.test(raw)) {
+            throw new Error('cannot determine shared macOS admission root via /usr/bin/getconf DARWIN_USER_TEMP_DIR');
+        }
+        return raw.replace(/\/+$/, '') || '/';
+    }
+    if (hostPlatform === 'win32') {
+        const env = ports.env ?? process.env;
+        if (env.LOCALAPPDATA) {
+            return win32.join(env.LOCALAPPDATA, 'Temp');
+        }
+        const systemRoot = env.SystemRoot || env.windir;
+        if (systemRoot) {
+            return win32.join(systemRoot, 'Temp');
+        }
+        throw new Error('cannot determine shared Windows admission root: LOCALAPPDATA and SystemRoot are unset');
+    }
+    return '/tmp';
+}
+
+function resolveAdmissionRoot(root?: string, env: NodeJS.ProcessEnv = process.env): string {
+    return root ?? env[RESOURCE_ROOT_ENV] ?? defaultAdmissionRoot({ env });
+}
+
 function resourceLockPath(root: string): string {
     return join(root, lockName);
 }
@@ -555,7 +599,7 @@ function withReaper<Result>(path: string, action: () => Result): Result {
 }
 
 export function acquireResourceLock(input: { root?: string; command?: string } = {}): ResourceLock {
-    const root = input.root ?? tmpdir();
+    const root = resolveAdmissionRoot(input.root);
     const path = resourceLockPath(root);
     const token = randomUUID();
     const candidatePath = `${path}.candidate-${token}`;
@@ -898,7 +942,7 @@ function inheritedResourceSession(root: string): ResourceSession | undefined {
 }
 
 export async function enterResourceSession(input: ResourceSessionInput = {}): Promise<ResourceSession> {
-    const root = input.root ?? process.env[RESOURCE_ROOT_ENV] ?? tmpdir();
+    const root = resolveAdmissionRoot(input.root);
     const inherited = inheritedResourceSession(root);
     if (inherited !== undefined) {
         return inherited;

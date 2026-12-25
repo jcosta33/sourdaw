@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve, sep, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -34,6 +34,7 @@ import { GUARD_FAILURES_DIR, guardFailureReceiptPath, type GuardFailureReceipt }
 import {
     acquireResourceLock,
     clearGuardFailureReceipt,
+    defaultAdmissionRoot,
     detectAuthorLane,
     enterResourceSession,
     hasExplicitTarget,
@@ -8077,4 +8078,301 @@ describe('guard before node_modules exists', { timeout: GUARDED_CASE_TIMEOUT_MS 
             rmSync(sandbox, { recursive: true, force: true });
         }
     });
+});
+
+function restoreEnvVar(name: string, value: string | undefined): void {
+    if (value === undefined) {
+        delete process.env[name];
+        return;
+    }
+    process.env[name] = value;
+}
+
+describe('shared admission root', () => {
+    it('strips trailing slashes and preserves root for darwin', () => {
+        expect(
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => ({ status: 0, stdout: '/var/folders/ab/cd/T///\n' }),
+            })
+        ).toBe('/var/folders/ab/cd/T');
+        expect(
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => ({ status: 0, stdout: '///\n' }),
+            })
+        ).toBe('/');
+        expect(
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => ({ status: 0, stdout: '/' }),
+            })
+        ).toBe('/');
+    });
+
+    it.each([
+        ['non-zero status', { status: 1, stdout: '/var/folders/ab/cd/T\n' }],
+        ['error present', { status: 0, stdout: '/var/folders/ab/cd/T\n', error: new Error('ENOENT') }],
+        ['non-string stdout', { status: 0, stdout: null }],
+        ['empty output', { status: 0, stdout: '   \n' }],
+        ['non-absolute path', { status: 0, stdout: 'relative/path\n' }],
+        ['embedded NUL', { status: 0, stdout: '/tmp/a\0b' }],
+        ['embedded CR', { status: 0, stdout: '/tmp/a\rb' }],
+        ['embedded LF', { status: 0, stdout: '/tmp/a\nb' }],
+    ])('throws on invalid darwin DARWIN_USER_TEMP_DIR (%s)', (_label, result) => {
+        expect(() =>
+            defaultAdmissionRoot({
+                platform: 'darwin',
+                readDarwinUserTempDir: () => result,
+            })
+        ).toThrow(/cannot determine shared macOS admission root/);
+    });
+
+    it('returns /tmp on linux regardless of TMPDIR, TMP, and TEMP', () => {
+        expect(
+            defaultAdmissionRoot({
+                platform: 'linux',
+                env: {
+                    TMPDIR: '/custom/tmpdir',
+                    TMP: '/custom/tmp',
+                    TEMP: '/custom/temp',
+                },
+            })
+        ).toBe('/tmp');
+    });
+
+    it('prefers LOCALAPPDATA, then SystemRoot, then windir on win32 and throws when unset', () => {
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local',
+                    SystemRoot: 'C:\\Windows',
+                    windir: 'C:\\WinAlt',
+                    TMPDIR: 'D:\\override',
+                    TMP: 'D:\\override',
+                    TEMP: 'D:\\override',
+                },
+            })
+        ).toBe(win32.join('C:\\Users\\Alice\\AppData\\Local', 'Temp'));
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: '',
+                    SystemRoot: 'C:\\Windows',
+                    windir: 'C:\\WinAlt',
+                    TMPDIR: 'D:\\override',
+                },
+            })
+        ).toBe(win32.join('C:\\Windows', 'Temp'));
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    windir: 'C:\\WinAlt',
+                    TMP: 'D:\\override',
+                },
+            })
+        ).toBe(win32.join('C:\\WinAlt', 'Temp'));
+
+        expect(() =>
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    TMPDIR: 'D:\\override',
+                    TMP: 'D:\\override',
+                    TEMP: 'D:\\override',
+                },
+            })
+        ).toThrow(/cannot determine shared Windows admission root/);
+    });
+
+    it('ignores TMPDIR, TMP, and TEMP on the current host', () => {
+        const dirA = fixtureRoot('host-root-a');
+        const dirB = fixtureRoot('host-root-b');
+        const saved = {
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const rootA = defaultAdmissionRoot();
+
+            process.env.TMPDIR = dirB;
+            process.env.TMP = dirB;
+            process.env.TEMP = dirB;
+            const rootB = defaultAdmissionRoot();
+
+            expect(rootA).toBe(rootB);
+            expect(rootA).not.toBe(dirA);
+            expect(rootA).not.toBe(dirB);
+            expect(rootA.startsWith(`${dirA}${sep}`)).toBe(false);
+            expect(rootA.startsWith(`${dirB}${sep}`)).toBe(false);
+        } finally {
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it('uses SOURDAW_RESOURCE_ROOT for lock and session when root is omitted', async () => {
+        const explicitRoot = fixtureRoot('explicit-admission');
+        const dirA = fixtureRoot('override-a');
+        const dirB = fixtureRoot('override-b');
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            process.env[RESOURCE_ROOT_ENV] = explicitRoot;
+
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const lock = acquireResourceLock({ command: 'shared admission test' });
+            try {
+                expect(lock.path.startsWith(`${explicitRoot}${sep}`)).toBe(true);
+            } finally {
+                lock.release();
+            }
+
+            process.env.TMPDIR = dirB;
+            process.env.TMP = dirB;
+            process.env.TEMP = dirB;
+            const session = await enterResourceSession({
+                availableMemoryBytes: abundantMemoryBytes,
+                requiredRssBytes: 256 * 1024 ** 2,
+                command: 'shared admission test',
+            });
+            try {
+                expect(session.root).toBe(explicitRoot);
+                expect(session.reservationPath.startsWith(`${explicitRoot}${sep}`)).toBe(true);
+                expect(existsSync(session.reservationPath)).toBe(true);
+            } finally {
+                session.release();
+            }
+
+            expect(readdirSync(dirA)).toEqual([]);
+            expect(readdirSync(dirB)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(explicitRoot, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it(
+        'shares admission root across CLI runs with different TMPDIR overrides while isolating child temp dirs',
+        { timeout: 60_000 },
+        () => {
+            const dirA = fixtureRoot('cli-tmpdir-a');
+            const dirB = fixtureRoot('cli-tmpdir-b');
+            const expectedRoot = defaultAdmissionRoot();
+            const probe = [
+                "const fs = process.getBuiltinModule('node:fs');",
+                "const os = process.getBuiltinModule('node:os');",
+                "const path = process.getBuiltinModule('node:path');",
+                'const resourceRoot = process.env.SOURDAW_RESOURCE_ROOT;',
+                'const sessionToken = process.env.SOURDAW_RESOURCE_SESSION;',
+                "const reservationExists = resourceRoot && sessionToken ? fs.existsSync(path.join(resourceRoot, 'sourdaw-validation.reservations', `${sessionToken}.json`)) : false;",
+                'console.log(JSON.stringify({',
+                '  resourceRoot,',
+                '  reservationExists,',
+                '  tmpdir: process.env.TMPDIR,',
+                '  tmp: process.env.TMP,',
+                '  temp: process.env.TEMP,',
+                '  osTmpdir: os.tmpdir(),',
+                '}));',
+            ].join(' ');
+
+            const runWithTempDir = (tempDir: string) => {
+                const env: NodeJS.ProcessEnv = {
+                    ...process.env,
+                    TMPDIR: tempDir,
+                    TMP: tempDir,
+                    TEMP: tempDir,
+                };
+                delete env[RESOURCE_ROOT_ENV];
+                delete env[RESOURCE_SESSION_ENV];
+                delete env.SOURDAW_PROCESS_SESSION;
+
+                const result = spawnSync(
+                    process.execPath,
+                    [
+                        'scripts/resourceGuard.ts',
+                        '--profile',
+                        'focused',
+                        '--max-rss-mib',
+                        '512',
+                        '--show-output',
+                        '--',
+                        process.execPath,
+                        '-e',
+                        probe,
+                    ],
+                    { env, encoding: 'utf8' }
+                );
+                expect(result.status, `stderr: ${result.stderr}\nstdout: ${result.stdout}`).toBe(0);
+                const lines = result.stdout
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter((line) => line.startsWith('{'));
+                const lastLine = lines.at(-1);
+                if (lastLine === undefined) {
+                    throw new Error('missing probe JSON output');
+                }
+                return JSON.parse(lastLine) as {
+                    resourceRoot: string | undefined;
+                    reservationExists: boolean;
+                    tmpdir: string | undefined;
+                    tmp: string | undefined;
+                    temp: string | undefined;
+                    osTmpdir: string;
+                };
+            };
+
+            try {
+                const first = runWithTempDir(dirA);
+                const second = runWithTempDir(dirB);
+
+                expect(first.resourceRoot).toBe(expectedRoot);
+                expect(second.resourceRoot).toBe(expectedRoot);
+                expect(first.resourceRoot).toBe(second.resourceRoot);
+                expect(first.resourceRoot).not.toBe(dirA);
+                expect(first.resourceRoot).not.toBe(dirB);
+                expect(first.reservationExists).toBe(true);
+                expect(second.reservationExists).toBe(true);
+
+                expect(readdirSync(dirA)).toEqual([]);
+                expect(readdirSync(dirB)).toEqual([]);
+
+                for (const run of [first, second]) {
+                    expect(run.tmpdir).toBe(run.osTmpdir);
+                    expect(run.tmp).toBe(run.osTmpdir);
+                    expect(run.temp).toBe(run.osTmpdir);
+                    expect(run.osTmpdir).not.toBe(dirA);
+                    expect(run.osTmpdir).not.toBe(dirB);
+                    expect(run.osTmpdir).not.toBe(first.resourceRoot);
+                }
+                expect(first.osTmpdir).not.toBe(second.osTmpdir);
+            } finally {
+                rmSync(dirA, { recursive: true, force: true });
+                rmSync(dirB, { recursive: true, force: true });
+            }
+        }
+    );
 });
