@@ -49,6 +49,16 @@ const tokensWithoutMerging = [
     '--pad-shadow-chosen',
     '--pad-shadow-struck',
     '--pad-struck-ring',
+    '--pad-step-shadow',
+    '--pad-step-shadow-hit',
+    '--pad-step-top-l',
+    '--pad-step-top-l-rise',
+    '--pad-step-bottom-l',
+    '--pad-step-bottom-l-rise',
+    '--pad-step-chroma',
+    '--pad-step-chroma-rise',
+    '--pad-step-ink-flip',
+    '--pad-step-shadow-now',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
