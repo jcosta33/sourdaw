@@ -312,13 +312,12 @@ describe('public PR and immutable local evidence', () => {
         const MOVED_BASE = 'e'.repeat(40);
         const f = fakeAdoption();
         const path = adoptPresentPullRequest(12, HEAD, MODEL, f.port);
-        const legacyReceipt = JSON.parse(
+        const normalized = parseLaneAdoption(
             JSON.stringify({
                 ...f.receipt()!,
                 pullRequest: { ...PR, baseHead: BASE },
             })
         );
-        const normalized = parseLaneAdoption(JSON.stringify(legacyReceipt));
         expect(normalized.pullRequest).toEqual(PR);
         expect('baseHead' in normalized.pullRequest).toBe(false);
         f.port.receipt = () => normalized;

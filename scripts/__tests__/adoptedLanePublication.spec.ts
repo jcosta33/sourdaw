@@ -471,7 +471,7 @@ describe('one successor of the exact adopted PR', () => {
             JSON.stringify({ ...f.adoption, pullRequest: mainPr })
         );
         f.setPublic({ base: 'feat/99/other' });
-        expect(() => publishLane(12, f.port)).toThrow('changed');
+        expect(() => publishLane(12, f.port)).toThrow('adopted pull request identity, base, ref or head changed');
         expect(f.effects).toEqual([]);
     });
     it.each(['non-commit', 'wrong-ref'])(
