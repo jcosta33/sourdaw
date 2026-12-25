@@ -161,6 +161,7 @@ import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
+import { groundStatedNotesRange } from './groundingStrategies/groundStatedNotesRange';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isChordValueRule } from './groundingStrategies/isChordValueRule';
 import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
@@ -5463,6 +5464,19 @@ function groundToolCall({
         );
         if (rangeRejection !== null) {
             return rejection(index, call.name, rangeRejection);
+        }
+    }
+    if (call.name === 'addNotes' && !admitsPlanCreatedObject && !admitsCreativeCall) {
+        const notesRangeRejection = groundStatedNotesRange({
+            catalog,
+            clipId: groundedArguments.clipId,
+            context,
+            notes: groundedArguments.notes,
+            prompt,
+            scopeStart: resolvedActionScope?.start ?? 0,
+        });
+        if (notesRangeRejection !== null) {
+            return rejection(index, call.name, notesRangeRejection);
         }
     }
     if (hasOnlySourceSetTarget(groundingRules)) {
