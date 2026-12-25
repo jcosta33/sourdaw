@@ -76,7 +76,7 @@ const parseHexColor = (hex: string): Rgb => {
     if (digits === undefined) {
         throw new Error(`Spectrogram palette expects #rgb or #rrggbb, got "${hex}"`);
     }
-    const full = digits.length === 3 ? [...digits].map((digit) => digit + digit).join('') : digits;
+    const full = digits.length === 3 ? Array.from(digits, (digit) => digit + digit).join('') : digits;
     return {
         r: parseInt(full.slice(0, 2), 16),
         g: parseInt(full.slice(2, 4), 16),
