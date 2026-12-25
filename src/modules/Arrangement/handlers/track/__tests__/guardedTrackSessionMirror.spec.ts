@@ -149,6 +149,15 @@ function findTrack(id: string): Track {
     return track;
 }
 
+function readPersistedPastLength(raw: string | null): number {
+    expect(raw).not.toBeNull();
+    const parsed: unknown = JSON.parse(raw!);
+    if (typeof parsed !== 'object' || parsed === null || !('past' in parsed) || !Array.isArray(parsed.past)) {
+        throw new Error('Expected persisted undo mirror with a past array');
+    }
+    return parsed.past.length;
+}
+
 function indexOfTrack(id: string): number {
     return trackStore.value?.tracks.findIndex((candidate) => candidate.id === id) ?? -1;
 }
@@ -698,9 +707,7 @@ describe('guarded track session mirror hydration and undo', () => {
             await executeAppAction(testCase.forward, { source: 'manual' });
             expect(testCase.readValue()).toBe(testCase.expectedAfterForward);
             await vi.waitFor(() => {
-                const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
-                expect(raw).not.toBeNull();
-                expect((JSON.parse(raw!) as { past: unknown[] }).past).toHaveLength(1);
+                expect(readPersistedPastLength(sessionStorage.getItem(UNDO_SESSION_KEY))).toBe(1);
             });
 
             reloadKeepingCurrentMirror();
@@ -710,9 +717,7 @@ describe('guarded track session mirror hydration and undo', () => {
 
             await executeAppAction(testCase.forward, { source: 'manual' });
             await vi.waitFor(() => {
-                const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
-                expect(raw).not.toBeNull();
-                expect((JSON.parse(raw!) as { past: unknown[] }).past).toHaveLength(1);
+                expect(readPersistedPastLength(sessionStorage.getItem(UNDO_SESSION_KEY))).toBe(1);
             });
             (testCase.applyDivergedEdit ?? testCase.applyNewerEdit)();
             reloadKeepingCurrentMirror();
@@ -722,31 +727,41 @@ describe('guarded track session mirror hydration and undo', () => {
             expect(testCase.readValue()).toBe(testCase.expectedAfterDiverged ?? testCase.expectedAfterNewer);
         });
 
-        if (testCase.unguardedInverse || testCase.unguardedRedo) {
-            it('drops unguarded legacy inverse and redo entries on hydrate so newer edits survive undo', async () => {
+        const unguardedEntries = [
+            ...(testCase.unguardedInverse
+                ? [
+                      {
+                          label: 'drops an unguarded legacy inverse on hydrate so newer edits survive undo',
+                          entry: {
+                              action: testCase.forward,
+                              inverseAction: testCase.unguardedInverse,
+                              redoAction: testCase.redo,
+                          },
+                      },
+                  ]
+                : []),
+            ...(testCase.unguardedRedo
+                ? [
+                      {
+                          label: 'drops an unguarded legacy redo on hydrate so newer edits survive undo',
+                          entry: {
+                              action: testCase.forward,
+                              inverseAction: testCase.inverse,
+                              redoAction: testCase.unguardedRedo,
+                          },
+                      },
+                  ]
+                : []),
+        ];
+
+        for (const { label, entry } of unguardedEntries) {
+            it(label, async () => {
                 testCase.applyNewerEdit();
-                if (testCase.unguardedInverse) {
-                    reloadWithPersistedEntry({
-                        action: testCase.forward,
-                        inverseAction: testCase.unguardedInverse,
-                        redoAction: testCase.redo,
-                    });
-                    expect(testCase.readValue()).toBe(testCase.expectedAfterNewer);
-                    expect(undoHistoryStore.value?.past).toHaveLength(0);
-                    expect((await undo({ stepOverConflicts: false })).headConsumed).toBe(false);
-                    expect(testCase.readValue()).toBe(testCase.expectedAfterNewer);
-                }
-                if (testCase.unguardedRedo) {
-                    reloadWithPersistedEntry({
-                        action: testCase.forward,
-                        inverseAction: testCase.inverse,
-                        redoAction: testCase.unguardedRedo,
-                    });
-                    expect(testCase.readValue()).toBe(testCase.expectedAfterNewer);
-                    expect(undoHistoryStore.value?.past).toHaveLength(0);
-                    expect((await undo({ stepOverConflicts: false })).headConsumed).toBe(false);
-                    expect(testCase.readValue()).toBe(testCase.expectedAfterNewer);
-                }
+                reloadWithPersistedEntry(entry);
+                expect(testCase.readValue()).toBe(testCase.expectedAfterNewer);
+                expect(undoHistoryStore.value?.past).toHaveLength(0);
+                expect((await undo({ stepOverConflicts: false })).headConsumed).toBe(false);
+                expect(testCase.readValue()).toBe(testCase.expectedAfterNewer);
             });
         }
 

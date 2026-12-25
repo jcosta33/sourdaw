@@ -10,6 +10,34 @@ type GuardedTrackPropertySessionEntryConfig<TPayload extends { readonly trackId:
     readonly isInverseAllowed?: (payload: TPayload) => boolean;
 };
 
+function areGuardedReversalLegsValid<TPayload extends { readonly trackId: string }, TValue>(
+    config: GuardedTrackPropertySessionEntryConfig<TPayload, TValue>,
+    forward: TPayload,
+    inverse: TPayload,
+    redo: TPayload
+): boolean {
+    if (inverse.trackId !== forward.trackId || redo.trackId !== forward.trackId) {
+        return false;
+    }
+
+    const inverseExpected = config.readExpected(inverse);
+    const redoExpected = config.readExpected(redo);
+    if (inverseExpected === undefined || redoExpected === undefined) {
+        return false;
+    }
+    if (config.isInverseAllowed !== undefined && !config.isInverseAllowed(inverse)) {
+        return false;
+    }
+
+    const written = config.normalize ? config.normalize(config.readValue(forward)) : config.readValue(forward);
+    const stored = config.normalize ? config.normalize(config.readValue(inverse)) : config.readValue(inverse);
+    return (
+        Object.is(inverseExpected, written) &&
+        Object.is(config.readValue(redo), written) &&
+        Object.is(redoExpected, stored)
+    );
+}
+
 /**
  * Validates a persisted track-property undo entry whose inverse and redo are guarded same-track
  * reversals of the forward edit. Rejecting unguarded, cross-track, or mismatched legs stops a
@@ -18,48 +46,26 @@ type GuardedTrackPropertySessionEntryConfig<TPayload extends { readonly trackId:
 export function createGuardedTrackPropertySessionEntryValidator<TPayload extends { readonly trackId: string }, TValue>(
     config: GuardedTrackPropertySessionEntryConfig<TPayload, TValue>
 ): (entry: HandlerSessionActionEntry) => boolean {
-    const { readPayload, readValue, readExpected, forbidForwardGuard, normalize, isForwardAllowed, isInverseAllowed } =
-        config;
-
     return (entry: HandlerSessionActionEntry): boolean => {
-        const forward = readPayload(entry.action);
+        const forward = config.readPayload(entry.action);
         if (forward === null) {
             return false;
         }
-        if (forbidForwardGuard && readExpected(forward) !== undefined) {
+        if (config.forbidForwardGuard && config.readExpected(forward) !== undefined) {
             return false;
         }
-        if (isForwardAllowed !== undefined && !isForwardAllowed(forward)) {
+        if (config.isForwardAllowed !== undefined && !config.isForwardAllowed(forward)) {
             return false;
         }
         if (entry.inverseAction === null) {
             return entry.redoAction === undefined;
         }
 
-        const inverse = readPayload(entry.inverseAction);
-        const redo = readPayload(entry.redoAction);
+        const inverse = config.readPayload(entry.inverseAction);
+        const redo = config.readPayload(entry.redoAction);
         if (inverse === null || redo === null) {
             return false;
         }
-        if (inverse.trackId !== forward.trackId || redo.trackId !== forward.trackId) {
-            return false;
-        }
-
-        const inverseExpected = readExpected(inverse);
-        const redoExpected = readExpected(redo);
-        if (inverseExpected === undefined || redoExpected === undefined) {
-            return false;
-        }
-        if (isInverseAllowed !== undefined && !isInverseAllowed(inverse)) {
-            return false;
-        }
-
-        const written = normalize ? normalize(readValue(forward)) : readValue(forward);
-        const stored = normalize ? normalize(readValue(inverse)) : readValue(inverse);
-        return (
-            Object.is(inverseExpected, written) &&
-            Object.is(readValue(redo), written) &&
-            Object.is(redoExpected, stored)
-        );
+        return areGuardedReversalLegsValid(config, forward, inverse, redo);
     };
 }
