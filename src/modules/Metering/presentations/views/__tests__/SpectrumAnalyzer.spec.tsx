@@ -18,7 +18,7 @@ import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectru
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
 
-import { SCREEN_INSET_PX } from '../../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_SIZE_PX } from '../../renderers/screenPalette';
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
 
 const SAMPLE_RATE = 48_000;
@@ -29,8 +29,8 @@ const HEIGHT = 120;
 const NYQUIST_CAP = Math.min(22_000, SAMPLE_RATE / 2);
 /** Inset, 20px dB label column, inset: where horizontal grid lines start. */
 const GRID_GUTTER_PX = 26;
-/** Height of one 11px label line. */
-const LABEL_LINE_PX = 11;
+/** Height of one label line, which is the label font size. */
+const LABEL_LINE_PX = SCREEN_LABEL_SIZE_PX;
 /** The plot sits above the frequency-label strip (one label line plus the inset). */
 const PLOT_HEIGHT = HEIGHT - LABEL_LINE_PX - SCREEN_INSET_PX;
 

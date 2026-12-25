@@ -17,7 +17,7 @@ import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_SIZE_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
 
 import { ScreenFrame } from './ScreenFrame';
 import { ScreenReadout } from './ScreenReadout';
@@ -40,8 +40,8 @@ const LABEL_ROW_PX = 13;
 const GRID_STEP_DB = 6;
 /** Narrowest gap between two scale labels before the label step widens. */
 const MIN_LABEL_GAP_PX = 13;
-/** Font size of screenLabelFont(), used as the label's height. */
-const SCALE_LABEL_HEIGHT_PX = 11;
+/** The scale label's height is its font size. */
+const SCALE_LABEL_HEIGHT_PX = SCREEN_LABEL_SIZE_PX;
 /** Closest two drawn scale-label centres may sit: one label height plus 1px. */
 const SCALE_LABEL_SPACING_PX = SCALE_LABEL_HEIGHT_PX + 1;
 /** Right-hand strip for scale labels, wide enough for "-60". */
