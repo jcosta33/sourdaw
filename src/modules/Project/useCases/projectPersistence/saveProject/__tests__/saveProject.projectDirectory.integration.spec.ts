@@ -494,7 +494,12 @@ async function createSavedDirectoryProject(files = [makeWave(new Float32Array([0
                 setProjectIdentityTransitionDependencies,
             })
         ),
-        import('../../../../stores/projectStore'),
+        Promise.all([import('../../../../stores/arrangementStore'), import('../../../../stores/projectStore')]).then(
+            ([arrangementStoreModule, projectStoreModule]) => ({
+                ...arrangementStoreModule,
+                ...projectStoreModule,
+            })
+        ),
         import('#/modules/Arrangement/stores'),
         import('#/modules/CrdtDocument/useCases'),
         import('../../helpers/resetModuleStoresToDefault'),
@@ -1595,7 +1600,13 @@ describe('project directory save and cold Recent open', () => {
                     setProjectIdentityTransitionDependencies,
                 })
             ),
-            import('../../../../stores/projectStore'),
+            Promise.all([
+                import('../../../../stores/arrangementStore'),
+                import('../../../../stores/projectStore'),
+            ]).then(([arrangementStoreModule, projectStoreModule]) => ({
+                ...arrangementStoreModule,
+                ...projectStoreModule,
+            })),
             import('#/modules/Arrangement/stores'),
             import('#/modules/CrdtDocument/useCases'),
             import('../../helpers/resetModuleStoresToDefault'),
