@@ -170,7 +170,7 @@ describe('Fermenter real controls', () => {
 
     it.each([
         ['Level', '', '', [['Level', 'oscLevel', 0.8, 0.81]]],
-        ['Noise', '', '', [['Noise', 'noiseLevel', 0, 0.01]]],
+        ['Noise', '', '', [['Noise level', 'noiseLevel', 0, 0.01]]],
         [
             'Unison',
             '',

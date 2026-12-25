@@ -45,7 +45,7 @@ test.describe('Fermenter oscillator waveform', () => {
         );
         await expect(dialog.getByRole('img', { name: 'square oscillator waveform' })).toBeVisible();
         await expect(dialog.getByText('Patch waveform model · pulse width not shown')).toBeVisible();
-        const pulseWidth = dialog.getByRole('slider', { name: 'PW', exact: true });
+        const pulseWidth = dialog.getByRole('slider', { name: 'Pulse width', exact: true });
         await expect(pulseWidth).toBeVisible();
         await expect(pulseWidth).toHaveAttribute('aria-valuenow', '0.5');
         await dialog.getByRole('tab', { name: 'Layers', exact: true }).click();
