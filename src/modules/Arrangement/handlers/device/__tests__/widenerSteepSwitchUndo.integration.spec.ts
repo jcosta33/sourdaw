@@ -123,8 +123,7 @@ describe('a batch that turns Steep Mono Bass on for a saved widener', () => {
     it('lists the change, naming the parameter and the legacy reading it starts from', () => {
         const description = handleSetDeviceParameter.describe(setParameter(SWITCH, 1));
 
-        expect(description.label).toContain('parameter "Steep Mono Bass"');
-        expect(description.label).toContain('from 0 to 1');
+        expect(description.label).toBe('Wide · Widener Steep Mono Bass Off → On');
     });
 
     it('describes the undo as a write back to the legacy reading and the redo as the switch on', () => {

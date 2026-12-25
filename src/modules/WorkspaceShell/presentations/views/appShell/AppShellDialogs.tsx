@@ -12,7 +12,6 @@ import {
 } from '#/modules/AiRuntime/presentations/views';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { ExportDialog } from '#/modules/AudioRendering/presentations/views';
-import { UndoHistoryPanel } from '#/modules/Command/presentations/views';
 import { CommandPalette } from '#/modules/CommandInterface/presentations/views';
 import { OnboardingTour } from '#/modules/Onboarding/presentations/views';
 import { isOnboardingCompleted, startOnboardingTour } from '#/modules/Onboarding/useCases';
@@ -160,7 +159,6 @@ export const AppShellDialogs = ({
     branchManagerOpen,
 }: AppShellDialogsProps): ReactElement => (
     <>
-        <UndoHistoryPanel />
         {collaborationPanelOpen ? (
             <ErrorBoundary>
                 <Suspense fallback={<LazyPanelFallback />}>
