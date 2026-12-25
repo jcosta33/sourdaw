@@ -567,6 +567,9 @@ export function startPlayheadScheduler(
                 playheadClockRef.pendingLoopSeam = null;
                 playheadWrapCountRef.current += 1;
                 recordSoundedMidiSeam(completedSeam, playheadWrapCountRef.current);
+                if (browserCapture && getOwnedRecordingClipIds().length > 0) {
+                    stageUnstagedSeamAudioTakes({ current, seam: completedSeam, planned: false });
+                }
                 if (loopChanged) {
                     loopEditRetiredSeam = true;
                     if (
@@ -912,6 +915,7 @@ export function startPlayheadScheduler(
                 // superseded seam already closed when its instant has passed
                 // uncounted.
                 if (now >= pending.seamAudioTime) {
+                    supersededPendingSeamEntry = pending;
                     recordSoundedMidiSeam(pending, playheadWrapCountRef.current + supersededSoundedSeams + 1);
                 }
                 jumpClosedRecordingPasses = now >= pending.seamAudioTime ? 2 : 1;
@@ -1746,11 +1750,11 @@ export function startPlayheadScheduler(
             if (lateWrap) {
                 stageLateWrapPassTakes(seam.passPosition);
             }
-            if (!initial && browserCapture) {
+            if (!initial && browserCapture && schedulerSession.pendingSeam !== null) {
                 stageLoopWrapTakes(
                     current,
                     seam.seamAudioTime,
-                    { planned: true, recordStagedAudioClipIds: schedulerSession.pendingSeam?.stagedAudioClipIds },
+                    { planned: true, recordStagedAudioClipIds: schedulerSession.pendingSeam.stagedAudioClipIds },
                     'audio'
                 );
             }

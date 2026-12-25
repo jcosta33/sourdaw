@@ -5807,4 +5807,53 @@ describe('punch audio capture loop placement', () => {
             expectProjectProjection();
         }
     );
+
+    it('stages a joined audio recording pass when a follow-action jump supersedes a sounded pending seam', async () => {
+        hardware.now = 51;
+        transportStore.set({ ...transportStore.value!, isPlaying: true, playheadPosition: 11.8 });
+        startPlayheadScheduler();
+        await tick(0.01);
+        expect(schedulerSession.pendingSeam?.seamAudioTime).toBeCloseTo(51.1, 10);
+
+        toggleRecording();
+        await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
+        hardware.followJump = 10;
+        hardware.now = 51.15;
+        await tick(0.01);
+        hardware.followJump = null;
+        hardware.now = 51.35;
+        await stopPlayback();
+
+        const firstPass = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
+        expect(firstPass).toBeDefined();
+        expect(firstPass.startBeat).toBeCloseTo(11.8, 10);
+        expect(firstPass.endBeat).toBeCloseTo(12, 10);
+        const clip = recordedClips()[0]!;
+        expect(clip.startBeat).toBeCloseTo(8, 10);
+        const mediaOrigin = clip.startBeat - (clip.audioOffsetBeats ?? 0);
+        expect(mediaOrigin).toBeCloseTo(11.6, 10);
+        expectProjectProjection();
+    });
+
+    it('stages a joined audio recording pass on its old loop bounds when a loop edit lands after a sounded pending seam', async () => {
+        hardware.now = 51;
+        transportStore.set({ ...transportStore.value!, isPlaying: true, playheadPosition: 11.8 });
+        startPlayheadScheduler();
+        await tick(0.01);
+        expect(schedulerSession.pendingSeam?.seamAudioTime).toBeCloseTo(51.1, 10);
+
+        toggleRecording();
+        await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
+        hardware.now = 51.15;
+        await executeAppAction({ type: 'setLoopRegion', payload: { startBeat: 14, endBeat: 18 } }, { skipUndo: true });
+        await tick(0.01);
+        hardware.now = 51.35;
+        await stopPlayback();
+
+        const firstPass = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
+        expect(firstPass).toBeDefined();
+        expect(firstPass.startBeat).toBeCloseTo(11.8, 10);
+        expect(firstPass.endBeat).toBeCloseTo(12, 10);
+        expectProjectProjection();
+    });
 });

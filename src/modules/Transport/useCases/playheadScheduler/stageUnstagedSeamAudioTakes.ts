@@ -23,6 +23,7 @@ export function stageUnstagedSeamAudioTakes(input: {
             planned,
             startBeat: seam.destinationBeat,
             endBeat: seam.endBeat,
+            nextPassStartBeat: planned ? undefined : seam.destinationBeat,
             onlyClipIds: unstaged,
             recordStagedAudioClipIds: stagedAudioClipIds,
         },

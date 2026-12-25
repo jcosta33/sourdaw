@@ -32,16 +32,22 @@ function matchesWrapKind(trackKind: string, kinds: WrapKind): boolean {
     return true;
 }
 
-function computeWrapPassSourceOffsetBeats(current: TransportState, clipStartBeat: number, passIndex: number): number {
+function computeWrapPassSourceOffsetBeats(input: {
+    loopStart: number;
+    loopEnd: number;
+    clipStartBeat: number;
+    passIndex: number;
+}): number {
+    const { loopStart, loopEnd, clipStartBeat, passIndex } = input;
     // Pass 1's media span depends on where recording began: started before the
     // loop, the run-up precedes it, so pass 1 begins `loopStart - clipStartBeat`
     // into the buffer and spans a full loop length; started inside the loop,
     // pass 1 ends at loopEnd and pass 2 begins right after it. Later passes
     // always span the full loop length.
-    const loopLength = current.loopEnd - current.loopStart;
-    const runUpBeats = Math.max(0, current.loopStart - clipStartBeat);
-    const startedInsideLoop = clipStartBeat > current.loopStart && clipStartBeat < current.loopEnd;
-    const firstPassLength = startedInsideLoop ? current.loopEnd - clipStartBeat : loopLength;
+    const loopLength = loopEnd - loopStart;
+    const runUpBeats = Math.max(0, loopStart - clipStartBeat);
+    const startedInsideLoop = clipStartBeat > loopStart && clipStartBeat < loopEnd;
+    const firstPassLength = startedInsideLoop ? loopEnd - clipStartBeat : loopLength;
     if (passIndex === 0) {
         return runUpBeats;
     }
@@ -61,7 +67,12 @@ function stageTrackLoopWrapTake(input: {
     const takeNum = (lane?.takes.length ?? 0) + 1;
     const priorPassTakes = lane?.takes.filter((take) => recordingClipIds.has(take.clipId)).length ?? 0;
     const passIndex = Math.max(0, priorPassTakes - 1);
-    const sourceOffsetBeats = computeWrapPassSourceOffsetBeats(current, recordingClip.startBeat, passIndex);
+    const sourceOffsetBeats = computeWrapPassSourceOffsetBeats({
+        loopStart: boundary.startBeat ?? current.loopStart,
+        loopEnd: boundary.endBeat ?? current.loopEnd,
+        clipStartBeat: recordingClip.startBeat,
+        passIndex,
+    });
     // Every wrap take is provisional: the whole recording — audio or MIDI —
     // commits as the one entry its terminal callback (or `stopRecording`) opens
     // rather than one entry per pass.
@@ -80,7 +91,7 @@ function stageTrackLoopWrapTake(input: {
         applyMidiPassIdentity({ stagedTake, lane, clipId: recordingClip.id, passIndex, boundary });
     }
     const finalizeClock = stageRecordingTake(stagedTake);
-    if (track.kind === 'audio' && boundary.recordStagedAudioClipIds) {
+    if (finalizeClock && track.kind === 'audio' && boundary.recordStagedAudioClipIds) {
         boundary.recordStagedAudioClipIds.add(recordingClip.id);
     }
     return finalizeClock;
