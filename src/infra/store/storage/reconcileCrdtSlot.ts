@@ -64,6 +64,13 @@ export type ReconcileCrdtSlotInput = {
      * describe the same moment.
      */
     documentPresence?: CrdtSlotPresence;
+    /**
+     * True when the caller guarantees both `value` and `documentPresence.slot`
+     * are fresh `JSON.parse(JSON.stringify(...))` outputs. Lets unchanged-subtree
+     * checks skip descriptor and `Reflect.ownKeys` inspection on those two trees
+     * while keeping every check on `baseValue`.
+     */
+    trustedJsonDesiredAndPresence?: boolean;
 };
 
 function isUnknownRecord(value: unknown): value is UnknownRecord {
@@ -251,6 +258,7 @@ type ReconcileChildInput = {
      * snapshot.
      */
     presence: unknown;
+    trustedJsonDesiredAndPresence: boolean;
 };
 
 /**
@@ -284,16 +292,22 @@ function readChild(container: MutableContainer | unknown[], field: string | numb
     throw new Error('CRDT slot reconciliation addressed a container with the wrong key kind');
 }
 
-function canSkipUnchangedChild(base: unknown, desired: unknown, presence: unknown): boolean {
+function canSkipUnchangedChild(
+    base: unknown,
+    desired: unknown,
+    presence: unknown,
+    trustedJsonDesiredAndPresence: boolean
+): boolean {
     if (presence === uncapturedDocumentPresence) {
         return isSameValue(base, desired);
     }
-    return isCompleteCapturedSubtree(base, desired, presence);
+    return isCompleteCapturedSubtree(base, desired, presence, trustedJsonDesiredAndPresence);
 }
 
 function reconcileChild(input: ReconcileChildInput): void {
-    const { container, field, fieldName, base, desired, identityByField, presence } = input;
-    if (canSkipUnchangedChild(base, desired, presence)) {
+    const { container, field, fieldName, base, desired, identityByField, presence, trustedJsonDesiredAndPresence } =
+        input;
+    if (canSkipUnchangedChild(base, desired, presence, trustedJsonDesiredAndPresence)) {
         return;
     }
     const current = readChild(container, field);
@@ -343,12 +357,13 @@ function reconcileChild(input: ReconcileChildInput): void {
             desired,
             presence,
             identityByField,
+            trustedJsonDesiredAndPresence,
         });
         return;
     }
 
     if (isUnknownRecord(desired) && isUnknownRecord(current)) {
-        reconcileRecord({ target: current, base, desired, presence, identityByField });
+        reconcileRecord({ target: current, base, desired, presence, identityByField, trustedJsonDesiredAndPresence });
         return;
     }
 
@@ -362,6 +377,7 @@ function reconcileChild(input: ReconcileChildInput): void {
             desired,
             presence,
             identityByField,
+            trustedJsonDesiredAndPresence,
         });
         return;
     }
@@ -384,6 +400,7 @@ type ReconcileEqualNodeInput = {
     /** The snapshot's version of this node — never the undecided sentinel. */
     presence: unknown;
     identityByField: CrdtEntityIdentityByField;
+    trustedJsonDesiredAndPresence: boolean;
 };
 
 /**
@@ -403,9 +420,19 @@ type ReconcileEqualNodeInput = {
  * moved past the base.
  */
 function reconcileEqualNode(input: ReconcileEqualNodeInput): void {
-    const { container, field, fieldName, current, base, desired, presence, identityByField } = input;
+    const {
+        container,
+        field,
+        fieldName,
+        current,
+        base,
+        desired,
+        presence,
+        identityByField,
+        trustedJsonDesiredAndPresence,
+    } = input;
     if (isUnknownRecord(desired) && isUnknownRecord(current)) {
-        reconcileRecord({ target: current, base, desired, presence, identityByField });
+        reconcileRecord({ target: current, base, desired, presence, identityByField, trustedJsonDesiredAndPresence });
         return;
     }
     if (Array.isArray(desired) && Array.isArray(current)) {
@@ -422,6 +449,7 @@ function reconcileEqualNode(input: ReconcileEqualNodeInput): void {
             desired,
             presence,
             identityByField,
+            trustedJsonDesiredAndPresence,
         });
     }
 }
@@ -433,10 +461,11 @@ type ReconcileRecordInput = {
     /** The snapshot's version of `target`. */
     presence: unknown;
     identityByField: CrdtEntityIdentityByField;
+    trustedJsonDesiredAndPresence: boolean;
 };
 
 function reconcileRecord(input: ReconcileRecordInput): void {
-    const { target, base, desired, presence, identityByField } = input;
+    const { target, base, desired, presence, identityByField, trustedJsonDesiredAndPresence } = input;
 
     for (const [field, desiredField] of Object.entries(desired)) {
         reconcileChild({
@@ -447,6 +476,7 @@ function reconcileRecord(input: ReconcileRecordInput): void {
             desired: desiredField,
             identityByField,
             presence: readPresenceNode(presence, field),
+            trustedJsonDesiredAndPresence,
         });
     }
 
@@ -475,10 +505,21 @@ type ReconcileCollectionInput = {
     /** The snapshot's version of this collection. */
     presence: unknown;
     identityByField: CrdtEntityIdentityByField;
+    trustedJsonDesiredAndPresence: boolean;
 };
 
 function reconcileCollection(input: ReconcileCollectionInput): void {
-    const { container, field, fieldName, current, base, desired, presence, identityByField } = input;
+    const {
+        container,
+        field,
+        fieldName,
+        current,
+        base,
+        desired,
+        presence,
+        identityByField,
+        trustedJsonDesiredAndPresence,
+    } = input;
     const identify = identityByField[fieldName] ?? identifyById;
 
     const desiredIdentities = identifyRows(desired, identify);
@@ -546,6 +587,7 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
             desired: desired[desiredIndex],
             identityByField,
             presence: rowPresence,
+            trustedJsonDesiredAndPresence,
         });
     }
 
@@ -865,7 +907,15 @@ function isPeerDeletedUnchangedRow(input: PeerDeletedUnchangedRowInput): boolean
  * neither wrote.
  */
 export function reconcileCrdtSlot(input: ReconcileCrdtSlotInput): void {
-    const { doc, key, baseValue, value, identityByField = {}, documentPresence } = input;
+    const {
+        doc,
+        key,
+        baseValue,
+        value,
+        identityByField = {},
+        documentPresence,
+        trustedJsonDesiredAndPresence = false,
+    } = input;
     reconcileChild({
         container: doc,
         field: key,
@@ -874,5 +924,6 @@ export function reconcileCrdtSlot(input: ReconcileCrdtSlotInput): void {
         desired: value,
         identityByField,
         presence: documentPresence === undefined ? uncapturedDocumentPresence : documentPresence.slot,
+        trustedJsonDesiredAndPresence: trustedJsonDesiredAndPresence && documentPresence !== undefined,
     });
 }
