@@ -1535,6 +1535,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await page
             .getByRole('grid', { name: /Track list/i })
             .locator(`[role="row"][data-track-id="${selected.trackId}"]`)
+            .locator('[data-track-menu-anchor] > span')
+            .first()
             .click();
         const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
         if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {
