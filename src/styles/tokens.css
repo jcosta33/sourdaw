@@ -202,7 +202,7 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    /* The ring of the chosen colour swatch: in dark the faintest that keeps 3:1 on a menu. */
+    /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
     --color-swatch-ring: #66615b;
     /* The quiet fill under a chosen row that lies flat, and half of it under a row pointed at but not chosen. */
     --color-choice-fill: rgb(255 238 214 / 0.06);
@@ -529,7 +529,7 @@
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
-    --color-swatch-ring: color-mix(in oklab, #fff 85%, transparent);
+    --color-swatch-ring: #8a8178;
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 

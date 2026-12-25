@@ -223,7 +223,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     },
     { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#14110f' },
     { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#5f5750' },
-    { name: '--color-swatch-ring', darkValue: '#66615b', lightValue: 'color-mix(in oklab, #fff 85%, transparent)' },
+    { name: '--color-swatch-ring', darkValue: '#66615b', lightValue: '#8a8178' },
     {
         name: '--color-choice-fill',
         darkValue: 'rgb(255 238 214 / 0.06)',

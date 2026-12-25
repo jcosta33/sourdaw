@@ -20,9 +20,11 @@ export const DawSwatchButton = ({
         type={type}
         aria-pressed={active}
         className={cn(
-            'rounded-full border border-white/14 transition-all hover:ring-1 hover:ring-foreground/30',
+            'rounded-full border border-white/14 transition-all',
             size === 'sm' ? 'size-3.5' : 'size-4.5',
-            active ? 'ring-2 ring-swatch-ring ring-offset-1 ring-offset-black/20' : '',
+            active
+                ? 'ring-2 ring-swatch-ring ring-offset-1 ring-offset-(--surface-plate-top)'
+                : 'hover:ring-1 hover:ring-foreground/30',
             className
         )}
         style={{ backgroundColor: color }}
