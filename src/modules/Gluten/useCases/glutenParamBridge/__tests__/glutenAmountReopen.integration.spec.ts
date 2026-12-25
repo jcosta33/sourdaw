@@ -36,11 +36,14 @@ import {
     resetCrdtProjectAuthority,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 
 import { GlutenInstance, initSync } from '../../../../../../public/wasm/daw-dsp/daw_dsp.js';
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { glutenStore } from '../../../stores/glutenStore';
+import { getGlutenHandlers } from '../../getGlutenHandlers';
+import { selectGlutenFactoryPreset } from '../../selectGlutenFactoryPreset';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
@@ -275,6 +278,7 @@ describe('Gluten Amount survives save and reopen', () => {
         registerProjectSlotProjections();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getGlutenHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
         setActionHistoryMetadataPort({
@@ -686,5 +690,44 @@ describe('Gluten Amount survives save and reopen', () => {
 
         expect(outcome).toBe('AppActionConflictError');
         expect(savedParameters()).toEqual(before);
+    });
+
+    // Picking a preset needs an activated project, which no other case here has.
+    describe('undoing a factory preset', () => {
+        beforeEach(async () => {
+            setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => {} });
+            const transition = runProjectLoadTransaction();
+            expect(await transition.prepare()).toBe(true);
+            expect(transition.activate()).toBe(true);
+        });
+
+        afterEach(async () => {
+            // A prepared replacement that never activates withdraws edit authority again.
+            await runProjectLoadTransaction().prepare();
+        });
+
+        it.each<{ name: string; saved: Record<string, number>; played: number[] }>([
+            { name: 'only an Amount', saved: { amount: 90 }, played: [90, -36.5, 2 + 6 * 0.9] },
+            {
+                name: 'its own Threshold and Ratio',
+                saved: { amount: 90, threshold: -10, ratio: 3 },
+                played: [90, -10, 3],
+            },
+            { name: 'no settings', saved: {}, played: [50, -18, 4] },
+        ])('plays and shows a song saving $name after a preset is undone', async ({ saved, played }) => {
+            placeSaved(saved);
+            const opened = renderRmsDb(replayedNow());
+            await selectGlutenFactoryPreset(DEVICE_ID, 'glue-gentle');
+            expect(savedParameters().threshold).toBe(-12);
+            engineWrites.length = 0;
+
+            await undo();
+
+            expect(savedParameters()).toEqual(saved);
+            const held = new Map(engineWrites);
+            expect(['amount', 'threshold', 'ratio'].map((paramId) => held.get(paramId))).toEqual(played);
+            expect(panelSettings()).toEqual(played);
+            expect(renderRmsDb(engineWrites)).toBeCloseTo(opened, 6);
+        });
     });
 });
