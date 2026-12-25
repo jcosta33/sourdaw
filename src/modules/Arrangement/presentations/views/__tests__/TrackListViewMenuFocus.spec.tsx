@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -7,6 +7,7 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track } from '../../../models/Track';
+import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackListView } from '../TrackListView';
 
@@ -24,19 +25,20 @@ vi.mock('../../hooks/useTracks', () => ({
     useTracks: vi.fn(() => ({ tracks: [], selectedTrackId: null })),
 }));
 
+vi.mock('../../hooks/useAudioInputDevices', () => ({
+    useAudioInputDevices: () => [{ id: 'mic', label: 'Desk mic', kind: 'audioinput' }],
+}));
+vi.mock('../../../useCases/setTrackGainPan/setInputMonitoring', () => ({ setInputMonitoring: vi.fn() }));
+vi.mock('../../../useCases/setTrackInput', () => ({ setTrackInput: vi.fn() }));
+
 vi.mock('../../hooks/useTrackMuteToggle', () => ({
     useTrackMuteToggle: () => vi.fn(() => Promise.resolve()),
-}));
-
-vi.mock('../MiniMasterSpectrum', () => ({
-    MiniMasterSpectrum: () => null,
 }));
 
 vi.mock('../TrackHeader/InlineTrackName', () => ({
     InlineTrackName: ({ track }: { track: Track }) => <span>{track.name}</span>,
 }));
 vi.mock('../TrackHeader/ResizeHandle', () => ({ ResizeHandle: () => null }));
-vi.mock('../TrackHeader/InputSelector', () => ({ InputSelector: () => null }));
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () => null }));
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));
 
@@ -240,6 +242,48 @@ describe('TrackListView focus after a header menu removes its row', () => {
         expect(document.activeElement).toBe(getRow('c'));
     });
 
+    it.each([
+        ['Shift+F10', { key: 'F10', shiftKey: true }],
+        ['the menu key', { key: 'ContextMenu' }],
+    ])('opens the row menu on the row from %s, and hands focus back when it closes', (_case, press) => {
+        renderList(threeTracks());
+        const row = getRow('b');
+        const anchor = row.querySelector<HTMLElement>('[data-track-menu-anchor]')!;
+        vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 40, 200, 40));
+        row.focus();
+
+        fireEvent.keyDown(row, press);
+
+        const menu = screen.getByRole('menu');
+        expect([menu.style.left, menu.style.top]).toEqual(['8px', '80px']);
+        expect(menu).toContainElement(document.activeElement as HTMLElement);
+        fireEvent.keyDown(menu, { key: 'Escape' });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(row);
+    });
+
+    it('opens the track menu from a folder row, without selecting the folder', () => {
+        renderList([makeTrack('f', { kind: 'folder' })]);
+
+        fireEvent.click(within(getRow('f')).getByRole('button', { name: 'More actions for Track f' }));
+
+        expect(screen.getByRole('menuitem', { name: 'Delete Track' })).toBeInTheDocument();
+        expect(selectTrack).not.toHaveBeenCalled();
+    });
+
+    it('hands focus back to the More button that opened the menu', () => {
+        renderList(threeTracks());
+        const more = within(getRow('b')).getByRole('button', { name: 'More actions for Track b' });
+        more.focus();
+
+        fireEvent.click(more);
+
+        const menu = screen.getByRole('menu');
+        expect(menu).toContainElement(document.activeElement as HTMLElement);
+        fireEvent.keyDown(menu, { key: 'Escape' });
+        expect(document.activeElement).toBe(more);
+    });
+
     it('leaves focus alone when a row is removed while focus rests outside the list', async () => {
         const { rerender } = renderList(threeTracks());
         getRow('b').focus();
@@ -248,5 +292,92 @@ describe('TrackListView focus after a header menu removes its row', () => {
         finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
         expect(document.activeElement).toBe(outside);
         outside.remove();
+    });
+});
+
+/** A browser names the pointer that asked for a menu; a menu key or Shift+F10 names none. */
+const pressContextMenu = (target: Element, pointerType: string): void => {
+    const event = createEvent.contextMenu(target);
+    Object.defineProperty(event, 'pointerType', { value: pointerType });
+    fireEvent(target, event);
+};
+
+/** A real press focuses the button it lands on before the button acts. */
+const press = (element: HTMLElement, detail = 1): void => {
+    element.focus();
+    fireEvent.click(element, { detail });
+};
+
+const moreOf = (trackId: string): HTMLElement =>
+    within(getRow(trackId)).getByRole('button', { name: `More actions for Track ${trackId}` });
+const muteOf = (trackId: string): HTMLElement =>
+    within(getRow(trackId)).getByRole('button', { name: `Mute Track ${trackId}` });
+
+describe.each([
+    ['the More button', () => press(moreOf('b'))],
+    [
+        'the name',
+        () => {
+            const name = within(getRow('b')).getByText('Track b');
+            muteOf('b').focus();
+            pressContextMenu(name, 'mouse');
+        },
+    ],
+    [
+        'the M key',
+        () => {
+            muteOf('b').focus();
+            pressContextMenu(muteOf('b'), 'mouse');
+        },
+    ],
+])('TrackListView after the pointer opens a row menu from %s', (_opening, open) => {
+    it.each([
+        ['an item', () => press(screen.getByRole('menuitem', { name: 'Duplicate Track' }))],
+        [
+            'a colour',
+            () => {
+                press(screen.getByRole('menuitem', { name: 'Track Color...' }));
+                expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+                press(screen.getAllByRole('button', { name: 'Set color' })[0]!);
+            },
+        ],
+        [
+            'an audio input',
+            () => {
+                press(screen.getByRole('menuitem', { name: 'Audio Input…' }));
+                press(screen.getByRole('menuitemradio', { name: 'Desk mic' }));
+            },
+        ],
+        [
+            'a monitoring mode',
+            () => {
+                press(screen.getByRole('menuitem', { name: 'Input Monitor: Auto' }));
+                press(screen.getByRole('menuitem', { name: 'On' }));
+            },
+        ],
+        ['Escape', () => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })],
+    ])('leaves the keyboard on the row when %s closes it', (_closing, close) => {
+        renderList([makeTrack('a'), makeTrack('b', { inputMonitoring: 'auto' })]);
+
+        open();
+        close();
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(getRow('b'));
+    });
+});
+
+describe('TrackListView after the keyboard opens a row menu from a row button', () => {
+    it.each([
+        ['More', () => moreOf('b'), () => press(moreOf('b'), 0)],
+        ['M, by the menu key', () => muteOf('b'), () => pressContextMenu(muteOf('b'), '')],
+    ])('returns to %s when the menu closes', (_case, button, open) => {
+        renderList([makeTrack('a'), makeTrack('b')]);
+        button().focus();
+
+        open();
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+        expect(document.activeElement).toBe(button());
     });
 });
