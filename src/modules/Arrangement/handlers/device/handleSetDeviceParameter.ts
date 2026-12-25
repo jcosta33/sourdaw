@@ -112,39 +112,70 @@ function nativeUnitMatches(
     );
 }
 
-function executionGuardsMatch(
-    action: {
-        payload: {
-            deviceId: string;
-            paramId: string;
-            expectedTrackId?: string;
-            expectedDeviceType?: string;
-            expectedDeviceIds?: readonly string[];
-            expectedValue?: number;
-            expectedValuePresent?: boolean;
-            expectedTrackFrozen?: boolean;
-        };
-    },
-    context?: HandlerValidationContext
+type ExecutionGuardPayload = {
+    deviceId: string;
+    paramId: string;
+    expectedTrackId?: string;
+    expectedDeviceType?: string;
+    expectedDeviceIds?: readonly string[];
+    expectedValue?: number;
+    expectedValuePresent?: boolean;
+    expectedTrackFrozen?: boolean;
+};
+
+type ResolvedDeviceTarget = ReturnType<typeof resolveDeviceTarget>;
+
+function deviceIdsMatch(
+    expectedDeviceIds: readonly string[] | undefined,
+    currentDeviceIds: readonly string[] | undefined
 ): boolean {
+    if (expectedDeviceIds === undefined) {
+        return true;
+    }
+    return (
+        currentDeviceIds !== undefined &&
+        expectedDeviceIds.length === currentDeviceIds.length &&
+        expectedDeviceIds.every((deviceId, index) => currentDeviceIds[index] === deviceId)
+    );
+}
+
+function targetIdentityGuardsMatch(
+    payload: ExecutionGuardPayload,
+    owner: NonNullable<ResolvedDeviceTarget['owner']>,
+    device: NonNullable<ResolvedDeviceTarget['device']>
+): boolean {
+    const trackMatches = payload.expectedTrackId === undefined || owner.id === payload.expectedTrackId;
+    const typeMatches = payload.expectedDeviceType === undefined || device.type === payload.expectedDeviceType;
+    const frozenMatches = payload.expectedTrackFrozen === undefined || owner.frozen === payload.expectedTrackFrozen;
+    const chainMatches = deviceIdsMatch(
+        payload.expectedDeviceIds,
+        owner.devices.map((candidate) => candidate.id)
+    );
+    return trackMatches && typeMatches && frozenMatches && chainMatches;
+}
+
+function parameterValueGuardsMatch(
+    payload: ExecutionGuardPayload,
+    device: NonNullable<ResolvedDeviceTarget['device']>
+): boolean {
+    const valuePresent = Object.hasOwn(device.parameterValues, payload.paramId);
+    const presenceMatches = payload.expectedValuePresent === undefined || payload.expectedValuePresent === valuePresent;
+    const valueMatches =
+        payload.expectedValue === undefined ||
+        (valuePresent && device.parameterValues[payload.paramId] === payload.expectedValue);
+    return presenceMatches && valueMatches;
+}
+
+function executionGuardsMatch(action: { payload: ExecutionGuardPayload }, context?: HandlerValidationContext): boolean {
     if (!hasExecutionGuards(action)) {
         return true;
     }
     const { owner, device } = resolveDeviceTarget(action, context);
-    const currentDeviceIds = owner?.devices.map((candidate) => candidate.id);
-    const valuePresent = device ? Object.hasOwn(device.parameterValues, action.payload.paramId) : false;
+    if (!owner || !device) {
+        return false;
+    }
     return (
-        owner !== undefined &&
-        device !== undefined &&
-        (action.payload.expectedTrackId === undefined || owner.id === action.payload.expectedTrackId) &&
-        (action.payload.expectedDeviceType === undefined || device.type === action.payload.expectedDeviceType) &&
-        (action.payload.expectedDeviceIds === undefined ||
-            (action.payload.expectedDeviceIds.length === currentDeviceIds?.length &&
-                action.payload.expectedDeviceIds.every((deviceId, index) => currentDeviceIds[index] === deviceId))) &&
-        (action.payload.expectedValuePresent === undefined || action.payload.expectedValuePresent === valuePresent) &&
-        (action.payload.expectedValue === undefined ||
-            (valuePresent && device.parameterValues[action.payload.paramId] === action.payload.expectedValue)) &&
-        (action.payload.expectedTrackFrozen === undefined || owner.frozen === action.payload.expectedTrackFrozen)
+        targetIdentityGuardsMatch(action.payload, owner, device) && parameterValueGuardsMatch(action.payload, device)
     );
 }
 
@@ -218,7 +249,7 @@ function formatNumericParameterValue(value: number, unit: string, precision: 'de
         return String(value);
     }
     const rounded = normalizeRoundedNumber(
-        precision === 'default' ? Number(value.toFixed(3)) : Number(value.toPrecision(6))
+        precision === 'default' ? Number(value.toFixed(3)) : Number(value.toPrecision(9))
     );
     const sign = (unit === 'dB' || unit === 'dBTP') && rounded > 0 ? '+' : '';
     return `${sign}${String(rounded)}`;
@@ -227,7 +258,7 @@ function formatNumericParameterValue(value: number, unit: string, precision: 'de
 function resolveParameterLabelValue(value: number, parameter: DeviceParameter): string | null {
     if (parameter.type === 'choice' && Number.isInteger(value)) {
         const choice = parameter.choices?.[value];
-        if (choice !== undefined) {
+        if (choice !== undefined && choice.trim() !== '') {
             return choice;
         }
     }
@@ -237,48 +268,65 @@ function resolveParameterLabelValue(value: number, parameter: DeviceParameter): 
     return null;
 }
 
+function formatTransitionPair(input: {
+    previousText: string;
+    committedText: string;
+    previousIsNumeric: boolean;
+    committedIsNumeric: boolean;
+    unit: string;
+}): string {
+    const { previousText, committedText, previousIsNumeric, committedIsNumeric, unit } = input;
+    if (unit === ':1') {
+        const fromText = previousIsNumeric ? `${previousText}:1` : previousText;
+        const toText = committedIsNumeric ? `${committedText}:1` : committedText;
+        return `${fromText} → ${toText}`;
+    }
+    if (!unit) {
+        return `${previousText} → ${committedText}`;
+    }
+    if (previousIsNumeric && committedIsNumeric) {
+        return `${previousText} → ${committedText} ${unit}`;
+    }
+    const fromText = previousIsNumeric ? `${previousText} ${unit}` : previousText;
+    const toText = committedIsNumeric ? `${committedText} ${unit}` : committedText;
+    return `${fromText} → ${toText}`;
+}
+
 function formatParameterTransition(previousValue: number, committedValue: number, parameter: DeviceParameter): string {
-    const unit = parameter.unit;
+    const { unit } = parameter;
     const previousLabel = resolveParameterLabelValue(previousValue, parameter);
     const committedLabel = resolveParameterLabelValue(committedValue, parameter);
+    const previousIsNumeric = previousLabel === null;
+    const committedIsNumeric = committedLabel === null;
 
-    if (previousLabel !== null && committedLabel !== null) {
+    if (!previousIsNumeric && !committedIsNumeric) {
         return `${previousLabel} → ${committedLabel}`;
     }
 
     let previousText = previousLabel ?? formatNumericParameterValue(previousValue, unit, 'default');
     let committedText = committedLabel ?? formatNumericParameterValue(committedValue, unit, 'default');
 
-    if (
-        previousLabel === null &&
-        committedLabel === null &&
-        previousValue !== committedValue &&
-        previousText === committedText
-    ) {
+    if (previousIsNumeric && committedIsNumeric && previousValue !== committedValue && previousText === committedText) {
         previousText = formatNumericParameterValue(previousValue, unit, 'fine');
         committedText = formatNumericParameterValue(committedValue, unit, 'fine');
     }
 
-    if (unit === ':1') {
-        const fromText = previousLabel === null ? `${previousText}:1` : previousText;
-        const toText = committedLabel === null ? `${committedText}:1` : committedText;
-        return `${fromText} → ${toText}`;
-    }
-
-    if (!unit) {
-        return `${previousText} → ${committedText}`;
-    }
-
-    if (previousLabel === null && committedLabel === null) {
-        return `${previousText} → ${committedText} ${unit}`;
-    }
-
-    const fromText = previousLabel === null ? `${previousText} ${unit}` : previousText;
-    const toText = committedLabel === null ? `${committedText} ${unit}` : committedText;
-    return `${fromText} → ${toText}`;
+    return formatTransitionPair({ previousText, committedText, previousIsNumeric, committedIsNumeric, unit });
 }
 
-function describeParameterOutcome(input: { deviceId: string; paramId: string; value: number }): string | null {
+function formatParameterTarget(input: {
+    ownerName: string | undefined;
+    deviceName: string | undefined;
+    deviceType: string;
+    parameterName: string;
+}): string {
+    const trackName = input.ownerName?.trim();
+    const deviceName = input.deviceName?.trim() || input.deviceType;
+    const target = `${deviceName} ${input.parameterName}`;
+    return trackName ? `${trackName} · ${target}` : target;
+}
+
+function resolveOutcomeTarget(input: { deviceId: string; paramId: string }) {
     const owners = (getTrackStoreState()?.tracks ?? []).filter((track) =>
         track.devices.some((device) => device.id === input.deviceId)
     );
@@ -292,16 +340,28 @@ function describeParameterOutcome(input: { deviceId: string; paramId: string; va
     if (!parameter) {
         return null;
     }
+    return { owner, device, previousValue, parameter };
+}
+
+function describeParameterOutcome(input: { deviceId: string; paramId: string; value: number }): string | null {
+    const resolved = resolveOutcomeTarget(input);
+    if (!resolved) {
+        return null;
+    }
+    const { owner, device, previousValue, parameter } = resolved;
     const committedValue = clampDeviceParameterValue({
         deviceType: device.type,
         paramId: input.paramId,
         value: input.value,
     });
-    const trackName = owner.name?.trim();
-    const deviceName = device.name?.trim() || device.type;
-    const target = `${deviceName} ${parameter.name}`;
+    const target = formatParameterTarget({
+        ownerName: owner.name,
+        deviceName: device.name,
+        deviceType: device.type,
+        parameterName: parameter.name,
+    });
     const transition = formatParameterTransition(previousValue, committedValue, parameter);
-    return trackName ? `${trackName} · ${target} ${transition}` : `${target} ${transition}`;
+    return `${target} ${transition}`;
 }
 
 function createRuntimeParameterRollbackFailure(input: {
@@ -315,6 +375,161 @@ function createRuntimeParameterRollbackFailure(input: {
         `Runtime parameter rollback failed for ${input.trackId}/${input.deviceId}/${input.paramId}; manual repair is required: ${detail}`,
         { cause: input.error }
     );
+}
+
+type DescribePayload = ExecutionGuardPayload & {
+    value: number;
+    valueUnit?: DeviceParameterValueUnit;
+    automationRecordingPolicy?: AutomationRecordingPolicy;
+};
+
+type DescribeSnapshot = {
+    expectedTrackId: string | undefined;
+    expectedDeviceType: string | undefined;
+    expectedDeviceIds: readonly string[] | undefined;
+    expectedTrackFrozen: boolean | undefined;
+    expectedPreviousValue: number | undefined;
+    expectedPreviousValuePresent: boolean;
+    committedValue: number | undefined;
+};
+
+function resolvePreviousParameterState(
+    payload: DescribePayload,
+    prev: ResolvedDeviceTarget['device']
+): { expectedPreviousValue: number | undefined; expectedPreviousValuePresent: boolean } {
+    if (payload.expectedValue !== undefined) {
+        return {
+            expectedPreviousValue: payload.expectedValue,
+            expectedPreviousValuePresent: payload.expectedValuePresent ?? true,
+        };
+    }
+    if (!prev) {
+        return {
+            expectedPreviousValue: undefined,
+            expectedPreviousValuePresent: payload.expectedValuePresent ?? false,
+        };
+    }
+    const previousValue = prev.parameterValues[payload.paramId];
+    const previousValuePresent = Object.hasOwn(prev.parameterValues, payload.paramId);
+    const defaultValue = valueWhenParameterIsAbsent(prev, payload.paramId);
+    return {
+        expectedPreviousValue: previousValue ?? defaultValue,
+        expectedPreviousValuePresent: payload.expectedValuePresent ?? previousValuePresent,
+    };
+}
+
+function resolveDescribeSnapshot(
+    alpha: { payload: DescribePayload },
+    context?: HandlerValidationContext
+): DescribeSnapshot {
+    const { payload } = alpha;
+    const { owner, device: prev } = resolveDeviceTarget(alpha, context);
+    const expectedDeviceType = payload.expectedDeviceType ?? prev?.type;
+    let committedValue: number | undefined;
+    if (expectedDeviceType) {
+        committedValue = clampDeviceParameterValue({
+            deviceType: expectedDeviceType,
+            paramId: payload.paramId,
+            value: payload.value,
+        });
+    }
+    const { expectedPreviousValue, expectedPreviousValuePresent } = resolvePreviousParameterState(payload, prev);
+    return {
+        expectedTrackId: payload.expectedTrackId ?? owner?.id,
+        expectedDeviceType,
+        expectedDeviceIds: payload.expectedDeviceIds ?? owner?.devices.map((device) => device.id),
+        expectedTrackFrozen: payload.expectedTrackFrozen ?? owner?.frozen,
+        expectedPreviousValue,
+        expectedPreviousValuePresent,
+        committedValue,
+    };
+}
+
+type ReplayActionPayload = {
+    deviceId: string;
+    paramId: string;
+    value: number;
+    expectedTrackId: string;
+    expectedDeviceType: string;
+    expectedDeviceIds: string[];
+    expectedValue: number | undefined;
+    expectedValuePresent: boolean;
+    expectedTrackFrozen?: boolean;
+    deleteParameter?: boolean;
+    automationRecordingPolicy?: AutomationRecordingPolicy;
+    valueUnit?: DeviceParameterValueUnit;
+};
+
+function buildParameterReplayActions(payload: DescribePayload, snapshot: DescribeSnapshot) {
+    const {
+        expectedTrackId,
+        expectedDeviceType,
+        expectedDeviceIds,
+        expectedTrackFrozen,
+        expectedPreviousValue,
+        expectedPreviousValuePresent,
+        committedValue,
+    } = snapshot;
+    if (
+        !expectedTrackId ||
+        !expectedDeviceType ||
+        !expectedDeviceIds ||
+        expectedPreviousValue === undefined ||
+        committedValue === undefined
+    ) {
+        return { inverseAction: null, redoAction: undefined };
+    }
+    const inversePayload: ReplayActionPayload = {
+        deviceId: payload.deviceId,
+        paramId: payload.paramId,
+        value: expectedPreviousValue,
+        expectedTrackId,
+        expectedDeviceType,
+        expectedDeviceIds: [...expectedDeviceIds],
+        expectedValue: committedValue,
+        expectedValuePresent: true,
+    };
+    const redoPayload: ReplayActionPayload = {
+        deviceId: payload.deviceId,
+        paramId: payload.paramId,
+        value: committedValue,
+        expectedTrackId,
+        expectedDeviceType,
+        expectedDeviceIds: [...expectedDeviceIds],
+        expectedValue: expectedPreviousValuePresent ? expectedPreviousValue : undefined,
+        expectedValuePresent: expectedPreviousValuePresent,
+    };
+    if (expectedTrackFrozen !== undefined) {
+        inversePayload.expectedTrackFrozen = expectedTrackFrozen;
+        redoPayload.expectedTrackFrozen = expectedTrackFrozen;
+    }
+    if (!expectedPreviousValuePresent) {
+        inversePayload.deleteParameter = true;
+    }
+    // Both replay legs inherit the forward policy: undoing or redoing a
+    // static edit is still not a knob gesture.
+    if (payload.automationRecordingPolicy !== undefined) {
+        inversePayload.automationRecordingPolicy = payload.automationRecordingPolicy;
+        redoPayload.automationRecordingPolicy = payload.automationRecordingPolicy;
+    }
+    if (payload.valueUnit !== undefined) {
+        inversePayload.valueUnit = payload.valueUnit;
+        redoPayload.valueUnit = payload.valueUnit;
+    }
+    return {
+        inverseAction: { type: 'setDeviceParameter' as const, payload: inversePayload },
+        redoAction: { type: 'setDeviceParameter' as const, payload: redoPayload },
+    };
+}
+
+function describeSetDeviceParameter(alpha: { payload: DescribePayload }, context?: HandlerValidationContext) {
+    const exactLabel = describeParameterOutcome(alpha.payload);
+    const snapshot = resolveDescribeSnapshot(alpha, context);
+    const replayActions = buildParameterReplayActions(alpha.payload, snapshot);
+    return {
+        label: exactLabel ?? `Set ${alpha.payload.paramId}`,
+        ...replayActions,
+    };
 }
 
 export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
@@ -377,83 +592,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
         }
         return device?.parameterValues[action.payload.paramId] === action.payload.value;
     },
-    describe: (alpha, context) => {
-        const { owner, device: prev } = resolveDeviceTarget(alpha, context);
-        const previousValue = prev?.parameterValues[alpha.payload.paramId];
-        const previousValuePresent = prev ? Object.hasOwn(prev.parameterValues, alpha.payload.paramId) : false;
-        const defaultValue = prev ? valueWhenParameterIsAbsent(prev, alpha.payload.paramId) : undefined;
-        const exactLabel = describeParameterOutcome(alpha.payload);
-        const expectedPreviousValue = alpha.payload.expectedValue ?? previousValue ?? defaultValue;
-        const expectedPreviousValuePresent =
-            alpha.payload.expectedValuePresent ??
-            (alpha.payload.expectedValue === undefined ? previousValuePresent : true);
-        const expectedTrackId = alpha.payload.expectedTrackId ?? owner?.id;
-        const expectedDeviceType = alpha.payload.expectedDeviceType ?? prev?.type;
-        const expectedDeviceIds = alpha.payload.expectedDeviceIds ?? owner?.devices.map((device) => device.id);
-        const expectedTrackFrozen = alpha.payload.expectedTrackFrozen ?? owner?.frozen;
-        const committedValue = expectedDeviceType
-            ? clampDeviceParameterValue({
-                  deviceType: expectedDeviceType,
-                  paramId: alpha.payload.paramId,
-                  value: alpha.payload.value,
-              })
-            : undefined;
-        // Both replay legs inherit the forward policy: undoing or redoing a
-        // static edit is still not a knob gesture.
-        const automationRecordingPolicy = alpha.payload.automationRecordingPolicy;
-        const carriedPolicy = automationRecordingPolicy === undefined ? {} : { automationRecordingPolicy };
-        const carriedValueUnit = alpha.payload.valueUnit === undefined ? {} : { valueUnit: alpha.payload.valueUnit };
-        return {
-            label: exactLabel ?? `Set ${alpha.payload.paramId}`,
-            inverseAction:
-                expectedTrackId &&
-                expectedDeviceType &&
-                expectedDeviceIds &&
-                expectedPreviousValue !== undefined &&
-                committedValue !== undefined
-                    ? {
-                          type: 'setDeviceParameter',
-                          payload: {
-                              deviceId: alpha.payload.deviceId,
-                              paramId: alpha.payload.paramId,
-                              value: expectedPreviousValue,
-                              expectedTrackId,
-                              expectedDeviceType,
-                              expectedDeviceIds: [...expectedDeviceIds],
-                              expectedValue: committedValue,
-                              expectedValuePresent: true,
-                              ...(expectedTrackFrozen === undefined ? {} : { expectedTrackFrozen }),
-                              ...(expectedPreviousValuePresent ? {} : { deleteParameter: true }),
-                              ...carriedPolicy,
-                              ...carriedValueUnit,
-                          },
-                      }
-                    : null,
-            redoAction:
-                expectedTrackId &&
-                expectedDeviceType &&
-                expectedDeviceIds &&
-                expectedPreviousValue !== undefined &&
-                committedValue !== undefined
-                    ? {
-                          type: 'setDeviceParameter',
-                          payload: {
-                              deviceId: alpha.payload.deviceId,
-                              paramId: alpha.payload.paramId,
-                              value: committedValue,
-                              expectedTrackId,
-                              expectedDeviceType,
-                              expectedDeviceIds: [...expectedDeviceIds],
-                              expectedValue: expectedPreviousValuePresent ? expectedPreviousValue : undefined,
-                              expectedValuePresent: expectedPreviousValuePresent,
-                              ...(expectedTrackFrozen === undefined ? {} : { expectedTrackFrozen }),
-                              ...carriedPolicy,
-                              ...carriedValueUnit,
-                          },
-                      }
-                    : undefined,
-        };
-    },
+    describe: describeSetDeviceParameter,
     previewExecution: 'isolated-project',
     undoable: true,
     requiresAbortCompensation: false,

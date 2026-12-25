@@ -460,6 +460,36 @@ describe('handleSetDeviceParameter', () => {
         expect(desc.label).toBe('Bass · Crust Gain +0.0001 → +0.0002 dB');
     });
 
+    it('preserves precision for distinct sub-0.001 changes around larger frequencies', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-synth',
+                    name: 'Synth',
+                    devices: [
+                        {
+                            id: 'device-filter',
+                            name: 'Filter',
+                            type: 'builtin-filter',
+                            parameterValues: { 'filter-cutoff': 100.0001 },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const desc = handleSetDeviceParameter.describe({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: 'device-filter',
+                paramId: 'filter-cutoff',
+                value: 100.0002,
+            },
+        });
+
+        expect(desc.label).toBe('Synth · Filter Cutoff 100.0001 → 100.0002 Hz');
+    });
+
     it('describes an inverse restoring the previous parameter value', () => {
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [{ id: 't1', devices: [{ id: 'd1', type: 'compressor', parameterValues: { gain: 0.8 } }] }],
