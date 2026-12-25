@@ -79,7 +79,7 @@ describe('the effect pictures', () => {
 
         expect(off.name).toMatch(/^EQ curve, off, low 100 Hz /u);
         expect(off.words).toEqual([{ text: 'Off', accent: false }]);
-        expect(on.name).toContain('mid 2.5 kHz -3.0 dB Q 1.4,');
+        expect(on.name).toContain('mid 2.5 kHz −3.0 dB Q 1.4,');
         expect(on.words).toEqual([]);
     });
 
