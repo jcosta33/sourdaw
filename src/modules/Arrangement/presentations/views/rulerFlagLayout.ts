@@ -177,22 +177,17 @@ export function getRulerFlags({
     const polesToTheRight = findPolesToTheRight(placed);
     const flags: RulerFlag[] = [];
 
-    for (const entry of placed) {
+    for (const [index, entry] of placed.entries()) {
         const { marker, poleX } = entry;
         if (!isInView(entry) && marker.id !== tabStopId) {
             continue;
         }
 
         const nextPoleX = polesToTheRight.get(poleX) ?? Infinity;
-        const nameSpan = placeName(entry, {
-            sections,
-            barNumbers,
-            nextPoleX,
-            pixelsPerBeat,
-            scrollX,
-            viewWidth,
-            measureText,
-        });
+        // Flags that share a pole have one place for a name, and it is the last one's.
+        const isPoleShared = placed.slice(index + 1).some((later) => later.poleX === poleX);
+        const room = { sections, barNumbers, nextPoleX, pixelsPerBeat, scrollX, viewWidth, measureText };
+        const nameSpan = isPoleShared ? null : placeName(entry, room);
 
         flags.push({
             id: marker.id,

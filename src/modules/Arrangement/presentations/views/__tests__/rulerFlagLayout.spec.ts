@@ -84,6 +84,21 @@ describe('getRulerFlags', () => {
         expect(barNumbers[2]?.x).toBe(178);
     });
 
+    it('names only the last of the flags that share a pole, one of them stacked there', () => {
+        // At 7px a beat the two on beat 9 stand at 63 and 70, and beat 10 stands at 70 too.
+        const flags = flagsOf({
+            markers: [marker('A', 9), marker('B', 9), marker('C', 10)],
+            numberedBars: [],
+            pixelsPerBeat: 7,
+        });
+
+        expect(flags.map((flag) => [flag.id, flag.poleX, flag.nameSpan !== null])).toEqual([
+            ['A', 63, false],
+            ['B', 70, false],
+            ['C', 70, true],
+        ]);
+    });
+
     it('ends a name’s room at the nearest pole to its right, though an earlier beat stacked it there', () => {
         // At 4px a beat the three on beat 8 stand at 32, 39 and 46, and beat 9 stands between them at 36.
         const flags = flagsOf({
