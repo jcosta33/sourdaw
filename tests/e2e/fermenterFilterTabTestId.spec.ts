@@ -111,7 +111,7 @@ async function drawnColours(page: Page): Promise<number> {
         .locator('canvas')
         .evaluate((canvas) => {
             if (!(canvas instanceof HTMLCanvasElement)) {
-                throw new Error('Expected the filter canvas');
+                throw new TypeError('Expected the filter canvas');
             }
             const context = canvas.getContext('2d');
             if (!context || canvas.width === 0) {

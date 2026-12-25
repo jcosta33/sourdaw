@@ -33,7 +33,7 @@ function meter(side: 'Left' | 'Right'): HTMLElement {
 function fill(side: 'Left' | 'Right'): HTMLElement {
     const bar = meter(side).firstElementChild;
     if (!(bar instanceof HTMLElement)) {
-        throw new Error(`Expected a fill in the ${side} meter`);
+        throw new TypeError(`Expected a fill in the ${side} meter`);
     }
     return bar;
 }

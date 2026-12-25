@@ -119,7 +119,7 @@ async function paintOf(page: Page, value: string): Promise<number[]> {
 async function frontLineAndGround(page: Page): Promise<{ ground: number[]; line: number[] }> {
     return picture(page).evaluate((element) => {
         if (!(element instanceof HTMLCanvasElement)) {
-            throw new Error('Expected the picture to be a canvas');
+            throw new TypeError('Expected the picture to be a canvas');
         }
         const context = element.getContext('2d');
         if (!context) {
@@ -260,7 +260,7 @@ test.describe('Fermenter oscillator picture at pixel ratio 2', () => {
             .poll(async () =>
                 picture(page).evaluate((element) => {
                     if (!(element instanceof HTMLCanvasElement)) {
-                        throw new Error('Expected the picture to be a canvas');
+                        throw new TypeError('Expected the picture to be a canvas');
                     }
                     return [element.width / element.clientWidth, element.height / element.clientHeight];
                 })

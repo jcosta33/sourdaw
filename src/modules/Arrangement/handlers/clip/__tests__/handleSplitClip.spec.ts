@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
+import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -43,8 +44,13 @@ vi.mock('../../../useCases/timelineInteractions/snapToZeroCrossing', () => ({
 }));
 
 describe('handleSplitClip', () => {
+    const initialTransport = transportStore.value;
+    const initialTimeSignatureMap = timeSignatureMapStore.value;
+
     beforeEach(() => {
         vi.clearAllMocks();
+        transportStore.set(defaultTransportState);
+        timeSignatureMapStore.set({ changes: [] });
         mocks.getNextAppActionClipId.mockReturnValue('right-clip');
         mocks.prepareClipSplit.mockReturnValue(null);
         mocks.splitClip.mockReturnValue('right-clip');
@@ -59,6 +65,11 @@ describe('handleSplitClip', () => {
         });
         mocks.getTrackStoreState.mockReturnValue(null);
         mocks.resolveZeroCrossingPosition.mockImplementation((_clip, beat) => ({ beat }));
+    });
+
+    afterEach(() => {
+        transportStore.set(initialTransport);
+        timeSignatureMapStore.set(initialTimeSignatureMap);
     });
 
     it('executes splitClip with the provided payload', () => {
@@ -146,7 +157,7 @@ describe('handleSplitClip', () => {
             resolvedBeat: 2.5,
         });
         expect(desc).toMatchObject({
-            label: 'Split clip "Intro" (c1) at beat 2.5',
+            label: 'Split clip "Intro" at 1.3.3',
             inverseAction: {
                 type: 'restoreClipSplitState',
                 payload: { clipId: 'c1', rightClipId: 'right-clip', expected: next, replacement: previous },
@@ -226,7 +237,7 @@ describe('handleSplitClip', () => {
         expect(mocks.prepareClipSplit).toHaveBeenCalledWith(
             expect.objectContaining({ admittedSplitPosition: { beat: 4.125 } })
         );
-        expect(description.label).toBe('Split clip "Intro" (c1) near requested beat 4 at beat 4.125');
+        expect(description.label).toBe('Split clip "Intro" at 2.1.1');
         expect(action.payload.resolvedBeat).toBe(4.125);
 
         await handleSplitClip.execute(action);
@@ -386,5 +397,123 @@ describe('handleSplitClip', () => {
                 pitchBendByClipId: {},
             });
         }
+    });
+
+    it('formats a zero-crossing-adjusted audio split label without internal clip ID or raw float beat', () => {
+        const emptyMidi = {
+            notes: { present: false, value: [] },
+            controlChanges: { present: false, value: [] },
+            pitchBends: { present: false, value: [] },
+        };
+        const clipId = 'clip-command-12345678-aaaa-bbbb-cccc-1234567890ab';
+        const sourceClip: Clip = {
+            id: clipId,
+            trackId: 't1',
+            name: 'Night-Ferry',
+            startBeat: 0,
+            endBeat: 32,
+            type: 'audio',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#000000',
+            locked: false,
+            muted: false,
+        };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [sourceClip] })],
+            selectedTrackId: null,
+        });
+        mocks.resolveZeroCrossingPosition.mockReturnValue({ beat: 16.000499999999995 });
+        mocks.prepareClipSplit.mockReturnValue({
+            adjustedMediaSplit: 16.000499999999995,
+            previous: {
+                trackId: 't1',
+                leftClip: sourceClip,
+                rightClip: null,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            next: {
+                trackId: 't1',
+                leftClip: { ...sourceClip, name: 'Night-Ferry (L)', endBeat: 16.000499999999995 },
+                rightClip: { ...sourceClip, id: 'right-clip', name: 'Night-Ferry (R)', startBeat: 16.000499999999995 },
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            rightClipId: 'right-clip',
+            targetNoteIds: [],
+        });
+
+        const description = handleSplitClip.describe({
+            type: 'splitClip',
+            payload: { clipId, beat: 16 },
+        });
+
+        expect(description.label).toBe('Split clip "Night-Ferry" at 5.1.1');
+        expect(description.label).not.toContain(clipId);
+        expect(description.label).not.toContain('near requested beat');
+        expect(description.label).not.toContain('16.000499999999995');
+    });
+
+    it('formats the split label using the active time signature meter', () => {
+        const emptyMidi = {
+            notes: { present: false, value: [] },
+            controlChanges: { present: false, value: [] },
+            pitchBends: { present: false, value: [] },
+        };
+        transportStore.set({
+            ...defaultTransportState,
+            timeSignatureNumerator: 3,
+            timeSignatureDenominator: 4,
+        });
+        const sourceClip: Clip = {
+            id: 'c-3-4',
+            trackId: 't1',
+            name: 'Waltz',
+            startBeat: 0,
+            endBeat: 16,
+            type: 'audio',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#000000',
+            locked: false,
+            muted: false,
+        };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [sourceClip] })],
+            selectedTrackId: null,
+        });
+        mocks.prepareClipSplit.mockReturnValue({
+            adjustedMediaSplit: 9,
+            previous: {
+                trackId: 't1',
+                leftClip: sourceClip,
+                rightClip: null,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            next: {
+                trackId: 't1',
+                leftClip: { ...sourceClip, name: 'Waltz (L)', endBeat: 9 },
+                rightClip: { ...sourceClip, id: 'right-clip', name: 'Waltz (R)', startBeat: 9 },
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            rightClipId: 'right-clip',
+            targetNoteIds: [],
+        });
+
+        const description = handleSplitClip.describe({
+            type: 'splitClip',
+            payload: { clipId: 'c-3-4', beat: 9 },
+        });
+
+        expect(description.label).toBe('Split clip "Waltz" at 4.1.1');
     });
 });

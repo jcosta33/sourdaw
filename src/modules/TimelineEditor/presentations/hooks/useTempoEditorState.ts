@@ -24,7 +24,7 @@ const defaultTempoMapState: TempoMapViewState = { changes: [] };
 
 /** What double-click reset restores the transport's *base* tempo to. */
 const DEFAULT_BASE_TEMPO = 120;
-const TEMPO_MAP_PANEL_WIDTH = 18 * 16;
+const TEMPO_MAP_PANEL_WIDTH = 22 * 16;
 const VIEWPORT_EDGE_GAP = 12;
 
 const useTempoMapState = (): TempoMapViewState => {
