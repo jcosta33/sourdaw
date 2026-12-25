@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { mountBrowserDisplayScaleHost, resetBrowserDisplayScaleForChildStartup } from './browserDisplayScaleHost';
+import { loadAppFonts } from './loadAppFonts';
 import { reloadApplication } from './reloadApplication';
 import { resolveAppComposition } from './resolveAppComposition';
 
@@ -92,7 +93,6 @@ async function renderApplication(): Promise<void> {
         import('react-dom/client'),
         import('./ApplicationFirstPaint'),
         import('./registerNotificationEventBus'),
-        import('./loadAppFonts'),
     ]).catch((error: unknown) => {
         window.dispatchEvent(new Event('sourdaw:initial-render-failed'));
         reportError(error);
@@ -100,11 +100,13 @@ async function renderApplication(): Promise<void> {
     if (renderingModules === undefined) {
         return;
     }
-    const [, { createRoot }, { ApplicationFirstPaint }, { registerNotificationEventBus }, { loadAppFonts }] =
-        renderingModules;
+    const [, { createRoot }, { ApplicationFirstPaint }, { registerNotificationEventBus }] = renderingModules;
     registerNotificationEventBus();
     const reactRoot = createRoot(root);
-    await loadAppFonts();
+    // Fonts are not essential to the first paint, so a failed load is logged and the paint goes ahead.
+    await loadAppFonts().catch((error: unknown) => {
+        logger.error(new Error('The application fonts failed to load', { cause: error }));
+    });
     reactRoot.render(<ApplicationFirstPaint />);
     // The identical specifiers preserve evaluated module identities; retry only
     // this graph's failed fetch, without replaying any startup work above.

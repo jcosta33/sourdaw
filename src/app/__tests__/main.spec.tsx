@@ -660,6 +660,19 @@ describe('app main composition', () => {
         );
     });
 
+    it('still renders the first paint and logs when the application fonts fail to load', async () => {
+        Reflect.set(window, 'sourdaw', {});
+        mocks.resolveAppComposition.mockReturnValue('application');
+        const fontFailure = new Error('font face failed');
+        mocks.loadAppFonts.mockRejectedValueOnce(fontFailure);
+
+        await import('../main');
+
+        await vi.waitFor(() => expect(mocks.render).toHaveBeenCalled());
+        expectFirstPaintRendered();
+        expect(mocks.logError).toHaveBeenCalledWith(expect.objectContaining({ cause: fontFailure }));
+    });
+
     it('renders only the fatal startup surface when a desktop document has no bridge', async () => {
         mocks.resolveAppComposition.mockReturnValue('desktop-startup-error');
         const rendered = observeNextRender();
