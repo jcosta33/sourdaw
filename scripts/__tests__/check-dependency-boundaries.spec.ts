@@ -3051,7 +3051,7 @@ describe('runCruise', () => {
                     spawn: () => ({ status: 1, signal: null, stdout: validCruiseJson, stderr: '' }),
                 }
             )
-        ).toThrow('dependency-cruiser failed with status 1');
+        ).toThrow(`dependency-cruiser failed with status 1: ${validCruiseJson}`);
     });
 
     it('reports status and trimmed stderr when exiting non-zero with empty stdout', () => {
@@ -3073,7 +3073,7 @@ describe('runCruise', () => {
                     spawn: () => ({ status: 137, signal: null, stdout: '', stderr: '' }),
                 }
             )
-        ).toThrow('dependency-cruiser failed with status 137');
+        ).toThrow(/^dependency-cruiser failed with status 137$/);
     });
 
     it('reports null status when both status and signal are null without error', () => {
@@ -3199,5 +3199,49 @@ describe('runCruise', () => {
                 }
             )
         ).toThrow('dependency-cruiser failed with status 1: crash detail');
+    });
+
+    it('truncates oversized error detail to 4096 characters with a suffix', () => {
+        const longStdout = 'x'.repeat(4200);
+        let thrown: unknown;
+        try {
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 1, signal: null, stdout: longStdout, stderr: '' }),
+                }
+            );
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(Error);
+        const message = (thrown as Error).message;
+        expect(message).toContain('status 1');
+        expect(message).toContain('x'.repeat(4096));
+        expect(message).toContain('... [truncated 104 chars]');
+        expect(message).not.toContain('x'.repeat(4097));
+    });
+
+    it('rejects a signaled exit even when status is 0 and stdout contains valid JSON', () => {
+        expect(() =>
+            runCruise(
+                {},
+                {
+                    spawn: () => ({ status: 0, signal: 'SIGTERM', stdout: validCruiseJson, stderr: '' }),
+                }
+            )
+        ).toThrow(`dependency-cruiser failed with signal SIGTERM (status 0): ${validCruiseJson}`);
+    });
+
+    it('parses valid JSON on status 0 even when stderr has warnings', () => {
+        const result = runCruise(
+            {},
+            {
+                spawn: () => ({ status: 0, signal: null, stdout: validCruiseJson, stderr: 'warning: something\n' }),
+            }
+        );
+
+        expect(result).toEqual(validCruise);
     });
 });

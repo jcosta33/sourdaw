@@ -2488,6 +2488,16 @@ function depcruiseBin() {
     return existsSync(localBinary) ? localBinary : 'depcruise';
 }
 
+const maxCruiseErrorDetailChars = 4096;
+
+function formatCruiseErrorDetail(stderr, stdout) {
+    const detail = stderr.trim() || stdout.trim();
+    if (detail.length <= maxCruiseErrorDetailChars) {
+        return detail;
+    }
+    return `${detail.slice(0, maxCruiseErrorDetailChars)}... [truncated ${detail.length - maxCruiseErrorDetailChars} chars]`;
+}
+
 export function runCruise(gate, { spawn = spawnSync } = {}) {
     const args = ['src'];
     if (gate.config) {
@@ -2512,7 +2522,7 @@ export function runCruise(gate, { spawn = spawnSync } = {}) {
         const outcome = result.signal
             ? `signal ${result.signal} (status ${String(result.status)})`
             : `status ${String(result.status)}`;
-        const detail = stderr.trim() || stdout.trim();
+        const detail = formatCruiseErrorDetail(stderr, stdout);
         const message = detail
             ? `dependency-cruiser failed with ${outcome}: ${detail}`
             : `dependency-cruiser failed with ${outcome}`;
@@ -2521,7 +2531,7 @@ export function runCruise(gate, { spawn = spawnSync } = {}) {
 
     const jsonStart = stdout.indexOf('{');
     if (jsonStart < 0) {
-        const detail = stderr.trim() || stdout.trim();
+        const detail = formatCruiseErrorDetail(stderr, stdout);
         const message = detail
             ? `dependency-cruiser produced no JSON (status ${String(result.status)}): ${detail}`
             : `dependency-cruiser produced no JSON (status ${String(result.status)})`;
