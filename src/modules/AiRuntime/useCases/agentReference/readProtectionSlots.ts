@@ -2,6 +2,7 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectR
 import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
 import { colonProtectionSlot } from './readColonProtectionSlot';
 import { protectionSlotContext } from './readProtectionSlotContext';
+import { staySlot } from './readStaySlot';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** Where an explicit protection clause sits in a request: the references it protects and how it was closed. */
@@ -92,6 +93,7 @@ const closerPattern = new RegExp(String.raw`\b(?:${CLOSER_WORDS})\b`, 'giu');
 const closerAtStartPattern = new RegExp(String.raw`^(?:${CLOSER_WORDS})\b`, 'iu');
 const listJoinerAtStartPattern = /^(?:and|or|plus)\b/iu;
 const objectStartPattern = new RegExp(String.raw`^[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
+const memberTextPattern = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 /** What separates the members of a protection list. */
 export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
 const headlessCloserPattern = new RegExp(
@@ -120,13 +122,12 @@ const STAY_OR_PROTECTION_VERB = new RegExp(String.raw`\b(?:${STAY_VERB}|${PROTEC
 const STAY_VERB_BEFORE = new RegExp(String.raw`\s+${STAY_VERB}(?:\s+${INTENSIFIER_WORDS})?\s*$`, 'iu');
 /** A piece that opens on a protection verb is a title-cased request the verb readers skipped, not a subject. */
 const OPENS_WITH_PROTECTION_VERB = new RegExp(String.raw`^\s*${PROTECTION_VERB}\b`, 'iu');
-const LAST_WITH = /\bwith\s+(?![\s\S]*\bwith\s)/iu;
 
 type StartKind = 'verb' | 'prohibition' | 'carve-out';
 type Event = {
     index: number;
     end: number;
-    kind: StartKind | 'cut' | 'instruction';
+    kind: StartKind | 'cut' | 'instruction' | 'let-stay';
     /** Where the text before the event ends: a bare `and` that joins it to the clause before belongs to the cut. */
     cutAt: number;
 };
@@ -137,6 +138,8 @@ type Piece = {
     memberSeparators: Range[];
     /** The stretch before this piece that the `then` cut opening it ended, when one did. */
     skipped: Range | null;
+    /** End of the opening `let` token when a `let-stay` event started this piece. */
+    letEnd: number | null;
 };
 export type Slot = {
     /** What opened the clause: a protection verb, a prohibition ("without touching"), a carve-out, or nothing. */
@@ -161,6 +164,8 @@ export type Slot = {
     otherwise: boolean;
     /** For a slot with no opening words, the stretch its subject reading skipped (after `then`, `with`, `together with`). */
     skipped: Range | null;
+    /** Whether a `let` opener introduced this headless stay slot. */
+    letOpened?: boolean;
 };
 export type Range = { start: number; end: number };
 
@@ -291,7 +296,21 @@ function collectEvents(masked: string, names: readonly Range[]): Event[] {
         kind: 'instruction' as const,
         cutAt: joiningAndStart(masked, match.index),
     })).filter((cut) => !insideStart(cut.index) && opensInstruction(masked, cut.index));
-    return [...starts, ...cuts, ...instructions].toSorted(
+    const baseEvents = [...starts, ...cuts, ...instructions].toSorted(
+        (left, right) => left.index - right.index || right.end - left.end
+    );
+    const letStayEvents: Event[] = staySlot.collectLetStayEvents({
+        masked,
+        events: baseEvents,
+        clauseEndAfter,
+        insideStart,
+        opensTitleCasedPhrase: (text, index) => opensTitleCasedPhrase(text, index, names),
+        opensInstruction,
+        joiningAndStart,
+        findHeadlessCloser,
+        stayVerbBefore: STAY_VERB_BEFORE,
+    });
+    return [...baseEvents, ...letStayEvents].toSorted(
         (left, right) => left.index - right.index || right.end - left.end
     );
 }
@@ -347,40 +366,16 @@ function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead
 
 /** The text cut at boundaries, instruction verbs and conjunctions, and before every protection start. */
 function splitPieces(masked: string, names: readonly Range[]): Piece[] {
-    const pieces: Piece[] = [];
-    let cursor = 0;
-    let lead: Piece['lead'] = null;
-    let memberSeparators: Range[] = [];
-    let skipped: Range | null = null;
-    for (const event of collectEvents(masked, names)) {
-        if (event.index < cursor) {
-            continue;
-        }
-        if (continuesOpenProtection(masked, event, lead)) {
-            continue;
-        }
-        if (
-            event.kind === 'cut' &&
-            masked.slice(event.index, event.end).toLowerCase() === 'then' &&
-            lead?.kind === 'verb' &&
-            findCloser(masked, lead.end, event.index, closerPattern, lead.text) === null
-        ) {
-            memberSeparators.push({ start: event.index, end: event.end });
-            continue;
-        }
-        pieces.push({ start: cursor, end: Math.max(cursor, event.cutAt), lead, memberSeparators, skipped });
-        skipped = protectionSlotContext.afterThenCut(masked, pieces, event);
-        memberSeparators = [];
-        if (event.kind === 'cut' || event.kind === 'instruction') {
-            cursor = event.end;
-            lead = null;
-        } else {
-            cursor = event.index;
-            lead = { kind: event.kind, end: event.end, text: masked.slice(event.index, event.end) };
-        }
-    }
-    pieces.push({ start: cursor, end: masked.length, lead, memberSeparators, skipped });
-    return pieces;
+    return staySlot.splitPieces({
+        masked,
+        events: collectEvents(masked, names),
+        continuesOpenProtection,
+        findVerbCloser: (text, from, end, verb) => findCloser(text, from, end, closerPattern, verb),
+        statesAction,
+        hasMemberText: (text) => memberTextPattern.test(text),
+        findHeadlessCloser,
+        afterThenCut: protectionSlotContext.afterThenCut,
+    });
 }
 
 type Closer = Range & { word: string };
@@ -479,20 +474,22 @@ function continuesList(between: string): boolean {
     return members.length > 0 && TRAILING_FILLER.test(lead) && !members.some(statesAction);
 }
 
+function findHeadlessCloser(masked: string, from: number, end: number): Closer | null {
+    return findCloser(masked, from, end, headlessCloserPattern, HEADLESS);
+}
+
 /**
- * The closer that ends a verb-led slot. A closed member followed by a separator and another member that closes
- * under its own rules continues the list, so the slot ends at the last such closer.
+ * The closer that ends a list slot. A closed member followed by a separator and another member that closes under the
+ * same pattern continues the list, so the slot ends at the last such closer.
  */
-function findLastListCloser(masked: string, from: number, end: number, verb: string): Closer | null {
-    let last = findCloser(masked, from, end, closerPattern, verb);
-    while (last !== null) {
-        const next = findCloser(masked, last.end, end, closerPattern, verb);
-        if (next === null || !continuesList(masked.slice(last.end, next.start))) {
-            return last;
-        }
-        last = next;
-    }
-    return null;
+function findLastListCloser(masked: string, from: number, end: number, pattern: RegExp, verb: string): Closer | null {
+    return staySlot.findLastListCloser({
+        masked,
+        from,
+        end,
+        findCloser: (text, start, stop) => findCloser(text, start, stop, pattern, verb),
+        continuesList,
+    });
 }
 
 function readSlot(
@@ -502,24 +499,17 @@ function readSlot(
     const { lead } = piece;
     const shared = { memberSeparators: piece.memberSeparators, exempts: false, otherwise: false };
     if (lead === null) {
-        const closer = findCloser(masked, piece.start, piece.end, headlessCloserPattern, HEADLESS);
-        if (closer === null || OPENS_WITH_PROTECTION_VERB.test(masked.slice(piece.start, piece.end))) {
-            return null;
-        }
-        const before = masked.slice(piece.start, closer.start);
-        const withEnd = LAST_WITH.exec(before);
-        const start = piece.start + (withEnd === null ? 0 : withEnd.index + withEnd[0].length);
-        const end = closer.start - (STATE_VERBS.exec(before)?.[0].length ?? 0);
-        return {
-            ...shared,
-            start,
-            end: Math.max(start, end),
-            completeRange: readCompleteRange(masked, piece, closer, true),
-            strict: true,
-            closer: closer.word,
-            closerRange: { start: closer.start, end: closer.end },
-            skipped: protectionSlotContext.skippedThrough(piece, start),
-        };
+        return staySlot.readHeadlessStaySlot({
+            masked,
+            piece,
+            stateVerbs: STATE_VERBS,
+            opensWithProtectionVerb: (text) => OPENS_WITH_PROTECTION_VERB.test(text),
+            findHeadlessCloser,
+            findLastHeadlessCloser: (text, from, end) =>
+                findLastListCloser(text, from, end, headlessCloserPattern, HEADLESS),
+            readCompleteRange,
+            skippedThrough: protectionSlotContext.skippedThrough,
+        });
     }
     if (lead.kind === 'carve-out') {
         return {
@@ -544,7 +534,7 @@ function readSlot(
             closerRange: colonProtectionSlot.readCloserRange(closer),
         };
     }
-    const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
+    const closer = findLastListCloser(masked, lead.end, piece.end, closerPattern, lead.text);
     return {
         ...shared,
         start: lead.end,
