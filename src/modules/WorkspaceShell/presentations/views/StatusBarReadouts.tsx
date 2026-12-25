@@ -34,7 +34,8 @@ export const LastActionReadout = ({ className }: { className: string }): ReactEl
     return <span className={className}>Last: {lastAction.label}</span>;
 };
 
-export const UndoHistoryButton = (): ReactElement => {
+/** `onToggle` tells the surface holding the key that the panel was toggled. */
+export const UndoHistoryButton = ({ onToggle }: { onToggle: () => void }): ReactElement => {
     const { undoCount } = useUndoState();
     const words = `${String(undoCount)} undo${undoCount !== 1 ? 's' : ''}`;
     return (
@@ -43,7 +44,10 @@ export const UndoHistoryButton = (): ReactElement => {
             size="sm"
             // As wide as its words, so that the last action stays beside it.
             className="h-7 w-auto"
-            onClick={toggleUndoHistory}
+            onClick={() => {
+                toggleUndoHistory();
+                onToggle();
+            }}
             aria-label={`${words}. Toggle undo history panel`}
             title="Undo history"
         >

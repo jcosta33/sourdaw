@@ -475,6 +475,32 @@ describe('StatusBar', () => {
             fireEvent.click(screen.getByLabelText(/Toggle undo history panel$/));
             expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
         });
+
+        it('closes the card from the keyboard and hands focus back to the audio key', async () => {
+            renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+            const undo = screen.getByRole('button', { name: /Toggle undo history panel$/ });
+            undo.focus();
+            expect(undo).toHaveFocus();
+
+            // A native button turns Enter into a click with no pointer behind it.
+            fireEvent.click(undo, { detail: 0 });
+
+            expect(screen.queryByRole('dialog', { name: 'Audio status' })).not.toBeInTheDocument();
+            expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
+            await waitFor(() => expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveFocus());
+        });
+
+        it('leaves the card open when the licenses row is pressed', () => {
+            const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+            renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Third-party licenses' }));
+
+            expect(screen.getByRole('dialog', { name: 'Audio status' })).toBeInTheDocument();
+            open.mockRestore();
+        });
     });
 
     describe('collaboration key', () => {
