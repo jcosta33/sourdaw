@@ -40,8 +40,9 @@ Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added
 
 These rules bind shared tokens and new work. Older shared styles do not all follow them yet, and being absent from the list below is no proof that a style follows them. The main groups that differ are:
 
-- Menus, popovers and tooltips (`daw-floating-surface`): the same plate gradient as a sheet, with one hairline border in `--color-edge-sheet` and the sheet shadow (`--shadow-sheet-menu`, `--shadow-sheet-tooltip`).
-- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge and shadow. The workspace size does not use `--surface-raised`.
+- Menus (`daw-floating-surface` with the shared menu shape in `src/utils/Styles/menuShape.ts`): the same plate gradient as a sheet, with a hairline border in `--color-edge-menu` (the sheet edge in dark, transparent in light) and a flat ring and offset shadow (`--shadow-sheet-menu`).
+- Popovers (`daw-floating-surface`) take the menu edge and shadow. Tooltips keep the sheet edge (`--sheet-edge: var(--color-edge-sheet)`) with `--shadow-sheet-tooltip`.
+- Dialogs: `daw-floating-surface` with `--shadow-sheet-dialog`, the sheet's own edge (`--sheet-edge: var(--color-edge-sheet)`) and shadow. The workspace size does not use `--surface-raised`.
 - Inlays: `daw-inset-surface` lays the inset tint (`--inset-tint-top`, `--inset-tint-bottom`) over the well tone. That tint is set in light only; `daw-control-strip` keeps its own faint tint. `daw-empty-state-surface` is filled a step lighter.
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 

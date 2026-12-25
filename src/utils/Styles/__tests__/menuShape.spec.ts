@@ -1,0 +1,31 @@
+import { describe, it, expect } from 'vitest';
+
+import {
+    MENU_CONTROL_ROW_CLASS_NAME,
+    MENU_ENTRY_CLASS_NAME,
+    MENU_MARGIN_SLOT_CLASS_NAME,
+    MENU_PANEL_CLASS_NAME,
+    MENU_SEPARATOR_CLASS_NAME,
+} from '../menuShape';
+
+describe('menuShape', () => {
+    it('insets a panel 5px so its 4px padding plus the 1px border matches the drawn sheet', () => {
+        expect(MENU_PANEL_CLASS_NAME).toBe('rounded-[5px] p-1');
+    });
+
+    it('gives every entry the same height and label start, ticked or not', () => {
+        expect(MENU_ENTRY_CLASS_NAME).toBe('relative min-h-[26px] rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs');
+    });
+
+    it('places the tick or icon slot in the left margin, vertically centred, 12px wide', () => {
+        expect(MENU_MARGIN_SLOT_CLASS_NAME).toBe('absolute left-[7px] top-1/2 size-3 -translate-y-1/2');
+    });
+
+    it('draws separators as one hairline with no shadow bevel', () => {
+        expect(MENU_SEPARATOR_CLASS_NAME).toBe('-mx-1 my-[5px] h-px bg-border-soft');
+    });
+
+    it('lays out a control row at the same label start as an entry', () => {
+        expect(MENU_CONTROL_ROW_CLASS_NAME).toBe('flex h-8 items-center gap-2.5 pl-[26px] pr-2');
+    });
+});

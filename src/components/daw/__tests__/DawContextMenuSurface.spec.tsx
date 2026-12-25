@@ -35,6 +35,19 @@ describe('DawContextMenuSurface', () => {
         expect(screen.getByRole('menu')).toHaveFocus();
     });
 
+    it('draws the menu panel with the shared menu shape', () => {
+        render(
+            <DawContextMenuSurface role="menu" x={10} y={20}>
+                <span>Item</span>
+            </DawContextMenuSurface>
+        );
+
+        const menu = screen.getByRole('menu');
+        expect(menu).toHaveClass('rounded-[5px]', 'p-1');
+        expect(menu).not.toHaveClass('rounded-lg');
+        expect(menu).not.toHaveClass('py-1');
+    });
+
     it('draws a keyboard focus ring on the menu surface', () => {
         render(
             <DawContextMenuSurface role="menu" x={10} y={20}>

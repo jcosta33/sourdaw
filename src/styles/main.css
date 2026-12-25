@@ -218,8 +218,9 @@
        sits on that solid colour, so what lies behind the sheet never shows through the edge. */
     background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
     background-clip: padding-box, border-box;
-    border: 1px solid var(--color-edge-sheet);
-    border-top-color: var(--color-edge-sheet);
+    /* The edge is the menu edge unless a dialog or tooltip sets --sheet-edge. Forced colours keep the 1px border. */
+    border: 1px solid var(--sheet-edge, var(--color-edge-menu));
+    border-top-color: var(--sheet-edge, var(--color-edge-menu));
     box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
