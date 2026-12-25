@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     mountBrowserDisplayScaleHost: vi.fn(),
     reloadApplication: vi.fn(),
     loadApp: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    loadAppFonts: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     importRejections: [] as unknown[],
     render: vi.fn<(element: unknown) => void>(),
     resetBrowserDisplayScaleForChildStartup: vi.fn(),
@@ -139,6 +140,8 @@ vi.mock('../clearInheritedRetrospectiveCaptureArm', () => ({
 }));
 
 vi.mock('../reloadApplication', () => ({ reloadApplication: mocks.reloadApplication }));
+
+vi.mock('../loadAppFonts', () => ({ loadAppFonts: mocks.loadAppFonts }));
 
 vi.mock('../registerDeviceEnginePorts', () => ({ registerDeviceEnginePorts: vi.fn() }));
 vi.mock('../registerSupportingServicePorts', () => ({ registerSupportingServicePorts: vi.fn() }));
@@ -630,6 +633,31 @@ describe('app main composition', () => {
             throw new Error('The log or the terminal render did not run');
         }
         expect(logOrder).toBeLessThan(terminalRenderOrder);
+    });
+
+    it('holds the first React render until the application fonts have loaded', async () => {
+        Reflect.set(window, 'sourdaw', {});
+        mocks.resolveAppComposition.mockReturnValue('application');
+        const fontGate = deferredGate();
+        mocks.loadAppFonts.mockReturnValueOnce(fontGate.promise);
+
+        const mainImport = import('../main');
+
+        await vi.waitFor(() => expect(mocks.loadAppFonts).toHaveBeenCalledOnce());
+        await new Promise<void>((resolve) => {
+            setTimeout(resolve, 0);
+        });
+        expect(mocks.render).not.toHaveBeenCalled();
+
+        fontGate.release();
+        await mainImport;
+        await vi.waitFor(() => expect(mocks.render).toHaveBeenCalled());
+        expectFirstPaintRendered();
+        await vi.waitFor(() =>
+            expect(
+                mocks.render.mock.calls.some(([element]) => isValidElement(element) && element.type === mocks.App)
+            ).toBe(true)
+        );
     });
 
     it('renders only the fatal startup surface when a desktop document has no bridge', async () => {
