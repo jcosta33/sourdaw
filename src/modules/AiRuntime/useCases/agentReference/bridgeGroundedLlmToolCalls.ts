@@ -180,6 +180,7 @@ import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOu
 import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
+import { orderByRequestMention } from './groundingStrategies/orderByRequestMention';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
@@ -4323,27 +4324,6 @@ function groundStatedRange(
         return getValueMismatchReason('range');
     }
     return null;
-}
-
-/**
- * A grounded source set in the order the request names its members, never the order the provider
- * listed them: the set reading checks membership only, so the provider's order would otherwise
- * become the command's.
- */
-function orderByRequestMention(ids: unknown, prompt: string, context: ProjectContext): unknown {
-    if (!Array.isArray(ids)) {
-        return ids;
-    }
-    const firstMention = (id: unknown): number => {
-        const track = context.tracks.find((candidate) => candidate.id === id);
-        const positions = (track ? [track.id, track.name] : [])
-            .map((reference) =>
-                new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(reference)}(?![\\p{L}\\p{N}])`, 'iu').exec(prompt)
-            )
-            .flatMap((match) => (match === null ? [] : [match.index]));
-        return positions.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...positions);
-    };
-    return ids.toSorted((left, right) => firstMention(left) - firstMention(right));
 }
 
 function resolveAgentReferenceArray({
