@@ -108,10 +108,14 @@ function conflictedRedo(blocked: true | undefined): RedoOutcome {
 /** A refused preparation is a blocked refusal; every other failure is the replay's own. */
 async function runPreparedRedo(
     entries: readonly UndoEntry[],
+    startEpoch: number,
     replay: () => Promise<RedoOutcome>
 ): Promise<RedoOutcome> {
     try {
-        return await runPreparedUndoReplay({ entries }, replay);
+        return await runPreparedUndoReplay({ entries }, replay, {
+            startEpoch,
+            onStale: () => ({ status: 'not-applied' }),
+        });
     } catch (error) {
         if (error instanceof AppActionBlockedError) {
             return conflictedRedo(true);
@@ -120,11 +124,11 @@ async function runPreparedRedo(
     }
 }
 
-function executeActionGroupRedo(entries: readonly UndoEntry[]): Promise<RedoOutcome> {
-    return runPreparedRedo(entries, () => replayActionGroupRedo(entries));
+function executeActionGroupRedo(entries: readonly UndoEntry[], startEpoch: number): Promise<RedoOutcome> {
+    return runPreparedRedo(entries, startEpoch, () => replayActionGroupRedo(entries, startEpoch));
 }
 
-async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<RedoOutcome> {
+async function replayActionGroupRedo(entries: readonly UndoEntry[], startEpoch: number): Promise<RedoOutcome> {
     if (!entries.every(isActionEntry)) {
         return { status: 'not-applied' };
     }
@@ -139,7 +143,7 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<Red
     let committed = false;
     options.onCommitted = (committedActions) => {
         committed = committedActions.length > 0;
-        if (entries[0]?.source !== 'ai') {
+        if (entries[0]?.source !== 'ai' && getUndoHistoryEpoch() === startEpoch) {
             recordCommittedGroupActions(entries, committedActions);
         }
     };
@@ -149,6 +153,23 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<Red
     }
     if (result.status === 'rejected' || result.status === 'failed') {
         throw new Error(`Grouped redo failed: ${result.reason}`);
+    }
+    if (getUndoHistoryEpoch() !== startEpoch) {
+        if (result.status === 'ambiguous') {
+            return {
+                status: 'committed',
+                committed: true,
+                error: new AppActionCommittedError('appActionBatch', new Error(result.reason)),
+            };
+        }
+        if (result.status === 'committed-with-warning') {
+            return {
+                status: 'committed',
+                committed: true,
+                error: new AppActionCommittedError('appActionBatch', new Error(result.warning)),
+            };
+        }
+        return { status: 'not-applied' };
     }
 
     // Every write the batch made is live, whatever its bookkeeping outcome, so the
@@ -174,11 +195,11 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[]): Promise<Red
     return { status: 'applied', committed };
 }
 
-function executeRedo(entry: UndoEntry): Promise<RedoOutcome> {
-    return runPreparedRedo([entry], () => replayRedo(entry));
+function executeRedo(entry: UndoEntry, startEpoch: number): Promise<RedoOutcome> {
+    return runPreparedRedo([entry], startEpoch, () => replayRedo(entry, startEpoch));
 }
 
-async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
+async function replayRedo(entry: UndoEntry, startEpoch: number): Promise<RedoOutcome> {
     if (entry.kind === 'callback') {
         if (!runCallbackTransition(entry.redo, REDO_NOT_APPLIED, { entry })) {
             return { status: 'not-applied' };
@@ -196,7 +217,7 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
     let committed = false;
     options.onCommitted = () => {
         committed = true;
-        if (entry.source !== 'ai') {
+        if (entry.source !== 'ai' && getUndoHistoryEpoch() === startEpoch) {
             recordAction(entry.action);
         }
     };
@@ -211,6 +232,9 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
             return { status: 'conflict' };
         }
         if (error instanceof AppActionCommittedError) {
+            if (getUndoHistoryEpoch() !== startEpoch) {
+                return { status: 'committed', committed: true, error };
+            }
             // Every path that reports a committed error did so after the write landed, so
             // the entry's inverse reconciles against live state before this outcome is
             // reported — the ordinary path's own reconcile below, and the grouped path's,
@@ -222,6 +246,9 @@ async function replayRedo(entry: UndoEntry): Promise<RedoOutcome> {
         throw error;
     }
 
+    if (getUndoHistoryEpoch() !== startEpoch) {
+        return { status: 'not-applied' };
+    }
     const reconciliationError = reconcileAfterRedo(entry);
     if (reconciliationError) {
         return { status: 'committed', committed, error: reconciliationError };
@@ -359,7 +386,9 @@ async function stepOverConflictedRedoOrSettle({
         return { headConsumed: false };
     }
 
-    const outcome = next.head.groupId ? await executeActionGroupRedo(next.entries) : await executeRedo(next.head);
+    const outcome = next.head.groupId
+        ? await executeActionGroupRedo(next.entries, startEpoch)
+        : await executeRedo(next.head, startEpoch);
     if (getUndoHistoryEpoch() !== startEpoch) {
         return handleStaleRedoOutcome(outcome);
     }
@@ -454,7 +483,7 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
                 groupEntries.push(candidate);
             }
             if (groupEntries.every(isActionEntry)) {
-                const outcome = await executeActionGroupRedo(groupEntries);
+                const outcome = await executeActionGroupRedo(groupEntries, startEpoch);
                 if (getUndoHistoryEpoch() !== startEpoch) {
                     return handleStaleRedoOutcome(outcome);
                 }
@@ -484,7 +513,7 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
             }
         }
 
-        const outcome = await executeRedo(entry);
+        const outcome = await executeRedo(entry, startEpoch);
         if (getUndoHistoryEpoch() !== startEpoch) {
             return handleStaleRedoOutcome(outcome);
         }

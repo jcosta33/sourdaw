@@ -73,9 +73,17 @@ async function revertActionGroupsAtomicallyImpl(
     };
     const outcome = await executeActionGroupUndo(entries, {
         ...options,
+        startEpoch,
         onCommitted: finalizeHistory,
         onAmbiguousCommit: finalizeHistory,
     });
+    if (getUndoHistoryEpoch() !== startEpoch) {
+        return {
+            status: 'refused',
+            reason: 'not-applied',
+            detail: 'The undo history changed before the group could be reverted',
+        };
+    }
     if (outcome.status === 'conflict') {
         return {
             status: 'refused',

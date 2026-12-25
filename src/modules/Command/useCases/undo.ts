@@ -147,8 +147,10 @@ async function undoEntriesNewestFirst(entries: readonly UndoEntry[], startEpoch:
         return { status: 'conflict', retained: entries };
     }
     try {
-        return await runPreparedUndoReplay({ entries }, () =>
-            replayEntriesNewestFirst(entries, oldestLegacyTrimIndex, startEpoch)
+        return await runPreparedUndoReplay(
+            { entries },
+            () => replayEntriesNewestFirst(entries, oldestLegacyTrimIndex, startEpoch),
+            { startEpoch, onStale: () => ({ status: 'inert' }) }
         );
     } catch (error) {
         if (error instanceof AppActionBlockedError) {
@@ -234,6 +236,7 @@ async function undoCandidate(candidate: UndoCandidate, startEpoch: number): Prom
 
     let applied = false;
     const outcome = await executeActionGroupUndo(candidate.entries, {
+        startEpoch,
         onCommitted: (actions) => {
             applied = actions.length > 0;
         },

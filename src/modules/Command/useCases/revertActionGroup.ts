@@ -78,41 +78,52 @@ async function revertActionGroupImpl(groupId: string): Promise<void> {
         throw new AppActionConflictError('trimClipStart', 'A callback prefix cannot prove the legacy trim coordinates');
     }
 
-    const { revertedEntries, failure } = await runPreparedUndoReplay({ entries: groupEntries }, async () => {
-        const revertedEntries: UndoEntry[] = [];
-        let failure: unknown;
-        for (let index = groupEntries.length - 1; index >= 0; index--) {
-            if (getUndoHistoryEpoch() !== startEpoch) {
-                break;
-            }
-            const entry = groupEntries[index]!;
-            try {
-                const remainingInverses = groupEntries
-                    .slice(0, index + 1)
-                    .reverse()
-                    .flatMap((candidate) =>
-                        isActionEntry(candidate) && candidate.inverseAction ? [candidate.inverseAction] : []
-                    );
-                let authorizeReplay: (() => string | null) | undefined;
-                if (hasLegacyTrim) {
-                    authorizeReplay = () => getLegacyInverseReplayFailure(remainingInverses, 'revertActionGroup');
-                }
-                if (await replayEntryInverse(entry, authorizeReplay)) {
-                    revertedEntries.unshift(entry);
-                }
+    const { revertedEntries, failure } = await runPreparedUndoReplay(
+        { entries: groupEntries },
+        async () => {
+            const revertedEntries: UndoEntry[] = [];
+            let failure: unknown;
+            for (let index = groupEntries.length - 1; index >= 0; index--) {
                 if (getUndoHistoryEpoch() !== startEpoch) {
                     break;
                 }
-            } catch (error) {
-                if (isAppActionCommittedError(error)) {
-                    revertedEntries.unshift(entry);
+                const entry = groupEntries[index]!;
+                try {
+                    const remainingInverses = groupEntries
+                        .slice(0, index + 1)
+                        .reverse()
+                        .flatMap((candidate) =>
+                            isActionEntry(candidate) && candidate.inverseAction ? [candidate.inverseAction] : []
+                        );
+                    let authorizeReplay: (() => string | null) | undefined;
+                    if (hasLegacyTrim) {
+                        authorizeReplay = () => getLegacyInverseReplayFailure(remainingInverses, 'revertActionGroup');
+                    }
+                    if (await replayEntryInverse(entry, authorizeReplay)) {
+                        revertedEntries.unshift(entry);
+                    }
+                    if (getUndoHistoryEpoch() !== startEpoch) {
+                        break;
+                    }
+                } catch (error) {
+                    if (isAppActionCommittedError(error)) {
+                        revertedEntries.unshift(entry);
+                    }
+                    failure = error;
+                    break;
                 }
-                failure = error;
-                break;
             }
+            return { revertedEntries, failure };
+        },
+        { startEpoch, onStale: () => ({ revertedEntries: [], failure: undefined }) }
+    );
+
+    if (getUndoHistoryEpoch() !== startEpoch) {
+        if (isAppActionCommittedError(failure)) {
+            throw failure;
         }
-        return { revertedEntries, failure };
-    });
+        return;
+    }
 
     commitRevertedEntries(revertedEntries, { startEpoch, startEditEpoch, initialPast: state.past });
     if (failure !== undefined) {
