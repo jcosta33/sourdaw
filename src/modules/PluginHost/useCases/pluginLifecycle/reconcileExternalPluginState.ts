@@ -19,7 +19,11 @@ import {
 import { activationFailureMessage } from './activationFailureMessage';
 import { clearExternalPluginRemoteStateNotice } from './clearExternalPluginRemoteStateNotice';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
-import { externalPluginActivationEpoch, externalPluginActivationTasks } from './externalPluginActivationTasks';
+import {
+    externalPluginActivationEpoch,
+    externalPluginActivationOutcomes,
+    externalPluginActivationTasks,
+} from './externalPluginActivationTasks';
 import { NO_ENGINE_MESSAGE } from './externalPluginNoEngineMessage';
 import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
@@ -69,6 +73,14 @@ function isSameGenerationChunk(
     return entry?.authorityToken === token && entry.stateChunk === stateChunk;
 }
 
+function isConflictNoticeForChunk(
+    entry: Readonly<{ stateChunk: string; authorityToken: object; outcome: 'conflict' | 'not-applied' }> | undefined,
+    token: object,
+    stateChunk: string
+): boolean {
+    return entry?.outcome === 'conflict' && isSameGenerationChunk(entry, token, stateChunk);
+}
+
 /**
  * Reconcile a collaborator's received `externalStateChunk` with a loaded native
  * plugin instance. Untouched instances apply the incoming chunk and advance the
@@ -82,6 +94,11 @@ export async function reconcileExternalPluginState({
     stateChunk,
     isCurrentStateChunk,
 }: ReconcileExternalPluginStateInput): Promise<ReconcileExternalPluginStateResult> {
+    if (!stateChunk) {
+        clearExternalPluginRemoteStateNotice(instanceId);
+        return 'already-current';
+    }
+
     const isChunkCurrent = () => isCurrentStateChunk?.() ?? true;
 
     const pendingActivation = externalPluginActivationTasks.get(instanceId);
@@ -92,9 +109,6 @@ export async function reconcileExternalPluginState({
         }
     }
 
-    if (!stateChunk) {
-        return 'already-current';
-    }
     if (!loadedExternalInstances.has(instanceId)) {
         return 'not-loaded';
     }
@@ -105,7 +119,7 @@ export async function reconcileExternalPluginState({
             clearExternalPluginRemoteStateNotice(instanceId);
             return 'already-current';
         }
-        if (isSameGenerationChunk(externalPluginRemoteStateMessages.get(instanceId), initialToken, stateChunk)) {
+        if (isConflictNoticeForChunk(externalPluginRemoteStateMessages.get(instanceId), initialToken, stateChunk)) {
             return 'conflict';
         }
     } else if (isSameGenerationChunk(failedExternalPluginRestoreChunks.get(instanceId), initialToken, stateChunk)) {
@@ -130,7 +144,7 @@ export async function reconcileExternalPluginState({
                 clearExternalPluginRemoteStateNotice(instanceId);
                 return 'already-current';
             }
-            if (isSameGenerationChunk(externalPluginRemoteStateMessages.get(instanceId), token, stateChunk)) {
+            if (isConflictNoticeForChunk(externalPluginRemoteStateMessages.get(instanceId), token, stateChunk)) {
                 return 'conflict';
             }
         } else if (isSameGenerationChunk(failedExternalPluginRestoreChunks.get(instanceId), token, stateChunk)) {
@@ -142,10 +156,10 @@ export async function reconcileExternalPluginState({
         const isStillOwned = (): boolean =>
             externalPluginActivationEpoch.current === epoch && loadedExternalInstances.has(instanceId);
 
-        const writeRemoteNotice = (message: string): void => {
+        const writeRemoteNotice = (message: string, outcome: 'conflict' | 'not-applied'): void => {
             const previous = externalPluginRemoteStateMessages.get(instanceId);
             const alreadyWarned = isSameGenerationChunk(previous, token, stateChunk);
-            externalPluginRemoteStateMessages.set(instanceId, { stateChunk, authorityToken: token, message });
+            externalPluginRemoteStateMessages.set(instanceId, { stateChunk, authorityToken: token, message, outcome });
 
             const entry = externalPluginActivationStore.value?.byInstanceId[instanceId];
             if (entry?.status === 'active' && (entry.message === undefined || entry.message === previous?.message)) {
@@ -159,16 +173,24 @@ export async function reconcileExternalPluginState({
         };
 
         const applyIncomingChunk = async (): Promise<ReconcileExternalPluginStateResult> => {
+            const hadRestoreFailure = externalPluginRestoreFailures.has(instanceId);
             externalPluginStateCaptureAuthority.invalidate(instanceId);
+            const applyToken = externalPluginStateCaptureAuthority.current(instanceId);
+            const isApplyStillCurrent = (): boolean =>
+                isStillOwned() &&
+                !externalPluginActivationTasks.has(instanceId) &&
+                externalPluginStateCaptureAuthority.isCurrent(instanceId, applyToken);
+
             try {
                 await setPluginState(instanceId, base64ToBytes(stateChunk));
             } catch (error) {
-                if (!isStillOwned()) {
+                if (!isApplyStillCurrent()) {
                     return 'superseded';
                 }
                 const reason = failureText(error);
                 const message = activationFailureMessage(displayName, reason);
                 markExternalPluginRestoreFailure(instanceId, stateChunk);
+                externalPluginActivationOutcomes.set(instanceId, { status: 'failed', stage: 'restore', reason });
                 writeSlot(instanceId, { status: 'error', message });
                 logger.warn(
                     `Failed to apply collaborator state for external plugin ${pluginId} instance ${instanceId}: ${reason}`,
@@ -178,18 +200,30 @@ export async function reconcileExternalPluginState({
                 return 'restore-failed';
             }
 
-            if (!isStillOwned()) {
+            if (!isApplyStillCurrent()) {
                 return 'superseded';
             }
 
-            if (externalPluginRestoreFailures.has(instanceId)) {
+            if (hadRestoreFailure) {
                 clearExternalPluginRestoreFailure(instanceId);
-            }
-            if (externalPluginActivationStore.value?.byInstanceId[instanceId]?.status === 'error') {
-                writeSlot(instanceId, activeSlotAfterRestore(instanceId));
+                externalPluginActivationOutcomes.set(
+                    instanceId,
+                    externalPluginParameterStore.value?.byInstanceId[instanceId]?.engineAttached === false
+                        ? { status: 'active', attachment: 'pending' }
+                        : { status: 'active' }
+                );
+                if (externalPluginActivationStore.value?.byInstanceId[instanceId]?.status === 'error') {
+                    writeSlot(instanceId, activeSlotAfterRestore(instanceId));
+                }
+                recordAcceptedExternalPluginState(
+                    instanceId,
+                    stateChunk,
+                    externalPluginStateCaptureAuthority.current(instanceId)
+                );
+            } else {
+                recordAcceptedExternalPluginState(instanceId, stateChunk, applyToken);
             }
 
-            recordAcceptedExternalPluginState(instanceId, stateChunk);
             void refreshExternalPluginParameters(instanceId);
             return 'applied';
         };
@@ -210,7 +244,7 @@ export async function reconcileExternalPluginState({
             ) {
                 return 'superseded';
             }
-            writeRemoteNotice(UNREADABLE_MESSAGE);
+            writeRemoteNotice(UNREADABLE_MESSAGE, 'not-applied');
             return 'not-applied';
         }
 
@@ -238,7 +272,7 @@ export async function reconcileExternalPluginState({
             return applyIncomingChunk();
         }
 
-        writeRemoteNotice(CONFLICT_MESSAGE);
+        writeRemoteNotice(CONFLICT_MESSAGE, 'conflict');
         return 'conflict';
     });
 }

@@ -2,6 +2,7 @@ export type ExternalPluginRemoteStateNotice = Readonly<{
     stateChunk: string;
     authorityToken: object;
     message: string;
+    outcome: 'conflict' | 'not-applied';
 }>;
 
 /**

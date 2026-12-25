@@ -12,6 +12,7 @@ import {
 } from '../../stores/externalPluginParameterStore';
 import { reviseExternalPluginTail, writeExternalPluginTail } from '../../stores/externalPluginTailStore';
 
+import { locallyEditedExternalInstances } from './acceptedExternalPluginStates';
 import { activationFailureMessage } from './activationFailureMessage';
 import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
@@ -397,26 +398,6 @@ function settleRefusedDeviceLoad(
     return settleLoadFailure(input, attempt, error, reason);
 }
 
-function settleCarriedRestore(
-    result: Awaited<ReturnType<typeof restoreCarriedState>>,
-    carried: CarriedExternalPluginState,
-    attempt: ActivationAttempt,
-    attachment: ExternalPluginActivationResult
-): ExternalPluginActivationResult | undefined {
-    if (result === 'overtaken') {
-        attempt.leftOnInstance = { left: 'accepted-carry', carried, attachment };
-        return SUPERSEDED_RESTORE;
-    }
-    if (result === 'superseded') {
-        return SUPERSEDED_RESTORE;
-    }
-    if (result === 'restored') {
-        attempt.restoredCarry = carried;
-        return attachment;
-    }
-    return undefined;
-}
-
 function settleInitialSavedRestoreFailure(
     { pluginId, instanceId, stateChunk }: ActivateExternalPluginInput,
     attempt: ActivationAttempt,
@@ -462,7 +443,9 @@ async function runActivation(
         if (instance.disposition === 'adopted') {
             attempt.restoredCarry = takeCarriedState(instanceId, input, loaded);
             clearExternalPluginRestoreFailure(instanceId);
-            if (attempt.restoredCarry === undefined && stateChunk) {
+            if (attempt.restoredCarry !== undefined) {
+                locallyEditedExternalInstances.add(instanceId);
+            } else if (stateChunk) {
                 recordAcceptedExternalPluginState(instanceId, stateChunk);
             }
             return attachment;
@@ -476,9 +459,17 @@ async function runActivation(
     const carried = takeCarriedState(instanceId, input, loaded);
     if (carried !== undefined) {
         const result = await restoreCarriedState(instanceId, pluginId, carried, attempt);
-        const outcome = settleCarriedRestore(result, carried, attempt, attachment);
-        if (outcome !== undefined) {
-            return outcome;
+        if (result === 'overtaken') {
+            attempt.leftOnInstance = { left: 'accepted-carry', carried, attachment };
+            return SUPERSEDED_RESTORE;
+        }
+        if (result === 'superseded') {
+            return SUPERSEDED_RESTORE;
+        }
+        if (result === 'restored') {
+            attempt.restoredCarry = carried;
+            locallyEditedExternalInstances.add(instanceId);
+            return attachment;
         }
     }
 

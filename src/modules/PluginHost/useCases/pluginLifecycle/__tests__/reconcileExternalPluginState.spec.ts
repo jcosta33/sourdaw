@@ -17,10 +17,11 @@ import {
     failedExternalPluginRestoreChunks,
     locallyEditedExternalInstances,
 } from '../acceptedExternalPluginStates';
+import { activateExternalPlugin } from '../activateExternalPlugin';
 import { announceExternalPluginParameterEdit } from '../announceExternalPluginParameterEdit';
 import { clearExternalPluginRemoteStateNotice } from '../clearExternalPluginRemoteStateNotice';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
-import { externalPluginActivationTasks } from '../externalPluginActivationTasks';
+import { externalPluginActivationOutcomes, externalPluginActivationTasks } from '../externalPluginActivationTasks';
 import { NO_ENGINE_MESSAGE } from '../externalPluginNoEngineMessage';
 import { externalPluginRemoteStateMessages } from '../externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures } from '../externalPluginRestoreFailures';
@@ -31,10 +32,12 @@ import { markExternalPluginEngineAttached } from '../markExternalPluginEngineAtt
 import { markExternalPluginRestoreFailure } from '../markExternalPluginRestoreFailure';
 import { reconcileExternalPluginState } from '../reconcileExternalPluginState';
 import { recordAcceptedExternalPluginState } from '../recordAcceptedExternalPluginState';
+import { restorePluginState } from '../restorePluginState';
 import { watchExternalPluginService } from '../watchExternalPluginService';
 import { watchPluginStateDirty } from '../watchPluginStateDirty';
 
 const mocks = vi.hoisted(() => ({
+    loadPlugin: vi.fn<(pluginId: string, instanceId: string) => Promise<unknown>>(),
     getPluginState: vi.fn<(instanceId: string) => Promise<Uint8Array>>(),
     setPluginState: vi.fn<(instanceId: string, state: Uint8Array) => Promise<void>>(),
     refreshExternalPluginParameters: vi.fn<(instanceId: string) => Promise<readonly []>>(),
@@ -47,6 +50,7 @@ const mocks = vi.hoisted(() => ({
     onPluginStateDirty: vi.fn<(handler: (dirty: { instance_id: string }) => void) => Promise<() => void>>(),
 }));
 
+vi.mock('../../../repositories/pluginBridge/loadPlugin', () => ({ loadPlugin: mocks.loadPlugin }));
 vi.mock('../../../repositories/pluginBridge/getPluginState', () => ({ getPluginState: mocks.getPluginState }));
 vi.mock('../../../repositories/pluginBridge/setPluginState', () => ({ setPluginState: mocks.setPluginState }));
 vi.mock('../../../repositories/pluginBridge/onPluginServiceChanged', () => ({
@@ -63,6 +67,12 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 const INSTANCE_ID = 'inst-reconcile';
 const PLUGIN_ID = 'serum';
 const PLUGIN_NAME = 'Serum';
+
+let emitService: ((event: { instance_id: string; out_of_service_reason: string | null }) => void) | undefined;
+mocks.onPluginServiceChanged.mockImplementation((handler) => {
+    emitService = handler;
+    return Promise.resolve(() => {});
+});
 
 const bytesOf = (value: string): Uint8Array => new TextEncoder().encode(value);
 const S0 = bytesToBase64(bytesOf('s0'));
@@ -84,10 +94,21 @@ describe('reconcileExternalPluginState', () => {
         vi.clearAllMocks();
         clearLoadedExternalPlugins();
         externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        mocks.loadPlugin.mockResolvedValue({
+            instance_id: INSTANCE_ID,
+            plugin_id: PLUGIN_ID,
+            name: PLUGIN_NAME,
+            parameters: [],
+            is_active: true,
+            latency_samples: 0,
+            latency_ms: 0,
+            tail_samples: 0,
+            tail_sequence: 0,
+            engine_plugin_id: 1,
+        });
         mocks.getPluginState.mockResolvedValue(base64ToBytes(S0));
         mocks.setPluginState.mockResolvedValue(undefined);
         mocks.refreshExternalPluginParameters.mockResolvedValue([]);
-        mocks.onPluginServiceChanged.mockResolvedValue(() => {});
         mocks.onPluginStateDirty.mockResolvedValue(() => {});
     });
 
@@ -226,18 +247,18 @@ describe('reconcileExternalPluginState', () => {
         expect(acceptedExternalPluginStates.get(INSTANCE_ID)?.stateChunk).toBe(S2);
     });
 
-    it('surfaces unreadable live state notice once without applying incoming chunk', async () => {
+    it('retries unreadable live state without duplicating warnings and recovers once the read succeeds', async () => {
         seedActiveInstance();
         recordAcceptedExternalPluginState(INSTANCE_ID, S0);
         mocks.getPluginState.mockRejectedValueOnce(new Error('read failed'));
 
-        const result = await reconcileExternalPluginState({
+        const first = await reconcileExternalPluginState({
             instanceId: INSTANCE_ID,
             pluginId: PLUGIN_ID,
             pluginName: PLUGIN_NAME,
             stateChunk: S1,
         });
-        expect(result).toBe('not-applied');
+        expect(first).toBe('not-applied');
         expect(mocks.setPluginState).not.toHaveBeenCalled();
         expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({
             status: 'active',
@@ -245,15 +266,186 @@ describe('reconcileExternalPluginState', () => {
         });
         expect(notifyUser).toHaveBeenCalledTimes(1);
 
+        // Second attempt retries getPluginState; failing again suppresses duplicate warning.
         mocks.getPluginState.mockClear();
-        await reconcileExternalPluginState({
+        mocks.getPluginState.mockRejectedValueOnce(new Error('still failing'));
+        const second = await reconcileExternalPluginState({
             instanceId: INSTANCE_ID,
             pluginId: PLUGIN_ID,
             pluginName: PLUGIN_NAME,
             stateChunk: S1,
         });
-        expect(mocks.getPluginState).not.toHaveBeenCalled();
+        expect(second).toBe('not-applied');
+        expect(mocks.getPluginState).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledTimes(1);
+
+        // Third attempt succeeds and applies S1 cleanly.
+        mocks.getPluginState.mockResolvedValueOnce(base64ToBytes(S0));
+        const recovered = await reconcileExternalPluginState({
+            instanceId: INSTANCE_ID,
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            stateChunk: S1,
+        });
+        expect(recovered).toBe('applied');
+        expect(mocks.setPluginState).toHaveBeenCalledExactlyOnceWith(INSTANCE_ID, base64ToBytes(S1));
+        expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({ status: 'active' });
+        expect(acceptedExternalPluginStates.get(INSTANCE_ID)?.stateChunk).toBe(S1);
+    });
+
+    it('synchronizes activation outcome on remote restore failure so activateExternalPlugin retries and recovers', async () => {
+        seedActiveInstance();
+        recordAcceptedExternalPluginState(INSTANCE_ID, S0);
+        mocks.setPluginState.mockRejectedValueOnce(new Error('bad remote chunk'));
+
+        const failed = await reconcileExternalPluginState({
+            instanceId: INSTANCE_ID,
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            stateChunk: S1,
+        });
+        expect(failed).toBe('restore-failed');
+        expect(externalPluginActivationOutcomes.get(INSTANCE_ID)).toEqual({
+            status: 'failed',
+            stage: 'restore',
+            reason: 'bad remote chunk',
+        });
+
+        mocks.setPluginState.mockResolvedValueOnce(undefined);
+        const retried = await activateExternalPlugin({
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            instanceId: INSTANCE_ID,
+            stateChunk: S1,
+        });
+        expect(retried).toEqual({ status: 'active' });
+        expect(externalPluginRestoreFailures.has(INSTANCE_ID)).toBe(false);
+        expect(acceptedExternalPluginStates.get(INSTANCE_ID)?.stateChunk).toBe(S1);
+    });
+
+    it('marks activation outcome active on remote recovery so subsequent Play does not overwrite later local edits', async () => {
+        mocks.setPluginState.mockRejectedValueOnce(new Error('initial restore rejected'));
+        const initial = await activateExternalPlugin({
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            instanceId: INSTANCE_ID,
+            stateChunk: S0,
+        });
+        expect(initial).toEqual({ status: 'failed', stage: 'restore', reason: 'initial restore rejected' });
+        mocks.setPluginState.mockClear();
+
+        mocks.setPluginState.mockResolvedValueOnce(undefined);
+        const recovered = await reconcileExternalPluginState({
+            instanceId: INSTANCE_ID,
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            stateChunk: S1,
+        });
+        expect(recovered).toBe('applied');
+        expect(externalPluginActivationOutcomes.get(INSTANCE_ID)).toEqual({ status: 'active' });
+        expect(externalPluginRestoreFailures.has(INSTANCE_ID)).toBe(false);
+        expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({ status: 'active' });
+        mocks.setPluginState.mockClear();
+
+        // Subsequent Play / strip ensure must not re-issue retryLoadedRestore.
+        const replay = await activateExternalPlugin({
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            instanceId: INSTANCE_ID,
+            stateChunk: S1,
+        });
+        expect(replay).toEqual({ status: 'active' });
+        expect(mocks.setPluginState).not.toHaveBeenCalled();
+    });
+
+    it('returns superseded without mutating failure, slot, or baseline when an activation starts or token invalidates during setPluginState', async () => {
+        seedActiveInstance();
+        recordAcceptedExternalPluginState(INSTANCE_ID, S0);
+        const pendingSet = Promise.withResolvers<void>();
+        mocks.setPluginState.mockReturnValueOnce(pendingSet.promise);
+
+        const reconcile = reconcileExternalPluginState({
+            instanceId: INSTANCE_ID,
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            stateChunk: S1,
+        });
+        await vi.waitFor(() => expect(mocks.setPluginState).toHaveBeenCalledOnce());
+
+        // Token invalidates mid-apply while setPluginState is in flight.
+        externalPluginStateCaptureAuthority.invalidate(INSTANCE_ID);
+        pendingSet.resolve();
+
+        await expect(reconcile).resolves.toBe('superseded');
+        expect(acceptedExternalPluginStates.get(INSTANCE_ID)?.stateChunk).toBe(S0);
+        expect(externalPluginRestoreFailures.has(INSTANCE_ID)).toBe(false);
+
+        // Activation task starts mid-apply and setPluginState rejects.
+        recordAcceptedExternalPluginState(INSTANCE_ID, S0);
+        mocks.getPluginState.mockResolvedValueOnce(base64ToBytes(S0));
+        const pendingReject = Promise.withResolvers<void>();
+        mocks.setPluginState.mockReturnValueOnce(pendingReject.promise);
+        const reconcileFail = reconcileExternalPluginState({
+            instanceId: INSTANCE_ID,
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            stateChunk: S1,
+        });
+        await vi.waitFor(() => expect(mocks.setPluginState).toHaveBeenCalledTimes(2));
+
+        externalPluginActivationTasks.set(INSTANCE_ID, Promise.resolve({ status: 'active' }));
+        pendingReject.reject(new Error('late error'));
+
+        await expect(reconcileFail).resolves.toBe('superseded');
+        expect(externalPluginRestoreFailures.has(INSTANCE_ID)).toBe(false);
+        expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({ status: 'active' });
+    });
+
+    it('clears a standing remote-state notice without IPC when stateChunk is empty', async () => {
+        seedActiveInstance();
+        const message = 'Collaborator update not applied — local edits in this plugin differ.';
+        externalPluginRemoteStateMessages.set(INSTANCE_ID, {
+            stateChunk: S1,
+            authorityToken: externalPluginStateCaptureAuthority.current(INSTANCE_ID),
+            message,
+            outcome: 'conflict',
+        });
+        externalPluginActivationStore.set({
+            ...defaultExternalPluginActivationState,
+            byInstanceId: { [INSTANCE_ID]: { status: 'active', message } },
+        });
+
+        const result = await reconcileExternalPluginState({
+            instanceId: INSTANCE_ID,
+            pluginId: PLUGIN_ID,
+            pluginName: PLUGIN_NAME,
+            stateChunk: '',
+        });
+        expect(result).toBe('already-current');
+        expect(mocks.getPluginState).not.toHaveBeenCalled();
+        expect(mocks.setPluginState).not.toHaveBeenCalled();
+        expect(externalPluginRemoteStateMessages.has(INSTANCE_ID)).toBe(false);
+        expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({ status: 'active' });
+    });
+
+    it('clears a standing remote-state notice on direct restorePluginState', async () => {
+        seedActiveInstance();
+        const message = 'Collaborator update not applied — local edits in this plugin differ.';
+        externalPluginRemoteStateMessages.set(INSTANCE_ID, {
+            stateChunk: S1,
+            authorityToken: externalPluginStateCaptureAuthority.current(INSTANCE_ID),
+            message,
+            outcome: 'conflict',
+        });
+        externalPluginActivationStore.set({
+            ...defaultExternalPluginActivationState,
+            byInstanceId: { [INSTANCE_ID]: { status: 'active', message } },
+        });
+
+        await restorePluginState(INSTANCE_ID, S2);
+
+        expect(externalPluginRemoteStateMessages.has(INSTANCE_ID)).toBe(false);
+        expect(externalPluginActivationStore.value?.byInstanceId[INSTANCE_ID]).toEqual({ status: 'active' });
     });
 
     it('waits for in-flight activation and returns superseded when chunk changed during the wait', async () => {
@@ -304,11 +496,6 @@ describe('reconcileExternalPluginState', () => {
     });
 
     it('respects NO_ENGINE_MESSAGE and out-of-service message precedence around remote notices', async () => {
-        let emitService: ((event: { instance_id: string; out_of_service_reason: string | null }) => void) | undefined;
-        mocks.onPluginServiceChanged.mockImplementationOnce((handler) => {
-            emitService = handler;
-            return Promise.resolve(() => {});
-        });
         watchExternalPluginService();
         await Promise.resolve();
 
@@ -411,6 +598,7 @@ describe('reconcileExternalPluginState', () => {
             stateChunk: S1,
             authorityToken: externalPluginStateCaptureAuthority.current(INSTANCE_ID),
             message: 'Collaborator update not applied — local edits in this plugin differ.',
+            outcome: 'conflict',
         });
 
         clearExternalPluginRemoteStateNotice(INSTANCE_ID);
@@ -420,8 +608,12 @@ describe('reconcileExternalPluginState', () => {
             status: 'active',
             message: 'out of service',
         });
+    });
 
+    it('records failedExternalPluginRestoreChunks when markExternalPluginRestoreFailure receives a chunk', () => {
+        seedActiveInstance();
         markExternalPluginRestoreFailure(INSTANCE_ID, S1);
+
         expect(failedExternalPluginRestoreChunks.get(INSTANCE_ID)?.stateChunk).toBe(S1);
     });
 });

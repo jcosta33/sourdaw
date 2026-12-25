@@ -115,11 +115,6 @@ function receiveRemoteChunk(stateChunk: string): void {
     replaceCrdtDocInLineage({ id: 'root', doc: merge(clone(local), remote) });
 }
 
-async function flushReconciliation(): Promise<void> {
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 function seedProject(stateChunk: string): void {
     projectStore.set({
         ...structuredClone(defaultProjectStoreState),
@@ -273,11 +268,11 @@ describe('external plugin collaborative state sync (#9160)', () => {
         mocks.setPluginStateRepo.mockClear();
 
         receiveRemoteChunk(S1);
-        await flushReconciliation();
-
-        expect(storedChunk()).toBe(S1);
-        expect(mocks.setPluginStateRepo).toHaveBeenCalledTimes(1);
-        expect(bytesToBase64(hostState)).toBe(S1);
+        await vi.waitFor(() => {
+            expect(storedChunk()).toBe(S1);
+            expect(mocks.setPluginStateRepo).toHaveBeenCalledTimes(1);
+            expect(bytesToBase64(hostState)).toBe(S1);
+        });
 
         // Subsequent capture sees S1 matching the accepted baseline and writes nothing over it.
         await exportProjectFile();
@@ -301,20 +296,26 @@ describe('external plugin collaborative state sync (#9160)', () => {
         hostState = bytesOf('peer-b-local-edit');
 
         receiveRemoteChunk(S1);
-        await flushReconciliation();
+        await vi.waitFor(() => {
+            expect(slotEntry()).toEqual({
+                status: 'active',
+                message: expect.stringContaining('local edits'),
+            });
+            expect(warningCalls()).toHaveLength(1);
+        });
 
         expect(bytesToBase64(hostState)).toBe(S_B);
         expect(mocks.setPluginStateRepo).not.toHaveBeenCalled();
+
+        // Receiving the same conflicted chunk again does not repeat the warning.
+        receiveRemoteChunk(S1);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(warningCalls()).toHaveLength(1);
         expect(slotEntry()).toEqual({
             status: 'active',
             message: expect.stringContaining('local edits'),
         });
-        expect(warningCalls()).toHaveLength(1);
-
-        // Receiving the same conflicted chunk again does not repeat the warning.
-        receiveRemoteChunk(S1);
-        await flushReconciliation();
-        expect(warningCalls()).toHaveLength(1);
 
         // Saving Peer B's local edits commits S_B and clears the conflict notice.
         await exportProjectFile();

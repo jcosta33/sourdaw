@@ -17,16 +17,16 @@ function hasMatchingExternalStateChunk(deviceId: string, instanceId: string, sta
         return (
             isExternalPluginDeviceType(device.type) &&
             device.externalInstanceId === instanceId &&
-            device.externalStateChunk === stateChunk
+            (device.externalStateChunk ?? '') === stateChunk
         );
     }
     return false;
 }
 
 /**
- * Reconcile every hosted plugin device in project truth that carries an
- * `externalStateChunk` with its live native instance. Called from
- * `initDeviceStateReconciliation` after document-origin CRDT changes.
+ * Reconcile every hosted plugin device in project truth with its live native
+ * instance (including cleared chunks so stale collaborator notices retract).
+ * Called from `initDeviceStateReconciliation` after document-origin CRDT changes.
  */
 export function reconcileExternalPluginStatesFromProject(): void {
     const tracks = trackStore.value?.tracks;
@@ -38,10 +38,10 @@ export function reconcileExternalPluginStatesFromProject(): void {
         for (const device of track.devices) {
             const instanceId = device.externalInstanceId;
             const pluginId = device.externalPluginId;
-            const stateChunk = device.externalStateChunk;
-            if (!isExternalPluginDeviceType(device.type) || !instanceId || !pluginId || !stateChunk) {
+            if (!isExternalPluginDeviceType(device.type) || !instanceId || !pluginId) {
                 continue;
             }
+            const stateChunk = device.externalStateChunk ?? '';
             const deviceId = device.id;
             void reconcileExternalPluginState({
                 instanceId,
