@@ -42,6 +42,9 @@ export function applySoloLogic({
         liveStripTrackIds,
     });
 
+    const { ungatedFeederTrackIds, feederMutedByTrackId, directOutputMutedTrackIds, allowedSendBusIdsByTrackId } =
+        result.sendAudition;
+
     for (const action of result.actions) {
         if (!applyActions || (trackId && action.trackId !== trackId)) {
             continue;
@@ -51,7 +54,10 @@ export function applySoloLogic({
             continue;
         }
 
-        setTrackMute(action.trackId, action.muted);
+        const muted = ungatedFeederTrackIds.has(action.trackId)
+            ? (feederMutedByTrackId.get(action.trackId) ?? action.muted)
+            : action.muted;
+        setTrackMute(action.trackId, muted);
     }
 
     // FX-8 — the mute actions above cannot carry solo-in-place on their own. They
@@ -60,9 +66,20 @@ export function applySoloLogic({
     // buses — a solo that still played the reverb of everything it was isolating.
     // The gate closes the pre-fader tap instead, and is applied to every strip
     // track (not just the gated ones) so releasing a solo reopens the tap.
+    //
+    // #8783 — upstream send feeders stay ungated so a soloed return still hears
+    // its send feed, while their direct output and sends leaving the feeder
+    // subgraph are silenced via gate options.
     if (applyActions) {
         for (const stripTrackId of liveStripTrackIds) {
             if (trackId && stripTrackId !== trackId) {
+                continue;
+            }
+            if (ungatedFeederTrackIds.has(stripTrackId)) {
+                setTrackSoloGate(stripTrackId, false, {
+                    directOutputMuted: directOutputMutedTrackIds.has(stripTrackId),
+                    allowedSendBusIds: allowedSendBusIdsByTrackId.get(stripTrackId) ?? null,
+                });
                 continue;
             }
             setTrackSoloGate(stripTrackId, result.soloGatedTrackIds.has(stripTrackId));

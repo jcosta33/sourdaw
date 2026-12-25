@@ -201,6 +201,7 @@ function stubTrackStrip(): void {
         vcaGainNode: gainNode,
         postFaderGain: gainNode,
         carrierGate: gainNode,
+        postFaderSendGate: gainNode,
         preFaderSendGate: gainNode,
         panNode: {} as StereoPannerNode,
         analyserNode: {} as AnalyserNode,

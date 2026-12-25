@@ -371,4 +371,326 @@ describe('applySoloLogic', () => {
             expect([...result.soloGatedTrackIds]).toEqual([]);
         });
     });
+
+    describe('send-audition feeder plan (#8783)', () => {
+        it('leaves sendAudition empty when no solo is engaged', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    sends: [{ busId: 'room', level: 0.7, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'room']),
+            });
+
+            expect([...result.sendAudition.ungatedFeederTrackIds]).toEqual([]);
+            expect([...result.sendAudition.feederMutedByTrackId.entries()]).toEqual([]);
+            expect([...result.sendAudition.directOutputMutedTrackIds]).toEqual([]);
+            expect([...result.sendAudition.allowedSendBusIdsByTrackId.entries()]).toEqual([]);
+        });
+
+        it('plans a direct post-fader send feeder without changing soloGatedTrackIds or actions semantics', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    outputId: 'master',
+                    sends: [{ busId: 'room', level: 0.7, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+                TrackDummy.create({ id: 'other', outputId: 'master' }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'room', 'other']),
+            });
+
+            // Actions and soloGatedTrackIds stay unchanged for deriveEffectiveAudibility consumers.
+            expect(result.actions).toEqual([
+                { type: 'setMute', trackId: 'source', muted: true },
+                { type: 'setMute', trackId: 'room', muted: false },
+                { type: 'setMute', trackId: 'other', muted: true },
+            ]);
+            expect(result.soloGatedTrackIds).toEqual(new Set(['source', 'other']));
+
+            expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source']));
+            expect(result.sendAudition.feederMutedByTrackId).toEqual(new Map([['source', false]]));
+            expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['source']));
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('source')).toEqual(new Set(['room', 'source']));
+        });
+
+        it('plans direct pre-fader send feeders in both SIP and PFL', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    gain: 0.6,
+                    outputId: 'master',
+                    sends: [{ busId: 'room', level: 0.8, preFader: true }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, gain: 0.5, soloed: true }),
+                TrackDummy.create({ id: 'other', outputId: 'master' }),
+            ];
+
+            for (const soloMode of ['sip', 'pfl'] as const) {
+                const result = applySoloLogic({
+                    tracks,
+                    soloMode,
+                    savedGains: new Map(),
+                    liveStripTrackIds: new Set(['source', 'room', 'other']),
+                });
+
+                expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source']));
+                expect(result.sendAudition.feederMutedByTrackId).toEqual(new Map([['source', false]]));
+                expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['source']));
+                expect(result.sendAudition.allowedSendBusIdsByTrackId.get('source')).toEqual(
+                    new Set(['room', 'source'])
+                );
+            }
+        });
+
+        it('traces cascaded bus-to-bus-to-return sends (Source -> Delay -> Room)', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    outputId: 'master',
+                    sends: [{ busId: 'delay', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'delay',
+                    kind: 'bus',
+                    soloSafe: false,
+                    outputId: 'master',
+                    sends: [{ busId: 'room', level: 0.6, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+                TrackDummy.create({ id: 'unrelated', outputId: 'master' }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'delay', 'room', 'unrelated']),
+            });
+
+            expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source', 'delay']));
+            expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['source', 'delay']));
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('source')).toEqual(
+                new Set(['room', 'delay', 'source'])
+            );
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('delay')).toEqual(
+                new Set(['room', 'delay', 'source'])
+            );
+        });
+
+        it('keeps direct output open when a feeder outputs into another feeder (Source --out--> SubBus --send--> Room)', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'source', outputId: 'sub-bus' }),
+                TrackDummy.create({
+                    id: 'sub-bus',
+                    kind: 'bus',
+                    soloSafe: false,
+                    outputId: 'master',
+                    sends: [{ busId: 'room', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'sub-bus', 'room']),
+            });
+
+            expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source', 'sub-bus']));
+            expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['sub-bus']));
+            expect(result.sendAudition.directOutputMutedTrackIds.has('source')).toBe(false);
+        });
+
+        it('leaves routed-to-soloed intermediate bus directly audible (Source --send--> SubBus --out--> Room)', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    outputId: 'master',
+                    sends: [{ busId: 'sub-bus', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'sub-bus', kind: 'bus', soloSafe: false, outputId: 'room' }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'sub-bus', 'room']),
+            });
+
+            expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source']));
+            expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['source']));
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('source')).toEqual(
+                new Set(['room', 'sub-bus', 'source'])
+            );
+        });
+
+        it('excludes sibling soloSafe return buses outside the solo-feeder subgraph from allowed sends', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    outputId: 'master',
+                    sends: [
+                        { busId: 'room', level: 0.7, preFader: false },
+                        { busId: 'safe-verb', level: 0.5, preFader: false },
+                    ],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+                TrackDummy.create({ id: 'safe-verb', kind: 'bus', soloSafe: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'room', 'safe-verb']),
+            });
+
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('source')?.has('room')).toBe(true);
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('source')?.has('safe-verb')).toBe(false);
+        });
+
+        it('preserves manual and VCA mute state in feederMutedByTrackId', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'vca-muted', kind: 'vca', muted: true }),
+                TrackDummy.create({
+                    id: 'manual-muted',
+                    muted: true,
+                    sends: [{ busId: 'room', level: 0.7, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'vca-child',
+                    vcaGroupId: 'vca-muted',
+                    sends: [{ busId: 'room', level: 0.7, preFader: true }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['manual-muted', 'vca-child', 'room']),
+            });
+
+            expect(result.sendAudition.feederMutedByTrackId).toEqual(
+                new Map([
+                    ['manual-muted', true],
+                    ['vca-child', true],
+                ])
+            );
+        });
+
+        it('ignores disabled tracks and does not traverse through disabled intermediate buses', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'upstream',
+                    sends: [{ busId: 'disabled-delay', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'disabled-delay',
+                    kind: 'bus',
+                    soloSafe: false,
+                    disabled: true,
+                    sends: [{ busId: 'room', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'disabled-source',
+                    disabled: true,
+                    sends: [{ busId: 'room', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['upstream', 'disabled-delay', 'disabled-source', 'room']),
+            });
+
+            expect([...result.sendAudition.ungatedFeederTrackIds]).toEqual([]);
+            expect([...result.sendAudition.directOutputMutedTrackIds]).toEqual([]);
+        });
+
+        it('leaves additive soloed tracks and soloSafe tracks directly audible instead of feeder-gated', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'lead',
+                    soloed: true,
+                    sends: [{ busId: 'room', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'safe-src',
+                    soloSafe: true,
+                    sends: [{ busId: 'room', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['lead', 'safe-src', 'room']),
+            });
+
+            expect([...result.sendAudition.ungatedFeederTrackIds]).toEqual([]);
+            expect([...result.sendAudition.directOutputMutedTrackIds]).toEqual([]);
+        });
+
+        it('terminates safely on send/output cycles and clears sendAudition when solo is released', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'a',
+                    outputId: 'b',
+                    sends: [{ busId: 'room', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'b',
+                    kind: 'bus',
+                    soloSafe: false,
+                    outputId: 'a',
+                    sends: [{ busId: 'a', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true }),
+            ];
+
+            const soloedResult = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['a', 'b', 'room']),
+            });
+
+            expect(soloedResult.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['a', 'b']));
+
+            const clearedResult = applySoloLogic({
+                tracks: tracks.map((track) => ({ ...track, soloed: false })),
+                soloMode: 'sip',
+                savedGains: soloedResult.savedGains,
+                liveStripTrackIds: new Set(['a', 'b', 'room']),
+            });
+
+            expect([...clearedResult.sendAudition.ungatedFeederTrackIds]).toEqual([]);
+            expect([...clearedResult.sendAudition.directOutputMutedTrackIds]).toEqual([]);
+            expect([...clearedResult.sendAudition.allowedSendBusIdsByTrackId.entries()]).toEqual([]);
+        });
+    });
 });

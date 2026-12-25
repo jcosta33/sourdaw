@@ -215,10 +215,13 @@ describe('createTrackStrips', () => {
         strips.setTrackMute('t1', true);
         strips.setTrackMute('t1', false);
         strips.setTrackSoloGate('t1', true);
-        strips.setTrackSoloGate('t1', false);
+        strips.setTrackSoloGate('t1', false, true);
 
         expect(node('t1').setMute.mock.calls).toEqual([[true], [false]]);
-        expect(node('t1').setSoloGate.mock.calls).toEqual([[true], [false]]);
+        expect(node('t1').setSoloGate.mock.calls).toEqual([
+            [true, false],
+            [false, true],
+        ]);
     });
 
     it('does not materialize bare strips for mute, unmute, or solo-gate updates on an absent strip', () => {

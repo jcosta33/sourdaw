@@ -12,6 +12,13 @@ export type ApplySoloLogicInput = {
     liveStripTrackIds: ReadonlySet<string>;
 };
 
+export type SendAuditionFeederPlan = Readonly<{
+    ungatedFeederTrackIds: ReadonlySet<string>;
+    feederMutedByTrackId: ReadonlyMap<string, boolean>;
+    directOutputMutedTrackIds: ReadonlySet<string>;
+    allowedSendBusIdsByTrackId: ReadonlyMap<string, ReadonlySet<string>>;
+}>;
+
 export type ApplySoloLogicOutput = {
     actions: SoloLogicAction[];
     savedGains: ReadonlyMap<string, number>;
@@ -30,6 +37,14 @@ export type ApplySoloLogicOutput = {
      * the reverb tails of the material it was supposed to isolate.
      */
     soloGatedTrackIds: ReadonlySet<string>;
+    /**
+     * Live browser monitoring overlay (#8783): keeps upstream send feeders
+     * ungated while silencing their direct outputs and sends leaving the
+     * solo-feeder subgraph. Kept separate from `actions` / `soloGatedTrackIds`
+     * so `deriveEffectiveAudibility` (offline render, native, tail detection)
+     * never leaks dry audio.
+     */
+    sendAudition: SendAuditionFeederPlan;
 };
 
 function buildActiveVcaById(tracks: readonly Track[]): Map<string, Track> {
@@ -111,6 +126,66 @@ export function hasActiveSoloTrack(
     );
 }
 
+function collectTracksReachingSoloed(
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track>
+): Set<string> {
+    const eligibleById = new Map<string, Track>();
+    for (const track of tracks) {
+        if (liveStripTrackIds.has(track.id) && track.kind !== 'master' && !track.disabled) {
+            eligibleById.set(track.id, track);
+        }
+    }
+
+    const feedersByTargetId = new Map<string, Set<string>>();
+    function addReverseEdge(targetId: string, sourceId: string): void {
+        if (!eligibleById.has(targetId)) {
+            return;
+        }
+        let feeders = feedersByTargetId.get(targetId);
+        if (!feeders) {
+            feeders = new Set<string>();
+            feedersByTargetId.set(targetId, feeders);
+        }
+        feeders.add(sourceId);
+    }
+
+    for (const track of eligibleById.values()) {
+        if (track.outputId !== 'master') {
+            addReverseEdge(track.outputId, track.id);
+        }
+        for (const send of track.sends) {
+            addReverseEdge(send.busId, track.id);
+        }
+    }
+
+    const reachesSoloedIds = new Set<string>();
+    const queue: string[] = [];
+    for (const track of eligibleById.values()) {
+        if (resolveEffectiveTrackFlags(track, activeVcaById).effectivelySoloed) {
+            reachesSoloedIds.add(track.id);
+            queue.push(track.id);
+        }
+    }
+
+    for (let index = 0; index < queue.length; index++) {
+        const targetId = queue[index]!;
+        const feeders = feedersByTargetId.get(targetId);
+        if (!feeders) {
+            continue;
+        }
+        for (const feederId of feeders) {
+            if (!reachesSoloedIds.has(feederId)) {
+                reachesSoloedIds.add(feederId);
+                queue.push(feederId);
+            }
+        }
+    }
+
+    return reachesSoloedIds;
+}
+
 // Authoritative solo/mute planner for the live engine. The offline exporter does
 // not re-derive this math: `stores/effectiveAudibility` projects this same plan
 // into a per-track audibility read model that the export path consumes, so live
@@ -124,8 +199,15 @@ export function applySoloLogic({
     const nextSavedGains = new Map(savedGains);
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
+    const ungatedFeederTrackIds = new Set<string>();
+    const feederMutedByTrackId = new Map<string, boolean>();
+    const directOutputMutedTrackIds = new Set<string>();
+    const allowedSendBusIdsByTrackId = new Map<string, ReadonlySet<string>>();
     const activeVcaById = buildActiveVcaById(tracks);
     const anySoloed = hasActiveSoloTrack(tracks, liveStripTrackIds, activeVcaById);
+    const reachesSoloedIds = anySoloed
+        ? collectTracksReachingSoloed(tracks, liveStripTrackIds, activeVcaById)
+        : new Set<string>();
 
     for (const track of tracks) {
         if (!liveStripTrackIds.has(track.id) || track.kind === 'master') {
@@ -173,8 +255,26 @@ export function applySoloLogic({
         // else that solo is silencing is gated while a solo is engaged.
         if (!effectivelySoloed && !routedToSoloed) {
             soloGatedTrackIds.add(track.id);
+            if (reachesSoloedIds.has(track.id)) {
+                ungatedFeederTrackIds.add(track.id);
+                feederMutedByTrackId.set(track.id, effectivelyMuted);
+                if (!reachesSoloedIds.has(track.outputId)) {
+                    directOutputMutedTrackIds.add(track.id);
+                }
+                allowedSendBusIdsByTrackId.set(track.id, reachesSoloedIds);
+            }
         }
     }
 
-    return { actions, savedGains: nextSavedGains, soloGatedTrackIds };
+    return {
+        actions,
+        savedGains: nextSavedGains,
+        soloGatedTrackIds,
+        sendAudition: {
+            ungatedFeederTrackIds,
+            feederMutedByTrackId,
+            directOutputMutedTrackIds,
+            allowedSendBusIdsByTrackId,
+        },
+    };
 }

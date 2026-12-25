@@ -760,6 +760,7 @@ describe('TrackNode', () => {
                 track.strip.panNode,
                 track.strip.analyserNode,
                 track.strip.carrierGate,
+                track.strip.postFaderSendGate,
                 track.strip.preFaderSendGate,
             ];
             expect(track.strip.carrierGate.connect).toHaveBeenCalledWith(deps.masterGainNode);
@@ -1324,6 +1325,122 @@ describe('TrackNode', () => {
             expect(splitter.disconnect).toHaveBeenCalled();
             expect(leftAnalyser.disconnect).toHaveBeenCalled();
             expect(rightAnalyser.disconnect).toHaveBeenCalled();
+        });
+    });
+
+    describe('send-audition solo gates (#8783)', () => {
+        it('wires analyserNode to both carrierGate and postFaderSendGate and keeps both intact across rebuilds', () => {
+            const track = new TrackNode('t-gates', deps);
+
+            expect(track.strip.analyserNode.connect).toHaveBeenCalledWith(track.strip.carrierGate);
+            expect(track.strip.analyserNode.connect).toHaveBeenCalledWith(track.strip.postFaderSendGate);
+
+            vi.mocked(track.strip.postFaderSendGate.disconnect).mockClear();
+            vi.mocked(track.strip.carrierGate.disconnect).mockClear();
+
+            track.rebuildChain();
+
+            expect(track.strip.postFaderSendGate.disconnect).not.toHaveBeenCalled();
+            expect(track.strip.carrierGate.disconnect).not.toHaveBeenCalled();
+        });
+
+        it('ramps carrierGate only when directOutputMuted changes and leaves postFaderSendGate open', () => {
+            const track = new TrackNode('t-solo', deps);
+            const carrierGain = track.strip.carrierGate.gain as unknown as {
+                cancelScheduledValues: ReturnType<typeof vi.fn>;
+                setValueAtTime: ReturnType<typeof vi.fn>;
+                setTargetAtTime: ReturnType<typeof vi.fn>;
+            };
+            const postSendGain = track.strip.postFaderSendGate.gain as unknown as {
+                setTargetAtTime: ReturnType<typeof vi.fn>;
+            };
+
+            track.setSoloGate(false, false);
+            expect(carrierGain.cancelScheduledValues).not.toHaveBeenCalled();
+            expect(carrierGain.setTargetAtTime).not.toHaveBeenCalled();
+
+            track.setSoloGate(false, true);
+            expect(track.strip.directOutputMuted).toBe(true);
+            expect(carrierGain.cancelScheduledValues).toHaveBeenCalledTimes(1);
+            expect(carrierGain.setTargetAtTime).toHaveBeenCalledWith(0, ctx.currentTime, 0.005);
+            expect(carrierGain.setValueAtTime).toHaveBeenCalledWith(0, ctx.currentTime + 0.05);
+            expect(postSendGain.setTargetAtTime).not.toHaveBeenCalled();
+
+            track.setSoloGate(false, true);
+            expect(carrierGain.cancelScheduledValues).toHaveBeenCalledTimes(1);
+
+            track.setSoloGate(false, false);
+            expect(track.strip.directOutputMuted).toBe(false);
+            expect(carrierGain.cancelScheduledValues).toHaveBeenCalledTimes(2);
+            expect(carrierGain.setTargetAtTime).toHaveBeenLastCalledWith(1, ctx.currentTime, 0.005);
+            expect(carrierGain.setValueAtTime).toHaveBeenLastCalledWith(1, ctx.currentTime + 0.05);
+        });
+
+        it('keeps carrierGate closed when nativeCarried clears while directOutputMuted is active', () => {
+            const track = new TrackNode('t-native', deps);
+            const carrierGain = track.strip.carrierGate.gain as unknown as {
+                setTargetAtTime: ReturnType<typeof vi.fn>;
+            };
+            const preSendGain = track.strip.preFaderSendGate.gain as unknown as {
+                setTargetAtTime: ReturnType<typeof vi.fn>;
+            };
+            const postSendGain = track.strip.postFaderSendGate.gain as unknown as {
+                setTargetAtTime: ReturnType<typeof vi.fn>;
+            };
+
+            track.setSoloGate(false, true);
+            carrierGain.setTargetAtTime.mockClear();
+
+            track.setNativeCarried(true);
+            expect(carrierGain.setTargetAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime, 0.005);
+            expect(preSendGain.setTargetAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime, 0.005);
+            expect(postSendGain.setTargetAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime, 0.005);
+
+            track.setNativeCarried(false);
+            expect(carrierGain.setTargetAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime, 0.005);
+            expect(preSendGain.setTargetAtTime).toHaveBeenLastCalledWith(1, ctx.currentTime, 0.005);
+            expect(postSendGain.setTargetAtTime).toHaveBeenLastCalledWith(1, ctx.currentTime, 0.005);
+        });
+
+        it('stores clamped send level without ramping gain when soloGated and pins soloGated sends to 0 on cancel', () => {
+            const gatedGain = ctx.createGain();
+            gatedGain.gain.value = 0.25;
+            const openGain = ctx.createGain();
+            openGain.gain.value = 0.6;
+            const gatedSend = {
+                sourceTrackId: 't-send-auto',
+                busId: 'safe-verb',
+                gainNode: gatedGain as unknown as GainNode,
+                sourceNode: ctx.createGain() as unknown as AudioNode,
+                preFader: false,
+                level: 0.4,
+                soloGated: true,
+            };
+            const openSend = {
+                sourceTrackId: 't-send-auto',
+                busId: 'room',
+                gainNode: openGain as unknown as GainNode,
+                sourceNode: ctx.createGain() as unknown as AudioNode,
+                preFader: false,
+                level: 0.6,
+                soloGated: false,
+            };
+            const track = new TrackNode('t-send-auto', {
+                ...deps,
+                getSendsForTrack: () => [gatedSend, openSend],
+            });
+
+            track.scheduleSendAutomation('safe-verb', 1.4, 2.0);
+            expect(gatedSend.level).toBe(1);
+            expect(gatedGain.gain.linearRampToValueAtTime).not.toHaveBeenCalled();
+
+            track.scheduleSendAutomation('room', 0.8, 2.0);
+            expect(openSend.level).toBe(0.8);
+            expect(openGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.8, 2.0);
+
+            track.cancelAutomationRamps();
+            expect(gatedGain.gain.setValueAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime);
+            expect(openGain.gain.setValueAtTime).toHaveBeenLastCalledWith(0.6, ctx.currentTime);
         });
     });
 });

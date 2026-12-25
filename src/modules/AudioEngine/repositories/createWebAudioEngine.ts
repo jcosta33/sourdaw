@@ -397,7 +397,10 @@ export function composeWebAudioEngine(
         cancelTrackAutomationRamps: strips.cancelTrackAutomationRamps,
         setTrackMute: strips.setTrackMute,
         setNativeCarriedTracks: strips.setNativeCarriedTracks,
-        setTrackSoloGate: strips.setTrackSoloGate,
+        setTrackSoloGate: (trackId, gated, options) => {
+            strips.setTrackSoloGate(trackId, gated, options?.directOutputMuted ?? false);
+            sends.setTrackAllowedSendBusIds(trackId, options?.allowedSendBusIds ?? null);
+        },
         getTrackPeakLevel: strips.getTrackPeakLevel,
         ensureBusStrip: strips.ensureBusStrip,
         removeBusStrip: strips.removeBusStrip,

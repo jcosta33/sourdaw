@@ -48,7 +48,7 @@ export type TrackStrips = {
     scheduleTrackPan(trackId: string, pan: number, time: number): void;
     cancelTrackAutomationRamps(): void;
     setTrackMute(trackId: string, muted: boolean): void;
-    setTrackSoloGate(trackId: string, gated: boolean): void;
+    setTrackSoloGate(trackId: string, gated: boolean, directOutputMuted?: boolean): void;
     getTrackPeakLevel(trackId: string): number;
     setNativeCarriedTracks(trackIds: ReadonlySet<string>): void;
     /** The carried set names tracks of the project being torn down; a reset forgets it. */
@@ -430,8 +430,8 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         setTrackMute: (trackId, muted) => {
             trackNodes.get(trackId)?.setMute(muted);
         },
-        setTrackSoloGate: (trackId, gated) => {
-            trackNodes.get(trackId)?.setSoloGate(gated);
+        setTrackSoloGate: (trackId, gated, directOutputMuted = false) => {
+            trackNodes.get(trackId)?.setSoloGate(gated, directOutputMuted);
         },
         getTrackPeakLevel: (trackId) => trackNodes.get(trackId)?.getPeakLevel() ?? 0,
         setNativeCarriedTracks: (trackIds) => setNativeCarriedTracks(state, trackIds),
