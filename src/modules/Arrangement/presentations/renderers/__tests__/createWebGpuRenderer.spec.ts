@@ -3833,8 +3833,7 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const written = handles.writeBuffer.mock.calls
             .map((call: unknown[]) => call[0] as { bufferIndex: number })
-            .filter((buffer) => buffer.bufferIndex !== 1)
-            .at(-1)!;
+            .findLast((buffer) => buffer.bufferIndex !== 1)!;
         const rectBinds = handles.passLog.filter((step) => step[0] === 'buffer' && step[1] !== 1);
         expect(written.bufferIndex).toBeGreaterThan(1);
         expect(rectBinds.length).toBeGreaterThan(0);

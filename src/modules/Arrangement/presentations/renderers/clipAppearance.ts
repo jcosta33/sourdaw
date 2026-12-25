@@ -12,8 +12,6 @@ import {
 } from '../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
-import { type ClipInkVariant } from './timelinePalette';
-
 /** How far waveforms and placeholder bars stay from the clip's sides. */
 export const CLIP_CONTENT_SIDE_INSET_CSS_PX = 2;
 export const CLIP_CORNER_RADIUS_CSS_PX = 2;
@@ -147,6 +145,8 @@ export function isClipSelected(
 ): boolean {
     return clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
 }
+
+export type ClipInkVariant = 'rest' | 'selected' | 'muted' | 'mutedSelected';
 
 export function clipInkVariant({ muted, selected }: Pick<ClipState, 'muted' | 'selected'>): ClipInkVariant {
     if (muted) {

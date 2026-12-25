@@ -56,10 +56,16 @@ const WALK_MARGIN_CYCLES = 5;
 /** Float error in a position, which must not move a half pixel either way as the view scrolls. */
 const PIXEL_ERROR = 1e-6;
 
-const nearestPixel = (edge: number): number => Math.floor(edge + 0.5 + PIXEL_ERROR);
-const firstDevicePixel = (edge: number): number => Math.ceil(edge - 0.5 - PIXEL_ERROR);
+function nearestPixel(edge: number): number {
+    return Math.floor(edge + 0.5 + PIXEL_ERROR);
+}
+function firstDevicePixel(edge: number): number {
+    return Math.ceil(edge - 0.5 - PIXEL_ERROR);
+}
 /** The pixel after the last of a span ending at `edge`; a span is never under one pixel. */
-const endDevicePixel = (first: number, edge: number): number => Math.max(first + 1, firstDevicePixel(edge));
+function endDevicePixel(first: number, edge: number): number {
+    return Math.max(first + 1, firstDevicePixel(edge));
+}
 
 type Note = PreviewClip['midiNotes'][number];
 
@@ -156,15 +162,17 @@ let columnCount = 0;
 let lowestFilled = Infinity;
 let highestFilled = -Infinity;
 
-const emptyHit = (): Hit => ({
-    at: 0,
-    tallStart: 0,
-    tallEnd: 0,
-    tallHeight: 0,
-    longStart: 0,
-    longEnd: 0,
-    longHeight: 0,
-});
+function emptyHit(): Hit {
+    return {
+        at: 0,
+        tallStart: 0,
+        tallEnd: 0,
+        tallHeight: 0,
+        longStart: 0,
+        longEnd: 0,
+        longHeight: 0,
+    };
+}
 /** A walk along a row: the hit being gathered, the one before it, and how far the walk goes. */
 type Walk = {
     previous: Hit;
@@ -205,7 +213,7 @@ function firstSoundingPass(start: number, reach: number, loopLength: number): nu
 function placeOnsets(clip: PreviewClip, grid: Grid, drum: boolean): Onset[] {
     const { duration, loop, shift, loopLength, lastPass } = grid;
     const onsets: Onset[] = [];
-    const place = (note: Note, phase: number, beats: number): void => {
+    function place(note: Note, phase: number, beats: number): void {
         const length = drum ? Math.min(beats, MAX_DRUM_HIT_BEATS) : beats;
         // A looped note of no length is heard where it starts, as its note rectangle is.
         const reach = loop ? Math.max(length, 2 * SAME_ONSET_BEATS) : length;
@@ -215,7 +223,7 @@ function placeOnsets(clip: PreviewClip, grid: Grid, drum: boolean): Onset[] {
         if (pass <= lastPass && sounds < duration && sounds + reach > SAME_ONSET_BEATS) {
             onsets.push({ note, start, phase, length, reach });
         }
-    };
+    }
 
     if (loop) {
         forEachMidiLoopPassSegment(clip, loop, place);
@@ -228,14 +236,17 @@ function placeOnsets(clip: PreviewClip, grid: Grid, drum: boolean): Onset[] {
     return onsets;
 }
 
-const isSameSource = (first: OnsetSource, second: OnsetSource): boolean =>
-    first.duration === second.duration &&
-    first.shift === second.shift &&
-    first.loopLength === second.loopLength &&
-    first.lastPass === second.lastPass &&
-    first.anchorAdvance === second.anchorAdvance &&
-    first.midiOffsetBeats === second.midiOffsetBeats &&
-    first.drum === second.drum;
+function isSameSource(first: OnsetSource, second: OnsetSource): boolean {
+    return (
+        first.duration === second.duration &&
+        first.shift === second.shift &&
+        first.loopLength === second.loopLength &&
+        first.lastPass === second.lastPass &&
+        first.anchorAdvance === second.anchorAdvance &&
+        first.midiOffsetBeats === second.midiOffsetBeats &&
+        first.drum === second.drum
+    );
+}
 
 /** The clip's onsets in the order their rows are walked, kept while nothing they come from changes. */
 function sortOnsets(clip: PreviewClip, grid: Grid, drum: boolean): readonly Onset[] {
@@ -310,8 +321,9 @@ function startHit(hit: Hit, at: number, { start, end, height }: Placed): void {
     hit.longHeight = height;
 }
 
-const leftOf = ({ left, right, pixelsPerBeat }: Grid, at: number): number =>
-    Math.min(right - 1, left + nearestPixel(at * pixelsPerBeat));
+function leftOf({ left, right, pixelsPerBeat }: Grid, at: number): number {
+    return Math.min(right - 1, left + nearestPixel(at * pixelsPerBeat));
+}
 
 /** Where a bar of a note's own length ends, at least the narrowest bar from its start. */
 function barEnd(grid: Grid, left: number, start: number, end: number): number {
@@ -726,12 +738,12 @@ export function forEachMidiPreviewShape(
     openColumns(grid, visibleInClip);
 
     const noteAreaFoot = frame.contentTop + frame.contentHeight;
-    const drumHeight = (note: Note): number => {
+    function drumHeight(note: Note): number {
         const shortest = MIN_DRUM_NOTE_HEIGHT_CSS_PX * pixelScale;
         const bar = Math.max(shortest, (note.velocity / MAX_VELOCITY) * frame.contentHeight);
         const foot = firstDevicePixel(noteAreaFoot);
         return Math.max(1, foot - firstDevicePixel(noteAreaFoot - Math.min(frame.contentHeight, bar)));
-    };
+    }
 
     const drumBand = { foot: firstDevicePixel(noteAreaFoot), heightOf: drumHeight };
     let from = 0;

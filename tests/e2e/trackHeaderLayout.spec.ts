@@ -848,7 +848,7 @@ async function squeezeTrackList(page: Page, app: FrameLocator): Promise<void> {
         await page.setViewportSize({ width, height: 560 });
         await app
             .getByTestId('app-shell')
-            .evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+            .evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const shown = Number(await handle.getAttribute('aria-valuenow'));
         if (shown >= 124 && shown <= 133) {
             return;
