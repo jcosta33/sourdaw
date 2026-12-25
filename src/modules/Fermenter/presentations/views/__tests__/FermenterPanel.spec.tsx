@@ -910,12 +910,12 @@ describe('FermenterPanel', () => {
             expect(presetsKey()).toHaveFocus();
         });
 
-        it('names the open list by its region and prints no heading over it', () => {
+        it('heads the open list with a heading only a screen reader reads', () => {
             renderPanel();
 
-            const bench = openList();
+            const heading = within(openList()).getByRole('heading', { level: 3, name: 'Preset bench' });
 
-            expect(within(bench).queryByRole('heading')).not.toBeInTheDocument();
+            expect(heading).toHaveClass('sr-only');
         });
 
         it('closes from its Close key and returns focus to the Presets key', () => {
