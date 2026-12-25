@@ -734,4 +734,12 @@ describe('ValueField', () => {
         const spinbutton = screen.getByRole('spinbutton');
         expect(spinbutton).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
     });
+
+    it('keeps fractional tempo value and unit on one line while filling reserved width', () => {
+        render(<ValueField value={98.09} onChange={vi.fn()} unit=" BPM" ariaLabel="Tempo BPM" min={20} max={999} />);
+        const spinbutton = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+
+        expect(spinbutton).toHaveTextContent('98.09 BPM');
+        expect(spinbutton).toHaveClass('whitespace-nowrap', 'self-stretch');
+    });
 });

@@ -1365,26 +1365,26 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
             expect(result.rejections).toEqual([]);
         });
 
-        it('(a) refuses the chord beside a rename to a quoted project track, a name after a preposition is no slot', () => {
+        it('(a) grounds the chord beside a rename to a quoted project track whose name the rename call consumes', () => {
             const result = groundWith(
                 [call(cAtBar1), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Lead' } }],
                 'Add a C major chord at bar 1 and rename track "Bass" to "Lead"',
                 bassContext
             );
 
-            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
-            expect(result.rejections).toEqual([{ index: 0, name: 'addChordEvent', reason: OUTSIDE }]);
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'renameTrack']);
         });
 
-        it('(b) refuses the chord beside a rename to a quoted name that is no project track', () => {
+        it('(b) grounds the chord beside a rename to a quoted name that is no project track when the rename call consumes it', () => {
             const result = groundWith(
                 [call(cAtBar1), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Keys' } }],
                 'Add a C major chord at bar 1 and rename track "Bass" to "Keys"',
                 bassContext
             );
 
-            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
-            expect(result.rejections).toEqual([{ index: 0, name: 'addChordEvent', reason: OUTSIDE }]);
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'renameTrack']);
         });
 
         describe('round 9: a segment is owned only when every word after the command is an argument word', () => {
@@ -1426,11 +1426,11 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
                 expect(result).toMatchObject({ status: 'grounded', actions: [{ type: 'setTempo' }] });
             });
 
-            it('G3 refuses the G7 chord call with the census reason', () => {
+            it('G3 grounds the G7 chord call', () => {
                 const result = groundWith([call(g7)], 'Add G7 at bar 2');
 
-                expect(result.actions).toEqual([]);
-                expect(result.rejections.map((rejection) => rejection.reason)).toEqual([OUTSIDE]);
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([{ type: 'addChordEvent', payload: g7 }]);
             });
 
             it('G4 answers an empty batch with the empty status and no rejection', () => {
@@ -1750,13 +1750,13 @@ describe('round 14: a masked name is a slot name only inside or right after its 
         expect(observed.rejected).toBe(1);
     });
 
-    describe('controls keep the outcome they had before round 14', () => {
+    describe('quality-first forms ground when root directly follows on or in', () => {
         it.each([
             { prompt: 'Add a minor chord on D at bar 2', args: { beat: 4, root: 2, quality: 'minor' } },
             { prompt: 'Add a minor seventh on E at beat 3', args: { beat: 3, root: 4, quality: 'min7' } },
             { prompt: 'Add a major chord in C at bar 1', args: { beat: 0, root: 0, quality: 'major' } },
-        ])('pins: $prompt', ({ prompt, args }) => {
-            expect(observe([args], prompt)).toMatchObject({ actions: [], rejected: 1, reasons: [OUTSIDE] });
+        ])('grounds: $prompt', ({ prompt, args }) => {
+            expect(observe([args], prompt)).toMatchObject(admittedAs(args));
         });
     });
 });
@@ -1986,13 +1986,13 @@ describe('round 16: a quotation in a chord span, a position preposition and a ki
                 prompt: "Let's add a C major chord at beat 4",
                 chord: cAtFour,
                 context: fourFour,
-                outcome: refusedAsOutside,
+                outcome: { chordAdded: true, reasons: [] },
             },
             {
                 prompt: "add a C major chord at bar 2, don't change the tempo",
                 chord: { beat: 4, root: 0, quality: 'major' },
                 context: fourFour,
-                outcome: rootMismatch,
+                outcome: { chordAdded: true, reasons: [] },
             },
             {
                 prompt: "add a C major chord on the Keys' track at bar 1",
@@ -2472,7 +2472,6 @@ describe('a chord stated in bars is refused beside a meter change, which moves t
         { prompt: 'Set the time signature to 3/4 and add a C major chord at bar 3', calls: [meter, cAt(8)] },
         { prompt: 'Set the time signature to 3/4 and add a C major chord at bar 3', calls: [meter, cAt(6)] },
         { prompt: 'Add a C major chord at bar 3 and set the time signature to 3/4', calls: [cAt(8), meter] },
-        { prompt: 'Add a C major chord at bar 1 and set the time signature to 3/4', calls: [cAt(0), meter] },
         {
             prompt: 'Add a C major chord at beat 4 lasting 1 bar and set the time signature to 3/4',
             calls: [call({ beat: 4, root: 0, quality: 'major', duration: 4 }), meter],
@@ -2526,6 +2525,54 @@ describe('a chord stated in bars is refused beside a meter change, which moves t
         ]);
     });
 
+    it('grounds a chord at bar 1 beside a meter change because bar 1 starts at beat 0 in every meter', () => {
+        const result = ground([cAt(0), meter], 'Add a C major chord at bar 1 and set the time signature to 3/4');
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.filter((action) => action.type === 'addChordEvent')).toEqual([
+            { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major' } },
+        ]);
+    });
+
+    it('grounds a chord at bar 1 for 2 beats beside a meter change', () => {
+        const result = ground(
+            [call({ beat: 0, root: 0, quality: 'major', duration: 2 }), meter],
+            'Add a C major chord at bar 1 for 2 beats and set the time signature to 3/4'
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.filter((action) => action.type === 'addChordEvent')).toEqual([
+            { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 2 } },
+        ]);
+    });
+
+    it.each([
+        {
+            prompt: 'Add a C major chord at bar 1 lasting 1 bar and set the time signature to 3/4',
+            calls: [call({ beat: 0, root: 0, quality: 'major', duration: 4 }), meter],
+        },
+        {
+            prompt: 'Add a C major chord at bar 1 beat 2 and set the time signature to 3/4',
+            calls: [cAt(1), meter],
+        },
+        {
+            prompt: 'Add a C major chord at bar 1.5 and set the time signature to 3/4',
+            calls: [cAt(2), meter],
+        },
+        {
+            prompt: 'Add a C major chord at bar 10 and set the time signature to 3/4',
+            calls: [cAt(36), meter],
+        },
+    ])('still refuses bar-dependent chord "$prompt" beside a meter change', ({ prompt, calls }) => {
+        const result = ground(calls, prompt);
+        const chordReasons = result.rejections
+            .filter((rejection) => rejection.name === 'addChordEvent')
+            .map((rejection) => rejection.reason);
+
+        expect(chordReasons).toEqual([MOVED_BARS]);
+        expect(result.actions.filter((action) => action.type === 'addChordEvent')).toEqual([]);
+    });
+
     // The meter call is refused by the time-phrase guard, so only the chord call's own outcome is observed.
     it('refuses no chord stated in beats for a bar the meter command names', () => {
         const result = ground(
@@ -2534,6 +2581,389 @@ describe('a chord stated in bars is refused beside a meter change, which moves t
         );
 
         expect(result.rejections.filter((rejection) => rejection.name === 'addChordEvent')).toEqual([]);
+    });
+});
+
+describe('natural chord reader forms and fail-closed guards (#8665, #8571)', () => {
+    const namedTrack = (id: string, name: string): ProjectContextTrack => ({
+        ...lead,
+        id: `track-${id}`,
+        name,
+        clipCount: 0,
+        clips: [],
+    });
+    const mixContext: ProjectContext = {
+        ...fourFour,
+        tracks: [lead, namedTrack('drums', 'Drums'), namedTrack('bass', 'Bass'), namedTrack('vocals', 'Vocals')],
+    };
+    const rootContext = (...names: string[]): ProjectContext => ({
+        ...mixContext,
+        tracks: [...mixContext.tracks, ...names.map((name) => namedTrack(name.toLowerCase(), name))],
+    });
+
+    const cAt = (beat: number, root = 0, quality = 'major') => call({ beat, root, quality });
+    const tempo90: PlannedCall = { name: 'setTempo', arguments: { bpm: 90 } };
+    const vocals60: PlannedCall = { name: 'setTrackGain', arguments: { trackId: 'track-vocals', gain: 0.6 } };
+    const drums60: PlannedCall = { name: 'setTrackGain', arguments: { trackId: 'track-drums', gain: 0.6 } };
+    const muteDrums: PlannedCall = { name: 'muteTrack', arguments: { trackId: 'track-drums', muted: true } };
+    const muteBass: PlannedCall = { name: 'muteTrack', arguments: { trackId: 'track-bass', muted: true } };
+
+    describe('Form A: verbs, optional article or "one", and elided continuation', () => {
+        it.each([
+            { prompt: 'Add G major chord at beat 4', calls: [cAt(4, 7, 'major')] },
+            { prompt: 'Add one C major chord at beat 4', calls: [cAt(4, 0, 'major')] },
+            { prompt: 'Put G major chord at beat 4', calls: [cAt(4, 7, 'major')] },
+            { prompt: 'Write G major chord at beat 4', calls: [cAt(4, 7, 'major')] },
+            { prompt: 'Put one C major chord at beat 4', calls: [cAt(4, 0, 'major')] },
+            {
+                prompt: 'Add a C major chord at beat 4 and F minor chord at beat 8',
+                calls: [cAt(4, 0, 'major'), cAt(8, 5, 'minor')],
+            },
+        ])('grounds "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(calls.map((c) => c.name));
+        });
+
+        it('refuses a chord call on "Rename Bass to C major chord" because no chord verb precedes the phrase', () => {
+            const result = ground([cAt(0)], 'Rename Bass to C major chord', mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections.length).toBeGreaterThan(0);
+        });
+
+        it.each([
+            {
+                prompt: 'Add one C major chord at beat 4 one',
+                calls: [cAt(4, 0, 'major')],
+                context: mixContext,
+            },
+            {
+                prompt: 'Add a C major chord at beat 4 write',
+                calls: [cAt(4, 0, 'major')],
+                context: mixContext,
+            },
+            {
+                prompt: 'Add a C major chord at beat 4 put',
+                calls: [cAt(4, 0, 'major')],
+                context: mixContext,
+            },
+        ])('refuses "$prompt"', ({ prompt, calls, context }) => {
+            const result = ground(calls, prompt, context);
+
+            expect(result.rejections.length).toBeGreaterThan(0);
+        });
+    });
+
+    describe('Form B: set the tempo beside a chord', () => {
+        it.each([
+            { prompt: 'Set the tempo to 90. Add a C major chord at beat 4', calls: [tempo90, cAt(4)] },
+            { prompt: 'Set the tempo to 90 and add a C major chord at beat 4', calls: [tempo90, cAt(4)] },
+            { prompt: 'Add a C major chord at beat 4 and set the tempo to 90', calls: [cAt(4), tempo90] },
+        ])('grounds "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(calls.map((c) => c.name));
+        });
+    });
+
+    describe('Form C: chord track target phrase', () => {
+        it.each([
+            { prompt: 'Add a C major chord to the chord track at beat 4', calls: [cAt(4)] },
+            { prompt: 'Add a C major chord on the chord track at bar 2', calls: [cAt(4)] },
+            { prompt: 'Add a C major chord at beat 4 to the chord track', calls: [cAt(4)] },
+        ])('grounds "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent']);
+        });
+
+        it.each([
+            { prompt: 'Add a C major chord on the Bass track at beat 4', calls: [cAt(4)] },
+            { prompt: 'Add a C major chord on the chord track beat 4', calls: [cAt(4)] },
+            { prompt: 'Add a C major chord to the chord track', calls: [cAt(0)] },
+            { prompt: 'Add a C major chord at beat 4 to the chord track to the chord track', calls: [cAt(4)] },
+        ])('refuses "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections.some((rejection) => rejection.name === 'addChordEvent')).toBe(true);
+        });
+    });
+
+    describe('Form D: referenced percent level clauses beside chords', () => {
+        it.each([
+            { prompt: 'add a C major chord at beat 4 and set Vocals volume to 60%', calls: [cAt(4), vocals60] },
+            { prompt: 'set Vocals volume to 60% and add a C major chord at beat 4', calls: [vocals60, cAt(4)] },
+            {
+                prompt: 'add a C major chord at beat 4 and a G major chord at beat 8 and set Vocals volume to 60%',
+                calls: [cAt(4), cAt(8, 7, 'major'), vocals60],
+            },
+            {
+                prompt: 'set Vocals volume to 60%, add a C major chord at beat 4 and set Drums volume to 60%',
+                calls: [vocals60, cAt(4), drums60],
+            },
+            {
+                prompt: 'add a C major chord at beat 4 and set Vocals volume to 60% and mute Bass',
+                calls: [cAt(4), vocals60, muteBass],
+            },
+        ])('grounds "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(calls.map((c) => c.name));
+        });
+
+        it.each([
+            {
+                prompt: 'add a C major chord at beat 4 and set Vocals volume to 60% G',
+                calls: [cAt(4), vocals60],
+                context: mixContext,
+            },
+            {
+                prompt: 'add a C major chord at beat 4 and set Vocals D volume to 60%',
+                calls: [cAt(4), vocals60],
+                context: rootContext('D'),
+            },
+            {
+                prompt: 'add a C major chord at beat 4 and set Vocals volume to 60',
+                calls: [cAt(4), vocals60],
+                context: mixContext,
+            },
+        ])('refuses "$prompt"', ({ prompt, calls, context }) => {
+            const result = ground(calls, prompt, context);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+            expect(result.rejections.some((rejection) => rejection.name === 'addChordEvent')).toBe(true);
+        });
+    });
+
+    describe('Form 1 negatives: quality-first stays strict', () => {
+        it.each([
+            { prompt: 'Add a minor chord on D major at bar 2', calls: [cAt(4, 2, 'minor')] },
+            { prompt: 'Add a C minor chord on D at bar 2', calls: [cAt(4, 2, 'minor')] },
+            { prompt: 'Add a minor chord on D beat 2', calls: [cAt(2, 2, 'minor')] },
+        ])('refuses "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('Form 2 negatives: consumed quoted rename target stays strict', () => {
+        it.each([
+            {
+                prompt: 'Add a C major chord at bar 1 and rename track "Bass" to "Lead"',
+                calls: [cAt(0), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Keys' } }],
+                context: mixContext,
+            },
+            {
+                prompt: 'Add a C major chord at bar 1 and rename track "Bass" to "Lead" "G"',
+                calls: [cAt(0), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Lead' } }],
+                context: rootContext('G'),
+            },
+            {
+                prompt: 'Add a C major chord at bar 1 and rename track "Bass" to "Lead" G',
+                calls: [cAt(0), { name: 'renameTrack', arguments: { trackId: 'track-bass', name: 'Lead' } }],
+                context: rootContext('G'),
+            },
+        ])('refuses "$prompt"', ({ prompt, calls, context }) => {
+            const result = ground(calls, prompt, context);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('Form 3: referenced decibel delta beside a chord', () => {
+        it.each([
+            {
+                prompt: 'Add a C major chord at beat 4 and Drums up 3 dB',
+                calls: [cAt(4), { name: 'setTrackGain', arguments: { trackId: 'track-drums', deltaDb: 3 } }],
+            },
+            {
+                prompt: 'Add a C major chord at beat 4 and Drums down 3 dB',
+                calls: [cAt(4), { name: 'setTrackGain', arguments: { trackId: 'track-drums', deltaDb: -3 } }],
+            },
+            {
+                prompt: 'Add a C major chord at beat 4 and please Drums up 3 dB',
+                calls: [cAt(4), { name: 'setTrackGain', arguments: { trackId: 'track-drums', deltaDb: 3 } }],
+            },
+        ])(
+            'grounds the chord in "$prompt" while setTrackGain stays refused per AiRuntime AGENTS.md',
+            ({ prompt, calls }) => {
+                const result = ground(calls, prompt, mixContext);
+
+                expect(result.actions).toEqual([
+                    { type: 'addChordEvent', payload: { beat: 4, root: 0, quality: 'major' } },
+                ]);
+                expect(result.rejections).toEqual([
+                    { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+                ]);
+            }
+        );
+
+        it.each([
+            'Add a C major chord at beat 4 and Drums up 3 dB G',
+            'Add a C major chord at beat 4 and G Drums up 3 dB',
+        ])('refuses the chord for a root-named track in "%s"', (prompt) => {
+            const result = ground(
+                [cAt(4), { name: 'setTrackGain', arguments: { trackId: 'track-drums', deltaDb: 3 } }],
+                prompt,
+                rootContext('G')
+            );
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('Form 4 negatives: "let\'s" stays guarded', () => {
+        it.each([
+            "Don't, let's add a C major chord at beat 4",
+            "Let's not add a C major chord at beat 4",
+            "Add a C major chord at beat 4. Let's.",
+            "Add a C major chord at beat 4. Let's make it minor.",
+        ])('refuses "%s"', (prompt) => {
+            const result = ground([cAt(4)], prompt, mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('Form 5 negatives: negated unplanned command stays strict', () => {
+        it.each([
+            {
+                prompt: "add a C major chord at bar 2, don't change the tempo",
+                calls: [cAt(4), tempo90],
+            },
+            {
+                prompt: "add a C major chord at bar 2, don't add an F major chord",
+                calls: [cAt(4)],
+            },
+            {
+                prompt: "add a C major chord at bar 2, don't change the chord",
+                calls: [cAt(4)],
+            },
+            {
+                prompt: "add a C major chord at bar 2, don't change it",
+                calls: [cAt(4)],
+            },
+            {
+                prompt: "add a C major chord at bar 2, don't change the tempo later",
+                calls: [cAt(4)],
+            },
+        ])('refuses "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('Form 6: hyphenated root and quality', () => {
+        it.each([
+            { prompt: 'Add a C-minor chord at beat 4', calls: [cAt(4, 0, 'minor')] },
+            { prompt: 'Add a F#-minor seventh chord at beat 4', calls: [cAt(4, 6, 'min7')] },
+        ])('grounds "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent']);
+        });
+
+        it.each([
+            { prompt: 'Add a C - minor chord at beat 4', calls: [cAt(4, 0, 'minor')] },
+            { prompt: 'Add a C--minor chord at beat 4', calls: [cAt(4, 0, 'minor')] },
+        ])('refuses "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('Form 7: article before a masked name slot', () => {
+        it('grounds "Add a C major chord at beat 0 and mute a Drums"', () => {
+            const result = ground([cAt(0), muteDrums], 'Add a C major chord at beat 0 and mute a Drums', mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(['addChordEvent', 'muteTrack']);
+        });
+
+        it.each([
+            {
+                prompt: 'Add a C major chord at beat 0 and mute a Drums A',
+                context: rootContext('A'),
+            },
+            {
+                prompt: 'Add a C major chord at beat 0 and mute a Drums A',
+                context: mixContext,
+            },
+            {
+                prompt: 'Add a C major chord at beat 0 and mute Drums a',
+                context: mixContext,
+            },
+        ])('refuses "$prompt"', ({ prompt, context }) => {
+            const result = ground([cAt(0), muteDrums], prompt, context);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('Form 8: chord list after another command', () => {
+        const cfgBeats = [cAt(0, 0, 'major'), cAt(4, 5, 'major'), cAt(8, 7, 'major')];
+
+        it.each([
+            {
+                prompt: 'Set the tempo to 90 and add C, F and G chords at beats 0, 4 and 8',
+                calls: [tempo90, ...cfgBeats],
+            },
+            {
+                prompt: 'Mute Drums, add C, F and G chords at bars 1, 2 and 3',
+                calls: [muteDrums, ...cfgBeats],
+            },
+        ])('grounds "$prompt"', ({ prompt, calls }) => {
+            const result = ground(calls, prompt, mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions.map((action) => action.type)).toEqual(calls.map((c) => c.name));
+        });
+
+        it.each([
+            'Mute Drums, or add C, F and G chords at bars 1, 2 and 3',
+            'Mute Drums, really add C, F and G chords at bars 1, 2 and 3',
+            "Mute Drums, don't add C, F and G chords at bars 1, 2 and 3",
+        ])('refuses "%s"', (prompt) => {
+            const result = ground([muteDrums, ...cfgBeats], prompt, mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
+    });
+
+    describe('G3 digit-suffixed chords', () => {
+        it.each([
+            { prompt: 'Add C9 at bar 1', args: { beat: 0, root: 0, quality: '9' } },
+            { prompt: 'Add A6 at bar 2', args: { beat: 4, root: 9, quality: '6' } },
+            { prompt: 'Add F#7 at bar 2', args: { beat: 4, root: 6, quality: '7' } },
+        ])('grounds "$prompt"', ({ prompt, args }) => {
+            const result = ground([call(args)], prompt, mixContext);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([{ type: 'addChordEvent', payload: args }]);
+        });
+
+        it.each([
+            { prompt: 'Add G 7 at bar 2', args: { beat: 4, root: 7, quality: '7' } },
+            { prompt: 'Add G4 at bar 2', args: { beat: 4, root: 7, quality: '4' } },
+            { prompt: 'Add G7b9 at beat 8', args: { beat: 8, root: 7, quality: '7b9' } },
+            { prompt: 'Add G76 at bar 2', args: { beat: 4, root: 7, quality: '7' } },
+            { prompt: 'Add G7 major at bar 2', args: { beat: 4, root: 7, quality: '7' } },
+            { prompt: 'Add G7 at bar 2', args: { beat: 4, root: 7, quality: 'major' } },
+        ])('refuses "$prompt"', ({ prompt, args }) => {
+            const result = ground([call(args)], prompt, mixContext);
+
+            expect(result.actions.map((action) => action.type)).not.toContain('addChordEvent');
+        });
     });
 });
 

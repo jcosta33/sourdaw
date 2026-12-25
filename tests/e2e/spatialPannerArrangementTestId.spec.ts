@@ -1,11 +1,11 @@
 import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
-// Two Inspector/Transport controls that the final audit found uncovered:
+// Two Inspector/Transport checks from the final audit:
 //
-// 1. SpatialPanner — the canvas XY panner (role="slider") in the Inspector's
-//    master-only "Analysis & Metering" section. Keyboard arrows must move the
-//    exposed azimuth value.
+// 1. Master Inspector Analysis & Metering — verifies that the disconnected
+//    Spatial Panner analyzer is excluded from both analyzer selectors and is
+//    not mounted as a slider control.
 // 2. ArrangementSelector — the TransportBar dropdown that manages arrangement
 //    snapshots. It only mounts once the project holds more than one
 //    arrangement, so this spec seeds a second snapshot through the real
@@ -18,7 +18,7 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
         await launch_from_template({ page, template_name: 'EDM' });
     });
 
-    test('SpatialPanner slider raises aria-valuenow on ArrowUp from the master Inspector', async ({ page }) => {
+    test('Master Inspector excludes the disconnected Spatial Panner analyzer', async ({ page }) => {
         // The Analysis & Metering section is master-only; "Select master track"
         // in the track list's options is the reliable way to select the master
         // track on a template launch (a user track may already be selected).
@@ -27,21 +27,16 @@ test.describe('SpatialPanner and ArrangementSelector', () => {
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector.getByText('Analysis & Metering')).toBeVisible();
-        await inspector.getByRole('combobox', { name: 'Primary analyzer', exact: true }).selectOption('panner');
 
-        const panner = page.getByRole('slider', { name: /Spatial panner:/ });
-        await expect(panner).toBeVisible();
-        await expect(panner).toHaveAttribute('aria-valuenow', '0');
+        const primary = inspector.getByRole('combobox', { name: 'Primary analyzer', exact: true });
+        await expect(primary.locator('option[value="panner"]')).toHaveCount(0);
+        await expect(primary.locator('option', { hasText: 'Spatial Panner' })).toHaveCount(0);
 
-        // Keyboard contract: focus the slider and step the azimuth up.
-        await panner.focus();
-        await page.keyboard.press('ArrowUp');
-        await expect(panner).toHaveAttribute('aria-valuenow', '15');
+        const secondary = inspector.getByRole('combobox', { name: 'Secondary analyzer', exact: true });
+        await expect(secondary.locator('option[value="panner"]')).toHaveCount(0);
+        await expect(secondary.locator('option', { hasText: 'Spatial Panner' })).toHaveCount(0);
 
-        // And back down below the launch value, proving the step is bidirectional.
-        await page.keyboard.press('ArrowDown');
-        await page.keyboard.press('ArrowDown');
-        await expect(panner).toHaveAttribute('aria-valuenow', '-15');
+        await expect(page.getByRole('slider', { name: /Spatial panner:/ })).toHaveCount(0);
     });
 
     test('ArrangementSelector opens its menu and switches the active arrangement', async ({ page }) => {
