@@ -285,6 +285,12 @@ describe('the keyboard on a Toaster mixer fader', () => {
         expect(fader.className).not.toMatch(/outline-(?!none\b)/u);
     });
 
+    it('lifts the cap on no layer of its own, which would cover the ring', () => {
+        const { fader } = mount(0.5);
+
+        expect(Array.from(capOf(fader).classList).filter((name) => name.startsWith('z-'))).toEqual([]);
+    });
+
     it('keeps 4px of scroll padding beside the strips, for the ring of a control scrolled into view', () => {
         const { fader } = mount(0.5);
 

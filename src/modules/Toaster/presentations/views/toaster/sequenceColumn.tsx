@@ -137,10 +137,7 @@ function SequenceBox({ panel }: PanelSectionProps): ReactElement {
     if (panel.view === 'Mixer') {
         return (
             <RecessFrame>
-                <div
-                    data-pad-mixer=""
-                    className="h-full overflow-auto rounded-sm bg-(--color-screen) pt-3 pb-2.5"
-                >
+                <div data-pad-mixer="" className="h-full overflow-auto rounded-sm bg-(--color-screen) pt-3 pb-2.5">
                     <PadMixer
                         pads={panel.state.kit.pads}
                         selectedIndex={panel.state.selectedPadIndex}
