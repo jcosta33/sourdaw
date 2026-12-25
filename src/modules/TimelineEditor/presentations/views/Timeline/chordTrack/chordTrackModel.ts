@@ -37,6 +37,8 @@ export type ChordTrackViewState = {
 export const defaultChordTrackState: ChordTrackViewState = { enabled: false, events: [] };
 
 export const CHORD_TRACK_LANE_HEIGHT = 20;
+// Deliberate 1px visibility floor at extreme zoom-out (112-bar song zoom is ~7.9px/bar).
+export const CHORD_BLOCK_MIN_RENDER_WIDTH = 1;
 
 /** The timeline has a chord row while there are chords, or while clips follow them. */
 export const showsChordRow = ({ events, enabled }: { events: readonly unknown[]; enabled: boolean }): boolean =>
@@ -101,6 +103,15 @@ export type ActionEffects = {
 };
 
 export const beatToX = (beat: number, pixelsPerBeat: number, scrollX: number): number => beat * pixelsPerBeat - scrollX;
+
+/** The width a chip is drawn at. The pixel left free parts it from the next chip. */
+export const resolveChordBlockWidth = (duration: number, pixelsPerBeat: number): number => {
+    const rawWidth = duration * pixelsPerBeat;
+    if (!Number.isFinite(rawWidth) || rawWidth <= 0) {
+        return 0;
+    }
+    return Math.max(rawWidth - 1, CHORD_BLOCK_MIN_RENDER_WIDTH);
+};
 
 export const isChordBlockCulled = (x: number, width: number, viewportWidth: number): boolean =>
     x + width < -20 || x > viewportWidth + 20;
@@ -177,6 +188,7 @@ export const findChordEventAtLocalX = (
     // The later of two overlapping chords is the one drawn on top.
     events.findLast((event) => {
         const ex = beatToX(event.beat, pixelsPerBeat, scrollX);
-        const ew = event.duration * pixelsPerBeat;
-        return localX >= ex && localX <= ex + ew;
+        const ew = resolveChordBlockWidth(event.duration, pixelsPerBeat);
+        // Half-open, so the pointer takes a chord only on the pixels its chip is drawn on.
+        return localX >= ex && localX < ex + ew;
     });

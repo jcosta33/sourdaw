@@ -455,21 +455,18 @@ describe('drawClip (Coordinate Conventions)', () => {
         it('keeps a held note in each pass of a loop', () => {
             const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 8, midiNotes: graced(8) });
 
-            // The clip is drawn 1 px short of its end, which cuts the second pass there.
-            expect(full(drawn(clip, 0, 20))).toEqual([bar(1, 160), bar(161, 158)]);
+            // The note runs 1 px past its pass and wraps to the head, so each bar stops at its pass end;
+            // the clip is drawn 1 px short of its end, which cuts the second pass there.
+            expect(full(drawn(clip, 0, 20))).toEqual([bar(1, 158), bar(161, 158)]);
         });
 
-        it('keeps a held note in each pass of a loop whose every gap is crowded', () => {
+        it('cuts a held note to a loop shorter than it, which crowded hits fill as one shape', () => {
             const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.1, midiNotes: graced(8) });
 
-            const bars = full(drawn(clip, 0, 20));
-
-            // The 160th pass starts in the gap the clip leaves at its end.
-            expect(bars).toHaveLength(159);
-            expect(bars.slice(0, 2)).toEqual([bar(1, 160), bar(3, 160)]);
+            expect(drawn(clip, 0, 20)).toEqual([{ x: 0, width: 319, alpha: 0.74 }]);
         });
 
-        it('stacks the same looped held notes at a beat wherever the view starts', () => {
+        it('sounds a held note once in each pass wherever the view starts', () => {
             const clip = hats({ endBeat: 64, loopEnabled: true, loopLength: 1, midiNotes: graced(8) });
             const covering = (beat: number, viewportStartBeat: number) => {
                 const x = (beat - viewportStartBeat) * 20;
@@ -478,10 +475,10 @@ describe('drawClip (Coordinate Conventions)', () => {
                 ).length;
             };
 
-            // Eight passes of an 8 beat note on a 1 beat loop lie over one another.
-            expect(covering(40.02, 32)).toBe(8);
-            expect(covering(40.02, 40)).toBe(8);
-            expect(covering(63.02, 63)).toBe(8);
+            // An 8 beat note on a 1 beat loop is cut to the loop, so no pass lies over the next.
+            expect(covering(40.52, 32)).toBe(1);
+            expect(covering(40.52, 40)).toBe(1);
+            expect(covering(63.52, 63)).toBe(1);
         });
 
         it('draws a tiny loop as one shape over the whole view, without reading its notes pass by pass', () => {
@@ -508,13 +505,20 @@ describe('drawClip (Coordinate Conventions)', () => {
             const midiNotes = [
                 { id: 'short', pitch: 60, velocity: 100, startBeat: 0.1, duration: 0.02 },
                 { id: 'near', pitch: 60, velocity: 100, startBeat: 0.15, duration: 0.02 },
-                // One loop of 0.96 after `short`: the same onset, a rounding error apart.
-                { id: 'long', pitch: 60, velocity: 100, startBeat: 1.06, duration: 4 },
+                // One loop of 0.96 after `short`: with an offset of 1 both wrap to one onset, a rounding
+                // error apart.
+                { id: 'long', pitch: 60, velocity: 100, startBeat: 1.06, duration: 0.5 },
             ];
-            const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.96, midiNotes });
+            const clip = hats({
+                endBeat: 16,
+                loopEnabled: true,
+                loopLength: 0.96,
+                midiOffsetBeats: 1,
+                midiNotes,
+            });
 
-            // It starts 21.2 px in, so on the pixel at 21.
-            expect(full(drawn(clip, 0, 20)).find((shape) => shape.width > 2)).toEqual(bar(21, 80));
+            // It starts 1.2 px in, so on the pixel at 1, and lasts 10 px.
+            expect(full(drawn(clip, 0, 20)).find((shape) => shape.width > 2)).toEqual(bar(1, 10));
         });
 
         it('merges notes 0.5 px apart into one shape at the merged strength', () => {
@@ -966,6 +970,142 @@ describe('drawClip (Coordinate Conventions)', () => {
         // The waveform starts on the clip's first beat: no leading gap.
         const firstWaveformLineTo = mockCtx.lineTo.mock.calls.find((args: number[]) => args[1] !== 2.5);
         expect(firstWaveformLineTo![0]).toBeCloseTo(50); // beat 2
+    });
+
+    describe('loop seam markers on anchored slipped clips (#9136)', () => {
+        it('draws loop seam markers on the anchor grid instead of clip.startBeat + loopLength', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-loop',
+                startBeat: 8,
+                endBeat: 16,
+                name: 'Slipped Loop',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 5,
+                midiOffsetBeats: 3,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            // Seams sit at beats 9 and 13 (225px and 325px at 25px/beat), NOT beat 12 (300px).
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 1)
+                .map((args: number[]) => args[0]);
+            expect(seamXs).toEqual([225, 325]);
+        });
+
+        it('draws an interior loop seam even when loopLength equals the clip duration', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-loop-one-bar',
+                startBeat: 8,
+                endBeat: 12,
+                name: 'One Bar Slipped',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 5,
+                midiOffsetBeats: 3,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            // Seam sits at beat 9 (225px at 25px/beat) strictly inside (8, 12).
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 1)
+                .map((args: number[]) => args[0]);
+            expect(seamXs).toEqual([225]);
+        });
+
+        it('draws triplet slipped loop seams on the anchor grid', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-triplet',
+                startBeat: 0,
+                endBeat: 1,
+                name: 'Triplet',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 1 / 3,
+                loopOriginBeat: -1 / 9,
+                midiOffsetBeats: 1 / 9,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model({ pixelsPerBeat: 90 }), 0, 40);
+
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 1)
+                .flatMap((args: number[]) => (args[0] === undefined ? [] : [Math.round(args[0] * 100) / 100]));
+            expect(seamXs).toEqual([20, 50, 80]);
+        });
+
+        it('draws no interior seams for an unanchored clip with loopLength undefined', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-unanchored',
+                startBeat: 8,
+                endBeat: 12,
+                name: 'No Length',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                midiOffsetBeats: 3,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            const seamXs = mockCtx.moveTo.mock.calls.filter((args: number[]) => args[1] === 1);
+            expect(seamXs).toEqual([]);
+        });
+
+        it('draws the single interior loop seam at beat 12 for a left-trimmed looped MIDI clip (#9343)', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-9343',
+                startBeat: 9,
+                endBeat: 16,
+                name: 'Left-Trimmed Loop',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 1,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            // Seam sits at beat 12 (300px at 25px/beat), NOT beat 13 (325px).
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 1)
+                .map((args: number[]) => args[0]);
+            expect(seamXs).toEqual([300]);
+        });
     });
 });
 

@@ -390,7 +390,7 @@ describe('orchestratePromptChatRequest', () => {
             admittedRunId = input.streamIdentity?.runId;
             expect(input.onProviderAttempt?.(providerAttempt)).toEqual({ status: 'admitted' });
             return {
-                context: {},
+                context: { tracks: [], markers: [], sections: [] },
                 result: { actions: [] },
                 projectRevision: 'revision-planned',
             };
@@ -422,7 +422,7 @@ describe('orchestratePromptChatRequest', () => {
             admittedRunId = input.streamIdentity?.runId;
             expect(input.onLocalWorkAttempt?.({ analysisCount: 2, downloadBytes: 4, storageBytes: 8 })).toBe(true);
             return {
-                context: {},
+                context: { tracks: [], markers: [], sections: [] },
                 result: { actions: [] },
                 projectRevision: 'revision-planned',
             };
@@ -487,7 +487,7 @@ describe('orchestratePromptChatRequest', () => {
             admittedRunId = input.streamIdentity?.runId;
             input.onProviderResult?.(providerResult);
             return {
-                context: {},
+                context: { tracks: [], markers: [], sections: [] },
                 result: { actions: [] },
                 projectRevision: 'revision-planned',
             };
@@ -547,7 +547,7 @@ describe('orchestratePromptChatRequest', () => {
 
     it('maps a zero-action accepted plan to completed lifecycle and its exact terminal message', async () => {
         mocks.planPromptActions.mockResolvedValue({
-            context: {},
+            context: { tracks: [], markers: [], sections: [] },
             result: { actions: [] },
             projectRevision: 'revision-planned',
         });
@@ -571,6 +571,76 @@ describe('orchestratePromptChatRequest', () => {
             })
         );
         expect(releaseProviderCancellation).toHaveBeenCalledOnce();
+    });
+
+    it('appends the chord-omission notice to an unmatched empty chat batch while keeping error unchanged', async () => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [], markers: [], sections: [] },
+            result: { actions: [] },
+            projectRevision: 'revision-planned',
+        });
+
+        await orchestratePromptChatRequest({
+            userText: 'Add G7 at bar 2',
+            requestedRoute: 'auto',
+            backend: 'webllm',
+            interactionMode: 'apply',
+            options: undefined,
+        });
+
+        expect(mocks.appendChatMessage).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+                role: 'assistant',
+                content:
+                    'No actions were matched or executed for your command. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+                error: 'No actions matched',
+            })
+        );
+    });
+
+    it('forwards unplannedChordNotice to executeImmediatePromptCommand when a chord token is omitted', async () => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [], markers: [], sections: [] },
+            result: {
+                actions: [{ type: 'setTempo', payload: { bpm: 100 } }],
+                executionMode: 'apply',
+            },
+            projectRevision: 'revision-planned',
+        });
+        vi.mocked(describePendingActionConfirmation).mockReturnValueOnce({
+            actionLabels: ['Set tempo to 100 BPM'],
+            affectedIds: [],
+            protectedUnchanged: [],
+            content: 'Set tempo to 100 BPM',
+            risk: { level: 'bounded-reversible', reason: null },
+        });
+        mocks.materializePromptCommandPlan.mockReturnValue({
+            status: 'prepared',
+            commandGroup: 'command-group-fixture',
+            parsedCommandBatch: { commands: [] },
+            compiledActionExecution: {
+                commandEnvelopes: ['command-envelope-fixture'],
+                commandBatch: { commands: [] },
+                requiresConfirmation: false,
+                allowApproval: { kind: 'allow' },
+            },
+        });
+
+        await orchestratePromptChatRequest({
+            userText: 'Add G7 at bar 2 and set tempo to 100',
+            requestedRoute: 'auto',
+            backend: 'webllm',
+            interactionMode: 'apply',
+            options: undefined,
+        });
+
+        expect(mocks.executeImmediatePromptCommand).toHaveBeenCalledWith(
+            expect.objectContaining({
+                unplannedChordNotice:
+                    'Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            })
+        );
     });
 
     it('admits no-provider planning as local work and reports actionable availability without provider usage', async () => {
@@ -623,7 +693,7 @@ describe('orchestratePromptChatRequest', () => {
     // reads as. A run that searched and matched nothing did decide, so it must not borrow that text.
     it('distinguishes a decided no-match from a plan that reported no outcome', async () => {
         mocks.planPromptActions.mockResolvedValue({
-            context: {},
+            context: { tracks: [], markers: [], sections: [] },
             result: { actions: [], planningOutcome: { kind: 'no-match' } },
             projectRevision: 'revision-planned',
         });
@@ -640,7 +710,43 @@ describe('orchestratePromptChatRequest', () => {
             2,
             expect.objectContaining({
                 role: 'assistant',
-                content: 'No command matched the request.',
+                content:
+                    'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+                error: 'No command matched the request.',
+            })
+        );
+    });
+
+    it.each([
+        {
+            userText: 'Add G7 at bar 2',
+            expectedContent:
+                'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+        },
+        {
+            userText: 'do nothing useful',
+            expectedContent: 'No command matched the request.',
+        },
+    ])('formats a no-match chat batch notice accurately for "$userText"', async ({ userText, expectedContent }) => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [], markers: [], sections: [] },
+            result: { actions: [], planningOutcome: { kind: 'no-match' } },
+            projectRevision: 'revision-planned',
+        });
+
+        await orchestratePromptChatRequest({
+            userText,
+            requestedRoute: 'auto',
+            backend: 'webllm',
+            interactionMode: 'apply',
+            options: undefined,
+        });
+
+        expect(mocks.appendChatMessage).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+                role: 'assistant',
+                content: expectedContent,
                 error: 'No command matched the request.',
             })
         );

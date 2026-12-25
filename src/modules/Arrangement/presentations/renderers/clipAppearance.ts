@@ -1,5 +1,8 @@
 /** What a clip looks like, decided once for both timeline renderers. Sizes are CSS px. */
 
+import { LOOP_MODULO_NOISE_TOLERANCE, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+
 import { TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
 import {
     clipBottomInsetCssPx,
@@ -32,6 +35,36 @@ export const PITCH_LINE_CSS_PX = 0.5;
 /** The width of the edge down the left of an inline note, in device px. */
 export function noteEdgePixels(dpr: number): number {
     return Math.max(1, dpr / 2);
+}
+
+/** A looped clip's seams: `count` of them inside the clip, `step` beats apart from `firstBeat`. */
+type ClipSeams = Readonly<{ firstBeat: number; step: number; count: number }>;
+
+/** Seams stand where the passes of the loop open, which a loop anchor can set off the clip's start. */
+export function resolveClipSeams(clip: ClipRenderModel): ClipSeams {
+    const { loopLengthBeats: step, iterationCount } = projectClipLoopExpansion({
+        clipDurationBeats: clip.endBeat - clip.startBeat,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled: true,
+    });
+    const { firstPassStartBeat, passCount } = resolveClipLoopPassGrid({
+        startBeat: clip.startBeat,
+        endBeat: clip.endBeat,
+        loopOriginBeat: clip.loopOriginBeat,
+        loopEnabled: true,
+        loopLengthBeats: step,
+        iterationCount,
+    });
+
+    let first = 1;
+    while (first < passCount && firstPassStartBeat + first * step <= clip.startBeat + LOOP_MODULO_NOISE_TOLERANCE) {
+        first += 1;
+    }
+    let last = passCount - 1;
+    while (last >= first && firstPassStartBeat + last * step >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
+        last -= 1;
+    }
+    return { firstBeat: firstPassStartBeat + first * step, step, count: Math.max(0, last - first + 1) };
 }
 
 /** The inline editor's notes are what the musician works on, so no name is drawn over them. */

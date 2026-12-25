@@ -9,6 +9,7 @@ import {
     FADE_WEDGE_ALPHA,
     lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
+    resolveClipSeams,
     SEAM_DASH_CSS_PX,
     seamStroke,
 } from './clipAppearance';
@@ -57,21 +58,17 @@ function drawLoopIcon({ ctx, ink, right, dpr, top, musicalW }: DrawnCanvasClip):
 
 export function drawClipLoopMarkers(drawn: DrawnCanvasClip): void {
     const { ctx, clip, model, ink, right, dpr, top, height, musicalX } = drawn;
-    const drawnRight = right / dpr;
-    const clipLength = clip.endBeat - clip.startBeat;
-    const loopLen = clip.loopLength ?? clipLength;
-    if (loopLen <= 0 || loopLen >= clipLength) {
-        drawLoopIcon(drawn);
-        return;
-    }
+    const { firstBeat, step, count } = resolveClipSeams(clip);
 
     const { pixelsPerBeat } = model;
-    const loopPixels = loopLen * pixelsPerBeat;
-    if (loopPixels < MIN_SEAM_SPACING_CSS_PX) {
+    const loopPixels = step * pixelsPerBeat;
+    if (count === 0 || loopPixels < MIN_SEAM_SPACING_CSS_PX) {
         drawLoopIcon(drawn);
         return;
     }
+    const firstX = musicalX + (firstBeat - clip.startBeat) * pixelsPerBeat;
     const visibleRight = (model.viewportEndBeat - model.viewportStartBeat) * pixelsPerBeat;
+    const seamsEnd = Math.min(right / dpr, visibleRight);
 
     const stroke = seamStroke(loopPixels);
     const alpha = ctx.globalAlpha;
@@ -80,15 +77,15 @@ export function drawClipLoopMarkers(drawn: DrawnCanvasClip): void {
     ctx.lineWidth = 1;
     ctx.setLineDash(stroke.solid ? [] : [SEAM_DASH_CSS_PX, SEAM_DASH_CSS_PX]);
 
-    let markerX = musicalX + loopPixels;
-    while (markerX < Math.min(drawnRight, visibleRight)) {
-        if (markerX >= 0) {
-            ctx.beginPath();
-            ctx.moveTo(markerX, top);
-            ctx.lineTo(markerX, top + height);
-            ctx.stroke();
+    for (let seam = Math.max(0, Math.ceil(-firstX / loopPixels)); seam < count; seam++) {
+        const x = firstX + seam * loopPixels;
+        if (x >= seamsEnd) {
+            break;
         }
-        markerX += loopPixels;
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, top + height);
+        ctx.stroke();
     }
 
     ctx.setLineDash([]);

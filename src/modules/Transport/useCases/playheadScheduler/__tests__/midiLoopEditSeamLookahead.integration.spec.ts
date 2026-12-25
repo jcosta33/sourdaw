@@ -87,6 +87,7 @@ const trackStripStub = {
     faderNode: {},
     postFaderGain: {},
     carrierGate: {},
+    postFaderSendGate: {},
     preFaderSendGate: {},
     panNode: {},
     analyserNode: {},

@@ -8,16 +8,27 @@ import {
 import { externalPluginParameterStore } from '../../../stores/externalPluginParameterStore';
 import { externalPluginTailStore } from '../../../stores/externalPluginTailStore';
 import { defaultPluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
+import {
+    acceptedExternalPluginStates,
+    failedExternalPluginRestoreChunks,
+    locallyEditedExternalInstances,
+} from '../acceptedExternalPluginStates';
 import { activateExternalPlugin } from '../activateExternalPlugin';
+import { carriedExternalPluginStates } from '../carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from '../clearExternalPluginRestoreFailure';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
+import { externalPluginActivationTasks, overtakenExternalPluginActivations } from '../externalPluginActivationTasks';
+import { externalPluginRemoteStateMessages } from '../externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures } from '../externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from '../externalPluginServiceMessages';
+import { externalPluginStateCaptureAuthority } from '../externalPluginStateCaptureAuthority';
+import { forgetPluginInstance } from '../forgetPluginInstance';
 import { hasUnresolvedExternalPluginRestoreFailure } from '../hasUnresolvedExternalPluginRestoreFailure';
 import { loadedExternalInstances } from '../loadedExternalInstances';
 import { readPluginState } from '../readPluginState';
 import { resetExternalPluginRuntimeForGraphRebuild } from '../resetExternalPluginRuntimeForGraphRebuild';
 import { LIFECYCLE_SETTLEMENT_DEADLINE_MS, pluginLifecycleScheduler } from '../serializePluginLifecycle';
+import { settleOvertakenActivation } from '../settleOvertakenActivation';
 import { unloadPlugin } from '../unloadPlugin';
 
 import type { PluginLatencyChange } from '../../../repositories/pluginBridge/types';
@@ -888,5 +899,126 @@ describe('activateExternalPlugin', () => {
         // The failed instance's sink is gone too, so a stray push cannot revive it.
         emitLatencyChange({ instance_id: 'inst-1', latency_ms: 30 });
         expect(onLatencyMs).not.toHaveBeenCalled();
+    });
+
+    it('marks carried live edits as locally edited across restore, adoption, and overtaken acceptance', async () => {
+        // 1. Fresh load with carried state
+        carriedExternalPluginStates.set('inst-carry', { pluginId: 'p', stateChunk: SAVED_CHUNK });
+        mocks.loadPluginRepo.mockResolvedValueOnce({
+            instance_id: 'inst-carry',
+            plugin_id: 'p',
+            name: 'P',
+            parameters: [],
+            is_active: true,
+            latency_samples: 0,
+            latency_ms: 0,
+            tail_samples: 0,
+            tail_sequence: 0,
+            engine_plugin_id: 1,
+        });
+        await expect(
+            activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-carry', stateChunk: 'b3RoZXI=' })
+        ).resolves.toEqual({ status: 'active' });
+        expect(acceptedExternalPluginStates.has('inst-carry')).toBe(false);
+        expect(locallyEditedExternalInstances.has('inst-carry')).toBe(true);
+
+        // 2. Adopted instance with carried state
+        carriedExternalPluginStates.set('inst-adopt-carry', { pluginId: 'p', stateChunk: SAVED_CHUNK });
+        mocks.loadPluginRepo.mockResolvedValueOnce({
+            disposition: 'adopted',
+            instance_id: 'inst-adopt-carry',
+            plugin_id: 'p',
+            name: 'P',
+            parameters: [],
+            is_active: true,
+            latency_samples: 0,
+            latency_ms: 0,
+            tail_samples: 0,
+            tail_sequence: 0,
+            engine_plugin_id: 2,
+        });
+        await expect(
+            activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-adopt-carry', stateChunk: 'b3RoZXI=' })
+        ).resolves.toEqual({ status: 'active' });
+        expect(acceptedExternalPluginStates.has('inst-adopt-carry')).toBe(false);
+        expect(locallyEditedExternalInstances.has('inst-adopt-carry')).toBe(true);
+
+        // 3. Adopted instance without carry records accepted baseline
+        mocks.loadPluginRepo.mockResolvedValueOnce({
+            disposition: 'adopted',
+            instance_id: 'inst-adopt-clean',
+            plugin_id: 'p',
+            name: 'P',
+            parameters: [],
+            is_active: true,
+            latency_samples: 0,
+            latency_ms: 0,
+            tail_samples: 0,
+            tail_sequence: 0,
+            engine_plugin_id: 3,
+        });
+        await expect(
+            activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-adopt-clean', stateChunk: SAVED_CHUNK })
+        ).resolves.toEqual({ status: 'active' });
+        expect(acceptedExternalPluginStates.get('inst-adopt-clean')?.stateChunk).toBe(SAVED_CHUNK);
+        expect(locallyEditedExternalInstances.has('inst-adopt-clean')).toBe(false);
+
+        // 4. Overtaken activation with accepted carry marks locallyEditedExternalInstances
+        const overtakenTask = Promise.resolve({ status: 'active' as const });
+        externalPluginActivationTasks.set('inst-overtaken', overtakenTask);
+        overtakenExternalPluginActivations.set(overtakenTask, {
+            left: 'accepted-carry',
+            carried: { pluginId: 'p', stateChunk: SAVED_CHUNK },
+            attachment: { status: 'active' },
+        });
+        settleOvertakenActivation('inst-overtaken');
+        expect(locallyEditedExternalInstances.has('inst-overtaken')).toBe(true);
+    });
+
+    it('records failed restore chunks and accepted baselines across retryLoadedRestore, and forgetPluginInstance clears sync tracking', async () => {
+        mocks.loadPluginRepo.mockResolvedValueOnce({
+            instance_id: 'inst-retry',
+            plugin_id: 'p',
+            name: 'P',
+            parameters: [],
+            is_active: true,
+            latency_samples: 0,
+            latency_ms: 0,
+            tail_samples: 0,
+            tail_sequence: 0,
+            engine_plugin_id: 1,
+        });
+        mocks.setPluginStateRepo.mockRejectedValueOnce(new Error('first reject'));
+        await activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-retry', stateChunk: SAVED_CHUNK });
+        expect(failedExternalPluginRestoreChunks.get('inst-retry')?.stateChunk).toBe(SAVED_CHUNK);
+
+        mocks.setPluginStateRepo.mockRejectedValueOnce(new Error('retry reject'));
+        await activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-retry', stateChunk: 'c2Vjb25k' });
+        expect(failedExternalPluginRestoreChunks.get('inst-retry')?.stateChunk).toBe('c2Vjb25k');
+
+        mocks.setPluginStateRepo.mockResolvedValueOnce(undefined);
+        await expect(
+            activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-retry', stateChunk: 'dGhpcmQ=' })
+        ).resolves.toEqual({ status: 'active' });
+        expect(failedExternalPluginRestoreChunks.has('inst-retry')).toBe(false);
+        expect(acceptedExternalPluginStates.get('inst-retry')?.stateChunk).toBe('dGhpcmQ=');
+
+        locallyEditedExternalInstances.add('inst-retry');
+        failedExternalPluginRestoreChunks.set('inst-retry', {
+            stateChunk: 'dGhpcmQ=',
+            authorityToken: externalPluginStateCaptureAuthority.current('inst-retry'),
+        });
+        externalPluginRemoteStateMessages.set('inst-retry', {
+            stateChunk: 'dGhpcmQ=',
+            authorityToken: externalPluginStateCaptureAuthority.current('inst-retry'),
+            message: 'notice',
+            outcome: 'conflict',
+        });
+
+        forgetPluginInstance('inst-retry');
+        expect(acceptedExternalPluginStates.has('inst-retry')).toBe(false);
+        expect(locallyEditedExternalInstances.has('inst-retry')).toBe(false);
+        expect(externalPluginRemoteStateMessages.has('inst-retry')).toBe(false);
+        expect(failedExternalPluginRestoreChunks.has('inst-retry')).toBe(false);
     });
 });
