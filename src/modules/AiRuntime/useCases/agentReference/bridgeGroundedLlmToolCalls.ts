@@ -202,6 +202,7 @@ import { refusesPurePercentList } from './groundingStrategies/refusesPurePercent
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { resolveManyTargetRule } from './groundingStrategies/resolveManyTargetRule';
 import { resolveOtherIntentLevelStep } from './groundingStrategies/resolveOtherIntentLevelStep';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
@@ -5155,32 +5156,23 @@ function groundToolCall({
         }
         if (targetRule.cardinality === 'many') {
             const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
-            const result = resolveAgentReferenceArray({
-                assertedIds: assertedValue,
+            const result = resolveManyTargetRule({
+                actionName: call.name,
+                actionScope,
+                argument: targetRule.argument,
+                assertedValue,
                 capability: targetRule.capability,
                 context,
                 dependencyId: dependencyValue,
                 prompt: targetPrompt,
                 risk: getAppActionExecutionPolicy(call.name).risk,
+                resolveReferenceArray: resolveAgentReferenceArray,
+                resolveDestinationTrack: resolveAgentReference,
             });
             if (result.status === 'rejected') {
-                if (result.reason === 'ambiguous-target') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Target ${targetRule.argument} is ambiguous in the user request`
-                    );
-                }
-                if (result.reason === 'asserted-target-mismatch') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Provider target ${targetRule.argument} does not match the exactly grounded project references`
-                    );
-                }
-                return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
+                return rejection(index, call.name, result.reason);
             }
-            groundedArguments[targetRule.argument] = result.ids;
+            groundedArguments[targetRule.argument] = result.value;
             continue;
         }
         const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
