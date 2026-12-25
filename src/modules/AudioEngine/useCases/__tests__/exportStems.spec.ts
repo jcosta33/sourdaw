@@ -314,7 +314,6 @@ function capturedClapAuxProject(tracks: Track[]): OfflineRenderProjectSource {
         takeLanes: null,
         gainEnvelopes: {},
         sidechainRoutes: [],
-        vcaGroups: [],
         grooveTemplates: null,
         chordTrack: null,
         yeastProcessorsByDevice: {},

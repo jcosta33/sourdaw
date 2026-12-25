@@ -6,6 +6,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 import { ChordTrackLane } from '../ChordTrackLane';
 
@@ -102,6 +103,18 @@ describe('ChordTrackLane', () => {
         expect(screen.getByRole('menuitem', { name: 'Clear all chords' })).toHaveAttribute('aria-disabled', 'true');
     });
 
+    it('keeps an edge on a chord block under forced colours', () => {
+        renderChordLane();
+
+        expect(getChordBlock()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+    });
+
+    it('shows a dashed box on a chord block focused by key under forced colours', () => {
+        renderChordLane();
+
+        expect(getChordBlock()).toHaveClass('forced-colors:focus-visible:daw-forced-focus');
+    });
+
     it('renders a chord block with its formatted name and title, and offers clearing', () => {
         mockChordState = { enabled: false, events: [oneEvent] };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
@@ -153,7 +166,6 @@ describe('ChordTrackLane', () => {
             'focus-visible:ring-1',
             'focus-visible:ring-inset',
             'focus-visible:ring-ring',
-            'focus-visible:-outline-offset-2',
             'forced-colors:-outline-offset-1'
         );
     });

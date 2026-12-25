@@ -26,8 +26,8 @@ describe('DawChooserCard', () => {
     it('presses the chosen card of a pick-one group and dims the rest', () => {
         render(
             <>
-                <DawChooserCard title="Chosen" active />
-                <DawChooserCard title="Other" />
+                <DawChooserCard title="Chosen" selection="pick-one" active />
+                <DawChooserCard title="Other" selection="pick-one" />
             </>
         );
 
@@ -57,9 +57,19 @@ describe('DawChooserCard', () => {
     });
 
     it('keeps a pick-one card off the lamp and out of the flex row', () => {
-        render(<DawChooserCard title="Pick" />);
+        render(<DawChooserCard title="Pick" selection="pick-one" />);
 
         const pick = screen.getByRole('button', { name: 'Pick' });
         expect(pick).not.toHaveClass('daw-lamp', 'flex');
+    });
+
+    it('keeps a card name that opens or adds something bright, never dimmer than its description', () => {
+        render(<DawChooserCard title="Fermenter" description="Synth" />);
+
+        const card = screen.getByRole('button', { name: /Fermenter/ });
+        const description = screen.getByText('Synth');
+        expect(description).toHaveClass('text-text-tertiary');
+        expect(card).toHaveClass('text-foreground');
+        expect(card).not.toHaveClass('text-choice-idle', 'text-text-tertiary');
     });
 });

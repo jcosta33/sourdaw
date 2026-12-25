@@ -775,6 +775,30 @@ describe('TimelineSurface — marquee selection box', () => {
         }
     });
 
+    it.each([
+        { view: 'fully in view', scrollX: 0, frame: { left: '48px', width: '48px' } },
+        { view: 'its start scrolled off', scrollX: 72, frame: { left: '0px', width: '24px' } },
+        { view: 'scrolled away completely', scrollX: 96, frame: null },
+    ])('ends the marquee box at its last beat: $view', ({ scrollX, frame }) => {
+        renderModelRef.tracks = [{ id: 'a', height: 40 }];
+        zoomHandlers.timelineViewStoreRef.current?.set({
+            scrollX,
+            scrollY: 0,
+            pixelsPerBeat: 12,
+            autoScrollEnabled: true,
+        });
+        clipSelectionStore.set({
+            selectedClipId: null,
+            selectedClipIds: [],
+            marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['a'] },
+        });
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const marquee = container.querySelector<HTMLElement>('.border-dashed');
+
+        expect(marquee && { left: marquee.style.left, width: marquee.style.width }).toEqual(frame);
+    });
+
     it('renders no marquee box when the selection trackIds match no rendered track', () => {
         renderModelRef.tracks = [{ id: 'a', height: 40 }];
         clipSelectionStore.set({

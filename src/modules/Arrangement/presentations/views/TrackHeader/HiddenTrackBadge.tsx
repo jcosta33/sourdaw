@@ -2,9 +2,9 @@ import { type ReactElement } from 'react';
 
 import { EyeOff } from 'lucide-react';
 
-/** Dims a hidden track's row while the session shows hidden tracks. */
+/** Marks a hidden track's row, which `main.css` dims while the session shows hidden tracks. */
 export function getHiddenTrackRowClass(hidden: boolean): string {
-    return hidden ? 'opacity-50' : '';
+    return hidden ? 'track-row-hidden' : '';
 }
 
 /** Marks a hidden track while the session shows hidden tracks, so it can be found and shown again. */

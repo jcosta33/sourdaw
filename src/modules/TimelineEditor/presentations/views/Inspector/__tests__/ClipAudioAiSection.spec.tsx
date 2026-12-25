@@ -37,6 +37,7 @@ vi.mock('#/components/ui/button', () => ({
         size,
         className,
         'aria-label': ariaLabel,
+        'aria-pressed': ariaPressed,
     }: {
         children: React.ReactNode;
         onClick?: () => void;
@@ -45,6 +46,7 @@ vi.mock('#/components/ui/button', () => ({
         size?: string;
         className?: string;
         'aria-label'?: string;
+        'aria-pressed'?: boolean;
     }) => (
         <button
             type="button"
@@ -54,6 +56,7 @@ vi.mock('#/components/ui/button', () => ({
             data-size={size}
             className={className}
             aria-label={ariaLabel}
+            aria-pressed={ariaPressed}
         >
             {children}
         </button>
@@ -204,6 +207,31 @@ describe('ClipAudioAiSection', () => {
         expect(getCachedAudioBuffer).toHaveBeenCalledWith({ bufferId: 'buffer-1-denoised' });
         expect(screen.getByRole('button', { name: 'Listen to original audio' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toBeInTheDocument();
+    });
+
+    it('announces which of the original and denoised audio is on', () => {
+        vi.mocked(getCachedAudioBuffer).mockReturnValue({
+            duration: 1,
+            length: 1,
+            numberOfChannels: 1,
+            sampleRate: 48_000,
+            copyFromChannel: vi.fn(),
+            copyToChannel: vi.fn(),
+            getChannelData: vi.fn(() => new Float32Array(1)),
+        } satisfies AudioBuffer);
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const original = screen.getByRole('button', { name: 'Listen to original audio' });
+        const denoised = screen.getByRole('button', { name: 'Listen to denoised audio' });
+        const before = [original.getAttribute('aria-pressed'), denoised.getAttribute('aria-pressed')];
+        expect(before.toSorted()).toEqual(['false', 'true']);
+
+        fireEvent.click(original);
+        expect(original).toHaveAttribute('aria-pressed', 'true');
+        expect(denoised).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(denoised);
+        expect(original).toHaveAttribute('aria-pressed', 'false');
+        expect(denoised).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('should not render original and denoised controls when the denoised buffer is missing', () => {

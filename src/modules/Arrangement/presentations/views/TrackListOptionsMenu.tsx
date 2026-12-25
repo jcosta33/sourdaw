@@ -19,6 +19,7 @@ import { preferencesStore, type Preferences } from '#/modules/Preferences/stores
 import { defaultPreferences, setTrackHeight } from '#/modules/Preferences/useCases';
 import { cn } from '#/utils/Styles/cn';
 
+import { countHiddenRowTracks } from '../../models/HiddenRowTracks';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { setShowHiddenTracks } from '../../useCases/timelineEditing/setShowHiddenTracks';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
@@ -98,7 +99,7 @@ export const TrackListOptionsMenu = ({
     const { tracks } = useTracks();
     const currentHeight = useStore(preferencesStore, defaultPreferences).trackHeight;
     const showHiddenTracks = useStoreSelector(timelineEditingStore, (state) => state?.showHiddenTracks ?? false);
-    const hiddenTrackCount = tracks.filter((track) => track.hidden && track.kind !== 'master').length;
+    const hiddenTrackCount = countHiddenRowTracks(tracks);
     const masterTrack = tracks.find((track) => track.kind === 'master');
     const { name, tooltip } = describeKey(showHiddenTracks, hiddenTrackCount);
     const { chooseOrganize, handleCloseAutoFocus } = useOrganizeOnceClosed();

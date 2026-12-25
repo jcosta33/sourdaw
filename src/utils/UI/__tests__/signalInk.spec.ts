@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { colorToRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '../signalInk';
+import { clampRgba, colorToRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '../signalInk';
 
 function expectRgba(actual: Rgba | null, expected: Rgba): void {
     expect(actual).not.toBeNull();
@@ -73,6 +73,28 @@ describe('scaleChroma', () => {
         expect(green).toBeCloseTo(red, 3);
         expect(blue).toBeCloseTo(red, 3);
         expectRgba(scaleChroma([0.2, 0.4, 0.6, 1], 1), [0.2, 0.4, 0.6, 1]);
+    });
+});
+
+describe('a colour outside sRGB', () => {
+    // oklch(0.62 0.16 185), whose red is below zero in sRGB.
+    const TEAL = 'oklch(0.62 0.16 185)';
+    const rounded = (color: Rgba) => color.slice(0, 3).map((channel) => Math.round(channel * 255));
+
+    it('keeps its full channels while it is worked with', () => {
+        expect(parseCssColor(TEAL)?.[0]).toBeCloseTo(-0.3513, 3);
+    });
+
+    it('is clamped where it leaves for drawing', () => {
+        expect(colorToRgba(TEAL)[0]).toBe(0);
+        expect(clampRgba([-0.2, 1.3, 0.5, 1])).toEqual([0, 1, 0.5, 1]);
+    });
+
+    // What color-mix(in oklab, TEAL 40%, #171412) gives: the full colour mixed, clamped last.
+    it('mixes as color-mix does', () => {
+        const mixed = mixOklab(parseCssColor(TEAL)!, 0.4, parseCssColor('#171412')!);
+
+        expect(rounded(clampRgba(mixed))).toEqual([8, 73, 65]);
     });
 });
 

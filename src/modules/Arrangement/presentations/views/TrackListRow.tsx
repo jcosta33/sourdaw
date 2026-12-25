@@ -1,6 +1,7 @@
 import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { cn } from '#/utils/Styles/cn';
 
 import {
     AUTOMATION_SUB_LANE_HEIGHT,
@@ -123,11 +124,9 @@ export function TrackListRow({
                     }}
                     onDragEnd={onDragEnd}
                     data-track-id={track.id}
-                    className={
-                        isDragOver
-                            ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                            : 'outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                    }
+                    data-drop-target={isDragOver ? true : undefined}
+                    // `main.css` outlines the focused row inside its ground.
+                    className={cn('outline-none focus-visible:outline-none', isDragOver && 'border-t-2 border-ring')}
                 >
                     <TrackHeader track={track} isSelected={isSelected} />
                     <TrackVariationRows track={track} />

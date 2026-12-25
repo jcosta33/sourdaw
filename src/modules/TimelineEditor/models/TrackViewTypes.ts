@@ -7,7 +7,7 @@
  * the break at the consumption site — which is the intended signal.
  */
 
-export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 export type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
 

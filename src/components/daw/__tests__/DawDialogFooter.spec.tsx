@@ -15,7 +15,7 @@ describe('DawDialogFooter', () => {
         const footer = screen.getByTestId('dialog-footer');
 
         expect(footer.tagName).toBe('DIV');
-        expect(footer.className).not.toMatch(/bg-surface-/);
+        expect(Array.from(footer.classList).filter((name) => /(?:^|:)bg-/u.test(name))).toEqual([]);
         expect(footer).toHaveClass(
             'flex',
             'flex-row',

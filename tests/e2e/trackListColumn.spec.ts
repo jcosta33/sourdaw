@@ -31,12 +31,19 @@ const overlap = (first: Box, second: Box): boolean =>
 
 const resizeHandle = (page: Page): Locator => page.getByRole('separator', { name: 'Resize track list' });
 
-/** Home is the narrowest column, 120px, and each arrow press adds 10. */
+const NARROWEST_COLUMN = 136;
+const WIDEST_COLUMN = 400;
+
+/** Home is the narrowest column and End the widest; an arrow press moves by 10. */
 async function setColumnWidth(page: Page, width: number): Promise<void> {
     const handle = resizeHandle(page);
-    await handle.press('Home');
-    for (let step = 120; step < width; step += 10) {
-        await handle.press('ArrowRight');
+    if (width === NARROWEST_COLUMN) {
+        await handle.press('Home');
+    } else {
+        await handle.press('End');
+        for (let step = WIDEST_COLUMN; step > width; step -= 10) {
+            await handle.press('ArrowLeft');
+        }
     }
     await expect(handle).toHaveAttribute('aria-valuenow', String(width));
 }
@@ -217,7 +224,7 @@ test.describe('the track column', () => {
     });
 
     // 190 and 180 stand either side of the narrow layout's threshold.
-    for (const width of [120, 160, 180, 190, 246]) {
+    for (const width of [NARROWEST_COLUMN, 160, 180, 190, 246]) {
         test(`keeps the alert and every key whole at ${width}px`, async ({ page }) => {
             const masterId = await failMasterFreeze(page);
             if (width !== 246) {

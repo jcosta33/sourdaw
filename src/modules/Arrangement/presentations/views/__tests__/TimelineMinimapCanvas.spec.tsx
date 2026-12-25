@@ -258,6 +258,24 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         }
     });
 
+    it('gives a VCA track no lane, so the clips keep their height', () => {
+        const original = stores.tracks;
+        try {
+            const { rerender } = render(<TimelineMinimap height={160} />);
+            const alone = context.roundRect.mock.calls.at(-1);
+            const drawsBefore = context.roundRect.mock.calls.length;
+
+            const vca = { id: 'vca-1', kind: 'vca', color: '#778899', clips: [] };
+            stores.tracks = { ...original, tracks: [...original.tracks, vca] };
+            rerender(<TimelineMinimap height={160} />);
+
+            expect(context.roundRect.mock.calls.length).toBeGreaterThan(drawsBefore);
+            expect(context.roundRect.mock.calls.at(-1)).toEqual(alone);
+        } finally {
+            stores.tracks = original;
+        }
+    });
+
     it('draws sparse section labels above clips and keeps the viewport overlay last', () => {
         stores.markers.sections = [
             { id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' },

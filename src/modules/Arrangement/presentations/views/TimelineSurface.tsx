@@ -128,7 +128,7 @@ export const TimelineSurface = (): ReactElement => {
         const scrollY = currentViewStore.scrollY ?? 0;
 
         const left = Math.max(0, marqueeSelection.startBeat * pixelsPerBeat - scrollX);
-        const width = (marqueeSelection.endBeat - marqueeSelection.startBeat) * pixelsPerBeat;
+        const right = marqueeSelection.endBeat * pixelsPerBeat - scrollX;
 
         // The marquee spans the same rendered rows as the canvas.
         const rows = buildTimelineRenderModel(inlineAutomation, heightMode).tracks;
@@ -144,7 +144,7 @@ export const TimelineSurface = (): ReactElement => {
             }
         }
 
-        if (topRow === -1) {
+        if (topRow === -1 || right <= 0) {
             return null;
         }
 
@@ -154,7 +154,7 @@ export const TimelineSurface = (): ReactElement => {
         return {
             left,
             top: top - scrollY,
-            width,
+            width: right - left,
             height: bottom - top,
         };
     })();
@@ -442,7 +442,7 @@ export const TimelineSurface = (): ReactElement => {
                     role="status"
                     aria-live="polite"
                 >
-                    <Stack align="center" gap={2} className="daw-floating-surface rounded-md px-4 py-3">
+                    <Stack align="center" gap={2} className="daw-floating-surface rounded-lg px-4 py-3">
                         <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
                         <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
                     </Stack>
@@ -455,7 +455,7 @@ export const TimelineSurface = (): ReactElement => {
                     role="status"
                     aria-live="polite"
                 >
-                    <Row gap={2} className="daw-floating-surface rounded-md px-4 py-2">
+                    <Row gap={2} className="daw-floating-surface rounded-lg px-4 py-2">
                         {/* Decorative spinner: only animate when the user has not
                             requested reduced motion (prefers-reduced-motion). */}
                         <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-lit border-t-transparent" />

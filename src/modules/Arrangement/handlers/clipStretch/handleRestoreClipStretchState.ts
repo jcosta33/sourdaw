@@ -47,6 +47,7 @@ function expectedStretchStateMatches(action: RestoreClipStretchStateAction): boo
 }
 
 export const handleRestoreClipStretchState = createHandler<'restoreClipStretchState'>({
+    canReportConflict: true,
     // `expected` is mandatory on this payload — `restoreClipStretchState` is a single-purpose
     // internal inverse, never a user-issued forward action, so every instance carries a real
     // precondition `validate` re-checks.

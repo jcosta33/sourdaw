@@ -2,7 +2,7 @@
 
 import { type ReactElement, useRef } from 'react';
 
-import { FileStack, GitBranch, Mic2, Music } from 'lucide-react';
+import { FileStack, GitBranch, Mic2, Music, SlidersHorizontal } from 'lucide-react';
 
 import { DawMenuSectionLabel } from '#/components/daw/DawMenuParts';
 import {
@@ -35,7 +35,7 @@ type TrackListAddMenuProps = {
     onAddChord?: (opener: HTMLElement | null) => void;
 };
 
-const addTrack = (kind: 'audio' | 'midi' | 'bus'): void => {
+const addTrack = (kind: 'audio' | 'midi' | 'bus' | 'vca'): void => {
     // The undoable `addTrack` action, not the bare use case, which captures no inverse (issue #3696).
     void executeUserAppAction({ type: 'addTrack', payload: { kind } });
 };
@@ -154,6 +154,14 @@ export const TrackListAddMenu = ({ onAddChord }: TrackListAddMenuProps): ReactEl
                     <DropdownMenuItem onClick={() => addTrack('bus')} className={MENU_ITEM_CLASS}>
                         <GitBranch className="size-3 text-[var(--color-accent-peach)]" aria-hidden="true" />
                         Bus Track
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        onClick={() => addTrack('vca')}
+                        data-testid="add-track-vca"
+                        className={MENU_ITEM_CLASS}
+                    >
+                        <SlidersHorizontal className="size-3 text-[var(--color-accent-cyan)]" aria-hidden="true" />
+                        VCA Track
                     </DropdownMenuItem>
                     <TrackTemplateItems />
                     <HeaderRowItems onChooseChord={onAddChord ? chooseChord : undefined} />

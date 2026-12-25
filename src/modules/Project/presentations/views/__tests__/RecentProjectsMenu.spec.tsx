@@ -89,10 +89,6 @@ vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
 }));
 
 // Mock UI components
-vi.mock('#/components/daw/DawKeycap', () => ({
-    DawKeycap: ({ children }: { children: React.ReactNode }) => <kbd data-testid="keycap">{children}</kbd>,
-}));
-
 vi.mock('#/components/ui/button', () => ({
     Button: ({
         children,
@@ -255,12 +251,15 @@ describe('RecentProjectsMenu', () => {
         expect(screen.getByText('Project Two')).toBeInTheDocument();
     });
 
-    it('should show keyboard shortcut for Save', () => {
+    it('shows the Save and Export Audio shortcut hints in the tertiary text colour', () => {
         render(<RecentProjectsMenu />);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
-        const keycaps = screen.getAllByTestId('keycap');
-        expect(keycaps.length).toBeGreaterThan(0);
+        for (const hint of ['⌘S', '⌘⇧E']) {
+            const keycap = screen.getByText(hint);
+            expect(keycap).toHaveClass('text-text-tertiary');
+            expect(keycap).not.toHaveClass('text-muted-foreground/60');
+        }
     });
 
     it('awaits the pre-switch save before starting a new project', async () => {

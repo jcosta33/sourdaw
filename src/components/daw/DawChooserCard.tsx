@@ -3,33 +3,22 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import {
-    FOCUS_ROW_CLASS_NAME,
-    HOVER_ROW_CLASS_NAME,
-    MULTI_SELECT_ROW_CLASS_NAMES,
-    PICK_ONE_ROW_CLASS_NAMES,
-} from './rowState';
-
-const SELECTION_CLASS_NAMES = {
-    'pick-one': PICK_ONE_ROW_CLASS_NAMES,
-    'multi-select': MULTI_SELECT_ROW_CLASS_NAMES,
-} as const;
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
 
 // The lamp is drawn before the content, so the row lays out as a flex row. The dot's 5px top margin centres it
 // on the 11px title line, which sits 8px down the row's padding.
 const MULTI_SELECT_LAMP_CLASS_NAME = 'daw-lamp flex items-start before:mt-[5px]';
 
-type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
-    selection?: keyof typeof SELECTION_CLASS_NAMES;
-    title: ReactNode;
-    description?: ReactNode;
-    startSlot?: ReactNode;
-    endSlot?: ReactNode;
-    badge?: ReactNode;
-    active?: boolean;
-    dimmed?: boolean;
-    compact?: boolean;
-};
+type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> &
+    RowChoice & {
+        title: ReactNode;
+        description?: ReactNode;
+        startSlot?: ReactNode;
+        endSlot?: ReactNode;
+        badge?: ReactNode;
+        dimmed?: boolean;
+        compact?: boolean;
+    };
 
 export const DawChooserCard = ({
     title,
@@ -38,7 +27,7 @@ export const DawChooserCard = ({
     endSlot,
     badge,
     active = false,
-    selection = 'pick-one',
+    selection = 'none',
     dimmed = false,
     compact = false,
     className,
@@ -53,8 +42,8 @@ export const DawChooserCard = ({
             compact ? 'px-2 py-2' : 'px-3 py-3',
             selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
             active
-                ? SELECTION_CLASS_NAMES[selection].selected
-                : cn(SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
+                ? ROW_SELECTION_CLASS_NAMES[selection].selected
+                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
             FOCUS_ROW_CLASS_NAME,
             dimmed ? 'text-text-tertiary' : '',
             className

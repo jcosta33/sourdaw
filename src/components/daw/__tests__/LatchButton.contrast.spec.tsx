@@ -51,10 +51,15 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
         const surfaces = [
             tokenColor(theme, '--color-recess-floor'),
             ...gradientSurfaces(theme, 'daw-key'),
-            litKeySurface(theme, button),
+            litKeySurface(theme),
         ];
 
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
+        // The ratio above is of the colour at full strength, so nothing may fade the lit label.
+        const faded = [button, ...button.querySelectorAll('*')].flatMap((element) =>
+            Array.from(element.classList).filter((name) => name.startsWith('opacity-'))
+        );
+        expect(faded).toEqual([]);
     });
 
     it('keeps the painted labels of lit latches at least 8 apart, as signalColors.spec keeps their source colours', () => {

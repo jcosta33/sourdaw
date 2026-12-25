@@ -198,6 +198,7 @@ function stubTrackStrip(): void {
         gainNode,
         preFaderTap: gainNode,
         faderNode: gainNode,
+        vcaGainNode: gainNode,
         postFaderGain: gainNode,
         carrierGate: gainNode,
         preFaderSendGate: gainNode,

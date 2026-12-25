@@ -107,7 +107,12 @@ vi.mock(
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getTrackStrip: mocks.getTrackStrip,
+    hostsPadOutputs: vi.fn(() => false),
     rearmCommittedTrackInputMonitoring: mocks.rearmCommittedTrackInputMonitoring,
+    setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 
 vi.mock('../../../useCases/refreshToasterPadBindings', () => ({

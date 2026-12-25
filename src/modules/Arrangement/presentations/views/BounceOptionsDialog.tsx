@@ -56,14 +56,10 @@ export const BounceOptionsDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-md p-0 overflow-hidden border-none bg-surface-dialog">
+            <DialogContent className="max-w-md p-0 overflow-hidden">
                 <DialogHeader className="p-6 pb-0">
-                    <DialogTitle className="text-xl font-bold tracking-tight text-foreground/95">
-                        Bounce {track.name}
-                    </DialogTitle>
-                    <DialogDescription className="text-sm text-muted-foreground/80 mt-1.5 leading-relaxed">
-                        Render this track to a high-quality audio clip.
-                    </DialogDescription>
+                    <DialogTitle>Bounce {track.name}</DialogTitle>
+                    <DialogDescription>Render this track to a high-quality audio clip.</DialogDescription>
                 </DialogHeader>
 
                 <DawDialogBody className="p-6 pt-4 space-y-6">
@@ -71,6 +67,7 @@ export const BounceOptionsDialog = ({
                         <Grid cols={2} gap={2}>
                             <DawChooserCard
                                 compact
+                                selection="pick-one"
                                 title="New Track"
                                 description="Create a fresh audio track"
                                 active={options.destination === 'new-track'}
@@ -78,6 +75,7 @@ export const BounceOptionsDialog = ({
                             />
                             <DawChooserCard
                                 compact
+                                selection="pick-one"
                                 title="Replace"
                                 description="In-place replacement"
                                 active={options.destination === 'replace'}

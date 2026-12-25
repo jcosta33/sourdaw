@@ -3,6 +3,8 @@ import {
     type CSSProperties,
     type KeyboardEvent,
     type MouseEvent,
+    type PointerEvent,
+    type SyntheticEvent,
     useRef,
     useState,
     useLayoutEffect,
@@ -39,6 +41,50 @@ function getHeaderSpacerHeight(scrollerHeight: number, canvasViewportHeight: num
         return 0;
     }
     return Math.max(0, scrollerHeight - canvasViewportHeight);
+}
+
+/**
+ * A finger can hover nothing, yet Chrome hovers what it taps before it clicks, so a key drawn then would
+ * take the tap. The list is marked from a touch press until another pointer moves, and `main.css` draws no
+ * hover on a marked list. The mark reads `pressing` until the tap has its click or turns into a scroll, then
+ * `used`, and only then does the list draw what a row draws without hover. It is written to the DOM to be
+ * in place before that click.
+ */
+function markTouchPress(event: PointerEvent<HTMLDivElement>): void {
+    // A list already `used` stays so: what it draws is on screen, and this press may be for it.
+    if (event.pointerType !== 'touch' || event.currentTarget.hasAttribute('data-touch-pointer')) {
+        return;
+    }
+    // A key under a finger in a row the mouse rests on is on screen: a mark would hide it before its click.
+    if (pressesKeyOfHoveredRow(event.target)) {
+        return;
+    }
+    event.currentTarget.setAttribute('data-touch-pointer', 'pressing');
+}
+
+function pressesKeyOfHoveredRow(target: EventTarget): boolean {
+    const key = target instanceof Element ? target.closest('button') : null;
+    const row = key?.closest('[data-track-id]');
+    return row?.matches(':hover') ?? false;
+}
+
+/**
+ * For the scroll area and the grid, where no row shows the focus. An outline, drawn inside the edge:
+ * the rows would cover an inset ring.
+ */
+const LIST_FOCUS_CLASS = 'focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring';
+
+/** A click has its target by now, and a cancelled press gets none, so nothing drawn here can take the tap. */
+function markTouchUsed(event: SyntheticEvent<HTMLDivElement>): void {
+    if (event.currentTarget.getAttribute('data-touch-pointer') === 'pressing') {
+        event.currentTarget.setAttribute('data-touch-pointer', 'used');
+    }
+}
+
+function clearTouchPointer(event: PointerEvent<HTMLDivElement>): void {
+    if (event.pointerType !== 'touch') {
+        event.currentTarget.removeAttribute('data-touch-pointer');
+    }
 }
 
 export const TrackListView = ({
@@ -191,8 +237,6 @@ export const TrackListView = ({
             event.preventDefault();
             if (currentIndex < visibleTracks.length - 1) {
                 selectTrack(visibleTracks[currentIndex + 1]!.id);
-            } else if (currentIndex === -1 && visibleTracks.length > 0) {
-                selectTrack(visibleTracks[0]!.id);
             }
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
@@ -201,7 +245,8 @@ export const TrackListView = ({
             } else if (currentIndex === -1 && visibleTracks.length > 0) {
                 selectTrack(visibleTracks[visibleTracks.length - 1]!.id);
             }
-        } else if (event.key === 'Enter' && selectedTrackId) {
+        } else if (event.key === 'Enter' && selectedTrackId && !target.closest('button')) {
+            // A button's Enter is left to the shortcut layer, which knows whether it presses the button.
             event.preventDefault();
             // Claim the key: it would otherwise bubble to the window layer, where Enter also stops playback.
             event.stopPropagation();
@@ -259,7 +304,7 @@ export const TrackListView = ({
     return (
         <Stack
             shrink={false}
-            className="h-full border-r border-border/30 bg-surface-well"
+            className="@container/track-column h-full border-r border-border/30 bg-surface-well"
             style={style}
             data-onboarding="track-list"
             onKeyDown={claimDestructiveKey}
@@ -269,7 +314,7 @@ export const TrackListView = ({
             <div
                 ref={scrollRef}
                 role="presentation"
-                className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+                className={`min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] ${LIST_FOCUS_CLASS}`}
                 onScroll={handleScroll}
                 onKeyDown={(event) => {
                     if (!event.defaultPrevented) {
@@ -282,9 +327,16 @@ export const TrackListView = ({
                     ref={gridRef}
                     role="grid"
                     aria-label="Track list"
+                    // Folder rows lay themselves out by this width.
+                    className={`@container/track-list ${LIST_FOCUS_CLASS}`}
                     tabIndex={visibleTracks.length === 0 ? -1 : undefined}
                     onFocus={handleRowFocus}
                     onBlur={handleRowBlur}
+                    onPointerDownCapture={markTouchPress}
+                    onClickCapture={markTouchUsed}
+                    onPointerCancelCapture={markTouchUsed}
+                    onPointerMoveCapture={clearTouchPointer}
+                    onPointerEnter={clearTouchPointer}
                 >
                     {visibleTracks.map((track, index) => (
                         <TrackListRow

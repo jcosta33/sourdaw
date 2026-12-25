@@ -1,5 +1,8 @@
 /** A theme for renderer specs in which every token the timeline reads has its own colour. */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 export const TIMELINE_TEST_TOKENS = {
@@ -9,9 +12,15 @@ export const TIMELINE_TEST_TOKENS = {
     '--color-timeline-grid-beat': '#404142',
     '--color-timeline-row-line': '#505152',
     '--color-timeline-folder-lane': '#606162',
-    '--color-lit': '#f0c080',
-    '--surface-plate-top': '#181614',
-    '--surface-base': '#121110',
+    '--color-clip-ring': '#f0c080',
+    '--color-clip-mark': '#d0c0b0',
+    '--timeline-clip-edge-weight': '70%',
+    '--timeline-clip-body-top-weight': '40%',
+    '--timeline-clip-body-bottom-weight': '27%',
+    '--timeline-clip-handle-alpha': '80%',
+    '--color-clip-body-top-ground': '#181614',
+    '--color-clip-body-bottom-ground': '#121110',
+    '--color-clip-note-ground': '#f0ece2',
     '--color-clip-edge': '#d0c0b0',
     '--color-text-primary': '#f0ece0',
     '--color-text-secondary': '#c0bcb0',
@@ -36,5 +45,35 @@ export function removeTimelineTestTokens(): void {
     for (const property of Object.keys(TIMELINE_TEST_TOKENS)) {
         document.documentElement.style.removeProperty(property);
     }
+    resetResolvedTokenCache();
+}
+
+const applied = new Set<string>();
+
+function declarationsOf(source: string, selector: string): [string, string][] {
+    const start = source.indexOf(`${selector} {`);
+    const block = source.slice(start, source.indexOf('\n}', start));
+    return [...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((match) => [match[1]!, match[2]!.trim()]);
+}
+
+/** The app's own tokens of one theme, read from the stylesheet. */
+export function applyShippedTheme(theme: 'dark' | 'light'): void {
+    const source = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replace(
+        /\/\*[\s\S]*?\*\//g,
+        ''
+    );
+    const light = theme === 'light' ? declarationsOf(source, ':root.light') : [];
+    for (const [property, value] of [...declarationsOf(source, '@theme'), ...light]) {
+        document.documentElement.style.setProperty(property, value);
+        applied.add(property);
+    }
+    resetResolvedTokenCache();
+}
+
+export function removeShippedTheme(): void {
+    for (const property of applied) {
+        document.documentElement.style.removeProperty(property);
+    }
+    applied.clear();
     resetResolvedTokenCache();
 }

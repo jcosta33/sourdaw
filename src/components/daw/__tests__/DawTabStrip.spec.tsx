@@ -166,6 +166,27 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring');
     });
 
+    it('marks only the selected tab with the forced-colours foot', () => {
+        renderStrip({ activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveClass('daw-forced-on');
+        expect(tab('Beta')).not.toHaveClass('daw-forced-on');
+    });
+
+    it('keeps a focus outline under forced colours, where the ring shadow is dropped', () => {
+        renderStrip({ activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveClass('focus-visible:daw-forced-focus');
+        expect(tab('Beta')).toHaveClass('focus-visible:daw-forced-focus');
+    });
+
+    it('lets a caller override the tab padding for its strip', () => {
+        renderStrip({ tabClassName: 'px-[7px]' });
+
+        expect(tab('Alpha')).toHaveClass('px-[7px]');
+        expect(tab('Alpha')).not.toHaveClass('px-[11px]');
+    });
+
     it('keeps a keyboard-focused tab clear of the opaque scroll arrows', () => {
         renderStrip();
 
@@ -513,6 +534,17 @@ describe('DawTabStrip reveal on selection', () => {
 
         // Alpha starts at -120; it must clear the 36px fade at 36, so 156px back.
         expect(metrics.scrollLeft).toBe(44);
+    });
+
+    it('clears only the arrow width on the browser strip, so a revealed tab stays clear of the fade', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Gamma: [320, 420] });
+        const { rerender } = renderStrip({ activeId: 'a', size: 'browser' });
+
+        rerender({ activeId: 'c', size: 'browser' });
+
+        // Gamma ends at 420; it must clear the 24px arrow at 276, so 144px of scroll.
+        expect(metrics.scrollLeft).toBe(144);
     });
 
     it('leaves the scroll position alone when the selected tab is already visible', () => {

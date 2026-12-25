@@ -39,6 +39,7 @@ import {
     CLIP_LABEL_BLOCK_HEIGHT_CSS_PX,
     CLIP_LABEL_DESCENT_CSS_PX,
     fitClipLabel,
+    wholeLabelWidth,
 } from './clipLabel';
 
 export type ClipLabelTexture = {
@@ -356,7 +357,7 @@ export function createClipLabelTextureCache({
             // the other's raster. NUL is the delimiter because it is the one
             // character a clip name cannot smuggle past the name field.
             // The same whole width `fitClipLabel` cuts at.
-            const quantisedWidth = Math.floor(maxWidthCssPx);
+            const quantisedWidth = wholeLabelWidth(maxWidthCssPx);
             const key = `${dpr}\u0000${quantisedWidth}\u0000${font}\u0000${fill}\u0000${text}`;
 
             const cached = entries.get(key);

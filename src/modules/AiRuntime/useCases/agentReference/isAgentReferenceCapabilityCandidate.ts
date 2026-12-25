@@ -49,6 +49,7 @@ const trackKindRules: ReadonlyMap<string, (kind: string) => boolean> = new Map([
     ['bus', (kind: string) => kind === 'bus'],
     ['output', (kind: string) => kind === 'bus' || kind === 'master'],
     ['vca-member-track', (kind: string) => vcaMemberTrackKinds.has(kind)],
+    ['vca-group', (kind: string) => kind === 'vca'],
 ]);
 
 /** Applies the canonical target-capability contract to one immutable-context ID. */
@@ -93,9 +94,6 @@ export function isAgentReferenceCapabilityCandidate(input: {
     }
     if (input.capability === 'automation-lane') {
         return (input.context.automationLanes ?? []).some((lane) => lane.id === input.id);
-    }
-    if (input.capability === 'vca-group') {
-        return (input.context.vcaGroups ?? []).some((group) => group.id === input.id);
     }
     const owningTrack = input.context.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === input.id));
     const clip = owningTrack?.clips.find((candidate) => candidate.id === input.id);

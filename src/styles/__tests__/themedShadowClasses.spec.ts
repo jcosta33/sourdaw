@@ -4,6 +4,7 @@
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { compile } from 'tailwindcss';
@@ -36,6 +37,29 @@ function listProductionSources(): string[] {
     return sourcePaths.filter((path) => /\.(?:ts|tsx|css)$/u.test(path) && !isTestCode(path));
 }
 
+// Reading is what takes the time here, so the files are read this many at a time.
+const READS_AT_ONCE = 64;
+
+/** Each themed shadow class a file uses, named with the file. Every such class holds `shadow-`, which bytes can show. */
+async function bakedShadowUses(path: string): Promise<string[]> {
+    const bytes = await readFile(join(sourceRoot, path));
+    if (!bytes.includes('shadow-')) {
+        return [];
+    }
+    return bakedShadowClasses(bytes.toString('utf8'), themedShadows).map((className) => `${path}: ${className}`);
+}
+
+async function productionShadowUses(): Promise<string[]> {
+    const paths = listProductionSources();
+    const uses: string[] = [];
+    for (let start = 0; start < paths.length; start += READS_AT_ONCE) {
+        const batch = paths.slice(start, start + READS_AT_ONCE);
+        const found = await Promise.all(batch.map(bakedShadowUses));
+        uses.push(...found.flat());
+    }
+    return uses;
+}
+
 const stylesDirectory = resolve(sourceRoot, 'styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 
@@ -51,6 +75,10 @@ async function compileClass(className: string): Promise<string> {
 }
 
 describe('themed shadow classes', () => {
+    it('reads the shadow tokens Light overrides', () => {
+        expect(themedShadows).toContain('recess');
+    });
+
     it('finds a plain themed shadow class, with variants and modifiers', () => {
         const bad = 'flex shadow-recess hover:shadow-timeline-header [&>span]:shadow-recess/50 !shadow-seam';
 
@@ -79,14 +107,8 @@ describe('themed shadow classes', () => {
         expect(await compileClass(className)).toContain('var(--shadow-timeline-header)');
     });
 
-    it('leaves no production source with a shadow that stays dark in the light theme', () => {
-        const uses = listProductionSources().flatMap((path) =>
-            bakedShadowClasses(readFileSync(join(sourceRoot, path), 'utf8'), themedShadows).map(
-                (className) => `${path}: ${className}`
-            )
-        );
-
-        expect(uses).toEqual([]);
+    it('leaves no production source with a shadow that stays dark in the light theme', async () => {
+        expect(await productionShadowUses()).toEqual([]);
         // A first read of the sources on a loaded machine can take longer than the default limit.
     }, 60_000);
 });

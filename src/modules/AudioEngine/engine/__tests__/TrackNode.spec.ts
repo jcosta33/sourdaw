@@ -81,10 +81,11 @@ describe('TrackNode', () => {
         expect(track.strip.muted).toBe(false);
 
         // Initial wiring check (simplified)
-        // gainNode -> preFaderTap -> faderNode -> postFaderGain -> panNode -> meterNode -> analyserNode -> carrierGate -> masterGain
+        // gainNode -> preFaderTap -> faderNode -> vcaGainNode -> postFaderGain -> panNode -> meterNode -> analyserNode -> carrierGate -> masterGain
         expect(track.strip.gainNode.connect).toHaveBeenCalledWith(track.strip.preFaderTap);
         expect(track.strip.preFaderTap.connect).toHaveBeenCalledWith(track.strip.faderNode);
-        expect(track.strip.faderNode.connect).toHaveBeenCalledWith(track.strip.postFaderGain);
+        expect(track.strip.faderNode.connect).toHaveBeenCalledWith(track.strip.vcaGainNode);
+        expect(track.strip.vcaGainNode.connect).toHaveBeenCalledWith(track.strip.postFaderGain);
         expect(track.strip.postFaderGain.connect).toHaveBeenCalledWith(track.strip.panNode);
         const meterNode = track.strip.meterNode;
         if (!meterNode) {

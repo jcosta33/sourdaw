@@ -1193,15 +1193,15 @@ describe('ArrangeView', () => {
 
         act(() => {
             fireEvent.keyDown(separator, { key: 'Home' });
-            expect(setTrackListWidth).toHaveBeenLastCalledWith(120);
+            expect(setTrackListWidth).toHaveBeenLastCalledWith(136);
             vi.mocked(setTrackListWidth).mockClear();
             fireEvent.keyDown(separator, { key: 'ArrowRight' });
             fireEvent.keyDown(separator, { key: 'ArrowRight' });
         });
 
-        expect(vi.mocked(setTrackListWidth).mock.calls).toEqual([[130], [140]]);
-        expect(screen.getByTestId('track-list-view')).toHaveStyle({ width: '140px' });
-        expect(separator).toHaveAttribute('aria-valuenow', '140');
+        expect(vi.mocked(setTrackListWidth).mock.calls).toEqual([[146], [156]]);
+        expect(screen.getByTestId('track-list-view')).toHaveStyle({ width: '156px' });
+        expect(separator).toHaveAttribute('aria-valuenow', '156');
         expect(separator).toHaveFocus();
     });
 

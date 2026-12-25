@@ -1,19 +1,22 @@
-import { type ReactElement } from 'react';
+import { type CSSProperties, type ReactElement } from 'react';
 
-import { ChevronRight, ChevronDown } from 'lucide-react';
+import { ChevronRight, ChevronDown, VolumeX } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { cn } from '#/utils/Styles/cn';
-import { signalColorStyle } from '#/utils/UI/signalTintStyle';
+import { parseCssColor } from '#/utils/UI/signalInk';
 
+import { getFolderIndentLevel } from '../../models/FolderIndent';
 import { getTimelineTrackHeight } from '../../models/TimelineTrackExtent';
 import { type Track } from '../../models/Track';
 import { getTimelineTrackHeightScale } from '../../stores/timelineTrackHeightPreference';
 import { timelineViewStore } from '../../stores/timelineViewStore';
+import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { trackStore } from '../../stores/trackStore';
 import { toggleFolderCollapse } from '../../useCases/folder/toggleFolderCollapse';
 import { soloTrack } from '../../useCases/toggleTrackState/soloTrack';
@@ -26,12 +29,15 @@ import { InlineTrackName } from './TrackHeader/InlineTrackName';
 import { LevainLoadingSpinner } from './TrackHeader/LevainLoadingSpinner';
 import { ResizeHandle } from './TrackHeader/ResizeHandle';
 import { TrackLevelIndicator } from './TrackHeader/TrackLevelIndicator';
-import { ROW_KEY_CLASS, TrackRowActions, TrackRowActionsSpace } from './TrackHeader/TrackRowActions';
+import { MoreSlot, ROW_KEY_CLASS, TrackRowActions } from './TrackHeader/TrackRowActions';
 import { FreezeStatus, getFreezeErrorContent } from './TrackHeader/TrackRowStatus';
 
 /** The meter's height in a row with room for it, and the space it keeps above and below in a lower one. */
 const METER_HEIGHT = 26;
 const METER_ROW_MARGIN = 14;
+/** A folder row's left padding, and what each folder around it adds. */
+const FOLDER_ROW_PADDING = 12;
+const FOLDER_INDENT_STEP = 12;
 
 type TrackHeaderProps = {
     track: Track;
@@ -44,23 +50,49 @@ type ChannelHeaderState = HeaderState & {
     toggleMute: ReturnType<typeof useTrackMuteToggle>;
 };
 
+/**
+ * The track's colour as chosen, which the edge strip and the selected wash mix with the theme's own.
+ * One that cannot be read is left out, so their own fallback draws.
+ */
+function trackColorStyle(color: string): CSSProperties & { '--track-color'?: string } {
+    return parseCssColor(color) === null ? {} : { '--track-color': color };
+}
+
+/** A folder inside folders indents by them; one at the top keeps the row's own padding. */
+function folderIndentStyle(indentLevel: number): CSSProperties & { '--track-indent-level'?: number } {
+    if (indentLevel <= 0) {
+        return {};
+    }
+    return {
+        paddingLeft: FOLDER_ROW_PADDING + FOLDER_INDENT_STEP * indentLevel,
+        '--track-indent-level': indentLevel,
+    };
+}
+
 function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent }: HeaderState): ReactElement {
     const childCount = useStoreSelector(
         trackStore,
         (state) => state?.tracks.filter((candidate) => candidate.parentId === track.id).length ?? 0
     );
     const childCountLabel = childCount === 1 ? '1 track' : `${String(childCount)} tracks`;
+    const indentLevel = useStoreSelector(trackStore, (state) => getFolderIndentLevel(track, state?.tracks ?? []));
+    const rowStyle: CSSProperties & { '--track-row-height': string } = {
+        height: trackHeight,
+        '--track-row-height': `${String(trackHeight)}px`,
+        ...folderIndentStyle(indentLevel),
+        ...trackColorStyle(track.color),
+    };
 
     return (
         <TrackContextMenu track={track}>
             <div
                 className={cn(
-                    'track-row-ground relative flex shrink-0 items-center gap-[7px] pr-[9px] pl-3 select-none',
+                    'track-row-ground track-row-folder relative flex shrink-0 items-center gap-[7px] pr-[9px] pl-3 select-none',
                     getHiddenTrackRowClass(track.hidden)
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
-                style={{ height: trackHeight, ...signalColorStyle(track.color) }}
+                style={rowStyle}
             >
                 {/* The key is wider than the 13px chevron it draws; the negative margins keep the glyph on the row's grid. */}
                 <Button
@@ -71,7 +103,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         event.stopPropagation();
                         toggleFolderCollapse(track.id);
                     }}
-                    className="-mx-[3.5px] size-5 shrink-0 text-text-tertiary"
+                    className="track-row-chevron -mx-[3.5px] size-5 shrink-0 text-text-tertiary"
                 >
                     {track.collapsed ? (
                         <ChevronRight className="size-[13px]" aria-hidden="true" />
@@ -79,13 +111,26 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         <ChevronDown className="size-[13px]" aria-hidden="true" />
                     )}
                 </Button>
-                <span className="min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary">
+                <span className="track-row-title min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary">
                     {track.name}
                 </span>
                 <HiddenTrackBadge hidden={track.hidden} />
                 {freezeErrorContent}
-                <span className="font-mono text-[11px] tracking-[0.01em] text-text-tertiary" aria-hidden="true">
-                    {childCount}
+                {track.muted && shouldCreateLiveTrackStrip(track, hostsPadOutputs) ? (
+                    <span title="Muted" className="flex shrink-0 text-text-secondary">
+                        <VolumeX className="size-3" aria-hidden="true" />
+                        <span className="sr-only">Muted</span>
+                    </span>
+                ) : null}
+                {/* One item of the row, so that the button away at rest takes none of the row's gap. */}
+                <span className="track-row-tail flex shrink-0 items-center">
+                    <MoreSlot track={track} />
+                    <span
+                        className="track-row-count font-mono text-[11px] tracking-[0.01em] text-text-tertiary"
+                        aria-hidden="true"
+                    >
+                        {childCount}
+                    </span>
                 </span>
                 <span className="sr-only">{childCountLabel}</span>
             </div>
@@ -103,6 +148,8 @@ function MuteButton({ track, toggleMute }: Pick<ChannelHeaderState, 'track' | 't
                     size="icon-sm"
                     aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
                     data-testid={`track-mute-${track.id}`}
+                    data-track-key="mute"
+                    data-lit={track.muted}
                     className={ROW_KEY_CLASS}
                     onClick={(event) => {
                         event.stopPropagation();
@@ -127,6 +174,8 @@ function SoloButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
                     size="icon-sm"
                     aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
                     data-testid={`track-solo-${track.id}`}
+                    data-track-key="solo"
+                    data-lit={track.soloed}
                     className={ROW_KEY_CLASS}
                     onClick={(event) => {
                         event.stopPropagation();
@@ -154,37 +203,38 @@ function ChannelTrackHeader({
     freezeErrorContent,
 }: ChannelHeaderState): ReactElement {
     const meterHeight = Math.max(0, Math.floor(Math.min(METER_HEIGHT, trackHeight - METER_ROW_MARGIN)));
+    const rowStyle: CSSProperties & { '--track-row-height': string } = {
+        height: trackHeight,
+        '--track-row-height': `${String(trackHeight)}px`,
+        ...trackColorStyle(track.color),
+    };
 
     return (
         <TrackContextMenu track={track}>
             <div
                 className={cn(
-                    'track-row-ground @container/track-header relative flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
+                    'track-row-ground track-row-channel @container/track-header relative isolate flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
                     getHiddenTrackRowClass(track.hidden)
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
-                style={{ height: trackHeight, ...signalColorStyle(track.color) }}
+                style={rowStyle}
             >
-                <span
-                    aria-hidden="true"
-                    className="mr-1 w-0.5 shrink-0 self-stretch bg-[color-mix(in_oklab,var(--signal,var(--color-text-tertiary))_var(--track-strip-weight),var(--color-text-primary))]"
-                />
+                <span aria-hidden="true" className="track-row-strip mr-1 w-0.5 shrink-0 self-stretch" />
 
-                <div className="relative flex min-w-0 flex-1 items-center self-stretch">
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
+                {/* One line, so that a narrow column can order every key and the meter; see `main.css`. */}
+                <div className="track-row-line flex min-w-0 flex-1 items-center gap-2 self-stretch">
+                    <div className="track-row-name flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />
                         <InlineTrackName track={track} />
                         <HiddenTrackBadge hidden={track.hidden} />
                         <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
-                        <TrackRowActionsSpace track={track} />
                     </div>
-                    <TrackRowActions track={track} isSelected={isSelected} />
+                    <TrackRowActions track={track} />
+                    <MuteButton track={track} toggleMute={toggleMute} />
+                    <SoloButton track={track} />
+                    {track.kind === 'vca' ? null : <TrackLevelIndicator trackId={track.id} height={meterHeight} />}
                 </div>
-
-                <MuteButton track={track} toggleMute={toggleMute} />
-                <SoloButton track={track} />
-                <TrackLevelIndicator trackId={track.id} height={meterHeight} />
 
                 <ResizeHandle
                     trackId={track.id}

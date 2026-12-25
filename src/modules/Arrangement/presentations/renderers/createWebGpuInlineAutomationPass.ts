@@ -7,8 +7,10 @@ import {
 } from '../../models/TimelineRenderModel';
 import { AUTOMATION_SUB_LANE_HEIGHT, getAutomationSubLaneTop } from '../../models/TimelineTrackExtent';
 
+import { thinMarkPixels } from './clipAppearance';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
 import { type TimelinePalette } from './timelinePalette';
+import { AUTOMATION_LINE_CSS_PX } from './timelineRows';
 import { type QuadBatch } from './webGpuQuadBatch';
 
 export function createWebGpuInlineAutomationPass(
@@ -33,8 +35,10 @@ export function createWebGpuInlineAutomationPass(
 
     function drawBackings(): void {
         for (const { top } of rows) {
-            batch.rect(0, top, width, top + AUTOMATION_SUB_LANE_HEIGHT * dpr, palette.lane.rgba);
-            batch.rect(0, top, width, top + dpr, palette.rowLine.rgba);
+            batch.ink(palette.lane.rgba);
+            batch.rect(0, top, width, top + AUTOMATION_SUB_LANE_HEIGHT * dpr);
+            batch.ink(palette.rowLine.rgba);
+            batch.rect(0, top, width, top + thinMarkPixels(dpr));
         }
     }
 
@@ -46,26 +50,10 @@ export function createWebGpuInlineAutomationPass(
         }
         for (const { lane, top } of rows) {
             const color: Rgba = colorToRgba(inlineAutomationColor(lane, palette));
+            batch.ink(color);
+            batch.lineWidth(AUTOMATION_LINE_CSS_PX * dpr);
             forEachInlineAutomationSegment(lane, model, { width: width / dpr, maxSegments }, (from, to) => {
-                const left = from.x * dpr;
-                const right = to.x * dpr;
-                const startY = top + from.y * dpr;
-                const endY = top + to.y * dpr;
-                batch.quad(
-                    left,
-                    startY - dpr,
-                    right,
-                    endY - dpr,
-                    left,
-                    startY + dpr,
-                    right,
-                    endY + dpr,
-                    color,
-                    color,
-                    0,
-                    0,
-                    1
-                );
+                batch.line(from.x * dpr, top + from.y * dpr, to.x * dpr, top + to.y * dpr);
             });
         }
     }

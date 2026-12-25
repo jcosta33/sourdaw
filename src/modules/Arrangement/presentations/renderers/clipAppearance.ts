@@ -9,19 +9,66 @@ import { type ClipInkVariant } from './timelinePalette';
 /** How far waveforms and placeholder bars stay from the clip's sides. */
 export const CLIP_CONTENT_SIDE_INSET_CSS_PX = 2;
 export const CLIP_CORNER_RADIUS_CSS_PX = 2;
+/** The space between a clip and a neighbour that starts where it ends. */
+export const CLIP_GAP_CSS_PX = 1;
+/** The share of its own alpha a body keeps where it covers an earlier clip. */
+export const OVERLAP_BODY_ALPHA = 0.55;
 export const SELECTION_RING_CSS_PX = 1.5;
 export const HINT_BAR_ALPHA = 0.35;
 export const FADE_WEDGE_ALPHA = 0.45;
 export const INLINE_BACKDROP_ALPHA = 0.5;
-export const RESIZE_HANDLE_ALPHA = 0.8;
+/** A 1 CSS px line or bar in device px, never so thin that it falls between two pixel centres. */
+export function thinMarkPixels(dpr: number): number {
+    return Math.max(1, dpr);
+}
+/** The inline editor's pitch lines. */
+export const PITCH_LINE_CSS_PX = 0.5;
+
+/** The width of the edge down the left of an inline note, in device px. */
+export function noteEdgePixels(dpr: number): number {
+    return Math.max(1, dpr / 2);
+}
+
+/** The inline editor's notes are what the musician works on, so no name is drawn over them. */
+export function showsClipName(clip: ClipRenderModel): boolean {
+    return !clip.isInlineEditing;
+}
 /** Loop seams closer than this would fill the clip solid. */
 export const MIN_SEAM_SPACING_CSS_PX = 4;
 export const SEAM_DASH_CSS_PX = 3;
 const SOLID_SEAM_SPACING_CSS_PX = 16;
 
-const MUTED_CLIP_BODY_ALPHA = 0.38;
-const GHOST_BODY_ALPHA = 0.4;
-const MUTED_TRACK_ALPHA = 0.6;
+/**
+ * How far a clip's body, and its waveform, bars, fades and loop marks, are faded over the lane.
+ * Notes and outlines never are: a merged run of notes is already drawn see-through. `underName` is
+ * what is left of the waveform or bars behind a name in a short row.
+ */
+export type ClipFade = { body: number; content: number; underName: number };
+
+// The content cannot go under 0.75 and keep a waveform at 3:1 on the light theme. Each `underName`
+// is the most that keeps the name at 4.5:1 on the stock colour it is hardest to read on.
+const PLAYING_FADE: ClipFade = { body: 1, content: 1, underName: 0.38 };
+const MUTED_FADE: ClipFade = { body: 0.38, content: 0.8, underName: 0.17 };
+const GHOST_FADE: ClipFade = { body: 0.4, content: 0.8, underName: 0.6 };
+
+/**
+ * What is left of a clip's content behind the name of a take lying on it, the same in both themes
+ * and every look: the most that keeps the name at 4.5:1 on every offered colour in the light theme.
+ */
+export const CONTENT_SHARE_BEHIND_TAKE_NAME = 0.12;
+
+/** Rows lower than this have their name over the waveform. */
+export const NAME_VEIL_ROW_HEIGHT_CSS_PX = 30;
+/** How far past each end of the name the waveform is thinned. */
+export const NAME_VEIL_PAD_CSS_PX = 3;
+/** The stretch at the right of that box over which the waveform returns. */
+export const NAME_VEIL_FADE_CSS_PX = 6;
+
+/** The share of the waveform or bars drawn at `x`, for a name's box ending at `boxRight`. */
+export function shareUnderName(x: number, boxRight: number, fadeWidth: number, underName: number): number {
+    const returned = Math.max(0, Math.min(1, (x - (boxRight - fadeWidth)) / fadeWidth));
+    return underName + (1 - underName) * returned;
+}
 const MAX_HINT_BARS = 80;
 /** The note area of the shortest track row; a shorter lane has none to speak of. */
 const MIN_WAVEFORM_AREA_CSS_PX = 6;
@@ -38,28 +85,36 @@ export function clipCornerInset(distance: number, radius: number, clipWidth: num
     return radius - Math.sqrt(radius ** 2 - (radius - distance) ** 2);
 }
 
+/** A fade line, from the clip's edge to the fade's inner end. */
+export type FadeLine = { fromX: number; fromY: number; toX: number; toY: number };
+
+/** The height a fade line has at `x`, for cutting it at a clip's side. */
+export function lineYAt(x: number, { fromX, fromY, toX, toY }: FadeLine): number {
+    return toX === fromX ? toY : fromY + ((x - fromX) / (toX - fromX)) * (toY - fromY);
+}
+
 export function clipColor(clip: ClipRenderModel, trackColor: string): string {
     return clip.color || trackColor || TRACK_COLOR_PALETTE[0];
 }
 
-export function clipInkVariant(muted: boolean, selected: boolean): ClipInkVariant {
+/**
+ * What a clip's look depends on. `muted` covers the clip's own mute and its track's, which look the
+ * same and do not add up. Each renderer keeps one and fills it per clip.
+ */
+export type ClipState = { muted: boolean; selected: boolean; ghost: boolean };
+
+export function clipInkVariant({ muted, selected }: Pick<ClipState, 'muted' | 'selected'>): ClipInkVariant {
     if (muted) {
         return selected ? 'mutedSelected' : 'muted';
     }
     return selected ? 'selected' : 'rest';
 }
 
-/** Alpha of everything in the clip, which a muted track lowers. */
-export function clipAlpha(trackMuted: boolean): number {
-    return trackMuted ? MUTED_TRACK_ALPHA : 1;
-}
-
-/** Alpha of the clip body relative to the rest of the clip. */
-export function clipBodyAlpha(clip: ClipRenderModel): number {
-    if (clip.muted) {
-        return MUTED_CLIP_BODY_ALPHA;
+export function clipFade({ muted, ghost }: Pick<ClipState, 'muted' | 'ghost'>): ClipFade {
+    if (muted) {
+        return MUTED_FADE;
     }
-    return clip.isGhost ? GHOST_BODY_ALPHA : 1;
+    return ghost ? GHOST_FADE : PLAYING_FADE;
 }
 
 export function clipDisplayName(clip: ClipRenderModel): string {
@@ -82,6 +137,15 @@ export function seamStroke(spacingCssPx: number): { solid: boolean; alphaShare: 
 export function outlineInset(selected: boolean, clipWidth: number, clipHeight: number): number | null {
     const inset = selected ? SELECTION_RING_CSS_PX : 0;
     return inset * 2 < Math.min(clipWidth, clipHeight) ? inset : null;
+}
+
+/** The dash, and the gap, of the outline that marches round a generating clip. */
+export const GENERATING_DASH_CSS_PX = 4;
+const GENERATING_DASH_CSS_PX_PER_SECOND = 20;
+
+/** How far along the outline the generating dashes have marched, in CSS px, at `now` ms. */
+export function generatingDashShift(now: number): number {
+    return (now / 1000) * GENERATING_DASH_CSS_PX_PER_SECOND;
 }
 
 /** The "generating" pulse, from a monotonic clock in ms. */
@@ -137,7 +201,17 @@ export function waveformGeometry(
     return { midY: contentTop + contentHeight / 2, amplitude: contentHeight / 2 };
 }
 
-/** Placeholder bars of a clip with no loaded content. The count never grows with the clip's length. */
+export type ClipContent = 'notes' | 'waveform' | 'bars' | 'none';
+
+/** What a clip draws inside its body. A MIDI clip without notes is empty; inline editing draws its grid. */
+export function clipContent(clip: ClipRenderModel, hasLoadedAudio: boolean): ClipContent {
+    if (clip.type === 'midi') {
+        return clip.midiNotes.length > 0 || clip.isInlineEditing === true ? 'notes' : 'none';
+    }
+    return hasLoadedAudio ? 'waveform' : 'bars';
+}
+
+/** Placeholder bars of an audio clip still loading. The count never grows with the clip's length. */
 export function hintBarCount(clipWidth: number): number {
     return clipWidth > 20 ? Math.min(Math.floor(clipWidth / 2), MAX_HINT_BARS) : 0;
 }
@@ -146,6 +220,7 @@ export function hintBarX(clipX: number, clipWidth: number, index: number, count:
     return clipX + CLIP_CONTENT_SIDE_INSET_CSS_PX + (index / count) * (clipWidth - CLIP_CONTENT_SIDE_INSET_CSS_PX * 2);
 }
 
-export function hintBarHalfHeight(x: number, clipHeight: number): number {
-    return Math.abs(Math.sin(x * 0.7) * Math.cos(x * 0.3 + 1.5)) * clipHeight * 0.25;
+/** Seeded by how far into its clip a bar stands, so scrolling does not change it. */
+export function hintBarHalfHeight(intoClip: number, clipHeight: number): number {
+    return Math.abs(Math.sin(intoClip * 0.7) * Math.cos(intoClip * 0.3 + 1.5)) * clipHeight * 0.25;
 }

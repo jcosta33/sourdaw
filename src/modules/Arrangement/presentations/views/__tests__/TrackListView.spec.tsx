@@ -7,6 +7,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { VARIATION_LANE_HEIGHT } from '../../../models/TimelineTrackExtent';
 import { normalizeTrack } from '../../../models/Track';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
@@ -305,6 +306,33 @@ describe('TrackListView', () => {
         const scroller = grid.parentElement;
         expect(scroller).toHaveAttribute('role', 'presentation');
         expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-gutter:stable]');
+    });
+
+    // No row draws a ring while the scroll area or the grid itself holds focus, and the browser would
+    // draw its own round the whole list.
+    it('gives the scroll area and the grid the shared 1px outline in place of the browser one', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+
+        for (const focusable of [grid, grid.parentElement]) {
+            expect(focusable).toHaveClass(
+                'focus-visible:outline-1',
+                'focus-visible:-outline-offset-1',
+                'focus-visible:outline-ring'
+            );
+        }
+    });
+
+    // A ring on the row itself lies under the neighbouring rows' grounds; `main.css` draws the mark
+    // inside the row instead.
+    it('gives a row no ring or outline of its own', () => {
+        renderWithTooltip(<TrackListView />);
+
+        for (const row of screen.getAllByRole('row')) {
+            // Every ring or outline utility on the row, under any variant.
+            const marks = row.className.split(/\s+/u).filter((name) => /(?:^|:)-?(?:ring|outline)(?:-|$)/u.test(name));
+            expect(marks.sort()).toEqual(['focus-visible:outline-none', 'outline-none']);
+        }
     });
 
     it('renders one outer row per track header with selection on that row', () => {
@@ -1075,6 +1103,110 @@ describe('TrackListView', () => {
         });
     });
 
+    it('marks the row under a drag as the drop target the forced-colours rule draws', () => {
+        const drop = stylesheetRules().find((rule) => rule.selector.includes('[data-drop-target]'))!;
+        const { container } = renderWithTooltip(<TrackListView />);
+        const rows = container.querySelectorAll('[role="row"]');
+        const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+
+        fireEvent.dragStart(rows[1]!, { dataTransfer });
+        expect(rows[0]!.matches(drop.selector)).toBe(false);
+        fireEvent.dragOver(rows[0]!, { dataTransfer });
+
+        expect(rows[0]!.matches(drop.selector)).toBe(true);
+    });
+
+    it.each(['mouse', 'pen'])(
+        'marks the rows pressing, then used once the tap ends, until a %s moves over or enters them',
+        (pointerType) => {
+            renderWithTooltip(<TrackListView />);
+            const grid = screen.getByRole('grid', { name: 'Track list' });
+            const row = screen.getByTestId('track-t2');
+            const touch = () => fireEvent.pointerDown(row, { pointerType: 'touch' });
+            const mark = () => grid.getAttribute('data-touch-pointer');
+            expect(mark()).toBeNull();
+
+            touch();
+            expect(mark()).toBe('pressing');
+
+            fireEvent.pointerMove(row, { pointerType: 'touch' });
+            fireEvent.pointerEnter(grid, { pointerType: 'touch' });
+            touch();
+            expect(mark()).toBe('pressing');
+
+            fireEvent.click(row);
+            expect(mark()).toBe('used');
+
+            touch();
+            expect(mark()).toBe('used');
+
+            fireEvent.pointerMove(row, { pointerType });
+            expect(mark()).toBeNull();
+
+            touch();
+            fireEvent.pointerEnter(grid, { pointerType });
+            expect(mark()).toBeNull();
+
+            touch();
+            fireEvent.click(row);
+            fireEvent.pointerEnter(grid, { pointerType });
+            expect(mark()).toBeNull();
+        }
+    );
+
+    it('marks the rows used when a touch press turns into a scroll', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const row = screen.getByTestId('track-t2');
+
+        fireEvent.pointerDown(row, { pointerType: 'touch' });
+        fireEvent.pointerCancel(row, { pointerType: 'touch' });
+
+        expect(grid).toHaveAttribute('data-touch-pointer', 'used');
+    });
+
+    it('leaves the rows unmarked on a click or a cancel that no touch press led to', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const row = screen.getByTestId('track-t2');
+
+        fireEvent.click(row);
+        fireEvent.pointerCancel(row, { pointerType: 'mouse' });
+
+        expect(grid).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each(['mouse', 'pen'])('leaves the rows unmarked on a %s press', (pointerType) => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+
+        fireEvent.pointerDown(screen.getByTestId('track-t2'), { pointerType });
+
+        expect(grid).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each([
+        { hovered: true, pressed: 'a key', mark: null },
+        { hovered: false, pressed: 'a key', mark: 'pressing' },
+        { hovered: true, pressed: 'the row beside its keys', mark: 'pressing' },
+    ])('marks $mark on a touch press on $pressed of a row, hovered: $hovered', ({ hovered, pressed, mark }) => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const header = screen.getByTestId('track-t2');
+        const row = header.closest('[data-track-id]')!;
+        const key = document.createElement('button');
+        header.append(key);
+        // jsdom hovers nothing.
+        const matches = row.matches.bind(row);
+        vi.spyOn(row, 'matches').mockImplementation((selector) =>
+            selector === ':hover' ? hovered : matches(selector)
+        );
+
+        fireEvent.pointerDown(pressed === 'a key' ? key : header, { pointerType: 'touch' });
+
+        expect(grid.getAttribute('data-touch-pointer')).toBe(mark);
+    });
+
     it('cycles track height from the Track options item', async () => {
         const { setTrackHeight } = await import('#/modules/Preferences/useCases');
         renderWithTooltip(<TrackListView />);
@@ -1118,6 +1250,21 @@ describe('TrackListView', () => {
             payload: { kind: 'audio' },
         });
         expect(addTrack).not.toHaveBeenCalled();
+    });
+
+    it('adds a VCA track through the registered addTrack action from the add-track menu', async () => {
+        const { executeUserAppAction } = await import('#/modules/Command/useCases');
+        renderWithTooltip(<TrackListView />);
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1 });
+        await waitFor(() => {
+            expect(screen.getByTestId('add-track-vca')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByTestId('add-track-vca'));
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addTrack',
+            payload: { kind: 'vca' },
+        });
     });
 
     it('seeds the canonical prompt draft without submitting the request', async () => {

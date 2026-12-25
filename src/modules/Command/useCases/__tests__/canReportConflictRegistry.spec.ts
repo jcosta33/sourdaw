@@ -76,11 +76,17 @@ import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
 import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFixtures';
+import { ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES } from './alternativePatternStretchRecordingConflictFixtures';
 import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
 import { BATCH_FEATURE_CONFLICT_FIXTURES } from './batchFeatureConflictFixtures';
+import { CLIP_LIFECYCLE_CONFLICT_FIXTURES } from './clipLifecycleConflictFixtures';
+import { CLIP_PROCESSING_CONFLICT_FIXTURES } from './clipProcessingConflictFixtures';
+import { DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES } from './devicePresetTemplateConflictFixtures';
 import { MARKER_SCRATCH_PAD_CONFLICT_FIXTURES } from './markerScratchPadConflictFixtures';
 import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
+import { TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES } from './trackLifecycleRoutingConflictFixtures';
+import { TRACK_STATE_FREEZE_CONFLICT_FIXTURES } from './trackStateFreezeConflictFixtures';
 import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 
 // #2881 — undo step-over advances onto a unit only when every member's inverse
@@ -92,8 +98,9 @@ import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 // types the fixtures below cover: the expectation is derived from the fixture
 // array, so a flag without a diverged fixture is unrepresentable and reds. A
 // handler routed through `toHandlerExecutionResult` (`no-write | written`) can
-// never refuse and must never carry the flag. A public union cannot advertise
-// safe stepping when only its audio route can refuse. Second, each fixture's `execute`
+// never refuse and must never carry the flag. A union action advertises safe
+// stepping only when every route it owns can refuse on divergence. Second, each
+// fixture's `execute`
 // genuinely refuses — returns `{ status: 'conflict' }` — against the diverged
 // live state it constructs. Mechanical adoption over the remaining
 // conflict-capable handlers is owned by a follow-up issue; extending the set
@@ -1945,12 +1952,37 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
             return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
         },
     },
+    {
+        title: 'setTrackVca conflicts when expectedVcaTrackId diverges from the live track assignment',
+        actionType: 'setTrackVca',
+        createDivergedAction: () => {
+            const state = trackStore.value ?? defaultTrackState;
+            setTrackStoreState({
+                ...state,
+                tracks: [...state.tracks, createTrack({ id: 'vca-live', name: 'VCA 1', kind: 'vca' })],
+            });
+            return {
+                type: 'setTrackVca',
+                payload: {
+                    trackId: 'track-live',
+                    vcaTrackId: 'vca-live',
+                    expectedVcaTrackId: 'vca-stale',
+                },
+            };
+        },
+    },
     ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
+    ...ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES,
+    ...CLIP_PROCESSING_CONFLICT_FIXTURES,
     ...AUTOMATION_CONFLICT_FIXTURES,
     ...BATCH_FEATURE_CONFLICT_FIXTURES,
+    ...CLIP_LIFECYCLE_CONFLICT_FIXTURES,
+    ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
+    ...TRACK_STATE_FREEZE_CONFLICT_FIXTURES,
+    ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,
     ...SLICE_1_CONFLICT_FIXTURES,
-    ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
+    ...TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,
 ];
 
@@ -2127,22 +2159,6 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
         // it can refuse (#2881). Shrinking the fixtures means the gate wedges
         // more than the set they name.
         expect(flagged).toEqual(FIXTURE_PROVEN_ACTION_TYPES);
-    });
-
-    it('keeps the public MIDI/audio slip union out of safe stepping while its captured audio route refuses', async () => {
-        const action = await createDivergedAudioSourceAction('slipClipContent');
-        const handler = getCommandHandler(action);
-        const midiAction: AppAction = {
-            type: 'slipClipContent',
-            payload: { clipId: 'clip-source', clipType: 'midi', offset: 0.7 },
-        };
-
-        expect(action.type).toBe('slipClipContent');
-        expect(action).toMatchObject({ payload: { clipType: 'audio' } });
-        expect(getCommandHandler(midiAction)).toBe(handler);
-        expect(handler?.canReportConflict).not.toBe(true);
-        expect(FIXTURE_PROVEN_ACTION_TYPES).not.toContain('slipClipContent');
-        expect(await handler?.execute(action)).toEqual({ status: 'conflict' });
     });
 
     it.each(CONFLICT_CAPABLE_FIXTURES)(

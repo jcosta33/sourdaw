@@ -16,6 +16,7 @@ import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
+import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
 
@@ -489,7 +490,7 @@ const notesProjectionByActionType: {
     detectTempo: noNotesProjection,
     detectKey: noNotesProjection,
     consolidateAllTracks: noNotesProjection,
-    arpeggiate: noNotesProjection,
+    arpeggiate: projectArpeggiateNotes,
     addSidechainRoute: noNotesProjection,
     removeSidechainRoute: noNotesProjection,
     bounceToNewTrack: noNotesProjection,
@@ -500,12 +501,8 @@ const notesProjectionByActionType: {
     setProductionBrief: noNotesProjection,
     repairProjectData: noNotesProjection,
     setProjectTuning: noNotesProjection,
-    createVcaGroup: noNotesProjection,
-    assignToVca: noNotesProjection,
-    removeFromVca: noNotesProjection,
-    setVcaGain: noNotesProjection,
-    restoreLegacyVcaState: noNotesProjection,
     setMidiOutput: noNotesProjection,
+    setTrackVca: noNotesProjection,
     clearMidiOutput: noNotesProjection,
     restoreMidiOutput: noNotesProjection,
     addNotes: projectNotes,

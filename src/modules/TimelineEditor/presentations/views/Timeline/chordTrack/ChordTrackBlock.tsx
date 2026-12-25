@@ -4,6 +4,8 @@ import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 import { useFontRevision } from '#/utils/UI/useFontRevision';
 
@@ -85,8 +87,12 @@ const ChordTrackBlock = ({
             size="bare"
             type="button"
             // Top-aligned: the 17px line in an 18px chip would otherwise be centred a pixel low.
-            // The ring is drawn inside the chip, since the lane clips what reaches past it.
-            className="absolute top-px bottom-px flex items-start justify-center overflow-hidden rounded-[2px] bg-timeline-chord-chip p-0 text-center text-text-secondary cursor-grab hover:brightness-110 active:cursor-grabbing outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:-outline-offset-2 forced-colors:-outline-offset-1"
+            // The ring and the forced-colours edge are drawn inside the chip, since the lane clips what
+            // reaches past it.
+            className={cn(
+                'absolute top-px bottom-px flex items-start justify-center overflow-hidden rounded-[2px] bg-timeline-chord-chip p-0 text-center text-text-secondary cursor-grab hover:brightness-110 active:cursor-grabbing outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring forced-colors:-outline-offset-1',
+                FORCED_EDGE_CLASS_NAME
+            )}
             style={{ left: x, width: chipWidth }}
             aria-disabled={pending}
             aria-expanded={expanded}

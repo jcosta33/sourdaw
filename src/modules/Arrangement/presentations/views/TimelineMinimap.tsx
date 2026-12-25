@@ -13,6 +13,7 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
+import { hasTimelineRow } from '../../models/TimelineRowKinds';
 import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
@@ -193,7 +194,9 @@ export const TimelineMinimap = ({
             signalColorsRef.current = signalColors;
         }
 
-        const trackCount = tracks.length;
+        // A VCA holds no clips and has no row, so it takes no lane. The master keeps its own.
+        const laneTracks = tracks.filter((track) => track.kind === 'master' || hasTimelineRow(track.kind));
+        const trackCount = laneTracks.length;
 
         const beatsToPixels = getTimelineOverviewX(scale, 1);
         // Two pixels more than the 11px names, so accents on capitals are not cut.
@@ -205,8 +208,8 @@ export const TimelineMinimap = ({
         if (trackCount > 0) {
             ctx.globalAlpha = Number.parseFloat(resolveToken(TIMELINE_OVERVIEW_PAINT.clip.alpha, '0.8'));
             const clipInk = createClipInk();
-            for (let index = 0; index < tracks.length; index++) {
-                const track = tracks[index]!;
+            for (let index = 0; index < laneTracks.length; index++) {
+                const track = laneTracks[index]!;
                 const y = contentTop + index * laneStep;
                 const availableHeight = Math.max(1, activeHeight - 1 - y);
                 const clipHeight = Math.min(Math.max(1, laneStep - 1), availableHeight);

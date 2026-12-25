@@ -9,7 +9,7 @@ import { type AppAction } from '../../src/utils/handlerContract';
 import { chooseProjectDirectory } from './chosenProjectDirectory';
 import { test } from './compiledPersistenceTest';
 import { expect } from './e2eTest';
-import { enable_direct_e2e_viewport, launch_new_project } from './e2eUtils';
+import { enable_direct_e2e_viewport, launch_new_project, show_variation_lanes } from './e2eUtils';
 
 const ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -403,8 +403,7 @@ async function clipPoint(page: Page, clip: Clip, ratio = 0.5): Promise<{ x: numb
 
 async function addComp(page: Page, trackName: string): Promise<void> {
     const toggle = trackRow(page, trackName).getByRole('button', { name: `Variation lanes for ${trackName}` });
-    await trackRow(page, trackName).hover({ position: { x: 8, y: 8 } });
-    await toggle.click();
+    await show_variation_lanes(page, trackRow(page, trackName));
     await page.getByRole('button', { name: 'Add take', exact: true }).click();
     const promote = page.getByRole('button', { name: 'Promote Take 1 to main take', exact: true });
     await expect(promote).toBeVisible();

@@ -3,8 +3,10 @@ import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { isExactClipSnapshot } from '../stores/isExactClipSnapshot';
+import { getTrackEligibility } from '../stores/trackEligibility';
 import { type Clip, type Track } from '../stores/trackStore';
 import { applyRestoreTrackRoutingPatch } from '../useCases/applyRestoreTrackRoutingPatch';
+import { applyRestoreTrackVcaMemberPatch } from '../useCases/applyRestoreTrackVcaMemberPatch';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
 import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
 import { capturedClip } from '../useCases/clipEditing/capturedClip';
@@ -30,6 +32,10 @@ function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected:
     if (patchedRouting) {
         projected.outputId = patchedRouting.outputId;
         projected.sends = patchedRouting.sends;
+    }
+    const patchedVca = applyRestoreTrackVcaMemberPatch(projected, action.payload);
+    if (patchedVca) {
+        projected.vcaGroupId = patchedVca.vcaGroupId;
     }
 }
 
@@ -174,6 +180,27 @@ function projectSolo(action: ActionOf<'soloTrack'>, projected: Track): void {
     projected.soloed = action.payload.soloed;
 }
 
+function projectArm(action: ActionOf<'armTrack'>, projected: Track): void {
+    if (!action.payload.armed || getTrackEligibility(projected.kind).acceptsArm) {
+        projected.armed = action.payload.armed;
+    }
+}
+
+function projectClearSolos(_action: ActionOf<'clearSolos'>, projected: Track): void {
+    projected.soloed = false;
+}
+
+function projectRestoredSoloStates(action: ActionOf<'restoreTrackSoloStates'>, projected: Track): void {
+    const restored = action.payload.replacement.find((entry) => entry.trackId === projected.id);
+    if (restored) {
+        projected.soloed = restored.soloed;
+    }
+}
+
+function projectTrackVca(action: ActionOf<'setTrackVca'>, projected: Track): void {
+    projected.vcaGroupId = action.payload.vcaTrackId;
+}
+
 function projectFreeze(_action: ActionOf<'freezeTrack'>, projected: Track): void {
     projected.frozen = true;
 }
@@ -212,7 +239,7 @@ export const trackProjectionByActionType: {
     toggleSoloSafe: keepTrack,
     setSoloSafe: keepTrack,
     restoreSoloSafe: keepTrack,
-    armTrack: keepTrack,
+    armTrack: projectArm,
     freezeTrack: projectFreeze,
     unfreezeTrack: projectUnfreeze,
     restoreFreezeState: keepTrack,
@@ -448,8 +475,8 @@ export const trackProjectionByActionType: {
     commitPitchEdit: keepTrack,
     restoreClipFileId: keepTrack,
     muteClip: projectClipFields,
-    clearSolos: keepTrack,
-    restoreTrackSoloStates: keepTrack,
+    clearSolos: projectClearSolos,
+    restoreTrackSoloStates: projectRestoredSoloStates,
     setTrackNotes: projectNotes,
     deleteTime: keepTrack,
     insertTime: keepTrack,
@@ -479,11 +506,7 @@ export const trackProjectionByActionType: {
     setProductionBrief: keepTrack,
     repairProjectData: keepTrack,
     setProjectTuning: keepTrack,
-    createVcaGroup: keepTrack,
-    assignToVca: keepTrack,
-    removeFromVca: keepTrack,
-    setVcaGain: keepTrack,
-    restoreLegacyVcaState: keepTrack,
+    setTrackVca: projectTrackVca,
     setMidiOutput: keepTrack,
     clearMidiOutput: keepTrack,
     restoreMidiOutput: keepTrack,

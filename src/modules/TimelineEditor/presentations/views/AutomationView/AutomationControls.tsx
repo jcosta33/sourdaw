@@ -100,7 +100,7 @@ export const AutomationModeControl = ({
                     <MenuBackdrop onClose={() => setOpen(false)} />
                     <div
                         className={cn(
-                            'daw-floating-surface absolute top-full z-50 mt-1 min-w-[100px] rounded-md py-1',
+                            'daw-floating-surface absolute top-full z-50 mt-1 min-w-[100px] rounded-lg py-1',
                             menuPositionClassName
                         )}
                         role="menu"
@@ -184,7 +184,7 @@ export const AutomationAddLaneControl = ({
                 <>
                     <MenuBackdrop onClose={() => setOpen(false)} />
                     <div
-                        className="daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-[300px] min-w-[200px] overflow-y-auto rounded-md py-1"
+                        className="daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-[300px] min-w-[200px] overflow-y-auto rounded-lg py-1"
                         role="menu"
                         tabIndex={-1}
                         onKeyDown={(event) => closeMenuOnEscape(event, open, setOpen)}

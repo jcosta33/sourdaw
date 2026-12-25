@@ -43,6 +43,11 @@ const tokensWithoutMerging = [
     '--timeline-flag-pole-share',
     '--timeline-overview-clip-alpha',
     '--timeline-overview-clip-ink-share',
+    '--timeline-clip-source',
+    '--timeline-clip-edge-weight',
+    '--timeline-clip-body-top-weight',
+    '--timeline-clip-body-bottom-weight',
+    '--timeline-clip-handle-alpha',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

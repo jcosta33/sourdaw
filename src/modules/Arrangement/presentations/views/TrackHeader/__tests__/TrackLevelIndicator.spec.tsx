@@ -265,6 +265,20 @@ describe('TrackLevelIndicator', () => {
         expect(lastUnlitHeight(fills)).toBeCloseTo(unlit, 4);
     });
 
+    it('paints the lit scale over the whole height, then the unlit cover down from the top', () => {
+        const { ctx, fills, gradients } = makeCapturingContext();
+        installContextSpy(ctx);
+        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.05));
+
+        render(<TrackLevelIndicator trackId="track-1" height={30} />);
+
+        const unlit = 30 * (1 - (20 * Math.log10(Math.fround(0.05)) + 60) / 60);
+        expect(fills.slice(0, 2)).toEqual([
+            { style: expect.objectContaining({ gradient: gradients[0] }), y: 0, height: 30 },
+            { style: TOKENS['--color-meter-unlit'], y: 0, height: expect.closeTo(unlit, 4) },
+        ]);
+    });
+
     it('separates 2px steps with 1px dark lines counted from the bottom', () => {
         const { ctx, fills } = makeCapturingContext();
         installContextSpy(ctx);

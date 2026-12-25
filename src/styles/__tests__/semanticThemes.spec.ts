@@ -16,8 +16,8 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-import { gradientSurfaces, litKeySurface, textColor, tokenColor, type LitKeyUtility } from '../testing/controlSurfaces';
 import { backgroundPaint } from '../testing/backgroundPaint';
+import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
@@ -173,10 +173,10 @@ const utilityBlock = (utility: string): string =>
     new RegExp(`@utility ${utility}\\s*\\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1] ?? '';
 
 /** The surfaces the label of an on key sits on in Light: the floor, its resting face and its lit one. */
-const litKeySurfaces = (key: Element, utility: LitKeyUtility = 'daw-key-on') => [
+const litKeySurfaces = () => [
     tokenColor('light', '--color-recess-floor'),
     ...gradientSurfaces('light', 'daw-key'),
-    litKeySurface('light', key, utility),
+    litKeySurface('light'),
 ];
 
 const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
@@ -790,17 +790,21 @@ describe('semantic light theme', () => {
         if (button === null) {
             throw new Error(`Missing rendered ${variant} button`);
         }
+        // Ghost changes its text class; a key moves the variable its one text class reads.
+        const label = {
+            ghost: ['text-text-secondary', 'active:text-text-primary'],
+            outline: [
+                'text-(--key-text)',
+                '[--key-text:var(--color-text-secondary)]',
+                'active:[--key-text:var(--color-text-primary)]',
+            ],
+        }[variant];
         expect([...button.classList]).toEqual(
-            expect.arrayContaining([
-                'text-text-secondary',
-                'active:daw-key-on',
-                'aria-selected:daw-key-on',
-                'active:text-text-primary',
-            ])
+            expect.arrayContaining([...label, 'active:daw-key-on', 'aria-selected:daw-key-on'])
         );
 
         const primary = readToken(lightBlock, '--color-text-primary');
-        for (const surface of [...litKeySurfaces(button), ...litKeySurfaces(button, 'daw-key-on-line')]) {
+        for (const surface of litKeySurfaces()) {
             expect(contrast(primary, surface.color), `${variant} on ${surface.name}`).toBeGreaterThanOrEqual(4.5);
         }
     });
@@ -844,7 +848,7 @@ describe('semantic light theme', () => {
 
     it('keeps the nested neutral Crust status readable in both themes', () => {
         const markup = renderToStaticMarkup(createElement(DawPluginLed, { tone: 'neutral' }, 'Clear'));
-        const neutralClasses = [...(parseActiveHtml(markup).querySelector('div')?.classList ?? [])];
+        const neutralClasses = Array.from(parseActiveHtml(markup).querySelector('div')?.classList ?? []);
         expect(neutralClasses.filter((name) => name.startsWith('bg-'))).toEqual(['bg-surface-inset']);
         expect(neutralClasses).toContain('text-text-secondary');
         expect(neutralClasses).not.toContain('text-white');
@@ -928,25 +932,24 @@ describe('semantic light theme', () => {
             }
             // The chip is measured on its own key alone, which holds only while the lit key's floor
             // and every stop it is measured on are opaque: nothing behind shows.
-            for (const utility of ['daw-key', 'daw-recess', 'daw-key-on', 'daw-key-on-line']) {
+            for (const utility of ['daw-key', 'daw-recess', 'daw-key-on']) {
                 const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1];
                 expect(body, utility).toBeDefined();
                 expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|filter)\s*:/u);
                 // A flat face is its one token, which the grounds below require to be opaque.
                 expect(body, utility).not.toMatch(/(?<![\w-])background-color\s*:(?!\s*var\(--)/u);
             }
-            const groundToken = '--color-recess-floor';
             for (const theme of THEMES) {
-                const grounds = [tokenColor(theme, groundToken), ...gradientSurfaces(theme, 'daw-key')];
+                const grounds = [flatSurface(theme, 'daw-recess'), ...gradientSurfaces(theme, 'daw-key')];
                 for (const ground of grounds) {
                     expect(ground.color, `${theme} ${ground.name}`).toMatch(/^#[0-9a-f]{6}$/iu);
                 }
             }
 
             const surfaces = [
-                tokenColor('light', groundToken),
+                flatSurface('light', 'daw-recess'),
                 ...gradientSurfaces('light', 'daw-key'),
-                litKeySurface('light', chip),
+                litKeySurface('light'),
             ];
             for (const surface of surfaces) {
                 expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
@@ -1148,7 +1151,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Grinder chips and toggles readable on their real window and black-well backdrops', () => {
+    it('keeps every Grinder chip and toggle tone readable on the lit key in Light', () => {
         const grinderSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
             'utf8'
@@ -1158,11 +1161,6 @@ describe('semantic light theme', () => {
 
         const windowBlock = utilityBlock('grinder-window');
         expect(windowBlock).toContain('var(--color-bg-panelInset)');
-        const wellAlphaSource = /<div className="rounded-\[18px\][^"]*bg-black\/(\d+)[^"]*">/u.exec(grinderSource)?.[1];
-        if (wellAlphaSource === undefined) {
-            throw new Error('Missing Grinder snapshot well');
-        }
-
         const usages = Array.from(
             grinderSource.matchAll(/<(DawPluginChip|DawPluginToggle)\b[^>]*?\btone="([a-z]+)"/gu),
             (match) => ({ component: match[1], tone: match[2] })
@@ -1185,8 +1183,8 @@ describe('semantic light theme', () => {
             if (chipTone === undefined) {
                 throw new Error(`Grinder uses a chip tone this case does not measure: ${tone}`);
             }
-            const { chip, foreground } = renderActiveChip(chipTone);
-            for (const surface of litKeySurfaces(chip)) {
+            const { foreground } = renderActiveChip(chipTone);
+            for (const surface of litKeySurfaces()) {
                 expect(
                     contrast(foreground.color, surface.color),
                     `${component} ${tone} on ${surface.name}`
@@ -1195,7 +1193,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('measures the actual Grinder category chip foreground and tinted background', () => {
+    it('keeps the lit Grinder category chip label at 4.75:1 on the lit key in Light', () => {
         const grinderSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
             'utf8'
@@ -1207,8 +1205,8 @@ describe('semantic light theme', () => {
         expect(categoryChip).toContain('active={category === item}');
         expect(categoryChip).toContain('tone="amber"');
         expect(categoryChip).not.toContain('className=');
-        const { chip, foreground } = renderActiveChip('amber');
-        for (const surface of litKeySurfaces(chip)) {
+        const { foreground } = renderActiveChip('amber');
+        for (const surface of litKeySurfaces()) {
             expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
         }
     });

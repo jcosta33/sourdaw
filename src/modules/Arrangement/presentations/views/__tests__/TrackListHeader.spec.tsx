@@ -144,6 +144,22 @@ describe('TrackListHeader', () => {
         );
     });
 
+    it('counts no hidden VCA track, which has no row to bring back', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [normalizeTrack({ id: 'vca-1', name: 'VCA 1', kind: 'vca', hidden: true })],
+            selectedTrackId: null,
+        });
+        renderHeader();
+
+        // At rest and out of sight: a hidden row track would name the count and keep the key in view.
+        expect(screen.getByRole('button', { name: 'Track options' })).toHaveClass('opacity-0');
+        openMenu('Track options');
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (0)' })).toHaveAttribute(
+            'data-disabled'
+        );
+    });
+
     it('keeps the hidden tracks item usable while on after the last hidden track is shown again', () => {
         timelineEditingStore.set({ ...defaultTimelineEditingState, showHiddenTracks: true });
         renderHeader();

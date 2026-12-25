@@ -553,6 +553,7 @@ type ModelOptionProps = {
 const ModelOption = ({ model, isSelected, onSelect }: ModelOptionProps): ReactElement => (
     <DawChooserCard
         compact
+        selection="pick-one"
         active={isSelected}
         title={model.displayName}
         description={model.description}

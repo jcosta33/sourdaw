@@ -3,15 +3,14 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
 
-type DawUtilityListRowProps = {
+type DawUtilityListRowProps = RowChoice & {
     title: ReactNode;
     subtitle?: ReactNode;
     startSlot?: ReactNode;
     endSlot?: ReactNode;
     onPress?: () => void;
-    active?: boolean;
     dimmed?: boolean;
     titleClassName?: string;
     subtitleClassName?: string;
@@ -19,13 +18,14 @@ type DawUtilityListRowProps = {
 };
 
 export const DawUtilityListRow = ({
+    selection = 'none',
     title,
     subtitle,
     startSlot,
     endSlot,
     onPress,
     active = false,
-    dimmed = false,
+    dimmed,
     className,
     titleClassName,
     subtitleClassName,
@@ -45,9 +45,9 @@ export const DawUtilityListRow = ({
 
     const sharedClassName = cn(
         'mx-1 my-px w-[calc(100%-0.5rem)] rounded-sm px-2 py-1.5 text-left transition-colors',
-        PICK_ONE_ROW_CLASS_NAMES.idle,
+        ROW_SELECTION_CLASS_NAMES[selection].idle,
         onPress && !active ? HOVER_ROW_CLASS_NAME : '',
-        active ? PICK_ONE_ROW_CLASS_NAMES.selected : '',
+        active ? ROW_SELECTION_CLASS_NAMES[selection].selected : '',
         FOCUS_ROW_CLASS_NAME,
         dimmed ? 'opacity-40' : '',
         className

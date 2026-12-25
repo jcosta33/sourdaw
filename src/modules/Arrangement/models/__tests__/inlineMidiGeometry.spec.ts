@@ -45,7 +45,7 @@ const offsetLoopedClip = (): InlineMidiGeometryClip => ({
 const collectRects = (clip: InlineMidiGeometryClip, frame: InlineMidiFrame) => {
     const window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
     const rects: Array<{ id: string; pitch: number; x: number; y: number; width: number; height: number }> = [];
-    forEachMidiNoteRect(clip, frame, window, { inline: true }, (visited, x, y, width, height) => {
+    forEachMidiNoteRect(clip, frame, window, { inline: true }, (visited, { x, y, width, height }) => {
         rects.push({ id: visited.id, pitch: visited.pitch, x, y, width, height });
     });
     return rects;
@@ -92,6 +92,25 @@ describe('resolveMidiPitchWindow', () => {
         const window = resolveMidiPitchWindow([note('a', 60, 0, 1), note('b', 64, 1, 1)], false, 40);
 
         expect(window).toMatchObject({ minPitch: 60, maxPitch: 64, pitchRange: 4 });
+    });
+});
+
+describe('the narrowest note bar', () => {
+    it.each([
+        { inline: false, pixelScale: 1, width: 1.5 },
+        { inline: false, pixelScale: 2, width: 3 },
+        { inline: true, pixelScale: 1, width: 2 },
+    ])('is $width px when inline is $inline at $pixelScale device px to one', ({ inline, pixelScale, width }) => {
+        const clip = { startBeat: 0, endBeat: 1000, midiNotes: [note('short', 60, 0, 0.001)] };
+        const frame = resolveMidiClipFrame(inline, 0, 100 * pixelScale, 0, 80 * pixelScale, pixelScale);
+        const pitches = resolveMidiPitchWindow(clip.midiNotes, inline, frame.contentHeight);
+        const widths: number[] = [];
+
+        forEachMidiNoteRect(clip, frame, pitches, { inline, pixelScale }, (_note, { width: barWidth }) => {
+            widths.push(barWidth);
+        });
+
+        expect(widths).toEqual([width]);
     });
 });
 
@@ -268,7 +287,7 @@ describe('inline MIDI geometry law', () => {
                 frame,
                 window,
                 { inline: true, visibleBeats: { from: 128, to: 131 } },
-                (_n, x) => {
+                (_n, { x }) => {
                     starts.push(x / PIXELS_PER_BEAT);
                 }
             );
@@ -325,7 +344,7 @@ describe('inline MIDI geometry law', () => {
                 frame,
                 window,
                 { inline: true, visibleBeats: { from: 4.04, to: 4.5 } },
-                (_n, x) => {
+                (_n, { x }) => {
                     starts.push(x / 40);
                 }
             );

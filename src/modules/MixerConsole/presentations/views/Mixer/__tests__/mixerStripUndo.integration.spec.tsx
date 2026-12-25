@@ -97,10 +97,8 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         captureArrangementToScratchPad: actual.captureArrangementToScratchPad,
         clampDeviceParameterValue: vi.fn(),
         clampExternalPluginAutomationValue: vi.fn(),
-        commitLegacyVcaTemplateState: vi.fn(),
         compileLoadPresetActions: vi.fn(),
         compileReorderDevicesAction: actual.compileReorderDevicesAction,
-        createAndAssignVcaGroup: actual.createAndAssignVcaGroup,
         createTrack: vi.fn(),
         executeAddDeviceAction: actual.executeAddDeviceAction,
         executeRemoveDeviceAction: actual.executeRemoveDeviceAction,
@@ -113,15 +111,12 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         getPluginById: vi.fn(),
         getSynthParamsForTrack: vi.fn(),
         getTrackStoreState: vi.fn(),
-        getVcaGroups: actual.getVcaGroups,
         hydrateClipGainEnvelopes: vi.fn(),
-        hydrateVcaGroups: vi.fn(),
         importAudioFile: actual.importAudioFile,
         importMidiFile: actual.importMidiFile,
         isDeviceParameterAutomatable: vi.fn(),
         projectTrackToLiveStrip: vi.fn(),
         quantiseDeviceParameterValue: vi.fn(),
-        removeFromVca: actual.removeFromVca,
         resetArrangementStoresForProject: vi.fn(),
         resolveClipsWithComping: vi.fn(),
         restoreAdjustmentLayerSnapshot: vi.fn(),
@@ -137,7 +132,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         startRecording: vi.fn(),
         stopRecording: vi.fn(),
         toggleInputMonitoring: actual.toggleInputMonitoring,
-        toggleVcaMembership: actual.toggleVcaMembership,
         updateClip: vi.fn(),
     };
 });
@@ -167,6 +161,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         appendMidiNotes: vi.fn(),
         getMidiClipNotesSnapshot: vi.fn(),
         matchesArpeggioProjection: vi.fn(),
+        areMidiNoteSnapshotsEqual: vi.fn(() => false),
         projectArpeggio: vi.fn(),
         readArpeggioSettings: vi.fn(),
         isValidMidiNoteSnapshot: actual.isValidMidiNoteSnapshot,
@@ -282,6 +277,8 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        scheduleTrackVcaMultiplier: vi.fn(),
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),

@@ -595,7 +595,7 @@ describe('buildTimelineRenderModel — audible audio programme', () => {
         expect(displayedClip.audioProgramme?.find((part) => part.startBeat === 1)).toMatchObject({
             startBeat: 1,
             endBeat: 7,
-            audioOffsetSeconds: 2.5,
+            audioOffsetSeconds: 3,
             loopEnabled: true,
             loopLength: 4,
             stretchMode: 'timestretch',
@@ -855,6 +855,76 @@ describe('buildTimelineRenderModel — audible audio programme', () => {
             audioOffsetSeconds: 2,
         });
         expect([committed.tracks[0]!.clips[0]!.startBeat, committed.tracks[0]!.clips[0]!.endBeat]).toEqual([0, 8]);
+    });
+});
+
+describe('buildTimelineRenderModel — clip arrays the renderers cache by', () => {
+    const tracksWith = (clips: TestClip[]) => [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }];
+
+    it('hands out a new clip array each time a recording clip grows', () => {
+        seedStores({ tracks: tracksWith([clip({ id: 'rec', endBeat: 0 })]), transport: { isRecording: true } });
+        activeRecordingRef.current = ['rec'];
+        playheadPositionRef.current = 2;
+        const first = buildTimelineRenderModel().tracks[0]!.clips;
+
+        playheadPositionRef.current = 3;
+        const second = buildTimelineRenderModel().tracks[0]!.clips;
+
+        expect(second).not.toBe(first);
+        expect(second[0]!.endBeat).toBe(3);
+        expect(buildTimelineRenderModel().tracks[0]!.clips).toBe(second);
+        activeRecordingRef.current = [];
+    });
+
+    it('keeps the array of a track the drag preview does not touch', () => {
+        const other = { ...createTrack({ id: 'o', name: 'O', kind: 'midi' }), clips: [clip({ id: 'still' })] };
+        seedStores({ tracks: [...tracksWith([clip({ id: 'dragged' })]), other] });
+        const committed = buildTimelineRenderModel().tracks[1]!.clips;
+        clipDragPreviewRef.current = {
+            positions: new Map([['dragged', { trackId: 't', startBeat: 2, endBeat: 6 }]]),
+            originals: new Map(),
+        };
+
+        expect(buildTimelineRenderModel().tracks[1]!.clips).toBe(committed);
+        clipDragPreviewRef.current = null;
+    });
+});
+
+describe('buildTimelineRenderModel — drawing order during a drag', () => {
+    const seedRow = () => {
+        const clips = [
+            clip({ id: 'dragged', startBeat: 0, endBeat: 4 }),
+            clip({ id: 'still', startBeat: 4, endBeat: 8 }),
+            clip({ id: 'last', startBeat: 8, endBeat: 12 }),
+        ];
+        seedStores({ tracks: [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }] });
+    };
+    const drag = (...ids: string[]) => {
+        clipDragPreviewRef.current = {
+            positions: new Map(ids.map((id) => [id, { trackId: 't', startBeat: 5, endBeat: 9 }])),
+            originals: new Map(),
+        };
+        const track = buildTimelineRenderModel().tracks[0]!;
+        clipDragPreviewRef.current = null;
+        return track;
+    };
+    const idsOf = (clips: readonly { id: string }[] | undefined) => clips?.map((item) => item.id);
+
+    it('draws a moved clip last and leaves the clips of the row in their order', () => {
+        seedRow();
+
+        const track = drag('dragged');
+
+        expect(idsOf(track.clips)).toEqual(['dragged', 'still', 'last']);
+        expect(idsOf(track.drawnClips)).toEqual(['still', 'last', 'dragged']);
+        expect(track.drawnClips![2]).toBe(track.clips[0]);
+        expect(track.drawnClips![2]!.startBeat).toBe(5);
+    });
+
+    it('gives no drawing order when the moved clips are the whole row', () => {
+        seedRow();
+
+        expect(drag('dragged', 'still', 'last').drawnClips).toBeUndefined();
     });
 });
 
@@ -1151,6 +1221,71 @@ describe('buildTimelineRenderModel — clip mapping', () => {
         const notes = buildTimelineRenderModel().tracks[0]!.clips[0]!.midiNotes;
         expect(notes.map((n) => n.pitch)).toEqual([60, 64]);
     });
+
+    it.each([
+        ['builtin-drum-kit', true],
+        ['toaster', true],
+        ['builtin-synth', false],
+    ])('carries note velocities and marks every clip of a track on %s as drum notes: %s', (type, drum) => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't', name: 'T', kind: 'midi' }),
+                    devices: [{ id: 'd1', name: 'Instrument', type, bypassed: false, parameterValues: {} }],
+                    clips: [clip({ id: 'c1' })],
+                    alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+                    activeAlternativeId: 'alt',
+                    showVariationLanes: true,
+                },
+            ],
+            midiByClip: { c1: [note({ velocity: 37 })] },
+        });
+
+        const track = buildTimelineRenderModel().tracks[0]!;
+
+        expect(track.clips[0]!.midiNotes.map((n) => n.velocity)).toEqual([37]);
+        expect(track.clips[0]!.drumNotes).toBe(drum);
+        expect(track.variationLanes![0]!.clips[0]!.drumNotes).toBe(drum);
+    });
+
+    // Playback, audition and live input send a pad child's notes to the parent's Toaster, whatever
+    // instrument the child holds itself.
+    it.each([
+        { parentDevice: 'toaster', childDevices: [], drum: true },
+        { parentDevice: 'toaster', childDevices: ['builtin-synth'], drum: true },
+        { parentDevice: 'builtin-synth', childDevices: [], drum: false },
+        { parentDevice: null, childDevices: [], drum: false },
+    ])(
+        'marks a child of a folder on $parentDevice holding $childDevices as drum notes: $drum',
+        ({ parentDevice, childDevices, drum }) => {
+            const device = (id: string, type: string) => ({
+                id,
+                name: type,
+                type,
+                bypassed: false,
+                parameterValues: {},
+            });
+            seedStores({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'kit', name: 'Kit', kind: 'folder' }),
+                        devices: parentDevice ? [device('p1', parentDevice)] : [],
+                    },
+                    {
+                        ...createTrack({ id: 'pad', name: 'Closed HH', kind: 'midi' }),
+                        parentId: 'kit',
+                        devices: childDevices.map((type, index) => device(`c${index}`, type)),
+                        clips: [clip({ id: 'c1' })],
+                    },
+                ],
+                midiByClip: { c1: [note()] },
+            });
+
+            const pad = buildTimelineRenderModel().tracks.find((track) => track.id === 'pad');
+
+            expect(pad!.clips[0]!.drumNotes).toBe(drum);
+        }
+    );
 
     it('marks a clip linked when it is a linked instance or has a parentClipId', () => {
         seedStores({

@@ -5,8 +5,7 @@
  * the main timeline. Users can capture the current arrangement, reorder
  * sections freely, and commit back when ready.
  *
- * Shares the section look of ArrangementBar (a coloured line over a faint tint)
- * and its context menus.
+ * Shares ArrangementBar's context menus and section colours.
  */
 
 import { type ReactElement, type MouseEvent, useState, useRef, useEffect } from 'react';
@@ -25,6 +24,7 @@ import { useStore } from '#/infra/store/useStore';
 import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
@@ -222,7 +222,8 @@ export const ScratchPadView = ({
                                             'hover:brightness-110 transition-all',
                                             'min-w-[64px] px-2 py-1',
                                             SIGNAL_TINT_CLASS,
-                                            SIGNAL_TOP_LINE_CLASS
+                                            SIGNAL_TOP_LINE_CLASS,
+                                            FORCED_EDGE_CLASS_NAME
                                         )}
                                         style={{
                                             ...signalColorStyle(color),

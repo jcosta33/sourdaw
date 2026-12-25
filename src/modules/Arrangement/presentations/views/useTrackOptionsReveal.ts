@@ -5,6 +5,7 @@
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 
+import { countHiddenRowTracks } from '../../models/HiddenRowTracks';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { useTracks } from '../hooks/useTracks';
 
@@ -26,7 +27,7 @@ const IN_SIGHT: TrackOptionsReveal = {
 export const useTrackOptionsReveal = (isMenuOpen: boolean): TrackOptionsReveal => {
     const { tracks } = useTracks();
     const showHiddenTracks = useStoreSelector(timelineEditingStore, (state) => state?.showHiddenTracks ?? false);
-    const hasHiddenTracks = tracks.some((track) => track.hidden && track.kind !== 'master');
+    const hasHiddenTracks = countHiddenRowTracks(tracks) > 0;
 
     return isMenuOpen || showHiddenTracks || hasHiddenTracks ? IN_SIGHT : ON_DEMAND;
 };

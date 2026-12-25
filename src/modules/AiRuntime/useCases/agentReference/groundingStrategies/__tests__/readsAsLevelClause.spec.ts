@@ -398,7 +398,7 @@ describe('readsAsLevelClause', () => {
         };
         const drumsVca = {
             ...context,
-            vcaGroups: [{ id: 'vca-drums', name: 'Drums', gain: 1, muted: false, trackIds: ['track-drums'] }],
+            tracks: context.tracks.map((track) => (track.name === 'Drums' ? { ...track, kind: 'vca' } : track)),
         };
 
         expect(reads('lower the bus Reverb by 3 dB', 'setTrackGain', busReverb)).toBe(true);

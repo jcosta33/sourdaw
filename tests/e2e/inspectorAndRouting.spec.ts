@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -246,11 +246,7 @@ test.describe('Track header — Input monitoring cycle', () => {
 
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: Auto');
 
-        // The row draws its secondary controls while it is pointed at.
-        await track_list
-            .getByRole('button', { name: /^Mute / })
-            .first()
-            .hover();
+        await hover_track_row(monitor);
         await monitor.click();
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: On');
 

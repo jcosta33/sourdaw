@@ -30,20 +30,27 @@ const findLayerTracks: OwnerReader = (context, layerId) => {
     return layer === undefined ? [] : Array.from(layer.affectedTrackIds);
 };
 
-const findVcaMembers: OwnerReader = (context, groupId) => {
-    const group = (context.vcaGroups ?? []).find((candidate) => candidate.id === groupId);
-    return group === undefined ? [] : Array.from(group.trackIds);
+const findVcaMembers: OwnerReader = (context, vcaTrackId) => {
+    return context.tracks.filter((candidate) => candidate.vcaGroupId === vcaTrackId).map((candidate) => candidate.id);
+};
+
+const findTrackOrVcaMembers: OwnerReader = (context, targetId) => {
+    const target = context.tracks.find((candidate) => candidate.id === targetId);
+    if (target?.kind !== 'vca') {
+        return [];
+    }
+    return findVcaMembers(context, targetId);
 };
 
 /** One reader per target capability, so a capability the registry adds must say whose object it names. */
 const OWNER_READERS: Readonly<Record<TargetCapability, OwnerReader>> = {
-    track: ownsItself,
+    track: findTrackOrVcaMembers,
     'folder-track': ownsItself,
     'armable-track': ownsItself,
     'duplicable-track': ownsItself,
-    'removable-track': ownsItself,
-    'hideable-track': ownsItself,
-    'disableable-track': ownsItself,
+    'removable-track': findTrackOrVcaMembers,
+    'hideable-track': findTrackOrVcaMembers,
+    'disableable-track': findTrackOrVcaMembers,
     'routable-source': ownsItself,
     bus: ownsItself,
     output: ownsItself,

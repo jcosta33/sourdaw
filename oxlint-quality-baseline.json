@@ -1689,7 +1689,7 @@
     },
     "src/modules/AiRuntime/__tests__/projectContextLevelUnits.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
-            "count": 9
+            "count": 8
         }
     },
     "src/modules/AiRuntime/handlers/aiOrganization/handleGetMentorTips.ts": {
@@ -2208,7 +2208,7 @@
     },
     "src/modules/AiRuntime/transformers/__tests__/llmActionBridge.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/AiRuntime/transformers/__tests__/promptNoteWindowLaw.spec.ts": {
@@ -3178,7 +3178,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/__tests__/bridgeGroundedLlmToolCalls.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 9
+            "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 9
@@ -3261,7 +3261,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 32
+            "count": 31
         },
         "eslint/max-depth": {
             "count": 9
@@ -3279,7 +3279,7 @@
             "count": 50
         },
         "sourdaw-craft/no-long-array-chain": {
-            "count": 5
+            "count": 4
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 12
@@ -3288,7 +3288,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 25
+            "count": 24
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {
@@ -3558,9 +3558,6 @@
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/postTargetScopeAdmissionStrategy.ts": {
         "eslint/complexity": {
             "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/readSourceSetLiftShape.ts": {
@@ -3627,7 +3624,7 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/readExplicitProtections.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -5333,9 +5330,6 @@
         }
     },
     "src/modules/Arrangement/handlers/restore/handleRestoreTrack.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -5383,14 +5377,6 @@
             "count": 3
         }
     },
-    "src/modules/Arrangement/handlers/track/armTrack.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/track/clearSolos.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
@@ -5425,14 +5411,6 @@
     "src/modules/Arrangement/handlers/track/handleRemoveTrack.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "sourdaw-craft/no-long-array-chain": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/track/handleSetMidiOutput.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/track/handleSetTrackColor.ts": {
@@ -5455,7 +5433,7 @@
     },
     "src/modules/Arrangement/handlers/track/handleSetTrackPan.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/track/muteTrack.ts": {
@@ -5468,19 +5446,9 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/handlers/track/reorderTrack.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/track/restoreFreezeState.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/track/setAutomationMode.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/track/soloTrack.ts": {
@@ -5490,24 +5458,6 @@
     },
     "src/modules/Arrangement/handlers/trackAlternative/handleCreateTrackAlternative.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleDeleteTrackAlternative.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleRenameTrackAlternative.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleSwitchTrackAlternative.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
@@ -5529,19 +5479,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/vca/__tests__/legacyVcaActionHistory.spec.ts": {
-        "vitest/expect-expect": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 5
-        }
-    },
-    "src/modules/Arrangement/handlers/vca/handleRestoreLegacyVcaState.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/models/DeviceParameter.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -5553,11 +5490,8 @@
         }
     },
     "src/modules/Arrangement/models/InlineMidiGeometry.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
-            "count": 5
+            "count": 3
         }
     },
     "src/modules/Arrangement/models/MusicalRange.ts": {
@@ -5656,9 +5590,6 @@
         "eslint/complexity": {
             "count": 1
         },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
@@ -5751,35 +5682,9 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/presentations/renderers/clipDrawing.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 9
-        },
-        "eslint/no-else-return": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
-        }
-    },
     "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 2
         }
     },
     "src/modules/Arrangement/presentations/renderers/createClipLabelTextureCache.ts": {
@@ -5788,23 +5693,14 @@
         }
     },
     "src/modules/Arrangement/presentations/renderers/createWebGpuRenderer.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 7
-        },
         "eslint/max-lines-per-function": {
             "count": 2
         },
         "eslint/max-params": {
-            "count": 4
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
+            "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 13
+            "count": 6
         }
     },
     "src/modules/Arrangement/presentations/views/AdjustmentLayerStrip.tsx": {
@@ -5888,17 +5784,14 @@
         }
     },
     "src/modules/Arrangement/presentations/views/TrackContextMenu.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 3
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/Arrangement/presentations/views/TrackHeader/TrackLevelIndicator.tsx": {
@@ -5911,7 +5804,7 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Arrangement/presentations/views/__tests__/BeatRulerBar.meterMap.integration.spec.tsx": {
@@ -7589,21 +7482,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/vca/captureLegacyVcaState.ts": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/vca/createVcaGroup.ts": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/vca/restoreLegacyVcaState.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioAnalysis/handlers/analysis/handleAutoFixMix.ts": {
         "eslint/complexity": {
             "count": 1
@@ -8281,7 +8159,7 @@
             "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 10
+            "count": 8
         }
     },
     "src/modules/AudioEngine/repositories/nativeGraph/serializeAudioGraphCommandBatch.ts": {
@@ -8835,7 +8713,7 @@
     },
     "src/modules/AudioEngine/useCases/exportStems.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 2
@@ -8945,11 +8823,6 @@
             "count": 2
         }
     },
-    "src/modules/AudioEngine/useCases/livePlayback/armNativeLiveAutomationWriter.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/livePlayback/forwardMasterGainToNativeLiveGraphSession.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -9015,7 +8888,7 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/pumpNativeLiveAutomationWriter.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -9029,9 +8902,6 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/readLiveAutomationWrites.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
         }
     },
@@ -9165,9 +9035,6 @@
         }
     },
     "src/modules/AudioEngine/useCases/offlineRender/buildOfflineWebAudioGraph.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
@@ -16060,11 +15927,6 @@
             "count": 2
         }
     },
-    "src/modules/TimelineEditor/presentations/views/Inspector/TrackVcaSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Inspector/__tests__/ClipAudioAiSection.spec.tsx": {
         "vitest/no-conditional-expect": {
             "count": 8
@@ -16105,7 +15967,7 @@
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/__tests__/TrackVcaSection.command.integration.spec.tsx": {
         "vitest/no-conditional-expect": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/__tests__/deviceParameterGestureUndo.integration.spec.tsx": {
@@ -16775,19 +16637,11 @@
         "eslint/complexity": {
             "count": 3
         },
-        "eslint/max-depth": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
             "count": 4
-        }
-    },
-    "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts": {
@@ -18498,7 +18352,7 @@
     },
     "tests/e2e/templateAndInspectorFinal.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
+            "count": 1
         }
     },
     "tests/e2e/tempoSourceTimeAcceptance.spec.ts": {

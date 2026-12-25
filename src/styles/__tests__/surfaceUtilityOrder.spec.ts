@@ -26,6 +26,10 @@ const surfaces = [
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
     ['daw-flush', 'shadowOnly'],
+    // Forced colours draw the foot of a selected item; a border colour class on the same element still wins.
+    ['daw-forced-on', 'fullyRecoloured'],
+    // The focus outline is drawn inside the edge.
+    ['daw-forced-focus', 'fixed'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
     ['daw-header-band', 'fixed'],
@@ -38,15 +42,25 @@ const surfaces = [
     ['daw-key', 'recolouredBorderless'],
     ['daw-key-hover', 'recolouredBorderless'],
     ['daw-key-on', 'recolouredBorderless'],
-    ['daw-key-on-line', 'recolouredBorderless'],
-    ['daw-cap', 'fullyRecoloured'],
-    // Brass and the knob's cap are drawn as images, which a fill class does not cover.
+    // Brass and the slider's and knob's caps are drawn as images, which a fill class does not cover.
+    ['daw-cap', 'shadowOnly'],
     ['daw-brass', 'shadowOnly'],
     ['daw-brass-hover', 'shadowOnly'],
     ['daw-brass-pressed', 'shadowOnly'],
     ['daw-knob-cap', 'shadowOnly'],
     // The lamp line is an image over whatever fill the key has, which a fill class therefore keeps.
     ['daw-lamp-line', 'shadowOnly'],
+    // The fader draws these itself: a cap and marks painted as images, and a slot with a floor of its own.
+    ['daw-fader-cap', 'shadowOnly'],
+    ['daw-fader-slot', 'recolouredBorderless'],
+    ['daw-fader-tick', 'fullyRecoloured'],
+    ['daw-fader-mark', 'fullyRecoloured'],
+    // The bulb is a switch's own light, which only its `before:` variant draws.
+    ['daw-bulb', 'recolouredBorderless'],
+    // A lit LED's lamp and socket. Its rim is the LED's own border class.
+    ['daw-led', 'recolouredBorderless'],
+    // A ghost key's edge. It declares nothing outside forced colours, where its system colour stands.
+    ['daw-ghost-edge', 'fixed'],
 ] as const;
 
 type Winner = 'class' | 'surface';
@@ -67,8 +81,8 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
     shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
 };
 
-// These only name a colour for another rule to paint, so they win or lose against no colour class.
-const layerDefinitions = ['daw-lamp-tone'];
+// These only set a value for another rule to paint with, so they win or lose against no colour class.
+const layerDefinitions = ['daw-lamp-tone', 'daw-cap-line-lying'];
 
 const drawnOverAnalysisCard = [
     'daw-header-band',

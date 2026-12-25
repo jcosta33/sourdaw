@@ -9,6 +9,7 @@ import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -1038,7 +1039,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
-                        className="h-2 w-full overflow-hidden rounded-full border border-border-hairline bg-surface-well shadow-inner"
+                        className="h-2 w-full overflow-hidden rounded-full daw-recess"
                         role="progressbar"
                         aria-valuenow={Math.round(progress)}
                         aria-valuemin={0}
@@ -1046,16 +1047,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     >
                         <div
                             className={`h-full rounded-full transition-all duration-300 ease-out ${
-                                progress === 100
-                                    ? 'bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.4)]'
-                                    : 'bg-text-secondary shadow-[0_0_12px_rgba(255,255,255,0.15)]'
+                                progress === 100 ? 'bg-state-success' : 'bg-lit'
                             }`}
                             style={{ width: `${progress}%` }}
-                        >
-                            {progress < 100 ? (
-                                <div className="absolute inset-0 w-[30%] animate-[shimmer_1.5s_infinite] bg-[linear-gradient(90deg,transparent_0%,rgba(255,255,255,0.4)_50%,transparent_100%)]" />
-                            ) : null}
-                        </div>
+                        />
                     </div>
                 </Stack>
             );
@@ -1113,7 +1108,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     variant="outline"
                     size="sm"
                     onClick={handleClose}
-                    className="border-green-900/50 text-green-400 hover:bg-green-950/30 hover:text-green-300"
+                    className="text-green-400 hover:bg-green-950/30 hover:text-green-300"
                 >
                     <CheckCircle2 className="mr-1 size-3.5" />
                     Close
@@ -1142,9 +1137,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         isExportActive()
                     }
                     aria-describedby={browserExportDescriptionId}
-                    className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
-                    <Flame className="mr-1.5 size-3.5 opacity-80" />
+                    <Flame className="mr-1.5 size-3.5" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
                 </Button>
             </>
@@ -1483,8 +1477,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 size="sm"
                                                 className={`h-6 rounded-md px-2 text-[10px] ${
                                                     sampleRate === sr
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
+                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
+                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
                                                 }`}
                                                 onClick={() => updateSampleRate(sr)}
                                                 aria-pressed={sampleRate === sr}
@@ -1502,7 +1496,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                <div className="rounded-lg p-3">
                                     <DawEyebrowLabel
                                         size="sm"
                                         className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
@@ -1517,8 +1511,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 size="sm"
                                                 className={`h-6 rounded-md px-2 text-[10px] ${
                                                     effectiveBitDepth === bd
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
+                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
+                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
                                                 }`}
                                                 onClick={() => updateBitDepth(bd)}
                                                 disabled={exporting}
@@ -1532,7 +1526,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                <div className="rounded-lg p-3">
                                     <DawEyebrowLabel
                                         size="sm"
                                         className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
@@ -1554,8 +1548,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 size="sm"
                                                 className={`h-6 rounded-md px-2 text-[10px] ${
                                                     dither === option.value
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
+                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
+                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
                                                 }`}
                                                 onClick={() => updateDither(option.value)}
                                                 disabled={exporting}
@@ -1597,8 +1591,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                     size="sm"
                                                     className={`h-6 rounded-md px-2 text-[10px] ${
                                                         mp3BitRate === br
-                                                            ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                            : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
+                                                            ? PICK_ONE_ROW_CLASS_NAMES.selected
+                                                            : PICK_ONE_ROW_CLASS_NAMES.idle
                                                     }`}
                                                     onClick={() => updateMp3BitRate(br)}
                                                     disabled={exporting}

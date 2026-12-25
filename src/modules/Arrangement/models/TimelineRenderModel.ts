@@ -27,12 +27,14 @@ export type TrackRenderModel = {
     id: string;
     name: string;
     index: number;
-    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     color: string;
     muted: boolean;
     soloed: boolean;
     height: number;
     clips: ClipRenderModel[];
+    /** `clips` in the order they are drawn, set only while a drag preview changes that order. */
+    drawnClips?: ClipRenderModel[];
     /** H3: Visible alternative lanes */
     variationLanes?: {
         id: string;
@@ -60,6 +62,7 @@ export type MiniNoteRenderModel = {
     pitch: number;
     startBeat: number;
     duration: number;
+    velocity: number;
 };
 
 export type ClipRenderModel = {
@@ -71,6 +74,8 @@ export type ClipRenderModel = {
     type: 'audio' | 'midi';
     muted: boolean;
     midiNotes: MiniNoteRenderModel[];
+    /** The notes play a drum instrument, so a closed clip draws them by velocity rather than pitch. */
+    drumNotes?: boolean;
     audioBufferId?: string;
     /** Beats into the audio buffer at which playback starts. Needed by the
      *  waveform renderer so that trimmed or split clips show the correct

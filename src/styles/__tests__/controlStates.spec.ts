@@ -8,20 +8,28 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+import { createElement } from 'react';
+
+import { render, screen } from '@testing-library/react';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { DawPluginChip } from '#/components/daw/DawPluginChip';
+import { Button } from '#/components/ui/button';
+
+import { utilityBody } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
 
 // Every class that draws a control as on or held.
 const onClasses = [
     'daw-key-on',
+    'aria-checked:daw-key-on',
     'aria-pressed:daw-key-on',
-    'daw-key-on-line',
     'aria-selected:daw-key-on',
     'daw-brass-pressed',
     'active:daw-brass-pressed',
     'data-[active=true]:daw-brass-pressed',
+    'enabled:aria-pressed:daw-brass-pressed',
 ];
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
@@ -44,13 +52,22 @@ const focusOutlines = [
     'group-focus-visible/thumb:outline-hidden',
 ] as const;
 
+// The shared parts that draw a shadow of their own where a focus ring is put.
+const ringedParts = ['daw-brass', 'daw-brass-pressed', 'daw-cap', 'daw-fader-cap', 'daw-fader-slot'] as const;
+
 const css = compiler.build([
     ...onClasses,
+    ...ringedParts,
+    'active:daw-key-on',
+    'hover:daw-key-hover',
     'hover:daw-brass-hover',
     ...thumbRings,
     ...outlineDroppers,
     ...focusOutlines,
+    'daw-forced-on',
     'daw-knob-cap',
+    'daw-brass',
+    'daw-led',
 ]);
 
 function positionOf(className: string): number {
@@ -69,7 +86,8 @@ function ruleOf(className: string): string {
     const start = positionOf(className);
     let depth = 0;
     for (let index = css.indexOf('{', start); index < css.length; index += 1) {
-        depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
+        depth += css[index] === '{' ? 1 : 0;
+        depth -= css[index] === '}' ? 1 : 0;
         if (depth === 0) {
             return css.slice(start, index + 1);
         }
@@ -88,6 +106,26 @@ describe('control states', () => {
         expect(forced).toMatch(/Highlight;\s*border-bottom: 3px solid Highlight;/u);
     });
 
+    // The foot is drawn over the item's bottom, so the item's own border keeps its width and no other item changes.
+    it('draws the selected foot as an absolute bar over the item under forced colours', () => {
+        const foot = stylesheetRules().find(
+            ({ selector, conditional }) =>
+                selector === '.daw-forced-on::after' && conditional.some((prelude) => prelude.includes('forced-colors'))
+        );
+        const declared = (property: string): string | undefined =>
+            foot?.declarations.find((declaration) => declaration.property === property)?.value;
+
+        expect(declared('position')).toBe('absolute');
+        expect(declared('bottom')).toBe('0');
+        expect(declared('height')).toBe('3px');
+        expect(declared('background-color')).toBe('Highlight');
+    });
+
+    // The foot is absolutely positioned, so the chosen row must be its containing block under forced colours.
+    it('makes the chosen row the containing block of its foot under forced colours', () => {
+        expect(css).toMatch(/@media \(forced-colors: active\) \{\s*\.daw-forced-on \{\s*position: relative;/u);
+    });
+
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
         expect(ruleOf(className)).toMatch(/@media \(forced-colors: active\) \{[^{}]*outline: 2px solid transparent;/u);
     });
@@ -103,12 +141,61 @@ describe('control states', () => {
         expect(positionOf(focus)).toBeGreaterThan(positionOf(hover));
     });
 
-    it.each(['active:daw-brass-pressed', 'data-[active=true]:daw-brass-pressed'])(
-        'lets %s win over the brass hover',
+    it.each([
+        'active:daw-brass-pressed',
+        'data-[active=true]:daw-brass-pressed',
+        'enabled:aria-pressed:daw-brass-pressed',
+    ])('lets %s win over the brass hover', (className) => {
+        expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
+    });
+
+    it.each(['active:daw-key-on', 'aria-checked:daw-key-on', 'aria-pressed:daw-key-on', 'aria-selected:daw-key-on'])(
+        'lets %s win over the hover of a key',
         (className) => {
-            expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
+            expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-key-hover'));
         }
     );
+
+    it.each(ringedParts)('keeps room for a focus ring in the shadow of %s', (utility) => {
+        const shadows = Array.from(ruleOf(utility).matchAll(/box-shadow:([^;]*);/gu), (match) => match[1]);
+
+        expect(shadows.length).toBeGreaterThan(0);
+        expect(shadows.filter((shadow) => !shadow?.includes('var(--tw-ring-shadow'))).toEqual([]);
+    });
+});
+
+// The label colour is not what says which of several is chosen once the colours are forced: the foot is.
+describe('chosen one of several under forced colours', () => {
+    it.each([
+        ['radio', 'radio', 'aria-checked:daw-key-on', createElement(Button, { role: 'radio', 'aria-checked': true })],
+        ['tab', 'tab', 'aria-selected:daw-key-on', createElement(Button, { role: 'tab', 'aria-selected': true })],
+        ['radio chip', 'radio', 'daw-key-on', createElement(DawPluginChip, { role: 'radio', active: true }, 'Keys')],
+    ])('gives a chosen %s the thick foot', (_, role, className, element) => {
+        render(element);
+
+        expect(screen.getByRole(role)).toHaveClass(className);
+        expect(ruleOf(className)).toMatch(
+            /@media \(forced-colors: active\) \{[^{}]*border-bottom: 3px solid Highlight;/u
+        );
+    });
+});
+
+// The main key draws no border of its own, and forced colours drop its ring and fill.
+describe('main key under forced colours', () => {
+    it('gives the resting brass a border', () => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf('daw-brass'))?.[1];
+
+        expect(forced).toContain('border: 1px solid ButtonBorder;');
+    });
+});
+
+// Forced colours repaint an LED's recess and its lamp alike, unless the lit one asks for Highlight.
+describe('LED under forced colours', () => {
+    it('fills the lit LED with Highlight', () => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf('daw-led'))?.[1];
+
+        expect(forced).toContain('background-color: Highlight;');
+    });
 });
 
 // Forced colours drop the lamp's colour, socket and glow, so off and on differ by shape.
@@ -125,6 +212,57 @@ describe('lamp under forced colours', () => {
             { lit: false, paints: ['border: 1px solid CanvasText', 'background-color: Canvas'] },
             { lit: true, paints: ['border-color: Highlight', 'background-color: Highlight'] },
         ]);
+    });
+});
+
+/** The body of every forced-colours block as `main.css` writes it, nested rules included. */
+function forcedBlocks(): string[] {
+    const source = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+    return Array.from(source.matchAll(/@media \(forced-colors: active\) \{/gu), (match) => {
+        const start = match.index + match[0].length;
+        let depth = 1;
+        let end = start;
+        while (depth > 0 && end < source.length) {
+            depth += source[end] === '{' ? 1 : 0;
+            depth -= source[end] === '}' ? 1 : 0;
+            end += 1;
+        }
+        return source.slice(start, end - 1);
+    });
+}
+
+// A browser forces `background-image` to none for anything but a file, so a gradient draws no mark there.
+describe('marks under forced colours', () => {
+    it('paints none of them with a gradient', () => {
+        expect(forcedBlocks().length).toBeGreaterThan(0);
+        expect(forcedBlocks().filter((block) => block.includes('gradient('))).toEqual([]);
+    });
+
+    it.each(['daw-fader-tick', 'daw-fader-mark', 'daw-cap', 'daw-fader-cap', 'daw-fader-slot', 'daw-bulb'])(
+        'draws %s its own way',
+        (utility) => {
+            expect(utilityBody(utility)).toContain('@media (forced-colors: active) {');
+        }
+    );
+
+    // A block that only recolours a gradient drawn outside it has to keep that gradient.
+    it('keeps the gradient wherever a block only hands it a system colour', () => {
+        const recolouring = forcedBlocks().filter((block) => /(?:^|[{;\s])--[\w-]+:\s*CanvasText/u.test(block));
+
+        expect(recolouring.length).toBeGreaterThan(0);
+        expect(recolouring.filter((block) => !block.includes('forced-color-adjust: none;'))).toEqual([]);
+    });
+});
+
+// The controls are drawn flat and cast hard shadows: no utility softens or tints what it draws.
+describe('effects', () => {
+    it('puts no blur or filter in the shared utilities', () => {
+        const utilities = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8')
+            .replaceAll(/\/\*[\s\S]*?\*\//gu, '')
+            .match(/@utility [\w-]+ \{[\s\S]*?\n\}/gu);
+
+        expect(utilities?.length).toBeGreaterThan(0);
+        expect(utilities?.filter((utility) => /(?<![\w-])(?:backdrop-)?filter:|blur\(/u.test(utility))).toEqual([]);
     });
 });
 

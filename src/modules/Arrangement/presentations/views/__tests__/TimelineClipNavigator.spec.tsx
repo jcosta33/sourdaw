@@ -142,6 +142,13 @@ describe('TimelineClipNavigator', () => {
         });
     });
 
+    it('outlines the focused list 1px, at full strength', () => {
+        const listbox = openNavigator();
+
+        expect(listbox).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
+        expect(listbox).not.toHaveClass('focus-visible:ring-2');
+    });
+
     it('browses without selecting, then toggles and commits through the real selection owners', () => {
         act(() => {
             trackStore.set({

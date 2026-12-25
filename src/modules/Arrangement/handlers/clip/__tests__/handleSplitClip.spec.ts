@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -238,8 +239,152 @@ describe('handleSplitClip', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and reports conflicts', () => {
         expect(handleSplitClip.undoable).toBe(true);
         expect(handleSplitClip.requiresAbortCompensation).toBe(false);
+        expect(handleSplitClip.canReportConflict).toBe(true);
+    });
+
+    it('refuses execute with conflict when a described MIDI clip diverges before execute', () => {
+        const emptyMidi = {
+            notes: { present: false, value: [] },
+            controlChanges: { present: false, value: [] },
+            pitchBends: { present: false, value: [] },
+        };
+        const leftClip: Clip = {
+            id: 'c-midi',
+            trackId: 't1',
+            name: 'Keys',
+            startBeat: 0,
+            endBeat: 8,
+            type: 'midi',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#000000',
+            locked: false,
+            muted: false,
+        };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [leftClip] })],
+            selectedTrackId: null,
+        });
+        mocks.prepareClipSplit.mockReturnValue({
+            adjustedMediaSplit: 4,
+            previous: {
+                trackId: 't1',
+                leftClip,
+                rightClip: null,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            next: {
+                trackId: 't1',
+                leftClip: { ...leftClip, name: 'Keys (L)', endBeat: 4 },
+                rightClip: { ...leftClip, id: 'right-clip', name: 'Keys (R)', startBeat: 4 },
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            rightClipId: 'right-clip',
+            targetNoteIds: [],
+        });
+
+        const action: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'c-midi', beat: 4 },
+        };
+        handleSplitClip.describe(action);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [{ ...leftClip, name: 'Peer Renamed' }] })],
+            selectedTrackId: null,
+        });
+
+        expect(handleSplitClip.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.splitClip).not.toHaveBeenCalled();
+    });
+
+    it('refuses execute with conflict when MIDI notes diverge before execute', () => {
+        const originalNotes = [{ id: 'n1', pitch: 60, startBeat: 0, duration: 2, velocity: 100 }];
+        const sourceMidi = {
+            notes: { present: true as const, value: originalNotes },
+            controlChanges: { present: false as const, value: [] },
+            pitchBends: { present: false as const, value: [] },
+        };
+        const emptyMidi = {
+            notes: { present: false as const, value: [] },
+            controlChanges: { present: false as const, value: [] },
+            pitchBends: { present: false as const, value: [] },
+        };
+        const leftClip: Clip = {
+            id: 'c-midi-notes',
+            trackId: 't1',
+            name: 'Keys',
+            startBeat: 0,
+            endBeat: 8,
+            type: 'midi',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#000000',
+            locked: false,
+            muted: false,
+        };
+        try {
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: { 'c-midi-notes': originalNotes },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [TrackDummy.create({ id: 't1', clips: [leftClip] })],
+                selectedTrackId: null,
+            });
+            mocks.prepareClipSplit.mockReturnValue({
+                adjustedMediaSplit: 4,
+                previous: {
+                    trackId: 't1',
+                    leftClip,
+                    rightClip: null,
+                    rightClipIndex: 1,
+                    sourceMidi,
+                    rightMidi: emptyMidi,
+                },
+                next: {
+                    trackId: 't1',
+                    leftClip: { ...leftClip, name: 'Keys (L)', endBeat: 4 },
+                    rightClip: { ...leftClip, id: 'right-clip', name: 'Keys (R)', startBeat: 4 },
+                    rightClipIndex: 1,
+                    sourceMidi,
+                    rightMidi: emptyMidi,
+                },
+                rightClipId: 'right-clip',
+                targetNoteIds: [],
+            });
+
+            const action: Extract<AppAction, { type: 'splitClip' }> = {
+                type: 'splitClip',
+                payload: { clipId: 'c-midi-notes', beat: 4 },
+            };
+            handleSplitClip.describe(action);
+
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: { 'c-midi-notes': [{ id: 'peer', pitch: 67, startBeat: 0, duration: 1, velocity: 90 }] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            expect(handleSplitClip.execute(action)).toEqual({ status: 'conflict' });
+            expect(mocks.splitClip).not.toHaveBeenCalled();
+        } finally {
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: {},
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+        }
     });
 });

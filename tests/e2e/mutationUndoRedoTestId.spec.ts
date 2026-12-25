@@ -53,10 +53,11 @@ async function addMidiTrackFromEmptyState(page: Page): Promise<void> {
     await expect(midiRow).toHaveCount(1);
     await midiRow.waitFor({ state: 'visible' });
     const variations = midiRow.getByRole('button', { name: 'Variation lanes for MIDI 1', exact: true });
-    await expect(variations).toHaveAttribute('aria-pressed', 'false');
+    // The row draws its variation key only while the lanes are shown.
+    await expect(variations).toHaveCount(0);
     await midiRow.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
     await expect(midiRow).toHaveAttribute('aria-selected', 'true');
-    await expect(variations).toHaveAttribute('aria-pressed', 'false');
+    await expect(variations).toHaveCount(0);
     await page.waitForTimeout(300);
 }
 
@@ -140,9 +141,11 @@ test.describe('Undo/redo round-trips of major mutations', () => {
         const rows = trackArmButtons(page);
         await expect(rows).toHaveCount(2);
 
-        // Right-click the second track's row via its arm button; the row's
-        // context menu opens from it.
-        await rows.nth(1).click({ button: 'right' });
+        // Right-click the second track's row; its context menu opens from it.
+        await trackRows(page)
+            .filter({ has: page.getByRole('button', { name: /^Arm / }) })
+            .nth(1)
+            .click({ button: 'right', position: { x: 8, y: 8 } });
         const deleteItem = page.getByRole('menuitem', { name: /Delete Track/i });
         await expect(deleteItem).toBeVisible();
         await deleteItem.click();

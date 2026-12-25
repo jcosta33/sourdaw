@@ -298,7 +298,10 @@ function admitTargets(input: {
     const targets: CreativeAdmittedTarget[] = [];
     for (const targetRule of input.targetRules) {
         const assertedValue = input.call.arguments[targetRule.argument];
-        if (targetRule.optional === true && assertedValue === undefined) {
+        if (
+            (targetRule.optional === true && assertedValue === undefined) ||
+            (targetRule.nullable === true && assertedValue === null)
+        ) {
             continue;
         }
         const admission = admitTargetRule({

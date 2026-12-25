@@ -1,6 +1,6 @@
 import { type ReactElement, type ReactNode } from 'react';
 
-import { AudioLines, Circle, Ellipsis, Monitor, Music, Radio } from 'lucide-react';
+import { Circle, Ellipsis } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Button } from '#/components/ui/button';
@@ -13,15 +13,8 @@ import { setInputMonitoring } from '../../../useCases/setTrackGainPan/setInputMo
 import { INPUT_MONITORING_CYCLE } from '../../../useCases/toggleTrackState/toggleInputMonitoring';
 import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 
-import { openTrackMenu } from './openTrackMenu';
+import { focusTrackRow, openTrackMenu } from './openTrackMenu';
 import { VariationLanesButton } from './VariationLanesButton';
-
-const TRACK_KIND_ICON: Partial<Record<Track['kind'], typeof Music>> = {
-    audio: AudioLines,
-    midi: Music,
-    bus: Radio,
-    master: Monitor,
-};
 
 const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
     auto: 'Auto',
@@ -29,37 +22,24 @@ const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
     off: 'Off',
 };
 
-/** A latch key draws its own shadow, so its focus ring is an outline. */
-export const ROW_KEY_CLASS =
-    'shrink-0 focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-border-focus';
+export const ROW_KEY_CLASS = 'shrink-0';
 
-/** Width of one drawn control and the gap after it, which the name leaves free while it is on. */
-const SLOT_PITCH_PX = 22;
+type SlotProps = {
+    shownAtRest: boolean;
+    /** Marks the More button's place, which a touch screen draws on the selected row. */
+    holdsMore?: boolean;
+    /** Marks the variation key's place, which a narrow column leaves out when the other keys are drawn. */
+    holdsVariation?: boolean;
+    children: ReactNode;
+};
 
-/** How many of the row's secondary controls are switched on and so stay drawn at rest. */
-function countSwitchedOn(track: Track): number {
-    const switches = [track.showVariationLanes === true, track.inputMonitoring === 'on', track.armed];
-    return switches.filter(Boolean).length;
-}
-
-/** The room the name gives up to the controls that stay drawn. */
-export const TrackRowActionsSpace = ({ track }: { track: Track }): ReactElement => (
-    <span aria-hidden="true" style={{ width: countSwitchedOn(track) * SLOT_PITCH_PX }} />
-);
-
-/**
- * A place in the group. At rest it takes no room unless what it holds is switched on; it stays in the
- * tab order either way, and pointing at the row or keyboard focus inside it draws it.
- */
-const Slot = ({ shownAtRest, children }: { shownAtRest: boolean; children: ReactNode }): ReactElement => (
+/** A control's place beside the name; `main.css` sizes it and draws it for the row that is pointed at. */
+const Slot = ({ shownAtRest, holdsMore, holdsVariation, children }: SlotProps): ReactElement => (
     <span
         data-rest={shownAtRest ? 'shown' : 'hidden'}
-        className={cn(
-            'flex h-5 shrink-0 justify-center',
-            shownAtRest
-                ? '*:pointer-events-auto mr-0.5 w-5'
-                : 'w-0 overflow-clip opacity-0 row-reveal:*:pointer-events-auto row-reveal:mr-0.5 row-reveal:w-5 row-reveal:overflow-visible row-reveal:opacity-100'
-        )}
+        data-more={holdsMore ? true : undefined}
+        data-variation={holdsVariation ? true : undefined}
+        className="track-row-slot flex h-5 shrink-0 items-center justify-center"
     >
         {children}
     </span>
@@ -117,70 +97,64 @@ function ArmButton({ track }: { track: Track }): ReactElement {
     );
 }
 
-function MoreButton({ track, isSelected }: { track: Track; isSelected: boolean }): ReactElement {
+function MoreButton({ track }: { track: Track }): ReactElement {
     return (
-        <span
-            className={cn(
-                'flex h-5 w-0 shrink-0 justify-center overflow-clip opacity-0',
-                'row-reveal:*:pointer-events-auto row-reveal:w-5 row-reveal:overflow-visible row-reveal:opacity-100',
-                // Without a pointer that can hover, the selected row is how the menu is reached.
-                isSelected
-                    ? '[@media(hover:none)]:*:pointer-events-auto [@media(hover:none)]:w-5 [@media(hover:none)]:opacity-100'
-                    : ''
-            )}
+        <Button
+            variant="ghost"
+            size="icon-xs"
+            type="button"
+            aria-label={`More actions for ${track.name}`}
+            aria-haspopup="menu"
+            data-testid={`track-more-${track.id}`}
+            className="size-5 text-text-secondary"
+            onClick={(event) => {
+                event.stopPropagation();
+                // A pointer's click counts its presses; one the keyboard made counts none.
+                if (event.detail > 0) {
+                    focusTrackRow(event.currentTarget);
+                }
+                openTrackMenu(event.currentTarget);
+            }}
         >
-            <Button
-                variant="ghost"
-                size="icon-xs"
-                type="button"
-                aria-label={`More actions for ${track.name}`}
-                aria-haspopup="menu"
-                data-testid={`track-more-${track.id}`}
-                className="size-5 text-text-secondary"
-                onClick={(event) => {
-                    event.stopPropagation();
-                    openTrackMenu(event.currentTarget);
-                }}
-            >
-                <Ellipsis aria-hidden="true" />
-            </Button>
-        </span>
+            <Ellipsis aria-hidden="true" />
+        </Button>
     );
 }
 
+/** The menu button's place, drawn for the row that is pointed at, holds the keyboard or, on touch, is selected. */
+export const MoreSlot = ({ track }: { track: Track }): ReactElement => (
+    <Slot shownAtRest={false} holdsMore>
+        <MoreButton track={track} />
+    </Slot>
+);
+
 /**
- * The row's secondary controls, laid over the end of the name so that drawing them never moves it.
- * In a column too narrow for one line they wrap.
+ * The row's secondary controls, after the name, which shortens to make room for the ones drawn.
+ * It takes back the line's gap, so it lies against the name. In a narrow column `main.css` orders its
+ * keys among the line's own items.
  */
-export const TrackRowActions = ({ track, isSelected }: { track: Track; isSelected: boolean }): ReactElement => {
-    const KindIcon = TRACK_KIND_ICON[track.kind];
+export const TrackRowActions = ({ track }: { track: Track }): ReactElement => {
+    // A VCA has no audio path: nothing to arm and no clips for a lane to hold.
+    const isVca = track.kind === 'vca';
 
     return (
-        // Only the buttons take the pointer, so a double-click beside them still reaches the name.
-        <div className="track-row-actions pointer-events-none absolute inset-y-0 right-0 flex max-w-full flex-wrap content-center items-center justify-end">
-            {KindIcon ? (
-                <span className="flex *:*:pointer-events-none! @max-[199px]/track-header:hidden">
-                    <Slot shownAtRest={false}>
-                        <KindIcon className="size-3 self-center text-text-tertiary" aria-hidden="true" />
-                    </Slot>
-                </span>
+        <div className="track-row-actions -ml-2 flex items-center">
+            {!isVca && track.showVariationLanes === true ? (
+                <Slot shownAtRest holdsVariation>
+                    <VariationLanesButton trackName={track.name} onHide={() => toggleVariationLanes(track.id)} />
+                </Slot>
             ) : null}
-            <Slot shownAtRest={track.showVariationLanes === true}>
-                <VariationLanesButton
-                    trackName={track.name}
-                    pressed={track.showVariationLanes === true}
-                    onToggle={() => toggleVariationLanes(track.id)}
-                />
-            </Slot>
             {track.kind === 'audio' || track.kind === 'midi' ? (
                 <Slot shownAtRest={track.inputMonitoring === 'on'}>
                     <MonitorButton track={track} />
                 </Slot>
             ) : null}
-            <Slot shownAtRest={track.armed}>
-                <ArmButton track={track} />
-            </Slot>
-            <MoreButton track={track} isSelected={isSelected} />
+            {isVca ? null : (
+                <Slot shownAtRest={track.armed}>
+                    <ArmButton track={track} />
+                </Slot>
+            )}
+            <MoreSlot track={track} />
         </div>
     );
 };

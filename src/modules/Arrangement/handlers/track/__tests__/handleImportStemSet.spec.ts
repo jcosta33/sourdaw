@@ -87,6 +87,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getRuntimeGraphRevision: mocks.getRuntimeGraphRevision,
         resolveToasterPadBinding: mocks.resolveToasterPadBinding,
         setTrackGain: mocks.setTrackGain,
+        setTrackVcaMultiplier: vi.fn(),
         setTrackMute: mocks.setTrackMute,
         setTrackOutput: mocks.setTrackOutput,
         setTrackPan: mocks.setTrackPan,

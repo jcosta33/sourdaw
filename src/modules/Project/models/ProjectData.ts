@@ -131,6 +131,7 @@ export type ProjectData = {
      */
     mixer: ProjectMixer;
     vcaGroups?: ProjectVcaGroup[];
+    vcaTracksMigrated?: boolean;
     gainEnvelopes?: ProjectClipGainEnvelope[];
     warpStates?: ProjectClipWarpState[];
     modulation?: ProjectModulation;
@@ -236,7 +237,7 @@ export type ProjectArrangement = {
     tracks: ProjectTrack[];
 };
 
-export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 export type ProjectClip = {
     id: string;

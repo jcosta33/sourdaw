@@ -278,9 +278,10 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     preview.stop();
                     setActiveTab(tab);
                 }}
-                className="shrink-0 border-b border-border/20"
+                className="shrink-0 border-b border-border/20 pl-2"
                 scrollerClassName="w-full"
                 size="browser"
+                tabClassName="px-[7px]"
             />
             {currentStack.length > 1 ? (
                 <RailBackBar

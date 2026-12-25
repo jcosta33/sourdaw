@@ -27,7 +27,8 @@ describe('LatchButton — active vs inactive styling', () => {
         render(<LatchButton active>Test</LatchButton>);
         const btn = screen.getByRole('button', { name: 'Test' });
         expect(btn).toHaveClass('daw-key-on');
-        expect(btn).not.toHaveClass('daw-key', 'hover:daw-key-hover');
+        expect(btn).not.toHaveClass('daw-key');
+        expect(btn).not.toHaveClass('hover:daw-key-hover');
         expect(btn.getAttribute('style')).toBeNull();
         expect(btn.className).not.toContain('translate');
     });
@@ -37,6 +38,39 @@ describe('LatchButton — active vs inactive styling', () => {
         const btn = screen.getByRole('button', { name: 'Test' });
         expect(btn).toHaveClass('daw-key', 'hover:daw-key-hover');
         expect(btn).not.toHaveClass('daw-key-on');
+    });
+
+    it.each(['lit', 'solo', 'mute', 'record', 'play'] as const)(
+        'presses a %s latch that is off into the recess while held, and brightens its label',
+        (variant) => {
+            render(<LatchButton variant={variant}>Test</LatchButton>);
+            const btn = screen.getByRole('button', { name: 'Test' });
+
+            expect(btn).toHaveClass('active:daw-key-on', 'group/latch');
+            expect(btn.querySelector('span')).toHaveClass(
+                'group-hover/latch:text-text-primary',
+                'group-active/latch:text-text-primary'
+            );
+        }
+    );
+
+    it('lights a lit latch with the shared lamp and the bright label', () => {
+        render(<LatchButton active>Test</LatchButton>);
+        const btn = screen.getByRole('button', { name: 'Test' });
+
+        expect(btn).toHaveClass('daw-lamp');
+        // A light of its own would replace the shared lamp.
+        expect(btn.className).not.toMatch(/\[--(?:lamp|key-light):/u);
+        expect(btn.querySelector('span')).toHaveClass('text-text-primary');
+    });
+
+    it.each([false, true])('rings the latch under keyboard focus (active=%s)', (active) => {
+        render(<LatchButton active={active}>Test</LatchButton>);
+
+        expect(screen.getByRole('button', { name: 'Test' })).toHaveClass(
+            'focus-visible:ring-1',
+            'focus-visible:ring-ring'
+        );
     });
 });
 
@@ -142,7 +176,8 @@ describe('LatchButton — meaning of the light', () => {
             </LatchButton>
         );
         expect(btn).toHaveAttribute('data-active', 'true');
-        expect(btn).not.toHaveClass('daw-key', 'daw-key-on');
+        expect(btn).not.toHaveClass('daw-key');
+        expect(btn).not.toHaveClass('daw-key-on');
     });
 
     // primaryColourUse.spec allows this file as a whole, so the other variants are held to it here.

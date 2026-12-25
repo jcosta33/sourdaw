@@ -5,7 +5,12 @@ import { defaultTransportState } from '#/modules/Transport/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { type Rgba } from '#/utils/UI/signalInk';
 
-import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
+import {
+    applyShippedTheme,
+    applyTimelineTestTokens,
+    removeShippedTheme,
+    removeTimelineTestTokens,
+} from '../../../__tests__/timelineThemeTokens';
 import {
     forEachMidiNoteRect,
     resolveMidiClipFrame,
@@ -23,7 +28,7 @@ import { drawClip } from '../clipDrawing';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { getPlayheadShape } from '../playheadShape';
-import { COMP_REGION_ALPHA, TAKE_BORDER_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
+import { COMP_REGION_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
@@ -41,8 +46,11 @@ const mocks = vi.hoisted(
         getCachedAudioBuffer: ReturnType<typeof vi.fn<GetCachedAudioBufferMock>>;
         getCachedAudioBufferWaveformPeaks: ReturnType<typeof vi.fn<GetCachedAudioBufferWaveformPeaksMock>>;
         takeLanes: { lanes: TakeLane[] };
+        /** The text of every label asked of the texture cache. */
+        acquired: string[];
     } => ({
         takeLanes: { lanes: [] },
+        acquired: [],
         getCachedAudioBuffer: vi.fn<GetCachedAudioBufferMock>(),
         getCachedAudioBufferWaveformPeaks: vi.fn<GetCachedAudioBufferWaveformPeaksMock>(),
     })
@@ -54,6 +62,24 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     getCachedAudioBufferWaveformPeaks: mocks.getCachedAudioBufferWaveformPeaks,
 }));
+
+// The real cache, noting what it is asked for.
+vi.mock('../createClipLabelTextureCache', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../createClipLabelTextureCache')>();
+    return {
+        ...actual,
+        createClipLabelTextureCache: (options: Parameters<typeof actual.createClipLabelTextureCache>[0]) => {
+            const cache = actual.createClipLabelTextureCache(options);
+            return {
+                ...cache,
+                acquire: (input: Parameters<typeof cache.acquire>[0]) => {
+                    mocks.acquired.push(input.text);
+                    return cache.acquire(input);
+                },
+            };
+        },
+    };
+});
 
 vi.mock('../../../stores/takeLaneStore', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../stores/takeLaneStore')>()),
@@ -134,7 +160,11 @@ const create_test_model = (): TimelineRenderModel => ({
     timeSignatureDenominator: 4,
 });
 
+/** A call the render pass took: the pipeline set, the vertex buffer bound, or a draw of vertices from a first one. */
+type PassStep = ['pipeline', string] | ['buffer', number] | ['draw', number, number];
+
 type WebGpuMockHandles = {
+    passLog: PassStep[];
     draw: ReturnType<typeof vi.fn>;
     writeBuffer: ReturnType<typeof vi.fn>;
     /** Every `fillText` call made on a rasterised label's OffscreenCanvas 2D context. */
@@ -168,6 +198,13 @@ type WebGpuMockHandles = {
  * WebGPU text path (2D `fillText` → texture upload), so stubbing it lets the
  * spec observe exactly which strings the renderer rasterises for which clips.
  */
+function measured_width(text: string, fixed: number): number {
+    return label_metrics.per_char_css_px > 0 ? text.length * label_metrics.per_char_css_px : fixed;
+}
+
+/** Set `per_char_css_px` for a case that needs names of their own lengths; 0 measures every name alike. */
+const label_metrics = { per_char_css_px: 0 };
+
 function install_offscreen_canvas_stub(
     labelFillText: ReturnType<typeof vi.fn>,
     measuredWidthCssPx = 10,
@@ -199,7 +236,10 @@ function install_offscreen_canvas_stub(
                 scale: vi.fn(),
                 clearRect: vi.fn(),
                 fillText: labelFillText,
-                measureText: vi.fn(() => ({ width: measuredWidthCssPx, ...inkMetrics })),
+                measureText: vi.fn((text: string) => ({
+                    width: measured_width(text, measuredWidthCssPx),
+                    ...inkMetrics,
+                })),
             };
         }
     }
@@ -235,6 +275,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         textureId: descriptor?.entries?.[1]?.resource?.textureId,
     }));
 
+    const passLog: PassStep[] = [];
     const boundTextureIds: string[] = [];
     const setBindGroup = vi.fn((_index: number, group?: { textureId?: string }) => {
         if (group?.textureId !== undefined) {
@@ -250,16 +291,24 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
     const textQuadWrites: Float32Array[] = [];
     const writeBuffer = vi.fn(
         (
-            buffer?: { bufferIndex?: number },
-            _offset?: number,
+            buffer?: { bufferIndex?: number; size?: number },
+            offset?: number,
             data?: Float32Array,
             dataOffset?: number,
             size?: number
         ) => {
-            if (buffer?.bufferIndex !== textBufferIndex || !data) {
+            if (!data) {
                 return;
             }
-            textQuadWrites.push(data.slice(dataOffset ?? 0, (dataOffset ?? 0) + (size ?? data.length)));
+            // A device rejects a write past the end of its buffer, so the double does.
+            const elements = size ?? data.length - (dataOffset ?? 0);
+            if ((offset ?? 0) + elements * data.BYTES_PER_ELEMENT > (buffer?.size ?? 0)) {
+                throw new Error('a write is larger than its buffer');
+            }
+            if (buffer?.bufferIndex !== textBufferIndex) {
+                return;
+            }
+            textQuadWrites.push(data.slice(dataOffset ?? 0, (dataOffset ?? 0) + elements));
         }
     );
 
@@ -268,9 +317,16 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         destroyedAtSubmit.push(...destroyedTextureIds);
     });
 
+    draw.mockImplementation((vertices: number, _instances: number, first: number) => {
+        passLog.push(['draw', vertices, first]);
+    });
     const render_pass = {
-        setPipeline: vi.fn(),
-        setVertexBuffer: vi.fn(),
+        setPipeline: vi.fn((pipeline: { name: string }) => {
+            passLog.push(['pipeline', pipeline.name]);
+        }),
+        setVertexBuffer: vi.fn((_slot: number, buffer: { bufferIndex: number }) => {
+            passLog.push(['buffer', buffer.bufferIndex]);
+        }),
         setBindGroup,
         draw,
         end: vi.fn(),
@@ -289,9 +345,12 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         }
         return { size, bufferIndex, destroy: vi.fn() };
     });
+    // The renderer makes its rect pipeline first and its text pipeline second.
+    let pipelineSeq = 0;
     const device = {
         createShaderModule: vi.fn(() => ({})),
         createRenderPipeline: vi.fn(() => ({
+            name: pipelineSeq++ === 0 ? 'rects' : 'text',
             getBindGroupLayout: vi.fn(() => ({})),
         })),
         createBuffer,
@@ -355,6 +414,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         destroyedTextureIds,
         destroyedAtSubmit,
         textQuadWrites,
+        passLog,
         startFrameRecording: () => {
             boundTextureIds.length = 0;
             destroyedAtSubmit.length = 0;
@@ -403,6 +463,9 @@ type DecodedRect = {
     y2: number;
     rgb: number[];
     alpha: number;
+    /** The colour and alpha of its bottom left vertex, which a gradient sets apart from the first. */
+    footRgb: number[];
+    footAlpha: number;
     /** Both sides vertical and the top level: a rectangle rather than a sloped stroke or triangle. */
     upright: boolean;
     /** Top left, top right, bottom left and bottom right, as the quad was written. */
@@ -443,6 +506,8 @@ function decode_rects(handles: WebGpuMockHandles, canvas: HTMLCanvasElement): De
             y2: device_px(((1 - data[base + 13]!) / 2) * canvas.height),
             rgb: [2, 3, 4].map((channel) => Math.round(data[base + channel]! * 255)),
             alpha: data[base + 5]!,
+            footRgb: [14, 15, 16].map((channel) => Math.round(data[base + channel]! * 255)),
+            footAlpha: data[base + 17]!,
             upright: data[base] === data[base + 12] && data[base + 1] === data[base + 7],
             corners: [0, 6, 12, 24].map((vertex) => [
                 device_px(((data[base + vertex]! + 1) / 2) * canvas.width),
@@ -481,6 +546,25 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(handles.labelFillText).toHaveBeenCalledWith('Audio Clip', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
         expect(10).toBeLessThan(100 - CLIP_LABEL_INSET_CSS_PX * 2);
         expect(handles.setBindGroup).toHaveBeenCalled();
+    });
+
+    it('rasterises a clip name at weight 400', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const fonts: string[] = [];
+        handles.labelFillText.mockImplementation(function (this: { font: string }) {
+            fonts.push(this.font);
+        });
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render(create_test_model());
+
+        expect(fonts).toEqual([expect.stringMatching(/^400 11px /)]);
     });
 
     it('draws variation clips, light-backed inline automation, and following clips in separate rows', async () => {
@@ -535,19 +619,24 @@ describe('createWebGpuRenderer clip name labels', () => {
         const rects = decode_rects(handles, canvas);
         // The variation lane spans 40..64 and the clip starts 1 px under its top; its 1 px top edge follows the corner.
         const edge = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
-        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 41, x2: 149, y2: 42 }));
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 41, x2: 148, y2: 42 }));
+        // The body ends 2 px over the lane's foot, its last row in by the corner.
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 50, y1: 42, x2: 149, y2: 61 }));
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 61, x2: 148, y2: 62 }));
         const backing = rects.findIndex(
             (rect) => rect.x1 === 0 && rect.x2 === 400 && rect.y1 === 64 && rect.y2 === 104
         );
         expect(rects[backing]).toMatchObject({ rgb: [223, 217, 208], alpha: 1 });
         const gridBar = readTimelinePalette().gridBar.rgba;
         const grid = rects.indexOf(rects_in(rects, gridBar)[0]!);
+        expect(rects[grid]).toMatchObject({ x1: 0, y1: 0, x2: 1, y2: 128 });
         expect(grid).toBeGreaterThan(backing);
         const stroke = rects.findIndex((rect) => rect.x1 === 0 && rect.y1 === 83 && rect.y2 === 85);
         expect(stroke).toBeGreaterThan(grid);
         expect(rects[stroke]).toMatchObject({ rgb: [66, 131, 145], alpha: 1 });
         expect(rects[stroke]?.x2).toBeCloseTo(4);
-        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 105, x2: 149, y2: 106 }));
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 105, x2: 148, y2: 106 }));
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 125, x2: 148, y2: 126 }));
     });
 
     it('skips the label when the clip is too narrow to hold any text', async () => {
@@ -1104,9 +1193,9 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
                             // drives the `param < minPitch` branch and a later
                             // higher note the `param > maxPitch` branch.
                             midiNotes: [
-                                { id: 'n1', pitch: 60, startBeat: 0, duration: 2 },
-                                { id: 'n2', pitch: 72, startBeat: 2, duration: 2 },
-                                { id: 'n3', pitch: 48, startBeat: 4, duration: 2 },
+                                { id: 'n1', pitch: 60, velocity: 100, startBeat: 0, duration: 2 },
+                                { id: 'n2', pitch: 72, velocity: 100, startBeat: 2, duration: 2 },
+                                { id: 'n3', pitch: 48, velocity: 100, startBeat: 4, duration: 2 },
                             ],
                             loopEnabled: true,
                             loopLength: 4,
@@ -1140,6 +1229,7 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         const manyNotes = Array.from({ length: 400 }, (_, index) => ({
             id: `n${index}`,
             pitch: 60,
+            velocity: 100,
             startBeat: index * 0.01,
             duration: 0.01,
         }));
@@ -1187,7 +1277,7 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
                             // (0.05 beats * 25px/beat = 1.25px < 4px). Any note
                             // inside it has finalX1 = cx1+2 > finalX2 = cx2-2, so
                             // the rect is suppressed (guard at line 396).
-                            midiNotes: [{ id: 'sn', pitch: 60, startBeat: 0, duration: 0.001 }],
+                            midiNotes: [{ id: 'sn', pitch: 60, velocity: 100, startBeat: 0, duration: 0.001 }],
                             loopEnabled: false,
                             loopLength: 0,
                             midiOffsetBeats: 0,
@@ -1329,7 +1419,7 @@ describe('createWebGpuRenderer render-path branches', () => {
                             color: 'oklch(0.62 0.18 35)',
                             type: 'midi',
                             muted: false,
-                            midiNotes: [{ id: 'on', pitch: 60, startBeat: 0, duration: 2 }],
+                            midiNotes: [{ id: 'on', pitch: 60, velocity: 100, startBeat: 0, duration: 2 }],
                             loopEnabled: false,
                             midiOffsetBeats: 0,
                             fadeInBeats: 0,
@@ -1343,7 +1433,7 @@ describe('createWebGpuRenderer render-path branches', () => {
                             color: 'oklch(0.002 0 0)',
                             type: 'midi',
                             muted: false,
-                            midiNotes: [{ id: 'dn', pitch: 60, startBeat: 0, duration: 2 }],
+                            midiNotes: [{ id: 'dn', pitch: 60, velocity: 100, startBeat: 0, duration: 2 }],
                             loopEnabled: false,
                             midiOffsetBeats: 0,
                             fadeInBeats: 0,
@@ -1534,11 +1624,57 @@ describe('createWebGpuRenderer render-path branches', () => {
         const rects = decode_rects(handles, canvas);
         // The muted clip's edge carries the muted body alpha; the other one wears the lit ring.
         const mutedEdge = palette.clipInk('#336699', 'muted').edge.rgba;
-        expect(rects_in(rects, mutedEdge)).toEqual([expect.objectContaining({ x1: 1, x2: 99 })]);
+        expect(rects_in(rects, mutedEdge)).toEqual([expect.objectContaining({ x1: 1, x2: 98 })]);
         expect(rects_in(rects, mutedEdge)[0]!.alpha).toBeCloseTo(0.38);
         const lit = rects_in(rects, palette.lit.rgba, 1);
-        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 1, x2: 200, y2: 2.5 }));
-        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 200, y2: 46 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 2, x2: 199, y2: 2.5 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 199, y2: 45 }));
+    });
+
+    it('lays the top line of a muted clip once, beside its body', async () => {
+        const { renderer, canvas, handles } = await make_renderer();
+        const model = base_model();
+
+        renderer.render({
+            ...model,
+            tracks: [
+                {
+                    id: 't',
+                    name: 'T',
+                    index: 0,
+                    kind: 'audio',
+                    color: '#336699',
+                    muted: false,
+                    soloed: false,
+                    height: 48,
+                    automationMode: 'read',
+                    clips: [
+                        {
+                            id: 'c-mute',
+                            startBeat: 0,
+                            endBeat: 4,
+                            name: '',
+                            color: '#336699',
+                            type: 'audio',
+                            muted: true,
+                            midiNotes: [],
+                            loopEnabled: false,
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                        },
+                    ],
+                },
+            ],
+        });
+
+        // The body starts at y 1; the muted body alpha is 0.38.
+        const onRow = (y: number) =>
+            decode_rects(handles, canvas).filter(
+                (rect) =>
+                    Math.abs(rect.alpha - 0.38) < 1e-6 && rect.x1 <= 50 && rect.x2 > 50 && rect.y1 <= y && y < rect.y2
+            );
+        expect(onRow(1.5)).toHaveLength(1);
+        expect(onRow(2.5)).toHaveLength(1);
     });
 
     it('culls clips that fall entirely outside the viewport horizontally', async () => {
@@ -1985,7 +2121,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
 
         // Canvas2D: clip beats 2..6 at 25 px/beat → x = 50, w = 100, inset 2.
         const canvasCtx = create_canvas_2d_stub();
-        drawClip(canvasCtx, clip, base, 0, 48);
+        drawClip({ ctx: canvasCtx, model: base }, clip, { trackY: 0, trackHeight: 48, ground: 'lane' });
         const canvasPeaksCall = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.at(-1)![0];
         // Only the waveform draws with lineTo here.
         const firstWaveformX = canvasCtx.lineTo.mock.calls[0]![0];
@@ -2010,6 +2146,8 @@ describe('audio waveform span parity across renderers (#2519)', () => {
     it.each([
         { audioOffsetBeats: 2, stretchRatio: 1, startSample: 48_000, endSample: 144_000, gapPx: 0 },
         { audioOffsetBeats: 0, stretchRatio: 1, startSample: 0, endSample: 96_000, gapPx: 0 },
+        // 1 px of pre-roll ends inside the box's 2 px padding.
+        { audioOffsetBeats: -0.04, stretchRatio: 1, startSample: 0, endSample: 95_040, gapPx: 1 },
         { audioOffsetBeats: -0.5, stretchRatio: 1, startSample: 0, endSample: 84_000, gapPx: 12.5 },
         { audioOffsetBeats: -1, stretchRatio: 1, startSample: 0, endSample: 72_000, gapPx: 25 },
         // The pre-roll is the offset span crossed at the clip's rate, so a
@@ -2028,8 +2166,11 @@ describe('audio waveform span parity across renderers (#2519)', () => {
             expect(gpuPeaksCall.startSample).toBe(startSample);
             expect(gpuPeaksCall.endSample).toBe(endSample);
             expect(canvasGapPx).toBeCloseTo(gapPx);
-            // The GPU pass cuts its quads to the padded box Canvas clips its path to.
-            expect(gpuGapPx).toBeCloseTo(Math.max(gapPx, 2));
+            // The GPU pass cuts its quads to the padded box Canvas clips its path to, so its first
+            // visible bar starts no nearer the clip's left edge than that box's 2 px edge.
+            const paddedBoxEdgePx = 2;
+            const gpuFirstBarPx = Math.max(gapPx, paddedBoxEdgePx);
+            expect(gpuGapPx).toBeCloseTo(gpuFirstBarPx);
         }
     );
 
@@ -2038,7 +2179,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         const clip = { ...base.tracks[0]!.clips[0]!, audioOffsetBeats: -5, stretchRatio: 1 };
         mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer());
 
-        drawClip(create_canvas_2d_stub(), clip, base, 0, 48);
+        drawClip({ ctx: create_canvas_2d_stub(), model: base }, clip, { trackY: 0, trackHeight: 48, ground: 'lane' });
         const canvasReads = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.length;
 
         const canvas = document.createElement('canvas');
@@ -2069,7 +2210,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         };
 
         const ctx = create_canvas_2d_stub();
-        drawClip(ctx, clip, model, 0, 48);
+        drawClip({ ctx, model }, clip, { trackY: 0, trackHeight: 48, ground: 'lane' });
 
         const canvas = document.createElement('canvas');
         canvas.width = 400;
@@ -2096,12 +2237,12 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         // Peaks sit on their true beats; the box they are cut to is padded 2 px.
         expect(xs).toEqual([50, 75, 100, 125, 125, 100, 75, 50]);
         expect(content.map((rect) => rect.x1)).toEqual([52, 75, 100, 125]);
-        expect(ctx.rect).toHaveBeenCalledWith(52, 1, 96, 45);
+        expect(ctx.rect).toHaveBeenCalledWith(52, 1, 95, 45);
         // A 48 px row: the clip spans y 1 to 46 and the area y 19 to 43, so peaks of 0.6 reach 7.2 px from y 31.
         expect(Math.min(...ys)).toBeCloseTo(23.8, 3);
         expect(Math.max(...ys)).toBeCloseTo(38.2, 3);
         expect(Math.min(...content.map((rect) => rect.x1))).toBeCloseTo(52, 3);
-        expect(Math.max(...content.map((rect) => rect.x2))).toBeCloseTo(148, 3);
+        expect(Math.max(...content.map((rect) => rect.x2))).toBeCloseTo(147, 3);
         expect(Math.min(...content.map((rect) => rect.y1))).toBeCloseTo(Math.min(...ys), 3);
         expect(Math.max(...content.map((rect) => rect.y2))).toBeCloseTo(Math.max(...ys), 3);
     });
@@ -2141,7 +2282,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     const TRACK_HEIGHT = 80;
 
     type MidiClipOptions = Partial<TimelineRenderModel['tracks'][number]['clips'][number]> & {
-        notes: Array<{ id: string; pitch: number; startBeat: number; duration: number }>;
+        notes: TimelineRenderModel['tracks'][number]['clips'][number]['midiNotes'];
     };
 
     const midi_model = (options: MidiClipOptions, view: Partial<TimelineRenderModel> = {}): TimelineRenderModel => {
@@ -2198,9 +2339,11 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     /** Loop seams share the note ink and are exactly 1 px wide. */
     const note_rects_between_seams = (rects: DecodedRect[]): DecodedRect[] =>
         note_rects(rects).filter((rect) => rect.x2 - rect.x1 > 1);
-    /** Pitch lines share the bar line ink; only they are thinner than a pixel. */
-    const pitch_lines = (rects: DecodedRect[]): DecodedRect[] =>
-        rects_in(rects, readTimelinePalette().gridBar.rgba).filter((rect) => rect.y2 - rect.y1 < 1);
+    /** Pitch lines share the bar line ink; only they start at the clip and run its width. */
+    const pitch_lines = (rects: DecodedRect[], dpr = 1): DecodedRect[] =>
+        rects_in(rects, readTimelinePalette().gridBar.rgba).filter(
+            (rect) => rect.x1 === 2 * 25 * dpr && rect.x2 === 10 * 25 * dpr
+        );
     /** The backdrop is in the lane ink, and unlike the lane rows starts at the clip. */
     const backdrops = (rects: DecodedRect[]): DecodedRect[] =>
         rects_in(rects, readTimelinePalette().lane.rgba).filter((rect) => rect.x1 === 2 * 25);
@@ -2209,12 +2352,12 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const clip: InlineMidiGeometryClip = {
             startBeat: 2,
             endBeat: 10,
-            midiNotes: [{ id: 'n1', pitch: 71, startBeat: 0, duration: 2 }],
+            midiNotes: [{ id: 'n1', pitch: 71, velocity: 100, startBeat: 0, duration: 2 }],
         };
         const frame = resolveMidiClipFrame(true, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
         const pitch_window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
         let law_y = NaN;
-        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, _x, y) => {
+        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, { y }) => {
             law_y = y;
         });
 
@@ -2236,14 +2379,14 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             loopEnabled: true,
             loopLength: 3,
             midiNotes: [
-                { id: 'a', pitch: 64, startBeat: 1.5, duration: 1 },
-                { id: 'b', pitch: 55, startBeat: 2.5, duration: 0.5 },
+                { id: 'a', pitch: 64, velocity: 100, startBeat: 1.5, duration: 1 },
+                { id: 'b', pitch: 55, velocity: 100, startBeat: 2.5, duration: 0.5 },
             ],
         };
         const frame = resolveMidiClipFrame(true, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
         const pitch_window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
         const expected: Array<[number, number, number]> = [];
-        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, x, y, width) => {
+        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, { x, y, width }) => {
             expected.push([x, y, width]);
         });
 
@@ -2263,8 +2406,8 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             midi_model({
                 isInlineEditing: true,
                 notes: [
-                    { id: 'first', pitch: 60, startBeat: 0, duration: 1 },
-                    { id: 'second', pitch: 60, startBeat: 1, duration: 1 },
+                    { id: 'first', pitch: 60, velocity: 100, startBeat: 0, duration: 1 },
+                    { id: 'second', pitch: 60, velocity: 100, startBeat: 1, duration: 1 },
                 ],
             })
         );
@@ -2288,6 +2431,96 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         expect(backdrop[0]!.y2).toBeCloseTo(frame.contentTop + frame.contentHeight, 3);
         // The octave from middle C is twelve rows, ruled by thirteen lines.
         expect(pitch_lines(rects)).toHaveLength(13);
+        // Half the lane ink over the clip body, and the lines in the grid ink as it is, which is opaque.
+        expect(backdrop[0]!.alpha).toBeCloseTo(0.5);
+        expect(pitch_lines(rects).every((line) => line.alpha === 1)).toBe(true);
+    });
+
+    it.each([0.8, 1, 1.25, 1.5, 2])('rules the pitch rows on whole device pixels at ratio %d', async (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+
+        for (const height of [40, 80]) {
+            const model = midi_model({ isInlineEditing: true, notes: [] });
+            model.tracks = model.tracks.map((track) => ({ ...track, height }));
+            const lines = pitch_lines(await render_midi(model), dpr);
+
+            expect(lines).toHaveLength(13);
+            for (const line of lines) {
+                expect(Number.isInteger(line.y1)).toBe(true);
+                expect(line.y2 - line.y1).toBe(Math.max(1, Math.round(dpr / 2)));
+            }
+        }
+    });
+
+    it.each([0.8, 1, 2])('keeps a note of a crowded pitch window a device pixel tall at ratio %d', async (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        // Ten octaves in 36 px: a row is a third of a px, less than the px an inline note leaves under it.
+        const notes = [0, 119].map((pitch) => ({ id: `n${pitch}`, pitch, velocity: 100, startBeat: 0, duration: 2 }));
+        const model = midi_model({ isInlineEditing: true, notes });
+        model.tracks = model.tracks.map((track) => ({ ...track, height: 40 }));
+
+        const drawn = note_rects(await render_midi(model));
+
+        expect(drawn).toHaveLength(2);
+        for (const note of drawn) {
+            expect(note.y2 - note.y1).toBeGreaterThanOrEqual(1 - 1e-3);
+        }
+    });
+
+    it('leaves the name off a clip whose notes are being edited', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render(midi_model({ isInlineEditing: true, notes: [] }));
+
+        expect(handles.labelFillText.mock.calls.map(([text]) => text)).not.toContain('MIDI Clip');
+    });
+
+    it('draws the body, top edge and name of a clip without notes, and no bars', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render(midi_model({ notes: [] }));
+        const rects = decode_rects(handles, canvas);
+
+        const edge = readTimelinePalette().clipInk('#446688', 'rest').edge.rgba;
+        expect(rects.filter((rect) => rect.x1 === 2 * 25 && rect.x2 === 10 * 25 - 1)).not.toHaveLength(0);
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ y1: 1, y2: 2 }));
+        expect(handles.labelFillText).toHaveBeenCalledWith('MIDI Clip', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
+        expect(rects_in(rects, content_ink('#446688'))).toHaveLength(0);
+    });
+
+    it('draws placeholder bars for an audio clip still loading', async () => {
+        const rects = await render_midi(midi_model({ type: 'audio', audioBufferId: 'buf-1', notes: [] }));
+
+        expect(rects_in(rects, content_ink('#446688')).filter((rect) => rect.upright)).not.toHaveLength(0);
+    });
+
+    it('keeps each placeholder bar its height as the view scrolls', async () => {
+        const heights_at = async (viewportStartBeat: number) => {
+            const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 };
+            const rects = await render_midi(midi_model({ type: 'audio', audioBufferId: 'buf-1', notes: [] }, view));
+            return rects_in(rects, content_ink('#446688'))
+                .filter((rect) => rect.upright)
+                .map((rect) => Math.round((rect.y2 - rect.y1) * 100) / 100);
+        };
+
+        const still = await heights_at(0);
+
+        expect(still.length).toBeGreaterThan(10);
+        expect(await heights_at(0.3)).toEqual(still);
     });
 
     it('draws no grid for a non-inline clip with no notes', async () => {
@@ -2302,21 +2535,22 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             startBeat: 2,
             endBeat: 10,
             midiNotes: [
-                { id: 'lo', pitch: 50, startBeat: 0, duration: 1 },
-                { id: 'hi', pitch: 70, startBeat: 1, duration: 1 },
+                { id: 'lo', pitch: 50, velocity: 100, startBeat: 0, duration: 1 },
+                { id: 'hi', pitch: 70, velocity: 100, startBeat: 1, duration: 1 },
             ],
         };
         const frame = resolveMidiClipFrame(false, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
         const pitch_window = resolveMidiPitchWindow(clip.midiNotes, false, frame.contentHeight);
         const expected: Array<[number, number]> = [];
-        forEachMidiNoteRect(clip, frame, pitch_window, { inline: false }, (_note, x, y) => {
+        forEachMidiNoteRect(clip, frame, pitch_window, { inline: false }, (_note, { x, y }) => {
             expected.push([x, y]);
         });
 
         const notes = note_rects(await render_midi(midi_model({ notes: clip.midiNotes })));
 
+        // A preview bar starts on the first pixel whose centre the law's edge reaches.
         expect(notes.map((rect) => [rect.x1, rect.y1])).toEqual(
-            expected.map(([x, y]) => [expect.closeTo(x, 3), expect.closeTo(y, 3)])
+            expected.map(([x, y]) => [expect.closeTo(Math.ceil(x - 0.5), 3), expect.closeTo(Math.ceil(y - 0.5), 3)])
         );
     });
 
@@ -2325,6 +2559,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         Array.from({ length: Math.round(beats / spacing) }, (_unused, index) => ({
             id: `hat-${index}`,
             pitch: 60,
+            velocity: 100,
             startBeat: index * spacing,
             duration: spacing / 2,
         }));
@@ -2333,31 +2568,32 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     const at_alpha = (rects: DecodedRect[], alpha: number): DecodedRect[] =>
         shapes(rects).filter((rect) => Math.abs(rect.alpha - alpha) < 1e-4);
 
-    it('draws notes 0.5 px apart as one band and no single notes', async () => {
+    it('merges notes 0.5 px apart into one shape at the merged strength', async () => {
         const rects = await render_midi(midi_model({ notes: packed(0.02) }));
 
         expect(shapes(rects)).toHaveLength(1);
-        expect(at_alpha(rects, 0.2)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 249 })]);
     });
 
     it('keeps a held note at full strength beside a grace note', async () => {
         const notes = [
-            { id: 'grace', pitch: 60, startBeat: 0, duration: 0.02 },
-            { id: 'held', pitch: 60, startBeat: 0.04, duration: 4 },
+            { id: 'grace', pitch: 60, velocity: 100, startBeat: 0, duration: 0.02 },
+            { id: 'held', pitch: 60, velocity: 100, startBeat: 0.04, duration: 4 },
         ];
 
         const rects = await render_midi(midi_model({ notes }));
 
         expect(at_alpha(rects, 1)).toEqual([expect.objectContaining({ x1: 51, x2: 151 })]);
-        expect(at_alpha(rects, 0.2)).toHaveLength(1);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 51 })]);
     });
 
-    it('draws notes 2 px apart at half strength over a band at 0.1', async () => {
+    it('keeps notes exactly 2 px apart as bars with a pixel between them', async () => {
         const rects = await render_midi(midi_model({ notes: packed(0.08) }));
 
-        expect(at_alpha(rects, 0.5)).toHaveLength(100);
-        expect(at_alpha(rects, 0.1)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
-        expect(shapes(rects)).toHaveLength(101);
+        expect(at_alpha(rects, 1).map((rect) => [rect.x1, rect.x2])).toEqual(
+            Array.from({ length: 100 }, (_unused, index) => [50 + 2 * index, 51 + 2 * index])
+        );
+        expect(shapes(rects)).toHaveLength(100);
     });
 
     it('leaves notes 3 px apart as they are', async () => {
@@ -2368,23 +2604,30 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     });
 
     it('keeps a sparse pitch of the same clip at full strength', async () => {
-        const sparse = [1, 5].map((startBeat) => ({ id: `kick-${startBeat}`, pitch: 72, startBeat, duration: 1 }));
+        const sparse = [1, 5].map((startBeat) => ({
+            id: `kick-${startBeat}`,
+            pitch: 72,
+            velocity: 100,
+            startBeat,
+            duration: 1,
+        }));
 
         const rects = await render_midi(midi_model({ notes: [...packed(0.02), ...sparse] }));
 
-        expect(at_alpha(rects, 0.2)).toHaveLength(1);
-        expect(at_alpha(rects, 1).map((rect) => rect.x1)).toEqual([expect.closeTo(75, 3), expect.closeTo(175, 3)]);
+        expect(at_alpha(rects, 0.74)).toHaveLength(1);
+        const sparseBars = at_alpha(rects, 1).filter((rect) => rect.x2 - rect.x1 === 25);
+        expect(sparseBars.map((rect) => rect.x1)).toEqual([75, 175]);
     });
 
     it.each([
-        { loopLength: 1, spacing: 0.02, alpha: 0.2 },
-        { loopLength: 0.96, spacing: 0.08, alpha: 0.1 },
-    ])('draws one band across the passes of a loop of $loopLength beats', async ({ loopLength, spacing, alpha }) => {
+        { loopLength: 1, spacing: 0.02 },
+        { loopLength: 0.96, spacing: 0.04 },
+    ])('merges one shape across the passes of a loop of $loopLength beats', async ({ loopLength, spacing }) => {
         const clip = { loopEnabled: true, loopLength, notes: packed(spacing, loopLength) };
 
         const rects = await render_midi(midi_model(clip));
 
-        expect(at_alpha(rects, alpha)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 249 })]);
     });
 
     it('draws the same runs at two scroll positions', async () => {
@@ -2396,7 +2639,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const in_beats = async (viewportStartBeat: number) => {
             const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 };
             const rects = await render_midi(midi_model(clip, view));
-            return [0.5, 0.1].flatMap((alpha) =>
+            return [1, 0.74].flatMap((alpha) =>
                 at_alpha(rects, alpha).flatMap((rect) => {
                     const from = Math.max(12.02, rect.x1 / 25 + viewportStartBeat);
                     const to = Math.min(17.98, rect.x2 / 25 + viewportStartBeat);
@@ -2414,6 +2657,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const notes = Array.from({ length: 400 }, (_unused, index) => ({
             id: `n${index}`,
             pitch: 60 + (index % 12),
+            velocity: 100,
             startBeat: index * 0.02,
             duration: 0.02,
         }));
@@ -2431,7 +2675,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
                 isInlineEditing: true,
                 loopEnabled: true,
                 loopLength: 1,
-                notes: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5 }],
+                notes: [{ id: 'n1', pitch: 60, velocity: 100, startBeat: 0, duration: 0.5 }],
             },
             { viewportStartBeat: 118, viewportEndBeat: 126 }
         );
@@ -2530,16 +2774,14 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(handles.setBindGroup).toHaveBeenCalled();
     });
 
-    it('fades a clip on a muted track and keeps it apart from a muted clip', async () => {
+    it('gives a muted clip and a clip on a muted track the same muted look', async () => {
         const muted = { ...clip_at('muted', 4, 8), muted: true };
         const track = { ...track_of('t', 0, [clip_at('plain', 0, 4), muted]), muted: true };
 
         const { rects } = await render([track], 48);
 
         const edge = readTimelinePalette().clipInk('#336699', 'muted').edge.rgba;
-        const plain = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
-        expect(rects_in(rects, plain)[0]!.alpha).toBeCloseTo(0.6);
-        expect(rects_in(rects, edge)[0]!.alpha).toBeCloseTo(0.6 * 0.38);
+        expect(rects_in(rects, edge).map((rect) => Math.round(rect.alpha * 100) / 100)).toEqual([0.38, 0.38]);
     });
 
     it('dashes a ghost and a linked clip in their own inks', async () => {
@@ -2577,8 +2819,9 @@ describe('createWebGpuRenderer frame composition', () => {
 
         const sloped = rects_in(rects, content_ink('#336699'), 1).filter((rect) => !rect.upright);
         expect(sloped).toHaveLength(1);
-        expect(sloped[0]!.x1).toBeCloseTo(100, 0);
-        expect(sloped[0]!.y1).toBeCloseTo(46, 0);
+        // The line is cut at the drawn edge, 1 px short of the clip's end, just above its foot.
+        expect(sloped[0]!.x1).toBeCloseTo(99, 0);
+        expect(sloped[0]!.y1).toBeCloseTo(45.1, 0);
         expect(sloped[0]!.x2).toBeCloseTo(50, 0);
     });
 
@@ -2611,10 +2854,10 @@ describe('createWebGpuRenderer frame composition', () => {
                 [0, 46],
             ],
             [
-                [100, 1],
+                [99, 1],
                 [75, 1],
-                [100, 46],
-                [100, 46],
+                [99, 44.2],
+                [99, 44.2],
             ],
         ]);
         expect(rects).toHaveLength(unfaded.rects.length + 4);
@@ -2644,20 +2887,20 @@ describe('createWebGpuRenderer frame composition', () => {
                     [0, 23.5],
                 ],
                 [
-                    [100, 1],
+                    [99, 1],
                     [75, 1],
-                    [100, 34.75],
+                    [99, 34.3],
                     [75, 23.5],
                 ],
             ],
             lines: [
-                // A line's ends are read to the whole px: 23.5 as 24, 34.75 as 35.
+                // A line's ends are read to the whole px: 23.5 as 24, 34.3 as 34.
                 [
                     [0, 24],
                     [25, 1],
                 ],
                 [
-                    [100, 35],
+                    [99, 34],
                     [75, 24],
                 ],
             ],
@@ -2672,9 +2915,9 @@ describe('createWebGpuRenderer frame composition', () => {
 
         expect(fades_of(rects).wedges).toEqual([
             [
-                [100, 1],
+                [99, 1],
                 [75, 1],
-                [100, 46],
+                [99, 46],
                 [75, 46],
             ],
         ]);
@@ -2703,7 +2946,7 @@ describe('createWebGpuRenderer frame composition', () => {
         });
     });
 
-    it('fills a folder row in the folder ink and names it', async () => {
+    it('fills a folder row in the folder ink and writes nothing on it', async () => {
         const folder: TrackRenderModel = { ...track_of('Drums', 0, []), kind: 'folder', height: 26 };
 
         const { handles, rects } = await render([folder], 48);
@@ -2712,30 +2955,119 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(rects_in(rects, palette.folderLane.rgba)).toContainEqual(
             expect.objectContaining({ x1: 0, y1: 0, x2: 1600, y2: 26 })
         );
-        expect(handles.labelFillText).toHaveBeenCalledWith('DRUMS', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
+        expect(handles.labelFillText).not.toHaveBeenCalled();
     });
 
     /** Where a quad sits and how opaque it is. */
     const box_of = ({ x1, y1, x2, y2, alpha }: DecodedRect) => [x1, y1, x2, y2, Math.round(alpha * 1000) / 1000];
 
-    it('marks a selected row with a top and a bottom line and leaves its ground as the lane', async () => {
+    it('draws a selected row as any other, with its ground and its row line and no more', async () => {
         const tracks = [track_of('a', 0, [clip_at('a', 0, 4)]), track_of('b', 1, [clip_at('b', 0, 4)])];
 
         const { rects } = await render(tracks, 96, { selectedTrackId: 'a' });
 
-        const { lane, rowLine, textTertiary, clipInk } = readTimelinePalette();
-        const lines = rects_in(rects, textTertiary.rgba, 0.35);
-        expect(lines.map(box_of)).toEqual([
-            [0, 0, 1600, 1, 0.35],
-            [0, 47, 1600, 48, 0.35],
-        ]);
-        // The other row alone keeps its row line.
+        const { lane, rowLine, textTertiary } = readTimelinePalette();
+        expect(rects_in(rects, textTertiary.rgba, 0.35)).toEqual([]);
         const rowLines = rects_in(rects, rowLine.rgba).filter((rect) => rect.x2 - rect.x1 === 1600);
-        expect(rowLines.map((rect) => [rect.y1, rect.y2])).toEqual([[95, 96]]);
+        expect(rowLines.map(box_of)).toEqual([
+            [0, 47, 1600, 48, 1],
+            [0, 95, 1600, 96, 1],
+        ]);
         const ground = rects_in(rects, lane.rgba).filter((rect) => rect.y1 === 0 && rect.y2 === 48);
         expect(ground).toHaveLength(1);
-        const body = rects.indexOf(rects_in(rects, clipInk('#336699', 'rest').edge.rgba)[0]!);
-        expect(Math.max(...lines.map((rect) => rects.indexOf(rect)))).toBeLessThan(body);
+    });
+
+    it('draws a selected row with the same shapes and inks as an unselected one', async () => {
+        const tracks = () => [track_of('a', 0, [clip_at('a', 0, 4)]), track_of('b', 1, [clip_at('b', 0, 4)])];
+
+        const selected = await render(tracks(), 96, { selectedTrackId: 'a' });
+        const unselected = await render(tracks(), 96, { selectedTrackId: null });
+
+        expect(selected.rects).toEqual(unselected.rects);
+    });
+
+    it('binds, sets and draws the rows, their lane names, the clips, their names and the takes in that order', async () => {
+        const laned = {
+            ...track_of('t', 0, [clip_at('c', 2, 6)]),
+            variationLanes: [{ id: 'v', name: 'Alt', clips: [] }],
+        };
+        const take = { id: 'take', clipId: 'c', name: 'Take A', startBeat: 2, endBeat: 6, selected: true };
+        mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes: [take], activeCompRegions: [] }] };
+
+        const { handles, rects } = await render([laned], 96);
+
+        const steps = handles.passLog.map(([kind, value]) => (kind === 'draw' ? kind : `${kind} ${value}`));
+        const quads = ['pipeline rects', 'buffer 0', 'draw'];
+        const label = ['pipeline text', 'buffer 1', 'draw'];
+        expect(steps).toEqual([...quads, ...label, ...quads, ...label, ...quads, ...label, ...quads]);
+        // Each label draw takes the next quad of the text buffer; the rect draws take the rest in turn.
+        const draws = handles.passLog.filter((step) => step[0] === 'draw');
+        const labelDraws = draws.filter((_step, index) => index % 2 === 1);
+        expect(labelDraws).toEqual([
+            ['draw', 6, 0],
+            ['draw', 6, 6],
+            ['draw', 6, 12],
+        ]);
+        const rectDraws = draws.filter((_step, index) => index % 2 === 0);
+        let next = 0;
+        for (const [, vertices, first] of rectDraws) {
+            expect(first).toBe(next);
+            next += vertices as number;
+        }
+        expect(next).toBe(rects.length * 6);
+        // Take names are rasterised first, to be measured before the clips.
+        expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual(['Take A', 'Alt', 'c']);
+        // Each label draw samples its own name's texture: the lane's, the clip's, then the take's.
+        const [takeTexture, laneTexture, clipTexture] = handles.createTexture.mock.results.map(
+            (result) => (result.value as { id: string }).id
+        );
+        expect(handles.boundTextureIds).toEqual([laneTexture, clipTexture, takeTexture]);
+        expect(new Set(handles.boundTextureIds).size).toBe(3);
+        mocks.takeLanes = { lanes: [] };
+    });
+
+    it('places the empty-row hint and a clip name each at its own spot', async () => {
+        const { handles } = await render([track_of('empty', 0, []), track_of('t', 1, [clip_at('c', 2, 6)])], 96);
+
+        const quads = handles.textQuadWrites.at(-1)!;
+        const origin = (quad: number) => [
+            Math.round(((quads[quad * 24]! + 1) / 2) * 1600),
+            Math.round(((1 - quads[quad * 24 + 1]!) / 2) * 96),
+        ];
+        expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual([
+            'Drop audio/MIDI here or use Draw tool',
+            'c',
+        ]);
+        expect(quads).toHaveLength(2 * 24);
+        // The hint starts 8 px in, its baseline 4 px under the row's middle. The name stands in the clip,
+        // which starts at x 50 in the second row.
+        expect(origin(0)).toEqual([8, 48 / 2 + 4 - CLIP_LABEL_ASCENT_CSS_PX]);
+        const [nameX, nameY] = origin(1);
+        expect(nameX).toBe(50 + CLIP_LABEL_INSET_CSS_PX);
+        expect(nameY).toBeGreaterThan(48);
+        expect(nameY).toBeLessThan(48 + 18);
+    });
+
+    it('shades a resting body from its top ink to its foot ink', async () => {
+        const { rects } = await render([track_of('t', 0, [clip_at('c', 2, 6)])], 48);
+
+        const { bodyTop, bodyBottom, edge } = readTimelinePalette().clipInk('#336699', 'rest');
+        // The body is y 1 to 47 less the gap, the top line its first px; the middle runs from there to the corner.
+        const middle = rects.find((rect) => rect.x1 === 50 && rect.x2 === 149 && rect.y1 === 2)!;
+        const foot = rects.find((rect) => rect.x1 === 51 && rect.x2 === 148 && rect.y2 === 46)!;
+        const height = 45;
+        const mixed = (share: number) =>
+            [0, 1, 2].map((channel) =>
+                Math.round(
+                    (bodyTop.rgba[channel]! + (bodyBottom.rgba[channel]! - bodyTop.rgba[channel]!) * share) * 255
+                )
+            );
+        expect(rects_in(rects, edge.rgba)).toContainEqual(expect.objectContaining({ y1: 1, y2: 2 }));
+        expect(middle.rgb).toEqual(mixed(1 / height));
+        expect(middle.footRgb).toEqual(mixed((height - 1) / height));
+        expect(foot.footRgb).toEqual(channels_of(bodyBottom.rgba));
+        expect(middle.alpha).toBeCloseTo(bodyTop.rgba[3]);
+        expect(foot.footAlpha).toBeCloseTo(bodyBottom.rgba[3]);
     });
 
     describe('transport loop range', () => {
@@ -2786,8 +3118,29 @@ describe('createWebGpuRenderer frame composition', () => {
         const tracks = () => [track_of('above', 0, []), { ...track_of('t', 1, [clip_at('c', 0, 12)]), height: 64 }];
 
         afterEach(() => {
+            removeShippedTheme();
             mocks.takeLanes = { lanes: [] };
         });
+
+        const take_ink = (selected: boolean) => readTimelinePalette().takeInk('#336699', selected);
+
+        /** The fills and lines drawn for the chosen takes of the track, or for the others. */
+        const take_quads = (rects: DecodedRect[], selected = false) => {
+            const { fill, fillAlpha, line } = take_ink(selected);
+            return [...rects_in(rects, fill.rgba, fillAlpha), ...rects_in(rects, line.rgba, 1)];
+        };
+
+        /** A take's fill, then its four solid lines. */
+        const slot = (left: number, right: number, top: number, height: number, selected: boolean, line: number) => {
+            const bottom = top + height;
+            return [
+                [left, top, right, bottom, take_ink(selected).fillAlpha],
+                [left, top, right, top + line, 1],
+                [left, bottom - line, right, bottom, 1],
+                [left, top, left + line, bottom, 1],
+                [right - line, top, right, bottom, 1],
+            ];
+        };
 
         it('stacks named takes up from the foot of the row, the selected one more opaque', async () => {
             mocks.takeLanes = { lanes: [lane_on('t')] };
@@ -2795,21 +3148,301 @@ describe('createWebGpuRenderer frame composition', () => {
             const { handles, rects } = await render(tracks(), 160);
 
             // Takes are 15 px tall in 16 px slots, the first 2 px above the foot of the row.
-            const slot = (left: number, right: number, top: number, state: 'selected' | 'unselected') => {
-                const bottom = top + 15;
-                const border = TAKE_BORDER_ALPHA[state];
-                return [
-                    [left, top, right, bottom, TAKE_FILL_ALPHA[state]],
-                    [left, top, right, top + 1, border],
-                    [left, bottom - 1, right, bottom, border],
-                    [left, top, left + 1, bottom, border],
-                    [right - 1, top, right, bottom, border],
-                ];
-            };
-            const drawn = rects_in(rects, readTimelinePalette().textPrimary.rgba);
-            expect(drawn.map(box_of)).toEqual([...slot(50, 150, 94, 'selected'), ...slot(150, 250, 78, 'unselected')]);
+            // A take stops the shared gap short of its end, as a clip does.
+            expect(take_quads(rects, true).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1));
+            const [fill, ...lines] = slot(150, 249, 78, 15, false, 1);
+            const strip = [150, 93, 249, 94, take_ink(false).fillAlpha];
+            expect(take_quads(rects).map(box_of)).toEqual([fill, strip, ...lines]);
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
+        });
+
+        it('draws the selected take with a line of 2 device px and the others of 1 at ratio 2', async () => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+
+            const { rects } = await render(tracks(), 320);
+
+            expect(take_quads(rects, true).map(box_of)).toEqual(slot(100, 298, 188, 30, true, 2));
+            const [fill, ...lines] = slot(300, 498, 156, 30, false, 1);
+            const strip = [300, 186, 498, 188, take_ink(false).fillAlpha];
+            expect(take_quads(rects).map(box_of)).toEqual([fill, strip, ...lines]);
+        });
+
+        it('draws the chosen take of a dark lane in the track colour and veils the others', async () => {
+            applyShippedTheme('dark');
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+
+            const { rects } = await render(tracks(), 160);
+
+            const palette = readTimelinePalette();
+            const chosen = palette.takeInk('#336699', true);
+            const other = palette.takeInk('#336699', false);
+            expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 149, 109, 0.65]]);
+            // The other take's veil, and the same veil on the strip under it.
+            expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([
+                [150, 78, 249, 93, 0.6],
+                [150, 93, 249, 94, 0.6],
+            ]);
+            expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1).slice(1));
+            expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 249, 78, 15, false, 1).slice(1));
+        });
+
+        // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
+        // wherever the rows leave a whole pixel there. Take 0 has none.
+        it.each([
+            { height: 40, dpr: 1, strips: [[75, 72, 124, 73]] },
+            {
+                height: 40,
+                dpr: 1.5,
+                strips: [
+                    [225, 118, 373, 119],
+                    [113, 108, 186, 109],
+                ],
+            },
+            {
+                height: 40,
+                dpr: 2,
+                strips: [
+                    [300, 156, 498, 159],
+                    [150, 143, 248, 145],
+                ],
+            },
+            { height: 64, dpr: 1, strips: [[75, 80, 124, 81]] },
+            {
+                height: 64,
+                dpr: 1.5,
+                strips: [
+                    [225, 142, 373, 143],
+                    [113, 120, 186, 121],
+                ],
+            },
+            {
+                height: 64,
+                dpr: 2,
+                strips: [
+                    [300, 188, 498, 191],
+                    [150, 159, 248, 161],
+                ],
+            },
+        ])('veils the strips between takes on a $height px row at ratio $dpr', async ({ height, dpr, strips }) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            // All chosen, so that only a strip is drawn in the veil of a take that is not.
+            const takes = [take('Take A', 2, 6, true), take('Take B', 6, 10, true), take('Take C', 3, 5, true)];
+            mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
+
+            const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
+
+            const veil = take_ink(false);
+            expect(veil.fill.rgba).not.toEqual(take_ink(true).fill.rgba);
+            const veiled = rects_in(rects, veil.fill.rgba, veil.fillAlpha);
+            expect(veiled.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2])).toEqual(strips);
+            for (const box of rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha)) {
+                for (const strip of veiled) {
+                    const apart = strip.y2 <= box.y1 || strip.y1 >= box.y2 || strip.x2 <= box.x1 || strip.x1 >= box.x2;
+                    expect(apart).toBe(true);
+                }
+            }
+        });
+
+        it('draws no strip under a single take', async () => {
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 2, 6, true)], activeCompRegions: [] }],
+            };
+
+            const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height: 64 }], 160);
+
+            expect(rects_in(rects, take_ink(false).fill.rgba, take_ink(false).fillAlpha)).toEqual([]);
+        });
+
+        describe.each([1, 1.5, 2])('a shortened take name at ratio %d', (dpr) => {
+            it.each([19, 37.3, 64])(
+                'keeps one label texture through fractional scrolls at %d px a beat',
+                async (pixelsPerBeat) => {
+                    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+                    // No spaces, so that no cut is trimmed back and each px of room is a letter.
+                    const name = 'Vocal_comp_pass_'.repeat(30);
+                    mocks.takeLanes = {
+                        lanes: [
+                            { id: 'lane-t', trackId: 't', takes: [take(name, 3, 4.2, false)], activeCompRegions: [] },
+                        ],
+                    };
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 1600;
+                    canvas.height = 160;
+                    const handles = install_webgpu_mocks(canvas);
+                    const renderer = await createWebGpuRenderer(canvas);
+                    if (!renderer) {
+                        throw new Error('expected WebGPU renderer');
+                    }
+                    label_metrics.per_char_css_px = 1;
+
+                    try {
+                        for (let step = 0; step < 50; step += 1) {
+                            const viewportStartBeat = (step * 0.29) / pixelsPerBeat;
+                            renderer.render({
+                                ...create_test_model(),
+                                tracks: [{ ...track_of('t', 0, []), height: 64 }],
+                                pixelsPerBeat,
+                                viewportStartBeat,
+                            });
+                        }
+                    } finally {
+                        label_metrics.per_char_css_px = 0;
+                    }
+
+                    // The take's beats, short of the shared gap and of the 4 px held at the end of a name.
+                    const gap = Math.max(1, Math.round(dpr)) / dpr;
+                    const room = Math.floor((4.2 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
+                    const rasters = handles.labelFillText.mock.calls
+                        .map(([text]) => String(text))
+                        .filter((text) => text.startsWith('Vocal'));
+                    expect(rasters).toEqual([`${name.slice(0, room - 1)}\u2026`]);
+                }
+            );
+        });
+
+        it('ends a long take name inside its box', async () => {
+            const name = 'Vocal_comp_pass_'.repeat(30);
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take(name, 3, 7.3, false)], activeCompRegions: [] }],
+            };
+            label_metrics.per_char_css_px = 1;
+
+            try {
+                const track = { ...track_of('t', 0, []), height: 64 };
+                const { handles, rects } = await render([track], 96, { pixelsPerBeat: 37.3 });
+
+                // The take's name is the only label, so the only quad.
+                const quad = handles.textQuadWrites.at(-1)!;
+                expect(quad).toHaveLength(24);
+                const xs = Array.from({ length: 6 }, (_unused, vertex) => ((quad[vertex * 4]! + 1) / 2) * 1600);
+                const boxLeft = Math.min(...take_quads(rects).map((rect) => rect.x1));
+                const boxRight = Math.max(...take_quads(rects).map((rect) => rect.x2));
+                expect(Math.min(...xs)).toBeGreaterThan(boxLeft);
+                expect(Math.max(...xs)).toBeLessThanOrEqual(boxRight);
+            } finally {
+                label_metrics.per_char_css_px = 0;
+            }
+        });
+
+        it.each([1, 1.5, 2])('ends a take where its clip ends at ratio %d', async (dpr) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 2, 6, true)], activeCompRegions: [] }],
+            };
+
+            const track = { ...track_of('t', 0, [clip_at('c', 2, 6)]), height: 64 };
+            const { rects } = await render([track], 96 * dpr);
+
+            // The clip's body starts on beat 2 at the head of the row; its top line stops short for the corner.
+            const atHead = rects.filter((rect) => rect.x1 === Math.round(2 * 25 * dpr) && rect.y1 < 4 * dpr);
+            const clipRight = Math.max(...atHead.map((rect) => rect.x2));
+            // Beat 6 at 25 px a beat, short by the gap of at least one device px.
+            expect(clipRight).toBe(Math.round(6 * 25 * dpr) - Math.max(1, Math.round(dpr)));
+            expect(Math.max(...take_quads(rects, true).map((rect) => rect.x2))).toBe(clipRight);
+        });
+
+        it('lays a take on whole device pixels after the scroll', async () => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.5 });
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 0, 4, false)], activeCompRegions: [] }],
+            };
+            const track = { ...track_of('t', 0, []), height: 40 };
+
+            const { rects } = await render([track], 180, { scrollY: 1 });
+
+            const [fill] = take_quads(rects);
+            // createCanvasRenderer.spec pins the same box for this row, ratio and scroll.
+            expect([fill!.y1, fill!.y2]).toEqual([32, 55]);
+        });
+
+        it.each([1, 2])('draws a take with no width yet as one line from its start at ratio %d', async (dpr) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 2, 2, true)], activeCompRegions: [] }],
+            };
+
+            const { rects } = await render(tracks(), 160 * dpr);
+
+            const marks = rects_in(rects, take_ink(true).line.rgba, 1);
+            expect(marks.map((rect) => [rect.x1, rect.x2])).toEqual([[50 * dpr, 50 * dpr + dpr]]);
+        });
+
+        it('asks for each take name once a frame and draws what it was given', async () => {
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+            mocks.acquired.length = 0;
+
+            const { handles } = await render(tracks(), 160);
+
+            expect(mocks.acquired.filter((text) => text.startsWith('Take '))).toEqual(['Take A', 'Take B']);
+            expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual(
+                expect.arrayContaining(['Take A', 'Take B'])
+            );
+            // The empty row's hint, the clip's name and the two takes', each drawn.
+            expect(new Set(handles.boundTextureIds).size).toBe(4);
+        });
+
+        it('gives the hint to the next empty row when the first one holds takes', async () => {
+            mocks.takeLanes = { lanes: [lane_on('above')] };
+
+            const { handles } = await render([track_of('above', 0, []), track_of('below', 1, [])], 96);
+
+            const texts = handles.labelFillText.mock.calls.map(([text]) => String(text));
+            expect(texts.filter((text) => text.startsWith('Drop audio'))).toHaveLength(1);
+            // The first label drawn is the hint, its baseline 4 px under the middle of the second row.
+            const top = handles.textQuadWrites.at(-1)![1]!;
+            expect(Math.round(((1 - top) / 2) * 96)).toBe(48 + 48 / 2 + 4 - CLIP_LABEL_ASCENT_CSS_PX);
+        });
+
+        // The strips each row leaves room for, by take count.
+        describe.each([
+            { height: 25, strips: { 1: 0, 3: 2, 12: 0 } },
+            { height: 40, strips: { 1: 0, 3: 1, 12: 7 } },
+            { height: 80, strips: { 1: 0, 3: 2, 12: 11 } },
+        ])('on a $height px lane', ({ height, strips }) => {
+            it.each([1, 3, 12] as const)(
+                'keeps all %d takes inside it, and names them only where one fits',
+                async (count) => {
+                    const takes = Array.from({ length: count }, (_unused, index) => take(`Take ${index}`, 2, 6, false));
+                    mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
+
+                    const { handles, rects } = await render(
+                        [track_of('above', 0, []), { ...track_of('t', 1, []), height }],
+                        160
+                    );
+
+                    // A fill and four border lines a take, and the strips, on a lane that starts below a
+                    // 48 px track.
+                    const drawn = take_quads(rects);
+                    expect(drawn).toHaveLength(count * 5 + strips[count]);
+                    expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48);
+                    expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
+                    expect(drawn.every((rect) => rect.y2 > rect.y1)).toBe(true);
+                    const named = handles.labelFillText.mock.calls.filter(([text]) => String(text).startsWith('Take '));
+                    // Takes share the lane under the 18 px of the clip's name; a name needs 14 px.
+                    const rowHeight = Math.min(16, Math.max(6, height - 20) / count);
+                    expect(named).toHaveLength(rowHeight >= 14 ? count : 0);
+                }
+            );
+        });
+
+        describe.each([1, 1.5, 2])('with 100 takes at DPR %s', (dpr) => {
+            it.each([18.75, 40])('draws every take a device pixel or more, inside a %d px lane', async (height) => {
+                Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+                const takes = Array.from({ length: 100 }, (_unused, index) => take(`Take ${index}`, 2, 6, false));
+                mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
+
+                const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
+
+                const drawn = take_quads(rects);
+                expect(drawn).toHaveLength(500);
+                // The decoded positions are rounded to a thousandth of a pixel.
+                const slack = 2e-3;
+                expect(Math.min(...drawn.map((rect) => rect.y2 - rect.y1))).toBeGreaterThanOrEqual(1 - slack);
+                expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48 * dpr - slack);
+                expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual((48 + height) * dpr + slack);
+            });
         });
 
         it('draws an active comp region in the comp ink over its beats, after the clips', async () => {
@@ -2830,7 +3463,7 @@ describe('createWebGpuRenderer frame composition', () => {
             const { handles, rects } = await render(tracks(), 160);
 
             const palette = readTimelinePalette();
-            expect(rects_in(rects, palette.textPrimary.rgba)).toEqual([]);
+            expect([...take_quads(rects, true), ...take_quads(rects)]).toEqual([]);
             expect(rects_in(rects, palette.comp.rgba)).toEqual([]);
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).not.toContain('Take A');
@@ -2902,8 +3535,8 @@ describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () 
                             audioBufferId: undefined,
                             isInlineEditing: true,
                             midiNotes: [
-                                { id: 'a', pitch: 60, startBeat: 0, duration: 1 },
-                                { id: 'b', pitch: 62, startBeat: 2, duration: 1 },
+                                { id: 'a', pitch: 60, velocity: 100, startBeat: 0, duration: 1 },
+                                { id: 'b', pitch: 62, velocity: 100, startBeat: 2, duration: 1 },
                             ],
                         })
                     );
@@ -2928,11 +3561,15 @@ describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () 
                     (rect) => rect.y1 >= row * height * dpr && rect.y2 <= (row + 1) * height * dpr
                 );
             // One waveform quad per peak bin, at most 2000 bins to a clip.
-            const waveform_quads = Math.min(width, 2000) - 4;
+            // A clip is drawn 1 px short of its end.
+            const waveform_quads = Math.min(width - 1, 2000) - 4;
             const short_rows = tracks
                 .map((_, row) => row)
                 .filter((row) => row !== inline_row && in_row(row, '#336699').length < waveform_quads);
             expect(short_rows).toEqual([]);
+            // And no clip is cut into more bins than the cap, however wide it is.
+            const most = Math.max(...tracks.map((_, row) => (row === inline_row ? 0 : in_row(row, '#336699').length)));
+            expect(most).toBeLessThanOrEqual(2000);
             expect(in_row(inline_row, '#446688').filter((rect) => rect.upright)).toHaveLength(2);
             expect(in_row(faded_row, '#336699').filter((rect) => !rect.upright)).toHaveLength(1);
         }
@@ -3018,6 +3655,7 @@ describe('createWebGpuRenderer vertex budget', () => {
         const notes = Array.from({ length: 10 }, (_, index) => ({
             id: `note-${index}`,
             pitch: 60 + index,
+            velocity: 100,
             startBeat: index,
             duration: 0.5,
         }));
@@ -3096,7 +3734,7 @@ describe('createWebGpuRenderer vertex budget', () => {
     });
 
     it('keeps the takes of a visible row and the playhead past the ceiling', async () => {
-        const takes = [0, 1].map((index) => ({
+        const takes = [0, 1, 2].map((index) => ({
             id: `take-${index}`,
             clipId: 'c',
             name: `take-${index}`,
@@ -3109,7 +3747,9 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const rects = draw(mixed_rows());
 
-        expect(rects.filter((rect) => Math.abs(rect.alpha - TAKE_FILL_ALPHA.unselected) < 1e-6)).toHaveLength(2);
+        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', false);
+        // Three fills and the one strip this row has room for.
+        expect(rects_in(rects, fill.rgba, fillAlpha)).toHaveLength(4);
         // The playhead line.
         expect(rects_in(rects, readTimelinePalette().playhead.rgba, 1)).toHaveLength(1);
     });
@@ -3134,7 +3774,22 @@ describe('createWebGpuRenderer vertex budget', () => {
         const rects = draw(mixed_rows(), { selectedClipIds: ['first'] });
 
         const ring = rects_in(rects, readTimelinePalette().lit.rgba, 1);
-        expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 1, x2: 400, y2: 2.5 }));
+        expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 2, x2: 399, y2: 2.5 }));
+    });
+
+    it('draws from the buffer it last wrote once a frame outgrows the first', async () => {
+        const { handles, draw } = await renderer_on(1728, 960);
+
+        draw(audio_rows(24), { pixelsPerBeat: 108 });
+
+        const written = handles.writeBuffer.mock.calls
+            .map((call: unknown[]) => call[0] as { bufferIndex: number })
+            .filter((buffer) => buffer.bufferIndex !== 1)
+            .at(-1)!;
+        const rectBinds = handles.passLog.filter((step) => step[0] === 'buffer' && step[1] !== 1);
+        expect(written.bufferIndex).toBeGreaterThan(1);
+        expect(rectBinds.length).toBeGreaterThan(0);
+        expect(rectBinds.every((step) => step[1] === written.bufferIndex)).toBe(true);
     });
 
     it('gives lane text slots of its own, so clip names keep all 512', async () => {
@@ -3157,6 +3812,8 @@ describe('createWebGpuRenderer vertex budget', () => {
 });
 
 describe('createWebGpuRenderer rows, outlines and playhead', () => {
+    afterEach(removeShippedTheme);
+
     const frame = async (tracks: TrackRenderModel[], view: Partial<TimelineRenderModel> = {}) => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;
@@ -3183,26 +3840,26 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             )
             .map((rect) => [rect.x1, rect.y1, rect.x2, rect.y2]);
 
-    // Beats 2 to 6 at 25 px a beat on a 40 px row: the body is x 50 to 150, y 1 to 38.
+    // Beats 2 to 6 at 25 px a beat on a 40 px row: the body is x 50 to 149, its end less the gap, y 1 to 38.
     const rounded_rows = [
         {
             dpr: 1,
-            box: { left: 50, right: 150 },
-            top: [[51, 1, 149, 2]],
-            middle: [50, 2, 150, 37],
-            bottom: [[51, 37, 149, 38]],
+            box: { left: 50, right: 149 },
+            top: [[51, 1, 148, 2]],
+            middle: [50, 2, 149, 37],
+            bottom: [[51, 37, 148, 38]],
         },
         {
             dpr: 2,
-            box: { left: 100, right: 300 },
+            box: { left: 100, right: 298 },
             top: [
-                [102, 2, 298, 3],
-                [101, 3, 299, 4],
+                [102, 2, 296, 3],
+                [101, 3, 297, 4],
             ],
-            middle: [100, 4, 300, 74],
+            middle: [100, 4, 298, 74],
             bottom: [
-                [101, 74, 299, 75],
-                [102, 75, 298, 76],
+                [101, 74, 297, 75],
+                [102, 75, 296, 76],
             ],
         },
     ];
@@ -3249,8 +3906,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
                 type: 'midi',
                 audioBufferId: undefined,
                 midiNotes: [
-                    { id: 'lo', pitch: 60, startBeat: 0, duration: 1 },
-                    { id: 'hi', pitch: 64, startBeat: 2, duration: 1 },
+                    { id: 'lo', pitch: 60, velocity: 100, startBeat: 0, duration: 1 },
+                    { id: 'hi', pitch: 64, velocity: 100, startBeat: 2, duration: 1 },
                 ],
             });
 
@@ -3266,8 +3923,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
     });
 
     it('leaves a clip no wider than two corner radii square', async () => {
-        // 0.16 beats at 25 px a beat: the clip spans x 50 to 54.
-        const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.16, audioBufferId: undefined });
+        // 0.2 beats at 25 px a beat, less the 1 px gap: the clip spans x 50 to 54.
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.2, audioBufferId: undefined });
 
         const { rects } = await frame([one_clip_track(0, 40, clip)]);
 
@@ -3283,7 +3940,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         ...changes,
     });
 
-    it('writes a muted folder row and then only the hint, once, on the first empty row whose clips play', async () => {
+    it('writes only the hint, once, on the first empty row whose clips play, and nothing on a folder', async () => {
         const { inks } = await frame([
             empty_row(0, { name: 'Drums', kind: 'folder', muted: true }),
             empty_row(1, { name: 'Group', kind: 'bus' }),
@@ -3292,10 +3949,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         ]);
 
         const palette = readTimelinePalette();
-        expect(inks).toEqual([
-            { text: 'MUTED  ·  DRUMS', color: palette.textSecondary.css },
-            { text: 'Drop audio/MIDI here or use Draw tool', color: palette.textTertiary.css },
-        ]);
+        expect(inks).toEqual([{ text: 'Drop audio/MIDI here or use Draw tool', color: palette.textTertiary.css }]);
     });
 
     it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
@@ -3305,24 +3959,120 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
             const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
 
-            // The body is x 50 to 150, y 1 to 38; the ring is 1.5 px of it.
+            // The body is x 50 to 149, y 1 to 38; the ring is 1.5 px of it.
             const palette = readTimelinePalette();
             let dash = 'isGhost' in kind ? palette.ghost.rgba : palette.linked.rgba;
             if ('generating' in kind) {
                 dash = palette.clipInk('#336699', 'selected').edge.rgba;
             }
+            // The ring follows the rounded corner: its first row starts a px in, the next at the side.
             const ring = rects_in(rects, lit(), 1);
-            expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 1, x2: 150, y2: 2.5 }));
+            expect(ring).toContainEqual(expect.objectContaining({ x1: 51, y1: 1, x2: 148, y2: 2 }));
+            expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 2, x2: 149, y2: 2.5 }));
+            expect(ring.every((rect) => rect.x1 >= 50 && rect.x2 <= 149 && rect.y1 >= 1 && rect.y2 <= 38)).toBe(true);
+            expect(ring.some((rect) => rect.x1 === 50 && (rect.y1 === 1 || rect.y2 === 38))).toBe(false);
             const dashes = rects_in(rects, dash, 1).filter((rect) => rect.y2 - rect.y1 <= 4 || rect.x2 - rect.x1 <= 4);
             expect(dashes.length).toBeGreaterThan(0);
             for (const rect of dashes) {
                 expect(rect.x1).toBeGreaterThanOrEqual(51.5);
-                expect(rect.x2).toBeLessThanOrEqual(148.5);
+                expect(rect.x2).toBeLessThanOrEqual(147.5);
                 expect(rect.y1).toBeGreaterThanOrEqual(2.5);
                 expect(rect.y2).toBeLessThanOrEqual(36.5);
             }
         }
     );
+
+    it('rings all four sides of a selected clip and draws both resize handles', async () => {
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined });
+
+        const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
+
+        // The body is x 50 to 149, y 1 to 38; the ring is 1.5 px of it, and follows the corner rows.
+        const shape = ({ x1, y1, x2, y2 }: DecodedRect) => [x1, y1, x2, y2];
+        expect(rects_in(rects, lit(), 1).map(shape)).toEqual(
+            expect.arrayContaining([
+                [51, 1, 148, 2],
+                [50, 2, 149, 2.5],
+                [50, 36.5, 149, 37],
+                [51, 37, 148, 38],
+                [50, 2.5, 51.5, 36.5],
+                [147.5, 2.5, 149, 36.5],
+            ])
+        );
+        // Each handle is 4 px wide, two fifths of the body tall, 1 px in from its end.
+        expect(rects_in(rects, lit(), 0.8).map(shape)).toEqual([
+            [51, 12.1, 55, 26.9],
+            [144, 12.1, 148, 26.9],
+        ]);
+    });
+
+    // A dark theme's ring is the lit light brought down, or back towards it on a body as bright as this.
+    it('rings a selected white clip in its own ring ink, not the lit light, in the dark theme', async () => {
+        applyShippedTheme('dark');
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, color: '#ffffff' });
+
+        const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
+
+        const { ring } = readTimelinePalette().clipInk('#ffffff', 'selected');
+        expect(ring.rgba).not.toEqual(lit());
+        expect(rects_in(rects, ring.rgba, 1)).toContainEqual(expect.objectContaining({ x1: 50, y1: 2, x2: 149 }));
+        expect(rects_in(rects, lit())).toEqual([]);
+    });
+
+    it('keeps the pulse and dashes of a generating clip in their own ink in the dark theme', async () => {
+        applyShippedTheme('dark');
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, generating: true });
+
+        const { rects } = await frame([one_clip_track(0, 40, clip)], {});
+
+        const { mark, edge } = readTimelinePalette().clipInk('#336699', 'rest');
+        expect(mark.rgba).not.toEqual(edge.rgba);
+        expect(rects_in(rects, mark.rgba).length).toBeGreaterThan(4);
+        expect(rects_in(rects, edge.rgba)).toEqual([]);
+    });
+
+    it('marches the dashes of a generating clip around it, as the dashed path of Canvas runs', async () => {
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, generating: true });
+        const clock = vi.spyOn(performance, 'now');
+        const dashes_at = async (now: number) => {
+            clock.mockReturnValue(now);
+            const { rects } = await frame([one_clip_track(0, 40, clip)], {});
+            const ink = rects_in(rects, readTimelinePalette().clipInk('#336699', 'rest').edge.rgba, 1);
+            const whole = (length: number) => Math.abs(length - 4) < 1e-3;
+            return {
+                top: ink.filter((r) => r.y1 === 1 && whole(r.x2 - r.x1)).map((r) => r.x1),
+                bottom: ink.filter((r) => r.y2 === 38 && whole(r.x2 - r.x1)).map((r) => r.x1),
+                right: ink.filter((r) => r.x2 === 149 && whole(r.y2 - r.y1)).map((r) => r.y1),
+                left: ink.filter((r) => r.x1 === 50 && whole(r.y2 - r.y1)).map((r) => r.y1),
+            };
+        };
+
+        // 100 ms at 20 px a second.
+        const before = await dashes_at(1000);
+        const after = await dashes_at(1100);
+        clock.mockRestore();
+
+        // One pattern runs round the 99 by 37 px outline: 4 px dashes every 8 px, 20 px along at 1 s,
+        // carried over each corner.
+        const every8 = (first: number, count: number, step = 8) =>
+            Array.from({ length: count }, (_unused, index) => first + index * step);
+        const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
+        expect(sorted(before.top)).toEqual(every8(54, 12));
+        expect(sorted(before.right)).toEqual(every8(2, 5));
+        expect(sorted(before.bottom)).toEqual(every8(53, 12));
+        expect(sorted(before.left)).toEqual(every8(1, 5));
+
+        for (const [side, step] of [
+            ['top', 2],
+            ['right', 2],
+            ['bottom', -2],
+            ['left', -2],
+        ] as const) {
+            const moved = before[side].map((at) => at + step);
+            expect(moved.filter((at) => after[side].includes(at)).length, side).toBeGreaterThan(0);
+            expect(after[side], side).not.toEqual(before[side]);
+        }
+    });
 
     it.each([
         // 32 px a beat on a 400 px canvas. Seams 16 px apart: 24 of them, seven dashes down 37 px.
@@ -3348,8 +4098,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
     it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
         'draws only the ring on a selected 2 px clip with %o',
         async (kind) => {
-            // 0.08 beats at 25 px a beat: the clip spans x 50 to 52.
-            const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.08, audioBufferId: undefined, ...kind });
+            // 0.12 beats at 25 px a beat, less the 1 px gap: the clip spans x 50 to 52.
+            const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.12, audioBufferId: undefined, ...kind });
 
             const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
 
@@ -3368,7 +4118,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
         const { inks } = await frame([{ ...one_clip_track(0, 40, clip), muted: true }]);
 
-        const ink = readTimelinePalette().clipNameInk(false, true).css;
+        const ink = readTimelinePalette().clipNameInk(true).css;
         expect(inks).toContainEqual({ text: 'Generating...', color: ink });
     });
 
@@ -3405,5 +4155,640 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         });
         expect(rects.at(-1)).toEqual(rects_in(rects, playhead.rgba, 1)[0]);
         set_device_pixel_ratio(original_device_pixel_ratio);
+    });
+});
+
+describe('createWebGpuRenderer clips overlapping in a row', () => {
+    const clip_at = (name: string, startBeat: number, endBeat: number, changes: Partial<ClipRenderModel> = {}) =>
+        full_width_clip(name, { startBeat, endBeat, audioBufferId: undefined, ...changes });
+
+    /** Draw one 40 px row of clips at 25 px a beat on a 400 px canvas. */
+    const draw_row = async (clips: ClipRenderModel[], drawnClips?: ClipRenderModel[]) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({
+            ...create_test_model(),
+            tracks: [one_clip_track(0, 40, clips[0]!)].map((track) => ({ ...track, clips, drawnClips })),
+        });
+        return { handles, rects: decode_rects(handles, canvas) };
+    };
+
+    /** The body quads between the top line and the foot, as x range and alpha. */
+    const bodies_of = (rects: DecodedRect[], clip = '#336699') => {
+        const top = readTimelinePalette().clipInk(clip, 'rest').bodyTop.rgba;
+        return rects_in(rects, top)
+            .filter((rect) => rect.y1 === 2 && rect.y2 === 37)
+            .map(({ x1, x2, alpha }) => [x1, x2, Math.round(alpha * 100) / 100]);
+    };
+
+    const slopes = (rects: DecodedRect[]) => rects_in(rects, content_ink('#336699'), 1).filter((rect) => !rect.upright);
+
+    it('draws both fade lines of a crossfade, the later body see-through over the earlier fade-out', async () => {
+        const { rects } = await draw_row([
+            clip_at('a', 0, 5, { fadeOutBeats: 1 }),
+            clip_at('b', 4, 8, { fadeInBeats: 1 }),
+        ]);
+
+        expect(slopes(rects)).toHaveLength(2);
+        expect(bodies_of(rects).filter(([x1]) => x1! >= 100)).toEqual([
+            [100, 125, 0.55],
+            [125, 199, 1],
+        ]);
+    });
+
+    it('takes a clip inside another down to 55% over its whole length, with no gap at its end', async () => {
+        const { rects } = await draw_row([clip_at('outer', 0, 8), clip_at('inner', 2, 4)]);
+
+        expect(bodies_of(rects)).toEqual([
+            [0, 199, 1],
+            [50, 100, 0.55],
+        ]);
+    });
+
+    it('covers each of three clips on one spot once', async () => {
+        const { rects } = await draw_row([clip_at('a', 0, 4), clip_at('b', 0, 4), clip_at('c', 0, 4)]);
+
+        expect(bodies_of(rects)).toEqual([
+            [0, 99, 1],
+            [0, 99, 0.55],
+            [0, 99, 0.55],
+        ]);
+    });
+
+    it('draws a clip that lies on a folder row, as Canvas does', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const track = one_clip_track(0, 40, clip_at('on folder', 2, 6));
+
+        renderer.render({ ...create_test_model(), tracks: [{ ...track, kind: 'folder' }] });
+
+        expect(bodies_of(decode_rects(handles, canvas))).toEqual([[50, 149, 1]]);
+    });
+
+    it('draws a dragged clip after the clip it lies on, see-through over it', async () => {
+        const dragged = clip_at('dragged', 2, 6);
+        const under = clip_at('under', 0, 5);
+
+        const { handles, rects } = await draw_row([dragged, under], [under, dragged]);
+
+        expect(bodies_of(rects)).toEqual([
+            // No gap after 'under': the dragged clip covers its end.
+            [0, 125, 1],
+            [50, 125, 0.55],
+            [125, 149, 1],
+        ]);
+        expect(handles.labelFillText.mock.calls.map((call) => call[0])).toEqual(['under', 'dragged']);
+    });
+
+    it('splits the body on one whole device pixel and lays the top line solid across it', async () => {
+        set_device_pixel_ratio(1.25);
+        const { rects } = await draw_row([clip_at('a', 0, 4.2), clip_at('b', 1.1, 8)]);
+        const palette = readTimelinePalette().clipInk('#336699', 'rest');
+
+        const later = rects_in(rects, palette.bodyTop.rgba).filter((rect) => rect.x1 >= 34);
+        const seam = later.filter((rect) => Math.abs(rect.alpha - 0.55) < 1e-6).map((rect) => rect.x2);
+        expect(Math.max(...seam)).toBe(131);
+        expect(later.some((rect) => rect.x1 === 131 && rect.alpha === 1)).toBe(true);
+        const line = rects_in(rects, palette.edge.rgba).filter((rect) => rect.x2 > 200);
+        expect(line.every((rect) => rect.alpha === 1)).toBe(true);
+        // The later clip's own line, from its start at device x 34, over the covered part too.
+        const over = rects_in(rects, palette.edge.rgba).filter((rect) => rect.x1 >= 34);
+        expect(over.length).toBeGreaterThan(0);
+        expect(over.every((rect) => rect.alpha === 1)).toBe(true);
+        set_device_pixel_ratio(1);
+    });
+
+    it('fits a covered name before the clip above, and drops one whose start is covered', async () => {
+        // 6 px a character, so the covered name is longer than the 38 px left to it.
+        label_metrics.per_char_css_px = 6;
+        const { handles } = await draw_row([clip_at('covered long name', 0, 8), clip_at('above', 2, 4)]);
+        const rasterised = () => handles.labelFillText.mock.calls.map((call) => call[0] as string);
+
+        expect(rasterised()).toEqual(['cover…', 'above']);
+        expect(handles.labelFillText.mock.calls[0]![3]).toBeLessThanOrEqual(38);
+
+        const hidden = await draw_row([clip_at('hidden', 2, 8), clip_at('cover', 1, 4)]);
+        expect(hidden.handles.labelFillText.mock.calls.map((call) => call[0])).toEqual(['cover']);
+        label_metrics.per_char_css_px = 0;
+    });
+});
+
+describe('createWebGpuRenderer cuts down the sides of a covering clip', () => {
+    const clip_at = (name: string, startBeat: number, endBeat: number, changes: Partial<ClipRenderModel> = {}) =>
+        full_width_clip(name, { startBeat, endBeat, audioBufferId: undefined, ...changes });
+
+    afterEach(() => set_device_pixel_ratio(1));
+
+    const draw = async (track: TrackRenderModel, changes: Partial<TimelineRenderModel> = {}) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 160;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({ ...create_test_model(), tracks: [track], ...changes });
+        return decode_rects(handles, canvas);
+    };
+
+    const row_of = (clips: ClipRenderModel[], drawnClips?: ClipRenderModel[]): TrackRenderModel => ({
+        ...one_clip_track(0, 40, clips[0]!),
+        clips,
+        drawnClips,
+    });
+
+    /** The quads in this ground that stand the height of a clip body, as [left, width, alpha]. */
+    const cuts_in = (rects: DecodedRect[], dpr = 1, ground: Rgba = readTimelinePalette().lane.rgba) =>
+        rects_in(rects, ground)
+            .filter((rect) => rect.y1 === dpr && rect.y2 === 38 * dpr)
+            .map((rect) => [rect.x1, device_px(rect.x2 - rect.x1), rect.alpha]);
+
+    it.each([
+        {
+            case: 'a short clip inside a long one',
+            spans: [
+                [0, 8],
+                [2, 4],
+            ],
+            cuts: [
+                [50, 1, 1],
+                [99, 1, 1],
+            ],
+        },
+        {
+            case: 'a crossing pair',
+            spans: [
+                [0, 5],
+                [4, 8],
+            ],
+            cuts: [[100, 1, 1]],
+        },
+        {
+            case: 'neighbours',
+            spans: [
+                [0, 4],
+                [4, 8],
+            ],
+            cuts: [],
+        },
+        {
+            case: 'three on one spot',
+            spans: [
+                [0, 4],
+                [0, 4],
+                [0, 4],
+            ],
+            cuts: [
+                [0, 1, 1],
+                [0, 1, 1],
+            ],
+        },
+        {
+            case: 'a clip ending with the one under it',
+            spans: [
+                [0, 4],
+                [2, 4],
+            ],
+            cuts: [[50, 1, 1]],
+        },
+        {
+            case: 'a clip starting with the longer one under it',
+            spans: [
+                [0, 8],
+                [0, 4],
+            ],
+            cuts: [
+                [0, 1, 1],
+                [99, 1, 1],
+            ],
+        },
+        {
+            case: 'a longer clip drawn over a shorter one',
+            spans: [
+                [2, 4],
+                [0, 8],
+            ],
+            cuts: [],
+        },
+        {
+            case: 'a clip under 4 CSS px wide',
+            spans: [
+                [0, 8],
+                [2, 2.12],
+            ],
+            cuts: [[50, 1, 1]],
+        },
+    ])('cuts $case only over the clips drawn before', async ({ spans, cuts }) => {
+        const clips = spans.map(([start, end], index) => clip_at(`c${index}`, start!, end!));
+
+        expect(cuts_in(await draw(row_of(clips)))).toEqual(cuts);
+    });
+
+    it.each([
+        { case: 'just under', dpr: 1, endBeat: 2.04, cuts: [] },
+        { case: 'exactly', dpr: 1, endBeat: 2.08, cuts: [[50, 1, 1]] },
+        { case: 'just under', dpr: 2, endBeat: 2.06, cuts: [] },
+        { case: 'exactly', dpr: 2, endBeat: 2.08, cuts: [[100, 2, 1]] },
+    ])('cuts the left side only from a clip 2 CSS px wide: $case at ratio $dpr', async ({ dpr, endBeat, cuts }) => {
+        set_device_pixel_ratio(dpr);
+
+        const rects = await draw(row_of([clip_at('under', 0, 8), clip_at('narrow', 2, endBeat)]));
+
+        expect(cuts_in(rects, dpr)).toEqual(cuts);
+    });
+
+    it.each([
+        {
+            dpr: 1,
+            cuts: [
+                [37, 1, 1],
+                [72, 1, 1],
+            ],
+        },
+        {
+            dpr: 2,
+            cuts: [
+                [74, 2, 1],
+                [145, 2, 1],
+            ],
+        },
+    ])('lays each cut on whole device pixels inside the clip at ratio $dpr', async ({ dpr, cuts }) => {
+        set_device_pixel_ratio(dpr);
+        const clips = [clip_at('outer', 0, 8), clip_at('inner', 1.37, 2.7)];
+
+        const rects = await draw(row_of(clips), { pixelsPerBeat: 27.3, viewportStartBeat: 0.013 });
+
+        expect(cuts_in(rects, dpr)).toEqual(cuts);
+    });
+
+    it('keeps the cut of a muted selected clip opaque, under its selection ring', async () => {
+        const rects = await draw(row_of([clip_at('a', 0, 8), clip_at('b', 2, 4, { muted: true })]), {
+            selectedClipIds: ['b'],
+        });
+        const { lane, lit } = readTimelinePalette();
+
+        expect(cuts_in(rects)).toEqual([
+            [50, 1, 1],
+            [99, 1, 1],
+        ]);
+        const lastCut = rects.indexOf(rects_in(rects, lane.rgba).at(-1)!);
+        expect(rects.indexOf(rects_in(rects, lit.rgba)[0]!)).toBeGreaterThan(lastCut);
+    });
+
+    it('takes the cut of a dragged clip along', async () => {
+        const dragged = clip_at('dragged', 2, 4);
+        const under = clip_at('under', 0, 8);
+
+        const rects = await draw(row_of([dragged, under], [under, dragged]));
+
+        expect(cuts_in(rects)).toEqual([
+            [50, 1, 1],
+            [99, 1, 1],
+        ]);
+    });
+
+    it('takes the cut along on a generating clip', async () => {
+        const rects = await draw(row_of([clip_at('a', 0, 5), clip_at('b', 4, 8, { generating: true })]));
+
+        expect(cuts_in(rects)).toEqual([[100, 1, 1]]);
+    });
+
+    it('cuts in the ground of a folder row and of a variation row', async () => {
+        const clips = [clip_at('a', 0, 5), clip_at('b', 4, 8)];
+        const { folderLane, folderRow } = readTimelinePalette();
+
+        const folder = await draw({ ...row_of(clips), kind: 'folder' });
+        const variation = await draw({
+            ...row_of([clip_at('main', 0, 1)]),
+            variationLanes: [{ id: 'v', name: 'V', clips }],
+        });
+
+        expect(cuts_in(folder, 1, folderLane.rgba)).toEqual([[100, 1, 1]]);
+        // The 24 px variation row starts under the 40 px track.
+        const inRow = rects_in(variation, folderRow.rgba).filter((rect) => rect.x2 - rect.x1 === 1);
+        expect(inRow.map((rect) => [rect.x1, rect.y1, rect.y2])).toEqual([[100, 41, 62]]);
+    });
+});
+
+describe('createWebGpuRenderer waveform under a name in a short row', () => {
+    beforeEach(load_audible_audio);
+
+    /** The alpha of each waveform column by its left edge, on a 400 px wide row. */
+    const columns_of = async (rowHeight: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({ ...create_test_model(), tracks: [one_clip_track(0, rowHeight, full_width_clip('c'))] });
+        const rects = rects_in(decode_rects(handles, canvas), content_ink('#336699'));
+        return (from: number, to: number) =>
+            rects.filter((rect) => rect.x1 >= from && rect.x2 <= to).map((rect) => Math.round(rect.alpha * 100) / 100);
+    };
+
+    it('thins the columns behind the name and leaves the others whole', async () => {
+        // A 10 px name from x 6: the box ends at 19, fading over its last 6 px.
+        const alphas = await columns_of(24);
+
+        expect(new Set(alphas(2, 13))).toEqual(new Set([0.38]));
+        expect(alphas(13, 19).every((alpha) => alpha > 0.38 && alpha < 1)).toBe(true);
+        expect(new Set(alphas(20, 400))).toEqual(new Set([1]));
+    });
+
+    it('draws every column whole in a 30 px row', async () => {
+        const alphas = await columns_of(30);
+
+        expect(new Set(alphas(0, 400))).toEqual(new Set([1]));
+    });
+});
+
+describe('createWebGpuRenderer content behind the name of a take', () => {
+    beforeEach(load_audible_audio);
+    afterEach(() => {
+        mocks.takeLanes = { lanes: [] };
+        set_device_pixel_ratio(1);
+    });
+
+    const take = (startBeat: number, endBeat: number) => ({
+        id: 'take',
+        clipId: 'c',
+        name: 'Take A',
+        startBeat,
+        endBeat,
+        selected: false,
+    });
+
+    /**
+     * A 64 px row holding one clip under takes of beats 2 to 6. The first take's box is x 50 to 150,
+     * y 46 to 61, and a second stands over it at y 30 to 45.
+     */
+    const draw = async (changes: Partial<ClipRenderModel> = {}, height = 64, dpr = 1, count = 1) => {
+        set_device_pixel_ratio(dpr);
+        const takes = Array.from({ length: count }, () => take(2, 6));
+        mocks.takeLanes = { lanes: [{ id: 'lane', trackId: 'row-0', takes, activeCompRegions: [] }] };
+        const canvas = document.createElement('canvas');
+        canvas.width = 400 * dpr;
+        canvas.height = 80 * dpr;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const clip = full_width_clip('c', changes);
+        renderer.render({ ...create_test_model(), tracks: [one_clip_track(0, height, clip)] });
+        const variant = changes.muted ? 'muted' : 'rest';
+        const ink = readTimelinePalette().clipInk('#336699', variant).content.rgba;
+        return { handles, canvas, rects: rects_in(decode_rects(handles, canvas), ink) };
+    };
+
+    const alphas_at = (rects: DecodedRect[], x: number, y: number) =>
+        rects
+            .filter((rect) => rect.x1 <= x && rect.x2 > x && rect.y1 <= y && rect.y2 > y)
+            .map((rect) => Math.round(rect.alpha * 100) / 100);
+
+    const note = { id: 'n', startBeat: 0, duration: 16, pitch: 60, velocity: 100 };
+
+    it.each([
+        { kind: 'the waveform', changes: {}, whole: 1, thinned: 0.12 },
+        { kind: 'a muted waveform', changes: { muted: true }, whole: 0.8, thinned: 0.1 },
+        { kind: 'a ghost waveform', changes: { isGhost: true }, whole: 0.8, thinned: 0.1 },
+    ])('thins $kind inside the box behind the name and nowhere else', async ({ changes, whole, thinned }) => {
+        const { rects } = await draw(changes);
+
+        // The 10 px name ends at x 66; the box behind it at 69, returning over its last 6 px.
+        const midY = 46;
+        expect(alphas_at(rects, 40.5, midY)).toEqual([whole]);
+        expect(alphas_at(rects, 55.5, midY)).toEqual([thinned]);
+        expect(alphas_at(rects, 66.5, midY)[0]).toBeGreaterThan(thinned);
+        expect(alphas_at(rects, 66.5, midY)[0]).toBeLessThan(whole);
+        expect(alphas_at(rects, 70.5, midY)).toEqual([whole]);
+        // The same column stays whole above the take's box.
+        expect(alphas_at(rects, 55.5, 45)).toEqual([whole]);
+    });
+
+    it('thins the notes behind the name, cutting a long one where the box starts and ends', async () => {
+        // The higher note stretches the pitch window, so the other stands at the foot, behind the name.
+        const high = { ...note, id: 'high', pitch: 84 };
+        const { rects } = await draw({ type: 'midi', midiNotes: [note, high], audioBufferId: undefined });
+        const foot = Math.max(...rects.map((rect) => rect.y2));
+        const y = foot - 0.5;
+
+        expect(y).toBeGreaterThan(46);
+        expect(y).toBeLessThan(61);
+        expect(alphas_at(rects, 40.5, y)).toEqual([1]);
+        expect(alphas_at(rects, 55.5, y)).toEqual([0.12]);
+        expect(alphas_at(rects, 200.5, y)).toEqual([1]);
+    });
+
+    it('thins behind each of two stacked names and not between their boxes', async () => {
+        const { rects } = await draw({}, 64, 1, 2);
+
+        expect(alphas_at(rects, 55.5, 50)).toEqual([0.12]);
+        expect(alphas_at(rects, 55.5, 40)).toEqual([0.12]);
+        expect(alphas_at(rects, 55.5, 45.5)).toEqual([1]);
+    });
+
+    it('thins the loading bars behind the name', async () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(null);
+
+        const { rects } = await draw();
+        // The bars from the box's left side to where it starts to return them.
+        const under = rects.filter((rect) => rect.x1 >= 50 && rect.x2 <= 63);
+        const bars = under.filter((rect) => rect.y1 < 46 && rect.y2 > 46);
+        const above = under.filter((rect) => rect.y2 <= 46);
+        const inBox = under.filter((rect) => rect.y1 >= 46);
+        const alphas = (quads: DecodedRect[]) => new Set(quads.map((rect) => Math.round(rect.alpha * 1000) / 1000));
+
+        // Every bar that reaches the box is cut at its top edge.
+        expect(bars).toEqual([]);
+        expect(inBox.length).toBeGreaterThan(0);
+        expect(alphas(inBox)).toEqual(new Set([0.042]));
+        expect(alphas(above)).toEqual(new Set([0.35]));
+    });
+
+    it('dims nothing of the notes under inline editing', async () => {
+        const midiNotes = Array.from({ length: 24 }, (_unused, index) => ({
+            ...note,
+            id: `n${index}`,
+            pitch: 60 + index,
+        }));
+
+        const { rects } = await draw({ type: 'midi', midiNotes, audioBufferId: undefined, isInlineEditing: true });
+
+        // Notes lie where the name's box is, x 50 to 89 and y 46 to 61.
+        expect(rects.some((rect) => rect.x1 < 89 && rect.y1 < 61 && rect.y2 > 46)).toBe(true);
+        expect(new Set(rects.map((rect) => Math.round(rect.alpha * 100) / 100))).toEqual(new Set([1]));
+    });
+
+    it('dims nothing in a row too low to name the take', async () => {
+        const { rects } = await draw({}, 30);
+
+        expect(new Set(rects.map((rect) => Math.round(rect.alpha * 100) / 100))).toEqual(new Set([1]));
+    });
+
+    it.each([1, 2])('starts a take name where a clip name starts at ratio %d', async (dpr) => {
+        const { handles, canvas } = await draw({ startBeat: 2, endBeat: 6 }, 64, dpr);
+
+        const quads = handles.textQuadWrites.at(-1)!;
+        const lefts = [0, 24].map((at) => Math.round(((quads[at]! + 1) / 2) * canvas.width));
+        expect(lefts).toEqual([56 * dpr, 56 * dpr]);
+    });
+});
+
+describe('createWebGpuRenderer automation line', () => {
+    afterEach(() => {
+        set_device_pixel_ratio(1);
+    });
+
+    it('keeps the envelope 2 CSS px thick however steep it is, as Canvas strokes it', async () => {
+        set_device_pixel_ratio(2);
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 320;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const track: TrackRenderModel = {
+            ...one_clip_track(0, 80, full_width_clip('c', { startBeat: 2, endBeat: 6 })),
+            automationLanes: [
+                {
+                    id: 'pan',
+                    trackId: 'row-0',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    minValue: 0,
+                    maxValue: 1,
+                    color: '#428391',
+                    // A near-vertical step at beat 4, flat either side.
+                    valueAtBeat: (beat) => (beat < 4 ? 0 : 1),
+                },
+            ],
+        };
+
+        renderer.render({ ...create_test_model(), tracks: [track] });
+
+        const envelope = decode_rects(handles, canvas).filter((rect) => rect.rgb.join() === '66,131,145');
+        const rise = envelope.map(({ corners }) => Math.abs(corners[1]![1] - corners[0]![1]));
+        expect(Math.max(...rise)).toBeGreaterThan(20);
+        for (const { corners } of envelope) {
+            // The distance between the two long edges, across the line.
+            const [from, to, under] = corners;
+            const along = [to![0] - from![0], to![1] - from![1]];
+            const across = [under![0] - from![0], under![1] - from![1]];
+            const length = Math.hypot(along[0]!, along[1]!);
+            expect(Math.abs(along[0]! * across[1]! - along[1]! * across[0]!) / length).toBeCloseTo(4, 2);
+        }
+    });
+});
+
+describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
+    afterEach(() => {
+        set_device_pixel_ratio(1);
+        mocks.takeLanes = { lanes: [] };
+    });
+
+    it('places grid lines on whole device pixels, 1 wide, on a scrolled view at ratio 0.8', async () => {
+        set_device_pixel_ratio(0.8);
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 160;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render({ ...create_test_model(), viewportStartBeat: 0.32, playheadPosition: 9999 });
+
+        // 20 device px a beat: beats 1, 2 and 3 fall at 13.6, 33.6 and 53.6.
+        const lines = rects_in(decode_rects(handles, canvas), readTimelinePalette().gridBeat.rgba);
+        expect(lines.slice(0, 3).map((rect) => [rect.x1, rect.x2 - rect.x1])).toEqual([
+            [14, 1],
+            [34, 1],
+            [54, 1],
+        ]);
+    });
+
+    it('draws every line and bar at least a device px thick at ratio 0.8', async () => {
+        set_device_pixel_ratio(0.8);
+        mocks.getCachedAudioBuffer.mockReturnValue(null);
+        // Placeholder bars, loop seams with their icon, and a fade line, over a take lane and an envelope.
+        const clip = full_width_clip('c', {
+            startBeat: 0,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+            fadeOutBeats: 2,
+        });
+        const track: TrackRenderModel = {
+            ...one_clip_track(0, 80, clip),
+            automationLanes: [
+                {
+                    id: 'pan',
+                    trackId: 'row-0',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    minValue: -1,
+                    maxValue: 1,
+                    valueAtBeat: () => 0,
+                },
+            ],
+        };
+        const take = { id: 't', clipId: 'c', name: 'Take', startBeat: 1, endBeat: 5, selected: false };
+        mocks.takeLanes = { lanes: [{ id: 'lane', trackId: 'row-0', takes: [take], activeCompRegions: [] }] };
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 160;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render({ ...create_test_model(), tracks: [track] });
+        const rects = decode_rects(handles, canvas);
+
+        const palette = readTimelinePalette();
+        const content = rects_in(rects, content_ink('#336699'));
+        // Bars and seams stand upright, so their thickness is across.
+        const upright = content.filter((rect) => rect.upright);
+        expect(upright.length).toBeGreaterThan(0);
+        expect(Math.min(...upright.map((rect) => rect.x2 - rect.x1))).toBeGreaterThanOrEqual(1 - 2e-3);
+        const marks = {
+            'row line': rects_in(rects, palette.rowLine.rgba),
+            'top line': rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba),
+            'take border': rects_in(rects, palette.takeInk('#336699', false).line.rgba, 1),
+        };
+        for (const [name, drawn] of Object.entries(marks)) {
+            expect(drawn.length, name).toBeGreaterThan(0);
+            for (const rect of drawn) {
+                expect(Math.min(rect.x2 - rect.x1, rect.y2 - rect.y1), name).toBeGreaterThanOrEqual(1 - 2e-3);
+            }
+        }
+        // Fade line and loop icon: a stroke's thickness lies between its first and third corner.
+        const strokes = content.filter((rect) => !rect.upright);
+        expect(strokes.length).toBeGreaterThan(0);
+        for (const { corners } of strokes) {
+            const [from, , to] = corners;
+            expect(Math.hypot(to![0] - from![0], to![1] - from![1])).toBeGreaterThanOrEqual(1 - 2e-3);
+        }
     });
 });
