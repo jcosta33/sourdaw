@@ -95,7 +95,8 @@ const listJoinerAtStartPattern = /^(?:and|or|plus)\b/iu;
 const objectStartPattern = new RegExp(String.raw`^[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 const memberTextPattern = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 /** What separates the members of a protection list. */
-export const MEMBER_SEPARATOR = /\s*,\s*|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
+export const MEMBER_SEPARATOR =
+    /\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\s+|\s*&\s*/giu;
 const headlessCloserPattern = new RegExp(
     String.raw`\b(?:as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase}|should\s+not\s+change|intact)\b`,
     'giu'
@@ -307,6 +308,7 @@ function collectEvents(masked: string, names: readonly Range[]): Event[] {
         opensTitleCasedPhrase: (text, index) => opensTitleCasedPhrase(text, index, names),
         opensInstruction,
         joiningAndStart,
+        hasAnyCloser: (text, from, end) => findCloser(text, from, end, closerPattern, 'keep') !== null,
         findHeadlessCloser,
         stayVerbBefore: STAY_VERB_BEFORE,
     });

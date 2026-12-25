@@ -21,10 +21,6 @@ function isThenCut(masked: string, event: EventLike): boolean {
     return event.kind === 'cut' && masked.slice(event.index, event.end).toLowerCase() === 'then';
 }
 
-function isStartOrInstruction(event: EventLike): boolean {
-    return event.kind !== 'cut' && event.kind !== 'let-stay';
-}
-
 /**
  * The last closer of a protection list. A closed member followed by a member separator and another member that closes
  * under the same pattern continues the list, so the slot ends at the last such closer.
@@ -48,7 +44,13 @@ function findLastListCloser(input: {
     return null;
 }
 
-function findLetSearchEnd(events: readonly EventLike[], letEnd: number, clauseEnd: number): number {
+function findLetSearchEnd(
+    masked: string,
+    events: readonly EventLike[],
+    letEnd: number,
+    clauseEnd: number,
+    hasAnyCloser: (masked: string, from: number, end: number) => boolean
+): number {
     for (const event of events) {
         if (event.index < letEnd) {
             continue;
@@ -56,7 +58,7 @@ function findLetSearchEnd(events: readonly EventLike[], letEnd: number, clauseEn
         if (event.index >= clauseEnd) {
             return clauseEnd;
         }
-        if (isStartOrInstruction(event)) {
+        if (!isThenCut(masked, event) || hasAnyCloser(masked, letEnd, Math.max(letEnd, event.cutAt))) {
             return Math.max(letEnd, event.cutAt);
         }
     }
@@ -65,8 +67,8 @@ function findLetSearchEnd(events: readonly EventLike[], letEnd: number, clauseEn
 
 /**
  * Emits `let-stay` events for `\blet\b` openers that head a stay clause: at an opening position, not title-cased
- * inside a sentence, not inside a longer start, and followed in the same clause (before any hard boundary or
- * intervening instruction/start event) by a headless closer preceded by a stay verb (never copula `be`).
+ * inside a sentence, not inside a longer start, and followed in the same clause (before any hard boundary, non-`then`
+ * event, or `then` cut after an earlier closer) by a headless closer preceded by a stay verb (never copula `be`).
  */
 function collectLetStayEvents(input: {
     masked: string;
@@ -76,10 +78,11 @@ function collectLetStayEvents(input: {
     opensTitleCasedPhrase: (masked: string, index: number) => boolean;
     opensInstruction: (masked: string, index: number) => boolean;
     joiningAndStart: (masked: string, index: number) => number;
+    hasAnyCloser: (masked: string, from: number, end: number) => boolean;
     findHeadlessCloser: (masked: string, from: number, end: number) => Closer | null;
     stayVerbBefore: RegExp;
 }): Array<{ index: number; end: number; kind: 'let-stay'; cutAt: number }> {
-    const { masked, events, findHeadlessCloser, stayVerbBefore } = input;
+    const { masked, events, hasAnyCloser, findHeadlessCloser, stayVerbBefore } = input;
     const results: Array<{ index: number; end: number; kind: 'let-stay'; cutAt: number }> = [];
     for (const match of masked.matchAll(LET_OPENER)) {
         const index = match.index;
@@ -91,7 +94,7 @@ function collectLetStayEvents(input: {
         ) {
             continue;
         }
-        const searchEnd = findLetSearchEnd(events, end, input.clauseEndAfter(masked, end));
+        const searchEnd = findLetSearchEnd(masked, events, end, input.clauseEndAfter(masked, end), hasAnyCloser);
         const closer = findHeadlessCloser(masked, end, searchEnd);
         if (closer === null || !stayVerbBefore.test(masked.slice(end, closer.start))) {
             continue;
@@ -241,12 +244,9 @@ function readHeadlessStaySlot(input: {
     if (closer === null) {
         return null;
     }
-    let start = contentStart;
-    if (piece.letEnd === null) {
-        const beforeFirst = masked.slice(piece.start, firstCloser.start);
-        const withEnd = LAST_WITH.exec(beforeFirst);
-        start = piece.start + (withEnd === null ? 0 : withEnd.index + withEnd[0].length);
-    }
+    const beforeFirst = masked.slice(contentStart, firstCloser.start);
+    const withEnd = LAST_WITH.exec(beforeFirst);
+    const start = contentStart + (withEnd === null ? 0 : withEnd.index + withEnd[0].length);
     const beforeLast = masked.slice(start, closer.start);
     const end = closer.start - (input.stateVerbs.exec(beforeLast)?.[0].length ?? 0);
     return {
@@ -259,7 +259,7 @@ function readHeadlessStaySlot(input: {
         strict: true,
         closer: closer.word,
         closerRange: { start: closer.start, end: closer.end },
-        skipped: piece.letEnd === null ? input.skippedThrough(piece, start) : piece.skipped,
+        skipped: input.skippedThrough({ start: contentStart, end: piece.end, skipped: piece.skipped }, start),
         ...(piece.letEnd === null ? {} : { letOpened: true }),
     };
 }
