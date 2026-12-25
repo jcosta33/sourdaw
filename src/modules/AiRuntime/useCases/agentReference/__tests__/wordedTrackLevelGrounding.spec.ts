@@ -659,10 +659,27 @@ describe('review regression coverage for corrections, non-level percents, decima
     it.each([
         'lower Vocals to between fifty percent and sixty percent',
         'lower Vocals to between 50% and sixty percent',
+        'lower Vocals to between 50% and 60%',
     ])('keeps both bounds untouched in "%s" and grounds 0.55', (prompt) => {
         const result = bridge(setTrackGain(vocals.id, 0.55), prompt);
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.55 } }]);
+    });
+
+    it('keeps both signed bounds untouched in "lower Vocals to between minus ten dB and minus five dB"', () => {
+        const result = bridge(setTrackGain(vocals.id, 0.5), 'lower Vocals to between minus ten dB and minus five dB');
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.5 } }]);
+    });
+
+    it('handles "make that at 40%" without matching "at" inside "that"', () => {
+        const accepted = bridge(setTrackGain(vocals.id, 0.4), 'set Vocals volume to 50%, make that at 40%');
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.4 } }]);
+
+        const refused = bridge(setTrackGain(vocals.id, 0.5), 'set Vocals volume to 50%, make that at 40%');
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toHaveLength(1);
     });
 
     it('grounds "lower Vocals volume 80% to approx. 60%" as 0.6 and refuses 0.8', () => {

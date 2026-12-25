@@ -49,8 +49,10 @@ function buildStepFromMatch(
     const figureIndex = match[0].indexOf(figure);
     const trimmedFigure = figure.trimEnd();
     const explicitConnector = (match.groups?.connector ?? '').toLowerCase();
-    const explicitConnectorOffset =
-        explicitConnector.length > 0 ? match.index + match[0].toLowerCase().indexOf(explicitConnector) : -1;
+    let explicitConnectorOffset = -1;
+    if (explicitConnector.length > 0) {
+        explicitConnectorOffset = match.index + match[0].toLowerCase().lastIndexOf(explicitConnector, figureIndex - 1);
+    }
     return {
         clause,
         explicitConnector,

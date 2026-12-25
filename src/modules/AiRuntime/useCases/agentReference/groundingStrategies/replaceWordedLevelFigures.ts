@@ -1,3 +1,5 @@
+import { LEVEL_UNIT_SOURCE, SIGNED_LEVEL_BOUND_SOURCE, WORDED_NUMBER_SOURCE } from './levelWordedNumberPatterns';
+
 const UNITS: Readonly<Record<string, number>> = {
     zero: 0,
     one: 1,
@@ -32,25 +34,15 @@ const TENS: Readonly<Record<string, number>> = {
     ninety: 90,
 };
 
-const DIGIT_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine';
-const UNIT_WORDS = 'one|two|three|four|five|six|seven|eight|nine';
-const TEEN_WORDS = 'ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen';
-const TENS_WORDS = 'twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety';
-
-const TENS_OR_TEEN_OR_UNIT_SOURCE = `(?:(?:${TENS_WORDS})(?:[\\s-](?:${UNIT_WORDS}))?|${TEEN_WORDS}|${UNIT_WORDS})`;
-const INT_PHRASE_SOURCE = `(?:one\\s+hundred(?:\\s+and\\s+${TENS_OR_TEEN_OR_UNIT_SOURCE})?|${TENS_OR_TEEN_OR_UNIT_SOURCE}|zero)`;
-const NUMBER_PHRASE_SOURCE = `(?:${INT_PHRASE_SOURCE}(?:\\s+point\\s+(?:${DIGIT_WORDS})(?:\\s+(?:${DIGIT_WORDS}))*)?)`;
-const UNIT_BODY_SOURCE = '(?:percentage\\s+points?|per[\\s-]?cent|pct|%|decibels?|d\\s?b)';
-
 const WORDED_LEVEL_FIGURE_PATTERN = new RegExp(
-    `(?<![\\p{L}\\p{N}])(?<sign>minus\\s+)?(?<words>${NUMBER_PHRASE_SOURCE})\\s*(?<unit>${UNIT_BODY_SOURCE})(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}])(?<sign>minus\\s+)?(?<words>${WORDED_NUMBER_SOURCE})\\s*(?<unit>${LEVEL_UNIT_SOURCE})(?![\\p{L}\\p{N}])`,
     'giu'
 );
 
 const CAUSE_CLAUSE_PATTERN = /\b(?:because|since)\b[^,;.\n]*/giu;
 
 const BETWEEN_RANGE_PATTERN = new RegExp(
-    `\\bbetween\\s+(?:${NUMBER_PHRASE_SOURCE}|\\d+(?:\\.\\d+)?)(?:\\s*${UNIT_BODY_SOURCE})?\\s+and\\s+(?:${NUMBER_PHRASE_SOURCE}|\\d+(?:\\.\\d+)?)(?:\\s*${UNIT_BODY_SOURCE})?`,
+    `\\bbetween\\s+${SIGNED_LEVEL_BOUND_SOURCE}\\s+and\\s+${SIGNED_LEVEL_BOUND_SOURCE}`,
     'giu'
 );
 

@@ -1,3 +1,4 @@
+import { LEVEL_UNIT_SOURCE, SIGNED_LEVEL_BOUND_SOURCE, WORDED_NUMBER_SOURCE } from './levelWordedNumberPatterns';
 import { normalizePromptText } from './normalizePromptText';
 import { type PromptClause } from './promptScope';
 
@@ -44,24 +45,37 @@ function isBeatDurationValueSeparator({
     );
 }
 
+const BETWEEN_PREFIX_PATTERN = new RegExp(String.raw`\bbetween\s+${SIGNED_LEVEL_BOUND_SOURCE}$`, 'iu');
+const BETWEEN_SUFFIX_PATTERN = new RegExp(String.raw`^${SIGNED_LEVEL_BOUND_SOURCE}(?![\p{L}\p{N}])`, 'iu');
+const HUNDRED_AND_SUFFIX_PATTERN = new RegExp(
+    String.raw`^${WORDED_NUMBER_SOURCE}\s*${LEVEL_UNIT_SOURCE}(?![\p{L}\p{N}])`,
+    'iu'
+);
+
 function isBetweenOrHundredAndSeparator({
+    maskedPrompt,
     normalizedPrefix,
     normalizedSeparator,
-    normalizedSuffix,
+    separatorEnd,
+    separatorStart,
+    start,
 }: {
+    maskedPrompt: string;
     normalizedPrefix: string;
     normalizedSeparator: string;
-    normalizedSuffix: string;
+    separatorEnd: number;
+    separatorStart: number;
+    start: number;
 }): boolean {
     if (normalizedSeparator !== 'and') {
         return false;
     }
-    if (/\bhundred$/u.test(normalizedPrefix)) {
-        return /^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d)\b/u.test(
-            normalizedSuffix
-        );
+    const rawSuffix = maskedPrompt.slice(separatorEnd).trimStart();
+    if (/\bone hundred$/u.test(normalizedPrefix)) {
+        return HUNDRED_AND_SUFFIX_PATTERN.test(rawSuffix);
     }
-    return /\bbetween\s+(?:(?!\band\b)[\p{L}\p{N}\s.%-])+$/u.test(normalizedPrefix);
+    const rawPrefix = maskedPrompt.slice(start, separatorStart).trimEnd();
+    return BETWEEN_PREFIX_PATTERN.test(rawPrefix) && BETWEEN_SUFFIX_PATTERN.test(rawSuffix);
 }
 
 /** The coordinating and sequential words a clause is cut at, as a regular-expression source. */

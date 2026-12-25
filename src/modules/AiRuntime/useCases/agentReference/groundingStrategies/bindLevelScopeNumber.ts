@@ -2,18 +2,25 @@ import { findConnectorBoundNumber } from './findConnectorBoundNumber';
 import { isNonLevelPercentFigure } from './isNonLevelPercentFigure';
 import { isReferenceModifyingPercent } from './isReferenceModifyingPercent';
 import { type PromptNumber } from './levelFigureWords';
+import { LEVEL_UNIT_SOURCE, SIGNED_LEVEL_BOUND_SOURCE } from './levelWordedNumberPatterns';
 
 function findDirectionBoundNumber(maskedScope: string, numbers: readonly PromptNumber[]): PromptNumber | null {
     return numbers.find((number) => /^\s*(?:left|right)\b/iu.test(maskedScope.slice(number.end))) ?? null;
 }
 
+const BETWEEN_LOWER_BEFORE_PATTERN = /\bbetween\s+(?:minus\s+|[+-])?$/iu;
+const BETWEEN_LOWER_AFTER_PATTERN = new RegExp(String.raw`^\s*(?:${LEVEL_UNIT_SOURCE})?\s+and\s+`, 'iu');
+const BETWEEN_UPPER_BEFORE_PATTERN = new RegExp(
+    String.raw`\bbetween\s+${SIGNED_LEVEL_BOUND_SOURCE}\s+and\s+(?:minus\s+|[+-])?$`,
+    'iu'
+);
+
 function isBetweenRangeBound(maskedScope: string, number: PromptNumber): boolean {
     const before = maskedScope.slice(0, number.index);
     const after = maskedScope.slice(number.end);
-    return (
-        /\bbetween\s+$/iu.test(before) &&
-        /^\s*(?:%|percentage\s+points?|per[\s-]?cent|pct|d\s?b)?\s+and\s+/iu.test(after)
-    );
+    const isLowerBound = BETWEEN_LOWER_BEFORE_PATTERN.test(before) && BETWEEN_LOWER_AFTER_PATTERN.test(after);
+    const isUpperBound = BETWEEN_UPPER_BEFORE_PATTERN.test(before);
+    return isLowerBound || isUpperBound;
 }
 
 /**
