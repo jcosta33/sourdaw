@@ -108,6 +108,24 @@ function isDeviceRefusal(error: unknown): boolean {
     );
 }
 
+function restoreDynamicsWarmup(
+    warmupDelaySeconds: number,
+    deviceEntriesByTrack: ReadonlyMap<string, DeviceNodeEntry[]>
+): void {
+    if (warmupDelaySeconds > 0) {
+        scheduleDynamicsWarmupRestore(deviceEntriesByTrack, warmupDelaySeconds);
+    }
+}
+
+function primeDynamicsWarmup(
+    warmupDelaySeconds: number,
+    deviceEntriesByTrack: ReadonlyMap<string, DeviceNodeEntry[]>
+): void {
+    if (warmupDelaySeconds > 0) {
+        scheduleDynamicsWarmupAttackRelease(deviceEntriesByTrack);
+    }
+}
+
 function planStemSidechain<TTrack extends StemSidechainTrack>({
     routes,
     stemTrackIds,
@@ -415,9 +433,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         keyDelaySecFor: (route) => getSidechainKeyDelay(route, latency),
                     });
                 }
-                if (warmupDelaySeconds > 0) {
-                    scheduleDynamicsWarmupRestore(deviceEntriesByTrack, warmupDelaySeconds);
-                }
+                restoreDynamicsWarmup(warmupDelaySeconds, deviceEntriesByTrack);
                 for (const groupedTrack of groupedTracks) {
                     const groupedStrip = trackStripsById.get(groupedTrack.id)!;
                     await scheduleTrackClips({
@@ -491,9 +507,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     warmupDelaySeconds,
                 });
 
-                if (warmupDelaySeconds > 0) {
-                    scheduleDynamicsWarmupAttackRelease(deviceEntriesByTrack);
-                }
+                primeDynamicsWarmup(warmupDelaySeconds, deviceEntriesByTrack);
 
                 schedulePendingSuspends(offlineCtx, pendingWorkletEvents, stemDurationSeconds);
 

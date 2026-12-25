@@ -46,29 +46,31 @@ function toWarmupCompressorNode(value: unknown): WarmupCompressorNode | null {
     return result;
 }
 
+function collectEntryNodes(entry: WarmupDeviceEntry, nodes: WarmupCompressorNode[]): void {
+    if (!DYNAMICS_COMPRESSOR_TYPE_SET.has(entry.deviceType) || !entry.node) {
+        return;
+    }
+    const main = toWarmupCompressorNode(
+        entry.deviceType === 'builtin-limiter'
+            ? (entry.node.namedNodes?.comp ?? entry.node.nodes?.[0])
+            : entry.node.nodes?.[0]
+    );
+    if (main) {
+        nodes.push(main);
+    }
+    const twin = toWarmupCompressorNode(entry.node.namedNodes?.[COMPRESSOR_AUTO_MAKEUP_TWIN_NODE]);
+    if (twin) {
+        nodes.push(twin);
+    }
+}
+
 export function collectDynamicsCompressorNodes(
     deviceEntriesByTrack: ReadonlyMap<string, readonly WarmupDeviceEntry[]>
 ): WarmupCompressorNode[] {
     const nodes: WarmupCompressorNode[] = [];
     for (const entries of deviceEntriesByTrack.values()) {
         for (const entry of entries) {
-            if (!DYNAMICS_COMPRESSOR_TYPE_SET.has(entry.deviceType)) {
-                continue;
-            }
-            const node = entry.node;
-            if (!node) {
-                continue;
-            }
-            const main = toWarmupCompressorNode(
-                entry.deviceType === 'builtin-limiter' ? (node.namedNodes?.comp ?? node.nodes?.[0]) : node.nodes?.[0]
-            );
-            if (main) {
-                nodes.push(main);
-            }
-            const twin = toWarmupCompressorNode(node.namedNodes?.[COMPRESSOR_AUTO_MAKEUP_TWIN_NODE]);
-            if (twin) {
-                nodes.push(twin);
-            }
+            collectEntryNodes(entry, nodes);
         }
     }
     return nodes;

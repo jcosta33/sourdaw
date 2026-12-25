@@ -141,10 +141,12 @@ for (const route of ['mixdown', 'stems'] as const satisfies readonly RenderRoute
 
                 async function renderTrack(trackId: string): Promise<AudioBuffer> {
                     const options = { durationBeats: 2, sampleRate, tailSeconds: 0 };
-                    const buffer =
-                        route === 'mixdown'
-                            ? await audio.renderOffline(options)
-                            : (await audio.exportStems(options)).get(trackId);
+                    let buffer: AudioBuffer | undefined;
+                    if (route === 'mixdown') {
+                        buffer = await audio.renderOffline(options);
+                    } else {
+                        buffer = (await audio.exportStems(options)).get(trackId);
+                    }
                     if (!buffer) {
                         throw new Error(`No buffer returned for ${route}`);
                     }

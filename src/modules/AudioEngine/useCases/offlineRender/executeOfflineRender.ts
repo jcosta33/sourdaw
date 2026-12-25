@@ -124,11 +124,8 @@ export async function executeOfflineRender(
         }
         callbacks.onProgress?.(1);
         // The printed head and dynamics warmup sit between the history and the window, so all three leave together.
-        const window = {
-            buffer,
-            historyFrameCount: historyFrameCount + compensationHeadFrameCount + dynamicsWarmupFrameCount,
-            outputFrameCount,
-        };
+        const cropStart = historyFrameCount + compensationHeadFrameCount + dynamicsWarmupFrameCount;
+        const window = { buffer, historyFrameCount: cropStart, outputFrameCount };
         if (options.onRendered) {
             await options.onRendered(cropHistoryFromRenderedBuffer({ ...window, borrowed: true }));
             return buffer;

@@ -359,7 +359,13 @@ function soundingSpan(buffer: Pick<AudioBuffer, 'getChannelData'>): { first: num
 
 const exportOptions = { durationBeats: REGION_SECONDS, sampleRate: SAMPLE_RATE, tailSeconds: 0 };
 
-const previousParameterLaw = { ...offlineDeviceParameterLawState };
+const previousParameterLaw = {
+    isAutomatable: offlineDeviceParameterLawState.isAutomatable,
+    clampValue: offlineDeviceParameterLawState.clampValue,
+    quantiseValue: offlineDeviceParameterLawState.quantiseValue,
+    acceptsExternalPluginParameter: offlineDeviceParameterLawState.acceptsExternalPluginParameter,
+    clampExternalPluginValue: offlineDeviceParameterLawState.clampExternalPluginValue,
+};
 
 describe('offline render warms up built-in dynamics compressors before beat 0', () => {
     beforeEach(() => {
