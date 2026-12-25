@@ -50,5 +50,7 @@ describe('ArrangementSelector long names', () => {
         expect(trigger).toHaveClass('min-w-0', 'max-w-full', 'shrink');
         expect(trigger).not.toHaveClass('shrink-0');
         expect(trigger.parentElement).toHaveClass('min-w-0');
+        // The title row sizes the selector by this mark.
+        expect(trigger.parentElement).toHaveAttribute('data-arrangement-selector');
     });
 });

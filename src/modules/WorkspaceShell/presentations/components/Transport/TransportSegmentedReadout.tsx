@@ -29,8 +29,8 @@ export const TransportSegmentedReadout = ({
     ariaLabel,
     ...rest
 }: TransportSegmentedReadoutProps): ReactElement => {
-    const primaryTone = active ? '#7fb8a4' : '#b0b0b0';
-    const secondaryTone = active ? 'rgba(127,184,164,0.5)' : 'rgba(176,176,176,0.4)';
+    const primaryTone = active ? 'text-lit' : 'text-text-primary';
+    const secondaryTone = active ? 'text-lit/80' : 'text-text-tertiary';
 
     return (
         <Button
@@ -42,22 +42,18 @@ export const TransportSegmentedReadout = ({
             aria-label={ariaLabel}
             {...rest}
         >
-            <DawEyebrowLabel size="xs" className="mr-1.5 font-sans text-muted-foreground/40">
+            <DawEyebrowLabel size="xs" className="mr-1.5 font-sans">
                 {label}
             </DawEyebrowLabel>
-            <span ref={segmentRefs?.[0]} className="min-w-8 text-right text-xl" style={{ color: primaryTone }}>
+            <span ref={segmentRefs?.[0]} className={cn('min-w-8 text-right text-xl', primaryTone)}>
                 {segments[0]}
             </span>
-            <span className="mt-0.5 text-sm" style={{ color: 'rgba(255,255,255,0.2)' }}>
-                {separators[0]}
-            </span>
-            <span ref={segmentRefs?.[1]} className="min-w-6 text-xl" style={{ color: primaryTone }}>
+            <span className="mt-0.5 text-sm text-text-tertiary">{separators[0]}</span>
+            <span ref={segmentRefs?.[1]} className={cn('min-w-6 text-xl', primaryTone)}>
                 {segments[1]}
             </span>
-            <span className="mt-0.5 text-sm" style={{ color: 'rgba(255,255,255,0.2)' }}>
-                {separators[1]}
-            </span>
-            <span ref={segmentRefs?.[2]} className={cn('mt-0.5 min-w-8 text-sm')} style={{ color: secondaryTone }}>
+            <span className="mt-0.5 text-sm text-text-tertiary">{separators[1]}</span>
+            <span ref={segmentRefs?.[2]} className={cn('mt-0.5 min-w-8 text-sm', secondaryTone)}>
                 {segments[2]}
             </span>
         </Button>

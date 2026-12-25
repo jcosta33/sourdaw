@@ -1316,7 +1316,9 @@ test.describe('Offline project smoke', () => {
         await audioContext.suspend();
         await expect.poll(audioContext.graphState).toBe('suspended');
         await play.click();
-        await expect(playbackControls.locator(':scope > [role="status"]')).toHaveText('Playing');
+        await expect(
+            playbackControls.getByRole('status').and(playbackControls.locator(':scope > [role="status"]'))
+        ).toHaveText('Playing');
         await expect(play).toHaveAccessibleName('Pause');
         await expect.poll(audioContext.graphState).toBe('running');
         await expect.poll(audioContext.hasContextMismatch).toBe(false);
@@ -1329,7 +1331,9 @@ test.describe('Offline project smoke', () => {
         await expect.poll(playheadPosition).not.toBe(firstAdvancedPosition);
 
         await page.getByTestId('transport-stop').click();
-        await expect(playbackControls.locator(':scope > [role="status"]')).toHaveText('Stopped');
+        await expect(
+            playbackControls.getByRole('status').and(playbackControls.locator(':scope > [role="status"]'))
+        ).toHaveText('Stopped');
         await expect(play).toHaveAccessibleName('Play');
         await expect.poll(playheadPosition).toBe(initialPosition);
         const stoppedPosition = await playheadPosition();
@@ -1457,8 +1461,9 @@ test.describe('Crust runtime lifecycle', () => {
             expect(before.devices.map(({ type }) => type)).toEqual(['builtin-synth']);
             if (warm) {
                 await page.getByRole('button', { name: 'Play', exact: true }).click();
+                const transport = page.getByRole('group', { name: 'Playback controls' });
                 await expect(
-                    page.getByRole('group', { name: 'Playback controls' }).locator(':scope > [role="status"]')
+                    transport.getByRole('status').and(transport.locator(':scope > [role="status"]'))
                 ).toHaveText('Playing');
             }
             const preAdd = await readState();

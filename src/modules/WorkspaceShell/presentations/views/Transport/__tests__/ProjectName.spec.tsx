@@ -33,7 +33,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name={name} dirty={false} />);
 
         // jsdom lays nothing out: this pins the ellipsis class and the title, not the drawn result.
-        expect(screen.getByText(name)).toHaveClass('truncate');
+        expect(screen.getByText(name)).toHaveClass('truncate', 'min-w-8');
         expect(screen.getByText(name)).toHaveAttribute('title', name);
     });
 

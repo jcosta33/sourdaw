@@ -4,7 +4,6 @@ import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { togglePlayback, stopPlayback, toggleRecording } from '#/modules/Transport/useCases';
-import { cn } from '#/utils/Styles/cn';
 
 import { PlayGlyph, RecordGlyph, StopGlyph } from './TransportGlyphs';
 
@@ -68,7 +67,7 @@ export const TransportPrimaryKeys = ({
                     aria-pressed={isRecording}
                     onClick={toggleRecording}
                     data-testid="transport-record"
-                    className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger focus-visible:ring-1')}
+                    data-armed={(!isRecording && anyTrackArmed) || undefined}
                 >
                     <RecordGlyph recording={isRecording || isAudioRecording} />
                 </LatchButton>

@@ -517,7 +517,9 @@ function createObservationJournal(page: Page, marker: string) {
 }
 
 async function assertPublicStopped(app: FrameLocator, controls: Locator, stop: Locator): Promise<void> {
-    await expect(controls.locator(':scope > [role="status"]')).toHaveText('Stopped', { timeout: 5_000 });
+    await expect(controls.getByRole('status').and(controls.locator(':scope > [role="status"]'))).toHaveText('Stopped', {
+        timeout: 5_000,
+    });
     await expect(controls.getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: 5_000 });
     await expect(stop).toBeVisible({ timeout: 5_000 });
     await expect(app.getByTestId('transport-playhead')).toHaveText(/^Bars\s*27\s*\.\s*1\s*\.\s*000$/, {
@@ -528,7 +530,7 @@ async function assertPublicStopped(app: FrameLocator, controls: Locator, stop: L
 export async function admitProductionTransportInput(page: Page, app: FrameLocator) {
     const controls = app.getByRole('group', { name: 'Playback controls', exact: true });
     const stop = controls.getByRole('button', { name: 'Stop', exact: true });
-    await expect(controls.locator(':scope > [role="status"]')).toHaveText('Stopped');
+    await expect(controls.getByRole('status').and(controls.locator(':scope > [role="status"]'))).toHaveText('Stopped');
     await expect(controls.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
     const { element, box, point } = await measureStop(page, stop);
     const marker = 'production-transport-input:';

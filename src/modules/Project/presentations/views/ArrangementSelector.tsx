@@ -121,7 +121,7 @@ export const ArrangementSelector = (): ReactElement | null => {
     };
 
     return (
-        <div className="relative min-w-0">
+        <div className="relative min-w-0" data-arrangement-selector>
             <Popover
                 open={open}
                 onOpenChange={(nextOpen) => {

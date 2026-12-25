@@ -259,13 +259,24 @@ describe('TransportControls', () => {
         it('applies the danger ring when armed but not recording', () => {
             renderWithTooltip(<TransportControls {...defaultProps} anyTrackArmed={true} />);
             const btn = screen.getByLabelText('Record');
-            expect(btn.className).toContain('ring-state-danger');
+            expect(btn).toHaveAttribute('data-armed', 'true');
+            expect(btn.className).not.toContain('ring-state-danger');
         });
 
         it('does not apply the ring when recording', () => {
-            renderWithTooltip(<TransportControls {...defaultProps} isRecording={true} />);
+            renderWithTooltip(<TransportControls {...defaultProps} isRecording={true} anyTrackArmed={true} />);
             const btn = screen.getByLabelText('Stop recording');
+            expect(btn).not.toHaveAttribute('data-armed');
             expect(btn.className).not.toContain('ring-state-danger');
+        });
+
+        it('shows brackets on Punch and rising bars on Count-in', () => {
+            renderWithTooltip(<TransportControls {...defaultProps} />);
+
+            expect(screen.getByTestId('transport-punch').querySelector('svg')).toHaveClass('lucide-brackets');
+            expect(screen.getByTestId('transport-countin').querySelector('svg')).toHaveClass(
+                'lucide-chart-no-axes-column-increasing'
+            );
         });
 
         it('routes to toggleRecording', () => {

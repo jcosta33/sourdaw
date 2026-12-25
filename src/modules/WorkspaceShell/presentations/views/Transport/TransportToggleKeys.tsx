@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { ListOrdered, Repeat, Scissors } from 'lucide-react';
+import { Brackets, ChartNoAxesColumnIncreasing, Repeat } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
@@ -98,7 +98,7 @@ export const TransportToggleKeys = ({
                     disabled={punchLocked}
                     onClick={onTogglePunch}
                 >
-                    <Scissors className="size-4" aria-hidden="true" />
+                    <Brackets className="size-4" aria-hidden="true" />
                 </ToggleKey>
                 <ToggleKey
                     active={countInEnabled}
@@ -107,7 +107,7 @@ export const TransportToggleKeys = ({
                     testId="transport-countin"
                     onClick={onToggleCountIn}
                 >
-                    <ListOrdered className="size-4" aria-hidden="true" />
+                    <ChartNoAxesColumnIncreasing className="size-4" aria-hidden="true" />
                 </ToggleKey>
             </>
         )}

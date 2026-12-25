@@ -1,6 +1,6 @@
 import { type ReactElement, type ReactNode } from 'react';
 
-import { ChevronDown, Layers, ListOrdered, Scissors } from 'lucide-react';
+import { Brackets, ChartNoAxesColumnIncreasing, ChevronDown, Layers } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
@@ -95,14 +95,14 @@ const TransportSettingsContent = ({
         <SettingsLatch
             active={punchInEnabled}
             label="Punch in/out"
-            icon={<Scissors className="size-3.5" aria-hidden="true" />}
+            icon={<Brackets className="size-3.5" aria-hidden="true" />}
             disabled={punchLocked}
             onClick={onTogglePunch}
         />
         <SettingsLatch
             active={countInEnabled}
             label="Count-in"
-            icon={<ListOrdered className="size-3.5" aria-hidden="true" />}
+            icon={<ChartNoAxesColumnIncreasing className="size-3.5" aria-hidden="true" />}
             onClick={onToggleCountIn}
         />
         {countInEnabled ? (

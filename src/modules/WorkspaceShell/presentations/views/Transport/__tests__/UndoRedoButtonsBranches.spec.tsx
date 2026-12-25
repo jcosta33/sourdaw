@@ -30,8 +30,9 @@ describe('UndoRedoButtons — group structure', () => {
     });
 
     it('draws two normal keys with 16px icons and no well around them', () => {
-        render(<UndoRedoButtons canUndo canRedo />);
+        const { container } = render(<UndoRedoButtons canUndo canRedo />);
 
+        expect(container.querySelector('.daw-control-strip, .daw-readout-well')).toBeNull();
         for (const key of screen.getAllByRole('button')) {
             expect(key).toHaveAttribute('data-variant', 'default');
             expect(key).toHaveAttribute('data-size', 'icon-wide');
