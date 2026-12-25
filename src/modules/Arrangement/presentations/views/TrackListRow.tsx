@@ -102,8 +102,8 @@ export function TrackListRow({
                     data-track-id={track.id}
                     className={
                         isDragOver
-                            ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
-                            : 'outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
+                            ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus'
+                            : 'outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus'
                     }
                 >
                     <TrackHeader track={track} isSelected={isSelected} />
