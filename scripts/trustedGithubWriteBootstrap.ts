@@ -260,6 +260,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/resourceGuardDarwinFileProof.ts',
         'scripts/resourceGuardDisk.ts',
         'scripts/resourceGuardE2eStop.ts',
+        'scripts/resourceGuardLintRecovery.ts',
         'scripts/resourceGuardLsofCensus.ts',
         'scripts/resourceGuardLsofDiagnostics.ts',
         'scripts/resourceGuardLsofRefusals.ts',
