@@ -603,7 +603,7 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             expect(reconnectRoutingForTrack).toHaveBeenCalledWith('t1');
         });
 
-        it('taps pre-fader sends off the pre-fader send gate and post-fader sends off the carrier gate', () => {
+        it('taps pre-fader sends off the pre-fader send gate and post-fader sends off the post-fader send gate', () => {
             const busGain = createMockAudioNode('gain');
             const preFaderSend = {
                 sourceTrackId: 't1',
@@ -611,6 +611,8 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
                 preFader: true,
                 gainNode: createMockAudioNode('gain') as unknown as GainNode,
                 sourceNode: createMockAudioNode('gain'),
+                level: 0.5,
+                soloGated: false,
             } satisfies SendNode;
             const postFaderSend = {
                 sourceTrackId: 't1',
@@ -618,6 +620,8 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
                 preFader: false,
                 gainNode: createMockAudioNode('gain') as unknown as GainNode,
                 sourceNode: createMockAudioNode('gain'),
+                level: 0.5,
+                soloGated: false,
             } satisfies SendNode;
             const orphanSend = {
                 sourceTrackId: 't1',
@@ -625,6 +629,8 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
                 preFader: false,
                 gainNode: createMockAudioNode('gain') as unknown as GainNode,
                 sourceNode: createMockAudioNode('gain'),
+                level: 0.5,
+                soloGated: false,
             } satisfies SendNode;
             const deps = makeDeps(ctx, {
                 getSendsForTrack: vi.fn(() => [preFaderSend, postFaderSend, orphanSend]),
@@ -638,12 +644,17 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             const preFaderSendGate = track.strip.preFaderSendGate as unknown as ReturnType<
                 typeof createMockAudioNode<'gain'>
             >;
+            const postFaderSendGate = track.strip.postFaderSendGate as unknown as ReturnType<
+                typeof createMockAudioNode<'gain'>
+            >;
             const carrierGate = track.strip.carrierGate as unknown as ReturnType<typeof createMockAudioNode<'gain'>>;
             const analyser = track.strip.analyserNode as unknown as ReturnType<typeof createMockAudioNode<'analyser'>>;
-            // Both taps sit behind the native-carrier gates, so a carried track
-            // stops feeding its buses along with its destination.
+            // Both taps sit behind the native-carrier gates, and post-fader
+            // sends sit off postFaderSendGate so carrierGate can mute direct
+            // output independently during send-fed return solo.
             expect(preFaderSendGate.connect).toHaveBeenCalledWith(preFaderSend.gainNode);
-            expect(carrierGate.connect).toHaveBeenCalledWith(postFaderSend.gainNode);
+            expect(postFaderSendGate.connect).toHaveBeenCalledWith(postFaderSend.gainNode);
+            expect(carrierGate.connect).not.toHaveBeenCalledWith(postFaderSend.gainNode);
             expect(preFaderTap.connect).not.toHaveBeenCalledWith(preFaderSend.gainNode);
             expect(analyser.connect).not.toHaveBeenCalledWith(postFaderSend.gainNode);
 
