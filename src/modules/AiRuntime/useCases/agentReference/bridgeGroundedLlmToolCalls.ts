@@ -5466,12 +5466,13 @@ function groundToolCall({
             return rejection(index, call.name, rangeRejection);
         }
     }
-    if (call.name === 'addNotes' && !admitsPlanCreatedObject && !admitsCreativeCall) {
+    if (call.name === 'addNotes' && !admitsPlanCreatedObject) {
         const notesRangeRejection = groundStatedNotesRange({
             catalog,
             clipId: groundedArguments.clipId,
             context,
             notes: groundedArguments.notes,
+            plannedActionNames,
             prompt,
             scopeStart: resolvedActionScope?.start ?? 0,
         });

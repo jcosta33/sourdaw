@@ -49,7 +49,7 @@ const NAME_VALUE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether an action takes a name or label argument, read from its descriptor's value rules. */
-function takesNameOrLabel(actionName: string): boolean {
+export function takesNameOrLabel(actionName: string): boolean {
     return (getExecutableAppActionGroundingRules(actionName)?.valueRules ?? []).some((rule) =>
         NAME_VALUE_KINDS.has(rule.kind)
     );
