@@ -17,7 +17,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { freemem, platform, totalmem } from 'node:os';
-import { basename, dirname, join, parse, resolve } from 'node:path';
+import { basename, dirname, join, parse, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
@@ -260,8 +260,27 @@ const measuredScriptBudgets = new Map<string, number>([
     ['deps:validate', 9472 * 1024 ** 2],
 ]);
 
+const WINDOWS_ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])/;
+const WINDOWS_PNPM_LAUNCHERS = new Set(['pnpm', 'pnpm.cmd', 'pnpm.exe']);
+
+function isPnpmLauncher(command: string): boolean {
+    if (command === 'pnpm') {
+        return true;
+    }
+    if (command.length === 0 || command.endsWith('/') || command.endsWith('\\')) {
+        return false;
+    }
+    if (WINDOWS_ABSOLUTE_PATH.test(command)) {
+        return WINDOWS_PNPM_LAUNCHERS.has(win32.basename(command).toLowerCase());
+    }
+    if (posix.isAbsolute(command)) {
+        return posix.basename(command) === 'pnpm';
+    }
+    return false;
+}
+
 export function pnpmScriptName(command: string, args: readonly string[]): string | undefined {
-    if (command !== 'pnpm') {
+    if (!isPnpmLauncher(command)) {
         return undefined;
     }
     const optionsWithArgument = new Set(['-C', '--dir', '-F', '--filter', '--filter-prod', '--reporter', '--loglevel']);
