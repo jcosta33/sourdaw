@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
-import { projectStore } from '#/modules/Project/stores';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -168,15 +168,11 @@ describe('drum pad child track render refusal (#9050)', () => {
         activeFreezeTasks.clear();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         projectStore.set({
-            id: 'proj-9050',
+            ...(previousProject ?? defaultProjectStoreState),
             name: 'Drum Pad Guard Test',
             createdAt: 1000,
             updatedAt: 1000,
-            tempo: 120,
-            timeSignatureNumerator: 4,
-            timeSignatureDenominator: 4,
-            sampleRate: 48000,
-        } as NonNullable<typeof projectStore.value>);
+        });
         vi.mocked(renderTrackOffline).mockResolvedValue(createNonSilentAudioBuffer());
         vi.mocked(updateTrack).mockImplementation((trackId, updater) => {
             const state = trackStore.value;
