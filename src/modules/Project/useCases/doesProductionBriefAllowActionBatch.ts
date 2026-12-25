@@ -168,6 +168,7 @@ const CHORD_TRACK_EDIT_ACTION_TYPES: ReadonlySet<AppActionType> = new Set([
     'removeChordEvent',
     'toggleChordTrack',
     'clearChordTrack',
+    'restoreChordTrackState',
 ]);
 
 function hasLinkedLaneFollower(

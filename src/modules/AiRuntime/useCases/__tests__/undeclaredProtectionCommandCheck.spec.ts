@@ -500,7 +500,7 @@ describe('indirect edits that change a protected track', () => {
         );
     });
 
-    it('refuses addChordEvent when Bass follows the chord track, or when a Bass MIDI clip is protected', () => {
+    it('refuses chord track edits when Bass follows the chord track, or when a Bass MIDI clip is protected', () => {
         const base = projectContext();
         const followingContext: ProjectContext = {
             ...base,
@@ -514,21 +514,74 @@ describe('indirect edits that change a protected track', () => {
                 candidate.id === BASS.id ? { ...candidate, followChordTrack: false } : candidate
             ),
         };
-        const action: AppAction = {
-            type: 'addChordEvent',
-            payload: { beat: 0, root: 0, quality: 'major', duration: 4 },
-        };
+        const chordActions: AppAction[] = [
+            { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 4 } },
+            { type: 'toggleChordTrack', payload: undefined },
+            { type: 'clearChordTrack', payload: undefined },
+        ];
 
-        expect(findBassChange(action, followingContext)).toEqual(BASS);
-        expect(findBassChange(action, nonFollowingContext)).toBeNull();
-        expect(findBassChange(action, base)).toBeNull();
+        for (const action of chordActions) {
+            expect(findBassChange(action, followingContext)).toEqual(BASS);
+            expect(findBassChange(action, nonFollowingContext)).toBeNull();
+            expect(findBassChange(action, base)).toBeNull();
+        }
         expect(
             proposalProtection.findChange(
-                [action],
+                [chordActions[0]!],
                 { protectedUnchanged: [{ id: 'clip-bass', name: 'clip-bass' }], protectedControls: [] },
                 followingContext
             )
         ).toEqual({ id: 'clip-bass', name: 'clip-bass' });
+    });
+
+    it('rejects grounding addChordEvent when Bass follows the chord track, and allows it when not following', () => {
+        const base = projectContext();
+        const followingContext: ProjectContext = {
+            ...base,
+            tracks: base.tracks.map((candidate) =>
+                candidate.id === BASS.id ? { ...candidate, followChordTrack: true } : candidate
+            ),
+        };
+        const nonFollowingContext: ProjectContext = {
+            ...base,
+            tracks: base.tracks.map((candidate) =>
+                candidate.id === BASS.id ? { ...candidate, followChordTrack: false } : candidate
+            ),
+        };
+        const prompt = 'add a C major chord at beat 0, do not touch the bass';
+        const groundAddChord = (context: ProjectContext) =>
+            groundCompiledCommandBatch({
+                toolCalls: [{ name: 'addChordEvent', arguments: { beat: 0, root: 0, quality: 'major' } }],
+                context,
+                prompt,
+                projectRevision: undefined,
+                compilerEvidence: undefined,
+                workflowCapabilityId: undefined,
+                selectedCompilations: [],
+                transformCommands: [],
+                transformTargetIds: [],
+                creativeAuthority: undefined,
+                providerProposal: {
+                    semantic: { classification: 'simple', uncertainty: [] },
+                    objective: prompt,
+                    constraints: [],
+                    scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                    capabilityIds: [],
+                    assetIds: [],
+                    alternatives: [],
+                    validationStrategy: [],
+                    stoppingConditions: [],
+                },
+            });
+
+        expect(groundAddChord(followingContext)).toMatchObject({
+            status: 'rejected',
+            rejectionReason:
+                'Provider action rejected: <batch>: Request changes "Bass", which a protection in it leaves alone',
+        });
+        expect(groundAddChord(nonFollowingContext)).toMatchObject({
+            status: 'grounded',
+        });
     });
 });
 

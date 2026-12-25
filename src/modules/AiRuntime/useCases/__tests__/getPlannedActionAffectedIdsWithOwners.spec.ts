@@ -198,7 +198,7 @@ describe('getPlannedActionAffectedIdsWithOwners', () => {
         ).toEqual(expect.arrayContaining(['track-a', 'track-b', 'track-c']));
     });
 
-    it('includes followChordTrack tracks and their MIDI clips for addChordEvent', () => {
+    it('includes followChordTrack tracks and their MIDI clips for chord track edits', () => {
         const chordContext: ProjectContext = {
             ...context,
             tracks: [
@@ -227,13 +227,17 @@ describe('getPlannedActionAffectedIdsWithOwners', () => {
             ],
         };
 
-        const affected = getPlannedActionAffectedIdsWithOwners(
+        const chordActions = [
             { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 4 } },
-            chordContext
-        );
+            { type: 'toggleChordTrack', payload: undefined },
+            { type: 'clearChordTrack', payload: undefined },
+        ] as const;
 
-        expect(affected).toEqual(expect.arrayContaining(['track-chord-follower', 'clip-midi-1', 'clip-alt-1']));
-        expect(affected).not.toContain('clip-audio-1');
-        expect(affected).not.toContain('track-a');
+        for (const action of chordActions) {
+            const affected = getPlannedActionAffectedIdsWithOwners(action, chordContext);
+            expect(affected).toEqual(expect.arrayContaining(['track-chord-follower', 'clip-midi-1', 'clip-alt-1']));
+            expect(affected).not.toContain('clip-audio-1');
+            expect(affected).not.toContain('track-a');
+        }
     });
 });

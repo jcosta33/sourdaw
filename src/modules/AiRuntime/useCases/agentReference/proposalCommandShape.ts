@@ -384,10 +384,23 @@ function getProjectClipEffectObjectIds(actionType: string, context: ProjectConte
     });
 }
 
+const CHORD_TRACK_EDIT_ACTION_TYPES: ReadonlySet<string> = new Set([
+    'addChordEvent',
+    'moveChordEvent',
+    'updateChordEvent',
+    'removeChordEvent',
+    'toggleChordTrack',
+    'clearChordTrack',
+    'restoreChordTrackState',
+]);
+
 /** Project-wide MIDI content effects (the chord track) reach every track that follows it. */
 function getProjectChordEffectObjectIds(actionType: string, context: ProjectContext): string[] {
     const effect = getExecutableAppActionEffect(actionType);
-    if (effect?.scope !== 'project' || !effect.dimensions.includes('midi-content')) {
+    const isChordTrackEdit =
+        CHORD_TRACK_EDIT_ACTION_TYPES.has(actionType) ||
+        (effect?.scope === 'project' && effect.dimensions.includes('midi-content'));
+    if (!isChordTrackEdit) {
         return [];
     }
     return context.tracks.flatMap((track) => {
