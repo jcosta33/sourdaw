@@ -190,6 +190,52 @@ describe('Fermenter scene morph drag', () => {
         await expectPatch(held);
     });
 
+    it('writes a key’s move to the project, without an undo entry', async () => {
+        const historyDepth = undoStore.value?.past.length ?? 0;
+        openPad();
+        const held = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'End' });
+
+        await waitFor(() => expect(projectPatch().name).toBe('Transform'));
+        expect(fermenterPatchesEqual(projectPatch(), held)).toBe(false);
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('rests again, unwritten, for a device that took the keyed one’s id', async () => {
+        openPad();
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'End' });
+        await waitFor(() => expect(projectPatch().name).toBe('Transform'));
+        const raw = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks[0]?.devices[0];
+        if (!raw) {
+            throw new Error('Expected the device in the project');
+        }
+        const replacement = { ...structuredClone(raw), parameterValues: { filterCutoff: 300 } };
+        delete replacement.deviceState;
+
+        act(() => {
+            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    const track = doc.tracks.tracks[0];
+                    if (track) {
+                        track.devices[0] = replacement;
+                    }
+                },
+            });
+            trackStore.hydrate();
+        });
+
+        await waitFor(() =>
+            expect(screen.getByRole('slider', { name: 'Scene morph X' })).toHaveAttribute(
+                'aria-valuetext',
+                'Left to right 50%, not applied'
+            )
+        );
+        expect(getFermenterState(DEVICE).patch.filterCutoff).toBe(300);
+    });
+
     it('writes nothing into a device that took the dragged one’s id', async () => {
         const { pad } = await dragToCorner();
         const raw = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks[0]?.devices[0];

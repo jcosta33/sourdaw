@@ -78,7 +78,7 @@ describe('TransformPad', () => {
 
         expect(pad).toHaveClass('flex-1', 'min-h-[200px]', 'w-full', 'daw-screen');
         expect(pad).toHaveAccessibleDescription(
-            'Pointer control. From the top left, the corners are Init, Supersaw, Dark Drone, Acid Bass.'
+            'From the top left, the corners are Init, Supersaw, Dark Drone, Acid Bass.'
         );
         expect(cornerTexts(pad)).toEqual(NAMES);
         expect(spoken(pad)).toBe('');
@@ -196,5 +196,111 @@ describe('TransformPad', () => {
         expect(against('--color-screen-label')).toBeGreaterThanOrEqual(4.5);
         expect(against('--color-text-primary')).toBeGreaterThanOrEqual(4.5);
         expect(against('--color-accent-lavender')).toBeGreaterThanOrEqual(3);
+    });
+
+    describe('keyboard', () => {
+        const slider = (axis: 'X' | 'Y') => screen.getByRole('slider', { name: `Scene morph ${axis}` });
+        const press = (axis: 'X' | 'Y', key: string, shiftKey = false) =>
+            fireEvent.keyDown(slider(axis), { key, shiftKey });
+        /** Where the last key asked the morph to go, `y` counted from the top. */
+        const morphedAt = () => bilinearPatchMock.mock.lastCall!.slice(4) as [number, number];
+
+        it('has one tab stop an axis, resting in the middle and not applied', () => {
+            const pad = renderPad();
+
+            expect(slider('X')).toHaveAttribute('tabindex', '0');
+            expect(slider('Y')).toHaveAttribute('tabindex', '0');
+            expect(slider('X')).toHaveAttribute('aria-orientation', 'horizontal');
+            expect(slider('Y')).toHaveAttribute('aria-orientation', 'vertical');
+            expect(slider('X')).toHaveAttribute('aria-valuemin', '0');
+            expect(slider('X')).toHaveAttribute('aria-valuemax', '100');
+            expect(slider('X')).toHaveAttribute('aria-valuenow', '50');
+            expect(slider('X')).toHaveAttribute('aria-valuetext', 'Left to right 50%, not applied');
+            expect(slider('Y')).toHaveAttribute('aria-valuetext', 'Bottom to top 50%, not applied');
+            expect(pad.querySelector('[data-pad-halo]')).toBeNull();
+        });
+
+        it.each([
+            ['X', 'ArrowRight', false, 0.51, 0.5, 'Left to right 51%'],
+            ['X', 'ArrowUp', false, 0.51, 0.5, 'Left to right 51%'],
+            ['X', 'ArrowLeft', false, 0.49, 0.5, 'Left to right 49%'],
+            ['X', 'ArrowDown', false, 0.49, 0.5, 'Left to right 49%'],
+            ['X', 'ArrowRight', true, 0.501, 0.5, 'Left to right 50.1%'],
+            ['X', 'Home', false, 0, 0.5, 'Left to right 0%'],
+            ['X', 'End', false, 1, 0.5, 'Left to right 100%'],
+            ['Y', 'ArrowUp', false, 0.5, 0.49, 'Bottom to top 51%'],
+            ['Y', 'ArrowRight', false, 0.5, 0.49, 'Bottom to top 51%'],
+            ['Y', 'ArrowDown', false, 0.5, 0.51, 'Bottom to top 49%'],
+            ['Y', 'ArrowLeft', false, 0.5, 0.51, 'Bottom to top 49%'],
+            ['Y', 'ArrowDown', true, 0.5, 0.501, 'Bottom to top 49.9%'],
+            ['Y', 'Home', false, 0.5, 1, 'Bottom to top 0%'],
+            ['Y', 'End', false, 0.5, 0, 'Bottom to top 100%'],
+        ] as const)('on the %s slider %s (Shift %s) morphs to %d, %d', (axis, key, shift, x, yDown, text) => {
+            const pad = renderPad();
+
+            press(axis, key, shift);
+
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+            expect(morphedAt()[0]).toBeCloseTo(x, 6);
+            expect(morphedAt()[1]).toBeCloseTo(yDown, 6);
+            expect(slider(axis)).toHaveAttribute('aria-valuetext', text);
+            expect(part(pad, '[data-pad-puck]')).toHaveClass('bg-accent-lavender');
+            expect(pad.querySelector('[data-pad-halo]')).not.toBeNull();
+        });
+
+        it('writes nothing for an arrow at its end, and writes Home and End even there', () => {
+            renderPad();
+            press('X', 'End');
+            applyMorphedPatchMock.mockClear();
+
+            press('X', 'ArrowRight');
+            press('X', 'ArrowUp', true);
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+            press('X', 'End');
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+
+            press('Y', 'Home');
+            applyMorphedPatchMock.mockClear();
+            press('Y', 'ArrowDown');
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+            press('Y', 'Home');
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('leaves other keys alone', () => {
+            renderPad();
+
+            const unhandled = press('X', 'Enter');
+
+            expect(unhandled).toBe(true);
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+        });
+
+        it('ignores keys while a pointer holds the pad', () => {
+            const pad = renderPad();
+            fireEvent.pointerDown(pad, { clientX: 40, clientY: 40, pointerId: 1 });
+            applyMorphedPatchMock.mockClear();
+
+            press('X', 'End');
+            expect(applyMorphedPatchMock).not.toHaveBeenCalled();
+            expect(slider('X')).toHaveAttribute('aria-valuetext', 'Left to right 20%');
+
+            fireEvent.pointerUp(pad, { clientX: 40, clientY: 40, pointerId: 1 });
+            press('X', 'End');
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('leaves a key’s move to its slider, without a second announcement', () => {
+            const pad = renderPad();
+            press('X', 'ArrowRight');
+            expect(spoken(pad)).toBe('');
+
+            fireEvent.pointerDown(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+            fireEvent.pointerUp(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+            expect(spoken(pad)).toBe('Init 100%, Supersaw 0%, Dark Drone 0%, Acid Bass 0%');
+
+            press('X', 'End');
+            expect(spoken(pad)).toBe('');
+        });
     });
 });

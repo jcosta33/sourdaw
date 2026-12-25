@@ -36,6 +36,7 @@ type PadDragHandlers = {
 type PadDrag = {
     /** What the live region said at the press, while a drag is live, so that a drag is spoken once. */
     heldSpoken: string | null;
+    isDragging: () => boolean;
     handlers: PadDragHandlers;
 };
 
@@ -138,6 +139,7 @@ export function usePadDrag({
 
     return {
         heldSpoken: drag.heldSpoken,
+        isDragging: drag.isDragging,
         handlers: {
             onPointerDown,
             onPointerMove,

@@ -59,11 +59,14 @@ export const PadArtwork = ({ x, y, hollow = false, children }: PadArtworkProps):
             {/* The dot comes in two layers: its halo under the labels, so they stay readable through it, and
                 the dot itself over them, so it can be found wherever it stands. The halo's box is 1px
                 inside the dot's, so that it reaches under the dot's soft edge and leaves no dark seam. */}
-            <div
-                data-pad-halo
-                className="absolute -mt-[6px] -ml-[6px] size-3 rounded-full shadow-[0_0_16px_4px] shadow-accent-lavender/35 [:root.light_&]:shadow-none"
-                style={{ left: puckLeft, top: puckTop }}
-            />
+            {/* A ring marks a place that is not in the sound yet, and has no halo. */}
+            {hollow ? null : (
+                <div
+                    data-pad-halo
+                    className="absolute -mt-[6px] -ml-[6px] size-3 rounded-full shadow-[0_0_16px_4px] shadow-accent-lavender/35 [:root.light_&]:shadow-none"
+                    style={{ left: puckLeft, top: puckTop }}
+                />
+            )}
             {children}
             <div
                 data-pad-puck

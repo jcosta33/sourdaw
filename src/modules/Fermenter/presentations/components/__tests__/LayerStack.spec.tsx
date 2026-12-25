@@ -21,8 +21,8 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
     };
 }
 
-const addButton = () => screen.queryByRole('button', { name: 'Increase layer count' });
-const removeButton = () => screen.queryByRole('button', { name: 'Decrease layer count' });
+const addButton = () => screen.queryByRole('button', { name: 'Add layer' });
+const removeButton = () => screen.queryByRole('button', { name: /^Remove layer \d$/u });
 const layerKeys = () => screen.getAllByRole('button', { name: /^Layer \d/u });
 
 function press(button: HTMLElement | null): void {
@@ -64,7 +64,7 @@ describe('LayerStack', () => {
         it('emits the decremented layer count when remove is clicked', () => {
             const onNumLayersChange = vi.fn();
             render(<LayerStack {...defaultProps({ numLayers: 3, onNumLayersChange })} />);
-            const minusBtn = screen.getByRole('button', { name: 'Decrease layer count' });
+            const minusBtn = screen.getByRole('button', { name: 'Remove layer 3' });
             fireEvent.click(minusBtn);
             expect(onNumLayersChange).toHaveBeenLastCalledWith(2);
         });
@@ -72,7 +72,7 @@ describe('LayerStack', () => {
         it('emits the incremented layer count when add is clicked', () => {
             const onNumLayersChange = vi.fn();
             render(<LayerStack {...defaultProps({ numLayers: 2, onNumLayersChange })} />);
-            const plusBtn = screen.getByRole('button', { name: 'Increase layer count' });
+            const plusBtn = screen.getByRole('button', { name: 'Add layer' });
             fireEvent.click(plusBtn);
             expect(onNumLayersChange).toHaveBeenLastCalledWith(3);
         });

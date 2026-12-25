@@ -125,7 +125,7 @@ test.describe('Fermenter engine row and warp section', () => {
         const engines = dialog.getByRole('group', { name: 'Oscillator engine', exact: true });
         await expect(layers.getByRole('button', { name: 'Layer 1' })).toHaveAttribute('aria-pressed', 'true');
         await dialog.getByRole('tab', { name: 'Layers', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Increase layer count' }).click();
+        await dialog.getByRole('button', { name: 'Add layer', exact: true }).click();
         await dialog.getByRole('tab', { name: 'Oscillator', exact: true }).click();
 
         await layers.getByRole('button', { name: 'Layer 2' }).click();

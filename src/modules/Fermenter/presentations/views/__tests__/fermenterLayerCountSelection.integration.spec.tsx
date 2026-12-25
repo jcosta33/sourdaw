@@ -171,7 +171,7 @@ describe('Fermenter layer count selection', () => {
     it('retargets selection to Layer 1 when decreasing from 2 layers with Layer 2 selected', async () => {
         renderPanel();
         openLayersTab();
-        fireEvent.click(screen.getByRole('button', { name: 'Increase layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Add layer' }));
         fireEvent.click(screen.getByRole('button', { name: /Layer 2/ }));
 
         await waitFor(() => {
@@ -179,7 +179,7 @@ describe('Fermenter layer count selection', () => {
             expect(screen.getByRole('slider', { name: 'Layer 2 level' })).toBeVisible();
         });
 
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 2' }));
 
         await waitFor(() => {
             expect(getFermenterState(DEVICE).patch.numLayers).toBe(1);
@@ -206,9 +206,9 @@ describe('Fermenter layer count selection', () => {
     it('preserves the retargeted Layer 1 selection when reopening the panel after commit', async () => {
         const view = renderPanel();
         openLayersTab();
-        fireEvent.click(screen.getByRole('button', { name: 'Increase layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Add layer' }));
         fireEvent.click(screen.getByRole('button', { name: /Layer 2/ }));
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 2' }));
 
         await waitFor(() => {
             expect(readProjectPatch()?.numLayers).toBe(1);
@@ -230,7 +230,7 @@ describe('Fermenter layer count selection', () => {
         renderPanel();
         openLayersTab();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 3' }));
 
         await waitFor(() => {
             expect(getFermenterState(DEVICE).patch.numLayers).toBe(2);
@@ -250,7 +250,7 @@ describe('Fermenter layer count selection', () => {
         openLayersTab();
 
         for (const expectedCount of [3, 2, 1]) {
-            fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+            fireEvent.click(screen.getByRole('button', { name: `Remove layer ${expectedCount + 1}` }));
 
             await waitFor(() => {
                 expect(getFermenterState(DEVICE).patch.numLayers).toBe(expectedCount);

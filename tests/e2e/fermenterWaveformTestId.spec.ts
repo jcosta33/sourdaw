@@ -31,7 +31,7 @@ test.describe('Fermenter oscillator waveform', () => {
         await expectEdited(1);
         await expectPicture('Oscillator shape, Wavetable saw', 1, 'Wavetable');
         await dialog.getByRole('tab', { name: 'Layers', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Increase layer count' }).click();
+        await dialog.getByRole('button', { name: 'Add layer', exact: true }).click();
         const layer2 = dialog.getByRole('button', { name: /^Layer 2/u });
         await layer2.click();
         await expect(layer2).toHaveAttribute('aria-pressed', 'true');
@@ -61,7 +61,7 @@ test.describe('Fermenter oscillator waveform', () => {
         await expectEdited(1);
         await expect(dialog.getByText('Patch settings may differ from individual layers')).toBeVisible();
         await dialog.getByRole('tab', { name: 'Layers', exact: true }).click();
-        await dialog.getByRole('button', { name: 'Decrease layer count' }).click();
+        await dialog.getByRole('button', { name: 'Remove layer 2', exact: true }).click();
         await expect(dialog.getByRole('button', { name: /^Layer 2/u })).toHaveCount(0);
         await dialog.getByRole('button', { name: /^Layer 1/u }).click();
         await expect(dialog.getByRole('button', { name: /^Layer 1/u })).toHaveAttribute('aria-pressed', 'true');

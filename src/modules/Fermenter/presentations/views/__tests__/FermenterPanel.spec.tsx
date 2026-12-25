@@ -327,7 +327,7 @@ describe('FermenterPanel', () => {
                     return within(screen.getByRole('tabpanel', { name }));
                 }
 
-                expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
+                expect(openTask('Layers').getByRole('button', { name: 'Add layer' })).toBeInTheDocument();
                 expect(openTask('Signal Flow').getByText(/Signal flow/i)).toBeInTheDocument();
                 expect(openTask('Scene Morph').getByRole('group', { name: 'Scene morph' })).toBeInTheDocument();
                 expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum analyzer' })).toBeInTheDocument();
@@ -634,8 +634,8 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ numLayers: 2, activeLayer: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
-            // Click the "+" button to increment numLayers (2 → 3).
-            const plusBtn = screen.getByRole('button', { name: 'Increase layer count' });
+            // Click "Add layer" to increment numLayers (2 → 3).
+            const plusBtn = screen.getByRole('button', { name: 'Add layer' });
             fireEvent.click(plusBtn);
             expectRouted('numLayers', 3);
             // Click "Layer 2" to set activeLayer.

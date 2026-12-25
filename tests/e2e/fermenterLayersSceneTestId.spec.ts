@@ -100,7 +100,7 @@ for (const theme of THEMES) {
         test('stacks the layer rows on one left edge at every size', async ({ page }) => {
             await open(page, 'Layers', theme);
             const dialog = fermenter(page);
-            await dialog.getByRole('button', { name: 'Increase layer count' }).click();
+            await dialog.getByRole('button', { name: 'Add layer', exact: true }).click();
 
             for (const [width, height] of SIZES) {
                 await openAt(page, width, height);
@@ -177,8 +177,8 @@ test('keeps the keyboard on a layer button as the rows take it away', async ({ p
     test.setTimeout(120000);
     await open(page, 'Layers', 'dark');
     const dialog = fermenter(page);
-    const add = dialog.getByRole('button', { name: 'Increase layer count' });
-    const remove = dialog.getByRole('button', { name: 'Decrease layer count' });
+    const add = dialog.getByRole('button', { name: 'Add layer', exact: true });
+    const remove = dialog.getByRole('button', { name: /^Remove layer \d$/u });
 
     await add.focus();
     await page.keyboard.press('Enter');
@@ -188,3 +188,44 @@ test('keeps the keyboard on a layer button as the rows take it away', async ({ p
     await page.keyboard.press('Enter');
     await expect(remove).toBeFocused();
 });
+
+for (const theme of THEMES) {
+    test(`moves the pad from the keyboard, one tab stop an axis, and shows where it is, ${theme}`, async ({ page }) => {
+        test.setTimeout(120000);
+        await open(page, 'Scene Morph', theme);
+        const pad = fermenter(page).getByRole('group', { name: 'Scene morph', exact: true });
+        const x = pad.getByRole('slider', { name: 'Scene morph X', exact: true });
+        const y = pad.getByRole('slider', { name: 'Scene morph Y', exact: true });
+        await expect(pad.locator('[data-pad-halo]')).toHaveCount(0);
+
+        await x.focus();
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+        await expect(x).toBeFocused();
+        await expect(pad).toHaveCSS('outline-style', 'solid');
+        await expect(pad).toHaveCSS('outline-width', '1px');
+        await page.keyboard.press('ArrowRight');
+        await expect(x).toHaveAttribute('aria-valuetext', 'Left to right 51%');
+        await page.keyboard.press('Shift+ArrowLeft');
+        await expect(x).toHaveAttribute('aria-valuetext', 'Left to right 50.9%');
+
+        await page.keyboard.press('Tab');
+        await expect(y).toBeFocused();
+        await page.keyboard.press('End');
+        await expect(y).toHaveAttribute('aria-valuetext', 'Bottom to top 100%');
+        await expect(pad.locator('[data-pad-halo]')).toHaveCount(1);
+
+        await page.emulateMedia({ forcedColors: 'active' });
+        await expect(pad).toHaveCSS('outline-style', 'solid');
+        // The focused edge is thicker than the resting one, and takes the text colour.
+        await expect(pad).toHaveCSS('outline-width', '2px');
+        const [edge, text] = await pad.evaluate((element) => {
+            const probe = element.appendChild(document.createElement('span'));
+            probe.style.color = 'CanvasText';
+            const colours = [getComputedStyle(element).outlineColor, getComputedStyle(probe).color];
+            probe.remove();
+            return colours;
+        });
+        expect(edge).toBe(text);
+    });
+}

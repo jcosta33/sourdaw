@@ -43,7 +43,6 @@ const ActionButton = ({ action, number, buttonRef, onClick }: ActionButtonProps)
         type="button"
         size="panel-sm"
         className="self-center"
-        aria-label={action === 'add' ? 'Increase layer count' : 'Decrease layer count'}
         onClick={onClick}
     >
         {action === 'add' ? 'Add layer' : `Remove layer ${number}`}

@@ -11,10 +11,46 @@ import { type FermenterPatch, DEFAULT_PATCH } from '../../models/FermenterPatch'
 import { FERMENTER_PRESETS } from '../../useCases/fermenterQueries/helpers';
 import { formatPercent } from '../components/knobValueText';
 import { PAD_SCREEN_CLASS_NAME, PadArtwork } from '../components/PadArtwork';
+import { PadAxisSlider } from '../components/PadAxisSlider';
 import { usePadDrag } from '../hooks/usePadDrag';
 import { type MorphCorners, type MorphPosition, useSceneMorph } from '../hooks/useSceneMorph';
 
 type TransformPadProps = { deviceId: string; hidden?: boolean };
+
+/**
+ * The sliders draw nothing, so the pad shows the keyboard's focus on either of them. It is an outline because a
+ * ring is a shadow, which would take the place of the screen's recess. Forced colours already outline the pad,
+ * so there the focused outline is thicker.
+ */
+const FOCUSED_SLIDER_CLASS_NAME =
+    'has-[:focus-visible]:outline-solid has-[:focus-visible]:outline-1 has-[:focus-visible]:-outline-offset-1 has-[:focus-visible]:outline-ring forced-colors:has-[:focus-visible]:outline-2 forced-colors:has-[:focus-visible]:-outline-offset-2 forced-colors:has-[:focus-visible]:outline-[CanvasText]';
+
+type MorphSlidersProps = {
+    at: MorphPosition;
+    applied: boolean;
+    onSet: (to: MorphPosition) => void;
+};
+
+const MorphSliders = ({ at, applied, onSet }: MorphSlidersProps): ReactElement => (
+    <>
+        <PadAxisSlider
+            name="Scene morph X"
+            orientation="horizontal"
+            words="Left to right"
+            value={at.x}
+            applied={applied}
+            onSet={(x) => onSet({ x, y: at.y })}
+        />
+        <PadAxisSlider
+            name="Scene morph Y"
+            orientation="vertical"
+            words="Bottom to top"
+            value={at.y}
+            applied={applied}
+            onSet={(y) => onSet({ x: at.x, y })}
+        />
+    </>
+);
 
 const CORNER_CLASS_NAMES = [
     'top-[7px] left-2.5 items-start',
@@ -87,26 +123,43 @@ const Corner = ({ className, name, share, strongest }: CornerProps): ReactElemen
     </span>
 );
 
+/** The shares said once a drag is released; nothing before one, or after a key, which its slider says. */
+function releasedSentence(names: readonly string[], released: MorphPosition | null): string {
+    if (released === null) {
+        return '';
+    }
+    const weights = cornerWeights(released);
+    return names.map((name, index) => `${name} ${formatPercent(weights[index] ?? 0)}`).join(', ');
+}
+
 export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): ReactElement => {
     const descriptionId = useId();
     const [corners] = useState(cornerPatches);
-    const { position, at, start, move, end, cancel } = useSceneMorph(deviceId, corners);
+    const morph = useSceneMorph(deviceId, corners);
+    const { position, at } = morph;
 
     const names = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
     const weights = cornerWeights(at);
     const shares = position === null ? null : weights.map(formatPercent);
     const strongest = Math.max(...weights);
-    const sentence = shares === null ? '' : names.map((name, index) => `${name} ${shares[index]}`).join(', ');
+    const sentence = releasedSentence(names, morph.released);
 
     const pointer = usePadDrag({
         xValue: at.x,
         yValue: at.y,
         spoken: sentence,
-        onGestureStart: start,
-        onPointerChange: move,
-        onGestureEnd: end,
-        onGestureCancel: cancel,
+        onGestureStart: morph.start,
+        onPointerChange: morph.move,
+        onGestureEnd: morph.end,
+        onGestureCancel: morph.cancel,
     });
+
+    function setByKey(to: MorphPosition): void {
+        // A held pointer has the pad until it lets go.
+        if (!pointer.isDragging()) {
+            morph.set(to);
+        }
+    }
 
     return (
         <div hidden={hidden} className="flex min-w-0 flex-1 flex-col">
@@ -114,7 +167,12 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                 role="group"
                 aria-label="Scene morph"
                 aria-describedby={descriptionId}
-                className={cn(PAD_SCREEN_CLASS_NAME, 'min-h-[200px] flex-1', FORCED_EDGE_CLASS_NAME)}
+                className={cn(
+                    PAD_SCREEN_CLASS_NAME,
+                    'min-h-[200px] flex-1',
+                    FORCED_EDGE_CLASS_NAME,
+                    FOCUSED_SLIDER_CLASS_NAME
+                )}
                 style={{ cursor: 'crosshair', touchAction: 'none' }}
                 {...pointer.handlers}
             >
@@ -129,8 +187,9 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                         />
                     ))}
                 </PadArtwork>
+                <MorphSliders at={at} applied={position !== null} onSet={setByKey} />
                 <span id={descriptionId} hidden>
-                    {`Pointer control. From the top left, the corners are ${names.join(', ')}.`}
+                    {`From the top left, the corners are ${names.join(', ')}.`}
                 </span>
                 <span className="sr-only" aria-live="polite" aria-atomic="true">
                     {pointer.heldSpoken ?? sentence}
