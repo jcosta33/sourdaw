@@ -2059,6 +2059,49 @@ where
     ))
 }
 
+enum HitVetOutcome {
+    Vetted(VettedRegistryEntry),
+    NotAuthorized(ScanPathRefusal),
+    Quarantined(PluginCommandError),
+    FingerprintMismatch { authorized: PathBuf },
+}
+
+fn try_vet_registry_entry(
+    registry_store: &PluginRegistryStore,
+    scan_policy: &PluginScanPolicy,
+    entry: &PluginRegistryEntry,
+) -> HitVetOutcome {
+    let authorized = match authorize_plugin_file(scan_policy, Path::new(&entry.path), &entry.format)
+    {
+        Ok(authorized) => authorized,
+        Err(refusal) => return HitVetOutcome::NotAuthorized(refusal),
+    };
+
+    // A hit this process holds can predate the quarantine: the scan process
+    // writes it to the file after this one hydrated.
+    if let Err(quarantined) = refuse_if_quarantined(
+        registry_store,
+        &entry.name,
+        Path::new(&entry.path),
+        Some(&authorized),
+    ) {
+        return HitVetOutcome::Quarantined(quarantined);
+    }
+
+    let live = plugin_file_fingerprint(&authorized, &entry.format);
+    if let Some(fingerprint) = live.filter(|live| Some(*live) == entry.scanned_fingerprint) {
+        return HitVetOutcome::Vetted(VettedRegistryEntry {
+            entry: PluginRegistryEntry {
+                path: authorized.display().to_string(),
+                ..entry.clone()
+            },
+            fingerprint,
+        });
+    }
+
+    HitVetOutcome::FingerprintMismatch { authorized }
+}
+
 /// Vet a registry hit against the file it names before anything opens it.
 ///
 /// A registry entry is a claim a scan made about a file, possibly in another
@@ -2072,7 +2115,10 @@ where
 ///    refused ([`refuse_if_quarantined`]);
 /// 3. the file is fingerprinted, and a fingerprint equal to the one the entry
 ///    recorded loads with no further work;
-/// 4. anything else — a different file, a rewritten one, an entry nobody
+/// 4. when authorization or fingerprinting fails (not quarantine), the store
+///    gets one chance to adopt a newer row written by another process for the
+///    same key and re-vet that row once before giving up or rescanning;
+/// 5. anything else — a different file, a rewritten one, an entry nobody
 ///    fingerprinted — gets the same one bounded rescan a miss gets, through the
 ///    same per-key claim, so a refusal is recorded and the next load of the
 ///    same id answers from it instead of spawning again.
@@ -2081,45 +2127,53 @@ fn vet_registry_hit<Rescan>(
     registry_store: &PluginRegistryStore,
     scan_policy: &PluginScanPolicy,
     plugin_id: &str,
-    entry: PluginRegistryEntry,
+    mut entry: PluginRegistryEntry,
     rescan: Rescan,
 ) -> Resolution<Rescan>
 where
     Rescan: FnOnce(&str, &Path, &str, &str) -> Result<ScannedPlugin, RescanFailure>,
 {
-    let authorized = match authorize_plugin_file(scan_policy, Path::new(&entry.path), &entry.format)
-    {
-        Ok(authorized) => authorized,
-        Err(refusal) => {
+    let stale_path = entry.path.clone();
+    let mut adopted_in_registry = false;
+    let mut outcome = try_vet_registry_entry(registry_store, scan_policy, &entry);
+    if matches!(
+        outcome,
+        HitVetOutcome::NotAuthorized(_) | HitVetOutcome::FingerprintMismatch { .. }
+    ) {
+        registry_store.adopt_entry_written_elsewhere(plugin_registry, scan_policy, plugin_id);
+        let candidate_changed = |candidate: &PluginRegistryEntry| {
+            candidate.path != entry.path
+                || candidate.scanned_fingerprint != entry.scanned_fingerprint
+        };
+        let adopted =
+            match read_registry_entry(plugin_registry, plugin_id).filter(candidate_changed) {
+                Some(adopted) => {
+                    adopted_in_registry = true;
+                    Some(adopted)
+                }
+                None => registry_store
+                    .last_known_entry(plugin_id)
+                    .map(|last_known| last_known.as_registry_entry())
+                    .filter(candidate_changed),
+            };
+        if let Some(adopted) = adopted {
+            entry = adopted;
+            outcome = try_vet_registry_entry(registry_store, scan_policy, &entry);
+        }
+    }
+
+    let authorized = match outcome {
+        HitVetOutcome::Vetted(vetted) => return Resolution::settled(Ok(vetted)),
+        HitVetOutcome::NotAuthorized(refusal) => {
             return Resolution::settled(Err(PluginCommandError::NotAuthorized {
                 name: entry.name,
                 path: entry.path,
                 refusal,
             }));
         }
+        HitVetOutcome::Quarantined(quarantined) => return Resolution::settled(Err(quarantined)),
+        HitVetOutcome::FingerprintMismatch { authorized } => authorized,
     };
-
-    // A hit this process holds can predate the quarantine: the scan process
-    // writes it to the file after this one hydrated.
-    if let Err(quarantined) = refuse_if_quarantined(
-        registry_store,
-        &entry.name,
-        Path::new(&entry.path),
-        Some(&authorized),
-    ) {
-        return Resolution::settled(Err(quarantined));
-    }
-
-    let live = plugin_file_fingerprint(&authorized, &entry.format);
-    if let Some(fingerprint) = live.filter(|live| Some(*live) == entry.scanned_fingerprint) {
-        return Resolution::settled(Ok(VettedRegistryEntry {
-            entry: PluginRegistryEntry {
-                path: authorized.display().to_string(),
-                ..entry
-            },
-            fingerprint,
-        }));
-    }
 
     let attempt = match registry_store.claim_rescan(plugin_id) {
         RescanClaim::Granted(attempt) => attempt,
@@ -2148,7 +2202,11 @@ where
             format: &entry.format,
             name: &entry.name,
             last_known_descriptor_id: &entry.descriptor_id,
-            replaces_rows_at: Some(&entry.path),
+            replaces_rows_at: Some(if adopted_in_registry {
+                entry.path.as_str()
+            } else {
+                stale_path.as_str()
+            }),
         },
         |reason| PluginCommandError::ChangedSinceScanned {
             name: entry.name.clone(),
@@ -17510,6 +17568,213 @@ mod tests {
             },
         )
         .expect("a plugin whose quarantine was cleared loads");
+    }
+
+    #[test]
+    fn a_stale_hit_adopts_the_moved_row_a_sibling_scan_wrote_and_loads_on_first_attempt() {
+        let fixture = PersistedRegistryFixture::create("activation-stale-hit-adopts-moved");
+        let old_path = fixture.write_plugin_file("OldReverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &old_path);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &fixture.scan_policy());
+
+        let new_path = fixture.root.join("plugins").join("NewReverb.clap");
+        std::fs::rename(&old_path, &new_path).expect("bundle should move within scan root");
+        fixture.persist("aaaa1111", &new_path);
+
+        let rescans = std::cell::Cell::new(0);
+        let vetted = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect("a stale hit must adopt the moved row written by a sibling scan");
+
+        assert_eq!(vetted.entry.path, new_path.display().to_string());
+        assert_eq!(
+            rescans.get(),
+            0,
+            "adopting a valid moved row must load on first attempt without rescanning"
+        );
+    }
+
+    #[test]
+    fn a_stale_hit_adopts_a_moved_row_when_the_old_root_is_no_longer_authorized() {
+        let fixture = PersistedRegistryFixture::create("activation-stale-hit-revoked-old-root");
+        let old_root = fixture.root.join("plugins");
+        let new_root = fixture.root.join("plugins-new");
+        std::fs::create_dir_all(&new_root).expect("new plugin root should be created");
+
+        let old_path = fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &old_path);
+        let both_roots = PluginScanPolicy::with_allowed_roots(vec![old_root, new_root.clone()]);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &both_roots);
+
+        let new_path = new_root.join("Reverb.clap");
+        std::fs::rename(&old_path, &new_path).expect("bundle should move to new root");
+        fixture.persist("aaaa1111", &new_path);
+
+        let new_root_only = PluginScanPolicy::with_allowed_roots(vec![new_root]);
+        let rescans = std::cell::Cell::new(0);
+        let vetted = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &new_root_only,
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect("a stale hit whose old root was revoked must adopt the authorized moved row");
+
+        assert_eq!(vetted.entry.path, new_path.display().to_string());
+        assert_eq!(
+            rescans.get(),
+            0,
+            "adopting the authorized moved row must not rescan"
+        );
+    }
+
+    #[test]
+    fn a_stale_hit_refuses_an_unauthorized_or_tampered_row_written_to_the_registry_file() {
+        // (a) Unauthorized path outside the session's scan roots at a higher generation.
+        let unauth_fixture = PersistedRegistryFixture::create("activation-stale-hit-unauth-row");
+        let old_path = unauth_fixture.write_plugin_file("Reverb.clap", b"clap-bytes");
+        unauth_fixture.persist("aaaa1111", &old_path);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = unauth_fixture.store();
+        session.hydrate_into(&session_registry, &unauth_fixture.scan_policy());
+        std::fs::remove_file(&old_path).expect("old plugin should be removed");
+
+        let outside_dir = unauth_fixture.root.join("outside");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should be created");
+        let outside_path = outside_dir.join("Reverb.clap");
+        std::fs::write(&outside_path, b"clap-bytes").expect("outside plugin should be written");
+        unauth_fixture.persist("aaaa1111", &outside_path);
+
+        let rescans = std::cell::Cell::new(0);
+        let unauth_err = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &unauth_fixture.scan_policy(),
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect_err("an adopted row outside authorized scan roots must be refused");
+        match unauth_err {
+            PluginCommandError::NotAuthorized { path, .. } => {
+                assert_eq!(path, outside_path.display().to_string());
+            }
+            other => panic!("expected NotAuthorized, got: {other}"),
+        }
+        assert_eq!(
+            rescans.get(),
+            0,
+            "an unauthorized adopted row must not trigger a rescan"
+        );
+
+        // (b) Authorized moved path whose bytes on disk were tampered with after the sibling scan.
+        let tamper_fixture = PersistedRegistryFixture::create("activation-stale-hit-tampered-row");
+        let old_path = tamper_fixture.write_plugin_file("OldReverb.clap", b"clap-bytes");
+        tamper_fixture.persist("aaaa1111", &old_path);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = tamper_fixture.store();
+        session.hydrate_into(&session_registry, &tamper_fixture.scan_policy());
+
+        let new_path = tamper_fixture.root.join("plugins").join("NewReverb.clap");
+        std::fs::rename(&old_path, &new_path).expect("bundle should move within scan root");
+        tamper_fixture.persist("aaaa1111", &new_path);
+        std::fs::write(&new_path, b"tampered-bytes-different-length")
+            .expect("moved plugin should be tampered");
+
+        let rescans = std::cell::Cell::new(0);
+        let tamper_rescan =
+            |_format: &str, _path: &Path, _plugin_id: &str, _descriptor_id: &str| {
+                rescans.set(rescans.get() + 1);
+                Err(RescanFailure::Verdict(
+                    "tampered binary refused".to_string(),
+                ))
+            };
+        let tamper_err = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &tamper_fixture.scan_policy(),
+            "aaaa1111",
+            tamper_rescan,
+        )
+        .expect_err("a moved row tampered on disk must be refused")
+        .to_string();
+        assert!(
+            tamper_err.contains(&new_path.display().to_string()),
+            "refusal should reference the adopted tampered path Q, got: {tamper_err}"
+        );
+        assert_eq!(
+            rescans.get(),
+            1,
+            "tampered moved row should trigger one bounded rescan"
+        );
+        assert!(
+            !session_registry
+                .lock()
+                .expect("registry lock")
+                .contains_key("aaaa1111"),
+            "stale OldReverb.clap row must be removed on refusal"
+        );
+        let second_tamper_err = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &tamper_fixture.scan_policy(),
+            "aaaa1111",
+            tamper_rescan,
+        )
+        .expect_err("second load of refused tampered row must answer from recorded refusal")
+        .to_string();
+        assert_eq!(
+            second_tamper_err, tamper_err,
+            "second load must return the recorded refusal"
+        );
+        assert_eq!(
+            rescans.get(),
+            1,
+            "second load must not trigger another rescan"
+        );
+    }
+
+    #[test]
+    fn a_stale_hit_does_not_load_a_moved_row_that_the_sibling_scan_quarantined() {
+        let fixture = PersistedRegistryFixture::create("activation-stale-hit-moved-quarantined");
+        let old_path = fixture.write_plugin_file("OldReverb.clap", b"clap-bytes");
+        fixture.persist("aaaa1111", &old_path);
+        let session_registry = Mutex::new(HashMap::new());
+        let session = fixture.store();
+        session.hydrate_into(&session_registry, &fixture.scan_policy());
+
+        let new_path = fixture.root.join("plugins").join("NewReverb.clap");
+        std::fs::rename(&old_path, &new_path).expect("bundle should move within scan root");
+        fixture.persist("aaaa1111", &new_path);
+        let scan_process = fixture.store();
+        scan_process.quarantine_failure(&new_path, "Plugin scan helper timed out".to_string(), 1);
+        scan_process.persist(&[]);
+
+        let rescans = std::cell::Cell::new(0);
+        let error = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &fixture.scan_policy(),
+            "aaaa1111",
+            counting_rescan(&rescans),
+        )
+        .expect_err("a moved row quarantined by the sibling scan must not load")
+        .to_string();
+
+        assert_eq!(
+            error,
+            quarantined_refusal("Vendor Reverb", &new_path, "Plugin scan helper timed out")
+        );
+        assert_eq!(rescans.get(), 0, "no helper runs for a quarantined binary");
     }
 
     #[test]
