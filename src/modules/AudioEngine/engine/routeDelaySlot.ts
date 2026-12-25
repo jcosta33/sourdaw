@@ -73,6 +73,7 @@ export class RouteDelaySlot {
     private _destination: AudioNode | null = null;
     private _delaySeconds = 0;
     private _activeDelay: DelayNode | null = null;
+    private _activeDelayMaxSeconds = 0;
     private _activeGain: GainNode | null = null;
     private readonly _fadingBranches = new Set<FadingBranch>();
     private _settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -146,7 +147,7 @@ export class RouteDelaySlot {
 
         // If a non-zero delay was set while destination was null, construct it now.
         if (this._delaySeconds > 0 && this._activeDelay === null) {
-            const delayNode = this.createDelayNode(this._delaySeconds);
+            const { delayNode, maxDelaySeconds } = this.createDelayNode(this._delaySeconds);
             const gainNode = this.createUnityGainNode();
             try {
                 gainNode.connect(nextDestination);
@@ -159,6 +160,7 @@ export class RouteDelaySlot {
             }
             delayNode.connect(gainNode);
             this._activeDelay = delayNode;
+            this._activeDelayMaxSeconds = maxDelaySeconds;
             this._activeGain = gainNode;
             this._destination = nextDestination;
             return;
@@ -272,6 +274,7 @@ export class RouteDelaySlot {
         const sources = this.allSources();
         this._destination = null;
         this._activeDelay = null;
+        this._activeDelayMaxSeconds = 0;
         this._activeGain = null;
         this._outgoingSources.clear();
         this._delaySeconds = 0;
@@ -318,10 +321,11 @@ export class RouteDelaySlot {
         return this._activeDelay ?? this._activeGain ?? this._destination;
     }
 
-    private createDelayNode(delaySeconds: number): DelayNode {
-        const delayNode = this._context.createDelay(Math.max(ROUTE_DELAY_MIN_MAX_SECONDS, delaySeconds));
+    private createDelayNode(delaySeconds: number): { delayNode: DelayNode; maxDelaySeconds: number } {
+        const maxDelaySeconds = Math.max(ROUTE_DELAY_MIN_MAX_SECONDS, delaySeconds);
+        const delayNode = this._context.createDelay(maxDelaySeconds);
         delayNode.delayTime.value = delaySeconds;
-        return delayNode;
+        return { delayNode, maxDelaySeconds };
     }
 
     private createUnityGainNode(): GainNode {
@@ -414,13 +418,14 @@ export class RouteDelaySlot {
                     safeDisconnectNode(oldGain);
                 }
                 this._activeDelay = null;
+                this._activeDelayMaxSeconds = 0;
                 this._activeGain = null;
             }
             this._delaySeconds = 0;
             return;
         }
 
-        if (this._activeDelay && this._activeGain && this._activeDelay.maxDelayTime >= nextDelay) {
+        if (this._activeDelay && this._activeGain && this._activeDelayMaxSeconds >= nextDelay) {
             this._activeDelay.delayTime.cancelScheduledValues(now);
             this._activeDelay.delayTime.setValueAtTime(nextDelay, now);
             this._activeDelay.delayTime.value = nextDelay;
@@ -433,7 +438,7 @@ export class RouteDelaySlot {
 
         const oldDelay = this._activeDelay;
         const oldGain = this._activeGain;
-        const newDelay = this.createDelayNode(nextDelay);
+        const { delayNode: newDelay, maxDelaySeconds } = this.createDelayNode(nextDelay);
         const newGain = this.createUnityGainNode();
         newDelay.connect(newGain);
         newGain.connect(destination);
@@ -454,6 +459,7 @@ export class RouteDelaySlot {
             safeDisconnectNode(oldGain);
         }
         this._activeDelay = newDelay;
+        this._activeDelayMaxSeconds = maxDelaySeconds;
         this._activeGain = newGain;
         this._delaySeconds = nextDelay;
     }
@@ -504,13 +510,14 @@ export class RouteDelaySlot {
         inGain.gain.linearRampToValueAtTime(1, end);
 
         if (nextDelay > 0) {
-            const inDelay = this.createDelayNode(nextDelay);
+            const { delayNode: inDelay, maxDelaySeconds } = this.createDelayNode(nextDelay);
             inDelay.connect(inGain);
             inGain.connect(destination);
             for (const source of sources) {
                 source.connect(inDelay);
             }
             this._activeDelay = inDelay;
+            this._activeDelayMaxSeconds = maxDelaySeconds;
             this._activeGain = inGain;
             this._delaySeconds = nextDelay;
             return;
@@ -521,6 +528,7 @@ export class RouteDelaySlot {
             source.connect(inGain);
         }
         this._activeDelay = null;
+        this._activeDelayMaxSeconds = 0;
         this._activeGain = inGain;
         this._delaySeconds = 0;
 

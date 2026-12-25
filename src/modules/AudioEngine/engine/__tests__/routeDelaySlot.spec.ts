@@ -19,7 +19,6 @@ type FakeNode = {
     kind: string;
     gain?: FakeParam;
     delayTime?: FakeParam;
-    maxDelayTime?: number;
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
 };
@@ -36,7 +35,7 @@ function createFakeParam(initial: number): FakeParam {
     return param;
 }
 
-function createFakeNode(kind: string, maxDelayTime?: number): FakeNode {
+function createFakeNode(kind: string): FakeNode {
     const node: FakeNode = {
         kind,
         connect: vi.fn(),
@@ -46,7 +45,6 @@ function createFakeNode(kind: string, maxDelayTime?: number): FakeNode {
         node.gain = createFakeParam(1);
     }
     if (kind === 'delay') {
-        node.maxDelayTime = maxDelayTime ?? 1;
         node.delayTime = createFakeParam(0);
     }
     return node;
@@ -58,8 +56,8 @@ function createFakeContext() {
     const context = {
         currentTime: 2,
         sampleRate: 48_000,
-        createDelay: vi.fn((maxDelayTime = 1) => {
-            const delay = createFakeNode('delay', maxDelayTime);
+        createDelay: vi.fn((_maxDelayTime = 1) => {
+            const delay = createFakeNode('delay');
             delays.push(delay);
             return delay;
         }),
@@ -111,24 +109,31 @@ describe('RouteDelaySlot', () => {
 
         expect(delays).toHaveLength(1);
         expect(gains).toHaveLength(1);
-        expect(delays[0]!.maxDelayTime).toBe(ROUTE_DELAY_MIN_MAX_SECONDS);
+        expect(context.createDelay).toHaveBeenCalledWith(ROUTE_DELAY_MIN_MAX_SECONDS);
         expect(delays[0]!.delayTime!.value).toBe(0.006);
         expect(source.connect).toHaveBeenCalledWith(delays[0]);
         expect(source.disconnect).toHaveBeenCalledWith(destination);
         expect(delays[0]!.connect).toHaveBeenCalledWith(gains[0]);
         expect(gains[0]!.connect).toHaveBeenCalledWith(destination);
 
-        // Update within existing maxDelayTime reuses the same DelayNode.
+        // Update within tracked capacity reuses the same DelayNode (without relying on non-standard DelayNode.maxDelayTime).
         slot.setDelay(0.02, { crossfade: false });
         expect(delays).toHaveLength(1);
         expect(delays[0]!.delayTime!.setValueAtTime).toHaveBeenCalledWith(0.02, 2);
         expect(delays[0]!.delayTime!.value).toBe(0.02);
 
+        // Exceeding tracked capacity allocates a new DelayNode sized to the larger delay.
+        slot.setDelay(1.5, { crossfade: false });
+        expect(delays).toHaveLength(2);
+        expect(context.createDelay).toHaveBeenLastCalledWith(1.5);
+        expect(delays[0]!.disconnect).toHaveBeenCalled();
+        expect(delays[1]!.delayTime!.value).toBe(1.5);
+
         // Returning to 0 while stopped collapses back to direct connection.
         slot.setDelay(0, { crossfade: false });
         expect(source.connect).toHaveBeenLastCalledWith(destination);
-        expect(delays[0]!.disconnect).toHaveBeenCalled();
-        expect(gains[0]!.disconnect).toHaveBeenCalled();
+        expect(delays[1]!.disconnect).toHaveBeenCalled();
+        expect(gains[1]!.disconnect).toHaveBeenCalled();
     });
 
     it('crossfades over 10 ms when playing (0 -> D -> D2 -> 0) and collapses back to direct after settle', () => {

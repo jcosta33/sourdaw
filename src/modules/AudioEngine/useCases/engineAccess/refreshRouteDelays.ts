@@ -47,7 +47,7 @@ export function refreshRouteDelays(engine?: AudioEngine): void {
     const transport = transportStore.value ?? defaultTransportState;
     const activeMonitorIds = new Set(readInputMonitoringTrackIds());
 
-    const shouldBypass = (trackId: string, nativeCarried: boolean): boolean => {
+    function shouldBypass(trackId: string, nativeCarried: boolean): boolean {
         if (nativeCarried) {
             return true;
         }
@@ -56,7 +56,7 @@ export function refreshRouteDelays(engine?: AudioEngine): void {
             return activeMonitorIds.has(trackId);
         }
         return isTrackInputMonitoringActive(track, transport, activeMonitorIds);
-    };
+    }
 
     targetEngine.refreshRouteDelays(({ sampleRate }) => ({
         crossfade: transport.isPlaying,
