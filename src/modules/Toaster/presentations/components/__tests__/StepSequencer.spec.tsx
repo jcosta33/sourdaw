@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type PadState, type Pattern, type Step } from '../../../models/ToasterKit';
@@ -243,6 +243,14 @@ describe('StepSequencer — pointer interaction', () => {
     });
 });
 
+function queryStepCard(): HTMLElement | null {
+    return screen.queryByRole('menu', { name: 'Step Settings' });
+}
+
+function getCardChoice(group: string, choice: string): HTMLElement {
+    return within(screen.getByRole('group', { name: group })).getByRole('menuitemradio', { name: choice });
+}
+
 describe('StepSequencer — sound locks', () => {
     it('renders sound lock badge and accessible name with ", sound lock kick-808" when step has soundLock', () => {
         const pads = [makePad(0)];
@@ -266,39 +274,38 @@ describe('StepSequencer — sound locks', () => {
         expect(badge).toHaveTextContent('kick');
     });
 
-    it.each(['hihat-closed', 'fm-kick'])(
-        'opens the sound lock menu on right-click and sets %s when selected',
-        (engine) => {
-            const onSetSoundLock = vi.fn();
-            const onToggleStep = vi.fn();
-            const pads = [makePad(0)];
-            const pattern = makePattern(1, 4);
+    it.each([
+        ['hihat-closed', 'Closed hat'],
+        ['fm-kick', 'FM kick'],
+    ])('opens the sound lock menu on right-click and sets %s when selected', (engine, choice) => {
+        const onSetSoundLock = vi.fn();
+        const onToggleStep = vi.fn();
+        const pads = [makePad(0)];
+        const pattern = makePattern(1, 4);
 
-            render(
-                <StepSequencer
-                    pattern={pattern}
-                    pads={pads}
-                    currentStep={0}
-                    isPlaying={false}
-                    onToggleStep={onToggleStep}
-                    onSetVelocity={vi.fn()}
-                    onSetSoundLock={onSetSoundLock}
-                />
-            );
+        render(
+            <StepSequencer
+                pattern={pattern}
+                pads={pads}
+                currentStep={0}
+                isPlaying={false}
+                onToggleStep={onToggleStep}
+                onSetVelocity={vi.fn()}
+                onSetSoundLock={onSetSoundLock}
+            />
+        );
 
-            const cell = screen.getAllByRole('checkbox')[1]!;
-            fireEvent.pointerDown(cell, { button: 2 });
-            fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
+        const cell = screen.getAllByRole('checkbox')[1]!;
+        fireEvent.pointerDown(cell, { button: 2 });
+        fireEvent.contextMenu(cell, { clientX: 120, clientY: 240 });
 
-            expect(onToggleStep).not.toHaveBeenCalled();
-            expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
-            const engineButton = screen.getByRole('menuitem', { name: engine });
-            fireEvent.click(engineButton);
+        expect(onToggleStep).not.toHaveBeenCalled();
+        expect(screen.getByRole('group', { name: 'Sound' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Sound', choice));
 
-            expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, engine);
-            expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
-        }
-    );
+        expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, engine);
+        expect(queryStepCard()).not.toBeInTheDocument();
+    });
 
     it('offers all four modal locks when the kit opts into named modal voicing', () => {
         const onSetSoundLock = vi.fn();
@@ -316,10 +323,10 @@ describe('StepSequencer — sound locks', () => {
         );
 
         fireEvent.contextMenu(screen.getAllByRole('checkbox')[1]!);
-        for (const name of ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal']) {
-            expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+        for (const name of ['Tabla', 'Bongo', 'Woodblock', 'Metal']) {
+            expect(getCardChoice('Sound', name)).toBeInTheDocument();
         }
-        fireEvent.click(screen.getByRole('menuitem', { name: 'modal-metal' }));
+        fireEvent.click(getCardChoice('Sound', 'Metal'));
 
         expect(onSetSoundLock).toHaveBeenCalledWith(0, 1, 'modal-metal');
     });
@@ -346,13 +353,14 @@ describe('StepSequencer — sound locks', () => {
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
         expect(cell).toHaveAccessibleName(/sound lock modal-metal/i);
-        expect(screen.queryByRole('menuitem', { name: /^modal-/ })).not.toBeInTheDocument();
-        expect(screen.getByRole('menuitem', { name: 'snare-808' })).toBeInTheDocument();
-        const clearButton = screen.getByRole('menuitem', { name: 'Clear Sound Lock' });
-        fireEvent.click(clearButton);
+        expect(
+            screen.queryByRole('menuitemradio', { name: /^(Tabla|Bongo|Woodblock|Metal)$/ })
+        ).not.toBeInTheDocument();
+        expect(getCardChoice('Sound Metal', 'Snare 808')).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Sound Metal', "Pad's own"));
 
         expect(onSetSoundLock).toHaveBeenCalledWith(0, 2, null);
-        expect(screen.queryByText('Sound Lock Engine')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('opens sound lock menu via keyboard ("l" or "L")', () => {
@@ -375,13 +383,13 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[0]!;
         fireEvent.keyDown(cell, { key: 'l' });
 
-        expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'cowbell' }));
+        expect(screen.getByRole('group', { name: 'Sound' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Sound', 'Cowbell'));
         expect(onSetSoundLock).toHaveBeenCalledWith(0, 0, 'cowbell');
 
         onSetSoundLock.mockClear();
         fireEvent.keyDown(cell, { key: 'L' });
-        expect(screen.getByText('Sound Lock Engine')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Sound' })).toBeInTheDocument();
     });
 
     it('renders condition badge and accessible name with ratchet and condition', () => {
@@ -419,7 +427,7 @@ describe('StepSequencer — sound locks', () => {
 
         const conditionBadge = screen.getByTestId('toaster-step-condition-0-1');
         expect(conditionBadge).toBeInTheDocument();
-        expect(conditionBadge).toHaveTextContent('fill');
+        expect(conditionBadge).toHaveTextContent(/^F$/);
 
         const normalCell = screen.getAllByRole('checkbox')[2]!;
         expect(normalCell).not.toHaveAccessibleName(/ratchet/i);
@@ -487,13 +495,12 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Ratchets')).toBeInTheDocument();
-        const ratchetButton = screen.getByRole('menuitem', { name: '2×' });
-        fireEvent.click(ratchetButton);
+        expect(screen.getByRole('group', { name: 'Repeat' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Repeat', '2×'));
 
         expect(onSetRetrigger).toHaveBeenCalledTimes(1);
         expect(onSetRetrigger).toHaveBeenCalledWith(0, 1, 1);
-        expect(screen.queryByText('Ratchets')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('opens context menu and invokes onSetCondition when a condition option is selected', () => {
@@ -521,13 +528,12 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Condition')).toBeInTheDocument();
-        const conditionButton = screen.getByRole('menuitem', { name: 'fill' });
-        fireEvent.click(conditionButton);
+        expect(screen.getByRole('group', { name: 'Plays' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Plays', 'Fill'));
 
         expect(onSetCondition).toHaveBeenCalledTimes(1);
         expect(onSetCondition).toHaveBeenCalledWith(0, 1, 'fill');
-        expect(screen.queryByText('Condition')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('includes probability in aria-label when step has probability < 1', () => {
@@ -577,13 +583,12 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Probability')).toBeInTheDocument();
-        const probButton = screen.getByRole('menuitem', { name: '50%' });
-        fireEvent.click(probButton);
+        expect(screen.getByRole('group', { name: 'Chance' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Chance', '50%'));
 
         expect(onSetProbability).toHaveBeenCalledTimes(1);
         expect(onSetProbability).toHaveBeenCalledWith(0, 1, 0.5);
-        expect(screen.queryByText('Probability')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 
     it('includes micro-timing nudge in aria-label when step has microTiming !== 0 and omits it when microTiming === 0', () => {
@@ -635,13 +640,12 @@ describe('StepSequencer — sound locks', () => {
         const cell = screen.getAllByRole('checkbox')[1]!;
         fireEvent.contextMenu(cell, { clientX: 100, clientY: 200 });
 
-        expect(screen.getByText('Micro-timing')).toBeInTheDocument();
-        const optionButton = screen.getByRole('menuitem', { name: '+25%' });
-        fireEvent.click(optionButton);
+        expect(screen.getByRole('group', { name: 'Timing' })).toBeInTheDocument();
+        fireEvent.click(getCardChoice('Timing', '+25%'));
 
         expect(onSetMicroTiming).toHaveBeenCalledTimes(1);
         expect(onSetMicroTiming).toHaveBeenCalledWith(0, 1, 0.25);
-        expect(screen.queryByText('Micro-timing')).not.toBeInTheDocument();
+        expect(queryStepCard()).not.toBeInTheDocument();
     });
 });
 
