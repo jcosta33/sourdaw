@@ -6,7 +6,7 @@ type LatchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     active?: boolean;
     /** What the latch means, which picks the colour of its light. `primary` is the brass transport Play. */
     variant?: 'lit' | 'solo' | 'mute' | 'record' | 'play' | 'primary';
-    /** The `transport` sizes are the drawn keys of the transport bar. */
+    /** The `transport` sizes are drawn for the keys of the transport bar, which does not use them yet. */
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm' | 'transport' | 'transport-play' | 'transport-toggle';
     ref?: Ref<HTMLButtonElement>;
 };

@@ -48,7 +48,7 @@ function PianoRollKeyRail({
 }: PianoRollKeyRailProps): ReactElement {
     return (
         <DawSideRail className="sticky left-0 z-10" style={{ width: PITCH_RAIL_WIDTH, height: contentHeight }}>
-            <div className="absolute inset-x-0 top-0">
+            <div className="absolute inset-x-0 top-0" style={{ height: RULER_HEIGHT }}>
                 <DawGridHeaderCell height={RULER_HEIGHT} />
             </div>
             {visiblePitches.map((pitch, row) => {

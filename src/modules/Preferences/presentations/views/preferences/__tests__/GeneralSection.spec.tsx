@@ -157,6 +157,19 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ preRollEnabled: true });
     });
 
+    it('announces whether pre-roll is on', () => {
+        const update = vi.fn();
+        const { rerender } = render(
+            <GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: false }} update={update} />
+        );
+        const toggle = screen.getByText('Pre-roll').closest('div')?.querySelector('button');
+        expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+        rerender(<GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: true }} update={update} />);
+
+        expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('shows the pre-roll bars and calls update with the clicked bar count when pre-roll is enabled', () => {
         const update = vi.fn();
         render(
@@ -226,6 +239,46 @@ describe('GeneralSection', () => {
 
         fireEvent.click(startingOption[0]!);
         expect(pressed()).toEqual(startingOption);
+    });
+
+    it.each([
+        { group: 'Count-In (bars)', options: ['Off', '1', '2', '4'], start: 'Off' },
+        { group: 'Pre-roll bars', options: ['1', '2', '4'], start: '1' },
+        { group: 'Solo Mode', options: ['SIP', 'PFL'], start: 'SIP' },
+    ])('draws $group as segments with exactly the chosen one pressed', ({ group, options, start }) => {
+        resetPreferences();
+        updatePreferences({ patch: { recordCountIn: 0, preRollEnabled: true, preRollBars: 1, soloMode: 'sip' } });
+        render(<StoredGeneralSection />);
+        const buttons = within(screen.getByRole('group', { name: group })).getAllByRole('button');
+        const pressed = () =>
+            buttons
+                .filter((button) => button.getAttribute('aria-pressed') === 'true')
+                .map((button) => button.textContent);
+
+        expect(buttons.map((button) => button.textContent)).toEqual(options);
+        for (const button of buttons) {
+            expect(button).toHaveAttribute('data-variant', 'segment');
+        }
+        expect(pressed()).toEqual([start]);
+
+        fireEvent.click(buttons.at(-1)!);
+
+        expect(pressed()).toEqual([options.at(-1)]);
+    });
+
+    it('names the pre-roll key "Pre-roll" whether it is on or off', () => {
+        resetPreferences();
+        updatePreferences({ patch: { preRollEnabled: false } });
+        render(<StoredGeneralSection />);
+        const key = screen.getByRole('button', { name: 'Pre-roll' });
+        expect(key).toHaveTextContent('Off');
+        expect(key).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(key);
+
+        expect(screen.getByRole('button', { name: 'Pre-roll' })).toBe(key);
+        expect(key).toHaveTextContent('On');
+        expect(key).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('presses exactly the chosen track height', () => {
