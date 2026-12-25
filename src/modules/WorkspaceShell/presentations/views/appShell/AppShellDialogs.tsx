@@ -17,6 +17,7 @@ import { CommandPalette } from '#/modules/CommandInterface/presentations/views';
 import { OnboardingTour } from '#/modules/Onboarding/presentations/views';
 import { isOnboardingCompleted, startOnboardingTour } from '#/modules/Onboarding/useCases';
 import { PreferencesDialog } from '#/modules/Preferences/presentations/views';
+import { AllProjectsDialog } from '#/modules/Project/presentations/views';
 
 import { dismissAlphaNotice } from '../../../useCases/dismissAlphaNotice';
 import { closeBranchManager } from '../../../useCases/togglePanel/panelToggles/closeBranchManager';
@@ -75,17 +76,20 @@ type ShellDialogsInput = {
 };
 
 export type ShellDialogs = {
+    allProjectsOpen: boolean;
     exportOpen: boolean;
     prefsOpen: boolean;
     prefsSection: PreferencesSection | undefined;
     cheatSheetOpen: boolean;
     anyDialogOpen: boolean;
+    closeAllProjects: () => void;
     closeExport: () => void;
     closePreferences: () => void;
     setCheatSheetOpen: (open: boolean) => void;
 };
 
 export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
+    const [allProjectsOpen, setAllProjectsOpen] = useState(false);
     const [exportOpen, setExportOpen] = useState(false);
     const [prefsOpen, setPrefsOpen] = useState(false);
     const [prefsSection, setPrefsSection] = useState<PreferencesSection | undefined>(undefined);
@@ -94,6 +98,11 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
     // Keyboard shortcuts dispatch dialog.* events consumed here — the single
     // source of truth for flipping these dialogs open.
     useAppEventHandlers({
+        onOpenAllProjects: () => {
+            if (!input.showLaunch) {
+                setAllProjectsOpen(true);
+            }
+        },
         onOpenExport: () => setExportOpen(true),
         onOpenPreferences: (request) => {
             setPrefsSection(request?.section);
@@ -104,6 +113,7 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
     // True whenever a modal dialog or overlay covers the app. UndoHistoryPanel is
     // deliberately absent: it is a non-modal, absolutely positioned utility panel.
     const anyDialogOpen = [
+        allProjectsOpen && !input.showLaunch,
         exportOpen,
         prefsOpen,
         input.showAlphaNotice,
@@ -117,11 +127,13 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
     ].some((open) => open);
 
     return {
+        allProjectsOpen,
         exportOpen,
         prefsOpen,
         prefsSection,
         cheatSheetOpen,
         anyDialogOpen,
+        closeAllProjects: () => setAllProjectsOpen(false),
         closeExport: () => setExportOpen(false),
         closePreferences: () => setPrefsOpen(false),
         setCheatSheetOpen,
@@ -170,6 +182,7 @@ export const AppShellDialogs = ({
         <AiActionHistoryPanel />
         <MixAnalysisPanel />
         <ExportDialog open={dialogs.exportOpen} onClose={dialogs.closeExport} />
+        <AllProjectsDialog open={dialogs.allProjectsOpen && !showLaunch} onClose={dialogs.closeAllProjects} />
         <PreferencesDialog
             open={dialogs.prefsOpen}
             requestedSection={dialogs.prefsSection}

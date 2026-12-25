@@ -25,6 +25,7 @@ import {
 } from '#/modules/Project/useCases';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
+import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDialog';
 import { openExportDialog } from '../../useCases/dialogs/openExportDialog';
 import { openPreferencesDialog } from '../../useCases/dialogs/openPreferencesDialog';
 import { nativeApplicationMenu } from '../../useCases/nativeApplicationMenu';
@@ -188,6 +189,9 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
             if (intent.recentKey !== undefined) {
                 await openRecentProject(intent.recentKey);
             }
+            return;
+        case 'project:open-all':
+            openAllProjectsDialog();
             return;
         case 'project:import-audio':
             await executeUserAppAction({ type: 'importAudioFile' });
