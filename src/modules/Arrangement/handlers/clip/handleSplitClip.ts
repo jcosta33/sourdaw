@@ -1,6 +1,8 @@
 import { type CommandSourceProof } from '#/modules/CrdtDocument/events';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { midiClipSplitStateMatches } from '#/modules/MIDI/useCases';
+import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import { formatMusicalPosition } from '#/modules/Transport/useCases';
 import { createHandler } from '#/utils/createHandler';
 import {
     type AppAction,
@@ -46,6 +48,16 @@ type PendingSplitDescription = {
 const pendingDescriptions = new WeakMap<object, PendingSplitDescription>();
 const preparedSourceClocks = new WeakMap<object, TempoSourceClock>();
 const preparedSourceRoots = new WeakMap<object, string>();
+
+function formatSplitPosition(beat: number): string {
+    const transport = transportStore.value ?? defaultTransportState;
+    return formatMusicalPosition({
+        changes: timeSignatureMapStore.value?.changes ?? [],
+        defaultNumerator: transport.timeSignatureNumerator,
+        defaultDenominator: transport.timeSignatureDenominator,
+        beat,
+    });
+}
 
 function prepareAction(action: SplitClipAction, context?: HandlerMaterializationContext) {
     const captured = preparedClipSplits.get(action);
@@ -282,10 +294,7 @@ export const handleSplitClip = createHandler<'splitClip'>({
         // private admitted plan the forward source guard and execution consume.
         const snapshots = structuredClone({ previous: plan.previous, next: plan.next });
         const actualBeat = plan.next.leftClip.endBeat;
-        const label =
-            actualBeat === action.payload.beat
-                ? `Split clip "${plan.previous.leftClip.name}" (${action.payload.clipId}) at beat ${String(actualBeat)}`
-                : `Split clip "${plan.previous.leftClip.name}" (${action.payload.clipId}) near requested beat ${String(action.payload.beat)} at beat ${String(actualBeat)}`;
+        const label = `Split clip "${plan.previous.leftClip.name}" at ${formatSplitPosition(actualBeat)}`;
         // Filled in place by the undo leg's `execute()` and read by the redo:
         // a take naming the right half can land after the split, so only the
         // undo can capture what filtering the right clip out retires.
