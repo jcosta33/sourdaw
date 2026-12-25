@@ -1,23 +1,28 @@
 /**
- * The Source, Unison and Noise groups of the Oscillator tab. FM, String, Granular, Additive and Sampler have
- * no unison, so their row holds Source and Noise.
+ * The Oscillator tab's control row: Source, then Unison or the engine's own group, then Noise. FM's four
+ * operators follow under the row.
  */
-import { createContext, use, type ReactElement } from 'react';
+import { use, type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
-import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
+import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { NOISE_COLOR_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
 import { effectiveUnisonVoices } from '../../models/FermenterUnisonVoices';
 
+import { EngineControls } from './EngineControls';
 import { engineHasOwnControls } from './engineHasOwnControls';
+import { FmOperators } from './FmSection';
 import { formatCents, formatOffset, formatPercent, speakCents, speakOffset, speakPercent } from './knobValueText';
+import { namedKnob, NamedKnobBase } from './namedKnob';
 import { PartGroove, PartGroup } from './PartGroup';
 import { pulseWidthReason } from './pulseWidthReason';
+import { ReachKnob } from './ReachKnob';
 import { ReasonKnob } from './ReasonKnob';
+import { ENGINE_LAYOUTS, UNISON_LAYOUT } from './sourceRowLayouts';
 
 type SourceRowProps = {
     rotaryKnob?: RotaryKnobComponent;
@@ -25,24 +30,15 @@ type SourceRowProps = {
     onParam: (key: string, value: number) => void;
 };
 
-// A knob is named by what is printed under it. Where that alone would not say which part of the sound it
-// belongs to, one of these names it to a screen reader and draws it with the row's knob.
-const RowKnob = createContext<RotaryKnobComponent>(RotaryKnob);
-
-const PulseWidthKnob: RotaryKnobComponent = (props) => {
-    const Knob = use(RowKnob);
-    return <Knob {...props} aria-label="Pulse width" />;
-};
-
-const NoiseLevelKnob: RotaryKnobComponent = (props) => {
-    const Knob = use(RowKnob);
-    return <Knob {...props} aria-label="Noise level" />;
-};
+// A knob is named by what is printed under it, except where that alone would not say which part of the sound it
+// belongs to.
+const PulseWidthKnob = namedKnob('Pulse width');
+const NoiseLevelKnob = namedKnob('Noise level');
 
 type KnobGroupProps = Pick<SourceRowProps, 'patch' | 'onParam'>;
 
 const SourceGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => {
-    const Knob = use(RowKnob);
+    const Knob = use(NamedKnobBase);
     const widthReason = pulseWidthReason({
         engine: patch.oscEngine,
         waveform: patch.oscWaveform,
@@ -117,7 +113,7 @@ const SourceGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => {
 };
 
 const UnisonGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => {
-    const Knob = use(RowKnob);
+    const Knob = use(NamedKnobBase);
     const voices = effectiveUnisonVoices(patch.unisonVoices);
 
     return (
@@ -212,45 +208,47 @@ const NoiseGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => (
     </div>
 );
 
-// With unison, the three groups stand on one line from 40rem. Below that Unison and Noise take a second line
-// together, and below 24rem each group has its own. 4fr and 3fr share the width that Noise and the grooves
-// leave. Without unison, Source and Noise share a line from 27rem.
-const THREE_GROUPS = {
-    grid: '@min-[24rem]/inspector:grid-cols-[minmax(0,1fr)_2px_158px] @min-[40rem]/inspector:grid-cols-[minmax(0,4fr)_2px_minmax(0,3fr)_2px_158px]',
-    source: '@min-[24rem]/inspector:col-span-3 @min-[40rem]/inspector:col-span-1',
-    afterSource:
-        '@min-[24rem]/inspector:col-span-3 @min-[40rem]/inspector:col-span-1 @min-[40rem]/inspector:daw-groove-y @min-[40rem]/inspector:h-auto',
-    afterUnison: '@min-[24rem]/inspector:daw-groove-y @min-[24rem]/inspector:h-auto',
-};
-const TWO_GROUPS = {
-    grid: '@min-[27rem]/inspector:grid-cols-[minmax(0,1fr)_2px_158px]',
-    source: '',
-    afterSource: '@min-[27rem]/inspector:daw-groove-y @min-[27rem]/inspector:h-auto',
-};
-
-export const SourceRow = ({ rotaryKnob = RotaryKnob, patch, onParam }: SourceRowProps): ReactElement => {
+export const SourceRow = ({ rotaryKnob = ReachKnob, patch, onParam }: SourceRowProps): ReactElement => {
     const hasUnison = !engineHasOwnControls(patch.oscEngine);
-    const layout = hasUnison ? THREE_GROUPS : TWO_GROUPS;
+    const layout = ENGINE_LAYOUTS[patch.oscEngine] ?? UNISON_LAYOUT;
 
     return (
-        <RowKnob value={rotaryKnob}>
-            <div className={cn('grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5', layout.grid)}>
-                <PartGroup name="Source" className={layout.source}>
-                    <SourceGroup patch={patch} onParam={onParam} />
-                </PartGroup>
-                <PartGroove className={layout.afterSource} />
-                {hasUnison ? (
-                    <>
+        <NamedKnobBase value={rotaryKnob}>
+            <div className="flex min-w-0 flex-col gap-3.5">
+                <div className={cn('grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5', layout.grid)}>
+                    <PartGroup name="Source" className={layout.source}>
+                        <SourceGroup patch={patch} onParam={onParam} />
+                    </PartGroup>
+                    <PartGroove className={layout.afterSource} />
+                    {hasUnison ? (
                         <PartGroup name="Unison" className="">
                             <UnisonGroup patch={patch} onParam={onParam} />
                         </PartGroup>
-                        <PartGroove className={THREE_GROUPS.afterUnison} />
+                    ) : (
+                        <EngineControls
+                            rotaryKnob={rotaryKnob}
+                            className={layout.middle}
+                            patch={patch}
+                            onParam={onParam}
+                        />
+                    )}
+                    <PartGroove className={layout.afterMiddle} />
+                    <PartGroup name="Noise" className="w-[158px]">
+                        <NoiseGroup patch={patch} onParam={onParam} />
+                    </PartGroup>
+                </div>
+                {patch.oscEngine === 2 ? (
+                    <>
+                        <PartGroove className="" />
+                        <FmOperators
+                            rotaryKnob={rotaryKnob}
+                            ratios={[patch.fmRatio1, patch.fmRatio2, patch.fmRatio3, patch.fmRatio4]}
+                            levels={[patch.fmLevel1, patch.fmLevel2, patch.fmLevel3, patch.fmLevel4]}
+                            onParam={onParam}
+                        />
                     </>
                 ) : null}
-                <PartGroup name="Noise" className="w-[158px]">
-                    <NoiseGroup patch={patch} onParam={onParam} />
-                </PartGroup>
             </div>
-        </RowKnob>
+        </NamedKnobBase>
     );
 };

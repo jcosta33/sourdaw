@@ -11,7 +11,7 @@ const UNIT_NAMES: Partial<Record<string, string>> = {
     '%': 'percent',
     ct: 'cents',
     dB: 'decibels',
-    'g/s': 'grains per second',
+    '/s': 'grains per second',
     ms: 'milliseconds',
     s: 'seconds',
     st: 'semitones',

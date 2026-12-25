@@ -441,7 +441,16 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
         group: 'additive',
         shownAs: 'percent',
     },
-    { id: 'additiveInharm', label: 'Inharmonicity', min: 0, max: 0.1, default: 0, unit: '', group: 'additive' },
+    {
+        id: 'additiveInharm',
+        label: 'Inharmonicity',
+        min: 0,
+        max: 0.1,
+        default: 0,
+        unit: '',
+        group: 'additive',
+        shownAs: 'percent',
+    },
 
     // Karplus-Strong
     { id: 'ksDamping', label: 'Damping', min: 0, max: 0.99, default: 0.5, unit: '', group: 'ks', shownAs: 'percent' },
@@ -457,12 +466,39 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     },
 
     // Granular
-    { id: 'grainDensity', label: 'Density', min: 1, max: 100, default: 20, unit: 'g/s', group: 'granular' },
+    { id: 'grainDensity', label: 'Density', min: 1, max: 100, default: 20, unit: '/s', group: 'granular' },
     { id: 'grainSize', label: 'Size', min: 5, max: 500, default: 50, unit: 'ms', group: 'granular' },
-    { id: 'grainPosition', label: 'Position', min: 0, max: 1, default: 0, unit: '', group: 'granular' },
-    { id: 'grainSpray', label: 'Spray', min: 0, max: 1, default: 0.1, unit: '', group: 'granular' },
+    {
+        id: 'grainPosition',
+        label: 'Position',
+        min: 0,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'granular',
+        shownAs: 'percent',
+    },
+    {
+        id: 'grainSpray',
+        label: 'Spray',
+        min: 0,
+        max: 1,
+        default: 0.1,
+        unit: '',
+        group: 'granular',
+        shownAs: 'percent',
+    },
     { id: 'grainPitchVar', label: 'Pitch Var', min: 0, max: 12, default: 0, unit: 'st', group: 'granular' },
-    { id: 'grainPanSpread', label: 'Pan Spread', min: 0, max: 1, default: 0.5, unit: '', group: 'granular' },
+    {
+        id: 'grainPanSpread',
+        label: 'Pan Spread',
+        min: 0,
+        max: 1,
+        default: 0.5,
+        unit: '',
+        group: 'granular',
+        shownAs: 'percent',
+    },
 
     // Sampler
     { id: 'samplerMode', label: 'Play Mode', min: 0, max: 2, default: 0, unit: '', step: 1, group: 'sampler' },
@@ -518,7 +554,7 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     { id: 'fmLevel2', label: 'Op2 Level', min: 0, max: 1, default: 0.8, unit: '', group: 'fm', shownAs: 'percent' },
     { id: 'fmLevel3', label: 'Op3 Level', min: 0, max: 1, default: 0.5, unit: '', group: 'fm', shownAs: 'percent' },
     { id: 'fmLevel4', label: 'Op4 Level', min: 0, max: 1, default: 0.3, unit: '', group: 'fm', shownAs: 'percent' },
-    { id: 'fmFeedback', label: 'FM Feedback', min: 0, max: 1, default: 0, unit: '', group: 'fm' },
+    { id: 'fmFeedback', label: 'FM Feedback', min: 0, max: 1, default: 0, unit: '', group: 'fm', shownAs: 'percent' },
     { id: 'fmModAmount', label: 'FM Depth', min: 0, max: 4, default: 1, unit: '', group: 'fm' },
 
     // Amp ADSR

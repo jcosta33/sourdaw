@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
-import { FmSection } from '../FmSection';
+import { FmModulation, FmOperators } from '../FmSection';
 
 // Test-only Knob: surfaces paramId/value and invokes onChange on click.
 function TestKnob({
@@ -45,6 +45,16 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
     };
 }
 
+/** FM's group in the control row and its operators under the row, in the order the row draws them. */
+function FmSection({ ratios, levels, ...row }: ReturnType<typeof defaultProps>): ReactElement {
+    return (
+        <>
+            <FmModulation {...row} />
+            <FmOperators rotaryKnob={row.rotaryKnob} ratios={ratios} levels={levels} onParam={row.onParam} />
+        </>
+    );
+}
+
 describe('FmSection', () => {
     describe('algorithm selector', () => {
         it('selects the option matching the algorithm index and emits fmAlgorithm on change', () => {
@@ -67,12 +77,12 @@ describe('FmSection', () => {
     });
 
     describe('operator rendering', () => {
-        it('renders four operators labelled Op 1–4', () => {
+        it('renders four operators named Operator 1–4', () => {
             render(<FmSection {...defaultProps()} />);
-            expect(screen.getByText('Op 1')).toBeTruthy();
-            expect(screen.getByText('Op 2')).toBeTruthy();
-            expect(screen.getByText('Op 3')).toBeTruthy();
-            expect(screen.getByText('Op 4')).toBeTruthy();
+            expect(screen.getByRole('group', { name: 'Operator 1' })).toBeTruthy();
+            expect(screen.getByRole('group', { name: 'Operator 2' })).toBeTruthy();
+            expect(screen.getByRole('group', { name: 'Operator 3' })).toBeTruthy();
+            expect(screen.getByRole('group', { name: 'Operator 4' })).toBeTruthy();
         });
 
         it('formats each operator ratio as n× and level as a percentage', () => {
@@ -91,10 +101,10 @@ describe('FmSection', () => {
 
         it('renders four distinct operator labels so each is independently addressable', () => {
             render(<FmSection {...defaultProps()} />);
-            // The four operators carry unique labels Op 1–4; each has its own
+            // The four operators carry unique names Operator 1–4; each has its own
             // ratio/level readouts, confirming the per-operator loop rendered all four.
             for (const i of [1, 2, 3, 4]) {
-                expect(screen.getByText(`Op ${i}`)).toBeTruthy();
+                expect(screen.getByText(`Operator ${i}`)).toBeTruthy();
             }
         });
     });
@@ -104,10 +114,10 @@ describe('FmSection', () => {
             const onParam = vi.fn();
             render(<FmSection {...defaultProps({ onParam })} />);
             const knobs = screen.getAllByTestId('knob');
-            // knobs are ordered: ratio1, level1, ratio2, level2, ... then feedback, modAmount
-            fireEvent.click(knobs[0]!);
-            expect(onParam).toHaveBeenCalledWith('fmRatio1', 0.7);
+            // knobs are ordered: feedback, modAmount, then ratio1, level1, ratio2, level2, ...
             fireEvent.click(knobs[2]!);
+            expect(onParam).toHaveBeenCalledWith('fmRatio1', 0.7);
+            fireEvent.click(knobs[4]!);
             expect(onParam).toHaveBeenCalledWith('fmRatio2', 0.7);
         });
 
@@ -115,9 +125,9 @@ describe('FmSection', () => {
             const onParam = vi.fn();
             render(<FmSection {...defaultProps({ onParam })} />);
             const knobs = screen.getAllByTestId('knob');
-            fireEvent.click(knobs[1]!);
+            fireEvent.click(knobs[3]!);
             expect(onParam).toHaveBeenCalledWith('fmLevel1', 0.7);
-            fireEvent.click(knobs[7]!);
+            fireEvent.click(knobs[9]!);
             expect(onParam).toHaveBeenCalledWith('fmLevel4', 0.7);
         });
 
@@ -125,9 +135,9 @@ describe('FmSection', () => {
             const onParam = vi.fn();
             render(<FmSection {...defaultProps({ onParam })} />);
             const knobs = screen.getAllByTestId('knob');
-            // after 8 operator knobs (4 ratio + 4 level), feedback then modAmount
-            const feedbackKnob = knobs[8]!;
-            const modKnob = knobs[9]!;
+            // the row's two knobs come first, ahead of the operators
+            const feedbackKnob = knobs[0]!;
+            const modKnob = knobs[1]!;
             expect(feedbackKnob.getAttribute('data-paramid')).toBe('fmFeedback');
             expect(modKnob.getAttribute('data-paramid')).toBe('fmModAmount');
             fireEvent.click(feedbackKnob);

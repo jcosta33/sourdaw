@@ -844,7 +844,7 @@ describe('the unit of a bare field', () => {
     });
 
     it('is not described where the target has none', () => {
-        render(<Rig mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, target: 'grainSpray' }] }]} />);
+        render(<Rig mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, target: 'distDrive' }] }]} />);
 
         for (const name of ['Center', 'Depth', 'Min', 'Max']) {
             expect(field(name)).not.toHaveAccessibleDescription();

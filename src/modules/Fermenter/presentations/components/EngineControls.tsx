@@ -1,5 +1,5 @@
 /**
- * The controls that belong to the active oscillator engine, for the engines that have their own.
+ * The group that stands where Unison stands, for the engines that have their own controls.
  */
 import { type ReactElement } from 'react';
 
@@ -9,24 +9,30 @@ import { type FermenterPatch } from '../../models/FermenterPatch';
 
 import { AdditiveSection } from './AdditiveSection';
 import { CrumbsSection } from './CrumbsSection';
-import { FmSection } from './FmSection';
+import { FmModulation } from './FmSection';
 import { GranularSection } from './GranularSection';
 import { KarplusSection } from './KarplusSection';
 
 type EngineControlsProps = {
+    /** Draws FM's knobs, which alone of these offer MIDI learn. */
     rotaryKnob?: RotaryKnobComponent;
+    className: string;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
 };
 
-export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsProps): ReactElement | null => {
+export const EngineControls = ({
+    rotaryKnob,
+    className,
+    patch,
+    onParam,
+}: EngineControlsProps): ReactElement | null => {
     if (patch.oscEngine === 2) {
         return (
-            <FmSection
+            <FmModulation
                 rotaryKnob={rotaryKnob}
+                className={className}
                 algorithm={patch.fmAlgorithm}
-                ratios={[patch.fmRatio1, patch.fmRatio2, patch.fmRatio3, patch.fmRatio4]}
-                levels={[patch.fmLevel1, patch.fmLevel2, patch.fmLevel3, patch.fmLevel4]}
                 feedback={patch.fmFeedback}
                 modAmount={patch.fmModAmount}
                 onParam={onParam}
@@ -37,6 +43,7 @@ export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsPro
     if (patch.oscEngine === 3) {
         return (
             <KarplusSection
+                className={className}
                 damping={patch.ksDamping}
                 brightness={patch.ksBrightness}
                 onDampingChange={(value) => onParam('ksDamping', value)}
@@ -48,6 +55,7 @@ export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsPro
     if (patch.oscEngine === 4) {
         return (
             <GranularSection
+                className={className}
                 density={patch.grainDensity}
                 size={patch.grainSize}
                 position={patch.grainPosition}
@@ -62,6 +70,7 @@ export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsPro
     if (patch.oscEngine === 5) {
         return (
             <AdditiveSection
+                className={className}
                 partials={patch.additivePartials}
                 tilt={patch.additiveTilt}
                 oddEmphasis={patch.additiveOdd}
@@ -74,6 +83,7 @@ export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsPro
     if (patch.oscEngine === 6) {
         return (
             <CrumbsSection
+                className={className}
                 mode={patch.samplerMode}
                 start={patch.samplerStart}
                 end={patch.samplerEnd}

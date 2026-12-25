@@ -15,15 +15,15 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
 
 describe('CrumbsSection', () => {
     describe('playback mode selection', () => {
-        // MODE_NAMES = ['One-Shot', 'Loop', 'Ping-Pong']
-        it('routes a mode chip click to onParam with samplerMode and the index', () => {
+        // MODE_NAMES = ['One-shot', 'Loop', 'Ping-pong']
+        it('routes a mode key click to onParam with samplerMode and the index', () => {
             const onParam = vi.fn();
             render(<CrumbsSection {...defaultProps({ onParam })} />);
-            fireEvent.click(screen.getByText('One-Shot'));
+            fireEvent.click(screen.getByText('One-shot'));
             expect(onParam).toHaveBeenLastCalledWith('samplerMode', 0);
             fireEvent.click(screen.getByText('Loop'));
             expect(onParam).toHaveBeenLastCalledWith('samplerMode', 1);
-            fireEvent.click(screen.getByText('Ping-Pong'));
+            fireEvent.click(screen.getByText('Ping-pong'));
             expect(onParam).toHaveBeenLastCalledWith('samplerMode', 2);
         });
     });

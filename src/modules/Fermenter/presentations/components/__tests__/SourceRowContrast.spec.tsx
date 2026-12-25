@@ -102,6 +102,33 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
         expectReadable(keys.getByRole('button', { name: 'White' }), theme, plates(theme));
     });
 
+    it.each([
+        ['FM with Depth dimmed', { oscEngine: 2, fmAlgorithm: 3 }, 10],
+        ['String', { oscEngine: 3 }, 2],
+        ['Granular', { oscEngine: 4 }, 6],
+        ['Additive with Tilt and Odd dimmed', { oscEngine: 5, additivePartials: 1 }, 4],
+        ['Sampler', { oscEngine: 6 }, 2],
+    ])('keeps the group names, knob names and values of %s at 4.5:1', (_state, patch, engineKnobs) => {
+        renderRow(patch);
+
+        const lines = Array.from(document.querySelectorAll('[data-slot="device-knob"] > span'));
+        // Each knob prints a name and a value: Source's four, Noise's one and the engine's.
+        expect(lines).toHaveLength((5 + engineKnobs) * 2);
+        const algorithm = screen.queryByText('Algorithm');
+        for (const text of [...screen.getAllByRole('heading'), ...lines, ...(algorithm ? [algorithm] : [])]) {
+            expectReadable(text, theme, plates(theme));
+        }
+    });
+
+    it('keeps the play mode keys at 4.5:1, chosen and not', () => {
+        renderRow({ oscEngine: 6, samplerMode: 2 });
+        const keys = within(screen.getByRole('group', { name: 'Play mode' }));
+        const chosen = plates(theme).map((plate) => over(theme, '--color-choice-fill', plate));
+
+        expectReadable(keys.getByRole('button', { name: 'Ping-pong' }), theme, chosen);
+        expectReadable(keys.getByRole('button', { name: 'Loop' }), theme, plates(theme));
+    });
+
     it('draws a live value arc at 3:1 on the faceplate', () => {
         renderRow({ oscEngine: 1, oscWaveform: 2 });
         const dial = screen.getByRole('slider', { name: 'Pulse width' }).querySelector('.rounded-full');

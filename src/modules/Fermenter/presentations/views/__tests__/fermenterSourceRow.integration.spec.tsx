@@ -235,7 +235,7 @@ describe('Fermenter Source, Unison and Noise', () => {
         renderPanel({ oscEngine: 2 });
 
         const noise = screen.getByRole('group', { name: 'Noise' });
-        const ratio = screen.getByRole('slider', { name: 'fmRatio1' });
+        const ratio = screen.getByRole('slider', { name: 'Operator 1 ratio' });
 
         expect(noise.compareDocumentPosition(ratio) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
     });

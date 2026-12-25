@@ -674,28 +674,28 @@ describe('FermenterPanel', () => {
         it('renders the FM section when oscEngine is 2', () => {
             storeState.value = makeState({ oscEngine: 2 });
             renderPanel();
-            expect(screen.getByText('FM Engine')).toBeInTheDocument();
+            expect(screen.getByRole('group', { name: 'Modulation' })).toBeInTheDocument();
         });
 
         it('renders the Karplus section when oscEngine is 3', () => {
             storeState.value = makeState({ oscEngine: 3 });
             renderPanel();
-            // KarplusSection renders the "String Model" sub-section header.
-            expect(screen.getByText('String Model')).toBeInTheDocument();
+            // KarplusSection renders the "String" group.
+            expect(screen.getByRole('group', { name: 'String' })).toBeInTheDocument();
         });
 
         it('renders the Granular section when oscEngine is 4', () => {
             storeState.value = makeState({ oscEngine: 4 });
             renderPanel();
-            // GranularSection renders the "Grain Cloud" sub-section header.
-            expect(screen.getByText('Grain Cloud')).toBeInTheDocument();
+            // GranularSection renders the "Grains" group.
+            expect(screen.getByRole('group', { name: 'Grains' })).toBeInTheDocument();
         });
 
         it('renders the Additive section when oscEngine is 5', () => {
             storeState.value = makeState({ oscEngine: 5 });
             renderPanel();
-            // AdditiveSection renders a "Partials" knob label.
-            expect(screen.getByText('Partials')).toBeInTheDocument();
+            // AdditiveSection renders the "Partials" group.
+            expect(screen.getByRole('group', { name: 'Partials' })).toBeInTheDocument();
         });
 
         it('renders the Crumbs/Sampler section when oscEngine is 6', () => {

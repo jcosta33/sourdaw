@@ -1,129 +1,181 @@
 /**
- * FM synthesis controls — algorithm selector, operator ratios + levels, feedback.
+ * The FM engine's controls: its group in the Oscillator tab's row, and the four operators under the row.
  */
 import { type ReactElement } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
-import { Grid, Row, Stack } from '#/components/layout';
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
 import { FM_ALGORITHM_NAMES } from '../../models/FermenterPatch';
 
-type FmSectionProps = {
+import { fmDepthReason } from './engineControlReasons';
+import { fermenterParamDefault } from './fermenterParamDefault';
+import { formatDepth, formatPercent, formatRatio, speakDepth, speakPercent, speakRatio } from './knobValueText';
+import { namedKnob, NamedKnobBase } from './namedKnob';
+import { PartGroove, PartGroup } from './PartGroup';
+import { ReachKnob } from './ReachKnob';
+import { ReasonKnob } from './ReasonKnob';
+
+/** Each operator's place in the ratios and levels. */
+const OPERATOR_PLACES = [0, 1, 2, 3] as const;
+
+const FeedbackKnob = namedKnob('FM feedback');
+const DepthKnob = namedKnob('FM depth');
+const OPERATOR_KNOBS = OPERATOR_PLACES.map((place) => ({
+    place,
+    operator: place + 1,
+    RatioKnob: namedKnob(`Operator ${place + 1} ratio`),
+    LevelKnob: namedKnob(`Operator ${place + 1} level`),
+}));
+
+type FmModulationProps = {
     rotaryKnob?: RotaryKnobComponent;
+    className?: string;
     algorithm: number;
-    ratios: [number, number, number, number];
-    levels: [number, number, number, number];
     feedback: number;
     modAmount: number;
     onParam: (key: string, value: number) => void;
 };
 
-const OP_COLORS = [
-    'text-[var(--color-accent-cyan)]',
-    'text-[var(--color-accent-mint)]',
-    'text-[var(--color-accent-peach)]',
-    'text-[var(--color-accent-lavender)]',
-];
-
-export const FmSection = ({
-    rotaryKnob: Knob = RotaryKnob,
+export const FmModulation = ({
+    rotaryKnob = ReachKnob,
+    className = '',
     algorithm,
-    ratios,
-    levels,
     feedback,
     modAmount,
     onParam,
-}: FmSectionProps): ReactElement => {
-    return (
-        <Stack gap={2}>
-            <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider px-1">FM Engine</div>
-
-            {/* Algorithm selector */}
-            <div className="px-1">
-                <DawCompactSelect
-                    value={algorithm}
-                    onChange={(e) => onParam('fmAlgorithm', Number(e.target.value))}
-                    className="w-full bg-surface-inset border border-border/40 rounded px-1.5 py-0.5 text-[9px] text-foreground cursor-pointer"
-                >
-                    {FM_ALGORITHM_NAMES.map((name, i) => (
-                        <option key={i} value={i}>
-                            {name}
-                        </option>
-                    ))}
-                </DawCompactSelect>
-            </div>
-
-            {/* Operator ratios + levels */}
-            <Grid cols={4} gap={1} className="px-1">
-                {([0, 1, 2, 3] as const).map((i) => {
-                    const ratio = ratios[i];
-                    const level = levels[i];
-                    return (
-                        <Stack align="center" gap={0.5} key={i}>
-                            <span className={`text-[8px] font-bold ${OP_COLORS[i]}`}>Op {i + 1}</span>
-                            <Knob
-                                paramId={`fmRatio${i + 1}`}
-                                value={ratio}
-                                onChange={(v) => onParam(`fmRatio${i + 1}`, v)}
-                                min={0.5}
-                                max={16}
-                                step={0.5}
-                                defaultValue={i + 1}
-                                size="sm"
-                                tone="sage"
-                            />
-                            <span className="text-[7px] text-muted-foreground/60 font-mono">{ratio.toFixed(1)}×</span>
-                            <Knob
-                                paramId={`fmLevel${i + 1}`}
-                                value={level}
-                                onChange={(v) => onParam(`fmLevel${i + 1}`, v)}
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={1}
-                                size="sm"
-                                tone="sage"
-                            />
-                            <span className="text-[7px] text-muted-foreground/60 font-mono">
-                                {Math.round(level * 100)}%
-                            </span>
-                        </Stack>
-                    );
-                })}
-            </Grid>
-
-            {/* Feedback + Mod Depth */}
-            <Row align="end" gap={2} className="px-1">
-                <Stack align="center" gap={0.5}>
-                    <Knob
+}: FmModulationProps): ReactElement => (
+    <NamedKnobBase value={rotaryKnob}>
+        <PartGroup name="Modulation" className={className}>
+            <div className="flex items-start gap-[18px]">
+                <div className="grid min-w-0 flex-1 grid-cols-2 justify-items-center">
+                    <DeviceKnob
+                        size="panel-sm"
+                        tone="fermenter"
+                        rotaryKnob={FeedbackKnob}
                         paramId="fmFeedback"
+                        name="Feedback"
+                        valueText={formatPercent(feedback)}
+                        spokenText={speakPercent(feedback)}
                         value={feedback}
-                        onChange={(v) => onParam('fmFeedback', v)}
+                        onChange={(value) => onParam('fmFeedback', value)}
                         min={0}
                         max={1}
                         step={0.01}
-                        defaultValue={0}
-                        size="lg"
-                        tone="sage"
+                        defaultValue={fermenterParamDefault('fmFeedback')}
                     />
-                    <span className="text-[8px] text-muted-foreground">Feedback</span>
-                </Stack>
-                <Stack align="center" gap={0.5}>
-                    <Knob
+                    <ReasonKnob
+                        reason={fmDepthReason(algorithm)}
+                        rotaryKnob={DepthKnob}
                         paramId="fmModAmount"
+                        name="Depth"
+                        valueText={formatDepth(modAmount)}
+                        spokenText={speakDepth(modAmount)}
                         value={modAmount}
-                        onChange={(v) => onParam('fmModAmount', v)}
+                        onChange={(value) => onParam('fmModAmount', value)}
                         min={0}
                         max={4}
                         step={0.01}
-                        defaultValue={1}
-                        size="lg"
-                        tone="sage"
+                        defaultValue={fermenterParamDefault('fmModAmount')}
                     />
-                    <span className="text-[8px] text-muted-foreground">Depth</span>
-                </Stack>
-            </Row>
-        </Stack>
-    );
+                </div>
+                <div className="flex w-[144px] shrink-0 flex-col items-center">
+                    {/* As high as a knob's dial, so the list stands on the knobs' line and its name on theirs. */}
+                    <div className="flex h-[38px] w-full items-center">
+                        <DawCompactSelect
+                            size="panel"
+                            aria-label="FM algorithm"
+                            value={algorithm}
+                            onChange={(event) => onParam('fmAlgorithm', Number(event.target.value))}
+                            className="w-full"
+                        >
+                            {FM_ALGORITHM_NAMES.map((name, index) => (
+                                <option key={name} value={index}>
+                                    {name}
+                                </option>
+                            ))}
+                        </DawCompactSelect>
+                    </div>
+                    <span aria-hidden="true" className="mt-[7px] text-[11px] leading-[13px] text-text-tertiary">
+                        Algorithm
+                    </span>
+                </div>
+            </div>
+        </PartGroup>
+    </NamedKnobBase>
+);
+
+type FmOperatorsProps = {
+    rotaryKnob?: RotaryKnobComponent;
+    ratios: [number, number, number, number];
+    levels: [number, number, number, number];
+    onParam: (key: string, value: number) => void;
 };
+
+/** A line before an operator: level while it stands under the one before, upright while beside it. */
+function operatorGrooveClassName(operator: number): string {
+    // With two operators on a line, the third starts the second line.
+    if (operator === 3) {
+        return '@min-[15rem]/inspector:col-span-3 @min-[32rem]/inspector:col-span-1 @min-[32rem]/inspector:daw-groove-y @min-[32rem]/inspector:h-auto';
+    }
+    return '@min-[15rem]/inspector:daw-groove-y @min-[15rem]/inspector:h-auto';
+}
+
+export const FmOperators = ({
+    rotaryKnob = ReachKnob,
+    ratios,
+    levels,
+    onParam,
+}: FmOperatorsProps): ReactElement => (
+    <NamedKnobBase value={rotaryKnob}>
+        <div className="grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5 @min-[15rem]/inspector:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)] @min-[32rem]/inspector:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)_2px_minmax(0,1fr)_2px_minmax(0,1fr)]">
+            {OPERATOR_KNOBS.flatMap(({ place, operator, RatioKnob, LevelKnob }) => {
+                const ratio = ratios[place];
+                const level = levels[place];
+                const groove =
+                    operator === 1 ? null : (
+                        <PartGroove key={`groove-${operator}`} className={operatorGrooveClassName(operator)} />
+                    );
+
+                return [
+                    groove,
+                    <PartGroup key={operator} name={`Operator ${operator}`} className="">
+                        <div className="grid grid-cols-2 justify-items-center">
+                            <DeviceKnob
+                                size="panel-sm"
+                                tone="fermenter"
+                                rotaryKnob={RatioKnob}
+                                paramId={`fmRatio${operator}`}
+                                name="Ratio"
+                                valueText={formatRatio(ratio)}
+                                spokenText={speakRatio(ratio)}
+                                value={ratio}
+                                onChange={(value) => onParam(`fmRatio${operator}`, value)}
+                                min={0.5}
+                                max={16}
+                                step={0.5}
+                                defaultValue={fermenterParamDefault(`fmRatio${operator}`)}
+                            />
+                            <DeviceKnob
+                                size="panel-sm"
+                                tone="fermenter"
+                                rotaryKnob={LevelKnob}
+                                paramId={`fmLevel${operator}`}
+                                name="Level"
+                                valueText={formatPercent(level)}
+                                spokenText={speakPercent(level)}
+                                value={level}
+                                onChange={(value) => onParam(`fmLevel${operator}`, value)}
+                                min={0}
+                                max={1}
+                                step={0.01}
+                                defaultValue={fermenterParamDefault(`fmLevel${operator}`)}
+                            />
+                        </div>
+                    </PartGroup>,
+                ];
+            })}
+        </div>
+    </NamedKnobBase>
+);
