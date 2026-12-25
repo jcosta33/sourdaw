@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { DawPickerRow } from '../DawPickerRow';
-import { HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
+import { PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
 
 describe('DawPickerRow', () => {
     describe('element-type selection', () => {
@@ -40,25 +40,47 @@ describe('DawPickerRow', () => {
     });
 
     describe('active vs inactive styling', () => {
-        it('applies the active recessed selection class when active is true', () => {
+        it('applies the active pick-one classes when active is true', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
-            expect(button).not.toHaveClass(...HOVER_ROW_CLASS_NAME.split(' '));
+            expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+            expect(button).not.toHaveClass('text-choice-idle');
+            expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
+            expect(button).not.toHaveClass('hover:text-choice');
+            expect(button).not.toHaveClass('hover:bg-surface-raised/60');
+            expect(button).not.toHaveClass('hover:text-text-primary');
         });
 
-        it('applies the flat idle and hover classes when active is false', () => {
+        it('applies the idle pick-one and choice hover classes when active is false', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...HOVER_ROW_CLASS_NAME.split(' '));
+            expect(button).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice');
+            expect(button).not.toHaveClass('hover:bg-surface-raised/60');
+            expect(button).not.toHaveClass('hover:text-text-primary');
             expect(button).not.toHaveClass('daw-recess');
-            expect(button).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+            expect(button).not.toHaveClass('bg-choice-fill');
+            expect(button).not.toHaveClass('daw-forced-on');
+            expect(button).not.toHaveClass('text-choice');
+        });
+
+        it('keeps an active row with the default selection none plain: bright text, no fill and no press', () => {
+            // @ts-expect-error `active` needs a selection kind; this pins the runtime fallback for the invalid combination.
+            render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
+            const button = screen.getByRole('button', { name: 'Item' });
+            expect(button).toHaveClass('text-foreground');
+            expect(button).not.toHaveClass('bg-choice-fill');
+            expect(button).not.toHaveClass('daw-forced-on');
+            expect(button).not.toHaveClass('text-choice');
+            expect(button).not.toHaveClass('daw-recess');
+            for (const selected of PICK_ONE_ROW_CLASS_NAMES.selected.split(' ')) {
+                expect(button).not.toHaveClass(selected);
+            }
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" className="my-custom" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button).toHaveClass('my-custom', ...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+            expect(button).toHaveClass('my-custom', 'bg-choice-fill', 'daw-forced-on', 'text-choice');
         });
     });
 

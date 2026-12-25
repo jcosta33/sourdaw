@@ -197,14 +197,6 @@ function buildLocalCommandContext(context: ProjectContext) {
             targetParameterId: route.targetParameterId,
             gain: route.gain,
         })),
-        vcaGroups: (context.vcaGroups ?? []).map((group) => ({
-            id: group.id,
-            name: group.name,
-            gain: group.gain,
-            gainDb: toLevelDb(group.gain),
-            muted: group.muted,
-            trackIds: group.trackIds,
-        })),
         trackDefaults: LOCAL_TRACK_MIX_DEFAULTS,
         tracks: context.tracks.map((track) => ({
             id: track.id,
@@ -384,14 +376,6 @@ function buildHostedRoutingContext(context: ProjectContext) {
             name: section.name,
             startBeat: section.startBeat,
             endBeat: section.endBeat,
-        })),
-        vcaGroups: (context.vcaGroups ?? []).map((group) => ({
-            id: group.id,
-            name: group.name,
-            gain: group.gain,
-            gainDb: toLevelDb(group.gain),
-            muted: group.muted,
-            trackIds: group.trackIds,
         })),
     };
 }

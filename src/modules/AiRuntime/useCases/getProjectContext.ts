@@ -1,10 +1,4 @@
-import {
-    adjustmentLayerStore,
-    clipSelectionStore,
-    markerStore,
-    trackStore,
-    vcaGroupStore,
-} from '#/modules/Arrangement/stores';
+import { adjustmentLayerStore, clipSelectionStore, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     getAlternativeClips,
     getGlueEligibleClipPairs,
@@ -62,7 +56,6 @@ export type {
     ProjectContextSection,
     ProjectContextSidechainRoute,
     ProjectContextTrack,
-    ProjectContextVcaGroup,
 } from '../models/ProjectContext';
 
 // §92.2 — Memoize the context by the identity of the backing store
@@ -80,7 +73,6 @@ const contextCache: {
     midi: unknown;
     sidechain: unknown;
     marker: unknown;
-    vca: unknown;
     project: unknown;
     glueEligibilitySignature: string;
     context: ProjectContext | null;
@@ -94,7 +86,6 @@ const contextCache: {
     midi: null,
     sidechain: null,
     marker: null,
-    vca: null,
     project: null,
     glueEligibilitySignature: '',
     context: null,
@@ -124,7 +115,6 @@ export function getProjectContext(): ProjectContext {
     const midiState = midiStore.value;
     const sidechainState = sidechainStore.value;
     const markerState = markerStore.value;
-    const vcaState = vcaGroupStore.value;
     const projectState = projectStore.value;
     const notesByClipId = midiState?.notesByClipId;
     const glueEligibleClipPairs = getGlueEligibleClipPairs();
@@ -141,7 +131,6 @@ export function getProjectContext(): ProjectContext {
         contextCache.midi === midiState &&
         contextCache.sidechain === sidechainState &&
         contextCache.marker === markerState &&
-        contextCache.vca === vcaState &&
         contextCache.project === projectState &&
         contextCache.glueEligibilitySignature === glueEligibilitySignature
     ) {
@@ -237,14 +226,6 @@ export function getProjectContext(): ProjectContext {
             id: marker.id,
             name: marker.name,
             beat: marker.beat,
-        })),
-        vcaGroups: (vcaState?.groups ?? []).map((group) => ({
-            id: group.id,
-            name: group.name,
-            gain: group.gain,
-            gainDb: toLevelDb(group.gain),
-            muted: group.muted,
-            trackIds: [...group.trackIds],
         })),
         tracks: (trackState?.tracks ?? []).map((time) => ({
             id: time.id,
@@ -342,7 +323,6 @@ export function getProjectContext(): ProjectContext {
     contextCache.midi = midiState;
     contextCache.sidechain = sidechainState;
     contextCache.marker = markerState;
-    contextCache.vca = vcaState;
     contextCache.project = projectState;
     contextCache.glueEligibilitySignature = glueEligibilitySignature;
     contextCache.context = built;

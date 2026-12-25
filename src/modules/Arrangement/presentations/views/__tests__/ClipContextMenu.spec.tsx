@@ -213,7 +213,11 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
     ),
     DawMenuSectionLabel: ({ children }: any) => <div>{children}</div>,
     DawMenuSeparator: () => <hr />,
-    DawMenuMutedRow: ({ children, id }: any) => <div id={id}>{children}</div>,
+    DawMenuMutedRow: ({ children, id, tone, className }: any) => (
+        <div id={id} data-tone={tone} className={className}>
+            {children}
+        </div>
+    ),
     DawMenuDisabledRow: ({ children }: any) => <div>{children}</div>,
 }));
 
@@ -351,6 +355,14 @@ describe('ClipContextMenu', () => {
     it('should render without crashing', () => {
         render(<ClipContextMenu x={100} y={100} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         expect(screen.getByText(/Split/i)).toBeInTheDocument();
+    });
+
+    it.each(['clip1', 'midi1'])('draws the AI heading of %s in the strong menu-row tone', (clipId) => {
+        render(<ClipContextMenu x={0} y={0} clipId={clipId} splitBeat={4} onClose={mockOnClose} />);
+
+        const heading = screen.getByText('AI');
+        expect(heading).toHaveAttribute('data-tone', 'strong');
+        expect(heading).not.toHaveAttribute('class');
     });
 
     it('describes the MIDI export item with its song-position and pitch-bend disclosure', () => {

@@ -1,5 +1,7 @@
 import {
+    type ComponentProps,
     type Dispatch,
+    type FocusEvent as ReactFocusEvent,
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
     type ReactElement,
@@ -27,7 +29,7 @@ import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/uti
 import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
 import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission';
 
-import { DeviceTitleRow } from './DeviceTitleRow';
+import { DeviceTitleRow, type TitleMovement } from './DeviceTitleRow';
 
 type Size = { width: number; height: number };
 export type DevicePanelGeometry = Size & { left: number; top: number };
@@ -425,6 +427,125 @@ function DevicePanelResizeHandles({
     );
 }
 
+/**
+ * The window's move and resize gestures: what the move control takes, what the resize handles take, and the
+ * panel's focus capture that reports either handle holding focus.
+ */
+function usePanelGestures(
+    bounds: DevicePanelGeometry,
+    area: Size,
+    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    panelRef: RefObject<HTMLDivElement | null>
+) {
+    const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
+        bounds,
+        area,
+        setGeometry,
+        panelRef
+    );
+    const widthHandleRef = useRef<HTMLDivElement>(null);
+    const heightHandleRef = useRef<HTMLDivElement>(null);
+    const isHandle = (target: EventTarget): boolean =>
+        target === widthHandleRef.current || target === heightHandleRef.current;
+
+    function resize(axis: keyof Size, delta: number): void {
+        flushMovement();
+        setGeometry((previous) => {
+            const fitted = fitGeometry(previous, area);
+            const origin = axis === 'width' ? fitted.left : fitted.top;
+            const maximum = area[axis] - origin;
+            return { ...fitted, [axis]: clamp(fitted[axis] + delta, Math.min(MIN_SIZE[axis], maximum), maximum) };
+        });
+    }
+
+    return {
+        titleMovement,
+        resizeHandles: { widthHandleRef, heightHandleRef, resize },
+        focusCapture: {
+            onFocusCapture: (event: ReactFocusEvent): void => {
+                if (isHandle(event.target)) {
+                    focusResize();
+                }
+            },
+            onBlurCapture: (event: ReactFocusEvent): void => {
+                if (isHandle(event.target)) {
+                    blurResize();
+                }
+            },
+        },
+    };
+}
+
+/** The title row of a window that is not a device window. */
+function PlainTitleRow({
+    label,
+    labelColor,
+    titleId,
+    movement,
+    onDismiss,
+}: {
+    label: string;
+    labelColor: string;
+    titleId: string;
+    movement: TitleMovement;
+    onDismiss: () => void;
+}): ReactElement {
+    return (
+        <Row shrink={false} className="relative z-10 gap-1 border-b border-border/30 bg-surface-app pl-2 pr-1">
+            <button
+                type="button"
+                aria-label={`Move ${label} panel`}
+                title="Drag or use arrow keys to move"
+                className="flex min-w-0 flex-1 cursor-move touch-none select-none items-center gap-2 py-1.5 text-left"
+                {...movement}
+            >
+                <GripHorizontal aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                <span id={titleId} className={`truncate text-xs font-bold uppercase tracking-wider ${labelColor}`}>
+                    {label}
+                </span>
+            </button>
+            <Button variant="ghost" size="icon-xs" onClick={onDismiss} aria-label={`Close ${label}`}>
+                <X className="size-3.5" />
+            </Button>
+        </Row>
+    );
+}
+
+/** The tab host and body under the title row. Null hosts mean a window that is not a device window. */
+function DevicePanelBelowTitle({
+    hosts,
+    onTabsHost,
+    children,
+}: {
+    hosts: ComponentProps<typeof DevicePanelHeaderProvider>['hosts'];
+    onTabsHost: (host: HTMLDivElement | null) => void;
+    children: ReactNode;
+}): ReactElement {
+    return (
+        <div data-testid="floating-device-panel-below-title" className="device-window-below-title">
+            {hosts === null ? null : (
+                // Outside the body, so it stays put and its line runs the full width. The width handle
+                // lies over its right end, which a tab strip's scroll key has to stay clear of. The window
+                // clips at its border, so the keys' focus outlines are drawn inside them.
+                <div
+                    ref={onTabsHost}
+                    data-testid="floating-device-panel-tabs"
+                    className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset"
+                />
+            )}
+            <div
+                data-testid="floating-device-panel-body"
+                className={cn(
+                    'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
+                    hosts === null ? 'mr-[5px]' : ['[--device-window-width:100cqw]', DEVICE_BODY_SCROLLBAR_ROOM]
+                )}
+            >
+                <DevicePanelHeaderProvider hosts={hosts}>{children}</DevicePanelHeaderProvider>
+            </div>
+        </div>
+    );
+}
+
 function useWorkspaceArea(workspaceRef: RefObject<HTMLDivElement | null>): Size {
     const [area, setArea] = useState<Size>({ width: 0, height: 0 });
     useLayoutEffect(() => {
@@ -454,8 +575,6 @@ export function FloatingDevicePanel({
 }: FloatingDevicePanelProps): ReactElement {
     const titleId = useId();
     const workspaceRef = useRef<HTMLDivElement>(null);
-    const widthHandleRef = useRef<HTMLDivElement>(null);
-    const heightHandleRef = useRef<HTMLDivElement>(null);
     const area = useWorkspaceArea(workspaceRef);
     // State rather than refs: the slots can only portal once their hosts exist, and a ref callback's
     // update is applied before the first paint.
@@ -470,22 +589,7 @@ export function FloatingDevicePanel({
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
     useOpeningPointerAdmission(dialogRef, openingPointer);
-    const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
-        bounds,
-        area,
-        setGeometry,
-        dialogRef
-    );
-
-    function resize(axis: keyof Size, delta: number): void {
-        flushMovement();
-        setGeometry((previous) => {
-            const fitted = fitGeometry(previous, area);
-            const origin = axis === 'width' ? fitted.left : fitted.top;
-            const maximum = area[axis] - origin;
-            return { ...fitted, [axis]: clamp(fitted[axis] + delta, Math.min(MIN_SIZE[axis], maximum), maximum) };
-        });
-    }
+    const { titleMovement, resizeHandles, focusCapture } = usePanelGestures(bounds, area, setGeometry, dialogRef);
 
     return (
         <div ref={workspaceRef} className="pointer-events-none absolute inset-[16px] z-30">
@@ -497,16 +601,7 @@ export function FloatingDevicePanel({
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 style={bounds}
-                onFocusCapture={(event) => {
-                    if (event.target === widthHandleRef.current || event.target === heightHandleRef.current) {
-                        focusResize();
-                    }
-                }}
-                onBlurCapture={(event) => {
-                    if (event.target === widthHandleRef.current || event.target === heightHandleRef.current) {
-                        blurResize();
-                    }
-                }}
+                {...focusCapture}
                 // The device window's row and body size themselves against the window.
                 className={cn(
                     'pointer-events-auto absolute isolate focus:outline-none',
@@ -514,29 +609,13 @@ export function FloatingDevicePanel({
                 )}
             >
                 {deviceColor === undefined ? (
-                    <Row
-                        shrink={false}
-                        className="relative z-10 gap-1 border-b border-border/30 bg-surface-app pl-2 pr-1"
-                    >
-                        <button
-                            type="button"
-                            aria-label={`Move ${label} panel`}
-                            title="Drag or use arrow keys to move"
-                            className="flex min-w-0 flex-1 cursor-move touch-none select-none items-center gap-2 py-1.5 text-left"
-                            {...titleMovement}
-                        >
-                            <GripHorizontal aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                            <span
-                                id={titleId}
-                                className={`truncate text-xs font-bold uppercase tracking-wider ${labelColor}`}
-                            >
-                                {label}
-                            </span>
-                        </button>
-                        <Button variant="ghost" size="icon-xs" onClick={dismiss} aria-label={`Close ${label}`}>
-                            <X className="size-3.5" />
-                        </Button>
-                    </Row>
+                    <PlainTitleRow
+                        label={label}
+                        labelColor={labelColor}
+                        titleId={titleId}
+                        movement={titleMovement}
+                        onDismiss={dismiss}
+                    />
                 ) : (
                     <DeviceTitleRow
                         stacked={narrowerThan(TWO_LINE_ROW_BELOW_WINDOW_PX)}
@@ -549,36 +628,14 @@ export function FloatingDevicePanel({
                         onDismiss={dismiss}
                     />
                 )}
-                <div data-testid="floating-device-panel-below-title" className="device-window-below-title">
-                    {deviceColor === undefined ? null : (
-                        // Outside the body, so it stays put and its line runs the full width. The width handle
-                        // lies over its right end, which a tab strip's scroll key has to stay clear of. The window
-                        // clips at its border, so the keys' focus outlines are drawn inside them.
-                        <div
-                            ref={setTabsHost}
-                            data-testid="floating-device-panel-tabs"
-                            className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset"
-                        />
-                    )}
-                    <div
-                        data-testid="floating-device-panel-body"
-                        className={cn(
-                            'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
-                            deviceColor === undefined
-                                ? 'mr-[5px]'
-                                : ['[--device-window-width:100cqw]', DEVICE_BODY_SCROLLBAR_ROOM]
-                        )}
-                    >
-                        <DevicePanelHeaderProvider hosts={headerHosts}>{children}</DevicePanelHeaderProvider>
-                    </div>
-                </div>
+                <DevicePanelBelowTitle hosts={headerHosts} onTabsHost={setTabsHost}>
+                    {children}
+                </DevicePanelBelowTitle>
                 <DevicePanelResizeHandles
                     label={label}
                     area={area}
                     bounds={bounds}
-                    widthHandleRef={widthHandleRef}
-                    heightHandleRef={heightHandleRef}
-                    resize={resize}
+                    {...resizeHandles}
                     flatSheet={deviceColor !== undefined}
                 />
             </DawUtilityPanel>

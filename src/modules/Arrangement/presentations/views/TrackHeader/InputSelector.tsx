@@ -31,7 +31,7 @@ export const InputSelector = ({ trackId, inputId, className }: InputSelectorProp
             <TooltipTrigger asChild>
                 <DawCompactSelect
                     size="micro"
-                    className={cn('h-4 max-w-16 truncate px-0.5 text-muted-foreground', className)}
+                    className={cn('h-4 max-w-16 truncate text-muted-foreground', className)}
                     value={inputId ?? ''}
                     onClick={(event) => event.stopPropagation()}
                     onKeyDown={(event) => event.stopPropagation()}
