@@ -330,10 +330,7 @@ function insideOpenProtection(masked: string, event: Event, lead: Piece['lead'])
 }
 
 /** Whether a `while`/`whilst` cut stays inside the open protection before it rather than opening a new clause. */
-function continuesWhileProtection(masked: string, event: Event, lead: NonNullable<Piece['lead']>): boolean {
-    if (lead.kind === 'verb' && findCloser(masked, lead.end, event.index, closerPattern, lead.text) === null) {
-        return true;
-    }
+function continuesWhileProtection(masked: string, event: Event): boolean {
     return !STAY_OR_PROTECTION_VERB.test(masked.slice(event.end, clauseEndAfter(masked, event.end)));
 }
 
@@ -343,7 +340,7 @@ function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead
         return continuesProtectionOwner(masked, event, lead);
     }
     if (event.kind === 'cut' && lead !== null && WHILE_WORD.test(masked.slice(event.index, event.end))) {
-        return continuesWhileProtection(masked, event, lead);
+        return continuesWhileProtection(masked, event);
     }
     return insideOpenProtection(masked, event, lead);
 }

@@ -97,6 +97,7 @@ describe('readProtectionClauseShapes (#8574)', () => {
         ['while Drums stay unchanged, turn Vocals down 3 dB', ['track-drums']],
         ['whilst Drums and Bass remain unchanged', ['track-drums', 'track-bass']],
         ['keep Drums unchanged, while Bass stays locked', ['track-drums', 'track-bass']],
+        ['keep Bass while Drums stay unchanged', ['track-drums']],
     ])('protects the named tracks in "%s"', (prompt, expectedTrackIds) => {
         const reading = readExplicitProtections(prompt, context);
 
