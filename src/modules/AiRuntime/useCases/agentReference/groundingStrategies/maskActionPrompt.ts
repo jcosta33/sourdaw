@@ -1,8 +1,11 @@
+import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { maskGlueClipPairConjunction } from './maskGlueClipPairConjunction';
 import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
+import { replaceWordedLevelFigures } from './replaceWordedLevelFigures';
 import { restoreClipRenameIntentCarrier } from './restoreClipRenameIntentCarrier';
 import { restoreGlueCommandIntents } from './restoreGlueCommandIntents';
 
@@ -40,14 +43,20 @@ function restoreCommandWords(actionName: string, prompt: string, projectMasked: 
     return projectMasked;
 }
 
+function hasLevelValueRule(actionName: string): boolean {
+    const rules = getExecutableAppActionGroundingRules(actionName);
+    return rules?.valueRules.some((rule) => rule.kind === 'number-if-present' && rule.levelForm !== undefined) ?? false;
+}
+
 /**
  * The request as one action reads it: project references and quoted labels masked, with the command
- * words a rename or glue request carries inside a masked reference put back.
+ * words a rename or glue request carries inside a masked reference put back, and plain worded level
+ * figures normalized to digits (length-preserving) for level actions.
  */
 export function maskActionPrompt(input: MaskActionPromptInput): string {
     const maskedPrompt = maskQuotedLabels(maskActionProjectReferences(input));
-    if (input.actionName !== 'glueClips') {
-        return maskedPrompt;
+    if (input.actionName === 'glueClips') {
+        return maskGlueClipPairConjunction(maskedPrompt);
     }
-    return maskGlueClipPairConjunction(maskedPrompt);
+    return hasLevelValueRule(input.actionName) ? replaceWordedLevelFigures(maskedPrompt) : maskedPrompt;
 }

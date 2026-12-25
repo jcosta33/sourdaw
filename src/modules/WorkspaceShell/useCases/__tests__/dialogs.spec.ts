@@ -2,8 +2,10 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 
+import { onDialogOpenAllProjects } from '../dialogs/onDialogOpenAllProjects';
 import { onDialogOpenExport } from '../dialogs/onDialogOpenExport';
 import { onDialogOpenPreferences } from '../dialogs/onDialogOpenPreferences';
+import { openAllProjectsDialog } from '../dialogs/openAllProjectsDialog';
 import { openExportDialog } from '../dialogs/openExportDialog';
 import { openPreferencesDialog } from '../dialogs/openPreferencesDialog';
 
@@ -16,9 +18,26 @@ const mocks = vi.hoisted(() => ({
 
 describe('dialogs', () => {
     beforeEach(() => {
-        injectDependencies(openExportDialog, { eventBus: mocks.mockEventBus });
+        injectDependencies(openAllProjectsDialog, { eventBus: mocks.mockEventBus });
         mocks.mockEventBus.emit.mockClear();
         mocks.mockEventBus.on.mockClear();
+    });
+
+    it('should emit dialog.openAllProjects when openAllProjectsDialog is called', () => {
+        openAllProjectsDialog();
+
+        expect(mocks.mockEventBus.emit).toHaveBeenCalledWith('dialog.openAllProjects', undefined);
+    });
+
+    it('should subscribe to dialog.openAllProjects via onDialogOpenAllProjects', () => {
+        const unsubscribe = vi.fn();
+        mocks.mockEventBus.on.mockReturnValue(unsubscribe);
+
+        const handler = vi.fn();
+        const result = onDialogOpenAllProjects(handler);
+
+        expect(mocks.mockEventBus.on).toHaveBeenCalledWith('dialog.openAllProjects', handler);
+        expect(result).toBe(unsubscribe);
     });
 
     it('should emit dialog.openExport when openExportDialog is called', () => {

@@ -21,7 +21,7 @@ import {
     readCleanupFile,
     type GuardReceiptFingerprint,
 } from './cleanupLaneBookkeeping.ts';
-import { isCustomLaneId, readCustomLaneId } from './customLanePath.ts';
+import { canonicalDestination, readCustomLaneId } from './customLanePath.ts';
 import { unsafeCredentialReason } from './evidenceSafety.ts';
 import {
     assertRequiredRepository,
@@ -32,9 +32,11 @@ import {
     spawnCapture,
     spawnRun,
 } from './githubAppIdentity.ts';
+import { folderIsAbsent } from './laneOperationProbe.ts';
 import {
     capture as captureRemoval,
     inside,
+    isValidLaneIdentity,
     LaneSafetyRefusal,
     laneIdentity,
     removeLane,
@@ -151,9 +153,7 @@ export function readCleanupRecords(primaryRoot: string): CleanupRecord[] {
                 record.version !== 1 ||
                 record.repository !== REQUIRED_REPOSITORY ||
                 record.primaryRoot !== primaryRoot ||
-                record.identity === undefined ||
-                record.identity.directory === undefined ||
-                (record.identity.customLaneId !== undefined && !isCustomLaneId(record.identity.customLaneId)) ||
+                !isValidLaneIdentity(record.identity) ||
                 recordKey(record.identity) !== name.slice(0, -5) ||
                 !Number.isSafeInteger(record.attempts) ||
                 record.attempts < 0 ||
@@ -218,13 +218,12 @@ export function cleanupCandidate(primaryRoot: string, lane: Worktree): boolean {
     }
     for (const name of ['worktrees', 'review-worktrees']) {
         const root = join(primaryRoot, '.agents', name);
-        if (
-            lane.path !== root &&
-            inside(root, lane.path) &&
-            realpathSync(lane.path) === lane.path &&
-            realpathSync(root) === root &&
-            !relative(root, lane.path).split('/').includes('..')
-        ) {
+        if (lane.path === root || !inside(root, lane.path) || relative(root, lane.path).split('/').includes('..')) {
+            continue;
+        }
+        const canonicalLane = folderIsAbsent(lane.path) ? canonicalDestination(lane.path) : realpathSync(lane.path);
+        const canonicalRoot = folderIsAbsent(root) ? canonicalDestination(root) : realpathSync(root);
+        if (canonicalLane === lane.path && canonicalRoot === root) {
             return (
                 name === 'worktrees' ||
                 (lane.detached && lane.branch === undefined && relative(root, lane.path).split('/').length === 1)
@@ -345,7 +344,11 @@ function queueCleanupCandidates(
                 port.log(`protected ${lane.path}: outside managed cleanup roots or no removable worktree`);
                 continue;
             }
-            identity = laneIdentity(lane, readCustomLaneId(primaryRoot, lane.path));
+            identity = laneIdentity(
+                lane,
+                readCustomLaneId(primaryRoot, lane.path),
+                port.removal.administrationDirectory
+            );
         } catch (error) {
             const reason = cleanupFailureReason(error);
             outcomes.push({ lane: lane.path, status: 'protected', reason });

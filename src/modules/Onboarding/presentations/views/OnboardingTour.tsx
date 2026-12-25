@@ -17,7 +17,7 @@ type OnboardingAnchor =
     | 'loop-station-tab'
     | 'setlist-tab'
     | 'modulation-tab'
-    | 'adjustment-layer-strip'
+    | 'add-track'
     | 'track-ai-section'
     | null;
 
@@ -53,7 +53,8 @@ const TOUR_STEPS: OnboardingStep[] = [
             'The mixer shows every track strip with faders, meters, and sends. Use VCA groups to control related tracks together.',
     },
     {
-        anchor: 'adjustment-layer-strip',
+        // A project with no layers has no strip to point at; the "Add track" menu makes the first one.
+        anchor: 'add-track',
         title: 'Adjustment Layers',
         description:
             'Non-destructive effect regions that span multiple tracks. Drop an EQ, compressor, or reverb that affects everything below it — perfect for bus-style processing without rewiring routing.',
