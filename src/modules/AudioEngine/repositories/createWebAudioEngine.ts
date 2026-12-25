@@ -398,8 +398,12 @@ export function composeWebAudioEngine(
         setTrackMute: strips.setTrackMute,
         setNativeCarriedTracks: strips.setNativeCarriedTracks,
         setTrackSoloGate: (trackId, gated, options) => {
+            const wasSoloGated = strips.getTrackStrip(trackId)?.soloGated ?? false;
             strips.setTrackSoloGate(trackId, gated, options?.directOutputMuted ?? false);
-            sends.setTrackAllowedSendBusIds(trackId, options?.allowedSendBusIds ?? null);
+            sends.setTrackAllowedSendBusIds(trackId, options?.allowedSendBusIds ?? null, {
+                snapCloseImmediate: wasSoloGated && !gated,
+                deferOpenToLanding: !wasSoloGated && gated,
+            });
         },
         getTrackPeakLevel: strips.getTrackPeakLevel,
         ensureBusStrip: strips.ensureBusStrip,

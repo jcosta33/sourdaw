@@ -183,16 +183,16 @@ function removeTrackStripFromGraph(
     // so removing either absent endpoint cannot leave a replayable route.
     sidechains.forgetPendingRoutesOf(trackId, removedDeviceIds);
     state.toasterPads.forgetRoutesOfRemovedStrip(trackId);
+    // Sweep sends and any remembered per-send solo restrictions even when the
+    // strip was never materialized (fallback or cold track).
+    sends.removeSendsFromTrack(trackId);
     if (!node) {
         hooks.onRetire?.();
         return;
     }
 
-    // Sweep dependent routing keyed on this track as the source, mirroring
-    // removeBusStrip's busId sweep. Without this, the send/sidechain GainNodes
-    // for the removed track survive in the maps — still wired into their bus /
-    // target device, leaking nodes and (for sends) re-summing a ghost tap.
-    sends.removeSendsFromTrack(trackId);
+    // Sweep remaining dependent routing keyed on this track as the source,
+    // mirroring removeBusStrip's busId sweep.
     sidechains.removeConnectionsOf(trackId, removedDeviceIds);
     // A track-to-track output is a live edge into the target strip. Preserve
     // the remaining source strips and make the fallback explicit: `hw_out`

@@ -543,4 +543,121 @@ describe('audition send-fed return solo integration (#8783)', () => {
             expect(roomStrip.faderNode.gain.value).toBe(0.4);
         }
     });
+
+    it('reconciles live solo directOutputMuted when re-routing output between a feeder bus and Master while Room is soloed', async () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        master.outputId = 'hw_out';
+        const source = createTrack({
+            id: 'source',
+            name: 'Source',
+            kind: 'audio',
+            outputId: 'sub-bus',
+            withoutDefaultDevice: true,
+        });
+        const subBus = createTrack({
+            id: 'sub-bus',
+            name: 'SubBus',
+            kind: 'bus',
+            outputId: 'master',
+            withoutDefaultDevice: true,
+        });
+        const room = createTrack({
+            id: 'room',
+            name: 'Room',
+            kind: 'bus',
+            outputId: 'master',
+            withoutDefaultDevice: true,
+        });
+
+        restoreTrackSnapshot({ tracks: [master, source, subBus, room], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+
+        for (const id of ['master', 'room', 'sub-bus', 'source']) {
+            projectTrackToLiveStrip({ trackId: id });
+        }
+
+        await executeAppAction({
+            type: 'addSend',
+            payload: { trackId: 'sub-bus', busId: 'room', level: 0.7, preFader: false },
+        });
+        await executeAppAction({
+            type: 'soloTrack',
+            payload: { trackId: 'room', soloed: true, expectedSoloed: false },
+        });
+
+        const sourceStrip = audioEngine.getTrackStrip('source');
+        const subBusStrip = audioEngine.getTrackStrip('sub-bus');
+        if (!sourceStrip || !subBusStrip) {
+            throw new Error('expected strips to exist');
+        }
+
+        // Source outputs into SubBus (which sends to Room), so Source direct output stays open.
+        expect(sourceStrip.preFaderTap.gain.value).toBe(1);
+        expect(sourceStrip.carrierGate.gain.value).toBe(1);
+        expect(subBusStrip.carrierGate.gain.value).toBe(0);
+
+        // Re-routing Source -> Master while Room is soloed must immediately gate Source.
+        await executeAppAction({
+            type: 'setTrackOutput',
+            payload: { trackId: 'source', outputId: 'master', expectedOutputId: 'sub-bus' },
+        });
+        expect(sourceStrip.preFaderTap.gain.value).toBe(0);
+        expect(sourceStrip.postFaderGain.gain.value).toBe(0);
+
+        // Re-routing Source -> SubBus while Room is soloed must immediately reopen Source and its output edge.
+        await executeAppAction({
+            type: 'setTrackOutput',
+            payload: { trackId: 'source', outputId: 'sub-bus', expectedOutputId: 'master' },
+        });
+        expect(sourceStrip.preFaderTap.gain.value).toBe(1);
+        expect(sourceStrip.postFaderGain.gain.value).toBe(1);
+        expect(sourceStrip.carrierGate.gain.value).toBe(1);
+    });
+
+    it('keeps a manually muted feeder silent on post-fader sends while preserving pre-fader cue sends', async () => {
+        const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+        master.outputId = 'hw_out';
+        const source = createTrack({
+            id: 'source',
+            name: 'Source',
+            kind: 'audio',
+            outputId: 'master',
+            withoutDefaultDevice: true,
+        });
+        source.muted = true;
+        const room = createTrack({
+            id: 'room',
+            name: 'Room',
+            kind: 'bus',
+            outputId: 'master',
+            withoutDefaultDevice: true,
+        });
+
+        restoreTrackSnapshot({ tracks: [master, source, room], selectedTrackId: null });
+        flushAutomergeStorageWrites();
+
+        for (const id of ['master', 'source', 'room']) {
+            projectTrackToLiveStrip({ trackId: id });
+        }
+
+        await executeAppAction({
+            type: 'addSend',
+            payload: { trackId: 'source', busId: 'room', level: 0.8, preFader: true },
+        });
+        await executeAppAction({
+            type: 'soloTrack',
+            payload: { trackId: 'room', soloed: true, expectedSoloed: false },
+        });
+
+        const sourceStrip = audioEngine.getTrackStrip('source');
+        const roomStrip = audioEngine.getTrackStrip('room');
+        if (!sourceStrip || !roomStrip) {
+            throw new Error('expected strips to exist');
+        }
+
+        expect(sourceStrip.preFaderTap.gain.value).toBe(1);
+        expect(sourceStrip.postFaderGain.gain.value).toBe(0);
+        expect(sourceStrip.carrierGate.gain.value).toBe(0);
+        expect(findSendGainNode(sourceStrip.preFaderSendGate, roomStrip.gainNode)?.gain.value).toBe(0.8);
+    });
 });

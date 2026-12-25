@@ -812,5 +812,70 @@ describe('applySoloLogic', () => {
             expect(clickResult.sendAudition.directOutputMutedTrackIds.has('delay')).toBe(false);
             expect(clickResult.sendAudition.directOutputMutedTrackIds.has('source')).toBe(true);
         });
+
+        it('does not direct-output-mute a default soloSafe bus whose output routes directly to the soloed return', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    outputId: 'master',
+                    sends: [{ busId: 'sub-bus', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'sub-bus',
+                    kind: 'bus',
+                    soloSafe: true,
+                    outputId: 'room',
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: true, soloed: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'sub-bus', 'room']),
+            });
+
+            expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source']));
+            expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['source']));
+            expect(result.sendAudition.directOutputMutedTrackIds.has('sub-bus')).toBe(false);
+        });
+
+        it('applies PFL unity gain and restores saved gain for a VCA-soloed default soloSafe return bus', () => {
+            const tracks = [
+                TrackDummy.create({ id: 'vca-solo', kind: 'vca', soloed: true }),
+                TrackDummy.create({
+                    id: 'room',
+                    kind: 'bus',
+                    soloSafe: true,
+                    gain: 0.35,
+                    muted: true,
+                    vcaGroupId: 'vca-solo',
+                }),
+                TrackDummy.create({ id: 'other', kind: 'audio', gain: 0.8 }),
+            ];
+
+            const soloedResult = applySoloLogic({
+                tracks,
+                soloMode: 'pfl',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['room', 'other']),
+            });
+
+            expect(soloedResult.actions).toContainEqual({ type: 'setGain', trackId: 'room', gain: 1.0 });
+            expect(soloedResult.actions).toContainEqual({ type: 'setMute', trackId: 'room', muted: false });
+            expect(soloedResult.savedGains.get('room')).toBe(0.35);
+
+            const releasedResult = applySoloLogic({
+                tracks: tracks.map((track) => (track.id === 'vca-solo' ? { ...track, soloed: false } : track)),
+                soloMode: 'pfl',
+                savedGains: soloedResult.savedGains,
+                liveStripTrackIds: new Set(['room', 'other']),
+            });
+
+            expect(releasedResult.actions).toContainEqual({ type: 'setGain', trackId: 'room', gain: 0.35 });
+            expect(releasedResult.actions).toContainEqual({ type: 'setMute', trackId: 'room', muted: true });
+            expect(releasedResult.savedGains.has('room')).toBe(false);
+        });
     });
 });

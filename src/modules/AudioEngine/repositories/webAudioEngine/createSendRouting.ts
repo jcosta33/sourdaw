@@ -16,12 +16,21 @@ const SEND_TAP_CROSSFADE_TEARDOWN_MARGIN_SECONDS = 0.02;
 const SEND_SOLO_GATE_RAMP_SEC = 0.005;
 const SEND_SOLO_GATE_LANDING_SEC = 0.05;
 
+export type SendGateTransition = Readonly<{
+    snapCloseImmediate?: boolean;
+    deferOpenToLanding?: boolean;
+}>;
+
 export type SendRouting = {
     /** The live send map, keyed `${sourceTrackId}→${busId}`. */
     readonly sendNodes: Map<string, SendNode>;
     setSend(sourceTrackId: string, busId: string, level: number, preFader: boolean): void;
     scheduleSendAutomation(sourceTrackId: string, busId: string, level: number, time: number): void;
-    setTrackAllowedSendBusIds(sourceTrackId: string, allowedBusIds: ReadonlySet<string> | null): void;
+    setTrackAllowedSendBusIds(
+        sourceTrackId: string,
+        allowedBusIds: ReadonlySet<string> | null,
+        transition?: SendGateTransition
+    ): void;
     crossfadeSendTap(existing: SendNode, busStrip: BusStrip, preFader: boolean, clampedLevel: number): void;
     removeSend(sourceTrackId: string, busId: string): void;
     sendsForTrack(sourceTrackId: string): SendNode[];
@@ -222,11 +231,34 @@ function reconnectSendsOfTrack(sendNodes: Map<string, SendNode>, trackId: string
     }
 }
 
+function transitionSendSoloGate(
+    readContext: () => AudioContext,
+    gain: AudioParam,
+    target: number,
+    nextGated: boolean,
+    transition: SendGateTransition | undefined
+): void {
+    const now = readContext().currentTime;
+    if (nextGated && transition?.snapCloseImmediate) {
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(0, now);
+        return;
+    }
+    if (!nextGated && transition?.deferOpenToLanding) {
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(0, now);
+        gain.setValueAtTime(target, now + SEND_SOLO_GATE_LANDING_SEC);
+        return;
+    }
+    rampSendGain(readContext, gain, target);
+}
+
 function applyAllowedSendBusIds(
     state: Pick<SendApplyState, 'readContext' | 'sendNodes' | 'allowedSendBusIdsBySourceTrack'>,
     isFallback: () => boolean,
     sourceTrackId: string,
-    allowedBusIds: ReadonlySet<string> | null
+    allowedBusIds: ReadonlySet<string> | null,
+    transition?: SendGateTransition
 ): void {
     if (allowedBusIds === null) {
         state.allowedSendBusIdsBySourceTrack.delete(sourceTrackId);
@@ -243,7 +275,13 @@ function applyAllowedSendBusIds(
         const nextGated = allowedBusIds !== null && !allowedBusIds.has(send.busId);
         if (send.soloGated !== nextGated) {
             send.soloGated = nextGated;
-            rampSendGain(state.readContext, send.gainNode.gain, nextGated ? 0 : send.level);
+            transitionSendSoloGate(
+                state.readContext,
+                send.gainNode.gain,
+                nextGated ? 0 : send.level,
+                nextGated,
+                transition
+            );
         }
     }
 }
@@ -280,8 +318,8 @@ export function createSendRouting(ports: SendRoutingPorts): SendRouting {
                 scheduleTrackSendAutomation(sourceTrackId, busId, level, time);
             }
         },
-        setTrackAllowedSendBusIds: (sourceTrackId, allowedBusIds) => {
-            applyAllowedSendBusIds(state, isFallback, sourceTrackId, allowedBusIds);
+        setTrackAllowedSendBusIds: (sourceTrackId, allowedBusIds, transition) => {
+            applyAllowedSendBusIds(state, isFallback, sourceTrackId, allowedBusIds, transition);
         },
         crossfadeSendTap: (existing, busStrip, preFader, clampedLevel) => {
             crossfadeSendTap(state, existing, busStrip, preFader, clampedLevel);

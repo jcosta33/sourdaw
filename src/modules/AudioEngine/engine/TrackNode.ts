@@ -423,13 +423,30 @@ export class TrackNode {
     }
 
     public setSoloGate(gated: boolean, options?: { directOutputMuted?: boolean }): void {
+        const wasSoloGated = this.strip.soloGated;
         const directOutputMuted = options?.directOutputMuted ?? false;
         this.strip.soloGated = gated;
         this.strip.preFaderTap.gain.setTargetAtTime(gated ? 0 : 1, this.deps.context.currentTime, 0.005);
-        if (this.strip.directOutputMuted !== directOutputMuted) {
-            this.strip.directOutputMuted = directOutputMuted;
-            this.rampGate(this.strip.carrierGate.gain, this.strip.nativeCarried || directOutputMuted ? 0 : 1);
+        if (this.strip.directOutputMuted === directOutputMuted) {
+            return;
         }
+        const wasDirectOutputMuted = this.strip.directOutputMuted;
+        this.strip.directOutputMuted = directOutputMuted;
+        const carrierTarget = this.strip.nativeCarried || directOutputMuted ? 0 : 1;
+        const now = this.deps.context.currentTime;
+        const gate = this.strip.carrierGate.gain;
+        if (wasSoloGated && !gated && directOutputMuted) {
+            gate.cancelScheduledValues(now);
+            gate.setValueAtTime(0, now);
+            return;
+        }
+        if (!wasSoloGated && gated && wasDirectOutputMuted && carrierTarget === 1) {
+            gate.cancelScheduledValues(now);
+            gate.setValueAtTime(0, now);
+            gate.setValueAtTime(1, now + CARRIER_GATE_LANDING_SEC);
+            return;
+        }
+        this.rampGate(gate, carrierTarget);
     }
 
     /**

@@ -1402,6 +1402,58 @@ describe('TrackNode', () => {
             expect(postSendGain.setTargetAtTime).toHaveBeenLastCalledWith(1, ctx.currentTime, 0.005);
         });
 
+        it('keeps carrierGate closed when directOutputMuted toggles while nativeCarried is active', () => {
+            const track = new TrackNode('t-native-reverse', deps);
+            const carrierGain = track.strip.carrierGate.gain as unknown as {
+                setTargetAtTime: ReturnType<typeof vi.fn>;
+                setValueAtTime: ReturnType<typeof vi.fn>;
+            };
+
+            track.setNativeCarried(true);
+            carrierGain.setTargetAtTime.mockClear();
+            carrierGain.setValueAtTime.mockClear();
+
+            track.setSoloGate(false, { directOutputMuted: true });
+            expect(carrierGain.setTargetAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime, 0.005);
+            expect(carrierGain.setValueAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime + 0.05);
+
+            track.setSoloGate(false, { directOutputMuted: false });
+            expect(carrierGain.setTargetAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime, 0.005);
+            expect(carrierGain.setValueAtTime).toHaveBeenLastCalledWith(0, ctx.currentTime + 0.05);
+        });
+
+        it('snaps carrierGate to 0 when ungating into send audition and defers reopen when re-entering full solo gate', () => {
+            const track = new TrackNode('t-solo-transition', deps);
+            const carrierGain = track.strip.carrierGate.gain as unknown as {
+                cancelScheduledValues: ReturnType<typeof vi.fn>;
+                setValueAtTime: ReturnType<typeof vi.fn>;
+                setTargetAtTime: ReturnType<typeof vi.fn>;
+            };
+
+            // Full solo gate first (soloGated = true, directOutputMuted = false).
+            track.setSoloGate(true, { directOutputMuted: false });
+            carrierGain.cancelScheduledValues.mockClear();
+            carrierGain.setValueAtTime.mockClear();
+            carrierGain.setTargetAtTime.mockClear();
+
+            // Entering send-audition mode from full solo gate snaps carrierGate immediately to 0.
+            track.setSoloGate(false, { directOutputMuted: true });
+            expect(carrierGain.cancelScheduledValues).toHaveBeenCalledExactlyOnceWith(ctx.currentTime);
+            expect(carrierGain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(0, ctx.currentTime);
+            expect(carrierGain.setTargetAtTime).not.toHaveBeenCalled();
+
+            carrierGain.cancelScheduledValues.mockClear();
+            carrierGain.setValueAtTime.mockClear();
+            carrierGain.setTargetAtTime.mockClear();
+
+            // Re-entering full solo gate from active feeder holds carrierGate at 0 until landing time.
+            track.setSoloGate(true, { directOutputMuted: false });
+            expect(carrierGain.cancelScheduledValues).toHaveBeenCalledExactlyOnceWith(ctx.currentTime);
+            expect(carrierGain.setValueAtTime).toHaveBeenNthCalledWith(1, 0, ctx.currentTime);
+            expect(carrierGain.setValueAtTime).toHaveBeenNthCalledWith(2, 1, ctx.currentTime + 0.05);
+            expect(carrierGain.setTargetAtTime).not.toHaveBeenCalled();
+        });
+
         it('stores clamped send level without ramping gain when soloGated and pins soloGated sends to 0 on cancel', () => {
             const gatedGain = ctx.createGain();
             gatedGain.gain.value = 0.25;

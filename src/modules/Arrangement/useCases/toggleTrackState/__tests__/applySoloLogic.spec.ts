@@ -208,4 +208,33 @@ describe('applySoloLogic use case', () => {
         });
         expect(mocks.setTrackSoloGate).toHaveBeenCalledWith('room', false);
     });
+
+    it('preserves manual mute on an ungated send feeder while passing send-audition gate options', () => {
+        const source = TrackDummy.create({ id: 'source', muted: true });
+        const room = TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: true, soloed: true });
+        const allowed = new Set(['room', 'source']);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [source, room], selectedTrackId: null });
+        mocks.calculateSoloLogic.mockReturnValue({
+            actions: [
+                { type: 'setMute', trackId: 'source', muted: true },
+                { type: 'setMute', trackId: 'room', muted: false },
+            ],
+            savedGains: new Map(),
+            soloGatedTrackIds: new Set(['source']),
+            sendAudition: {
+                ungatedFeederTrackIds: new Set(['source']),
+                feederMutedByTrackId: new Map([['source', true]]),
+                directOutputMutedTrackIds: new Set(['source']),
+                allowedSendBusIdsByTrackId: new Map([['source', allowed]]),
+            },
+        });
+
+        applySoloLogic();
+
+        expect(mocks.setTrackMute).toHaveBeenCalledWith('source', true);
+        expect(mocks.setTrackSoloGate).toHaveBeenCalledWith('source', false, {
+            directOutputMuted: true,
+            allowedSendBusIds: allowed,
+        });
+    });
 });

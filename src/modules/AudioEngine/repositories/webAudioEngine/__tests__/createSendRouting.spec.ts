@@ -385,5 +385,43 @@ describe('createSendRouting', () => {
             routing.setSend('t1', 'safe-verb', 0.3, false);
             expect(created[1]?.gain.value).toBe(0.3);
         });
+
+        it('supports immediate snap-close and deferred landing-reopen transitions', () => {
+            const { routing, created } = createFixture();
+            routing.setSend('t1', 'safe-verb', 0.65, false);
+            const sendGain = created[0]!;
+
+            routing.setTrackAllowedSendBusIds('t1', new Set(['room']), { snapCloseImmediate: true });
+            expect(sendGain.gain.cancelScheduledValues).toHaveBeenCalledExactlyOnceWith(4);
+            expect(sendGain.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(0, 4);
+            expect(sendGain.gain.setTargetAtTime).not.toHaveBeenCalled();
+
+            sendGain.gain.cancelScheduledValues.mockClear();
+            sendGain.gain.setValueAtTime.mockClear();
+            sendGain.gain.setTargetAtTime.mockClear();
+
+            routing.setTrackAllowedSendBusIds('t1', null, { deferOpenToLanding: true });
+            expect(sendGain.gain.cancelScheduledValues).toHaveBeenCalledExactlyOnceWith(4);
+            expect(sendGain.gain.setValueAtTime).toHaveBeenNthCalledWith(1, 0, 4);
+            expect(sendGain.gain.setValueAtTime).toHaveBeenNthCalledWith(2, 0.65, 4.05);
+            expect(sendGain.gain.setTargetAtTime).not.toHaveBeenCalled();
+        });
+
+        it('gates the promoted send gain node when allowed sends tighten mid-crossfade', () => {
+            vi.useFakeTimers();
+            const { routing, created } = createFixture();
+            routing.setSend('t1', 'safe-verb', 0.4, false);
+
+            routing.setSend('t1', 'safe-verb', 0.75, true);
+            const promotedGain = created[1]!;
+            promotedGain.gain.cancelScheduledValues.mockClear();
+            promotedGain.gain.setValueAtTime.mockClear();
+            promotedGain.gain.setTargetAtTime.mockClear();
+
+            routing.setTrackAllowedSendBusIds('t1', new Set(['room']), { snapCloseImmediate: true });
+            expect(promotedGain.gain.cancelScheduledValues).toHaveBeenCalledExactlyOnceWith(4);
+            expect(promotedGain.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(0, 4);
+            expect(routing.sendNodes.get('t1→safe-verb')).toMatchObject({ level: 0.75, soloGated: true });
+        });
     });
 });

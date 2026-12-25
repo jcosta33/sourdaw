@@ -100,7 +100,7 @@ describe('createTrackStrips', () => {
 
         strips.removeTrackStrip('ghost');
 
-        expect(order).toEqual(['forget-pending:ghost', 'pads-of:ghost']);
+        expect(order).toEqual(['forget-pending:ghost', 'pads-of:ghost', 'sends-from:ghost']);
         expect(runtimeGraph.current()).toBe(0);
     });
 
