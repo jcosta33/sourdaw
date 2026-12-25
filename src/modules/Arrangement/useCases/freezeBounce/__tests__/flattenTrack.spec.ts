@@ -523,7 +523,7 @@ describe('flattenTrack', () => {
 
         it('refuses to flatten when printedLatencySeconds reaches or exceeds frozen buffer duration', () => {
             // 200 samples at 48 kHz = ~0.00417 s < 0.006 s printed latency.
-            const shortBuffer = makeAudioBuffer([0, 0.5, ...new Array<number>(198).fill(0.1)], 48000);
+            const shortBuffer = makeAudioBuffer([0, 0.5, ...Array.from<number>({ length: 198 }, () => 0.1)], 48000);
             audioBufferCache.set('buf-short', shortBuffer);
             trackStore.set({
                 tracks: [
@@ -563,7 +563,7 @@ describe('flattenTrack', () => {
             const sampleRate = 44100;
             const quantizedLatency = 265 / sampleRate;
             // Non-silent buffer longer than the quantized latency, with a silent right edge.
-            const buffer = makeAudioBuffer([0, 0.5, ...new Array<number>(1000).fill(0)], sampleRate);
+            const buffer = makeAudioBuffer([0, 0.5, ...Array.from<number>({ length: 1000 }, () => 0)], sampleRate);
             audioBufferCache.set('buf-44k', buffer);
             trackStore.set({
                 tracks: [
