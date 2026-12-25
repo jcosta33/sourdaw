@@ -62,7 +62,7 @@ describe('a parameter that sets others along with it', () => {
         vi.clearAllMocks();
         mocks.isPlaying = false;
         configureAutomergeStoragePort(null);
-        place({ ...SAVED });
+        place(structuredClone(SAVED));
     });
 
     afterEach(() => {
@@ -159,7 +159,7 @@ describe('a parameter that sets others along with it', () => {
         { saved: { amount: 90 }, amount: 90, derived: [-36.5, 2 + 6 * 0.9] },
         { saved: {}, amount: 50, derived: [-18, 4] },
     ])('takes the engine back to what $saved plays after an aborted write', ({ saved, amount, derived }) => {
-        place({ ...saved });
+        place(saved);
         const abort = handleSetDeviceParameter.prepareAbort?.(setAmount(40));
         setDeviceParameter('gluten-1', 'amount', 40);
         mocks.updateDeviceParam.mockClear();
@@ -178,7 +178,7 @@ describe('a parameter that sets others along with it', () => {
         { saved: { threshold: -12, ratio: 3 }, restored: 50, derived: [-12, 3] },
         { saved: {}, restored: 50, derived: [-18, 4] },
     ])('takes the engine back to what $saved plays after a cancelled preview', ({ saved, restored, derived }) => {
-        place({ ...saved });
+        place(structuredClone(saved));
         setDeviceParameter('gluten-1', 'amount', 20, { transient: true });
         mocks.updateDeviceParam.mockClear();
 

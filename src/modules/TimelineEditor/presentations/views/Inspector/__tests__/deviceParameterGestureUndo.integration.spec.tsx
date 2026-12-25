@@ -752,6 +752,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         endKnob(control);
 
         await expectCommitted('amount', 50, 1, GLUTEN_ID);
+        expect(values(GLUTEN_ID)).toEqual({ amount: 50, threshold: -22.5, ratio: 5 });
     });
 
     it('still saves a parameter that sets nothing along when its drag returns to an unsaved default', async () => {
@@ -764,6 +765,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         endKnob();
 
         await expectCommitted('detune', 0, 1);
+        expect(values()).toEqual({ gain: 0.3, detune: 0 });
     });
 
     it('refuses an unmounted preview without committing a ghost edit', async () => {

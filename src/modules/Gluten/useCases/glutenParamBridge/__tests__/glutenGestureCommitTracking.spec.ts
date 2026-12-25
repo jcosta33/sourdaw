@@ -28,34 +28,41 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 
 vi.mock('../../../stores/glutenStore', () => ({ setGlutenParam: vi.fn() }));
 
-/** Releases a drag that moves Amount, with its commit left for the test to settle. */
-function releaseWithPendingCommit(deviceId: string) {
+/**
+ * A commit for the test to settle. `released` waits for what the code under test
+ * hung on it with `finally`, and reports how that ended.
+ */
+function watchedCommit() {
     const commit = Promise.withResolvers<void>();
-    const failures: unknown[] = [];
+    const chains: Promise<void>[] = [];
     const observed = commit.promise.finally.bind(commit.promise);
-    // Watches what the caller's `finally` chain rejects with, so a failure is seen to surface.
     commit.promise.finally = (onFinally) => {
         const chained = observed(onFinally);
-        chained.catch((error: unknown) => failures.push(error));
+        chains.push(chained);
         return chained;
     };
+    return { ...commit, released: () => Promise.allSettled(chains) };
+}
+
+/** Releases a drag that moves Amount, with its commit left for the test to settle. */
+function releaseWithPendingCommit(deviceId: string) {
+    const commit = watchedCommit();
     mocks.executeUserAppAction.mockReturnValueOnce(commit.promise);
     mocks.moves = true;
     setGlutenParamWithAudio(deviceId, 'amount', 90);
     mocks.moves = false;
-    return { commit, failures };
+    return commit;
 }
 
-/** Whether releasing a drag that ends where the project rests sends a commit. */
-function restingReleaseSends(deviceId: string): boolean {
+/** Whether releasing a drag that ends where the project rests sends a commit, once that commit is saved. */
+async function restingReleaseSends(deviceId: string): Promise<boolean> {
+    const commit = watchedCommit();
+    commit.resolve();
     mocks.executeUserAppAction.mockClear();
-    mocks.executeUserAppAction.mockResolvedValueOnce();
+    mocks.executeUserAppAction.mockReturnValue(commit.promise);
     setGlutenParamWithAudio(deviceId, 'amount', 80);
+    await commit.released();
     return mocks.executeUserAppAction.mock.calls.length === 1;
-}
-
-async function settled(): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe('a gesture released while an earlier commit is saving', () => {
@@ -64,32 +71,31 @@ describe('a gesture released while an earlier commit is saving', () => {
         mocks.moves = false;
     });
 
-    it('writes nothing when no commit is under way', () => {
-        expect(restingReleaseSends('idle')).toBe(false);
+    it('writes nothing when no commit is under way', async () => {
+        expect(await restingReleaseSends('idle')).toBe(false);
     });
 
     it('sends, for that device alone, until the commit is saved', async () => {
-        const { commit } = releaseWithPendingCommit('saved');
+        const commit = releaseWithPendingCommit('saved');
 
-        expect(restingReleaseSends('other')).toBe(false);
-        expect(restingReleaseSends('saved')).toBe(true);
-        await settled();
-        expect(restingReleaseSends('saved')).toBe(true);
+        expect(await restingReleaseSends('other')).toBe(false);
+        expect(await restingReleaseSends('saved')).toBe(true);
+        // The resting commit above is saved by now, so only the first one keeps this sending.
+        expect(await restingReleaseSends('saved')).toBe(true);
 
         commit.resolve();
-        await settled();
+        await commit.released();
 
-        expect(restingReleaseSends('saved')).toBe(false);
+        expect(await restingReleaseSends('saved')).toBe(false);
     });
 
     it('stops sending after a commit fails, and lets the failure surface', async () => {
-        const { commit, failures } = releaseWithPendingCommit('failed');
+        const commit = releaseWithPendingCommit('failed');
         const failure = new Error('commit failed');
 
         commit.reject(failure);
-        await settled();
 
-        expect(failures).toEqual([failure]);
-        expect(restingReleaseSends('failed')).toBe(false);
+        expect(await commit.released()).toEqual([{ status: 'rejected', reason: failure }]);
+        expect(await restingReleaseSends('failed')).toBe(false);
     });
 });

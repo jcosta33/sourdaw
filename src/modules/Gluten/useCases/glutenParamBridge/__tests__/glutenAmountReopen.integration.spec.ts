@@ -109,7 +109,7 @@ function savedParameters(): Record<string, number> {
     if (!device) {
         throw new Error('Expected the Gluten device');
     }
-    return { ...device.parameterValues };
+    return structuredClone(device.parameterValues);
 }
 
 function saveAndReopen(): void {
@@ -596,6 +596,8 @@ describe('Gluten Amount survives save and reopen', () => {
         await expectStep(undo, restored, attack);
         await expectStep(redo, restored, 25);
         await expectStep(redo, turned, 25);
+
+        expect(new Map(engineWrites).get('attack')).toBe(25);
     });
 
     it('undoes a group around another writer who moved Threshold', async () => {
@@ -606,6 +608,8 @@ describe('Gluten Amount survives save and reopen', () => {
 
         await expectStep(undo, [50, -10, 4], attack);
         await expectStep(redo, [90, -10, 2 + 6 * 0.9], 25);
+
+        expect(new Map(engineWrites).get('attack')).toBe(25);
     });
 
     it('refuses an undo when another writer moved Amount itself', async () => {

@@ -170,7 +170,7 @@ function savedParameters(): Record<string, number> {
     if (!device) {
         throw new Error('Expected the Gluten device');
     }
-    return { ...device.parameterValues };
+    return structuredClone(device.parameterValues);
 }
 
 function saveAndReopen(): void {

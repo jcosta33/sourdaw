@@ -609,10 +609,16 @@ describe('validateSessionEntry with values set along', () => {
         threshold: { value: -36.5, expectedValue: -18 },
         ratio: { value: 2 + 6 * 0.9, expectedValue: 4 },
     };
+    const carryingValues = (replayAction: SetParamAction, linkedValues: SetParamPayload['linkedValues']) => {
+        if (linkedValues) {
+            replayAction.payload.linkedValues = linkedValues;
+        }
+        return replayAction;
+    };
     const inverse = (linkedValues?: SetParamPayload['linkedValues']) =>
-        guardedInverse({ ...target, value: 50, expectedValue: 90, ...(linkedValues ? { linkedValues } : {}) });
+        carryingValues(guardedInverse({ ...target, value: 50, expectedValue: 90 }), linkedValues);
     const redo = (linkedValues?: SetParamPayload['linkedValues']) =>
-        guardedRedo({ ...target, value: 90, expectedValue: 50, ...(linkedValues ? { linkedValues } : {}) });
+        carryingValues(guardedRedo({ ...target, value: 90, expectedValue: 50 }), linkedValues);
 
     it('accepts a pair that restores what the write derived', () => {
         expect(validate({ action: forward, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(true);
