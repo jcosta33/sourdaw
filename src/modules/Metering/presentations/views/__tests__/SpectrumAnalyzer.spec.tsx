@@ -16,7 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
+import { getTrackSpectrumAnalyser } from '#/modules/AudioEngine/useCases';
 
 import { SCREEN_INSET_PX, SCREEN_LABEL_SIZE_PX } from '../../renderers/screenPalette';
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
@@ -35,6 +35,7 @@ const LABEL_LINE_PX = SCREEN_LABEL_SIZE_PX;
 const PLOT_HEIGHT = HEIGHT - LABEL_LINE_PX - SCREEN_INSET_PX;
 
 type Point = { x: number; y: number };
+type PathOp = { op: 'moveTo' | 'lineTo'; x: number; y: number };
 /** Pairs the flat moveTo/lineTo vertex list back into its segments. */
 const segmentsOf = (path: Point[]): Array<[Point, Point]> => {
     const segments: Array<[Point, Point]> = [];
@@ -56,9 +57,9 @@ const silentSpectrum = (target: Float32Array): void => {
 };
 
 /** Fakes one AnalyserNode and records every read buffer handed to it. */
-const createFakeAnalyser = () => {
+const createFakeAnalyser = (binCount = BIN_COUNT) => {
     const analyser = {
-        frequencyBinCount: BIN_COUNT,
+        frequencyBinCount: binCount,
         /** Length of each Float32Array the component passed to a read. */
         reads: [] as number[],
         getFloatFrequencyData: (target: Float32Array): void => {
@@ -80,8 +81,8 @@ let masterAnalyser: FakeAnalyser = createFakeAnalyser();
 let trackAnalyser: FakeAnalyser | null = createFakeAnalyser();
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getMasterAnalyser: vi.fn(() => masterAnalyser),
-    getTrackAnalyser: vi.fn(() => trackAnalyser),
+    getMasterSpectrumAnalyser: vi.fn(() => masterAnalyser),
+    getTrackSpectrumAnalyser: vi.fn(() => trackAnalyser),
     getAudioSampleRate: vi.fn(() => SAMPLE_RATE),
 }));
 
@@ -105,6 +106,8 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
     let cancelledFrameIds: number[];
     /** Every path handed to stroke(), as the vertices it contained. */
     let strokedPaths: Array<Array<{ x: number; y: number }>>;
+    /** Every path handed to stroke(), preserving moveTo vs lineTo per vertex. */
+    let strokedPathOps: PathOp[][];
     /** Every value assigned to shadowBlur on the 2D context. */
     let shadowBlurWrites: number[];
     /** Count of fill() calls on the 2D context. */
@@ -122,12 +125,14 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
 
     const createRecordingContext = () => {
         let currentPath: Array<{ x: number; y: number }> = [];
+        let currentOps: PathOp[] = [];
         let currentBaseline = 'alphabetic';
         let pendingRect: number[] = [];
         return {
             clearRect: vi.fn(),
             beginPath: vi.fn(() => {
                 currentPath = [];
+                currentOps = [];
             }),
             save: vi.fn(() => {
                 stateEvents.push('save');
@@ -151,13 +156,16 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
             fillRect: vi.fn(),
             moveTo: vi.fn((x: number, y: number) => {
                 currentPath.push({ x, y });
+                currentOps.push({ op: 'moveTo', x, y });
             }),
             lineTo: vi.fn((x: number, y: number) => {
                 currentPath.push({ x, y });
+                currentOps.push({ op: 'lineTo', x, y });
             }),
             stroke: vi.fn(() => {
                 stateEvents.push('stroke');
                 strokedPaths.push([...currentPath]);
+                strokedPathOps.push([...currentOps]);
             }),
             fillText: vi.fn((text: string, x: number, y: number) => {
                 labelDraws.push({ text, x, y, baseline: currentBaseline });
@@ -193,6 +201,7 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         frameCallbacks = [];
         cancelledFrameIds = [];
         strokedPaths = [];
+        strokedPathOps = [];
         shadowBlurWrites = [];
         fillCalls = 0;
         labelDraws = [];
@@ -225,12 +234,20 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
     /** Mounts one instance and lets it paint exactly its first frame. */
     const mountFirstFrame = (props: { trackId?: string } = {}) => {
         strokedPaths = [];
+        strokedPathOps = [];
         return renderWithTooltip(<SpectrumAnalyzer {...props} />);
     };
 
     /** The spectrum trace: the stroked path with the most vertices (grid lines are short). */
     const tracePoints = (): Array<{ x: number; y: number }> => {
         const longest = strokedPaths.reduce((best, path) => (path.length > best.length ? path : best), []);
+        expect(longest.length).toBeGreaterThan(100);
+        return longest;
+    };
+
+    /** The spectrum trace preserving moveTo vs lineTo on each vertex. */
+    const traceOps = (): PathOp[] => {
+        const longest = strokedPathOps.reduce((best, path) => (path.length > best.length ? path : best), []);
         expect(longest.length).toBeGreaterThan(100);
         return longest;
     };
@@ -253,13 +270,13 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
 
         expect(masterAnalyser.reads).toEqual([BIN_COUNT]);
         expect(trackAnalyser?.reads).toEqual([]);
-        expect(getTrackAnalyser).not.toHaveBeenCalled();
+        expect(getTrackSpectrumAnalyser).not.toHaveBeenCalled();
     });
 
     it('should read from the track analyser when a trackId is given', () => {
         mountFirstFrame({ trackId: 'track-7' });
 
-        expect(getTrackAnalyser).toHaveBeenCalledWith('track-7');
+        expect(getTrackSpectrumAnalyser).toHaveBeenCalledWith('track-7');
         expect(trackAnalyser?.reads).toEqual([BIN_COUNT]);
         expect(masterAnalyser.reads).toEqual([]);
     });
@@ -269,7 +286,7 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
 
         mountFirstFrame({ trackId: 'track-7' });
 
-        expect(getTrackAnalyser).toHaveBeenCalledWith('track-7');
+        expect(getTrackSpectrumAnalyser).toHaveBeenCalledWith('track-7');
         expect(masterAnalyser.reads).toEqual([BIN_COUNT]);
     });
 
@@ -439,5 +456,65 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
             expect(label.y - LABEL_LINE_PX / 2).toBeGreaterThanOrEqual(0);
             expect(label.y + LABEL_LINE_PX / 2).toBeLessThanOrEqual(PLOT_HEIGHT);
         }
+    });
+
+    it('starts a high-resolution trace with moveTo at 20 Hz interpolated between non-DC bins 1 and 2', () => {
+        const highResBins = 2048;
+        const hzPerBin = SAMPLE_RATE / 2 / highResBins;
+        masterAnalyser = createFakeAnalyser(highResBins);
+        writeSpectrum = (target: Float32Array): void => {
+            target.fill(-100);
+            // Distinct non-DC bins straddling 20 Hz (11.72 Hz and 23.44 Hz), plus a hot DC bin
+            // that must never leak into the 20 Hz starting point.
+            target[0] = 0;
+            target[1] = -60;
+            target[2] = -20;
+        };
+
+        mountFirstFrame();
+
+        const first = traceOps()[0]!;
+        const fraction = (20 - hzPerBin) / hzPerBin;
+        const expectedDb = -60 + fraction * (-20 - -60);
+        expect(first.op).toBe('moveTo');
+        expect(first.x).toBeCloseTo(0, 6);
+        expect(first.y).toBeCloseTo(dbToY(expectedDb, PLOT_HEIGHT), 6);
+    });
+
+    it('renders a 60 Hz tone peak to the left of 100 Hz at high FFT resolution', () => {
+        const highResBins = 2048;
+        const hzPerBin = SAMPLE_RATE / 2 / highResBins;
+        const toneBin = Math.round(60 / hzPerBin);
+        const toneFreq = toneBin * hzPerBin;
+        masterAnalyser = createFakeAnalyser(highResBins);
+        writeSpectrum = (target: Float32Array): void => {
+            target.fill(-100);
+            target[toneBin] = 0;
+        };
+
+        mountFirstFrame();
+
+        const peak = topmostPoint();
+        expect(peak.x).toBeCloseTo(freqToLogX(toneFreq, WIDTH, NYQUIST_CAP), 6);
+        expect(peak.x).toBeLessThan(freqToLogX(100, WIDTH, NYQUIST_CAP));
+        expect(peak.y).toBeCloseTo(dbToY(0, PLOT_HEIGHT), 6);
+    });
+
+    it('starts a coarse trace with moveTo at bin 1 without extrapolating from DC bin 0', () => {
+        const coarseBins = 128;
+        const hzPerBin = SAMPLE_RATE / 2 / coarseBins;
+        masterAnalyser = createFakeAnalyser(coarseBins);
+        writeSpectrum = (target: Float32Array): void => {
+            target.fill(-100);
+            target[0] = 0;
+            target[1] = -100;
+        };
+
+        mountFirstFrame();
+
+        const first = traceOps()[0]!;
+        expect(first.op).toBe('moveTo');
+        expect(first.x).toBeCloseTo(freqToLogX(hzPerBin, WIDTH, NYQUIST_CAP), 6);
+        expect(first.y).toBeCloseTo(dbToY(-80, PLOT_HEIGHT), 6);
     });
 });

@@ -1,7 +1,11 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
-import { getMasterAnalyser, getTrackAnalyser, getAudioSampleRate } from '#/modules/AudioEngine/useCases';
+import {
+    getMasterSpectrumAnalyser,
+    getTrackSpectrumAnalyser,
+    getAudioSampleRate,
+} from '#/modules/AudioEngine/useCases';
 
 import { createWebGpuSpectrumRenderer, type SpectrumRenderer } from '../renderers/createWebGpuSpectrumRenderer';
 
@@ -28,7 +32,9 @@ export const WebGpuSpectrumAnalyzer = ({
         }
 
         let disposed = false;
-        const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
+        const analyser = trackId
+            ? (getTrackSpectrumAnalyser(trackId) ?? getMasterSpectrumAnalyser())
+            : getMasterSpectrumAnalyser();
         const numBins = analyser.frequencyBinCount;
         const sampleRate = getAudioSampleRate();
 

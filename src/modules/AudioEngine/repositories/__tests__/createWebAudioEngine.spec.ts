@@ -2061,6 +2061,7 @@ describe('AudioEngine', () => {
                 masterStereoSplitter: engine.internals.masterStereoSplitter,
                 masterAnalyserLeft: engine.masterAnalyserLeft,
                 masterAnalyserRight: engine.masterAnalyserRight,
+                masterSpectrumAnalyser: engine.masterSpectrumAnalyser,
                 masterStereoTapSink: engine.internals.masterStereoTapSink,
             } as unknown as {
                 masterGainNode: { disconnect: Mock };
@@ -2071,6 +2072,7 @@ describe('AudioEngine', () => {
                 masterStereoSplitter: { disconnect: Mock };
                 masterAnalyserLeft: { disconnect: Mock };
                 masterAnalyserRight: { disconnect: Mock };
+                masterSpectrumAnalyser: { disconnect: Mock };
                 masterStereoTapSink: { disconnect: Mock };
             };
             const masterNodes = Object.values({
@@ -2082,6 +2084,7 @@ describe('AudioEngine', () => {
                 splitter: master.masterStereoSplitter,
                 left: master.masterAnalyserLeft,
                 right: master.masterAnalyserRight,
+                spectrum: master.masterSpectrumAnalyser,
                 sink: master.masterStereoTapSink,
             });
             for (const node of masterNodes) {
