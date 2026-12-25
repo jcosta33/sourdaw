@@ -352,6 +352,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/publishLane.ts',
+        'scripts/pullRequestReadiness.ts',
         'scripts/sharedGitConfig.ts',
         'scripts/customLanePath.ts',
         'scripts/githubAppIdentity.ts',
@@ -371,6 +372,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/syncParentLane.ts',
         'scripts/publishLane.ts',
+        'scripts/pullRequestReadiness.ts',
         'scripts/sharedGitConfig.ts',
         'scripts/customLanePath.ts',
         'scripts/githubAppIdentity.ts',
