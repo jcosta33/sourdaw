@@ -35,7 +35,6 @@ export const GlutenTypeCards = ({
                         aria-label={meta.label}
                         aria-describedby={descriptionId}
                         aria-pressed={active}
-                        title={meta.detail}
                         onClick={() => onChoose(topology)}
                         className={cn(
                             'flex min-w-0 cursor-pointer flex-col items-start gap-1 px-[11px] py-2.5 text-left select-none',
