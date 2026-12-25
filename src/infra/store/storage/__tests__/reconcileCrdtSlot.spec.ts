@@ -938,8 +938,7 @@ describe('unchanged captured subtree access', () => {
             {
                 label: 'sparse array with extra property',
                 buildBase: () => {
-                    const list = Array.from({ length: 2 });
-                    delete list[0];
+                    const list: unknown[] = [];
                     list[1] = 2;
                     (list as unknown as { extra: boolean }).extra = true;
                     return list;

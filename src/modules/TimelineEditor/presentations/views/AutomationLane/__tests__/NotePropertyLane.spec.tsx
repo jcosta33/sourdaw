@@ -1388,7 +1388,7 @@ describe('NotePropertyLane', () => {
                 disconnect = disconnectSpy;
                 unobserve = vi.fn();
             }
-            globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+            globalThis.ResizeObserver = FakeResizeObserver;
             try {
                 seedNotes([makeNote('n1', 0, 100)]);
                 const { rerender, unmount } = render(
