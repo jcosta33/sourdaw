@@ -6,6 +6,7 @@ import { clampTrackHeight } from '../../useCases/clampTrackHeight';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackHeight } from '../../useCases/toggleTrackState/setTrackHeight';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
 import { describeMissingTrack, readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 type SetTrackHeightAction = Extract<AppAction, { type: 'setTrackHeight' }>;
@@ -33,6 +34,16 @@ function readLiveHeight(trackId: string): number | undefined {
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId)?.height;
 }
 
+const isSetTrackHeightSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'setTrackHeight' ? action.payload : null),
+    readValue: (payload) => payload.height,
+    readExpected: (payload) => payload.expectedHeight,
+    forbidForwardGuard: true,
+    normalize: (height) => clampTrackHeight(height, 0),
+    isForwardAllowed: (payload) => Number.isFinite(payload.height),
+    isInverseAllowed: (payload) => Number.isFinite(payload.height),
+});
+
 export const handleSetTrackHeight = createHandler<'setTrackHeight'>({
     // Conflicts when `expectedHeight` no longer matches the live track. Proven by
     // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
@@ -41,6 +52,7 @@ export const handleSetTrackHeight = createHandler<'setTrackHeight'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedHeight !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,
     validationRefusalReason: findRefusal,
+    validateSessionEntry: isSetTrackHeightSessionEntry,
     isNoop: (action) => {
         const height = readLiveHeight(action.payload.trackId);
         return (
