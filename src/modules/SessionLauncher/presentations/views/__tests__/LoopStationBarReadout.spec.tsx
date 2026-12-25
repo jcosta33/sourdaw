@@ -93,12 +93,7 @@ describe('LoopStationBarReadout', () => {
 
     it('renders Free and skips or cancels rAF when syncToTransport is false', () => {
         const { rerender } = render(
-            <LoopStationBarReadout
-                syncToTransport={false}
-                isTicking={false}
-                numerator={4}
-                discretePlayheadPosition={8}
-            />
+            <LoopStationBarReadout syncToTransport={false} isTicking numerator={4} discretePlayheadPosition={8} />
         );
 
         expect(screen.getByText('Free')).toBeInTheDocument();
@@ -108,14 +103,10 @@ describe('LoopStationBarReadout', () => {
         expect(rafSpy).toHaveBeenCalledTimes(1);
 
         rerender(
-            <LoopStationBarReadout
-                syncToTransport={false}
-                isTicking={false}
-                numerator={4}
-                discretePlayheadPosition={8}
-            />
+            <LoopStationBarReadout syncToTransport={false} isTicking numerator={4} discretePlayheadPosition={8} />
         );
         expect(cancelSpy).toHaveBeenCalled();
+        expect(rafSpy).toHaveBeenCalledTimes(1);
         expect(screen.getByText('Free')).toBeInTheDocument();
     });
 
@@ -128,6 +119,10 @@ describe('LoopStationBarReadout', () => {
 
         rerender(<LoopStationBarReadout syncToTransport isTicking numerator={3} discretePlayheadPosition={0} />);
         expect(screen.getByText('Bar 3.1')).toBeInTheDocument();
+
+        playhead.current = 9;
+        tick();
+        expect(screen.getByText('Bar 4.1')).toBeInTheDocument();
     });
 
     it('cancels the active rAF loop on unmount', () => {

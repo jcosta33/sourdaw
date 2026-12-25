@@ -32,6 +32,7 @@ import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { toggleArm } from '../../useCases/loopStation/toggleArm';
 import { toggleSync } from '../../useCases/loopStation/toggleSync';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
+
 import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
 import { LoopStationBarReadout } from './LoopStationBarReadout';
 

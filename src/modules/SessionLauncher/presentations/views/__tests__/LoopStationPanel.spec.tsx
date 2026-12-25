@@ -692,6 +692,50 @@ describe('LoopStationPanel', () => {
             rerender(panelElement());
 
             expect(screen.getByText('Bar 3.1')).toBeInTheDocument();
+
+            playheadPositionRef.current = 9;
+            tick();
+            expect(screen.getByText('Bar 4.1')).toBeInTheDocument();
+        });
+
+        it('pins the header to discrete playhead on pause even while a slot is still playing', () => {
+            mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
+            mocks.loopState = {
+                ...mocks.loopState,
+                syncToTransport: true,
+                slots: [
+                    {
+                        id: 'slot-playing',
+                        trackId: 't1',
+                        row: 0,
+                        column: 0,
+                        state: 'playing',
+                        lengthBeats: 4,
+                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                        loopCount: 0,
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0,
+                    },
+                ],
+            };
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            const { rerender } = renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+
+            playheadPositionRef.current = 6;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.3');
+
+            mocks.transportState = { isPlaying: false, playheadPosition: 5.142, timeSignatureNumerator: 4 };
+            rerender(panelElement());
+            expect(header).toHaveTextContent('Bar 2.2');
+
+            playheadPositionRef.current = 32;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.2');
         });
     });
 });

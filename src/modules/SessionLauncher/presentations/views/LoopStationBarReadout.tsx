@@ -27,17 +27,18 @@ export const LoopStationBarReadout = ({
     discretePlayheadPosition,
 }: LoopStationBarReadoutProps): ReactElement => {
     const readoutRef = useRef<HTMLSpanElement>(null);
+    const shouldTick = syncToTransport && isTicking;
 
     useEffect(() => {
         const updateOnce = (): void => {
-            const positionBeats = isTicking ? playheadPositionRef.current : discretePlayheadPosition;
+            const positionBeats = shouldTick ? playheadPositionRef.current : discretePlayheadPosition;
             const nextText = formatHeaderText(syncToTransport, positionBeats, numerator);
             if (readoutRef.current && readoutRef.current.textContent !== nextText) {
                 readoutRef.current.textContent = nextText;
             }
         };
         updateOnce();
-        if (!isTicking) {
+        if (!shouldTick) {
             return undefined;
         }
         let raf = 0;
@@ -47,9 +48,9 @@ export const LoopStationBarReadout = ({
         };
         raf = window.requestAnimationFrame(tick);
         return () => window.cancelAnimationFrame(raf);
-    }, [syncToTransport, isTicking, numerator, discretePlayheadPosition]);
+    }, [syncToTransport, shouldTick, numerator, discretePlayheadPosition]);
 
-    const initialPositionBeats = isTicking ? playheadPositionRef.current : discretePlayheadPosition;
+    const initialPositionBeats = shouldTick ? playheadPositionRef.current : discretePlayheadPosition;
 
     return (
         <span
