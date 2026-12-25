@@ -115,24 +115,29 @@ const createNewProject = async (): Promise<void> => {
     }
 };
 
-const SIMPLE_MENU_ACTIONS = new Map<NativeMenuIntent['action'], () => void>([
-    ['project:open-all', openAllProjectsDialog],
-    ['project:export-audio', openExportDialog],
-    ['view:preferences', openPreferencesDialog],
-    ['view:toggle-sidebar', toggleSidebar],
-    ['view:toggle-mixer', toggleMixer],
-    ['view:toggle-inspector', toggleInspector],
-    ['view:toggle-track-list', toggleTrackList],
-    ['view:toggle-virtual-keyboard', toggleVirtualKeyboard],
-    ['view:toggle-automation', toggleAutomationPanel],
-    ['view:toggle-chat', toggleChatPanel],
-    ['view:zoom-fit', zoomToFit],
-    ['view:zoom-selection', zoomToSelection],
-    ['view:zoom-in', () => zoomTimelineBy(4)],
-    ['view:zoom-out', () => zoomTimelineBy(-4)],
-    ['edit:deselect-all', clearClipSelection],
-    ['help:show-tour', startOnboardingTour],
-]);
+const SIMPLE_MENU_ACTIONS = {
+    'project:open-all': openAllProjectsDialog,
+    'project:export-audio': openExportDialog,
+    'view:preferences': openPreferencesDialog,
+    'view:toggle-sidebar': toggleSidebar,
+    'view:toggle-mixer': toggleMixer,
+    'view:toggle-inspector': toggleInspector,
+    'view:toggle-track-list': toggleTrackList,
+    'view:toggle-virtual-keyboard': toggleVirtualKeyboard,
+    'view:toggle-automation': toggleAutomationPanel,
+    'view:toggle-chat': toggleChatPanel,
+    'view:zoom-fit': zoomToFit,
+    'view:zoom-selection': zoomToSelection,
+    'view:zoom-in': () => zoomTimelineBy(4),
+    'view:zoom-out': () => zoomTimelineBy(-4),
+    'edit:deselect-all': clearClipSelection,
+    'help:show-tour': startOnboardingTour,
+} as const satisfies Partial<Record<NativeMenuIntent['action'], () => void>>;
+
+type SimpleMenuAction = keyof typeof SIMPLE_MENU_ACTIONS;
+
+const isSimpleMenuAction = (action: NativeMenuIntent['action']): action is SimpleMenuAction =>
+    Object.hasOwn(SIMPLE_MENU_ACTIONS, action);
 
 const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
     const { action } = intent;
@@ -156,9 +161,8 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
             return;
         }
     }
-    const simpleAction = SIMPLE_MENU_ACTIONS.get(action);
-    if (simpleAction !== undefined) {
-        simpleAction();
+    if (isSimpleMenuAction(action)) {
+        SIMPLE_MENU_ACTIONS[action]();
         return;
     }
     switch (action) {
