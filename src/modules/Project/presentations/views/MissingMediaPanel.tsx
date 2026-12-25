@@ -158,12 +158,7 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                         <span>{summary}</span>
                     </Button>
                 </PopoverTrigger>
-                <PopoverContent
-                    align="start"
-                    sideOffset={6}
-                    aria-label="Missing media"
-                    className="w-80 bg-surface-raised p-2"
-                >
+                <PopoverContent align="start" sideOffset={6} aria-label="Missing media" className="w-80 p-2">
                     <p className="px-2 py-1 text-xs text-muted-foreground">
                         The project opened without this audio. Playback is silent where it is referenced.
                     </p>
