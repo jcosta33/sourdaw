@@ -1,6 +1,7 @@
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { WORD } from './chordReaderParts';
+import { REFERENCE_PLACEHOLDER } from './findReferencedIntentPhrase';
 import { normalizePromptText } from './normalizePromptText';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 
@@ -8,12 +9,16 @@ const LEADING_CONNECTIVE = /^(?:(?:and then|then|and|also|now|next|ok|okay)\s+)+
 
 /** The words of a command other than a chord add that the batch holds a call of, and where its phrase sits. */
 export type PlannedCommandOpening = {
+    /** The action type the opening resolved to. */
+    actionType: string;
     /** The segment after its leading connectives, which `index` indexes into. */
     text: string;
     /** The intent phrase that resolved the command. */
     phrase: string;
     /** Where the phrase opens in `text`, as an offset into `text` itself (not into its normalized form). */
     index: number;
+    /** Where the project reference a referenced level phrase acts on sits in `text`. */
+    referenceSlot?: { start: number; end: number };
 };
 
 /**
@@ -22,7 +27,7 @@ export type PlannedCommandOpening = {
  * the raw offset is the start of the raw word whose ordinal equals the number of words the normalized text
  * holds before the index. Null when the raw text has no such word.
  */
-function readRawIndex(text: string, normalizedIndex: number): number | null {
+export function readOpeningRawIndex(text: string, normalizedIndex: number): number | null {
     const wordsBefore = Array.from(normalizePromptText(text).slice(0, normalizedIndex).matchAll(WORD)).length;
     return Array.from(text.matchAll(WORD))[wordsBefore]?.index ?? null;
 }
@@ -41,6 +46,19 @@ export function readPlannedCommandOpening(
     if (intent === null || intent.actionType === 'addChordEvent' || !plannedActionNames.includes(intent.actionType)) {
         return null;
     }
-    const index = readRawIndex(text, intent.index);
-    return index === null ? null : { text, phrase: intent.phrase, index };
+    const index = readOpeningRawIndex(text, intent.index);
+    if (index === null) {
+        return null;
+    }
+    const openingIndex =
+        intent.referenceSlot !== undefined && intent.phrase.trimStart().startsWith(REFERENCE_PLACEHOLDER)
+            ? Math.min(index, intent.referenceSlot.start)
+            : index;
+    return {
+        actionType: intent.actionType,
+        text,
+        phrase: intent.phrase,
+        index: openingIndex,
+        ...(intent.referenceSlot === undefined ? {} : { referenceSlot: intent.referenceSlot }),
+    };
 }

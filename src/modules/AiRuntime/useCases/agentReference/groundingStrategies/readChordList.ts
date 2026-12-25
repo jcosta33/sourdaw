@@ -2,11 +2,18 @@ import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabulary, SENTENCE_END, STRAY_QUANTITY } from './chordReaderParts';
-import { CHORD_LIST_REASON, CHORD_OUTSIDE_REASON, CHORD_WITHDRAWN_REASON, readChordTalkOutside } from './chordResidue';
+import {
+    CHORD_LIST_REASON,
+    CHORD_OUTSIDE_REASON,
+    CHORD_WITHDRAWN_REASON,
+    CLAUSE_COORDINATOR,
+    readChordTalkOutside,
+} from './chordResidue';
 import { escapeRegExp } from './escapeRegExp';
 import { findCommandBoundary } from './findCommandBoundary';
 import { hasUnreadWords } from './hasUnreadWords';
 import { isNegatedBefore } from './isNegatedBefore';
+import { type PlannedCallSummary } from './isOwnedByOtherCommand';
 import { longestFirst } from './longestFirst';
 import { maskChordPrompt } from './maskChordPrompt';
 import { maskQuotedLabels } from './maskQuotedLabels';
@@ -79,15 +86,33 @@ function getSentence(masked: string, index: number): { text: string; start: numb
 function readListRefusal(
     prompt: string,
     masked: string,
-    { index, length, plannedActionNames }: { index: number; length: number; plannedActionNames: readonly string[] },
+    {
+        index,
+        length,
+        plannedActionNames,
+        plannedCalls,
+    }: {
+        index: number;
+        length: number;
+        plannedActionNames: readonly string[];
+        plannedCalls: readonly PlannedCallSummary[];
+    },
     context: ProjectContext
 ): string | null {
     const sentence = getSentence(masked, index);
     const local = index - sentence.start;
     const before = sentence.text.slice(0, local);
+    const lastCoordinator = Array.from(before.matchAll(CLAUSE_COORDINATOR)).at(-1);
+    const ownBefore =
+        lastCoordinator === undefined ? before : before.slice(lastCoordinator.index + lastCoordinator[0].length);
     const projectMasked = maskChordPrompt(prompt, context);
-    const afterEnd = findCommandBoundary(projectMasked, index + length, sentence.start + sentence.text.length);
-    const own = `${before} ${masked.slice(index + length, afterEnd)}`;
+    const afterEnd = findCommandBoundary(
+        projectMasked,
+        index + length,
+        sentence.start + sentence.text.length,
+        plannedActionNames
+    );
+    const own = `${ownBefore} ${masked.slice(index + length, afterEnd)}`;
     if (isNegatedBefore(before)) {
         return CHORD_WITHDRAWN_REASON;
     }
@@ -98,15 +123,16 @@ function readListRefusal(
         projectMasked,
         prompt,
         [{ start: index, end: index + length }],
-        plannedActionNames
+        plannedActionNames,
+        plannedCalls
     );
     if (outside !== null) {
         return outside;
     }
     const remainder = masked.slice(0, index) + ' '.repeat(length) + masked.slice(index + length);
     const holdsAnotherChord =
-        splitChordClauses(remainder, context).length > 0 ||
-        readChordList(remainder, context, plannedActionNames).kind !== 'none';
+        splitChordClauses(remainder, context, plannedActionNames).length > 0 ||
+        readChordList(remainder, context, plannedActionNames, plannedCalls).kind !== 'none';
     return holdsAnotherChord ? CHORD_OUTSIDE_REASON : null;
 }
 
@@ -136,7 +162,8 @@ function pairMembers(
 function readRootsThenPositions(
     prompt: string,
     context: ProjectContext,
-    plannedActionNames: readonly string[]
+    plannedActionNames: readonly string[],
+    plannedCalls: readonly PlannedCallSummary[]
 ): ChordListReading {
     const { names } = getChordVocabulary();
     const root = getRootPattern(names);
@@ -152,7 +179,7 @@ function readRootsThenPositions(
     const refusal = readListRefusal(
         prompt,
         masked,
-        { index: match.index, length: match[0].length, plannedActionNames },
+        { index: match.index, length: match[0].length, plannedActionNames, plannedCalls },
         context
     );
     if (refusal !== null) {
@@ -181,7 +208,8 @@ function readRootsThenPositions(
 function readNamedMembers(
     prompt: string,
     context: ProjectContext,
-    plannedActionNames: readonly string[]
+    plannedActionNames: readonly string[],
+    plannedCalls: readonly PlannedCallSummary[]
 ): ChordListReading {
     const { names, phrases } = getChordVocabulary();
     const root = getRootPattern(names);
@@ -196,7 +224,7 @@ function readNamedMembers(
     const refusal = readListRefusal(
         prompt,
         masked,
-        { index: match.index, length: match[0].length, plannedActionNames },
+        { index: match.index, length: match[0].length, plannedActionNames, plannedCalls },
         context
     );
     if (refusal !== null) {
@@ -228,11 +256,12 @@ function readNamedMembers(
 export function readChordList(
     prompt: string,
     context: ProjectContext,
-    plannedActionNames: readonly string[]
+    plannedActionNames: readonly string[],
+    plannedCalls: readonly PlannedCallSummary[] = []
 ): ChordListReading {
-    const rootsThenPositions = readRootsThenPositions(prompt, context, plannedActionNames);
+    const rootsThenPositions = readRootsThenPositions(prompt, context, plannedActionNames, plannedCalls);
     if (rootsThenPositions.kind !== 'none') {
         return rootsThenPositions;
     }
-    return readNamedMembers(prompt, context, plannedActionNames);
+    return readNamedMembers(prompt, context, plannedActionNames, plannedCalls);
 }

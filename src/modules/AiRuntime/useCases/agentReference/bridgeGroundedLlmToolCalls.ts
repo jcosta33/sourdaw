@@ -297,6 +297,7 @@ type GroundToolCallInput = {
     index: number;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     statedNames: readonly string[];
@@ -387,6 +388,7 @@ type ResolveActionPromptScopeInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     ranges: string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
@@ -1658,6 +1660,7 @@ function resolveActionPromptScope({
     context,
     prompt,
     plannedActionNames,
+    plannedCalls,
     ranges,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -1701,6 +1704,7 @@ function resolveActionPromptScope({
         assertedArguments,
         context,
         plannedActionNames,
+        plannedCalls,
         prompt,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -4846,6 +4850,7 @@ function groundToolCall({
     index,
     prompt,
     plannedActionNames,
+    plannedCalls,
     resolvedTargetOverrides,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -4925,6 +4930,7 @@ function groundToolCall({
         context,
         prompt,
         plannedActionNames,
+        plannedCalls,
         ranges,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -8437,6 +8443,7 @@ function bridgeUnrefinedLlmToolCalls(
                 index,
                 prompt,
                 plannedActionNames: effectiveCalls.map((candidate) => candidate.name),
+                plannedCalls: effectiveCalls,
                 sameActionAssertedArguments: sameActionCalls.map((candidate) => candidate.arguments),
                 sameActionCallCount,
                 statedNames: getStatedNames(effectiveCalls),

@@ -7,10 +7,10 @@ import { hasBareRootPosition } from './hasBareRootPosition';
 import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasUnreadMark } from './hasUnreadMark';
-import { isOwnedByOtherCommand } from './isOwnedByOtherCommand';
+import { isOwnedByOtherCommand, type PlannedCallSummary } from './isOwnedByOtherCommand';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { readChordSegmentSeparators } from './readChordSegmentSeparators';
-import { splitChordSegments } from './splitChordSegments';
+import { splitChordSegmentPairs } from './splitChordSegments';
 
 export const CHORD_OUTSIDE_REASON = 'The request mentions a chord outside the part read for this call';
 export const CHORD_WITHDRAWN_REASON = 'The request withdraws or negates the chord';
@@ -74,13 +74,25 @@ function isClosingCourtesy(words: readonly string[]): boolean {
 
 /**
  * A segment outside the chord is owned when it holds at least one word and is politeness alone with no
- * quotation, or when a call the batch holds owns the whole of it. A segment with no word that only a
- * masked quotation or name left is unowned, since the quoted text may say anything.
+ * quotation, a leading "let's" before the first chord, or when a call the batch holds owns the whole of it.
+ * A segment with no word that only a masked quotation or name left is unowned, since the quoted text may say
+ * anything.
  */
-function isOwnedSegment(segment: string, plannedActionNames: readonly string[]): boolean {
+function isOwnedSegment(
+    segment: string,
+    rawSegment: string,
+    plannedActionNames: readonly string[],
+    plannedCalls: readonly PlannedCallSummary[],
+    isBeforeFirstChord: boolean
+): boolean {
     const words = (segment.match(WORD) ?? []).map((word) => word.toLowerCase());
     if (words.length === 0) {
         return !MASKED_TEXT.test(segment) && !hasUnreadMark(segment);
+    }
+    if (isBeforeFirstChord && /^let['’]s$/iu.test(segment)) {
+        return (
+            !hasUnreadMark(segment) && !hasMaskedQuotation(segment) && !segment.includes(PROJECT_REFERENCE_MASK_GLYPH)
+        );
     }
     if (words.every((word) => POLITE_WORDS.has(word)) || isClosingCourtesy(words)) {
         // A masked project name here may be a chord root the masking hid ("Also G"), so it never counts as filler.
@@ -89,7 +101,7 @@ function isOwnedSegment(segment: string, plannedActionNames: readonly string[]):
         );
     }
     // The command's own mark check runs there, where a percent sign is judged as the unit of a figure.
-    return isOwnedByOtherCommand(segment, plannedActionNames);
+    return isOwnedByOtherCommand(segment, plannedActionNames, rawSegment, plannedCalls);
 }
 
 /**
@@ -114,7 +126,8 @@ export function readChordTalkOutside(
     masked: string,
     raw: string,
     spans: readonly Span[],
-    plannedActionNames: readonly string[]
+    plannedActionNames: readonly string[],
+    plannedCalls: readonly PlannedCallSummary[] = []
 ): string | null {
     const rest = blankRanges(masked, spans, ' ');
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
@@ -130,7 +143,11 @@ export function readChordTalkOutside(
     if (!readChordSegmentSeparators(rest).every((separator) => NEUTRAL_SEPARATOR.test(separator))) {
         return CHORD_OUTSIDE_REASON;
     }
-    return splitChordSegments(rest).every((segment) => isOwnedSegment(segment, plannedActionNames))
+    const restRaw = blankRanges(raw, spans, ' ');
+    const firstChordStart = Math.min(...spans.map((span) => span.start));
+    return splitChordSegmentPairs(rest, restRaw).every((pair) =>
+        isOwnedSegment(pair.masked, pair.raw, plannedActionNames, plannedCalls, pair.start < firstChordStart)
+    )
         ? null
         : CHORD_OUTSIDE_REASON;
 }
