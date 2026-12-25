@@ -80,21 +80,24 @@ const OPENER_HEDGES = `(?:${POSITION_HEDGES.join('|')})\\.?`;
 const EXTENDED_OPENER_MODIFIERS =
     'first|last|final|next|previous|prior|second|third|fourth|opening|middle|closing|remaining|entire|whole';
 
+const ARTICLE_POSITION_PREPOSITIONS = 'after|before|until|till|since|by|within';
+
 /** Prepositions that introduce a timeline place rather than a bare duration ("for 2 beats") or loop noun ("in a 2-bar loop"). */
 const PLACE_OPENER = new RegExp(
-    String.raw`(?:^|\s)(?:(?:${OPENER_PREPOSITIONS})(?:\s+${OPENER_HEDGES})?(?:\s+the)?(?:\s+${OPENER_HEDGES})?(?:\s+(?:${EXTENDED_OPENER_MODIFIERS}))?|for(?:\s+${OPENER_HEDGES})?\s+the(?:\s+${OPENER_HEDGES})?\s+(?:${EXTENDED_OPENER_MODIFIERS}))\s*[#~≈]?\s*$`,
+    String.raw`(?:^|\s)(?:(?:${OPENER_PREPOSITIONS})(?:\s+${OPENER_HEDGES})?(?:\s+the)?(?:\s+${OPENER_HEDGES})?(?:\s+(?:${EXTENDED_OPENER_MODIFIERS}))?|(?:${ARTICLE_POSITION_PREPOSITIONS})(?:\s+${OPENER_HEDGES})?\s+(?:a|an)(?:\s+${OPENER_HEDGES})?(?:\s+(?:${EXTENDED_OPENER_MODIFIERS}))?|for(?:\s+${OPENER_HEDGES})?\s+the(?:\s+${OPENER_HEDGES})?\s+(?:${EXTENDED_OPENER_MODIFIERS}))\s*[#~≈]?\s*$`,
     'iu'
 );
 
-const EXCLUSION_CUE_WORDS =
-    'except|outside|not|never|no|none|nothing|nowhere|neither|without|excluding|omitting|leaving\\s+out|save\\s+for|barring|skip(?:ping)?|avoid(?:ing)?|omit|exclude|leave\\s+out|rather\\s+than|instead\\s+of|aside\\s+from|other\\s+than|apart\\s+from|zero\\s+notes|anywhere\\s+but|everywhere\\s+but|everything\\s+but|anything\\s+but|all\\s+but';
+const UNIVERSAL_EXCLUSIONS = '(?:everywhere|everything|anything|anywhere|all)';
+
+const EXCLUSION_CUE_WORDS = `except|outside|not|never|no|none|nothing|nowhere|neither|without|excluding|omitting|leaving\\s+out|save\\s+for|barring|skip(?:ping)?|avoid(?:ing)?|omit|exclude|leave\\s+out|rather\\s+than|instead\\s+of|aside\\s+from|other\\s+than|apart\\s+from|zero\\s+notes|${UNIVERSAL_EXCLUSIONS}\\s+(?:but|except|outside|other\\s+than|apart\\s+from|aside\\s+from)`;
 
 const STANDALONE_PLACE_CLAUSE = new RegExp(
     String.raw`^(?:(?:only|just)\s+)?(?:${OPENER_PREPOSITIONS}|for\s+the|${EXCLUSION_CUE_WORDS})\b`,
     'iu'
 );
 
-const UNIVERSAL_BUT_PREFIX = /\b(?:everywhere|everything|anything|anywhere|all)\s+but\s+$/iu;
+const UNIVERSAL_BUT_PREFIX = new RegExp(String.raw`\b${UNIVERSAL_EXCLUSIONS}\s+but\s*,?\s*$`, 'iu');
 
 const NOTE_VALUE_WHOLE = new RegExp(`^(?:${NOTE_VALUE_PATTERN.source})$`, 'iu');
 
@@ -108,12 +111,12 @@ const NON_PLACE_BEFORE_BEAT = /\b(?:every|steady)\s+$/iu;
 const NON_PLACE_BEFORE_SECOND = /\bwait\s+(?:a\s+)?$/iu;
 
 const EXCLUSION_DIRECTLY_BEFORE_RANGE = new RegExp(
-    String.raw`(?:(?:\b(?:${EXCLUSION_CUE_WORDS})|n['’]t)\s+(?:(?:only|just|notes?|chords?|any|anything|a|single|them|it|put|putting|add|adding|place|placing|write|writing)\s+)*)$`,
+    String.raw`(?:(?:\b(?:${EXCLUSION_CUE_WORDS})|n['’]t)\s*,?\s+(?:(?:only|just|the|this|these|those|notes?|chords?|any|anything|a|single|them|it|put|putting|add|adding|place|placing|write|writing)\s+)*)$`,
     'iu'
 );
 
 const CLAUSE_ACTION_NEGATION =
-    /(?:^|\b(?:and|but)\b)\s*(?:please\s+|just\s+)?(?:do\s+not|don['’]t|never)\s+(?:add|put|place|write)\b/iu;
+    /(?:^|\b(?:and|but)\b)\s*(?:(?:please|just)\s+)*(?:do\s+not|don['’]t|never)\s+(?:add|put|place|write)\b/iu;
 
 const LEADING_ARTICLE = /^(?:the|a|an)\s+/iu;
 
@@ -257,23 +260,22 @@ function attachLeadingPlaceClauses(
             ? clauses.findLastIndex((clause) => clause.start <= spanningSection.start)
             : idx;
         const openClause = clauses[openIndex];
-        if (
-            openIndex < 0 ||
-            openClause === undefined ||
-            clauseOwners.commands[openIndex] !== undefined ||
-            !isStandalonePlaceClause(openClause, objectMasked, phrases, catalog)
-        ) {
+        if (openIndex < 0 || openClause === undefined || clauseOwners.commands[openIndex] !== undefined) {
             break;
         }
-        let attachedStart = openIndex;
         const prevClause = clauses[openIndex - 1];
-        if (
+        const followsUniversalBut =
             prevClause !== undefined &&
             clauseOwners.commands[openIndex - 1] === undefined &&
-            UNIVERSAL_BUT_PREFIX.test(objectMasked.slice(prevClause.start, openClause.start))
-        ) {
-            attachedStart = openIndex - 1;
+            UNIVERSAL_BUT_PREFIX.test(objectMasked.slice(prevClause.start, openClause.start));
+        const isBarePlace =
+            followsUniversalBut &&
+            !isCommandlessObjectClause(openClause.masked, catalog) &&
+            phrases.some((phrase) => phrase.start < openClause.end && phrase.end > openClause.start);
+        if (!isStandalonePlaceClause(openClause, objectMasked, phrases, catalog) && !isBarePlace) {
+            break;
         }
+        const attachedStart = followsUniversalBut ? openIndex - 1 : openIndex;
         for (let attach = attachedStart; attach <= idx; attach += 1) {
             attachedIndices.add(attach);
         }
@@ -399,7 +401,8 @@ function hasExclusionBeforeRange(beforeRange: string): boolean {
         beforeRange.lastIndexOf(';'),
         beforeRange.lastIndexOf('.'),
         beforeRange.lastIndexOf('\n'),
-        beforeRange.lastIndexOf('—')
+        beforeRange.lastIndexOf('—'),
+        beforeRange.lastIndexOf('–')
     );
     const localClause = lastBreak < 0 ? beforeRange : beforeRange.slice(lastBreak + 1);
     return CLAUSE_ACTION_NEGATION.test(localClause);
@@ -541,13 +544,13 @@ export function groundStatedNotesRange({
             return false;
         }
         const inner = phrase.text.slice(1, -1);
-        const contentText = readCompatibilityForm(inner).write(inner);
-        return coversWholeText(contentText, findObjectNameSpans(contentText, unmaskedNames));
+        const trimmed = readCompatibilityForm(inner).write(inner).trim().toLowerCase();
+        return unmaskedNames.some((name) => name.toLowerCase() === trimmed);
     };
-    const filteredPhrases = phrases.filter((phrase) => !isUnmaskedObjectQuote(phrase));
-    const allPhrases = quotedTimeAfterNameIntroducers
-        ? [...filteredPhrases, ...findQuotedPlacesAfterNameIntroducers(prompt, context, filteredPhrases)]
-        : filteredPhrases;
+    const mergedPhrases = quotedTimeAfterNameIntroducers
+        ? [...phrases, ...findQuotedPlacesAfterNameIntroducers(prompt, context, phrases)]
+        : phrases;
+    const allPhrases = mergedPhrases.filter((phrase) => !isUnmaskedObjectQuote(phrase));
     const selection = selectOwnedClauses(prompt, masked, objectMasked, allPhrases, scopeStart, catalog);
     const inOwnedScope = (item: RequestTimePhrase) =>
         selection.ownedSpans.some((span) => item.start >= span.start && item.start < span.end);

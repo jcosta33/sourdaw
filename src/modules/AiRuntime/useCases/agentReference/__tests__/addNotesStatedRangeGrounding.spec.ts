@@ -916,6 +916,53 @@ describe('addNotes stated range grounding (#9056)', () => {
             expect(result.actions).toHaveLength(1);
         });
 
+        it.each([
+            ['bar 2', 'add notes to the Verse clip in "bar 2"'],
+            ['the end', 'add notes to the Verse clip in "the end"'],
+        ])('does not treat a device named "%s" in quotes as a time phrase even after merging', (deviceName, prompt) => {
+            const context = makeContext({
+                tracks: [
+                    makeTrack('track-lead', 'Lead', 'midi', [makeClip()]),
+                    {
+                        ...makeTrack('track-drums', 'Drums', 'midi', []),
+                        devices: [{ id: 'dev-1', name: deviceName, type: 'eq', bypassed: false }],
+                    },
+                    makeTrack('master', 'Master', 'master', []),
+                ],
+            });
+            const result = groundBridge(prompt, [addNotesCall('clip-verse', [note(12, 1, 60, 100)])], context);
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        });
+
+        it('still refuses quoted "bar 2" when two separate devices are named "bar" and "2"', () => {
+            const context = makeContext({
+                tracks: [
+                    makeTrack('track-lead', 'Lead', 'midi', [makeClip()]),
+                    {
+                        ...makeTrack('track-drums', 'Drums', 'midi', []),
+                        devices: [
+                            { id: 'dev-1', name: 'bar', type: 'eq', bypassed: false },
+                            { id: 'dev-2', name: '2', type: 'eq', bypassed: false },
+                        ],
+                    },
+                    makeTrack('master', 'Master', 'master', []),
+                ],
+            });
+            const result = groundBridge(
+                'add notes to the Verse clip in "bar 2"',
+                [addNotesCall('clip-verse', [note(12, 1, 60, 100)])],
+                context
+            );
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toContainEqual(
+                expect.objectContaining({
+                    name: 'addNotes',
+                    reason: expect.stringMatching(/cannot enforce/i),
+                })
+            );
+        });
+
         it('scopes clause-leading action negation to the clause containing the range', () => {
             const prompt = "don't add anything else, add notes to the Verse clip in bar 2";
             const admitted = groundBridge(prompt, [addNotesCall('clip-verse', [note(4, 1, 60, 100)])]);
@@ -929,6 +976,20 @@ describe('addNotes stated range grounding (#9056)', () => {
     });
 
     describe('fail-closed cases', () => {
+        it('directly refuses en-dash action negation inside groundStatedNotesRange', () => {
+            expect(
+                groundStatedNotesRange({
+                    catalog: getExecutableAppActionGroundingCatalog(),
+                    clipId: 'clip-verse',
+                    context: makeContext(),
+                    notes: [note(4, 1, 60, 100)],
+                    plannedActionNames: ['addNotes'],
+                    prompt: "add notes to the Verse clip – don't put them in bar 2",
+                    scopeStart: 0,
+                })
+            ).toMatch(/negated or excluded/i);
+        });
+
         it.each([
             ['multiple bar places', 'add notes to the Verse clip in bars 1 to 2 and bar 4', /multiple/i],
             ['range with negated second bar', 'add notes to the Verse clip in bars 1 to 2, not bar 2', /multiple/i],
@@ -953,6 +1014,37 @@ describe('addNotes stated range grounding (#9056)', () => {
             [
                 'not a single note in bar',
                 'add notes to the Verse clip, not a single note in bar 2',
+                /negated or excluded/i,
+            ],
+            ['not the notes in bar', 'add notes to the Verse clip, not the notes in bar 2', /negated or excluded/i],
+            ['omit the notes in bar', 'add notes to the Verse clip, omit the notes in bar 2', /negated or excluded/i],
+            [
+                'exclude the notes in bar',
+                'add notes to the Verse clip, exclude the notes in bar 2',
+                /negated or excluded/i,
+            ],
+            [
+                'leave out the notes in bar',
+                'add notes to the Verse clip, leave out the notes in bar 2',
+                /negated or excluded/i,
+            ],
+            ['skip the chords in bar', 'add notes to the Verse clip, skip the chords in bar 2', /negated or excluded/i],
+            ['avoid the notes in bar', 'add notes to the Verse clip, avoid the notes in bar 2', /negated or excluded/i],
+            [
+                "please just don't add notes",
+                "add notes to the Verse clip, please just don't add notes in bar 2",
+                /negated or excluded/i,
+            ],
+            [
+                "en-dash don't put them in bar",
+                "add notes to the Verse clip – don't put them in bar 2",
+                /negated or excluded|not grounded/i,
+            ],
+            ['after a 2-bar intro', 'add notes to the Verse clip after a 2-bar intro', /cannot enforce/i],
+            ['within a 2-bar window', 'add notes to the Verse clip within a 2-bar window', /cannot enforce/i],
+            [
+                'everywhere except in bar',
+                'add notes to the Verse clip everywhere except in bar 2',
                 /negated or excluded/i,
             ],
             ['zero notes in bar', 'add notes to the Verse clip, zero notes in bar 2', /negated or excluded/i],
@@ -1084,6 +1176,12 @@ describe('addNotes stated range grounding (#9056)', () => {
             ['instead of in bar 2', 'Set Drums to -3 dB, instead of in bar 2, add notes to the Verse clip'],
             ['skip bar 2', 'Set Drums to -3 dB, skip bar 2, add notes to the Verse clip'],
             ['anywhere but in bar 2', 'Set Drums to -3 dB, anywhere but in bar 2, add notes to the Verse clip'],
+            ['everywhere but bar 2', 'Set Drums to -3 dB, everywhere but bar 2, add notes to the Verse clip'],
+            ['everywhere but, in bar 2', 'Set Drums to -3 dB, everywhere but, in bar 2, add notes to the Verse clip'],
+            [
+                'everywhere except in bar 2',
+                'Set Drums to -3 dB, everywhere except in bar 2, add notes to the Verse clip',
+            ],
         ])('attaches standalone preceding clause "%s" to addNotes and refuses it', (_label, prompt) => {
             const result = groundBridge(prompt, [
                 { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
