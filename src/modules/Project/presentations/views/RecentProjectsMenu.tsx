@@ -134,7 +134,7 @@ export const RecentProjectsMenu = (): ReactElement => {
         // stale read, so keep the session as it is (#5536). A replacement still
         // pending from an earlier choice is withdrawn, because the store keeps
         // this project until that replacement activates.
-        if (isOpenProjectKey(entry.key)) {
+        if (isOpenProjectKey(entry.key, entry.projectId)) {
             pendingProjectReplacements.withdraw();
             return;
         }
@@ -147,7 +147,10 @@ export const RecentProjectsMenu = (): ReactElement => {
             // react to the load outcome by reason (audit #568 F3): prune only
             // a definitively missing entry, notify on transient failure, and
             // do nothing when a newer transition superseded.
-            const outgoingProject = await saveProjectBeforeReplacement();
+            const outgoingProject = await saveProjectBeforeReplacement({
+                targetRecentKey: entry.key,
+                targetRecentProjectId: entry.projectId,
+            });
             if (outgoingProject === 'stay' || !isStillChosen()) {
                 return;
             }
