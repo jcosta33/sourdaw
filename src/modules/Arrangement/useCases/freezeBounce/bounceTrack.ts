@@ -5,10 +5,13 @@ import { readBeatAtSamples, readSecondsAtBeat } from '#/modules/Transport/stores
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type Clip, type Track } from '../../models/Track';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
+import { removeTakesForClips } from '../comping/removeTakesForClips';
+import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
@@ -18,17 +21,13 @@ import {
     type BounceTrackCommitValidationInput,
     type BounceTrackSource,
 } from './captureBounceTrackSource';
-import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMixerAutomation';
+import { type CommittedMixerAutomation } from './commitMixerAutomation';
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
 import { type BouncedClipMicroFadeFlags, resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
 import { resolveBounceSpan, type BounceSpan, type BounceTailHandling } from './resolveBounceSpan';
-
-/** Fader position of a track whose mixer moves now live in its bounced samples. */
-const COMMITTED_FADER_GAIN = 1;
-/** Pan position of a track whose mixer moves now live in its bounced samples. */
-const COMMITTED_PAN = 0;
+import { writeBounceTracks, type WriteBounceResult } from './writeBounceTracks';
 
 /**
  * Re-enters an open storage transaction. Structural twin of the type in
@@ -153,96 +152,6 @@ function buildBouncedClip(input: {
     };
 }
 
-type WriteBounceInput = {
-    freshState: TrackStoreState;
-    targetTrackIndex: number;
-    targetTrack: Track;
-    bouncedClip: Clip;
-    options: BounceOptions;
-    commitsMixer: boolean;
-};
-
-type WriteBounceResult = {
-    tracksAfter: Track[];
-    writtenTrack: Track;
-    insertedTrack?: Track;
-    committedMixerAutomation: CommittedMixerAutomation | null;
-};
-
-function writeReplacedBounceTrack({
-    freshState,
-    targetTrack,
-    bouncedClip,
-    options,
-    commitsMixer,
-}: WriteBounceInput): WriteBounceResult {
-    const replacedTrack: Track = {
-        ...targetTrack,
-        clips: [bouncedClip],
-        devices: options.includeInserts ? [] : targetTrack.devices,
-        sends: options.includeSends ? [] : targetTrack.sends,
-        gain: commitsMixer ? COMMITTED_FADER_GAIN : targetTrack.gain,
-        pan: commitsMixer ? COMMITTED_PAN : targetTrack.pan,
-    };
-    const tracks = freshState.tracks.map((candidate) => (candidate.id === targetTrack.id ? replacedTrack : candidate));
-    trackStore.set({ ...freshState, tracks });
-    const committedMixerAutomation = commitsMixer ? commitMixerAutomation(targetTrack.id) : null;
-    return {
-        tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
-        writtenTrack: replacedTrack,
-        committedMixerAutomation,
-    };
-}
-
-function writeNewBounceTrack({
-    freshState,
-    targetTrackIndex,
-    targetTrack,
-    bouncedClip,
-    options,
-    commitsMixer,
-}: WriteBounceInput): WriteBounceResult {
-    const altId = `alt-bounce-${crypto.randomUUID().slice(0, 8)}`;
-    const newTrack: Track = {
-        ...targetTrack,
-        id: bouncedClip.trackId,
-        name: `${targetTrack.name} (bounce)`,
-        kind: 'audio',
-        clips: [bouncedClip],
-        devices: options.includeInserts ? [] : targetTrack.devices,
-        sends: options.includeSends ? [] : targetTrack.sends,
-        gain: commitsMixer ? COMMITTED_FADER_GAIN : targetTrack.gain,
-        pan: commitsMixer ? COMMITTED_PAN : targetTrack.pan,
-        frozen: false,
-        freezeState: { status: 'unfrozen' },
-        alternatives: [{ id: altId, name: 'Bounced', clips: [bouncedClip] }],
-        activeAlternativeId: altId,
-    };
-
-    const mutedSourceTrack: Track = {
-        ...targetTrack,
-        clips: targetTrack.clips.map((clip) => (clip.muted ? clip : { ...clip, muted: true })),
-    };
-
-    const tracks = [...freshState.tracks];
-    tracks[targetTrackIndex] = mutedSourceTrack;
-    tracks.splice(targetTrackIndex + 1, 0, newTrack);
-    trackStore.set({ ...freshState, tracks });
-    return {
-        tracksAfter: structuredClone(trackStore.value?.tracks ?? []),
-        writtenTrack: newTrack,
-        insertedTrack: newTrack,
-        committedMixerAutomation: null,
-    };
-}
-
-function writeBounceTracks(input: WriteBounceInput): WriteBounceResult {
-    if (input.options.destination === 'replace') {
-        return writeReplacedBounceTrack(input);
-    }
-    return writeNewBounceTrack(input);
-}
-
 type PublishBounceInput = {
     renderedBuffer: AudioBuffer;
     audioBufferId: string;
@@ -250,6 +159,8 @@ type PublishBounceInput = {
     tracksBefore: Track[];
     tracksAfter: Track[];
     committedMixerAutomation: CommittedMixerAutomation | null;
+    replacedClipIds: string[];
+    retiredTakeLanes: readonly RetiredTakeLaneSnapshot[];
 };
 
 function createPublishBounceEffect({
@@ -259,6 +170,8 @@ function createPublishBounceEffect({
     tracksBefore,
     tracksAfter,
     committedMixerAutomation,
+    replacedClipIds,
+    retiredTakeLanes,
 }: PublishBounceInput): () => void {
     const restoresBufferIds = [
         ...new Set([...collectTracksClipBufferIds(tracksBefore), ...collectTracksClipBufferIds(tracksAfter)]),
@@ -274,6 +187,7 @@ function createPublishBounceEffect({
                 const current = trackStore.value;
                 if (current) {
                     trackStore.set({ ...current, tracks: tracksBefore });
+                    restoreTakesForClip(retiredTakeLanes);
                 }
                 committedMixerAutomation?.restore();
             },
@@ -281,6 +195,7 @@ function createPublishBounceEffect({
                 const current = trackStore.value;
                 if (current) {
                     trackStore.set({ ...current, tracks: tracksAfter });
+                    removeTakesForClips(replacedClipIds);
                 }
                 committedMixerAutomation?.retire();
             },
@@ -313,12 +228,16 @@ function buildValidationOutcome(input: {
     written: WriteBounceResult;
 }): BounceTrackCommitValidationInput {
     const retiredAutomationLaneIds = input.written.committedMixerAutomation?.retiredLanes.map((lane) => lane.id);
-    return {
+    const outcome: BounceTrackCommitValidationInput = {
         replacementTracks: input.written.tracksAfter,
         addedTrackIds: input.written.insertedTrack ? [input.written.insertedTrack.id] : undefined,
         addedClipIds: [input.bouncedClipId],
         retiredAutomationLaneIds,
     };
+    if (input.written.retiredTakeLanes.length > 0) {
+        outcome.replacementTakeLanes = structuredClone(takeLaneStore.value);
+    }
+    return outcome;
 }
 
 type StageBounceWriteInput = {
@@ -387,7 +306,12 @@ function stageBounceWrite({
         targetTrackIndex,
         targetTrack,
         bouncedClip,
-        options,
+        options: {
+            destination: options.destination,
+            includeInserts: options.includeInserts,
+            includeSends: options.includeSends,
+            ownsTakeRetirement: !options.deferTrackWrite,
+        },
         commitsMixer,
     });
 
@@ -405,6 +329,8 @@ function stageBounceWrite({
         tracksBefore,
         tracksAfter: written.tracksAfter,
         committedMixerAutomation: written.committedMixerAutomation,
+        replacedClipIds: written.replacedClipIds,
+        retiredTakeLanes: written.retiredTakeLanes,
     });
     if (options.deferUndoEntry) {
         options.deferUndoEntry(publish);

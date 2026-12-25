@@ -444,17 +444,25 @@ export type TrackChannelStrip = {
     panNode: StereoPannerNode;
     meterNode: AudioWorkletNode | null;
     analyserNode: AnalyserNode;
-    /** Native-carrier gate on the strip's destination edge and its post-fader
-     *  send tap. Open (1) unless the native engine carries this track audibly. */
+    /** Output gate on the strip's destination edge. Open (1) unless the native
+     *  engine carries this track audibly or a send-fed return solo mutes its
+     *  direct output so only its send feeds remain audible. */
     carrierGate: GainNode;
+    /** Native-carrier gate on the post-fader send tap, kept separate from
+     *  `carrierGate` so send-fed return solo can mute direct output without
+     *  silencing post-fader sends. */
+    postFaderSendGate: GainNode;
     /** Native-carrier gate on the pre-fader send tap, closed alongside
-     *  `carrierGate` so a carried track stops feeding cue and return buses too. */
+     *  `postFaderSendGate` so a carried track stops feeding cue and return buses too. */
     preFaderSendGate: GainNode;
     muted: boolean;
     /** The native engine sounds this track, so Web Audio must render it without
      *  letting it out. Held apart from `muted` and `soloGated`: it is neither a
      *  user mute nor a solo decision, and releasing it must not clear either. */
     nativeCarried: boolean;
+    /** True while send-fed return solo mutes this feeder's direct output edge
+     *  (`carrierGate`) without gating its upstream send taps. */
+    directOutputMuted: boolean;
     /** FX-8: silenced because solo is engaged elsewhere, not because the user
      *  muted this track. Tracked apart from `muted` so releasing solo cannot
      *  clear a real mute. */
@@ -479,7 +487,16 @@ export type SendNode = {
     gainNode: GainNode;
     sourceNode: AudioNode;
     preFader: boolean;
+    /** Clamped logical send level (0..1), retained while `soloGated` holds gain at 0. */
+    level: number;
+    /** True while send-audition solo holds this send silent outside the feeder subgraph. */
+    soloGated: boolean;
 };
+
+export type TrackSoloGateOptions = Readonly<{
+    directOutputMuted?: boolean;
+    allowedSendBusIds?: ReadonlySet<string> | null;
+}>;
 
 /**
  * Control-room monitoring state as the listening path consumes it: the two
@@ -604,8 +621,11 @@ export type AudioEngine = {
      */
     setNativeCarriedTracks(trackIds: ReadonlySet<string>): void;
     /** FX-8: solo-in-place gating, applied at the pre-fader tap so a non-soloed
-     *  track stops feeding return buses too. Separate from `setTrackMute`. */
-    setTrackSoloGate(trackId: string, gated: boolean): void;
+     *  track stops feeding return buses too. Separate from `setTrackMute`.
+     *  Optional `options` allow auditioning a send-fed return without silencing
+     *  its upstream feeder sends while muting its direct output and sends
+     *  outside the feeder subgraph. */
+    setTrackSoloGate(trackId: string, gated: boolean, options?: TrackSoloGateOptions): void;
     getTrackPeakLevel(trackId: string): number;
     /** Linear master peak, or `null` when no meter tap is wired — see the
      *  implementation for why "unavailable" must not collapse into `0`. */
