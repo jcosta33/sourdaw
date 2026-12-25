@@ -2621,10 +2621,10 @@ function assertNoContinueOnError(set: WorkflowSet): void {
             }
         }
     }
-    if (!Object.hasOwn(set.compositeActions, 'setup-pnpm/action.yml')) {
+    const setupPnpmAction = set.compositeActions['setup-pnpm/action.yml'];
+    if (setupPnpmAction === undefined) {
         throw new Error('.github/actions/setup-pnpm/action.yml must exist in compositeActions');
     }
-    const setupPnpmAction = set.compositeActions['setup-pnpm/action.yml'];
     const setupPnpmRuns = asRecord(setupPnpmAction.runs, '.github/actions/setup-pnpm/action.yml runs');
     if (
         setupPnpmRuns.using !== 'composite' ||
@@ -7407,10 +7407,11 @@ describe('health gates workflow contract', () => {
     it('sweeps every local composite action step for continue-on-error', () => {
         expect(() => assertNoContinueOnError(workflowSet())).not.toThrow();
 
-        const setupPnpmSteps = (set: WorkflowSet): UnknownRecord[] =>
-            arrayAt(asRecord(set.compositeActions['setup-pnpm/action.yml'].runs, 'setup-pnpm runs'), 'steps').map(
-                (step, index) => asRecord(step, `setup-pnpm step ${index}`)
-            );
+        const setupPnpmStepAt = (set: WorkflowSet, index: number): UnknownRecord => {
+            const action = recordAt(set.compositeActions, 'setup-pnpm/action.yml');
+            const steps = arrayAt(asRecord(action.runs, 'setup-pnpm runs'), 'steps');
+            return asRecord(steps[index], `setup-pnpm step ${index}`);
+        };
 
         for (const [index, expectedName] of [
             [0, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'],
@@ -7418,20 +7419,20 @@ describe('health gates workflow contract', () => {
             [2, 'install'],
         ] as const) {
             const softened = cloneWorkflows(`softened setup-pnpm step ${index}`);
-            setupPnpmSteps(softened)[index]['continue-on-error'] = true;
+            setupPnpmStepAt(softened, index)['continue-on-error'] = true;
             expect(() => assertNoContinueOnError(softened)).toThrow(
                 `.github/actions/setup-pnpm/action.yml step ${index} (${expectedName}) must not continue on error`
             );
         }
 
         const explicitFalse = cloneWorkflows('setup-pnpm step with continue-on-error: false');
-        setupPnpmSteps(explicitFalse)[2]['continue-on-error'] = false;
+        setupPnpmStepAt(explicitFalse, 2)['continue-on-error'] = false;
         expect(() => assertNoContinueOnError(explicitFalse)).toThrow(
             '.github/actions/setup-pnpm/action.yml step 2 (install) must not continue on error'
         );
 
         const cachedSetupNode = cloneWorkflows('setup-pnpm setup-node with cache and continue-on-error');
-        const setupNodeStep = setupPnpmSteps(cachedSetupNode)[0];
+        const setupNodeStep = setupPnpmStepAt(cachedSetupNode, 0);
         recordAt(setupNodeStep, 'with').cache = 'pnpm';
         setupNodeStep['continue-on-error'] = true;
         expect(() => assertNoContinueOnError(cachedSetupNode)).toThrow(
@@ -7439,13 +7440,8 @@ describe('health gates workflow contract', () => {
         );
 
         const softenedGuestArchive = cloneWorkflows('softened guest-kernel-archives step');
-        const guestSteps = arrayAt(
-            asRecord(
-                softenedGuestArchive.compositeActions['guest-kernel-archives/action.yml'].runs,
-                'guest-kernel-archives runs'
-            ),
-            'steps'
-        );
+        const guestAction = recordAt(softenedGuestArchive.compositeActions, 'guest-kernel-archives/action.yml');
+        const guestSteps = arrayAt(asRecord(guestAction.runs, 'guest-kernel-archives runs'), 'steps');
         asRecord(guestSteps[0], 'guest-kernel-archives step 0')['continue-on-error'] = true;
         expect(() => assertNoContinueOnError(softenedGuestArchive)).toThrow(
             '.github/actions/guest-kernel-archives/action.yml step 0 (Resolve the guest archive identity) must not continue on error'
@@ -7458,8 +7454,8 @@ describe('health gates workflow contract', () => {
         );
 
         const nonCompositeSetupPnpm = cloneWorkflows('non-composite setup-pnpm action');
-        asRecord(nonCompositeSetupPnpm.compositeActions['setup-pnpm/action.yml'].runs, 'setup-pnpm runs').using =
-            'node20';
+        const nonCompositeAction = recordAt(nonCompositeSetupPnpm.compositeActions, 'setup-pnpm/action.yml');
+        asRecord(nonCompositeAction.runs, 'setup-pnpm runs').using = 'node20';
         expect(() => assertNoContinueOnError(nonCompositeSetupPnpm)).toThrow(
             '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
         );
