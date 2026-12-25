@@ -525,6 +525,8 @@ export type AudioEngine = {
      */
     readonly masterAnalyserLeft: AnalyserNode;
     readonly masterAnalyserRight: AnalyserNode;
+    /** Dedicated high-resolution FFT tap for spectral displays (4096-point / 2048 bins). */
+    readonly masterSpectrumAnalyser: AnalyserNode;
     initialize(): Promise<void>;
     resume(): Promise<void>;
     suspend(): Promise<void>;
@@ -588,6 +590,8 @@ export type AudioEngine = {
     /** Tears down a strip whose track stays in the project without one; its devices stay too. */
     deactivateTrackStrip(trackId: string): void;
     getTrackStrip(trackId: string): TrackChannelStrip | undefined;
+    /** Lazily attached high-resolution FFT tap for one track, or `null` when the strip is absent. */
+    getTrackSpectrumAnalyser(trackId: string): AnalyserNode | null;
     findToasterControls(deviceId: string): ToasterDeviceControls | undefined;
     /** Live reading of the builtin LUFS meter with this device id, or null while it has no loaded node. */
     findLufsMeterReading(deviceId: string): BuiltinLufsMeterReading | null;
