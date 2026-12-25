@@ -277,7 +277,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                 aria-label="Search browser"
                 data-testid="browser-search"
                 containerClassName="h-[30px] shrink-0 gap-2 px-2.5 py-0 [&>svg]:[stroke-width:1.8px]"
-                inputClassName="text-[13px]"
+                inputClassName="px-0.5 text-[13px]"
             />
             {currentStack.length > 1 ? (
                 <RailBackBar
