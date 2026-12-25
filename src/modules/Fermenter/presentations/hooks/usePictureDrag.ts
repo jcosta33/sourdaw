@@ -1,11 +1,13 @@
 /**
  * The life of a drag on a tab's picture: it starts from the values held at the press, so a press alone moves
- * nothing, and Escape, a cancelled or lost pointer and the picture going away end it. What a press takes and
- * what a movement means are the picture's own.
+ * nothing, and Escape, a cancelled or lost pointer and the picture going away end it. Those put the held values
+ * back, save the picture going away. The window losing focus or the page being hidden ends it too, keeping the
+ * values reached. What a press takes and what a movement means are the picture's own.
  */
 import { type PointerEvent, useLayoutEffect, useRef } from 'react';
 
 import { watchDragEscape } from './watchDragEscape';
+import { watchPageLeave } from './watchPageLeave';
 
 export type PictureGesture<Values> = {
     held: Values;
@@ -51,15 +53,24 @@ function follow<Values>(drag: Drag<Values>, event: PointerEvent<HTMLElement>): v
 function beginDrag<Values>(
     event: PointerEvent<HTMLElement>,
     gesture: PictureGesture<Values>,
-    onEscape: () => void
+    onEscape: () => void,
+    onLeave: () => void
 ): Drag<Values> {
     const target = event.currentTarget;
     const pointerId = event.pointerId;
     target.setPointerCapture(pointerId);
-    const stopWatching = watchDragEscape(() => {
+    const stopEscapeWatch = watchDragEscape(() => {
         onEscape();
         target.releasePointerCapture(pointerId);
     });
+    const stopLeaveWatch = watchPageLeave(() => {
+        onLeave();
+        target.releasePointerCapture(pointerId);
+    });
+    const stopWatching = (): void => {
+        stopEscapeWatch();
+        stopLeaveWatch();
+    };
 
     return {
         pointerId,
@@ -113,7 +124,8 @@ export function usePictureDrag<Values>(begin: BeginPictureGesture<Values>): Pict
         // Focus stays where it is, and no text is selected while the pointer moves.
         event.preventDefault();
 
-        dragRef.current = beginDrag(event, gesture, cancel);
+        // The drag's values are already written, so releasing it keeps them.
+        dragRef.current = beginDrag(event, gesture, cancel, release);
     }
 
     function onPointerMove(event: PointerEvent<HTMLElement>): void {
