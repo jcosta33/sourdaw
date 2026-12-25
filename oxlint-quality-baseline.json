@@ -12132,7 +12132,7 @@
     },
     "src/modules/CrdtDocument/useCases/crdtPersistenceQueueCoordinator.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
