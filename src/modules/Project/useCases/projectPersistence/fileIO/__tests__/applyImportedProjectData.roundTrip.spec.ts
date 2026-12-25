@@ -200,6 +200,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureRootDocumentHeads: vi.fn(() => []),
     readRootListItemWritesSince: vi.fn(() => ({ status: 'absent' as const })),
     captureProjectRevision: vi.fn(),
+    exportRootCrdtDocument: vi.fn(() => null),
     compactProject,
     createCrdtDoc: vi.fn(),
     DOC_BRANCHES: '__branches__',

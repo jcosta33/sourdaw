@@ -19,11 +19,21 @@ export type PreparedReplacementAudio = {
 export async function prepareReplacementAudioBuffers(input: {
     data: HydratableProjectData;
     decodedAudioBuffers: Record<string, AudioBuffer> | undefined;
+    decodedDurabilitySources?: Parameters<typeof importCachedAudioBuffers>[0]['decodedDurabilitySources'];
+    decodedFreezeProjectIds?: Parameters<typeof importCachedAudioBuffers>[0]['decodedFreezeProjectIds'];
     isCurrent: () => boolean;
     canProceed: () => boolean;
     onError: (error: unknown) => void;
 }): Promise<{ status: 'aborted'; cancelStored?: () => void } | ({ status: 'ready' } & PreparedReplacementAudio)> {
-    const { data, decodedAudioBuffers, isCurrent, canProceed, onError } = input;
+    const {
+        data,
+        decodedAudioBuffers,
+        decodedDurabilitySources,
+        decodedFreezeProjectIds,
+        isCurrent,
+        canProceed,
+        onError,
+    } = input;
     let preparedEmbeddedBuffers: PreparedEmbeddedAudioBuffers;
     let preparedStoredBuffers: Awaited<ReturnType<typeof prepareCachedAudioBuffersFromIdb>>;
     let referencedIds: string[];
@@ -39,6 +49,8 @@ export async function prepareReplacementAudioBuffers(input: {
             audioContext,
             buffers: embeddedAudioBuffers,
             decodedBuffers: decodedAudioBuffers,
+            decodedDurabilitySources,
+            decodedFreezeProjectIds,
             cacheIds: referencedIds,
             shouldContinue: isCurrent,
         });
