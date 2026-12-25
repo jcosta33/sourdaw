@@ -54,6 +54,17 @@ function computeWrapPassSourceOffsetBeats(input: {
     return runUpBeats + firstPassLength + (passIndex - 1) * loopLength;
 }
 
+function recordAudioClipStaged(
+    finalizeClock: ReturnType<typeof stageRecordingTake>,
+    trackKind: string,
+    recordingClipId: string,
+    boundary: WrapBoundary
+): void {
+    if (finalizeClock && trackKind === 'audio' && boundary.recordStagedAudioClipIds) {
+        boundary.recordStagedAudioClipIds.add(recordingClipId);
+    }
+}
+
 function stageTrackLoopWrapTake(input: {
     track: Track;
     recordingClip: TrackClip;
@@ -67,9 +78,11 @@ function stageTrackLoopWrapTake(input: {
     const takeNum = (lane?.takes.length ?? 0) + 1;
     const priorPassTakes = lane?.takes.filter((take) => recordingClipIds.has(take.clipId)).length ?? 0;
     const passIndex = Math.max(0, priorPassTakes - 1);
+    const loopStart = boundary.startBeat ?? current.loopStart;
+    const loopEnd = boundary.endBeat ?? current.loopEnd;
     const sourceOffsetBeats = computeWrapPassSourceOffsetBeats({
-        loopStart: boundary.startBeat ?? current.loopStart,
-        loopEnd: boundary.endBeat ?? current.loopEnd,
+        loopStart,
+        loopEnd,
         clipStartBeat: recordingClip.startBeat,
         passIndex,
     });
@@ -80,8 +93,8 @@ function stageTrackLoopWrapTake(input: {
         trackId: track.id,
         clipId: recordingClip.id,
         name: `Take ${takeNum}`,
-        startBeat: boundary.startBeat ?? current.loopStart,
-        endBeat: boundary.endBeat ?? current.loopEnd,
+        startBeat: loopStart,
+        endBeat: loopEnd,
         sourceOffsetBeats,
         plannedPassEnd: boundary.planned,
         nextPassStartBeat: boundary.nextPassStartBeat,
@@ -91,9 +104,7 @@ function stageTrackLoopWrapTake(input: {
         applyMidiPassIdentity({ stagedTake, lane, clipId: recordingClip.id, passIndex, boundary });
     }
     const finalizeClock = stageRecordingTake(stagedTake);
-    if (finalizeClock && track.kind === 'audio' && boundary.recordStagedAudioClipIds) {
-        boundary.recordStagedAudioClipIds.add(recordingClip.id);
-    }
+    recordAudioClipStaged(finalizeClock, track.kind, recordingClip.id, boundary);
     return finalizeClock;
 }
 
