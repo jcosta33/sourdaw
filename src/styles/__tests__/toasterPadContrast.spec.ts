@@ -23,8 +23,11 @@ function grounds(theme: Theme, pad: string, rows: PadRow[]): string[] {
 /** How far a chosen pad's element is held in from each side, in pixels. */
 function chosenElementInset(): number {
     const clip = stylesheetRules()
-        .filter((rule) => rule.selector === ".toaster-pad[aria-pressed='true'] > .toaster-pad-element")
-        .filter((rule) => rule.conditional.length === 0)
+        .filter(
+            (rule) =>
+                rule.selector === ".toaster-pad[aria-pressed='true'] > .toaster-pad-element" &&
+                rule.conditional.length === 0
+        )
         .flatMap((rule) => rule.declarations)
         .find((declaration) => declaration.property === 'clip-path');
     return Number(/^inset\(0 (\d+)px\)$/u.exec(clip?.value ?? '')?.[1] ?? 0);
@@ -86,8 +89,10 @@ describe.each(THEMES)('%s Toaster pads', (theme) => {
 
     it('keeps the chosen edge off the struck shadow with a ring of face it reads against at 3:1', () => {
         const struck = stylesheetRules()
-            .filter((rule) => rule.selector === ".toaster-pad[aria-pressed='true'][data-struck]")
-            .filter((rule) => rule.conditional.length === 0)
+            .filter(
+                (rule) =>
+                    rule.selector === ".toaster-pad[aria-pressed='true'][data-struck]" && rule.conditional.length === 0
+            )
             .flatMap((rule) => rule.declarations)
             .find((declaration) => declaration.property === '--tw-shadow');
 

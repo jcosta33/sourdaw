@@ -32,13 +32,13 @@ function makePad(index: number): PadState {
 
 /** The pixels of the one class on an element that starts so: `px`, `[19px]` or a step of the 4px scale. */
 function pixels(element: Element, prefix: string): number {
-    const values = [...element.classList]
+    const values = Array.from(element.classList)
         .filter((name) => name.startsWith(prefix))
         .map((name) => name.slice(prefix.length));
     const [value, ...others] = values;
     const written = /^(px|\[\d+px\]|\d+(\.\d+)?)$/u.exec(value ?? '')?.[1];
     if (written === undefined || others.length > 0) {
-        throw new Error(`no single size for "${prefix}" in "${element.getAttribute('class')}"`);
+        throw new Error(`no single size for "${prefix}" in "${String(element.getAttribute('class'))}"`);
     }
     if (written === 'px') {
         return 1;

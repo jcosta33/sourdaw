@@ -50,6 +50,8 @@ import { getEffectiveTarget, type PadCapabilities } from './panelControls';
 
 export type ToasterView = 'Pattern' | 'Mixer';
 
+type KitsOpener = 'pointer' | 'keyboard';
+
 type GrooveAmountPreview = { patternId: string; value: number };
 
 type GrooveAssignmentFailure = { patternId: string; message: string };
@@ -101,7 +103,7 @@ function useToasterStores(deviceId: string) {
 function useToasterUiState() {
     const [presetQuery, setPresetQuery] = useState('');
     const [view, setView] = useState<ToasterView>('Pattern');
-    const [isKitsOpen, setIsKitsOpen] = useState(false);
+    const [kitsOpenedBy, setKitsOpenedBy] = useState<KitsOpener | null>(null);
     const [eucHits, setEucHits] = useState(4);
     const [eucSteps, setEucSteps] = useState(16);
     const [grooveAmountPreview, setGrooveAmountPreview] = useState<GrooveAmountPreview | null>(null);
@@ -117,8 +119,9 @@ function useToasterUiState() {
         setPresetQuery,
         view,
         setView,
-        isKitsOpen,
-        setIsKitsOpen,
+        kitsOpenedBy,
+        isKitsOpen: kitsOpenedBy !== null,
+        setKitsOpenedBy,
         eucHits,
         setEucHits,
         eucSteps,
@@ -359,7 +362,7 @@ function stepKit(context: ToasterActionContext, offset: 1 | -1): void {
 
 function showView(context: ToasterActionContext, view: ToasterView): void {
     context.ui.setView(view);
-    context.ui.setIsKitsOpen(false);
+    context.ui.setKitsOpenedBy(null);
 }
 
 function selectPadIndex(context: ToasterActionContext, index: number): void {
@@ -478,7 +481,7 @@ function buildToasterActions(context: ToasterActionContext) {
         onEnterGrooveAmount: (value: number) => enterGrooveAmount(context, value),
         onPreviousKit: () => stepKit(context, -1),
         onNextKit: () => stepKit(context, 1),
-        onToggleKits: () => context.ui.setIsKitsOpen(!context.ui.isKitsOpen),
+        onToggleKits: (openedBy: KitsOpener) => context.ui.setKitsOpenedBy(context.ui.isKitsOpen ? null : openedBy),
         onShowView: (view: ToasterView) => showView(context, view),
         onCopyMorphTarget: () => copyMorphTarget(context),
         onSelectMorphTarget: (targetPatternId: string | null) => selectMorphTarget(context, targetPatternId),

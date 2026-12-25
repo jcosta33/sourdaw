@@ -157,7 +157,9 @@ function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
                 isMousePressedRef.current = false;
                 isMouseFocusedRef.current = false;
             }}
-            onClick={() => void copyAsB()}
+            onClick={() => {
+                void copyAsB();
+            }}
         >
             Copy as B
         </Button>
@@ -174,7 +176,9 @@ function MorphTargetSelect({ panel }: PanelSectionProps): ReactElement {
             aria-label="Morph B target"
             title={MORPH_EDIT_HINT}
             value={panel.morph.targetPatternId ?? ''}
-            onChange={(event) => void panel.onSelectMorphTarget(event.target.value || null)}
+            onChange={(event) => {
+                void panel.onSelectMorphTarget(event.target.value || null);
+            }}
         >
             <option value="">Choose a pattern</option>
             {kit.patterns.map((pattern) => (
@@ -200,7 +204,9 @@ function MorphControls({ panel }: PanelSectionProps): ReactElement {
                 aria-pressed={morph.enabled}
                 disabled={isTargetUnavailable}
                 title={MORPH_EDIT_HINT}
-                onClick={() => void panel.onToggleMorph()}
+                onClick={() => {
+                    void panel.onToggleMorph();
+                }}
             >
                 {morph.enabled ? 'On' : 'Off'}
             </Button>
@@ -209,9 +215,13 @@ function MorphControls({ panel }: PanelSectionProps): ReactElement {
                 value={morph.position}
                 disabled={isTargetUnavailable}
                 description={MORPH_EDIT_HINT}
-                onStep={(position) => void panel.onMorphPositionChange(position)}
+                onStep={(position) => {
+                    void panel.onMorphPositionChange(position);
+                }}
                 onRelease={() => {}}
-                onType={(position) => void panel.onMorphPositionChange(position)}
+                onType={(position) => {
+                    void panel.onMorphPositionChange(position);
+                }}
                 onCancel={() => {}}
             />
         </>

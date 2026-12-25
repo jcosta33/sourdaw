@@ -30,7 +30,9 @@ export const PatternPicker = ({ panel }: { panel: ToasterPanelModel }): ReactEle
                     label: 'choose pattern',
                     items: patterns,
                     chosenId: activePatternId,
-                    onChoose: (id) => void panel.onSelectPattern(id),
+                    onChoose: (id) => {
+                        void panel.onSelectPattern(id);
+                    },
                 }}
             />
         </div>

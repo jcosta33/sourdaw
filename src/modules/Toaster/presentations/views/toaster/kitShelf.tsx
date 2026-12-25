@@ -7,7 +7,6 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { getKitCategoryLabel } from './kitCategory';
-import { getKitSearchId } from './kitsKey';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type PanelSectionProps = { panel: ToasterPanelModel };
@@ -113,7 +112,7 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
         <div className="flex h-full flex-col gap-2.5">
             <Row align="center" gap={2.5}>
                 <DawSearchInput
-                    id={getKitSearchId(panel.deviceId)}
+                    autoFocus={panel.kitsOpenedBy === 'keyboard'}
                     type="text"
                     size="sm"
                     value={panel.presetQuery}

@@ -1,7 +1,7 @@
 import { type ReactElement, useEffect, useId } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
-import { padColorStyle } from '#/utils/UI/padColors';
+import { padColorStyle } from '#/components/daw/padColorStyle';
 
 import {
     type DrumEngineType,

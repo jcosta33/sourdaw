@@ -99,7 +99,7 @@ export const StepSequencerHit = ({ padIndex, stepIndex, step, narrowSteps }: Ste
                 <SoundLockMark padIndex={padIndex} stepIndex={stepIndex} soundLock={step.soundLock} />
             ) : null}
 
-            {step.condition && step.condition !== 'always' ? (
+            {step.condition !== 'always' ? (
                 <ConditionMark
                     padIndex={padIndex}
                     stepIndex={stepIndex}

@@ -16,7 +16,7 @@ const NEAREST_TEXT_PX = 6;
 function pixels(value: string | undefined): number {
     const found = /^(-?\d+)px/u.exec(value ?? '')?.[1];
     if (found === undefined) {
-        throw new Error(`Expected a pixel length, received ${value}`);
+        throw new Error(`Expected a pixel length, received ${String(value)}`);
     }
     return Number(found);
 }

@@ -1,8 +1,8 @@
 import { type ReactElement } from 'react';
 
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Grid } from '#/components/layout';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import { type PadState } from '../../../models/ToasterKit';
 import { setToasterPadParam } from '../../../useCases/toasterParamBridge/setToasterPadParam';

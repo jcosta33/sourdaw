@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
-import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+import { beginDragGesture } from '#/utils/UI/activeDragGesture';
 
 import { createDefaultKit } from '../../../models/ToasterKit';
 import {
