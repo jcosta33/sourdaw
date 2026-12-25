@@ -274,7 +274,13 @@ function skippedStretchUnread(
  */
 function leadStretchUnread(
     input: {
-        slot: { lead: unknown; skipped: Range | null; clause: Range; closerRange: Range | null };
+        slot: {
+            lead: unknown;
+            skipped: Range | null;
+            clause: Range;
+            closerRange: Range | null;
+            letOpened?: boolean;
+        };
         masked: string;
         firstMemberStart: number | undefined;
     },
@@ -286,7 +292,9 @@ function leadStretchUnread(
         return false;
     }
     const leadEnd =
-        slot.closerRange !== null && slot.closerRange.end <= firstMemberStart ? slot.clause.start : firstMemberStart;
+        slot.letOpened === true || (slot.closerRange !== null && slot.closerRange.end <= firstMemberStart)
+            ? slot.clause.start
+            : firstMemberStart;
     const lead = { start: readLeadStart(masked, slot.clause.start), end: leadEnd };
     if (!holdsContent(masked, lead, quoted, readByEarlierSlots)) {
         return false;
@@ -315,6 +323,7 @@ function createSkippedStretchReader(prompt: string, scanned: string, masked: str
                 clause: Range;
                 closerRange: Range | null;
                 strict: boolean;
+                letOpened?: boolean;
             },
             reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
         ): void {
