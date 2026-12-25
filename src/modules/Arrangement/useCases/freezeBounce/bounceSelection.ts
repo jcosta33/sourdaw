@@ -10,6 +10,7 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type TempoTimeline } from '../../models/TempoTimeline';
 import { type Clip, type Track } from '../../models/Track';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
@@ -18,6 +19,9 @@ import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { applySlicedClipFades } from '../clipEditing/applySlicedClipFades';
 import { audioSourceAtBeat } from '../clipEditing/audioSourceAtBeat';
 import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
+import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
+import { captureTrackTakeReKeyTransitions } from '../comping/captureTrackTakeReKeyTransitions';
+import { removeTakesForClips } from '../comping/removeTakesForClips';
 import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
@@ -46,6 +50,10 @@ type CommitBounceSelectionWritesInput = {
     freshState: TrackStoreState;
     keptClips: Clip[];
     bouncedClip: Clip;
+    startBeat: number;
+    endBeat: number;
+    removedTakeClipIds: string[];
+    reKeyTargets: Map<string, string>;
     splitOps: SelectionBounceSplitOp[];
     removedMidiClipIds: string[];
     beforeOwnedClips: Clip[];
@@ -117,6 +125,16 @@ function commitBounceSelectionWrites(input: CommitBounceSelectionWritesInput): v
     const tracksAfterBounce = input.freshState.tracks.slice();
     tracksAfterBounce[input.targetTrackIndex] = postBounceTargetTrack;
 
+    const reKeyedTakeLanes = captureTrackTakeReKeyTransitions({
+        owners: [{ id: input.targetTrack.id, clips: input.targetTrack.clips.map((source) => ({ source })) }],
+        afterTracks: [{ id: postBounceTargetTrack.id, clips: postBounceTargetTrack.clips }],
+        reKeyTargets: input.reKeyTargets,
+        removedClipIds: new Set(input.removedTakeClipIds),
+        deleteStartBeat: input.startBeat,
+        deleteEndBeat: input.endBeat,
+    });
+    let retiredTakeLanes: readonly RetiredTakeLaneSnapshot[] = [];
+
     const applyStoreWrites = () => {
         trackStore.set({
             ...input.freshState,
@@ -128,6 +146,8 @@ function commitBounceSelectionWrites(input: CommitBounceSelectionWritesInput): v
         for (const clipId of input.removedMidiClipIds) {
             removeMidiClipData([clipId]);
         }
+        retiredTakeLanes = removeTakesForClips(input.removedTakeClipIds);
+        applyTakeReKeyTransitions(reKeyedTakeLanes);
     };
 
     if (input.deferUndoEntry) {
@@ -169,6 +189,9 @@ function commitBounceSelectionWrites(input: CommitBounceSelectionWritesInput): v
             midiSnapshotsBefore: input.midiSnapshotsBefore,
             midiSnapshotsAfter,
             generatedMidiClipIds: input.generatedMidiClipIds,
+            removedTakeClipIds: input.removedTakeClipIds,
+            retiredTakeLanes,
+            reKeyedTakeLanes,
             restoresBufferIds,
             rawAuthority: {
                 trackObjectId: rawAuthority.trackObjectId,
@@ -312,6 +335,8 @@ export async function bounceSelection(
         const keptClips: Clip[] = [];
         const keptRightClipIds: string[] = [];
         const removedMidiClipIds: string[] = [];
+        const removedTakeClipIds: string[] = [];
+        const reKeyTargets = new Map<string, string>();
         const sourceMidiClipIds: string[] = [];
         const generatedMidiClipIds: string[] = [];
         const splitOps: SelectionBounceSplitOp[] = [];
@@ -327,6 +352,7 @@ export async function bounceSelection(
             if (clip.startBeat >= startBeat && clip.endBeat <= endBeat) {
                 // Fully inside the selection: replaced by the bounce.
                 removedMidiClipIds.push(clip.id);
+                removedTakeClipIds.push(clip.id);
                 continue;
             }
             const rightSource =
@@ -338,6 +364,7 @@ export async function bounceSelection(
                 // Spans the selection: keep both outside parts.
                 const rightClipId = `clip-bsel-${crypto.randomUUID().slice(0, 8)}`;
                 keptRightClipIds.push(rightClipId);
+                reKeyTargets.set(clip.id, rightClipId);
                 // The fragment anchor follows the basis it creates (#4988):
                 // `bouncedRightContentEntry`.
                 keptClips.push(
@@ -419,6 +446,7 @@ export async function bounceSelection(
             // a fresh id (its MIDI media starts at the split point).
             const rightClipId = `clip-bsel-${crypto.randomUUID().slice(0, 8)}`;
             keptRightClipIds.push(rightClipId);
+            reKeyTargets.set(clip.id, rightClipId);
             // Same per-basis law as the spanning fragment above (#4988).
             keptClips.push(
                 stripCutEdgeMicroFades(
@@ -499,6 +527,10 @@ export async function bounceSelection(
             freshState,
             keptClips,
             bouncedClip,
+            startBeat,
+            endBeat,
+            removedTakeClipIds,
+            reKeyTargets,
             splitOps,
             removedMidiClipIds,
             beforeOwnedClips,
