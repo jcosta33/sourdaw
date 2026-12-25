@@ -16,10 +16,10 @@ type LinkedLaws = ReadonlyMap<string, LinkedLaw>;
  * (`crates/daw-dsp/src/gluten/engine.rs`). The ratio is not limited here: the
  * engine and the panel each limit it for the Diode.
  */
-const glutenAmount: LinkedLaw = (value) => {
+function glutenAmount(value: number): Readonly<Record<string, number>> {
     const amount = Math.min(100, Math.max(0, value)) / 100;
     return { threshold: -5 - 35 * amount, ratio: 2 + 6 * amount };
-};
+}
 
 /** Exhaustive over the vocabulary, so a new built-in device has to say what it sets along (ADR 0063). */
 const LINKED_LAWS_BY_DEVICE_TYPE: { readonly [Type in BuiltinDeviceType]: LinkedLaws | null } = {
