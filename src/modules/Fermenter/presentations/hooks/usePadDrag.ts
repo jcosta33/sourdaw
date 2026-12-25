@@ -2,9 +2,9 @@
  * The pointer's drag on a two-axis pad. A press on the dot takes hold of it where it stands; a press elsewhere
  * moves it there. Escape, a cancelled pointer, a lost capture and unmounting all end the drag as cancelled.
  */
-import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, useRef } from 'react';
 
-import { watchDragEscape } from './watchDragEscape';
+import { useHeldPadDrag } from './useHeldPadDrag';
 
 /** Half the drawn dot (`size-3.5`): a press this close to its centre takes hold of it. */
 const DOT_RADIUS_PX = 7;
@@ -81,38 +81,9 @@ export function usePadDrag({
     onGestureEnd,
     onGestureCancel,
 }: PadDragOptions): PadDrag {
-    const draggingRef = useRef<number | null>(null);
+    const drag = useHeldPadDrag(onGestureCancel);
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
     const grabRef = useRef<Grab | null>(null);
-    const [heldSpoken, setHeldSpoken] = useState<string | null>(null);
-    const stopEscapeWatchRef = useRef<(() => void) | null>(null);
-    const cancelRef = useRef(onGestureCancel);
-
-    useEffect(() => {
-        cancelRef.current = onGestureCancel;
-    }, [onGestureCancel]);
-
-    useEffect(
-        () => () => {
-            if (draggingRef.current !== null) {
-                draggingRef.current = null;
-                stopEscapeWatchRef.current?.();
-                cancelRef.current();
-            }
-        },
-        []
-    );
-
-    function endDrag(): void {
-        draggingRef.current = null;
-        stopEscapeWatchRef.current?.();
-    }
-
-    function cancelGesture(): void {
-        setHeldSpoken(null);
-        endDrag();
-        cancelRef.current();
-    }
 
     function updateFromPointer(event: PointerEvent<HTMLDivElement>): void {
         const pair = pointerPair(event, grabRef.current);
@@ -123,59 +94,50 @@ export function usePadDrag({
             return;
         }
         if (!onPointerChange(pair.x, pair.y)) {
-            cancelGesture();
+            drag.cancel();
             return;
         }
         lastPairRef.current = pair;
     }
 
     function onPointerDown(event: PointerEvent<HTMLDivElement>): void {
-        if (event.button !== 0 || draggingRef.current !== null || !onGestureStart()) {
+        if (event.button !== 0 || drag.isDragging() || !onGestureStart()) {
             return;
         }
         // Focus stays where it is: a field with typed text would save on losing it, which ends this drag.
         event.preventDefault();
         lastPairRef.current = null;
         grabRef.current = grabDot(event, xValue, yValue);
-        draggingRef.current = event.pointerId;
-        const pad = event.currentTarget;
-        const pointerId = event.pointerId;
-        pad.setPointerCapture(pointerId);
-        stopEscapeWatchRef.current = watchDragEscape(() => {
-            cancelGesture();
-            pad.releasePointerCapture(pointerId);
-        });
-        setHeldSpoken(spoken);
+        drag.begin(event.currentTarget, event.pointerId, spoken);
         updateFromPointer(event);
     }
 
     function onPointerMove(event: PointerEvent<HTMLDivElement>): void {
-        if (draggingRef.current === event.pointerId) {
+        if (drag.holds(event.pointerId)) {
             updateFromPointer(event);
         }
     }
 
     function onPointerUp(event: PointerEvent<HTMLDivElement>): void {
-        if (draggingRef.current !== event.pointerId) {
+        if (!drag.holds(event.pointerId)) {
             return;
         }
         updateFromPointer(event);
-        if (draggingRef.current === null) {
+        if (!drag.isDragging()) {
             return;
         }
-        endDrag();
-        setHeldSpoken(null);
+        drag.end();
         onGestureEnd();
     }
 
     function onPointerAbort(event: PointerEvent<HTMLDivElement>): void {
-        if (draggingRef.current === event.pointerId) {
-            cancelGesture();
+        if (drag.holds(event.pointerId)) {
+            drag.cancel();
         }
     }
 
     return {
-        heldSpoken,
+        heldSpoken: drag.heldSpoken,
         handlers: {
             onPointerDown,
             onPointerMove,
