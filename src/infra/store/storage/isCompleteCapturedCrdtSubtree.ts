@@ -62,6 +62,29 @@ function matchingCapturedField(
     return isCompleteCapturedSubtree(left.value, middle.value, right.value, false);
 }
 
+function matchingCapturedArrayElement(
+    base: unknown[],
+    desired: unknown[],
+    presence: unknown[],
+    index: number,
+    trustedJsonDesiredAndPresence: boolean
+): boolean {
+    const left = Object.getOwnPropertyDescriptor(base, index);
+    if (!left || !left.enumerable || !('value' in left)) {
+        return false;
+    }
+    if (trustedJsonDesiredAndPresence) {
+        return isCompleteCapturedSubtree(left.value, desired[index], presence[index], true);
+    }
+    const key = String(index);
+    const middle = Object.getOwnPropertyDescriptor(desired, key);
+    const right = Object.getOwnPropertyDescriptor(presence, key);
+    if (!middle || !right || !middle.enumerable || !right.enumerable || !('value' in middle) || !('value' in right)) {
+        return false;
+    }
+    return isCompleteCapturedSubtree(left.value, middle.value, right.value, false);
+}
+
 function matchingCapturedArray(
     base: unknown[],
     desired: object,
@@ -75,36 +98,14 @@ function matchingCapturedArray(
     if (baseKeyCount !== base.length + 1 || base.length !== desired.length || base.length !== presence.length) {
         return false;
     }
-    if (!trustedJsonDesiredAndPresence) {
-        if (Reflect.ownKeys(desired).length !== baseKeyCount || Reflect.ownKeys(presence).length !== baseKeyCount) {
-            return false;
-        }
+    if (
+        !trustedJsonDesiredAndPresence &&
+        (Reflect.ownKeys(desired).length !== baseKeyCount || Reflect.ownKeys(presence).length !== baseKeyCount)
+    ) {
+        return false;
     }
     for (let index = 0; index < base.length; index += 1) {
-        const left = Object.getOwnPropertyDescriptor(base, index);
-        if (!left || !left.enumerable || !('value' in left)) {
-            return false;
-        }
-        if (trustedJsonDesiredAndPresence) {
-            if (!isCompleteCapturedSubtree(left.value, desired[index], presence[index], true)) {
-                return false;
-            }
-            continue;
-        }
-        const key = String(index);
-        const middle = Object.getOwnPropertyDescriptor(desired, key);
-        const right = Object.getOwnPropertyDescriptor(presence, key);
-        if (
-            !middle ||
-            !right ||
-            !middle.enumerable ||
-            !right.enumerable ||
-            !('value' in middle) ||
-            !('value' in right)
-        ) {
-            return false;
-        }
-        if (!isCompleteCapturedSubtree(left.value, middle.value, right.value, false)) {
+        if (!matchingCapturedArrayElement(base, desired, presence, index, trustedJsonDesiredAndPresence)) {
             return false;
         }
     }
