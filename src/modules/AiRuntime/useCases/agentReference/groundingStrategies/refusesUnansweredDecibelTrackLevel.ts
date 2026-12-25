@@ -36,19 +36,23 @@ const LEADING_CAUSE_OPENER_PATTERN = new RegExp(`^\\s*(?:${CAUSE_OPENER_WORDS.ma
 const HISTORICAL_LIST_HEADER_PATTERN = /^\s*before\s+this\s*$/iu;
 const FREQUENCY_UNIT_PATTERN = /\b(?:k?hz)\b/iu;
 const IMPERATIVE_LEVEL_VERBS =
-    'set|turn|lower|raise|cut|boost|bring|pull|push|drop|lift|bump|reduce|increase|decrease|adjust|put|move|dip|duck|attenuate';
+    'set|turn|lower|raise|cut|boost|bring|pull|push|drop|lift|bump|reduce|increase|decrease|adjust|put|move|dip|duck|attenuate|nudge';
 const LEADING_IMPERATIVE_PATTERN = new RegExp(
     `^\\s*(?:(?:now|please|then|also|just)\\s+)*(?:${IMPERATIVE_LEVEL_VERBS})\\b`,
     'iu'
 );
+const TARGET_PREFIX = '(?:(?:down|up|the|my|our|your|this|that|track|channel|bus)\\s+)*';
+const TARGET_NOUN_PREFIX = '(?:(?:the|my|our|your|this|that|track|channel|bus)\\s+)*';
+const LEVEL_NOUN_TARGET = `(?:(?:volume|gain|fader|level)\\s+(?:on|of|for)\\s+${TARGET_NOUN_PREFIX})`;
+const VALUE_FIRST_TARGET = `(?:[+-]?\\d+(?:\\.\\d+)?\\s*d\\s?b\\s+(?:on|to|from|for)\\s+${TARGET_NOUN_PREFIX})`;
 const MID_CLAUSE_IMPERATIVE_TARGET_PATTERN = new RegExp(
-    `\\b(?:${IMPERATIVE_LEVEL_VERBS})\\s+(?:(?:down|up|the)\\s+)*${PROJECT_REFERENCE_MASK_GLYPH}`,
+    `\\b(?:${IMPERATIVE_LEVEL_VERBS})\\s+${TARGET_PREFIX}(?:${LEVEL_NOUN_TARGET}|${VALUE_FIRST_TARGET})?${PROJECT_REFERENCE_MASK_GLYPH}`,
     'giu'
 );
 const PASSIVE_OR_DETERMINER_BEFORE_PATTERN =
-    /\b(?:is|was|were|be|been|being|got|get|has|have|had|sits|stays|a|an|the|db)\s+$/iu;
+    /\b(?:is|was|were|be|been|being|got|get|has|have|had|sits|stays|a|an|the)\s+$/iu;
 const EMBEDDED_WHILE_ACTION_PATTERN =
-    /\bwhile\s+(?:adjusting|turning|setting|lowering|raising|cutting|boosting|bringing|pulling|pushing|dropping|lifting|bumping|reducing|increasing|decreasing|putting|moving|dipping|ducking|attenuating)\b/iu;
+    /\bwhile\s+(?:adjusting|turning|setting|lowering|raising|cutting|boosting|bringing|pulling|pushing|dropping|lifting|bumping|reducing|increasing|decreasing|putting|moving|dipping|ducking|attenuating|nudging)\b/iu;
 const WORD_PATTERN = /[\p{L}\p{N}]+/gu;
 
 const LEVEL_CONTROL_WORD_SET: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS);
@@ -127,11 +131,12 @@ function findFirstMidClauseImperativeIndex(glyphText: string, fromIndex: number)
 }
 
 function containsNonFaderWord(glyphText: string): boolean {
-    const normalized = normalizePromptText(glyphText);
+    const sanitizedText = glyphText.replaceAll(/\bwhile\s+setting\b/giu, ' ');
+    const normalized = normalizePromptText(sanitizedText);
     if (OBJECTIVE_METRIC_PHRASES.some((phrase) => ` ${normalized} `.includes(` ${phrase} `))) {
         return true;
     }
-    const matches = glyphText.toLocaleLowerCase().match(WORD_PATTERN);
+    const matches = sanitizedText.toLocaleLowerCase().match(WORD_PATTERN);
     if (matches === null) {
         return false;
     }

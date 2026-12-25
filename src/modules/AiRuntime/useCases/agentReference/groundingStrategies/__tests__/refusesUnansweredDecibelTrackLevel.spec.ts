@@ -158,6 +158,11 @@ describe('refusesUnansweredDecibelTrackLevel', () => {
         ['without touching Keys set Drums to -6 dB; set the volume to 75% for Vocals', 1],
         ['except Keys set Drums to -6 dB; set the volume to 75% for Vocals', 1],
         ['keep Drums at -6 dB while adjusting Keys to -3 dB; set the volume to 75% for Vocals', 1],
+        ['keep Drums at -6 dB set Keys to -3 dB; set the volume to 75% for Vocals', 1],
+        ['keep Drums at -6 dB while setting Keys to -3 dB; set the volume to 75% for Vocals', 1],
+        ['without touching Keys put -6 dB on Drums; set the volume to 75% for Vocals', 1],
+        ['without touching Keys set the level on Drums to -6 dB; set the volume to 75% for Vocals', 1],
+        ['keep Drums at -6 dB while nudging Keys down 3 dB; set the volume to 75% for Vocals', 1],
     ])(
         'refuses an unprotected decibel track even when the same clause protects another track in "%s"',
         (prompt, scopeIndex) => {
@@ -173,6 +178,8 @@ describe('refusesUnansweredDecibelTrackLevel', () => {
         ['because Vocals is loud set Drums to -6 dB; set the volume to 75% for Vocals', 1],
         ['set the volume to 75% for Vocals; because Drums sits at -3 dB and set Bass to -6 dB', 0],
         ['set the volume to 75% for Vocals; because Drums is too loud and put Bass at -6 dB', 0],
+        ['set the volume to 75% for Vocals; because Drums is at -3 dB set Bass to -6 dB', 0],
+        ['set the volume to 75% for Vocals; because Vocals is loud set track Drums to -6 dB', 0],
     ])('refuses imperative or non-cause decibel clauses in "%s"', (prompt, scopeIndex) => {
         expect(check(prompt, [{ trackId: vocals.id, gain: 0.75 }], { scopeIndex })).toBe(true);
     });
