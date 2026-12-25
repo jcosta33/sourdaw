@@ -232,6 +232,14 @@ function stepPassState(prompt: string, clause: ClauseSpan, glyphClause: string, 
     return staysInCause || staysInNonFaderList;
 }
 
+function readEvaluatedStart(glyphClause: string): number {
+    const colonIndex = glyphClause.indexOf(':');
+    if (colonIndex >= 0 && startsWithImperativeAction(glyphClause.slice(colonIndex + 1))) {
+        return colonIndex + 1;
+    }
+    return 0;
+}
+
 function clauseHasUnansweredDecibelTrack(input: {
     answeredTrackIds: ReadonlySet<string>;
     glyphClause: string;
@@ -243,7 +251,12 @@ function clauseHasUnansweredDecibelTrack(input: {
     if (namesLevelOutsideActionFader('setTrackGain', clause, context)) {
         return false;
     }
-    const headRange = readClauseHeadRange(clause.masked);
+    const evaluatedStart = readEvaluatedStart(glyphClause);
+    const localHeadRange = readClauseHeadRange(clause.masked.slice(evaluatedStart));
+    const headRange: Range = {
+        start: evaluatedStart + localHeadRange.start,
+        end: evaluatedStart + localHeadRange.end,
+    };
     const clauseHead = clause.masked.slice(headRange.start, headRange.end);
     const glyphHead = glyphClause.slice(headRange.start, headRange.end);
     if (
