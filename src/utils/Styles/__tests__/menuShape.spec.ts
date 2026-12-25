@@ -15,7 +15,18 @@ describe('menuShape', () => {
 
     it('gives every entry the same height and label start, ticked or not', () => {
         expect(MENU_ENTRY_CLASS_NAME).toBe(
-            'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs disabled:text-label-unavailable disabled:opacity-100'
+            'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid disabled:text-label-unavailable disabled:opacity-100'
+        );
+    });
+
+    it('draws a 1px focus ring in the ring colour on keyboard focus, at full strength, in place of the browser outline', () => {
+        expect(MENU_ENTRY_CLASS_NAME.split(' ')).toEqual(
+            expect.arrayContaining([
+                'focus-visible:outline-1',
+                'focus-visible:-outline-offset-1',
+                'focus-visible:outline-ring',
+                'focus-visible:outline-solid',
+            ])
         );
     });
 
