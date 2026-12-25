@@ -231,13 +231,14 @@ function reconnectSendsOfTrack(sendNodes: Map<string, SendNode>, trackId: string
     }
 }
 
-function transitionSendSoloGate(
-    readContext: () => AudioContext,
-    gain: AudioParam,
-    target: number,
-    nextGated: boolean,
-    transition: SendGateTransition | undefined
-): void {
+function transitionSendSoloGate(params: {
+    readContext: () => AudioContext;
+    gain: AudioParam;
+    target: number;
+    nextGated: boolean;
+    transition: SendGateTransition | undefined;
+}): void {
+    const { readContext, gain, target, nextGated, transition } = params;
     const now = readContext().currentTime;
     if (nextGated && transition?.snapCloseImmediate) {
         gain.cancelScheduledValues(now);
@@ -253,13 +254,14 @@ function transitionSendSoloGate(
     rampSendGain(readContext, gain, target);
 }
 
-function applyAllowedSendBusIds(
-    state: Pick<SendApplyState, 'readContext' | 'sendNodes' | 'allowedSendBusIdsBySourceTrack'>,
-    isFallback: () => boolean,
-    sourceTrackId: string,
-    allowedBusIds: ReadonlySet<string> | null,
-    transition?: SendGateTransition
-): void {
+function applyAllowedSendBusIds(params: {
+    state: Pick<SendApplyState, 'readContext' | 'sendNodes' | 'allowedSendBusIdsBySourceTrack'>;
+    isFallback: () => boolean;
+    sourceTrackId: string;
+    allowedBusIds: ReadonlySet<string> | null;
+    transition?: SendGateTransition;
+}): void {
+    const { state, isFallback, sourceTrackId, allowedBusIds, transition } = params;
     if (allowedBusIds === null) {
         state.allowedSendBusIdsBySourceTrack.delete(sourceTrackId);
     } else {
@@ -275,13 +277,13 @@ function applyAllowedSendBusIds(
         const nextGated = allowedBusIds !== null && !allowedBusIds.has(send.busId);
         if (send.soloGated !== nextGated) {
             send.soloGated = nextGated;
-            transitionSendSoloGate(
-                state.readContext,
-                send.gainNode.gain,
-                nextGated ? 0 : send.level,
+            transitionSendSoloGate({
+                readContext: state.readContext,
+                gain: send.gainNode.gain,
+                target: nextGated ? 0 : send.level,
                 nextGated,
-                transition
-            );
+                transition,
+            });
         }
     }
 }
@@ -319,7 +321,7 @@ export function createSendRouting(ports: SendRoutingPorts): SendRouting {
             }
         },
         setTrackAllowedSendBusIds: (sourceTrackId, allowedBusIds, transition) => {
-            applyAllowedSendBusIds(state, isFallback, sourceTrackId, allowedBusIds, transition);
+            applyAllowedSendBusIds({ state, isFallback, sourceTrackId, allowedBusIds, transition });
         },
         crossfadeSendTap: (existing, busStrip, preFader, clampedLevel) => {
             crossfadeSendTap(state, existing, busStrip, preFader, clampedLevel);

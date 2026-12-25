@@ -9,6 +9,7 @@ import { projectPersistentRuntimeDevices } from '../services/matchesRuntimeDevic
 import { channelPeak, createAnalyserFallbackMeter, type AnalyserFallbackMeter } from './analyserFallbackMeter';
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
 import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
+import { rampAudioGate, transitionSoloCarrierGate } from './rampAudioGate';
 import {
     createPlaceholderController,
     drainPendingPromotionReceipts,
@@ -46,12 +47,6 @@ const AUTOMATION_RAMP_MIN_SEC = 0.01;
  * the plugin resolves the parameter by that number rather than by position.
  */
 const MAX_NATIVE_PLUGIN_PARAMETER_ID = 0xffff_ffff;
-
-/** Time constant of the carrier gate's glide — short enough to be a gate, long enough not to click. */
-const CARRIER_GATE_RAMP_SEC = 0.005;
-
-/** Ten time constants, where an exponential approach is closer than any sample can represent. */
-const CARRIER_GATE_LANDING_SEC = 0.05;
 
 /**
  * The native parameter a device-parameter name addresses, or `null` when it
@@ -414,14 +409,6 @@ export class TrackNode {
      * releasing solo restores the tap without touching a mute the user actually
      * pressed.
      */
-    private rampGate(gate: AudioParam, target: number): void {
-        const now = this.deps.context.currentTime;
-        gate.cancelScheduledValues(now);
-        gate.setValueAtTime(gate.value, now);
-        gate.setTargetAtTime(target, now, CARRIER_GATE_RAMP_SEC);
-        gate.setValueAtTime(target, now + CARRIER_GATE_LANDING_SEC);
-    }
-
     public setSoloGate(gated: boolean, options?: { directOutputMuted?: boolean }): void {
         const wasSoloGated = this.strip.soloGated;
         const directOutputMuted = options?.directOutputMuted ?? false;
@@ -432,21 +419,15 @@ export class TrackNode {
         }
         const wasDirectOutputMuted = this.strip.directOutputMuted;
         this.strip.directOutputMuted = directOutputMuted;
-        const carrierTarget = this.strip.nativeCarried || directOutputMuted ? 0 : 1;
-        const now = this.deps.context.currentTime;
-        const gate = this.strip.carrierGate.gain;
-        if (wasSoloGated && !gated && directOutputMuted) {
-            gate.cancelScheduledValues(now);
-            gate.setValueAtTime(0, now);
-            return;
-        }
-        if (!wasSoloGated && gated && wasDirectOutputMuted && carrierTarget === 1) {
-            gate.cancelScheduledValues(now);
-            gate.setValueAtTime(0, now);
-            gate.setValueAtTime(1, now + CARRIER_GATE_LANDING_SEC);
-            return;
-        }
-        this.rampGate(gate, carrierTarget);
+        transitionSoloCarrierGate({
+            gate: this.strip.carrierGate.gain,
+            now: this.deps.context.currentTime,
+            wasSoloGated,
+            gated,
+            wasDirectOutputMuted,
+            directOutputMuted,
+            nativeCarried: this.strip.nativeCarried,
+        });
     }
 
     /**
@@ -484,11 +465,12 @@ export class TrackNode {
      */
     public setNativeCarried(carried: boolean): void {
         this.strip.nativeCarried = carried;
+        const now = this.deps.context.currentTime;
         const carrierTarget = carried || this.strip.directOutputMuted ? 0 : 1;
         const sendTarget = carried ? 0 : 1;
-        this.rampGate(this.strip.carrierGate.gain, carrierTarget);
-        this.rampGate(this.strip.preFaderSendGate.gain, sendTarget);
-        this.rampGate(this.strip.postFaderSendGate.gain, sendTarget);
+        rampAudioGate(this.strip.carrierGate.gain, carrierTarget, now);
+        rampAudioGate(this.strip.preFaderSendGate.gain, sendTarget, now);
+        rampAudioGate(this.strip.postFaderSendGate.gain, sendTarget, now);
     }
 
     public getPeakLevel(): number {
