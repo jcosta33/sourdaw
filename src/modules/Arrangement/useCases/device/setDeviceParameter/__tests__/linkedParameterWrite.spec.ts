@@ -155,7 +155,7 @@ describe('a parameter that sets others along with it', () => {
         ]);
     });
 
-    it.each([
+    it.each<{ saved: Record<string, number>; amount: number; derived: number[] }>([
         { saved: { amount: 90 }, amount: 90, derived: [-36.5, 2 + 6 * 0.9] },
         { saved: {}, amount: 50, derived: [-18, 4] },
     ])('takes the engine back to what $saved plays after an aborted write', ({ saved, amount, derived }) => {
@@ -173,7 +173,7 @@ describe('a parameter that sets others along with it', () => {
         ]);
     });
 
-    it.each([
+    it.each<{ saved: Record<string, number>; restored: number; derived: number[] }>([
         { saved: { amount: 90 }, restored: 90, derived: [-36.5, 2 + 6 * 0.9] },
         { saved: { threshold: -12, ratio: 3 }, restored: 50, derived: [-12, 3] },
         { saved: {}, restored: 50, derived: [-18, 4] },
