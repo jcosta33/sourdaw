@@ -919,6 +919,35 @@ describe('unchanged captured subtree access', () => {
                 desired: { value: 1 },
             },
             {
+                label: 'same-key-count non-enumerable property',
+                buildBase: () => {
+                    const obj: Record<string, unknown> = {};
+                    Object.defineProperty(obj, 'value', { enumerable: false, value: 1 });
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'null-prototype record',
+                buildBase: () => {
+                    const obj = Object.create(null) as Record<string, unknown>;
+                    obj.value = 1;
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'sparse array with extra property',
+                buildBase: () => {
+                    const list = Array.from({ length: 2 });
+                    delete list[0];
+                    list[1] = 2;
+                    (list as unknown as { extra: boolean }).extra = true;
+                    return list;
+                },
+                desired: [null, 2],
+            },
+            {
                 label: 'signed zero (-0 vs 0)',
                 buildBase: () => ({ value: -0 }),
                 desired: { value: 0 },

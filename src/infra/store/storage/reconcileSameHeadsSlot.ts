@@ -92,8 +92,17 @@ export type SameHeadsBaselineTracker = {
     readonly enabled: boolean;
     captureHeads(getHeads: (() => readonly string[] | undefined) | undefined): readonly string[] | null;
     recordBaseline(heads: readonly string[] | null, matchesRawDocument: boolean): void;
+    acceptDecoded(
+        document: Readonly<Record<string, unknown>>,
+        key: string,
+        headsBefore: readonly string[] | null,
+        currentHeads: readonly string[] | undefined,
+        decodedPresent: boolean,
+        matchesDecoded: boolean
+    ): void;
     clear(): void;
     matches(heads: readonly string[] | null): boolean;
+    matchesHeads(before: readonly string[] | null, after: readonly string[] | null): boolean;
     canReconcile(input: {
         readonly inPreview: boolean;
         readonly scoped: boolean;
@@ -101,6 +110,10 @@ export type SameHeadsBaselineTracker = {
         readonly committedCacheIsDeferred: boolean;
         readonly committedSlotPresent: boolean;
         readonly flushBaseUnknown: boolean;
+        readonly key: string;
+        readonly doc: MutableContainer;
+        readonly value: unknown;
+        readonly baseValue: unknown;
         readonly baseMatchesCommitted: boolean;
         readonly baseDocumentHeads: readonly string[] | null;
         readonly currentHeads: readonly string[] | undefined;
@@ -123,6 +136,12 @@ export function createSameHeadsBaselineTracker(enabled: boolean): SameHeadsBasel
             authorityHeads = heads;
             matchesRawDocument = enabled && matches;
         },
+        acceptDecoded(document, key, headsBefore, currentHeads, decodedPresent, matchesDecoded) {
+            const headsUnchanged = enabled && sameDocumentHeads(headsBefore, currentHeads);
+            authorityHeads = headsUnchanged ? headsBefore : null;
+            matchesRawDocument =
+                headsUnchanged && decodedPresent && matchesDecoded && hasNoAutomergeSlotConflicts(document, key);
+        },
         clear() {
             authorityHeads = null;
             matchesRawDocument = false;
@@ -130,10 +149,14 @@ export function createSameHeadsBaselineTracker(enabled: boolean): SameHeadsBasel
         matches(heads) {
             return matchesRawDocument && sameDocumentHeads(authorityHeads, heads);
         },
+        matchesHeads(before, after) {
+            return enabled && sameDocumentHeads(before, after);
+        },
         canReconcile(input) {
             return (
                 enabled &&
                 matchesRawDocument &&
+                input.value !== null &&
                 isSameHeadsExecutionEligible({
                     canUseFastPath: enabled,
                     inPreview: input.inPreview,
@@ -147,12 +170,23 @@ export function createSameHeadsBaselineTracker(enabled: boolean): SameHeadsBasel
                     committedAuthorityHeads: authorityHeads,
                     baseDocumentHeads: input.baseDocumentHeads,
                 }) &&
-                sameDocumentHeads(input.baseDocumentHeads, input.currentHeads)
+                sameDocumentHeads(input.baseDocumentHeads, input.currentHeads) &&
+                reconcileSameHeadsSlot({
+                    doc: input.doc,
+                    key: input.key,
+                    baseValue: input.baseValue,
+                    value: input.value,
+                }).applied
             );
         },
     };
 }
 
+/**
+ * Checks Automerge conflicts at the slot root only, matching `createAutomergeStorage`
+ * and `reconcileCrdtSlot` when `resolveConflicts`, `resolveCrdtConflicts`, and
+ * `readRawCrdtValues` are absent. Non-Automerge plain objects have no conflicts.
+ */
 export function hasNoAutomergeSlotConflicts(doc: Readonly<Record<string, unknown>>, key: string): boolean {
     if (typeof getObjectId(doc) !== 'string') {
         return true;
@@ -195,7 +229,7 @@ function hasOnlyEnumerableStringDataKeys(record: object, expectedCount?: number)
     return true;
 }
 
-function isStrictJsonValue(value: unknown): boolean {
+function isStrictJsonValue(value: unknown, seen: Set<object> = new Set()): boolean {
     if (value === null || typeof value === 'string' || typeof value === 'boolean') {
         return true;
     }
@@ -203,36 +237,49 @@ function isStrictJsonValue(value: unknown): boolean {
         return Number.isFinite(value) && !Object.is(value, -0);
     }
     if (isPlainArray(value)) {
-        if (Reflect.ownKeys(value).length !== value.length + 1) {
+        if (seen.has(value) || Reflect.ownKeys(value).length !== value.length + 1) {
             return false;
         }
-        for (let index = 0; index < value.length; index += 1) {
-            const descriptor = Object.getOwnPropertyDescriptor(value, index);
-            if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
-                return false;
+        seen.add(value);
+        try {
+            for (let index = 0; index < value.length; index += 1) {
+                const descriptor = Object.getOwnPropertyDescriptor(value, index);
+                if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+                    return false;
+                }
+                if (!isStrictJsonValue(descriptor.value, seen)) {
+                    return false;
+                }
             }
-            if (!isStrictJsonValue(descriptor.value)) {
-                return false;
-            }
+            return true;
+        } finally {
+            seen.delete(value);
         }
-        return true;
     }
     if (isPlainRecord(value)) {
-        const keys = Reflect.ownKeys(value);
-        for (let index = 0; index < keys.length; index += 1) {
-            const key = keys[index];
-            if (typeof key !== 'string') {
-                return false;
-            }
-            const descriptor = Object.getOwnPropertyDescriptor(value, key);
-            if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
-                return false;
-            }
-            if (!isStrictJsonValue(descriptor.value)) {
-                return false;
-            }
+        if (seen.has(value)) {
+            return false;
         }
-        return true;
+        seen.add(value);
+        try {
+            const keys = Reflect.ownKeys(value);
+            for (let index = 0; index < keys.length; index += 1) {
+                const key = keys[index];
+                if (typeof key !== 'string' || key === '__proto__') {
+                    return false;
+                }
+                const descriptor = Object.getOwnPropertyDescriptor(value, key);
+                if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+                    return false;
+                }
+                if (!isStrictJsonValue(descriptor.value, seen)) {
+                    return false;
+                }
+            }
+            return true;
+        } finally {
+            seen.delete(value);
+        }
     }
     return false;
 }
@@ -246,65 +293,96 @@ function planRecordDiff(
     current: UnknownRecord,
     base: UnknownRecord,
     desired: UnknownRecord,
-    ops: PlannedOp[]
+    ops: PlannedOp[],
+    seen: Set<object>
 ): boolean {
+    if (seen.has(base) || seen.has(desired)) {
+        return false;
+    }
     if (!hasOnlyEnumerableStringDataKeys(base) || !hasOnlyEnumerableStringDataKeys(desired)) {
         return false;
     }
-
-    for (const key in desired) {
-        if (!Object.hasOwn(desired, key)) {
-            continue;
-        }
-        const desiredField = desired[key];
-        const baseHasKey = Object.hasOwn(base, key);
-        if (baseHasKey && Object.is(base[key], desiredField)) {
-            continue;
-        }
-        if (!baseHasKey) {
-            if (!isStrictJsonValue(desiredField)) {
+    seen.add(base);
+    seen.add(desired);
+    try {
+        for (const key in desired) {
+            if (!Object.hasOwn(desired, key)) {
+                continue;
+            }
+            if (key === '__proto__') {
                 return false;
             }
-            ops.push({ kind: 'set-key', target: current, key, value: desiredField });
-            continue;
+            const desiredField = desired[key];
+            const baseHasKey = Object.hasOwn(base, key);
+            if (baseHasKey && Object.is(base[key], desiredField)) {
+                continue;
+            }
+            if (!baseHasKey) {
+                if (!isStrictJsonValue(desiredField)) {
+                    return false;
+                }
+                ops.push({ kind: 'set-key', target: current, key, value: desiredField });
+                continue;
+            }
+            if (!planNodeDiff(current, key, base[key], desiredField, ops, seen)) {
+                return false;
+            }
         }
-        if (!planNodeDiff(current, key, base[key], desiredField, ops)) {
-            return false;
-        }
-    }
 
-    for (const key in base) {
-        if (Object.hasOwn(base, key) && !Object.hasOwn(desired, key)) {
-            ops.push({ kind: 'delete-key', target: current, key });
+        for (const key in base) {
+            if (Object.hasOwn(base, key) && !Object.hasOwn(desired, key)) {
+                if (key === '__proto__') {
+                    return false;
+                }
+                ops.push({ kind: 'delete-key', target: current, key });
+            }
         }
-    }
 
-    return true;
+        return true;
+    } finally {
+        seen.delete(base);
+        seen.delete(desired);
+    }
 }
 
-function planArrayDiff(current: unknown[], base: unknown[], desired: unknown[], ops: PlannedOp[]): boolean {
+function planArrayDiff(
+    current: unknown[],
+    base: unknown[],
+    desired: unknown[],
+    ops: PlannedOp[],
+    seen: Set<object>
+): boolean {
+    if (seen.has(base) || seen.has(desired)) {
+        return false;
+    }
     if (base.length !== desired.length || current.length !== desired.length) {
         return false;
     }
     if (Reflect.ownKeys(base).length !== base.length + 1 || Reflect.ownKeys(desired).length !== desired.length + 1) {
         return false;
     }
+    seen.add(base);
+    seen.add(desired);
+    try {
+        for (let index = 0; index < desired.length; index += 1) {
+            if (!hasPlainDataDescriptor(base, index) || !hasPlainDataDescriptor(desired, index)) {
+                return false;
+            }
+            const baseItem = base[index];
+            const desiredItem = desired[index];
+            if (Object.is(baseItem, desiredItem)) {
+                continue;
+            }
+            if (!planNodeDiff(current, index, baseItem, desiredItem, ops, seen)) {
+                return false;
+            }
+        }
 
-    for (let index = 0; index < desired.length; index += 1) {
-        if (!hasPlainDataDescriptor(base, index) || !hasPlainDataDescriptor(desired, index)) {
-            return false;
-        }
-        const baseItem = base[index];
-        const desiredItem = desired[index];
-        if (Object.is(baseItem, desiredItem)) {
-            continue;
-        }
-        if (!planNodeDiff(current, index, baseItem, desiredItem, ops)) {
-            return false;
-        }
+        return true;
+    } finally {
+        seen.delete(base);
+        seen.delete(desired);
     }
-
-    return true;
 }
 
 function planNodeDiff(
@@ -312,7 +390,8 @@ function planNodeDiff(
     field: string | number,
     base: unknown,
     desired: unknown,
-    ops: PlannedOp[]
+    ops: PlannedOp[],
+    seen: Set<object>
 ): boolean {
     const current = Array.isArray(container) ? container[field as number] : container[field as string];
 
@@ -320,14 +399,14 @@ function planNodeDiff(
         if (!isPlainRecord(current) && !(typeof current === 'object' && current !== null && !Array.isArray(current))) {
             return false;
         }
-        return planRecordDiff(current as UnknownRecord, base, desired, ops);
+        return planRecordDiff(current as UnknownRecord, base, desired, ops, seen);
     }
 
     if (isPlainArray(base) && isPlainArray(desired)) {
         if (!Array.isArray(current)) {
             return false;
         }
-        return planArrayDiff(current, base, desired, ops);
+        return planArrayDiff(current, base, desired, ops, seen);
     }
 
     if (!isStrictJsonValue(desired)) {
@@ -381,7 +460,7 @@ export function reconcileSameHeadsSlot(input: SameHeadsReconcileInput): SameHead
     }
 
     const ops: PlannedOp[] = [];
-    if (!planNodeDiff(doc, key, baseValue, value, ops)) {
+    if (!planNodeDiff(doc, key, baseValue, value, ops, new Set())) {
         return { applied: false };
     }
     applyPlannedOps(ops);

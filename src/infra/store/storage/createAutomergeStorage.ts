@@ -32,12 +32,7 @@ import {
     type RebaseAuthoritySnapshot,
 } from './rebaseAdapterPendingWrites';
 import { type CrdtEntityIdentityByField, type CrdtSlotPresence, reconcileCrdtSlot } from './reconcileCrdtSlot';
-import {
-    canUseSameHeadsStorageFastPath,
-    createSameHeadsBaselineTracker,
-    hasNoAutomergeSlotConflicts,
-    reconcileSameHeadsSlot,
-} from './reconcileSameHeadsSlot';
+import { canUseSameHeadsStorageFastPath, createSameHeadsBaselineTracker } from './reconcileSameHeadsSlot';
 import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
 import { type AutomergeStorageRebasePendingInput, type StorageAdapter, type StorageHydrateOptions } from './types';
 
@@ -1694,7 +1689,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         port: AutomergeStoragePort
     ): boolean => {
         if (
-            value === null ||
             !execution ||
             !sameHeads.canReconcile({
                 inPreview: activeAutomergeStoragePreview !== null,
@@ -1703,11 +1697,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 committedCacheIsDeferred,
                 committedSlotPresent,
                 flushBaseUnknown,
+                key,
+                doc,
+                value,
+                baseValue,
                 baseMatchesCommitted: baseValue === committedCacheValue,
                 baseDocumentHeads,
                 currentHeads: port.getDocHeads?.(docId),
-            }) ||
-            !reconcileSameHeadsSlot({ doc, key, baseValue, value }).applied
+            })
         ) {
             return false;
         }
@@ -2134,6 +2131,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (visiblePending) {
             visiblePending.value = value;
         } else {
+            if (!Object.is(committedCacheValue, value)) {
+                sameHeads.clear();
+            }
             committedCacheValue = value;
             absencePresentation = value === null ? 'null' : 'default';
         }
@@ -2295,14 +2295,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const acceptAuthorityBaseline = (
         document: AutomergeStorageReadableDoc,
         projected: TData | null,
-        slotPresent: boolean,
-        matchesRawDocument = false,
-        authorityHeads: readonly string[] | null = null
+        slotPresent: boolean
     ): void => {
         hasObservedDocumentAuthority = true;
         committedCacheValue = projected;
         committedAuthorityDocument = document;
-        sameHeads.recordBaseline(authorityHeads, matchesRawDocument);
+        sameHeads.clear();
         committedCacheIsDeferred = false;
         committedSlotPresent = slotPresent;
         if (slotPresent) {
@@ -2384,6 +2382,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const recordCurrentCommittedWrite = (
         pending: AdapterPendingWrite,
         claimRevision: number,
+        committedValue: TData | null,
         execution: ClaimedAutomergeStorageWrite
     ): void => {
         const projectionEpoch = acceptedAuthorityEpoch;
@@ -2398,6 +2397,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             settleStaleCommittedWrite(pending, claimRevision);
             return;
         }
+        const documentHeads = captureDocHeadsSnapshot();
         committedSetRevision = Math.max(committedSetRevision, claimRevision);
         releaseUnclaimedSupersededPendings(committedSetRevision);
 
@@ -2406,20 +2406,23 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             sameHeads.enabled &&
             pending.revision === claimRevision &&
             pending.revision === cachedRevision &&
+            Object.is(pending.value, committedValue) &&
             pendingWritesByOwner.size === 1 &&
             pendingWritesByOwner.get(pending.write.commitOwner) === pending
         ) {
-            const guardedSameHeads = guardInboundValue(pending.value, 'visible');
+            const guardedSameHeads = guardInboundValue(committedValue, 'visible');
             if (!isCurrentProjection()) {
                 settleStaleCommittedWrite(pending, claimRevision);
                 return;
             }
-            if (Object.is(guardedSameHeads, pending.value) && releasePendingWrite(pending)) {
+            if (Object.is(guardedSameHeads, committedValue) && releasePendingWrite(pending)) {
                 const visibleBefore = cachedValue;
                 committedCacheRevision = Math.max(committedCacheRevision, claimRevision);
                 committedSetRevision = Math.max(committedSetRevision, claimRevision);
                 releaseUnclaimedSupersededPendings(committedSetRevision);
-                acceptAuthorityBaseline(document, guardedSameHeads, true, true, captureDocHeadsSnapshot());
+                const headsUnchanged = sameHeads.matchesHeads(documentHeads, captureDocHeadsSnapshot());
+                acceptAuthorityBaseline(document, guardedSameHeads, true);
+                sameHeads.recordBaseline(headsUnchanged ? documentHeads : null, headsUnchanged);
                 recomputeAndNotify(visibleBefore);
                 return;
             }
@@ -2463,15 +2466,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         committedCacheRevision = Math.max(committedCacheRevision, claimRevision);
         committedSetRevision = Math.max(committedSetRevision, claimRevision);
         releaseUnclaimedSupersededPendings(committedSetRevision);
-        acceptAuthorityBaseline(
+        acceptAuthorityBaseline(document, projected, decoded !== undefined);
+        sameHeads.acceptDecoded(
             document,
-            projected,
+            key,
+            documentHeads,
+            captureDocHeadsSnapshot() ?? undefined,
             decoded !== undefined,
-            sameHeads.enabled &&
-                decoded !== undefined &&
-                Object.is(projected, decoded) &&
-                hasNoAutomergeSlotConflicts(document, key),
-            sameHeads.enabled ? captureDocHeadsSnapshot() : null
+            Object.is(projected, decoded)
         );
         const authorityEpoch = acceptedAuthorityEpoch;
         const isCurrentAuthority = (): boolean =>
@@ -2490,7 +2492,11 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         recomputeAndNotify(visibleBefore);
     };
 
-    const recordCommittedWrite = (pending: AdapterPendingWrite, claimRevision: number): void => {
+    const recordCommittedWrite = (
+        pending: AdapterPendingWrite,
+        claimRevision: number,
+        committedValue: TData | null
+    ): void => {
         const execution = pending.claimedExecution;
         if (!execution || !execution.isCurrent()) {
             return;
@@ -2503,7 +2509,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             projectionEpoch: acceptedAuthorityEpoch,
         };
         try {
-            recordCurrentCommittedWrite(pending, claimRevision, execution);
+            recordCurrentCommittedWrite(pending, claimRevision, committedValue, execution);
         } finally {
             inFlightCommittedLocal = previousInFlightCommittedLocal;
         }
@@ -2561,7 +2567,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 const execution: ClaimedAutomergeStorageWrite = {
                     abort: () => abortPendingWrite(current),
                     commitOwner: context.commitOwner,
-                    didCommit: () => recordCommittedWrite(current, frozen.revision),
+                    didCommit: () => recordCommittedWrite(current, frozen.revision, frozen.value),
                     didCommitSameHeads: () => committedSameHeads,
                     didConflict: () => recordWriteConflictAuthority(current, frozen.revision),
                     didDefer: () => deferPendingWrite(current),
@@ -3108,6 +3114,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             ) {
                 return;
             }
+            if (!Object.is(committedCacheValue, guardedBaseline)) {
+                sameHeads.clear();
+            }
             committedCacheValue = guardedBaseline;
         },
 
@@ -3278,12 +3287,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 }
                 committedCacheValue = acceptedValue;
                 committedAuthorityDocument = doc;
-                sameHeads.recordBaseline(
-                    heads ? heads.slice() : null,
-                    sameHeads.enabled &&
-                        rawValues.length === 1 &&
-                        Object.is(acceptedValue, crdtData) &&
-                        hasNoAutomergeSlotConflicts(doc, key)
+                const rawSnapshot = sameHeads.captureHeads(() => heads);
+                sameHeads.acceptDecoded(
+                    doc,
+                    key,
+                    rawSnapshot,
+                    rawSnapshot ?? undefined,
+                    true,
+                    rawValues.length === 1 && Object.is(acceptedValue, crdtData)
                 );
                 committedCacheIsDeferred = false;
                 committedSlotPresent = true;
@@ -3394,6 +3405,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
             if (isCurrentProjection()) {
                 committedSlotPresent = false;
+                sameHeads.clear();
                 if (committedCacheValue === null) {
                     committedCacheIsDeferred = false;
                     committedAuthorityDocument = doc;

@@ -1,4 +1,4 @@
-import { change, clone, from, getHeads, merge } from '@automerge/automerge';
+import { change, clone, from, getConflicts, getHeads, merge } from '@automerge/automerge';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -7,7 +7,7 @@ import { registerCrdtStorageRuntime } from '#/modules/CrdtDocument/useCases/regi
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores/midiStore';
 import { setNoteVelocity } from '#/modules/MIDI/useCases';
 
-import { flushAutomergeStorageWrites } from '../createAutomergeStorage';
+import { createAutomergeStorage, flushAutomergeStorageWrites } from '../createAutomergeStorage';
 import { reconcileSameHeadsSlot } from '../reconcileSameHeadsSlot';
 
 type SlotDoc = { slot: Record<string, unknown> };
@@ -147,7 +147,60 @@ describe('reconcileSameHeadsSlot', () => {
             });
             expect(outcome).toStrictEqual({ applied: false });
         });
-        expect(getHeads(result).length).toBeGreaterThan(0);
+        const conflicts = getConflicts(result, 'slot');
+        expect(conflicts).toBeDefined();
+        expect(
+            Object.values(conflicts ?? {})
+                .map((entry) => (entry as { a: number }).a)
+                .toSorted()
+        ).toStrictEqual([2, 3]);
+    });
+
+    it('bails out atomically without partial mutation when a later sibling fails validation', () => {
+        const doc: SlotDoc = { slot: { ok: 1, nested: { bad: 2 } } };
+        const result = reconcileSameHeadsSlot({
+            doc,
+            key: 'slot',
+            baseValue: { ok: 1, nested: { bad: 2 } },
+            value: { ok: 99, nested: { bad: -0 } },
+        });
+        expect(result).toStrictEqual({ applied: false });
+        expect(doc.slot).toStrictEqual({ ok: 1, nested: { bad: 2 } });
+    });
+
+    it('bails out on __proto__ own keys and circular standalone inputs', () => {
+        const protoDesired = JSON.parse('{"__proto__":{"polluted":1}}') as Record<string, unknown>;
+        const protoDoc: SlotDoc = { slot: { a: 1 } };
+        expect(
+            reconcileSameHeadsSlot({ doc: protoDoc, key: 'slot', baseValue: { a: 1 }, value: protoDesired })
+        ).toStrictEqual({ applied: false });
+        expect(Object.prototype).not.toHaveProperty('polluted');
+
+        const circularBase: Record<string, unknown> = { a: 1 };
+        circularBase.self = circularBase;
+        const circularDesired: Record<string, unknown> = { a: 2 };
+        circularDesired.self = circularDesired;
+        const circularDoc: SlotDoc = { slot: { a: 1 } };
+        expect(
+            reconcileSameHeadsSlot({ doc: circularDoc, key: 'slot', baseValue: circularBase, value: circularDesired })
+        ).toStrictEqual({ applied: false });
+    });
+
+    it('preserves exact IEEE-754 Float64 leaves on a live Automerge doc', () => {
+        const nextDown1 = 1 - Number.EPSILON / 2;
+        const sum = 0.1 + 0.2;
+        const initial = from<SlotDoc>({ slot: { x: 0, y: 0 } });
+        const result = change(initial, (draft) => {
+            const outcome = reconcileSameHeadsSlot({
+                doc: draft,
+                key: 'slot',
+                baseValue: { x: 0, y: 0 },
+                value: { x: nextDown1, y: sum },
+            });
+            expect(outcome).toStrictEqual({ applied: true, valueMatchesDesired: true });
+        });
+        expect(Object.is((result.slot as { x: number }).x, nextDown1)).toBe(true);
+        expect(Object.is((result.slot as { y: number }).y, sum)).toBe(true);
     });
 });
 
@@ -220,5 +273,86 @@ describe('createAutomergeStorage same-heads integration with midiStore', () => {
         }>('root')?.midi;
         expect(docMidi?.notesByClipId.c1[0]?.velocity).toBe(50);
         expect(docMidi?.notesByClipId.c2[0]?.velocity).toBe(123);
+    });
+
+    it('clears same-heads trust on setProjected so subsequent edits write replaced fields (B1)', () => {
+        automergeRepository.createProject('set-projected-clears-same-heads');
+        flushAutomergeStorageWrites();
+        automergeRepository.changeDoc<{ projSlot?: { a: number; b: number } }>('root', (doc) => {
+            doc.projSlot = { a: 999, b: 1 };
+        });
+        const adapter = createAutomergeStorage<{ a: number; b: number }>('root', 'projSlot');
+        adapter.hydrate();
+
+        adapter.setProjected({ a: 0, b: 1 });
+        adapter.set({ a: 0, b: 2 });
+        flushAutomergeStorageWrites();
+
+        expect(automergeRepository.getDoc<{ projSlot: { a: number; b: number } }>('root')?.projSlot).toStrictEqual({
+            a: 0,
+            b: 2,
+        });
+
+        adapter.setProjected(null);
+        adapter.set({ a: 7, b: 8 });
+        flushAutomergeStorageWrites();
+        expect(automergeRepository.getDoc<{ projSlot: { a: number; b: number } }>('root')?.projSlot).toStrictEqual({
+            a: 7,
+            b: 8,
+        });
+    });
+
+    it('clears same-heads trust when registerInboundProjector rewrites committedCacheValue (B1)', () => {
+        automergeRepository.createProject('projector-clears-same-heads');
+        flushAutomergeStorageWrites();
+        automergeRepository.changeDoc<{ guardSlot?: { a: number; b: number } }>('root', (doc) => {
+            doc.guardSlot = { a: 10, b: 1 };
+        });
+        const adapter = createAutomergeStorage<{ a: number; b: number }>('root', 'guardSlot');
+        adapter.hydrate();
+
+        adapter.set({ a: 10, b: 2 });
+        adapter.registerInboundProjector?.(({ value, purpose }) =>
+            purpose === 'baseline' && value ? { ...value, a: 42 } : value
+        );
+        flushAutomergeStorageWrites();
+
+        expect(automergeRepository.getDoc<{ guardSlot: { a: number; b: number } }>('root')?.guardSlot).toStrictEqual({
+            a: 10,
+            b: 2,
+        });
+    });
+
+    it('does not mark a post-claim setProjected value as matching raw committed bytes (B2)', () => {
+        automergeRepository.createProject('post-claim-set-projected');
+        flushAutomergeStorageWrites();
+        automergeRepository.changeDoc<{ claimSlot?: { a: number; b: number } }>('root', (doc) => {
+            doc.claimSlot = { a: 1, b: 1 };
+        });
+        const adapter = createAutomergeStorage<{ a: number; b: number }>('root', 'claimSlot');
+        adapter.hydrate();
+
+        adapter.set({ a: 1, b: 2 });
+        const unsub = automergeRepository.onChange((docId) => {
+            if (docId === 'root') {
+                adapter.setProjected({ a: 99, b: 2 });
+            }
+        });
+        try {
+            flushAutomergeStorageWrites();
+        } finally {
+            unsub();
+        }
+
+        expect(automergeRepository.getDoc<{ claimSlot: { a: number; b: number } }>('root')?.claimSlot).toStrictEqual({
+            a: 1,
+            b: 2,
+        });
+        adapter.set({ a: 99, b: 3 });
+        flushAutomergeStorageWrites();
+        expect(automergeRepository.getDoc<{ claimSlot: { a: number; b: number } }>('root')?.claimSlot).toStrictEqual({
+            a: 99,
+            b: 3,
+        });
     });
 });
