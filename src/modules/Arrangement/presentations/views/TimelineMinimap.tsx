@@ -9,6 +9,7 @@ import {
     useId,
 } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { formatMusicalPosition, getBarNumberAtBeat, getLastBarNumberBeforeBeat } from '#/modules/Transport/useCases';
@@ -27,7 +28,6 @@ import { timelineViewStore, type TimelineViewState } from '../../stores/timeline
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { setTimelineMinimapAutoScroll } from '../../useCases/setTimelineMinimapAutoScroll';
 import { setTimelineMinimapScrollX } from '../../useCases/setTimelineMinimapScrollX';
-import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import { getTimelineVisibleBeats, getTimelineVisibleSpanPx } from './timelineVisibleSpan';

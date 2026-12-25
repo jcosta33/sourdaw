@@ -1,6 +1,7 @@
 import { type ReactElement, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 
 import { Row, Stack } from '#/components/layout';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { automationStore } from '#/modules/Automation/stores';
@@ -28,7 +29,6 @@ import { warpStateStore } from '../../stores/warpStates';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
 import { getTimelineSurfaceMinimumHeight } from '../../useCases/getTimelineSurfaceMinimumHeight';
 import { resolvePlayheadFollowScroll } from '../../useCases/resolvePlayheadFollowScroll';
-import { useThemeRevision } from '../hooks/useThemeRevision';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
 

@@ -1,5 +1,6 @@
 import { useRef, useEffect, type MouseEvent } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { transportStore, playheadPositionRef, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
@@ -15,7 +16,6 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
-import { useThemeRevision } from '../hooks/useThemeRevision';
 import { isStrongBarLine } from '../renderers/timelineGrid';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
