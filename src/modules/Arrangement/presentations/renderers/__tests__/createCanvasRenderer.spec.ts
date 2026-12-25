@@ -73,7 +73,7 @@ type StrokePath = { color: string; commands: PathCommand[] };
 /** The CSS ink of a flat paint. A gradient or pattern fails the test. */
 const cssInk = (ink: unknown): string => {
     if (typeof ink !== 'string') {
-        throw new Error(`expected a CSS ink, got ${typeof ink}`);
+        throw new TypeError(`expected a CSS ink, got ${typeof ink}`);
     }
     return ink;
 };
