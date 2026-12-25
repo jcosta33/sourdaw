@@ -1,5 +1,5 @@
-import { CLOSED_EXTENDED_PROTECTION_VERB, CORE_PROTECTION_VERB, PROTECTION_CLAUSE_OPENING } from '../protectionVerbs';
-import { refinementActionWords } from '../refinementActionWords';
+import { CLOSED_EXTENDED_CLAUSE_CLOSER } from '../closedProtectionClosers';
+import { CORE_PROTECTION_VERB, PROTECTION_CLAUSE_OPENING } from '../protectionVerbs';
 
 export const trackControlRestrictionPatterns: readonly RegExp[] = [
     /\b(?:except|excluding|besides|minus)\b/u,
@@ -11,18 +11,9 @@ export const trackControlRestrictionPatterns: readonly RegExp[] = [
     new RegExp(String.raw`\b${CORE_PROTECTION_VERB}\b`, 'u'),
 ];
 
-const STATE_CLOSING_WORDS = String.raw`intact|as\s+they\s+are|${refinementActionWords.protectionStateClosingPhrases.join('|')}`;
-const HELD_STATE_CLOSING_WORDS = refinementActionWords.protectionHeldStatePhrases
-    .map((phrase) => (phrase === 'safe' ? String.raw`(?<!\bto\s+be\s+)safe` : phrase))
-    .join('|');
-const CLOSED_EXTENDED_CLAUSE_TAIL = String.raw`(?:\s+(?:please|thanks|thank\s+you|now|for\s+now|too))*(?=\s*(?:$|[;.!?,\n]|\b(?:and|but|then|so|while|whilst)\b))`;
-
 export const clauseOpeningTrackControlRestrictionPatterns: readonly RegExp[] = [
     new RegExp(String.raw`${PROTECTION_CLAUSE_OPENING}(?:protect|protecting)\b`, 'u'),
-    new RegExp(
-        String.raw`${PROTECTION_CLAUSE_OPENING}${CLOSED_EXTENDED_PROTECTION_VERB}\s+\S[^;.!?\n]*?\s+(?:(?:${STATE_CLOSING_WORDS})\b|(?:${HELD_STATE_CLOSING_WORDS})\b${CLOSED_EXTENDED_CLAUSE_TAIL})`,
-        'u'
-    ),
+    CLOSED_EXTENDED_CLAUSE_CLOSER,
 ];
 
 export function hasTrackControlRestriction(prompt: string): boolean {

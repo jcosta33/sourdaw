@@ -1,13 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
+
 import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
+import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
+import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
 import { clipProtectionReading } from '../clipProtectionReading';
 import { getDeviceParameterPromptScope } from '../getDeviceParameterPromptScope';
+import { getMaskedInstructionEnd } from '../getMaskedInstructionEnd';
 import { findTrackControlRestrictionStarts } from '../groundingStrategies/findTrackControlRestrictionStarts';
+import { getPromptClauses } from '../groundingStrategies/getPromptClauses';
 import { hasTrackControlRestriction } from '../groundingStrategies/hasTrackControlRestriction';
+import { maskProjectReferences } from '../groundingStrategies/maskProjectReferences';
+import { readExplicitProtections } from '../readExplicitProtections';
+import { refinementClauseReader } from '../refinementClauseReader';
 import { refinementProtectionForms } from '../refinementProtectionForms';
 import { refinementRequestReading } from '../refinementRequestReading';
 import { trackControlProtectionSpans } from '../trackControlProtectionSpans';
+
+registerDeviceEnginePorts();
 
 const { isTrackControlProtectionQualifier, isTrackControlProtectionVerb, stripTrackControlProtectionSpans } =
     trackControlProtectionSpans;
@@ -433,12 +446,63 @@ describe('clipProtectionReading shared protection verbs', () => {
         });
     });
 
-    it.each(['hold unchanged', 'maintain unchanged', 'protect unchanged'])(
-        'flags empty extended protection "%s" incomplete',
-        (prompt) => {
-            expect(clipProtectionReading.read(prompt, context).complete).toBe(false);
-        }
-    );
+    it('protects a clip literally named Hold without flagging an empty protection clause', () => {
+        const holdClip = { ...leadClip, id: 'clip-hold', name: 'Hold' };
+        const withHoldClip: ProjectContext = {
+            ...context,
+            tracks: [vocalsTrack, { ...guitarTrack, clipCount: 3, clips: [leadClip, riffClip, holdClip] }],
+        };
+
+        expect(
+            clipProtectionReading.read('keep the hold unchanged and turn the Guitar down 3 dB', withHoldClip)
+        ).toEqual({
+            clips: [{ id: holdClip.id, name: holdClip.name }],
+            complete: true,
+            unresolvedMembers: [],
+        });
+    });
+
+    it('finds the right reference offset when a clip name shares text with the protection verb', () => {
+        const holdClip = { ...leadClip, id: 'clip-hold-name', name: 'hold' };
+        const withHoldClip: ProjectContext = {
+            ...context,
+            tracks: [vocalsTrack, { ...guitarTrack, clipCount: 3, clips: [leadClip, riffClip, holdClip] }],
+        };
+
+        expect(clipProtectionReading.read('hold hold unchanged', withHoldClip)).toEqual({
+            clips: [{ id: holdClip.id, name: holdClip.name }],
+            complete: true,
+            unresolvedMembers: [],
+        });
+    });
+
+    it.each([
+        'hold the Vocals unchanged and lower Guitar 2 dB',
+        'hold the Vocals fader unchanged and lower Guitar 2 dB',
+        "hold Vocals' pan unchanged and lower Guitar 2 dB",
+        'hold fader of Vocals unchanged and lower Guitar 2 dB',
+        'turn the Guitar down 3 dB and hold',
+    ])('treats track and control references "%s" as complete with no clips', (prompt) => {
+        expect(clipProtectionReading.read(prompt, context)).toEqual({
+            clips: [],
+            complete: true,
+            unresolvedMembers: [],
+        });
+    });
+
+    it.each([
+        'hold unchanged',
+        'hold intact',
+        'maintain locked',
+        'protect untouched',
+        'maintain unchanged',
+        'protect unchanged',
+        'rename Lead to Opening; protect "Lead unchanged',
+        'rename Lead to Opening; hold "Lead unchanged',
+        'rename Lead to Opening; maintain "Lead unchanged',
+    ])('flags empty or unclosed-quote extended protection "%s" incomplete', (prompt) => {
+        expect(clipProtectionReading.read(prompt, context).complete).toBe(false);
+    });
 
     it('does not let an unclosed extended verb swallow a later closed protection', () => {
         expect(clipProtectionReading.read('hold Lead and keep Riff unchanged', context)).toEqual({
@@ -446,5 +510,232 @@ describe('clipProtectionReading shared protection verbs', () => {
             complete: true,
             unresolvedMembers: [],
         });
+    });
+});
+
+describe('Repair Round 1 cross-clause and end-to-end coverage', () => {
+    it.each([
+        ['hold the note for two bars, lower Guitar 2 dB and keep Vocals unchanged', 'keep'],
+        ['maintain the groove, lower Guitar 2 dB and keep Vocals unchanged', 'keep'],
+        ['hold Drums locked to the grid, lower Guitar 2 dB and keep Vocals unchanged', 'keep'],
+    ])('does not let closed extended verb cross an action clause in "%s"', (prompt, verb) => {
+        expect(hasTrackControlRestriction(prompt)).toBe(true);
+        expect(findTrackControlRestrictionStarts(prompt)).toEqual([prompt.indexOf(verb)]);
+    });
+
+    it('still matches multi-track comma lists on hold/maintain', () => {
+        const prompt = 'hold Vocals, Bass unchanged and lower Guitar 2 dB';
+        expect(hasTrackControlRestriction(prompt)).toBe(true);
+        expect(findTrackControlRestrictionStarts(prompt)).toEqual([0]);
+    });
+
+    it.each([
+        ['mute Guitar and hold Drums', 'mute Guitar and hold Drums'],
+        ['hold the note for two bars and mute Guitar', 'hold the note for two bars and mute Guitar'],
+        ['hold Drums locked to the grid and mute Guitar', 'hold Drums locked to the grid and mute Guitar'],
+        ['mute Guitar and hold Drums as it was', 'mute Guitar and'],
+        ['mute Guitar and hold Drums locked', 'mute Guitar and'],
+    ])('requires a closer for hold/maintain in stripTrackControlProtectionSpans: "%s"', (prompt, expected) => {
+        expect(stripTrackControlProtectionSpans(prompt, [guitarTrack, drumsTrack])).toBe(expected);
+    });
+
+    it.each(['protect the Vocals unchanged and lower Guitar 2 dB', 'hold the Vocals safe please, lower Guitar 2 dB'])(
+        'reads track protection and consumes its clause in readExplicitProtections: "%s"',
+        (prompt) => {
+            const reading = readExplicitProtections(prompt, context);
+            expect(reading.protectedTrackIds).toEqual([vocalsTrack.id]);
+            expect(reading.resolvedTrackClauses).toHaveLength(1);
+            expect(
+                prompt.slice(reading.resolvedTrackClauses[0]!.start, reading.resolvedTrackClauses[0]!.end)
+            ).toContain('Vocals');
+        }
+    );
+
+    it('only stops getMaskedInstructionEnd before prepositional phrases with masked project references', () => {
+        const catalog = getExecutableAppActionGroundingCatalog();
+        const plainPrompt = 'exclude Bass, for now, mute Guitar';
+        const plainMasked = maskProjectReferences(plainPrompt, context);
+        const plainClauses = getPromptClauses(plainPrompt, plainMasked);
+        expect(getMaskedInstructionEnd({ maskedText: plainMasked, clauses: plainClauses, start: 0, catalog })).toBe(
+            plainClauses.at(-1)!.start
+        );
+
+        const refPrompt = 'protect the Vocals and on Guitar, add a limiter';
+        const refMasked = maskProjectReferences(refPrompt, context);
+        const refClauses = getPromptClauses(refPrompt, refMasked);
+        expect(getMaskedInstructionEnd({ maskedText: refMasked, clauses: refClauses, start: 0, catalog })).toBe(
+            refPrompt.indexOf('on Guitar')
+        );
+    });
+
+    it.each(['hold', 'maintain', 'protect'])('protects Drums end-to-end in refinement removals with %s', (verb) => {
+        const initial = groundCompiledCommandBatch({
+            toolCalls: [
+                { name: 'setTrackGain', arguments: { trackId: bassTrack.id, deltaDb: -2 } },
+                { name: 'muteTrack', arguments: { trackId: keysTrack.id, muted: true } },
+            ],
+            context,
+            prompt: 'turn Bass down 2 dB and mute Keys',
+            projectRevision: 'rev-round-1',
+            workflowCapabilityId: undefined,
+            compilerEvidence: undefined,
+            selectedCompilations: [],
+            transformCommands: [],
+            transformTargetIds: [],
+            creativeAuthority: undefined,
+            providerProposal: null,
+        });
+        if (initial.status !== 'grounded' || initial.groundingBasis === undefined) {
+            throw new Error(`Expected grounded basis: ${initial.status}`);
+        }
+        const reading = refinementClauseReader.removals({
+            text: `${verb} Drums unchanged`,
+            basis: initial.groundingBasis,
+            context,
+        });
+        expect(reading.status).toBe('read');
+        if (reading.status !== 'read') {
+            throw new Error(`Expected read protection, got ${reading.status}`);
+        }
+        expect(reading.protectedTargets.map((target) => target.id)).toEqual([drumsTrack.id]);
+    });
+
+    it.each([
+        'protect the Vocals, lower Guitar 2 dB',
+        'protect the Vocals unchanged and lower Guitar 2 dB',
+        'hold the Vocals unchanged and lower Guitar 2 dB',
+    ])('grounds lowering Guitar on both direct and compiled routes: "%s"', (prompt) => {
+        const expected = [{ type: 'setTrackGain', payload: { trackId: guitarTrack.id, deltaDb: -2 } }];
+        const direct = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: { trackId: guitarTrack.id, deltaDb: -2 } }],
+            prompt,
+            context,
+        });
+        expect(direct.rejections).toEqual([]);
+        expect(direct.actions).toEqual(expected);
+
+        const compiled = compileArbitraryCommandList({
+            context,
+            revision: 'rev-round-1-bridge',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: prompt,
+                            constraints: [],
+                            scope: {
+                                targetIds: [guitarTrack.id],
+                                targetRanges: [],
+                                protectedTargetIds: [],
+                                protectedRanges: [],
+                            },
+                            capabilityIds: [],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: [],
+                            stoppingConditions: [],
+                        },
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'item-0',
+                                    name: 'setTrackGain',
+                                    arguments: { deltaDb: -2 },
+                                    selector: {
+                                        targetArgument: 'trackId',
+                                        entity: 'track',
+                                        where: { name: 'Guitar' },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        });
+        if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
+            throw new Error(`Expected admitted compiled list: ${JSON.stringify(compiled)}`);
+        }
+        const grounded = bridgeGroundedLlmToolCalls({
+            calls: compiled.compilerEvidence.commands,
+            prompt,
+            context,
+            projectRevision: 'rev-round-1-bridge',
+            compilerEvidence: compiled.compilerEvidence,
+        });
+        expect(grounded.rejections).toEqual([]);
+        expect(grounded.actions).toEqual(expected);
+    });
+
+    it('renames clip Riff to Hook while protecting Vocals on both direct and compiled routes', () => {
+        const prompt = 'rename clip Riff to Hook and protect the Vocals';
+        const expected = [{ type: 'renameClip', payload: { clipId: riffClip.id, name: 'Hook' } }];
+        const direct = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'renameClip', arguments: { clipId: riffClip.id, name: 'Hook' } }],
+            prompt,
+            context,
+        });
+        expect(direct.rejections).toEqual([]);
+        expect(direct.actions).toEqual(expected);
+
+        const compiled = compileArbitraryCommandList({
+            context,
+            revision: 'rev-round-1-rename',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: prompt,
+                            constraints: [],
+                            scope: {
+                                targetIds: [riffClip.id],
+                                targetRanges: [],
+                                protectedTargetIds: [],
+                                protectedRanges: [],
+                            },
+                            capabilityIds: [],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: [],
+                            stoppingConditions: [],
+                        },
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'item-0',
+                                    name: 'renameClip',
+                                    arguments: { name: 'Hook' },
+                                    selector: {
+                                        targetArgument: 'clipId',
+                                        entity: 'clip',
+                                        where: { name: 'Riff' },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        });
+        if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
+            throw new Error(`Expected admitted compiled list: ${JSON.stringify(compiled)}`);
+        }
+        const grounded = bridgeGroundedLlmToolCalls({
+            calls: compiled.compilerEvidence.commands,
+            prompt,
+            context,
+            projectRevision: 'rev-round-1-rename',
+            compilerEvidence: compiled.compilerEvidence,
+        });
+        expect(grounded.rejections).toEqual([]);
+        expect(grounded.actions).toEqual(expected);
     });
 });

@@ -2,6 +2,7 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { EXTENDED_CLOSER_TAIL, EXTENDED_HELD_CLOSER, EXTENDED_STATE_CLOSER } from './closedProtectionClosers';
 import { isExplicitCommandClause } from './groundingStrategies/isExplicitCommandClause';
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
 import {
@@ -11,9 +12,8 @@ import {
     PLAIN_PROTECTION_VERB,
     PROTECTION_CLAUSE_OPENING,
 } from './protectionVerbs';
-import { INTENSIFIER_WORDS, protectionSlots, type Range } from './readProtectionSlots';
+import { FILLER_WORDS, INTENSIFIER_WORDS, protectionSlots, type Range } from './readProtectionSlots';
 import { type NamedRange } from './readSlotReferences';
-import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** `protect` or `preserve` opening a clause, needing no closing word. */
 const PLAIN_PROTECTION = new RegExp(String.raw`${PROTECTION_CLAUSE_OPENING}${PLAIN_PROTECTION_VERB}\s+`, 'giu');
@@ -22,11 +22,12 @@ const CLOSED_PROTECTION = new RegExp(
     String.raw`${PROTECTION_CLAUSE_OPENING}${CLOSED_EXTENDED_PROTECTION_VERB}\s+`,
     'giu'
 );
-/** The closing words `maintain` or `hold` accept; excludes `be`, `alone`, and `should not change`. */
+/** The closing words `maintain` or `hold` accept (and optional on `protect`/`preserve`). */
 const CLOSED_PROTECTION_CLOSER = new RegExp(
-    String.raw`^\s+(?:${INTENSIFIER_WORDS}\s+)?(?:intact|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase})\b`,
+    String.raw`^\s+(?:${INTENSIFIER_WORDS}\s+)?(?:(?:${EXTENDED_STATE_CLOSER})\b|(?:${EXTENDED_HELD_CLOSER})\b${EXTENDED_CLOSER_TAIL})`,
     'iu'
 );
+const TRAILING_FILLER = new RegExp(String.raw`^(?:\s+(?:${FILLER_WORDS})\b)*`, 'iu');
 const DETERMINER = /^(?:the|my|our|your)\s+/iu;
 const REQUEST_OR_SENTENCE_END = /^\s*(?:$|[;\n]|[.!?](?=\s|$))/u;
 /** `while` and `whilst` end the list whatever follows them. */
@@ -97,11 +98,14 @@ function protectWholeByName(names: readonly NamedRange[]): Accumulator {
 }
 
 function readClauseEnd(masked: string, nameEnd: number, requiresCloser: boolean): number | undefined {
-    if (!requiresCloser) {
-        return nameEnd;
+    const afterName = masked.slice(nameEnd);
+    const closer = CLOSED_PROTECTION_CLOSER.exec(afterName);
+    if (closer !== null) {
+        const afterCloser = nameEnd + closer[0].length;
+        const filler = TRAILING_FILLER.exec(masked.slice(afterCloser));
+        return afterCloser + (filler?.[0].length ?? 0);
     }
-    const closer = CLOSED_PROTECTION_CLOSER.exec(masked.slice(nameEnd));
-    return closer === null ? undefined : nameEnd + closer[0].length;
+    return requiresCloser ? undefined : nameEnd;
 }
 
 /**
@@ -112,18 +116,56 @@ function readClauseEnd(masked: string, nameEnd: number, requiresCloser: boolean)
  * instruction or protection. Those tracks are protected whole, by name. Any other wording adds nothing and refuses
  * nothing here, so this only ever adds a protection.
  */
+const CLAUSE_OPENING_CLOSED_EXTENDED = new RegExp(
+    String.raw`${PROTECTION_CLAUSE_OPENING}${CLOSED_EXTENDED_PROTECTION_VERB}\b`,
+    'giu'
+);
+
+/**
+ * Restore clause-opening `hold`/`maintain` verbs when `blankRanges` erased them as a non-track
+ * reference (such as a Gate device's `Hold` parameter), while keeping tracks and quoted text masked.
+ */
+function restoreClauseOpeningExtendedVerbs(
+    masked: string,
+    scanned: string,
+    references: readonly NamedRange[],
+    trackIds: ReadonlySet<string>
+): string {
+    let result = masked;
+    for (const match of scanned.matchAll(CLAUSE_OPENING_CLOSED_EXTENDED)) {
+        const end = match.index + match[0].length;
+        if (!/^[□\s]+$/u.test(result.slice(match.index, end))) {
+            continue;
+        }
+        const overlapsTrack = references.some(
+            (reference) =>
+                reference.start < end &&
+                reference.end > match.index &&
+                [...reference.denotes].some((id) => trackIds.has(id))
+        );
+        if (!overlapsTrack) {
+            result = `${result.slice(0, match.index)}${scanned.slice(match.index, end)}${result.slice(end)}`;
+        }
+    }
+    return result;
+}
+
 export function readPlainProtections(input: {
     masked: string;
+    scanned?: string;
     references: readonly NamedRange[];
     context: ProjectContext;
     requireUniqueTrackOwners: boolean | undefined;
 }): { readings: Accumulator[]; resolvedTrackClauses: Range[] } {
-    const { masked, references, context, requireUniqueTrackOwners } = input;
-    const source = { masked, references, trackIds: new Set(context.tracks.map((track) => track.id)) };
+    const { masked, scanned, references, context, requireUniqueTrackOwners } = input;
+    const trackIds = new Set(context.tracks.map((track) => track.id));
+    const verbSource =
+        scanned === undefined ? masked : restoreClauseOpeningExtendedVerbs(masked, scanned, references, trackIds);
+    const source = { masked, references, trackIds };
     const readings: Accumulator[] = [];
     const resolvedTrackClauses: Range[] = [];
     for (const { pattern, requiresCloser } of PROTECTION_PATTERNS) {
-        for (const verb of masked.matchAll(pattern)) {
+        for (const verb of verbSource.matchAll(pattern)) {
             const names = readTrackNames(source, verb.index + verb[0].length);
             const last = names.at(-1);
             if (last === undefined) {

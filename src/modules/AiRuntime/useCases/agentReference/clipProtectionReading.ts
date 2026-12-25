@@ -5,6 +5,12 @@ import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuot
 import { getSelectedClipReferenceIds } from '../../transformers/promptParser/selectedClipReference';
 
 import { blankRanges } from './blankRanges';
+import {
+    EXTENDED_CLOSER_TAIL,
+    EXTENDED_HELD_CLOSER,
+    EXTENDED_STATE_CLOSER,
+    INNER_CLAUSE_BREAK_PATTERN,
+} from './closedProtectionClosers';
 import { isExplicitCommandClause } from './groundingStrategies/isExplicitCommandClause';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { CONNECTIVE_WORDS, CONVENTIONAL_WORDS, protectionObjectForms } from './protectionObjectForms';
@@ -23,7 +29,6 @@ import {
     type Range,
     type Slot,
 } from './readProtectionSlots';
-import { refinementProtectionForms } from './refinementProtectionForms';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveAgentReference } from './resolveAgentReference';
 
@@ -42,17 +47,10 @@ const protectionPattern = new RegExp(
     String.raw`\b${PROTECTION_VERB}\s+(${protectionReferenceCharacter}+?)\s+unchanged\b`,
     'giu'
 );
-const EXTENDED_STATE_CLOSER = String.raw`intact|as\s+they\s+are|${refinementProtectionForms.closingPhrase}`;
-const EXTENDED_HELD_CLOSER = refinementProtectionForms.heldStatePhrase.replaceAll(
-    /\bsafe\b/gu,
-    String.raw`(?<!\bto\s+be\s+)safe`
-);
-const EXTENDED_CLOSER_TAIL = String.raw`(?:\s+(?:please|thanks|thank\s+you|now|for\s+now|too))*(?=\s*(?:$|[;.!?,\n]|\b(?:and|but|then|so|while|whilst)\b))`;
 const extendedClosedProtectionPattern = new RegExp(
     String.raw`${PROTECTION_CLAUSE_OPENING}(${EXTENDED_PROTECTION_VERB})\s+(${protectionReferenceCharacter}+?)(?:\s+${INTENSIFIER_WORDS})?\s+(?:(?:${EXTENDED_STATE_CLOSER})\b|(?:${EXTENDED_HELD_CLOSER})\b${EXTENDED_CLOSER_TAIL})`,
     'giu'
 );
-const innerCausativeClausePattern = /\b(?:and|but|then)\s+(?:have|get|let)\b/iu;
 const plainTrailingFillerPattern = new RegExp(String.raw`(?:[\s,]+(?:${FILLER_WORDS})\b)*[\s,]*$`, 'iu');
 const nextInstructionVerb = String.raw`(?:${ALL_PROTECTION_VERB}|set|change|adjust|add|create|make|mute|remove|delete|rename|insert|move|copy|duplicate|trim|split|glue|stretch|quantize|transpose|normalize|fade|route|solo|arm)`;
 const nextInstruction = String.raw`(?:(?:and|then)\s+)*${nextInstructionVerb}\b`;
@@ -61,12 +59,16 @@ const exclusionPattern = new RegExp(
     'giu'
 );
 const emptyProtectionPattern = new RegExp(
-    String.raw`${PROTECTION_CLAUSE_OPENING}${ALL_PROTECTION_VERB}\s+unchanged\b`,
+    String.raw`${PROTECTION_CLAUSE_OPENING}${ALL_PROTECTION_VERB}\s+(?:(?:${EXTENDED_STATE_CLOSER})\b|(?:${EXTENDED_HELD_CLOSER})\b${EXTENDED_CLOSER_TAIL})`,
     'iu'
 );
 const protectionVerbPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'iu');
+const extendedProtectionClauseStartPattern = new RegExp(
+    String.raw`${PROTECTION_CLAUSE_OPENING}${EXTENDED_PROTECTION_VERB}\b`,
+    'iu'
+);
 const protectionClauseStartPattern = new RegExp(String.raw`^${PROTECTION_VERB}\b`, 'iu');
-const allProtectionVerbsPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu');
+const coreProtectionVerbsPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu');
 const exclusionVerbPattern = /\b(?:excluding|except)\b/giu;
 const protectionClauseBoundaryPattern = new RegExp(protectionClauseBoundary, 'giu');
 const plainProtectionPattern = new RegExp(String.raw`${PROTECTION_CLAUSE_OPENING}${PLAIN_PROTECTION_VERB}\s+`, 'giu');
@@ -101,7 +103,7 @@ type ReferenceListParse = { complete: boolean; references: ReferenceMember[] };
 
 function hasDanglingProtectionClause(maskedPrompt: string, completeVerbStarts: ReadonlySet<number>): boolean {
     const boundaries = [...maskedPrompt.matchAll(protectionClauseBoundaryPattern)];
-    for (const verb of maskedPrompt.matchAll(allProtectionVerbsPattern)) {
+    for (const verb of maskedPrompt.matchAll(coreProtectionVerbsPattern)) {
         if (completeVerbStarts.has(verb.index)) {
             continue;
         }
@@ -236,15 +238,15 @@ function collectExtendedClosedReferences(input: {
 }): void {
     const { maskedText, prompt, completeVerbStarts, addReference } = input;
     for (const match of maskedText.matchAll(extendedClosedProtectionPattern)) {
-        if (match.index === undefined || match[2] === undefined) {
+        if (match.index === undefined || match[1] === undefined || match[2] === undefined) {
             continue;
         }
-        const referenceStart = match.index + match[0].indexOf(match[2]);
+        const referenceStart = match.index + match[0].indexOf(match[2], match[1].length);
         const referenceEnd = referenceStart + match[2].length;
         const inner = maskedText.slice(referenceStart, referenceEnd);
         if (
             findPlainClipProtectionEnd(maskedText, referenceStart) < referenceEnd ||
-            innerCausativeClausePattern.test(inner)
+            INNER_CLAUSE_BREAK_PATTERN.test(inner)
         ) {
             continue;
         }
@@ -350,7 +352,8 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
         } else {
             completeExclusionStarts.add(match.index);
         }
-        const referenceStart = match.index + match[0].indexOf(match[1]);
+        const verbEnd = /^\S+/u.exec(match[0])?.[0].length ?? 0;
+        const referenceStart = match.index + match[0].indexOf(match[1], verbEnd);
         addReference(prompt.slice(referenceStart, referenceStart + match[1].length), referenceStart);
     }
 
@@ -386,7 +389,11 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
     complete &&= [...quoteScan.maskedText.matchAll(exclusionVerbPattern)].every((match) =>
         completeExclusionStarts.has(match.index)
     );
-    if (!quoteScan.complete && protectionVerbPattern.test(quoteScan.maskedText)) {
+    if (
+        !quoteScan.complete &&
+        (protectionVerbPattern.test(quoteScan.maskedText) ||
+            extendedProtectionClauseStartPattern.test(quoteScan.maskedText))
+    ) {
         complete = false;
     }
     return { complete, references };
@@ -449,15 +456,55 @@ function resolveProtectedClipIds(reference: string, clips: readonly ProjectClip[
     return [...resolvedIds];
 }
 
+const LEADING_TRACK_DETERMINER = /^(?:the|my|our|your)\s+/iu;
+
+function matchesTrackNameOrId(candidate: string, context: ProjectContext): boolean {
+    const trimmed = candidate.trim();
+    const withoutDeterminer = trimmed.replace(LEADING_TRACK_DETERMINER, '');
+    const normalized = normalizePromptText(withoutDeterminer);
+    return (
+        normalized.length > 0 &&
+        context.tracks.some((track) => normalized === normalizePromptText(track.name) || trimmed === track.id)
+    );
+}
+
+function isTrackControlReference(reference: string, maskedReference: string, context: ProjectContext): boolean {
+    const sanitized = reference.replaceAll(/['’]s\b/giu, '');
+    const sanitizedMasked = maskedReference.replaceAll(/['’]s\b/giu, '');
+    const tokens = protectionObjectForms
+        .readTokens(sanitized, sanitizedMasked, { start: 0, end: sanitized.length })
+        .filter((token) => token.quoted || !CONNECTIVE_WORDS.has(token.lower));
+    if (tokens.length < 2) {
+        return false;
+    }
+    const first = tokens[0];
+    const last = tokens.at(-1);
+    if (first !== undefined && protectionObjectForms.isControl(first.lower)) {
+        const owner = tokens
+            .slice(1)
+            .map((token) => token.text)
+            .join(' ');
+        return matchesTrackNameOrId(owner, context);
+    }
+    if (last !== undefined && protectionObjectForms.isControl(last.lower)) {
+        const owner = tokens
+            .slice(0, -1)
+            .map((token) => token.text)
+            .join(' ');
+        return matchesTrackNameOrId(owner, context);
+    }
+    return false;
+}
+
 function isTrackOnlyReference(reference: string, context: ProjectContext): boolean {
     const maskedReference = scanPromptQuotedText(reference).maskedText;
     if (/\btracks?\b/iu.test(maskedReference) && !clipNounPattern.test(maskedReference)) {
         return true;
     }
-    const normalizedReference = normalizePromptText(reference);
-    return context.tracks.some(
-        (track) => normalizedReference === normalizePromptText(track.name) || reference.trim() === track.id
-    );
+    if (matchesTrackNameOrId(reference, context)) {
+        return true;
+    }
+    return !clipNounPattern.test(maskedReference) && isTrackControlReference(reference, maskedReference, context);
 }
 
 function isAggregateControlReference(reference: string): boolean {

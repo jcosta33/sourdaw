@@ -1,6 +1,7 @@
 import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { type AgentReferenceTextRange } from './findAgentReferenceNameSpans';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
 import { isNegatedActionClause } from './isNegatedActionClause';
 
@@ -32,6 +33,7 @@ function opensActionWithPrepositionalTarget(input: {
         return false;
     }
     return (
+        clause.masked.includes(PROJECT_REFERENCE_MASK_GLYPH) &&
         /^\s*(?:on|for)\s+\S/iu.test(clause.masked) &&
         (resolveClauseActionIntent(next.masked, catalog) !== null || isNegatedClause(next, catalog, negatedStarts))
     );
