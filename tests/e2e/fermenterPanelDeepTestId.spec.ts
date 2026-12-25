@@ -104,13 +104,13 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         // Before the switch the Oscillator tab owns the tabpanel: its Level
         // slider is present and the Effects chip is not rendered at all.
         await expect(panel.getByRole('slider', { name: 'Level', exact: true })).toBeVisible();
-        await expect(panel.getByRole('button', { name: 'Dist', exact: true })).toHaveCount(0);
+        await expect(panel.getByRole('button', { name: /^Distortion,/u })).toHaveCount(0);
         // The tabs are in the window's tab row, outside the panel's own element.
         await page
             .getByRole('dialog', { name: 'Fermenter', exact: true })
             .getByRole('tab', { name: 'Effects', exact: true })
             .click();
-        await expect(panel.getByRole('button', { name: 'Dist', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(panel.getByRole('button', { name: /^Distortion,/u })).toHaveAttribute('aria-pressed', 'true');
         // After the switch the Oscillator content is gone, not merely hidden.
         await expect(panel.getByRole('slider', { name: 'Level', exact: true })).toHaveCount(0);
     });

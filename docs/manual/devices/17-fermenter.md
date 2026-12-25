@@ -286,8 +286,10 @@ There is no mute, solo, or bounce on this stack.
 
 ## Signal Flow
 
-Tab **Signal Flow**. Shows the signal-flow diagram for the current patch and lets you jump straight
-to **Oscillator**, **Filter**, or **Effects**.
+Tab **Signal Flow**. Shows what plays, in the order the engine runs it: one line for each layer,
+with the selected layer's oscillator, warp, filter and voice drive, then the shared effects from
+**Distortion** to **Output**. Click a stage to open where it is set; an effect opens **Effects** with
+that effect selected.
 
 ## Scene Morph
 

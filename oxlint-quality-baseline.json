@@ -12701,24 +12701,6 @@
             "count": 8
         }
     },
-    "src/modules/Fermenter/presentations/components/EffectsSection.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
-    "src/modules/Fermenter/presentations/components/EnvelopeSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/LayerStack.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/Oscilloscope.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -12730,11 +12712,6 @@
     "src/modules/Fermenter/presentations/components/SpectrumAnalyzer.tsx": {
         "typescript/no-non-null-assertion": {
             "count": 5
-        }
-    },
-    "src/modules/Fermenter/presentations/components/XYPad.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/Fermenter/presentations/components/__tests__/EffectsSection.spec.tsx": {
@@ -12761,14 +12738,8 @@
         }
     },
     "src/modules/Fermenter/presentations/views/TransformPad.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 4
         }
     },
     "src/modules/Fermenter/presentations/views/__tests__/FermenterPanel.spec.tsx": {

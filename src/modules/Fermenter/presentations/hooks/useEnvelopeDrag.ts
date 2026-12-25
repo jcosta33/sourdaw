@@ -1,0 +1,78 @@
+/**
+ * Dragging a handle of the chosen envelope: across moves the stage's time exactly as turning its knob does,
+ * and up or down on the handle between decay and sustain sets the sustain.
+ */
+import { knobFraction } from '#/components/daw/knobArc';
+
+import { ENVELOPE_TIME_RANGES, type EnvelopeSettings, type EnvelopeStage } from '../../models/FermenterEnvelopeShape';
+import {
+    ENVELOPE_STAGE_SHARE,
+    envelopeGeometry,
+    envelopeHandleAt,
+    type EnvelopeHandle,
+    type EnvelopePlot,
+    envelopePlot,
+} from '../renderers/drawEnvelopes';
+
+import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
+
+const STAGES: readonly EnvelopeStage[] = ['attack', 'decay', 'sustain', 'release'];
+
+type EnvelopeDragOptions = {
+    settings: EnvelopeSettings;
+    onChange: (stage: EnvelopeStage, value: number) => void;
+};
+
+const clampShare = (value: number): number => Math.min(1, Math.max(0, value));
+
+/** The time after the handle has moved `turn` of the knob's whole sweep, to the millisecond. */
+function movedTime(held: number, range: { min: number; max: number }, turn: number): number {
+    const position = clampShare(knobFraction(held, { ...range, scale: 'log' }) + turn);
+    const time = range.min * (range.max / range.min) ** position;
+    return Math.round(time * 1000) / 1000;
+}
+
+/** An axis the pointer has not moved along keeps the held value exactly. */
+function draggedSettings(
+    handle: EnvelopeHandle,
+    held: EnvelopeSettings,
+    plot: EnvelopePlot,
+    across: number,
+    up: number
+): EnvelopeSettings {
+    const next = { ...held };
+
+    if (across !== 0) {
+        const turn = across / (ENVELOPE_STAGE_SHARE * plot.width);
+        next[handle] = movedTime(held[handle], ENVELOPE_TIME_RANGES[handle], turn);
+    }
+    if (handle === 'decay' && up !== 0) {
+        const level = clampShare(held.sustain + up / (plot.bottom - plot.top));
+        next.sustain = Math.round(level * 100) / 100;
+    }
+
+    return next;
+}
+
+export function useEnvelopeDrag({ settings, onChange }: EnvelopeDragOptions): PictureDragHandlers {
+    return usePictureDrag((event, bounds): PictureGesture<EnvelopeSettings> | null => {
+        const plot = envelopePlot(bounds.width, bounds.height);
+        const geometry = envelopeGeometry(settings, plot);
+        const handle = envelopeHandleAt(geometry, plot, event.clientX - bounds.left, event.clientY - bounds.top);
+        if (!handle) {
+            return null;
+        }
+
+        return {
+            held: settings,
+            valuesAt: (across, up) => draggedSettings(handle, settings, plot, across, up),
+            send: (next, sent) => {
+                for (const stage of STAGES) {
+                    if (next[stage] !== sent[stage]) {
+                        onChange(stage, next[stage]);
+                    }
+                }
+            },
+        };
+    });
+}
