@@ -165,8 +165,11 @@ export function useOscillatorPicture({
     }, [canvasRef, visible, available]);
 
     useEffect(() => {
+        const previousKey = patchRef.current.key;
         patchRef.current = { patch, key: patchKey };
-        requestRef.current?.();
+        if (patchKey !== previousKey) {
+            requestRef.current?.();
+        }
     }, [patch, patchKey]);
 
     const showsOutput = patch === null;

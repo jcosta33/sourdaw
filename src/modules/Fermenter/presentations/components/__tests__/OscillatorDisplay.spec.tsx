@@ -194,7 +194,9 @@ describe('OscillatorDisplay calculated lines', () => {
         vi.mocked(drawOscillatorLines).mockClear();
         vi.mocked(fermenterWaveLines).mockClear();
 
+        const frames = vi.spyOn(window, 'requestAnimationFrame');
         view.rerender(display({ filterCutoff: 300 }));
+        expect(frames).not.toHaveBeenCalled();
         nextFrame();
         act(() => surroundings.resizeObservers.forEach((resized) => resized()));
         nextFrame();
