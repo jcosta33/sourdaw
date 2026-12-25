@@ -22,7 +22,7 @@ import { useStore } from '#/infra/store/useStore';
 import { llmStatusStore, type LlmEngineStatus } from '#/modules/AiRuntime/stores';
 import { renderQueueStore } from '#/modules/BrowserAi/stores';
 
-import { PROJECT_LINKS } from '../helpers/projectLinks';
+import { PROJECT_LINKS } from '../../models/projectLinks';
 import { useStatusBarMetrics } from '../hooks/useStatusBarMetrics';
 
 import { CvOutputStatusBadge } from './CvOutputStatusBadge';
