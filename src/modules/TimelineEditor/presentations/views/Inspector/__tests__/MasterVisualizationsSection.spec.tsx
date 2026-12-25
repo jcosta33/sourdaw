@@ -12,8 +12,16 @@ const lifecycle = vi.hoisted(() => ({
 
 // Mock external dependencies
 vi.mock('#/components/daw/DawDisplaySurface', () => ({
-    DawDisplaySurface: ({ children, accentTop }: { children: React.ReactNode; accentTop?: boolean }) => (
-        <div data-testid="display-surface" data-accent-top={accentTop}>
+    DawDisplaySurface: ({
+        children,
+        accentTop,
+        className,
+    }: {
+        children: React.ReactNode;
+        accentTop?: boolean;
+        className?: string;
+    }) => (
+        <div data-testid="display-surface" data-accent-top={accentTop} className={className}>
             {children}
         </div>
     ),
@@ -163,6 +171,17 @@ describe('MasterVisualizationsSection', () => {
         expect(screen.getAllByTestId('display-surface')).toHaveLength(2);
         expect(screen.getAllByTestId('lufs-meter')).toHaveLength(1);
         expect(screen.getAllByTestId(testId)).toHaveLength(1);
+    });
+
+    it('fills every analyzer recess with the screen colour when two analyzers are mounted', () => {
+        renderWithTooltip(<MasterVisualizationsSection />);
+        fireEvent.change(screen.getByLabelText('Secondary analyzer'), { target: { value: 'phase' } });
+
+        const recesses = screen.getAllByTestId('display-surface');
+        expect(recesses).toHaveLength(2);
+        for (const recess of recesses) {
+            expect(recess).toHaveClass('bg-[var(--color-screen)]');
+        }
     });
 
     it('clears the secondary selection when the primary changes to the same analyzer', () => {

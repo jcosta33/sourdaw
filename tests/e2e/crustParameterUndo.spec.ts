@@ -98,7 +98,7 @@ test('Crust numeric keyboard and pointer gestures undo without removing the effe
         .filter({ has: page.getByText('MIDI 1', { exact: true }) })
         .first();
     await expect(row).toBeVisible();
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const seeded = await capture(page);
     const { selectedTrackId } = seeded;
     if (typeof selectedTrackId !== 'string') {

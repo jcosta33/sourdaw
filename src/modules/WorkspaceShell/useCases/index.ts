@@ -1,3 +1,4 @@
+export { openAllProjectsDialog } from './dialogs/openAllProjectsDialog';
 export { openExportDialog } from './dialogs/openExportDialog';
 export { openPreferencesDialog } from './dialogs/openPreferencesDialog';
 export { dismissAlphaNotice } from './dismissAlphaNotice';

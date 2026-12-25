@@ -2,6 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import {
     clearExternalPluginRestoreFailure,
     hasUnresolvedExternalPluginRestoreFailure,
+    recordAcceptedExternalPluginState,
     restorePluginState,
 } from '#/modules/PluginHost/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -57,6 +58,7 @@ function pushReplacementToHost(instanceId: string, stateChunk: string): () => Pr
             return;
         }
         clearExternalPluginRestoreFailure(instanceId);
+        recordAcceptedExternalPluginState(instanceId, stateChunk);
     };
 }
 

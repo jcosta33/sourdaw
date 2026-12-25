@@ -62,7 +62,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 const DRUMS_CHOICE = [
     { step: 0, paramId: 'eq-low-freq', value: 90 },
-    { step: 0, paramId: 'eq-low-gain', value: 3.5 },
+    { step: 0, paramId: 'eq-low-gain', value: 1.75 },
     { step: 0, paramId: 'eq-high-freq', value: 9000 },
     { step: 0, paramId: 'eq-high-gain', value: -1.5 },
 ];

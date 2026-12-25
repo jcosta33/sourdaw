@@ -188,8 +188,8 @@ describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', (
 
     it('restores the post-slip state byte-exactly at the trim undo alone', () => {
         // The mid-chain observable: undoing the wrap-crossing trim must put
-        // back the exact state the slip produced — offset 7, rows lifted to
-        // 8..11 — not a re-derived phase of the restored duration.
+        // back the exact state the slip produced — offset 7, loopOriginBeat -7,
+        // and unmoved rows [0, 1, 2, 3].
         seed([durationDerivedLoopedClip('c-loop')]);
         const slipInverse = slipAndKeepInverse('c-loop');
         const trimInverse = trimAndKeepInverse('c-loop');
@@ -199,11 +199,13 @@ describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', (
         const restored = readClip('c-loop');
         expect(restored.startBeat).toBe(0);
         expect(restored.midiOffsetBeats).toBe(7);
-        expect(storedNoteBeats('c-loop')).toEqual([8, 9, 10, 11]);
-        expect(storedPressBeats('c-loop')).toEqual([8]);
+        expect(restored.loopOriginBeat).toBe(-7);
+        expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
+        expect(storedPressBeats('c-loop')).toEqual([0]);
         expect(audibleStoredNotes(restored)).toBe(4);
         expect(handleSlipClipContent.execute(slipInverse)).toEqual({ status: 'written' });
         expect(readClip('c-loop').midiOffsetBeats).toBe(0);
+        expect(readClip('c-loop').loopOriginBeat).toBe(0);
         expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
     });
 
@@ -218,12 +220,14 @@ describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', (
 
         expect(handleTrimClipStart.execute(trimInverse)).toEqual({ status: 'written' });
         expect(readClip('c-loop').midiOffsetBeats).toBe(3);
-        expect(storedNoteBeats('c-loop')).toEqual([4, 5, 6, 7]);
-        expect(storedPressBeats('c-loop')).toEqual([4]);
+        expect(readClip('c-loop').loopOriginBeat).toBe(-3);
+        expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
+        expect(storedPressBeats('c-loop')).toEqual([0]);
 
         expect(handleSlipClipContent.execute(slipInverse)).toEqual({ status: 'written' });
         const restored = readClip('c-loop');
         expect(restored.midiOffsetBeats).toBe(0);
+        expect(restored.loopOriginBeat).toBe(0);
         expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
         expect(storedPressBeats('c-loop')).toEqual([0]);
         expect(audibleStoredNotes(restored)).toBe(4);

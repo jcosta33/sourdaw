@@ -56,12 +56,10 @@ export const BounceOptionsDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-md p-0 overflow-hidden border-none">
+            <DialogContent className="max-w-md p-0 overflow-hidden">
                 <DialogHeader className="p-6 pb-0">
-                    <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
-                        Bounce {track.name}
-                    </DialogTitle>
-                    <DialogDescription className="text-sm text-text-tertiary mt-1.5 leading-relaxed">
+                    <DialogTitle className="text-base font-semibold">Bounce {track.name}</DialogTitle>
+                    <DialogDescription className="mt-0.5 text-xs tracking-wide text-muted-foreground">
                         Render this track to a high-quality audio clip.
                     </DialogDescription>
                 </DialogHeader>
@@ -178,7 +176,7 @@ export const BounceOptionsDialog = ({
                     </Grid>
                 </DawDialogBody>
 
-                <DawDialogFooter align="end">
+                <DawDialogFooter align="end" className="px-6">
                     <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>
