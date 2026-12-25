@@ -70,7 +70,8 @@ export function groundSectionNameClauseEnd(input: {
         return null;
     }
 
-    if (namesSectionByRange(actionName)) {
+    const sectionNewNameRule = groundingRules.valueRules.find((rule) => rule.kind === 'section-new-name');
+    if (sectionNewNameRule === undefined && namesSectionByRange(actionName)) {
         const slot = getSectionNameSlot(scopeText);
         if (slot?.readsToClauseEnd === true) {
             if (isCutOfLongerSectionName(slot.text, context.sections ?? [])) {
@@ -88,7 +89,6 @@ export function groundSectionNameClauseEnd(input: {
         }
     }
 
-    const sectionNewNameRule = groundingRules.valueRules.find((rule) => rule.kind === 'section-new-name');
     if (sectionNewNameRule !== undefined && getSectionNewNameFromPrompt(scopeText) !== null) {
         const startsCommand = startsNextCommandClause({
             actionName,
