@@ -733,34 +733,22 @@ function reconcileStartedCarriers(
     }
 }
 
-async function releaseUnrolledCarriers(
-    backend: ReturnType<typeof createNativeLiveGraphBackend>,
-    monitorTrackIds: readonly string[]
-): Promise<boolean> {
-    const released = await releaseStagedNativeInputs(backend, monitorTrackIds);
-    releaseCarriedStrips();
-    nativeLiveGraphSession.audibleCarrier = false;
-    nativeLiveGraphSession.programmeCarrier = false;
-    return released;
-}
-
 async function settleRollOutcome(
     rollOutcome: Awaited<ReturnType<typeof rollNativeSessionTransport>>,
     backend: ReturnType<typeof createNativeLiveGraphBackend>,
     monitorTrackIds: readonly string[],
     monitor: LiveGraphMonitorMode
 ): Promise<string | null> {
-    if (rollOutcome.kind === 'cancelled') {
-        await releaseUnrolledCarriers(backend, monitorTrackIds);
-        return 'transport start cancelled';
-    }
-    if (monitor === 'audible' && rollOutcome.kind === 'declined') {
-        // A parked engine renders no frame at all, so a strip gated out of Web
-        // Audio for it is a strip on no carrier whatsoever — silent for the
-        // whole take. The session itself stands: its handle, its topology and
-        // its plugin hosting are what stop, reposition and re-map still need.
-        // Only the audio goes back.
-        const released = await releaseUnrolledCarriers(backend, monitorTrackIds);
+    if (rollOutcome.kind === 'cancelled' || (monitor === 'audible' && rollOutcome.kind === 'declined')) {
+        // A parked engine renders no frame at all, so its strips must return to
+        // Web Audio. Cancellation stays quiet; a decline notifies the musician.
+        const released = await releaseStagedNativeInputs(backend, monitorTrackIds);
+        releaseCarriedStrips();
+        nativeLiveGraphSession.audibleCarrier = false;
+        nativeLiveGraphSession.programmeCarrier = false;
+        if (rollOutcome.kind === 'cancelled') {
+            return 'transport start cancelled';
+        }
         notifyNativeDecline(rollOutcome.reason);
         if (!released) {
             return rollOutcome.reason;
