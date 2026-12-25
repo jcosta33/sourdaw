@@ -16,6 +16,7 @@ import {
     pullRequestMutationLockRef,
     readPullRequestMutationLockOid,
     readPullRequestMutationLockOwner,
+    recordDeliveryRecoveryReceipt,
     withPullRequestMutationLock,
     type PullRequestMutationSerialization,
 } from '../pullRequestMutationLock.ts';
@@ -6178,5 +6179,845 @@ describe('native read-only main parent completion inspection', () => {
         ]) {
             expect(() => parseSupersedePullRequestArgs(wrong)).toThrow('inspection arguments');
         }
+    });
+});
+
+describe('stale finding lineage recovery after ambiguous supersession', () => {
+    const findingC = '1003';
+    const validOwnerOid = '1'.repeat(40);
+    const validAdoptedOid = '2'.repeat(40);
+    const validSha256OwnerOid = '3'.repeat(64);
+    const extendedLineage: FindingLineage = {
+        format: 'lineage-v1',
+        oldPr: oldNumber,
+        replacementPr: replacementNumber,
+        entries: [
+            repairedEntry,
+            {
+                findingId: findingB,
+                disposition: 'discarded',
+                replacementPr: null,
+                replacementFindingId: null,
+                reason: 'obsolete after replacement',
+            },
+        ],
+    };
+    const extendedLineageBody = renderFindingLineage(extendedLineage);
+    const extendedThreads: SupersededReviewThread[] = [
+        { threadId: 'PRRT_1', rootCommentId: findingA },
+        { threadId: 'PRRT_2', rootCommentId: findingB },
+    ];
+    const thirdLineage: FindingLineage = {
+        ...extendedLineage,
+        entries: [
+            ...extendedLineage.entries,
+            {
+                findingId: findingC,
+                disposition: 'discarded',
+                replacementPr: null,
+                replacementFindingId: null,
+                reason: 'addressed elsewhere',
+            },
+        ],
+    };
+    const thirdLineageBody = renderFindingLineage(thirdLineage);
+
+    function validReceipt(overrides: Record<string, unknown> = {}) {
+        return {
+            version: 1,
+            number: oldNumber,
+            ownerOid: validOwnerOid,
+            adoptedOwnerOid: validAdoptedOid,
+            ownerPhase: 'remote-mutation-attempted',
+            ownerEpoch: 1,
+            state: 'OPEN',
+            head,
+            mergedByActorNodeId: null,
+            receiptIds: [],
+            ...overrides,
+        };
+    }
+
+    function recordReceipt(root: string, ownerOid: string, receipt: unknown) {
+        recordDeliveryRecoveryReceipt(root, oldNumber, ownerOid, receipt);
+    }
+
+    async function recoverLockForTest(root: string, ownerOid: string, getState: () => { state: string; head: string }) {
+        return runDeliverCli(['--recover-lock', String(oldNumber), '--owner', ownerOid], {
+            recovery: {
+                trustedLauncher: { primaryRoot: root, gitPath: 'git', ghPath: 'gh' },
+                authenticateAuthor: async () => ({
+                    minted: { actorNodeId: AUTHOR_BOT_NODE_ID },
+                    session: { configDir: root, env: {}, dispose: () => undefined },
+                }),
+                repositoryName: () => 'jcosta33/sourdaw',
+                ownerFenceIsLive: () => false,
+                currentOwnerFence: () => ({
+                    kind: 'pid',
+                    pid: process.pid,
+                    startedAt: 'recovery-fixture-process',
+                }),
+                readJournaledRemoteState: () => ({
+                    state: getState().state.toLowerCase(),
+                    head: getState().head,
+                    merged: false,
+                    receipts: [],
+                }),
+            },
+        });
+    }
+
+    function runSerializedWithRecovery(
+        root: string,
+        port: SupersedePullRequestPort,
+        lineage: FindingLineage,
+        recoverStaleLineageOwner?: string,
+        options: {
+            expectedHead?: string;
+            supersededParentNumber?: number;
+            parentReplacementNumber?: number;
+            serialization?: PullRequestMutationSerialization;
+        } = {}
+    ) {
+        return serializedSupersedePullRequest(
+            root,
+            {
+                oldNumber: lineage.oldPr,
+                expectedHead: options.expectedHead ?? head,
+                replacementNumber,
+                supersededParentNumber: options.supersededParentNumber,
+                parentReplacementNumber: options.parentReplacementNumber,
+                lineage,
+                authorNodeId: AUTHOR_BOT_NODE_ID,
+                port,
+                recoverStaleLineageOwner,
+            },
+            options.serialization ?? serializeFixture
+        );
+    }
+
+    function portWithComments(initialComments: IssueComment[], threads: SupersededReviewThread[], extra: Input = {}) {
+        const fixture = fakePort(extra);
+        let currentComments = [...initialComments];
+        let currentThreads = [...threads];
+        let nextId = 500;
+        const originalInspect = fixture.port.inspect;
+        fixture.port.inspect = (number) => {
+            const snapshot = originalInspect(number);
+            return number === oldNumber ? { ...snapshot, comments: currentComments } : snapshot;
+        };
+        fixture.port.inspectReviewThreads = (number) => {
+            fixture.calls.push(`threads:${number}`);
+            return number === parentNumber ? [] : currentThreads;
+        };
+        fixture.port.comment = (number, body) => {
+            fixture.calls.push(`comment:${number}:${body}`);
+            nextId += 1;
+            const created = markerComment(`IC_rec_${nextId}`, String(databaseBase + BigInt(nextId)), body);
+            currentComments = [...currentComments, created];
+            return { ...created, clientMutationId: commentClientMutationId(number, body) };
+        };
+        fixture.port.deleteComment = (id) => {
+            fixture.calls.push(`delete:${id}`);
+            if (extra.failDelete) {
+                throw new Error('delete denied');
+            }
+            currentComments = currentComments.filter((comment) => comment.id !== id);
+        };
+        return {
+            ...fixture,
+            comments: () => currentComments,
+            setComments: (next: IssueComment[]) => {
+                currentComments = [...next];
+            },
+            setThreads: (next: SupersededReviewThread[]) => {
+                currentThreads = [...next];
+            },
+            writes: () => fixture.calls.filter((call) => /^(?:comment|delete|close):/.test(call)),
+        };
+    }
+
+    it('reproduces the #5640 deadlock and recovers after deliver --recover-lock when a new finding arrives', async () => {
+        await withLockRoot(async (root) => {
+            const { port, calls, state } = fakePort();
+            let commentAttempts = 0;
+            const originalComment = port.comment;
+            port.comment = (number, body) => {
+                commentAttempts += 1;
+                if (commentAttempts === 2) {
+                    // Simulate ambiguous POST: remote persists the stale lineage comment before transport fails.
+                    originalComment(number, body);
+                    throw new Error('lineage comment transport lost');
+                }
+                return originalComment(number, body);
+            };
+            let currentThreads: SupersededReviewThread[] = defaultThreads;
+            port.inspectReviewThreads = () => {
+                calls.push(`threads:${oldNumber}`);
+                return currentThreads;
+            };
+
+            await expect(runSerialized(root, port, repairedLineage)).rejects.toThrow(/lineage comment transport lost/i);
+            const ownerOid = retainedOwner(root);
+            expect(state().state).toBe('OPEN');
+            expect(state().comments.map((comment) => comment.body)).toEqual(['old', receiptBody, lineageBody]);
+
+            await expect(recoverLockForTest(root, ownerOid, () => ({ state: state().state, head }))).resolves.toBe(0);
+            expect(
+                readPullRequestMutationLockOid(root, pullRequestMutationLockRef(oldNumber), oldNumber)
+            ).toBeUndefined();
+
+            // Finding 1002 arrives while the PR is still open.
+            currentThreads = extendedThreads;
+            const beforeOrdinaryRetry = calls.length;
+            await expect(runSerialized(root, port, extendedLineage)).rejects.toThrow(
+                'owned supersession marker is not an exact author-bot receipt'
+            );
+            expect(calls.slice(beforeOrdinaryRetry).filter((call) => /^(?:comment|delete|close):/.test(call))).toEqual(
+                []
+            );
+
+            // Recovery retry reuses receipt, posts L2 BEFORE deleting L1, deletes L1, closes PR, releases lock.
+            const recoveryStart = calls.length;
+            await expect(runSerializedWithRecovery(root, port, extendedLineage, ownerOid)).resolves.toBe(
+                'pull-request-superseded:2244:2246'
+            );
+            const recoveryCalls = calls.slice(recoveryStart);
+            const postL2Index = recoveryCalls.findIndex(
+                (call) => call === `comment:${oldNumber}:${extendedLineageBody}`
+            );
+            const deleteL1Index = recoveryCalls.findIndex((call) => call === 'delete:IC_post_2');
+            const closeIndex = recoveryCalls.findIndex((call) => call === `close:${oldNumber}`);
+            expect(postL2Index).toBeGreaterThanOrEqual(0);
+            expect(deleteL1Index).toBeGreaterThan(postL2Index);
+            expect(closeIndex).toBeGreaterThan(deleteL1Index);
+            expect(recoveryCalls.filter((call) => call.startsWith('comment:'))).toEqual([
+                `comment:${oldNumber}:${extendedLineageBody}`,
+            ]);
+            expect(recoveryCalls.filter((call) => call.startsWith('delete:'))).toEqual(['delete:IC_post_2']);
+            expect(state().state).toBe('CLOSED');
+            expect(state().comments.map((comment) => comment.body)).toEqual(['old', receiptBody, extendedLineageBody]);
+            expect(
+                readPullRequestMutationLockOid(root, pullRequestMutationLockRef(oldNumber), oldNumber)
+            ).toBeUndefined();
+            expect(recoveryCalls.at(-1)).toBe('log:pull-request-superseded:2244:2246');
+
+            // Subsequent ordinary CLOSED replay succeeds read-only.
+            const replayStart = calls.length;
+            await expect(runSerialized(root, port, extendedLineage)).resolves.toBe('pull-request-superseded:2244:2246');
+            expect(calls.slice(replayStart).filter((call) => /^(?:comment|delete|close):/.test(call))).toEqual([]);
+        });
+    });
+
+    it('recovers when a finding is removed ({1001, 1002} -> {1001})', async () => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_2', String(databaseBase + 2n), extendedLineageBody),
+                ],
+                defaultThreads
+            );
+            await expect(runSerializedWithRecovery(root, fixture.port, repairedLineage, validOwnerOid)).resolves.toBe(
+                'pull-request-superseded:2244:2246'
+            );
+            const postIndex = fixture.calls.findIndex((call) => call === `comment:${oldNumber}:${lineageBody}`);
+            const deleteIndex = fixture.calls.findIndex((call) => call === 'delete:IC_stale_2');
+            expect(postIndex).toBeGreaterThanOrEqual(0);
+            expect(deleteIndex).toBeGreaterThan(postIndex);
+            expect(fixture.comments().map((comment) => comment.body)).toEqual(['old', receiptBody, lineageBody]);
+            expect(fixture.state().state).toBe('CLOSED');
+        });
+    });
+
+    it('deletes multiple stale markers and resumes cleanly when the complete lineage already landed', async () => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                    markerComment('IC_stale_3', String(databaseBase + 3n), thirdLineageBody),
+                    markerComment('IC_complete', String(databaseBase + 4n), extendedLineageBody),
+                ],
+                extendedThreads
+            );
+            await expect(runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid)).resolves.toBe(
+                'pull-request-superseded:2244:2246'
+            );
+            expect(fixture.calls.filter((call) => call.startsWith('comment:'))).toEqual([]);
+            expect(fixture.calls.filter((call) => call.startsWith('delete:'))).toEqual([
+                'delete:IC_stale_1',
+                'delete:IC_stale_3',
+            ]);
+            expect(fixture.comments().map((comment) => comment.id)).toEqual(['IC_old', 'IC_receipt', 'IC_complete']);
+            expect(fixture.state().state).toBe('CLOSED');
+        });
+    });
+
+    it('recovers stale lineage on a stacked supersession while preserving stacked parent proof and marker', async () => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                ],
+                extendedThreads,
+                { bases: Array.from({ length: 12 }, () => parentBranch) }
+            );
+            await expect(
+                runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid, {
+                    supersededParentNumber: parentNumber,
+                })
+            ).resolves.toBe('pull-request-superseded:2244:2246');
+            const postLineageIndex = fixture.calls.findIndex(
+                (call) => call === `comment:${oldNumber}:${extendedLineageBody}`
+            );
+            const postBindingIndex = fixture.calls.findIndex((call) =>
+                call.startsWith(`comment:${oldNumber}:sourdaw-supersession-parent-v1 `)
+            );
+            const deleteIndex = fixture.calls.findIndex((call) => call === 'delete:IC_stale_1');
+            expect(postLineageIndex).toBeGreaterThanOrEqual(0);
+            expect(postBindingIndex).toBeGreaterThan(postLineageIndex);
+            expect(deleteIndex).toBeGreaterThan(postBindingIndex);
+            expect(
+                fixture.comments().some((comment) => comment.body.startsWith('sourdaw-supersession-parent-v1 '))
+            ).toBe(true);
+            expect(fixture.comments().map((comment) => comment.id)).not.toContain('IC_stale_1');
+            expect(fixture.state().state).toBe('CLOSED');
+        });
+    });
+
+    it('parses valid and invalid --recover-stale-lineage CLI forms strictly', () => {
+        const base7 = ['2244', '--head', head, '--replacement', '2246', '--lineage', '/tmp/lineage.json'];
+        const base9 = [
+            '2244',
+            '--head',
+            head,
+            '--replacement',
+            '2246',
+            '--superseded-parent',
+            '2245',
+            '--lineage',
+            '/tmp/lineage.json',
+        ];
+        const base11 = [
+            '2244',
+            '--head',
+            head,
+            '--replacement',
+            '2246',
+            '--superseded-parent',
+            '2245',
+            '--parent-replacement',
+            '2247',
+            '--lineage',
+            '/tmp/lineage.json',
+        ];
+        for (const base of [base7, base9, base11]) {
+            expect(
+                parseSupersedePullRequestArgs([...base, '--recover-stale-lineage', validOwnerOid.toUpperCase()])
+            ).toMatchObject({
+                oldNumber: 2244,
+                recoverStaleLineageOwner: validOwnerOid,
+            });
+            expect(
+                parseSupersedePullRequestArgs([...base, '--recover-stale-lineage', validSha256OwnerOid])
+            ).toMatchObject({
+                oldNumber: 2244,
+                recoverStaleLineageOwner: validSha256OwnerOid,
+            });
+        }
+        for (const invalid of [
+            [...base7, '--recover-stale-lineage'],
+            [...base7, '--recover-stale-lineage', 'not-an-oid'],
+            [...base7, '--recover-stale-lineage', 'a'.repeat(39)],
+            [...base7, '--recover-stale-lineage', validOwnerOid, '--recover-stale-lineage', validOwnerOid],
+            [
+                '2244',
+                '--head',
+                head,
+                '--replacement',
+                '2246',
+                '--recover-stale-lineage',
+                validOwnerOid,
+                '--lineage',
+                '/tmp/lineage.json',
+            ],
+        ]) {
+            expect(() => parseSupersedePullRequestArgs(invalid)).toThrow(/usage/i);
+        }
+        expect(() => parseSupersedePullRequestArgs(['--help', '--recover-stale-lineage', validOwnerOid])).toThrow(
+            '--help takes no other arguments'
+        );
+        expect(() =>
+            parseSupersedePullRequestArgs([
+                '--inspect-parent-completion',
+                '--parent-pr',
+                String(parentNumber),
+                '--expected-head',
+                parentHead,
+                '--replacement',
+                String(replacementNumber),
+                '--recover-stale-lineage',
+                validOwnerOid,
+            ])
+        ).toThrow('inspection arguments');
+    });
+
+    it('wires --recover-stale-lineage through runSupersedePullRequestCli', async () => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                ],
+                extendedThreads
+            );
+            const lineagePath = join(root, 'lineage.json');
+            writeFileSync(lineagePath, JSON.stringify(extendedLineage));
+            const nativeSerialize = withPullRequestMutationLock;
+            const dispose = vi.fn();
+            vi.spyOn(githubIdentity, 'originMainBlob').mockReturnValue(
+                readFileSync(join(import.meta.dirname, '../supersedePullRequest.ts'), 'utf8')
+            );
+            vi.spyOn(githubIdentity, 'resolvePrimaryRoot').mockReturnValue(root);
+            vi.spyOn(githubIdentity, 'authenticateRole').mockResolvedValue({
+                credentials: { appId: 'fixture', installationId: 'fixture', privateKey: '', sourcePath: root },
+                minted: { token: '', login: 'author[bot]', actorNodeId: AUTHOR_BOT_NODE_ID, permissions: {} },
+                session: { configDir: root, env: {}, dispose },
+            });
+            vi.spyOn(githubIdentity, 'spawnCapture').mockImplementation((command, args) => {
+                if (command === 'gh' && args[0] === 'repo') {
+                    return 'jcosta33/sourdaw';
+                }
+                throw new Error(`unexpected CLI command: ${command}`);
+            });
+            vi.spyOn(githubPort, 'shellPort').mockReturnValue(fixture.port);
+            vi.spyOn(mutationOwnership, 'withPullRequestMutationLock').mockImplementation(
+                (directory, number, operation) =>
+                    nativeSerialize(directory, number, operation, {
+                        ownerFence: { kind: 'pid', pid: process.pid, startedAt: 'stale-lineage-cli-fixture' },
+                    })
+            );
+            try {
+                await expect(
+                    runSupersedePullRequestCli([
+                        String(oldNumber),
+                        '--head',
+                        head,
+                        '--replacement',
+                        String(replacementNumber),
+                        '--lineage',
+                        lineagePath,
+                        '--recover-stale-lineage',
+                        validOwnerOid,
+                    ])
+                ).resolves.toBe(0);
+                expect(fixture.state().state).toBe('CLOSED');
+                expect(fixture.comments().map((comment) => comment.body)).toEqual([
+                    'old',
+                    receiptBody,
+                    extendedLineageBody,
+                ]);
+                expect(
+                    readPullRequestMutationLockOid(root, pullRequestMutationLockRef(oldNumber), oldNumber)
+                ).toBeUndefined();
+                expect(dispose).toHaveBeenCalledOnce();
+            } finally {
+                vi.restoreAllMocks();
+            }
+        });
+    });
+
+    it.each([
+        {
+            label: 'missing receipt',
+            receipt: undefined,
+            message: /requires a recorded deliver --recover-lock receipt/i,
+        },
+        {
+            label: 'prepared phase',
+            receipt: validReceipt({ ownerPhase: 'prepared' }),
+            message: /remote-mutation-attempted/i,
+        },
+        { label: 'CLOSED receipt', receipt: validReceipt({ state: 'CLOSED' }), message: /OPEN lock recovery receipt/i },
+        { label: 'moved head', receipt: validReceipt({ head: movedHead }), message: /head does not match/i },
+        { label: 'non-empty receiptIds', receipt: validReceipt({ receiptIds: [123] }), message: /delivery receipts/i },
+        {
+            label: 'wrong PR number',
+            receipt: validReceipt({ number: oldNumber + 1 }),
+            message: /does not match owner/i,
+        },
+        { label: 'extra receipt key', receipt: validReceipt({ extra: true }), message: /unexpected keys/i },
+        {
+            label: 'non-null merge actor',
+            receipt: validReceipt({ mergedByActorNodeId: AUTHOR_BOT_NODE_ID }),
+            message: /merge actor/i,
+        },
+        { label: 'zero ownerEpoch', receipt: validReceipt({ ownerEpoch: 0 }), message: /owner epoch/i },
+        { label: 'malformed array receipt', receipt: [], message: /malformed/i },
+    ])('refuses recovery without writes on invalid receipt: $label', async ({ receipt, message }) => {
+        await withLockRoot(async (root) => {
+            if (receipt !== undefined) {
+                recordReceipt(root, validOwnerOid, receipt);
+            }
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                ],
+                extendedThreads
+            );
+            await expect(runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid)).rejects.toThrow(
+                message
+            );
+            expect(fixture.writes()).toEqual([]);
+        });
+    });
+
+    it('refuses recovery without writes while the per-PR lock is still held', async () => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                ],
+                extendedThreads
+            );
+            await serializeFixture(root, oldNumber, async () => {
+                await expect(
+                    runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid)
+                ).rejects.toThrow(/already being delivered/i);
+                expect(fixture.writes()).toEqual([]);
+            });
+        });
+    });
+
+    it.each([
+        {
+            label: 'CLOSED pull request',
+            initialState: 'CLOSED',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /requires an open pull request/i,
+        },
+        {
+            label: 'unchanged finding set with different disposition',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment(
+                    'IC_same_ids',
+                    String(databaseBase + 2n),
+                    renderFindingLineage({
+                        ...repairedLineage,
+                        entries: [
+                            {
+                                findingId: findingA,
+                                disposition: 'discarded',
+                                replacementPr: null,
+                                replacementFindingId: null,
+                                reason: 'different disposition for same finding',
+                            },
+                        ],
+                    })
+                ),
+            ],
+            threads: defaultThreads,
+            lineage: repairedLineage,
+            message: /still covers the current finding set/i,
+        },
+        {
+            label: 'unchanged exact lineage marker',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_same_exact', String(databaseBase + 2n), lineageBody),
+            ],
+            threads: defaultThreads,
+            lineage: repairedLineage,
+            message: /has no stale finding lineage marker to recover/i,
+        },
+        {
+            label: 'missing exact supersession receipt',
+            initialState: 'OPEN',
+            comments: () => [oldComment, markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody)],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /requires an existing exact supersession receipt/i,
+        },
+        {
+            label: 'no stale lineage present',
+            initialState: 'OPEN',
+            comments: () => [oldComment, markerComment('IC_receipt', String(databaseBase + 1n), receiptBody)],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /has no stale finding lineage marker to recover/i,
+        },
+        {
+            label: 'stale lineage with wrong oldPr',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment(
+                    'IC_wrong_old',
+                    String(databaseBase + 2n),
+                    renderFindingLineage({ ...repairedLineage, oldPr: oldNumber + 1 })
+                ),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /owned supersession marker is not an exact author-bot receipt/i,
+        },
+        {
+            label: 'stale lineage with wrong replacementPr',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment(
+                    'IC_wrong_repl',
+                    String(databaseBase + 2n),
+                    renderFindingLineage({
+                        ...repairedLineage,
+                        replacementPr: replacementNumber + 1,
+                        entries: [{ ...repairedEntry, replacementPr: replacementNumber + 1 }],
+                    })
+                ),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /owned supersession marker is not an exact author-bot receipt/i,
+        },
+        {
+            label: 'non-canonical stale lineage body',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_edited', String(databaseBase + 2n), `${lineageBody}\nextra`),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /owned supersession marker is not an exact author-bot receipt/i,
+        },
+        {
+            label: 'malformed stale lineage JSON',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_malformed', String(databaseBase + 2n), 'sourdaw-lineage-v1 {not-json'),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /owned supersession marker is not an exact author-bot receipt/i,
+        },
+        {
+            label: 'User-typed stale comment',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_user', String(databaseBase + 2n), lineageBody, 'User'),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /owned supersession marker is not an exact author-bot receipt/i,
+        },
+        {
+            label: 'non-decimal fullDatabaseId on stale comment',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_bad_dbid', 'not-decimal', lineageBody),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /owned supersession marker is not an exact author-bot receipt/i,
+        },
+        {
+            label: 'unrelated author-Bot comment alongside stale lineage',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                markerComment('IC_unrelated', String(databaseBase + 3n), 'unrelated bot note'),
+            ],
+            threads: extendedThreads,
+            lineage: extendedLineage,
+            message: /owned supersession marker is not an exact author-bot receipt/i,
+        },
+        {
+            label: 'incomplete replacement lineage',
+            initialState: 'OPEN',
+            comments: () => [
+                oldComment,
+                markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+            ],
+            threads: extendedThreads,
+            lineage: repairedLineage,
+            message: /no entry for finding 1002/i,
+        },
+    ])('refuses recovery without writes for $label', async ({ initialState, comments, threads, lineage, message }) => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(comments(), threads, { initialState });
+            await expect(runSerializedWithRecovery(root, fixture.port, lineage, validOwnerOid)).rejects.toThrow(
+                message
+            );
+            expect(fixture.writes()).toEqual([]);
+        });
+    });
+
+    it('preserves stale L1 and retains the lock when posting replacement L2 throws ambiguously', async () => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                ],
+                extendedThreads
+            );
+            const originalComment = fixture.port.comment;
+            fixture.port.comment = (number, body) => {
+                originalComment(number, body);
+                throw new Error('ambiguous L2 post');
+            };
+            await expect(runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid)).rejects.toThrow(
+                /ambiguous L2 post[\s\S]*preserved lock owner/i
+            );
+            expect(fixture.calls.filter((call) => call.startsWith('delete:'))).toEqual([]);
+            expect(fixture.comments().some((comment) => comment.id === 'IC_stale_1')).toBe(true);
+            expect(retainedOwner(root)).toBeDefined();
+        });
+    });
+
+    it.each(['new-finding', 'moved-head'] as const)(
+        'rolls back only newly posted L2 and releases the lock when %s arrives before stale L1 deletion',
+        async (change) => {
+            await withLockRoot(async (root) => {
+                recordReceipt(root, validOwnerOid, validReceipt());
+                const fixture = portWithComments(
+                    [
+                        oldComment,
+                        markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                        markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                    ],
+                    extendedThreads
+                );
+                let l2Posted = false;
+                const originalComment = fixture.port.comment;
+                fixture.port.comment = (number, body) => {
+                    const result = originalComment(number, body);
+                    l2Posted = true;
+                    if (change === 'new-finding') {
+                        fixture.setThreads([...extendedThreads, { threadId: 'PRRT_3', rootCommentId: findingC }]);
+                    }
+                    return result;
+                };
+                if (change === 'moved-head') {
+                    const originalInspect = fixture.port.inspect;
+                    fixture.port.inspect = (number) => {
+                        const snapshot = originalInspect(number);
+                        if (number === oldNumber && l2Posted) {
+                            return { ...snapshot, head: movedHead };
+                        }
+                        return snapshot;
+                    };
+                }
+                const expectedError = change === 'new-finding' ? /finding set changed/i : /head moved/i;
+                await expect(
+                    runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid)
+                ).rejects.toThrow(expectedError);
+                expect(fixture.calls.filter((call) => call.startsWith('delete:'))).toEqual(['delete:IC_rec_501']);
+                expect(fixture.comments().map((comment) => comment.id)).toEqual(['IC_old', 'IC_receipt', 'IC_stale_1']);
+                expect(
+                    readPullRequestMutationLockOid(root, pullRequestMutationLockRef(oldNumber), oldNumber)
+                ).toBeUndefined();
+            });
+        }
+    );
+
+    it('preserves L2 as durable evidence and retains the lock when deleting stale L1 fails, then recovers cleanly', async () => {
+        await withLockRoot(async (root) => {
+            recordReceipt(root, validOwnerOid, validReceipt());
+            const fixture = portWithComments(
+                [
+                    oldComment,
+                    markerComment('IC_receipt', String(databaseBase + 1n), receiptBody),
+                    markerComment('IC_stale_1', String(databaseBase + 2n), lineageBody),
+                ],
+                extendedThreads
+            );
+            let failOnce = true;
+            const originalDelete = fixture.port.deleteComment;
+            fixture.port.deleteComment = (id) => {
+                if (failOnce) {
+                    failOnce = false;
+                    fixture.calls.push(`delete:${id}`);
+                    throw new Error('stale delete transport lost');
+                }
+                originalDelete(id);
+            };
+            const firstAttempt = runSerializedWithRecovery(root, fixture.port, extendedLineage, validOwnerOid);
+            await expect(firstAttempt).rejects.toThrow(
+                /stale delete transport lost[\s\S]*stale finding lineage cleanup was attempted; preserving supersession markers as durable evidence/i
+            );
+            const secondOwnerOid = retainedOwner(root);
+            await expect(firstAttempt).rejects.toThrow(
+                `pnpm deliver --recover-lock ${oldNumber} --owner ${secondOwnerOid}`
+            );
+            expect(fixture.comments().map((comment) => comment.body)).toEqual([
+                'old',
+                receiptBody,
+                lineageBody,
+                extendedLineageBody,
+            ]);
+
+            await expect(
+                recoverLockForTest(root, secondOwnerOid, () => ({ state: fixture.state().state, head }))
+            ).resolves.toBe(0);
+            const retryStart = fixture.calls.length;
+            await expect(runSerializedWithRecovery(root, fixture.port, extendedLineage, secondOwnerOid)).resolves.toBe(
+                'pull-request-superseded:2244:2246'
+            );
+            const retryCalls = fixture.calls.slice(retryStart);
+            expect(retryCalls.filter((call) => call.startsWith('comment:'))).toEqual([]);
+            expect(retryCalls.filter((call) => call.startsWith('delete:'))).toEqual(['delete:IC_stale_1']);
+            expect(fixture.comments().map((comment) => comment.body)).toEqual([
+                'old',
+                receiptBody,
+                extendedLineageBody,
+            ]);
+            expect(fixture.state().state).toBe('CLOSED');
+            expect(
+                readPullRequestMutationLockOid(root, pullRequestMutationLockRef(oldNumber), oldNumber)
+            ).toBeUndefined();
+        });
     });
 });
