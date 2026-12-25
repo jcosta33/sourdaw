@@ -2,8 +2,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
-import { toggleLaneCollapsed } from '#/modules/Automation/useCases';
+import { addAutomationLane, toggleLaneCollapsed } from '#/modules/Automation/useCases';
+import { executeUserAppActionBatch } from '#/modules/Command/useCases';
 
+import { getAutomatableParams } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
 vi.mock('#/utils/Styles/cn', () => ({
@@ -85,6 +87,17 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
     toggleLaneCollapsed: vi.fn(),
 }));
 
+const mockTrackStore = vi.hoisted(() => ({ value: { tracks: [] as unknown[] } }));
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
+    trackStore: mockTrackStore,
+}));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppActionBatch: vi.fn(() => Promise.resolve()),
+}));
+
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     setAutomationMode: vi.fn(),
@@ -105,6 +118,11 @@ describe('TrackAutomationSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(useStore).mockReturnValue({ lanes: [] });
+        mockTrackStore.value = { tracks: [] };
+        vi.mocked(getAutomatableParams).mockReturnValue([
+            { id: 'volume', name: 'Volume', min: 0, max: 2 },
+            { id: 'pan', name: 'Pan', min: -1, max: 1 },
+        ]);
     });
 
     it('should render without crashing', () => {
@@ -181,5 +199,56 @@ describe('TrackAutomationSection', () => {
         const modeControl = screen.getByTestId('mode-control');
         expect(modeControl).toHaveAttribute('data-mode', 'read');
         expect(modeControl).toHaveAttribute('data-count', '0');
+    });
+
+    it('batches a missing built-in device base value with addAutomationLane', () => {
+        vi.mocked(getAutomatableParams).mockReturnValue([
+            { id: 'dutch-oven-1:decay_eq_2', name: 'Proof Chamber → Decay EQ Mid', min: 0.25, max: 4 },
+        ]);
+        mockTrackStore.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    frozen: false,
+                    devices: [
+                        {
+                            id: 'dutch-oven-1',
+                            name: 'Proof Chamber',
+                            type: 'dutch-oven',
+                            bypassed: false,
+                            parameterValues: { mix: 1 },
+                        },
+                    ],
+                },
+            ],
+        };
+
+        render(<TrackAutomationSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add Proof Chamber → Decay EQ Mid' }));
+
+        expect(addAutomationLane).not.toHaveBeenCalled();
+        expect(executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({
+                    type: 'setDeviceParameter',
+                    payload: expect.objectContaining({
+                        deviceId: 'dutch-oven-1',
+                        paramId: 'decay_eq_2',
+                        value: 1,
+                        expectedValuePresent: false,
+                        automationRecordingPolicy: 'suppressed',
+                    }),
+                }),
+                {
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: 'track-1',
+                        parameterId: 'dutch-oven-1:decay_eq_2',
+                        parameterName: 'Proof Chamber → Decay EQ Mid',
+                    },
+                },
+            ],
+            expect.objectContaining({ groupLabel: expect.any(String) })
+        );
     });
 });
