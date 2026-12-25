@@ -15,7 +15,6 @@ import {
     GLUTEN_TOPOLOGY_OWNED_CONTROLS,
     GLUTEN_UNRENDERED_PARAMS,
     glutenBlendStage,
-    glutenCardNotice,
     glutenControlGate,
     glutenStageTwoOptionGate,
 } from '../GlutenTopologyGating';
@@ -788,23 +787,6 @@ describe('glutenControlGate', () => {
         // And it is the tail of the explanation, so a `title` reader gets it too.
         const gate = glutenControlGate({ patch: diode, paramKey: 'knee', controlLabel: 'Knee' });
         expect(gate.explanation?.endsWith(gate.remedy ?? '')).toBe(true);
-    });
-
-    it('builds one card line from the controls it is given', () => {
-        const gates = ['knee', 'range'].map((paramKey) =>
-            glutenControlGate({ patch: diode, paramKey: paramKey as keyof GlutenPatch, controlLabel: 'x' })
-        );
-        const notice = glutenCardNotice({ labels: ['Knee', 'Range'], gates });
-
-        // Both names, and the remedy they share stated once rather than twice.
-        expect(notice).toBe('Knee and Range do nothing here. Choose VCA to use them.');
-
-        expect(
-            glutenCardNotice({
-                labels: ['Threshold'],
-                gates: [glutenControlGate({ patch: diode, paramKey: 'threshold', controlLabel: 'Threshold' })],
-            })
-        ).toBeNull();
     });
 
     it('refuses only the primary’s own chip in the Stage-two chooser', () => {

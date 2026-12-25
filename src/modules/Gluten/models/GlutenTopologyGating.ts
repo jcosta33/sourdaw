@@ -409,9 +409,7 @@ export type GlutenControlGate = {
     /**
      * The move that brings this control back, as one imperative sentence.
      *
-     * The last clause of `explanation`, exposed separately so an owning card can
-     * print it once for a whole group instead of hiding it in a `title` that no
-     * keyboard or touch gesture triggers.
+     * The last clause of `explanation`, on its own.
      *
      * `null` only when the control is live, or — defensively — when no live
      * configuration exists for it. Every censused parameter has at least one
@@ -419,7 +417,7 @@ export type GlutenControlGate = {
      * handled rather than asserted.
      */
     readonly remedy: string | null;
-    /** The types that hear a control the chosen type does not, so a card can offer one choice for several. */
+    /** The types that hear a control the chosen type does not. */
     readonly choices?: readonly GlutenTopology[];
 };
 
@@ -602,55 +600,4 @@ export function glutenStageTwoOptionGate({
         explanation: `${label} is already the primary type. ${remedy}`,
         remedy,
     };
-}
-
-export type GlutenCardNoticeInput = {
-    readonly labels: readonly string[];
-    readonly gates: readonly GlutenControlGate[];
-};
-
-/**
- * One visible line for a card, naming its inert controls and how to get them
- * back — or `null` when nothing in the card is refused.
- *
- * `title` is the wrong and only channel a disabled control had: it has no
- * keyboard trigger and no touch trigger, so a sighted keyboard user could not
- * read an explanation a screen-reader user hears in full. This puts the same
- * information on the page. `title` stays as the per-control detail, because a
- * card line cannot carry seventeen separate reasons.
- *
- * Remedies are not repeated: controls gated by type share one choice that brings
- * them all back where there is one, and any other remedy is stated once.
- */
-export function glutenCardNotice({ labels, gates }: GlutenCardNoticeInput): string | null {
-    const inert = gates
-        .map((gate, index) => ({ gate, label: labels[index] ?? '' }))
-        .filter((entry) => entry.gate.isInert);
-    if (inert.length === 0) {
-        return null;
-    }
-
-    const names = [...new Set(inert.map((entry) => entry.label))];
-    const verb = names.length === 1 ? 'does' : 'do';
-    return `${joinWithAnd(names)} ${verb} nothing here. ${cardRemedies(inert.map((entry) => entry.gate))}`.trim();
-}
-
-function cardRemedies(inert: readonly GlutenControlGate[]): string {
-    const typeGated = inert.filter((gate) => gate.choices !== undefined);
-    const shared = GLUTEN_TOPOLOGIES.filter((type) => typeGated.every((gate) => gate.choices?.includes(type)));
-    const isShared = typeGated.length > 1 && shared.length > 0;
-
-    const unshared = isShared ? inert.filter((gate) => gate.choices === undefined) : inert;
-    const remedies = [...new Set(unshared.map((gate) => gate.remedy).filter((remedy) => remedy !== null))];
-    if (isShared) {
-        remedies.unshift(chooseSentence(shared, 'to use them'));
-    }
-    return remedies.join(' ');
-}
-
-function joinWithAnd(labels: readonly string[]): string {
-    if (labels.length <= 1) {
-        return labels[0] ?? '';
-    }
-    return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1) ?? ''}`;
 }
