@@ -53,13 +53,13 @@ line.
 - Gap, the space behind and between sheets: flat, pure `#000` in the dark theme, with no glow,
   gradient, or tint.
 - Sheet, a panel, bar, strip, dialog, or menu: a quiet top-to-bottom tone from
-  `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel, thick frame, or
-  drop shadow. Menus and dialogs are the same metal, separated by the dark around them rather than
-  a lighter tone.
-- Raised, a header, selected row, or lip pressed up out of the same sheet: the same metal, at most
+  `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel or thick frame.
+  Only floating sheets carry a drop shadow, through `--shadow-sheet-*`. Menus and dialogs are the
+  same metal, separated by the dark around them rather than a lighter tone.
+- Raised, a header or lip pressed up out of the same sheet: the same metal, at most
   one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
   of metal colour.
-- Inlay, a screen, field, tab list, device tile, meter, or key slot: true black to
+- Inlay, a screen, field, tab list, device tile, meter, key slot, or selected row pressed in: true black to
   `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
 - Detached, knob, fader, slider, and switch caps only: their own metal, lit from above, casting a
   short dark shadow.
@@ -184,11 +184,10 @@ Verify with: `manual` — confirm the UI and mono font stacks, the size steps, t
 
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
-done well (shared sheet and inlay edges via `@utility`), and a pointer to the not-implemented and
-needs-refactoring items. The main groups of shared styles that do not yet meet AC-003 are listed in
-`docs/design-system.md`.
+done well (shared sheet and inlay edges via `@utility`), where the code does not yet meet AC-003 (the main
+groups are listed in `docs/design-system.md`), and a pointer to the not-implemented and needs-refactoring items.
 
-Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory, and that each entry in the list in `docs/design-system.md` is still true
+Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, the AC-003 gap, and a pointer to the gap inventory, and that each entry in the list in `docs/design-system.md` is still true
 
 ### AC-016 — Level meters follow the named ballistics
 
@@ -260,12 +259,12 @@ Verify with: `manual` — confirm the border-tier and signal/state colors resolv
 ### AC-023 — Skeuomorphic surfaces carry the anti-banding and motion recipe details
 
 Skeuomorphic surfaces must layer a noise texture at 2–3% opacity over solid dark colors to prevent
-color banding, use a 3–5px border-radius, and apply 150–300ms easing transitions on hover
+color banding, use a 4–6px border-radius, and apply 150–300ms easing transitions on hover
 states.
 
 No shared noise layer exists yet, and not every surface uses that radius.
 
-Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 3–5px border-radius, and the 150–300ms hover transition are present
+Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 4–6px border-radius, and the 150–300ms hover transition are present
 
 ## Open questions
 

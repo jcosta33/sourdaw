@@ -101,7 +101,7 @@ describe('a key that is one of several', () => {
         }
     );
 
-    it('draws a chosen radio chip pressed in, without a lamp', () => {
+    it('lies a chosen radio chip flat on the choice fill, with its foot and no lamp', () => {
         render(
             <DawPluginChip role="radio" aria-checked active tone="amber">
                 Keys
@@ -109,12 +109,14 @@ describe('a key that is one of several', () => {
         );
         const chip = screen.getByRole('radio');
 
-        expect(chip).toHaveClass('daw-key-on', 'text-choice');
+        expect(chip).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+        expect(chip).not.toHaveClass('daw-key-on');
+        expect(chip).not.toHaveClass('daw-key');
         expect(chip).not.toHaveAttribute('aria-pressed');
         expect(chip.className).not.toContain('--key-light');
     });
 
-    it('draws the other radio chips in the quiet choice colour until the pointer is over one', () => {
+    it('draws the other radio chips as a bare label, lit with the half fill when the pointer is over one', () => {
         render(
             <DawPluginChip role="radio" aria-checked={false} active={false} tone="amber">
                 Keys
@@ -122,8 +124,9 @@ describe('a key that is one of several', () => {
         );
         const chip = screen.getByRole('radio');
 
-        expect(chip).toHaveClass('daw-key', 'text-choice-idle');
+        expect(chip).toHaveClass('daw-ghost-edge', 'text-choice-idle');
         expect(chip).not.toHaveClass('text-text-secondary');
-        expect(chip).toHaveClass('hover:text-text-primary');
+        expect(chip).not.toHaveClass('daw-key');
+        expect(chip).toHaveClass('hover:bg-choice-fill-hover', 'hover:text-text-primary');
     });
 });

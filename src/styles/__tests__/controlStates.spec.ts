@@ -14,7 +14,6 @@ import { render, screen } from '@testing-library/react';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Button } from '#/components/ui/button';
 
 import { utilityBody } from '../testing/controlSurfaces';
@@ -64,6 +63,7 @@ const css = compiler.build([
     ...thumbRings,
     ...outlineDroppers,
     ...focusOutlines,
+    'daw-forced-on',
     'daw-knob-cap',
     'daw-brass',
     'daw-led',
@@ -103,6 +103,26 @@ describe('control states', () => {
         expect(forced).toMatch(/(?:border-color:|border: 1px solid) Highlight;/u);
         // After the shorthand, which would put the foot back to 1px.
         expect(forced).toMatch(/Highlight;\s*border-bottom: 3px solid Highlight;/u);
+    });
+
+    // The foot is drawn over the item's bottom, so the item's own border keeps its width and no other item changes.
+    it('draws the selected foot as an absolute bar over the item under forced colours', () => {
+        const foot = stylesheetRules().find(
+            ({ selector, conditional }) =>
+                selector === '.daw-forced-on::after' && conditional.some((prelude) => prelude.includes('forced-colors'))
+        );
+        const declared = (property: string): string | undefined =>
+            foot?.declarations.find((declaration) => declaration.property === property)?.value;
+
+        expect(declared('position')).toBe('absolute');
+        expect(declared('bottom')).toBe('0');
+        expect(declared('height')).toBe('3px');
+        expect(declared('background-color')).toBe('Highlight');
+    });
+
+    // The foot is absolutely positioned, so the chosen row must be its containing block under forced colours.
+    it('makes the chosen row the containing block of its foot under forced colours', () => {
+        expect(css).toMatch(/@media \(forced-colors: active\) \{\s*\.daw-forced-on \{\s*position: relative;/u);
     });
 
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
@@ -148,7 +168,6 @@ describe('chosen one of several under forced colours', () => {
     it.each([
         ['radio', 'radio', 'aria-checked:daw-key-on', createElement(Button, { role: 'radio', 'aria-checked': true })],
         ['tab', 'tab', 'aria-selected:daw-key-on', createElement(Button, { role: 'tab', 'aria-selected': true })],
-        ['radio chip', 'radio', 'daw-key-on', createElement(DawPluginChip, { role: 'radio', active: true }, 'Keys')],
     ])('gives a chosen %s the thick foot', (_, role, className, element) => {
         render(element);
 

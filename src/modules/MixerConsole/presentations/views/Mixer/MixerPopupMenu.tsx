@@ -21,7 +21,7 @@ export const MixerPopupMenu = ({
 }: MixerPopupMenuProps): ReactElement => (
     <div
         className={cn(
-            'daw-floating-surface z-50 min-w-[160px] rounded-md py-1',
+            'daw-floating-surface z-50 min-w-[160px] rounded-lg py-1',
             position === 'fixed' ? 'fixed' : 'absolute',
             className
         )}

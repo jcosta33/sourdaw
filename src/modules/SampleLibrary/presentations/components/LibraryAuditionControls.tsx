@@ -67,7 +67,7 @@ export const LibraryAuditionControls = ({
                     step={1}
                     value={Math.round(gain * 100)}
                     aria-valuetext={gain === 0 ? 'Silent' : `${Math.round(gain * 100)}%`}
-                    className="min-w-0 flex-1 accent-accent-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-cyan"
+                    className="min-w-0 flex-1 accent-accent-cyan focus-visible:outline focus-visible:outline-1 focus-visible:outline-ring"
                     onChange={(event) => onGainChange(Number(event.currentTarget.value) / 100)}
                 />
                 <span aria-hidden="true">{gain === 0 ? 'Silent' : `${Math.round(gain * 100)}%`}</span>

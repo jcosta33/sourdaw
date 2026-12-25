@@ -122,9 +122,8 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     return (
         <DawPanelSurface tone="dock" style={style} role="region" aria-label="Mixer panel">
             <DawHeaderBand
-                className="rounded-none px-3 py-1.5"
                 title={`Mixer - ${channelTracks.length} channels`}
-                titleClassName="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider"
+                tone="strong"
                 actions={
                     <Row gap={1}>
                         <Button

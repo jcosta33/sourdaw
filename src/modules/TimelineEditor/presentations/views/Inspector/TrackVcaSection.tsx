@@ -106,7 +106,7 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
         <div>
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="VCA Track"
                 actions={
                     <Tooltip>
@@ -128,7 +128,7 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement |
                 <SurfaceCard>
                     <Row gap={2}>
                         <DawCompactSelect
-                            className="flex-1 border-border"
+                            className="flex-1"
                             value={track.vcaGroupId ?? ''}
                             onChange={(event) => assignTrackToVca(track, event.target.value)}
                             aria-label="VCA track"

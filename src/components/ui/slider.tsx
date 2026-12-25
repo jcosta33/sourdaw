@@ -169,7 +169,7 @@ function SliderThumbNode({
             <span
                 aria-hidden="true"
                 className={cn(
-                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-hover/thumb:ring-2 group-hover/thumb:ring-accent-cyan/25 group-focus-visible/thumb:outline-hidden group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
+                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-hover/thumb:ring-2 group-hover/thumb:ring-accent-cyan/25 group-focus-visible/thumb:outline-1 group-focus-visible/thumb:outline-offset-1 group-focus-visible/thumb:outline-ring',
                     'shrink-0',
                     // The cap turns with the slider, and its line turns with it.
                     vertical ? 'daw-cap-line-lying h-3 w-3.5' : 'h-3.5 w-3',
@@ -184,7 +184,7 @@ function SliderThumbNode({
             {isEditing ? (
                 <input
                     autoFocus
-                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring"
+                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded-lg px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring"
                     value={editVal}
                     onChange={(changeEvent) => setEditVal(changeEvent.target.value)}
                     onBlur={() => setIsEditing(false)}

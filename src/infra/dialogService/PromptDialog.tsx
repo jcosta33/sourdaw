@@ -77,18 +77,12 @@ export const PromptDialog = (): ReactElement => {
                     }}
                     overlayClassName={DIALOG_SERVICE_LAYER}
                     className={cn(
-                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg border border-border bg-surface-raised p-4 shadow-xl',
+                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg bg-surface-raised p-4',
                         DIALOG_SERVICE_LAYER
                     )}
                 >
-                    {pending.title ? (
-                        <DialogTitle className="mb-2 text-sm font-semibold text-foreground">
-                            {pending.title}
-                        </DialogTitle>
-                    ) : null}
-                    <DialogDescription className="text-xs text-foreground/90 leading-relaxed">
-                        {pending.message}
-                    </DialogDescription>
+                    {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
+                    <DialogDescription>{pending.message}</DialogDescription>
                     <Input
                         ref={inputRef}
                         value={value}

@@ -61,10 +61,11 @@ export const CrumbsModeStrip = ({
         {MODES.map(({ id, label }) => (
             <DawPluginChip
                 key={id}
+                choice
                 active={mode === id}
                 tone="lavender"
                 caps={false}
-                className="focus-visible:ring-2 focus-visible:ring-border-focus"
+                className="focus-visible:ring-1 focus-visible:ring-border-focus"
                 onClick={() => onModeChange(id)}
             >
                 {label}

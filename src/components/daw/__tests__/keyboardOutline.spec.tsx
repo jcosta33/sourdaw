@@ -34,13 +34,13 @@ const controls: [string, () => ReactElement, string, string][] = [
         'Fader',
         () => <Fader value={0} onChange={noop} />,
         '[data-role="fader-cap"] > div',
-        'group-focus-visible:outline-hidden',
+        'group-focus-visible:outline-1',
     ],
     [
         'Slider thumb',
         () => <Slider defaultValue={[50]} aria-label="Level" />,
         '[data-slot="slider-thumb"] > span',
-        'group-focus-visible/thumb:outline-hidden',
+        'group-focus-visible/thumb:outline-1',
     ],
 ];
 

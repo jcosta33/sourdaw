@@ -8,6 +8,8 @@ import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createRenderCancelSource } from './createRenderCancelSource';
 import { renderInSegments } from './renderInSegments';
 import { type resolveOfflineMixPlan } from './resolveOfflineMixPlan';
+import { scheduleDynamicsWarmupAttackRelease } from './scheduleDynamicsWarmupAttackRelease';
+import { scheduleDynamicsWarmupRestore } from './scheduleDynamicsWarmupRestore';
 import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
@@ -77,6 +79,10 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
         renderContext;
     const projections = buildScheduleProjections(renderContext);
     const { trackStripsById, sendAutomationParamsByTrack, deviceEntriesByTrack } = graph;
+    const warmupDelaySeconds = plan.dynamicsWarmupFrameCount / offlineCtx.sampleRate;
+    if (warmupDelaySeconds > 0) {
+        scheduleDynamicsWarmupRestore(deviceEntriesByTrack, warmupDelaySeconds);
+    }
     const pendingWorkletEvents: PendingWorkletEvent[] = [];
     let scheduled = 0;
     // Schedule the tracks that can still reach the mix — audible ones plus the
@@ -117,6 +123,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             // Dedicated `vcaGainNode` sits in series after `faderNode`, so the
             // member's gain lane drives `faderNode` without folding VCA in.
             vcaMultiplier: 1,
+            warmupDelaySeconds,
             abortSignal,
         });
 
@@ -134,7 +141,12 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
         changes,
         projectPpqEndpoints,
         sampleRate: offlineCtx.sampleRate,
+        warmupDelaySeconds,
     });
+
+    if (warmupDelaySeconds > 0) {
+        scheduleDynamicsWarmupAttackRelease(deviceEntriesByTrack);
+    }
 
     // Register all worklet note suspend points ONCE after all tracks are scheduled.
     // This prevents duplicate suspend() calls when multiple tracks target the same frame.

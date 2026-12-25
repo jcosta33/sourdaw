@@ -39,26 +39,44 @@ describe('DawPickerRow', () => {
     });
 
     describe('active vs inactive styling', () => {
-        it('applies the active border/background class when active is true', () => {
-            render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
+        it('applies the active pick-one classes when active is true', () => {
+            render(<DawPickerRow selection="pick-one" heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('border-white/16');
-            expect(button.className).toContain('bg-white/[0.04]');
+            expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+            expect(button).not.toHaveClass('text-choice-idle');
+            expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
+            expect(button).not.toHaveClass('hover:text-choice');
+            expect(button).not.toHaveClass('hover:bg-surface-raised/60');
+            expect(button).not.toHaveClass('hover:text-text-primary');
         });
 
-        it('applies the transparent-border hover class when active is false', () => {
-            render(<DawPickerRow heading="Item" onClick={vi.fn()} />);
+        it('applies the idle pick-one and choice hover classes when active is false', () => {
+            render(<DawPickerRow selection="pick-one" heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('border-transparent');
-            expect(button.className).toContain('hover:bg-white/[0.03]');
+            expect(button).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice');
+            expect(button).not.toHaveClass('hover:bg-surface-raised/60');
+            expect(button).not.toHaveClass('hover:text-text-primary');
+            expect(button).not.toHaveClass('daw-recess');
+            expect(button).not.toHaveClass('bg-choice-fill');
+            expect(button).not.toHaveClass('daw-forced-on');
+            expect(button).not.toHaveClass('text-choice');
+        });
+
+        it('keeps an active row with the default selection none plain: bright text, no fill and no press', () => {
+            // @ts-expect-error `active` needs a selection kind; this pins the runtime fallback for the invalid combination.
+            render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
+            const button = screen.getByRole('button', { name: 'Item' });
+            expect(button).toHaveClass('text-foreground');
+            expect(button).not.toHaveClass('bg-choice-fill');
+            expect(button).not.toHaveClass('daw-forced-on');
+            expect(button).not.toHaveClass('text-choice');
+            expect(button).not.toHaveClass('daw-recess');
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
-            render(<DawPickerRow heading="Item" className="my-custom" active onClick={vi.fn()} />);
+            render(<DawPickerRow selection="pick-one" heading="Item" className="my-custom" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('my-custom');
-            // active variant class survives the merge
-            expect(button.className).toContain('bg-white/[0.04]');
+            expect(button).toHaveClass('my-custom', 'bg-choice-fill', 'daw-forced-on', 'text-choice');
         });
     });
 
@@ -73,12 +91,12 @@ describe('DawPickerRow', () => {
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('px-3 py-2');
             expect(button.className).not.toContain('px-2 py-1.5');
-            expect(screen.getByText('Item').className).toContain('text-[11px]');
+            expect(screen.getByText('Item').className).toContain('text-xs');
         });
 
         it('uses the smaller heading text size when compact is true', () => {
             render(<DawPickerRow heading="Item" compact onClick={vi.fn()} />);
-            expect(screen.getByText('Item').className).toContain('text-[10px]');
+            expect(screen.getByText('Item').className).toContain('text-caption');
         });
     });
 
@@ -102,18 +120,18 @@ describe('DawPickerRow', () => {
             expect(screen.queryByTestId('end')).toBeNull();
         });
 
-        it('renders the description with a tight leading/tracked muted style when provided (compact)', () => {
+        it('renders the description in tertiary caption text with tight leading when provided (compact)', () => {
             render(<DawPickerRow heading="Item" description="Detail" onClick={vi.fn()} />);
             const desc = screen.getByText('Detail');
-            expect(desc.className).toContain('text-muted-foreground/65');
+            expect(desc.className).toContain('text-text-tertiary');
             expect(desc.className).toContain('leading-tight');
-            // compact=true → text-[9px]
-            expect(desc.className).toContain('text-[9px]');
+            // the caption size applies at both densities
+            expect(desc.className).toContain('text-caption');
         });
 
-        it('uses the larger description text size when compact is false', () => {
+        it('uses the caption description size when compact is false', () => {
             render(<DawPickerRow heading="Item" description="Detail" compact={false} onClick={vi.fn()} />);
-            expect(screen.getByText('Detail').className).toContain('text-[10px]');
+            expect(screen.getByText('Detail').className).toContain('text-caption');
         });
 
         it('does not render a description node when omitted', () => {
