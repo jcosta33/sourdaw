@@ -916,6 +916,12 @@ describe('what marks the column’s state', () => {
         expect(second).not.toHaveClass('bg-choice-fill');
     });
 
+    it('keeps the rows 1px free of the display’s edge', () => {
+        render(<Rig />);
+
+        expect(screen.getByRole('list').parentElement).toHaveClass('daw-screen', 'p-px');
+    });
+
     it('fills and marks the chosen macro only', () => {
         render(<Rig />);
 
