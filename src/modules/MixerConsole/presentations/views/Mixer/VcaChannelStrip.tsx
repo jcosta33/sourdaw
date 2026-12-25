@@ -200,7 +200,7 @@ export const VcaChannelStrip = ({
                 'border border-border-soft border-t-[var(--color-light-edge)] shadow-[0_1px_2px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.03)]',
                 isSelected && 'ring-1 ring-ring border-transparent',
                 getHiddenChannelClass(track.hidden),
-                'outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'
+                'outline-none focus-visible:ring-1 focus-visible:ring-border-focus'
             )}
             onClick={actions.select}
             onKeyDown={(event) => handleRovingRowKeyDown(event, 'horizontal', actions.select)}

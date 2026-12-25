@@ -264,6 +264,29 @@ function fakeGitHub(input: {
             return JSON.stringify({ state: 'OPEN', headRefOid: liveHead, baseRefOid: base, labels: [] });
         }
         if (args[0] === 'api' && args[1] === 'graphql') {
+            if (args.some((arg) => arg.includes('baseRef'))) {
+                return JSON.stringify({
+                    data: {
+                        repository: {
+                            nameWithOwner: 'jcosta33/sourdaw',
+                            pullRequest: {
+                                number,
+                                state: 'OPEN',
+                                headRefName: 'agent/stack-rule',
+                                headRefOid: liveHead,
+                                baseRefName: 'main',
+                                baseRefOid: base,
+                                baseRef: {
+                                    name: 'main',
+                                    prefix: 'refs/heads/',
+                                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                    target: { __typename: 'Commit', oid: base },
+                                },
+                            },
+                        },
+                    },
+                });
+            }
             return reviewStatePage(liveHead, reviews());
         }
         if (args.includes('--method')) {
@@ -321,6 +344,9 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
             if (command === 'git' && args.includes('for-each-ref')) {
                 return '';
             }
+            if (command === 'git' && args.includes('refs/sourdaw-review-base^{commit}')) {
+                return base;
+            }
             if (command === 'git' && args[0] === 'rev-parse') {
                 return join(root, '.git');
             }
@@ -338,7 +364,6 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
             }
             throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
         },
-        undefined,
         undefined,
         captureBytes
     );

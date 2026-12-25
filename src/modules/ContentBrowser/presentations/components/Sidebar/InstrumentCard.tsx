@@ -23,7 +23,7 @@ type InstrumentCardTheme = {
 };
 
 export const FERMENTER_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-sage)]/10 via-surface-raised to-[var(--color-accent-sage)]/5 hover:from-[var(--color-accent-sage)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-sage)]/10 via-surface-raised to-[var(--color-accent-sage)]/5 not-focus-visible:hover:from-[var(--color-accent-sage)]/15',
     iconBox:
         'bg-[var(--color-accent-sage)]/20 border-[var(--color-accent-sage)]/20 shadow-[0_0_12px_rgba(138,168,138,0.15)]',
     iconColor: 'text-[var(--color-accent-sage)]',
@@ -32,7 +32,7 @@ export const FERMENTER_THEME: InstrumentCardTheme = {
 };
 
 export const TOASTER_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-peach)]/10 via-surface-raised to-[var(--color-accent-peach)]/5 hover:from-[var(--color-accent-peach)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-peach)]/10 via-surface-raised to-[var(--color-accent-peach)]/5 not-focus-visible:hover:from-[var(--color-accent-peach)]/15',
     iconBox:
         'bg-[var(--color-accent-peach)]/20 border-[var(--color-accent-peach)]/20 shadow-[0_0_12px_rgba(201,160,122,0.15)]',
     iconColor: 'text-[var(--color-accent-peach)]',
@@ -41,7 +41,7 @@ export const TOASTER_THEME: InstrumentCardTheme = {
 };
 
 export const LEVAIN_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-coral)]/10 via-surface-raised to-[var(--color-accent-coral)]/5 hover:from-[var(--color-accent-coral)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-coral)]/10 via-surface-raised to-[var(--color-accent-coral)]/5 not-focus-visible:hover:from-[var(--color-accent-coral)]/15',
     iconBox:
         'bg-[var(--color-accent-coral)]/20 border-[var(--color-accent-coral)]/20 shadow-[0_0_12px_rgba(224,122,110,0.15)]',
     iconColor: 'text-[var(--color-accent-coral)]',
@@ -50,7 +50,7 @@ export const LEVAIN_THEME: InstrumentCardTheme = {
 };
 
 export const PROOF_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-cyan)]/10 via-surface-raised to-[var(--color-accent-cyan)]/5 hover:from-[var(--color-accent-cyan)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-cyan)]/10 via-surface-raised to-[var(--color-accent-cyan)]/5 not-focus-visible:hover:from-[var(--color-accent-cyan)]/15',
     iconBox:
         'bg-[var(--color-accent-cyan)]/20 border-[var(--color-accent-cyan)]/20 shadow-[0_0_12px_rgba(127,184,196,0.15)]',
     iconColor: 'text-[var(--color-accent-cyan)]',
@@ -59,7 +59,7 @@ export const PROOF_THEME: InstrumentCardTheme = {
 };
 
 export const KNEAD_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-pink)]/10 via-surface-raised to-[var(--color-accent-pink)]/5 hover:from-[var(--color-accent-pink)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-pink)]/10 via-surface-raised to-[var(--color-accent-pink)]/5 not-focus-visible:hover:from-[var(--color-accent-pink)]/15',
     iconBox:
         'bg-[var(--color-accent-pink)]/20 border-[var(--color-accent-pink)]/20 shadow-[0_0_12px_rgba(193,143,163,0.15)]',
     iconColor: 'text-[var(--color-accent-pink)]',
@@ -68,7 +68,7 @@ export const KNEAD_THEME: InstrumentCardTheme = {
 };
 
 export const SCORING_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-indigo)]/10 via-surface-raised to-[var(--color-accent-indigo)]/5 hover:from-[var(--color-accent-indigo)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-indigo)]/10 via-surface-raised to-[var(--color-accent-indigo)]/5 not-focus-visible:hover:from-[var(--color-accent-indigo)]/15',
     iconBox:
         'bg-[var(--color-accent-indigo)]/20 border-[var(--color-accent-indigo)]/20 shadow-[0_0_12px_rgba(74,96,160,0.15)]',
     iconColor: 'text-[var(--color-accent-indigo)]',
@@ -77,7 +77,7 @@ export const SCORING_THEME: InstrumentCardTheme = {
 };
 
 export const DUTCH_OVEN_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-amber)]/10 via-surface-raised to-[var(--color-accent-amber)]/5 hover:from-[var(--color-accent-amber)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-amber)]/10 via-surface-raised to-[var(--color-accent-amber)]/5 not-focus-visible:hover:from-[var(--color-accent-amber)]/15',
     iconBox:
         'bg-[var(--color-accent-amber)]/20 border-[var(--color-accent-amber)]/20 shadow-[0_0_12px_rgba(196,170,95,0.15)]',
     iconColor: 'text-[var(--color-accent-amber)]',
@@ -86,7 +86,7 @@ export const DUTCH_OVEN_THEME: InstrumentCardTheme = {
 };
 
 export const GLUTEN_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-lavender)]/10 via-surface-raised to-[var(--color-accent-lavender)]/5 hover:from-[var(--color-accent-lavender)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-lavender)]/10 via-surface-raised to-[var(--color-accent-lavender)]/5 not-focus-visible:hover:from-[var(--color-accent-lavender)]/15',
     iconBox:
         'bg-[var(--color-accent-lavender)]/20 border-[var(--color-accent-lavender)]/20 shadow-[0_0_12px_rgba(168,155,196,0.15)]',
     iconColor: 'text-[var(--color-accent-lavender)]',
@@ -95,7 +95,7 @@ export const GLUTEN_THEME: InstrumentCardTheme = {
 };
 
 export const BACTERIA_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-mint-bright)]/10 via-surface-raised to-[var(--color-accent-mint-bright)]/5 hover:from-[var(--color-accent-mint-bright)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-mint-bright)]/10 via-surface-raised to-[var(--color-accent-mint-bright)]/5 not-focus-visible:hover:from-[var(--color-accent-mint-bright)]/15',
     iconBox:
         'bg-[var(--color-accent-mint-bright)]/20 border-[var(--color-accent-mint-bright)]/20 shadow-[0_0_12px_rgba(102,210,165,0.15)]',
     iconColor: 'text-[var(--color-accent-mint-bright)]',
@@ -104,7 +104,7 @@ export const BACTERIA_THEME: InstrumentCardTheme = {
 };
 
 export const GRINDER_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-orange)]/10 via-surface-raised to-[var(--color-accent-orange)]/5 hover:from-[var(--color-accent-orange)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-orange)]/10 via-surface-raised to-[var(--color-accent-orange)]/5 not-focus-visible:hover:from-[var(--color-accent-orange)]/15',
     iconBox:
         'bg-[var(--color-accent-orange)]/20 border-[var(--color-accent-orange)]/20 shadow-[0_0_12px_rgba(241,165,75,0.15)]',
     iconColor: 'text-[var(--color-accent-orange)]',
@@ -113,7 +113,7 @@ export const GRINDER_THEME: InstrumentCardTheme = {
 };
 
 export const YEAST_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-rose)]/10 via-surface-raised to-[var(--color-accent-rose)]/5 hover:from-[var(--color-accent-rose)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-rose)]/10 via-surface-raised to-[var(--color-accent-rose)]/5 not-focus-visible:hover:from-[var(--color-accent-rose)]/15',
     iconBox:
         'bg-[var(--color-accent-rose)]/20 border-[var(--color-accent-rose)]/20 shadow-[0_0_12px_rgba(192,96,112,0.15)]',
     iconColor: 'text-[var(--color-accent-rose)]',
@@ -122,7 +122,7 @@ export const YEAST_THEME: InstrumentCardTheme = {
 };
 
 export const CRUMBS_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-lavender)]/10 via-surface-raised to-[var(--color-accent-lavender)]/5 hover:from-[var(--color-accent-lavender)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-lavender)]/10 via-surface-raised to-[var(--color-accent-lavender)]/5 not-focus-visible:hover:from-[var(--color-accent-lavender)]/15',
     iconBox:
         'bg-[var(--color-accent-lavender)]/20 border-[var(--color-accent-lavender)]/20 shadow-[0_0_12px_rgba(168,155,196,0.15)]',
     iconColor: 'text-[var(--color-accent-lavender)]',
@@ -131,7 +131,7 @@ export const CRUMBS_THEME: InstrumentCardTheme = {
 };
 
 export const GRAND_BOULE_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-neutral-300/10 via-surface-raised to-neutral-400/5 hover:from-neutral-300/15',
+    button: 'bg-gradient-to-br from-neutral-300/10 via-surface-raised to-neutral-400/5 not-focus-visible:hover:from-neutral-300/15',
     iconBox: 'bg-neutral-300/15 border-neutral-400/20 shadow-[0_0_12px_rgba(200,200,200,0.10)]',
     iconColor: 'text-neutral-300',
     badgeColor: 'bg-neutral-400/20 text-neutral-300',
@@ -139,7 +139,7 @@ export const GRAND_BOULE_THEME: InstrumentCardTheme = {
 };
 
 export const CRUST_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-copper)]/10 via-surface-raised to-[var(--color-accent-copper)]/5 hover:from-[var(--color-accent-copper)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-copper)]/10 via-surface-raised to-[var(--color-accent-copper)]/5 not-focus-visible:hover:from-[var(--color-accent-copper)]/15',
     iconBox:
         'bg-[var(--color-accent-copper)]/20 border-[var(--color-accent-copper)]/20 shadow-[0_0_12px_rgba(184,136,104,0.15)]',
     iconColor: 'text-[var(--color-accent-copper)]',

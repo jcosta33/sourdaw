@@ -50,6 +50,7 @@ export const LibraryAuditionControls = ({
     onSyncChange,
     onSourceBpmChange,
 }: LibraryAuditionControlsProps): ReactElement | null => {
+    const syncId = useId();
     const sourceBpmId = useId();
     const sourceBpmHelpId = useId();
     if (!candidate) {
@@ -73,8 +74,9 @@ export const LibraryAuditionControls = ({
                 />
                 <span aria-hidden="true">{gain === 0 ? 'Silent' : `${Math.round(gain * 100)}%`}</span>
             </label>
-            <label className="flex items-center gap-1.5">
+            <label className="flex items-center gap-1.5" htmlFor={syncId}>
                 <DawCompactCheckbox
+                    id={syncId}
                     checked={syncToProjectTempo}
                     onChange={(event) => onSyncChange(event.currentTarget.checked)}
                 />
