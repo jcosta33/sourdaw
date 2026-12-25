@@ -90,6 +90,20 @@ function watchDragEscape(cancel: () => void): () => void {
     };
 }
 
+type PadPair = { x: number; y: number };
+
+/**
+ * The pair the pad's last gesture released, which is all it says aloud: a value set any other way is said by
+ * whatever set it. A pair the values have left, or never reached, is dropped, though not while a drag holds it.
+ */
+function useReleasedPair(xValue: number, yValue: number, dragging: boolean) {
+    const [released, setReleased] = useState<PadPair | null>(null);
+    if (!dragging && released !== null && (released.x !== xValue || released.y !== yValue)) {
+        setReleased(null);
+    }
+    return [released, setReleased] as const;
+}
+
 export const XYPad = ({
     name,
     description,
@@ -107,6 +121,9 @@ export const XYPad = ({
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
     const grabRef = useRef<Grab | null>(null);
     const [heldSentence, setHeldSentence] = useState<string | null>(null);
+    const [released, setReleased] = useReleasedPair(xValue, yValue, heldSentence !== null);
+    // Where this drag has put the values, once it has moved them.
+    const movedRef = useRef<PadPair | null>(null);
     const stopEscapeWatchRef = useRef<(() => void) | null>(null);
     const cancelRef = useRef(onGestureCancel);
 
@@ -149,6 +166,9 @@ export const XYPad = ({
             return;
         }
         lastPairRef.current = pair;
+        if (movedRef.current !== null || pair.x !== xValue || pair.y !== yValue) {
+            movedRef.current = pair;
+        }
     }
 
     function startGesture(event: React.PointerEvent<HTMLDivElement>): void {
@@ -156,6 +176,7 @@ export const XYPad = ({
             return;
         }
         lastPairRef.current = null;
+        movedRef.current = null;
         grabRef.current = grabDot(event, xValue, yValue);
         draggingRef.current = event.pointerId;
         const pad = event.currentTarget;
@@ -185,6 +206,9 @@ export const XYPad = ({
         }
         endDrag();
         setHeldSentence(null);
+        if (movedRef.current !== null) {
+            setReleased(movedRef.current);
+        }
         onGestureEnd();
     }
 
@@ -194,7 +218,10 @@ export const XYPad = ({
         }
     }
 
-    const sentence = `${xLabel} ${Math.round(xValue * 100)}%, ${yLabel} ${Math.round(yValue * 100)}%`;
+    let sentence = '';
+    if (released !== null) {
+        sentence = `${xLabel} ${Math.round(released.x * 100)}%, ${yLabel} ${Math.round(released.y * 100)}%`;
+    }
     const puckLeft = `${xValue * 100}%`;
     const puckTop = `${(1 - yValue) * 100}%`;
 

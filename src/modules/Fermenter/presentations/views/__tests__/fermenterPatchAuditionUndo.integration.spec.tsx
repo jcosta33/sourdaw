@@ -374,6 +374,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch().macros[1]).toBe(0.9));
         expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]);
         expect(undoStore.value).toMatchObject({ past: [], future: [] });
+        expect(pad.querySelector('[aria-live="polite"]')!.textContent).toBe('Bright 80%, Motion 90%');
     });
 
     it('keeps A/B and Modified after a paired macro pad drag writes one whole patch', async () => {
@@ -424,8 +425,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(
             mapFermenterPatchToDspPatch({ patch: initialPatch })
         );
-        expect(startingSentence).not.toBe('');
-        expect(readout.textContent).toBe(startingSentence);
+        // A release the project refused is not spoken: the pad never reached its values.
+        expect(startingSentence).toBe('');
+        expect(readout.textContent).toBe('');
 
         fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 2 });
         await act(async () => {
