@@ -5,11 +5,11 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { defaultTransportState } from '../../../models/TransportState';
-import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { setGestureClockSource } from '../../../stores/gestureClockSource';
-import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
+import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
+import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { startPlayback } from '../startPlayback';
 import { stopPlayback } from '../stopPlayback';
