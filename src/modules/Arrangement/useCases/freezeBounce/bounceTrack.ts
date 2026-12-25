@@ -40,6 +40,7 @@ export type BounceTransactionScope = <Result>(callback: () => Result) => Result;
 export type AppliedBounceTrackWrite = {
     trackId: string;
     addedClipId: string;
+    retiredAutomationLaneIds: string[];
 };
 
 export type PreparedBounceTrackWrite = {
@@ -380,7 +381,7 @@ function stageBounceWrite({
         microFadeFlags,
     });
     const tracksBefore = structuredClone(freshState.tracks);
-    const commitsMixer = options.includeAutomation && options.recordUndoEntry !== false;
+    const commitsMixer = options.includeAutomation;
     const written = writeBounceTracks({
         freshState,
         targetTrackIndex,
@@ -413,6 +414,7 @@ function stageBounceWrite({
     return {
         trackId,
         addedClipId: bouncedClip.id,
+        retiredAutomationLaneIds: written.committedMixerAutomation?.retiredLanes.map((lane) => lane.id) ?? [],
     };
 }
 
