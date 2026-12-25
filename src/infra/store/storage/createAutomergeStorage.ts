@@ -1680,6 +1680,53 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const captureDocHeadsSnapshot = (): readonly string[] | null =>
         sameHeads.captureHeads(() => getAutomergeStoragePort()?.getDocHeads?.(docId));
 
+    const narrowToCrdt = (candidate: TData | null): unknown =>
+        candidate !== null && toCrdt ? toCrdt(candidate) : candidate;
+
+    const reconcileSlot = (
+        doc: AutomergeStorageMutableDoc,
+        baseValue: unknown,
+        value: unknown,
+        documentPresence?: CrdtSlotPresence
+    ): void =>
+        reconcileCrdtSlot({
+            doc,
+            key,
+            baseValue,
+            value: toDocSafe(value),
+            identityByField: crdtEntityIdentity,
+            documentPresence,
+            trustedJsonDesiredAndPresence: documentPresence !== undefined,
+        });
+
+    const runMetadataSlotMutation = (args: {
+        handler: NonNullable<typeof mutateCrdtWithMetadata>;
+        doc: AutomergeStorageMutableDoc;
+        crdtValue: unknown;
+        crdtBaseValue: unknown;
+        metadata: TWriteMetadata | null;
+        baseDocumentPresence?: CrdtSlotPresence;
+    }): void =>
+        runMetadataMutation(
+            args.handler,
+            () => decodeDocumentValue(args.doc) ?? null,
+            () => ({
+                doc: args.doc,
+                key,
+                baseValue: args.crdtBaseValue,
+                value: args.crdtValue === null ? null : toDocSafe(args.crdtValue as TData),
+                metadata: args.metadata,
+                reconcile: (nextValue, nextBaseValue) => {
+                    const nextCrdtValue = narrowToCrdt(nextValue);
+                    if (nextCrdtValue === null) {
+                        delete args.doc[key];
+                        return;
+                    }
+                    reconcileSlot(args.doc, nextBaseValue, nextCrdtValue, args.baseDocumentPresence);
+                },
+            })
+        );
+
     const createMutation = (
         value: TData | null,
         baseValue: TData | null,
@@ -1692,19 +1739,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         flushBaseUnknown = false
     ): AutomergeStorageMutationInput | null => {
         const port = getAutomergeStoragePort();
-        if (!port) {
+        if (!port || !port.hasDoc(docId)) {
             return null;
         }
-
-        if (!port.hasDoc(docId)) {
-            return null;
-        }
-
-        const crdtValue = value !== null && toCrdt ? toCrdt(value) : value;
+        const crdtValue = narrowToCrdt(value);
         // The base is narrowed the same way the value is, so the two describe
         // the same fields and a deletion can be told from a field this writer
         // never carried.
-        const crdtBaseValue = baseValue !== null && toCrdt ? toCrdt(baseValue) : baseValue;
+        const crdtBaseValue = narrowToCrdt(baseValue);
 
         return {
             docId,
@@ -1712,33 +1754,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             changeFn: (doc) => {
                 validateBeforeMutation?.({ doc, key, metadata });
                 if (mutateCrdtWithMetadata) {
-                    runMetadataMutation(
-                        mutateCrdtWithMetadata,
-                        () => decodeDocumentValue(doc) ?? null,
-                        () => ({
-                            doc,
-                            key,
-                            baseValue: crdtBaseValue,
-                            value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
-                            metadata,
-                            reconcile: (nextValue, nextBaseValue) => {
-                                const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
-                                if (nextCrdtValue === null) {
-                                    delete doc[key];
-                                    return;
-                                }
-                                reconcileCrdtSlot({
-                                    doc,
-                                    key,
-                                    baseValue: nextBaseValue,
-                                    value: toDocSafe(nextCrdtValue),
-                                    identityByField: crdtEntityIdentity,
-                                    documentPresence: baseDocumentPresence,
-                                    trustedJsonDesiredAndPresence: baseDocumentPresence !== undefined,
-                                });
-                            },
-                        })
-                    );
+                    const args = { handler: mutateCrdtWithMetadata, doc, crdtValue, crdtBaseValue, metadata };
+                    runMetadataSlotMutation({ ...args, baseDocumentPresence });
                     return;
                 }
                 if (crdtValue === null) {
@@ -1746,15 +1763,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     return;
                 }
                 if (mutateCrdt) {
-                    mutateCrdt({
-                        doc,
-                        key,
-                        baseValue: crdtBaseValue,
-                        value: toDocSafe(crdtValue as TData),
-                    });
+                    mutateCrdt({ doc, key, baseValue: crdtBaseValue, value: toDocSafe(crdtValue as TData) });
                     return;
                 }
-                const currentHeads = port.getDocHeads?.(docId);
                 if (
                     execution &&
                     sameHeads.canReconcile({
@@ -1770,21 +1781,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                         baseValue,
                         baseMatchesCommitted: baseValue === committedCacheValue,
                         baseDocumentHeads,
-                        currentHeads,
+                        currentHeads: port.getDocHeads?.(docId),
                     })
                 ) {
                     execution.markSameHeadsCommit?.();
                     return;
                 }
-                reconcileCrdtSlot({
-                    doc,
-                    key,
-                    baseValue: crdtBaseValue,
-                    value: toDocSafe(crdtValue),
-                    identityByField: crdtEntityIdentity,
-                    documentPresence: baseDocumentPresence,
-                    trustedJsonDesiredAndPresence: baseDocumentPresence !== undefined,
-                });
+                reconcileSlot(doc, crdtBaseValue, crdtValue, baseDocumentPresence);
             },
             message,
             snapshotTransaction,

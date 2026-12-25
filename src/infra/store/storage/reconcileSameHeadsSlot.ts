@@ -313,13 +313,15 @@ type PlanNodeArgs = {
     readonly ctx: PlanContext;
 };
 
-function planRecordDesiredKey(
-    current: UnknownRecord,
-    base: UnknownRecord,
-    desired: UnknownRecord,
-    key: string,
-    ctx: PlanContext
-): boolean {
+type PlanRecordKeyArgs = {
+    readonly current: UnknownRecord;
+    readonly base: UnknownRecord;
+    readonly desired: UnknownRecord;
+    readonly key: string;
+    readonly ctx: PlanContext;
+};
+
+function planRecordDesiredKey({ current, base, desired, key, ctx }: PlanRecordKeyArgs): boolean {
     if (key === '__proto__') {
         return false;
     }
@@ -373,7 +375,7 @@ function planRecordDiff(args: {
     ctx.seen.add(desired);
     try {
         for (const key in desired) {
-            if (Object.hasOwn(desired, key) && !planRecordDesiredKey(current, base, desired, key, ctx)) {
+            if (Object.hasOwn(desired, key) && !planRecordDesiredKey({ current, base, desired, key, ctx })) {
                 return false;
             }
         }
