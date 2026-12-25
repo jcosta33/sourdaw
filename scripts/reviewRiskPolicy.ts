@@ -263,6 +263,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/stackedLanes.ts',
     'scripts/supersedePullRequest.ts',
     'scripts/supersedePullRequestGh.ts',
+    'scripts/supersedeStaleLineageRecovery.ts',
     'scripts/supersessionReceipt.ts',
     'scripts/syncParentLane.ts',
     'scripts/testInstructionVocabulary.ts',

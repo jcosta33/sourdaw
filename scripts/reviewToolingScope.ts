@@ -72,6 +72,7 @@ export const REVIEW_TOOLING = new Set([
     'stampLaneIdentity',
     'supersedePullRequest',
     'supersedePullRequestGh',
+    'supersedeStaleLineageRecovery',
     'syncParentLane',
     'trustedGithubWriteBootstrap',
     'trackerIssueReconciliation',
