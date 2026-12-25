@@ -29,6 +29,32 @@ type MicBlendSliderProps = {
     onUpdateMicPosition: (index: number, updates: Partial<MicPositionState>) => void;
 };
 
+type MicNameControlProps = {
+    name: string;
+    selected: boolean;
+    /** Makes the name a selectable mic chip; without it the name is a plain label. */
+    onSelect?: () => void;
+};
+
+const MicNameControl = ({ name, selected, onSelect }: MicNameControlProps): ReactElement =>
+    onSelect ? (
+        <DawPluginChip
+            choice
+            active={selected}
+            aria-pressed={selected}
+            aria-label={`Select ${name} mic`}
+            tone="amber"
+            size="sm"
+            onClick={onSelect}
+        >
+            {name}
+        </DawPluginChip>
+    ) : (
+        <span className="text-nano text-muted-foreground/60 uppercase tracking-wider leading-tight text-center">
+            {name}
+        </span>
+    );
+
 /** Full mic mixer: one Fader/toggle/pan strip per loaded mic position. */
 const FullMicMixer = ({
     micPositions,
@@ -91,23 +117,11 @@ const FullMicMixer = ({
                                 size="sm"
                                 tone="amber"
                             />
-                            {onSelectMic ? (
-                                <DawPluginChip
-                                    choice
-                                    active={selectedMicIndex === i}
-                                    aria-pressed={selectedMicIndex === i}
-                                    aria-label={`Select ${mic.name} mic`}
-                                    tone="amber"
-                                    size="sm"
-                                    onClick={() => onSelectMic(i)}
-                                >
-                                    {mic.name}
-                                </DawPluginChip>
-                            ) : (
-                                <span className="text-nano text-muted-foreground/60 uppercase tracking-wider leading-tight text-center">
-                                    {mic.name}
-                                </span>
-                            )}
+                            <MicNameControl
+                                name={mic.name}
+                                selected={selectedMicIndex === i}
+                                onSelect={onSelectMic ? () => onSelectMic(i) : undefined}
+                            />
                         </Stack>
                     )
             )}
