@@ -27,7 +27,12 @@ const findLaneOwner: OwnerReader = (context, laneId) => {
 
 const findLayerTracks: OwnerReader = (context, layerId) => {
     const layer = (context.adjustmentLayers ?? []).find((candidate) => candidate.id === layerId);
-    return layer === undefined ? [] : Array.from(layer.affectedTrackIds);
+    if (layer === undefined) {
+        return [];
+    }
+    return layer.affectedTrackIds.length === 0
+        ? context.tracks.map((track) => track.id)
+        : Array.from(layer.affectedTrackIds);
 };
 
 const findVcaMembers: OwnerReader = (context, vcaTrackId) => {
@@ -42,13 +47,53 @@ const findTrackOrVcaMembers: OwnerReader = (context, targetId) => {
     return findVcaMembers(context, targetId);
 };
 
+const findRemovableTrackAffectedIds: OwnerReader = (context, targetId) => {
+    const affectedIds = new Set<string>(findTrackOrVcaMembers(context, targetId));
+
+    for (const modulator of context.modulators ?? []) {
+        if (modulator.trackId !== targetId) {
+            continue;
+        }
+        for (const mapping of modulator.mappings) {
+            if (mapping.targetTrackId !== targetId) {
+                affectedIds.add(mapping.targetTrackId);
+            }
+        }
+    }
+
+    const lanes = context.automationLanes ?? [];
+    const visitedLaneIds = new Set<string>();
+    const queue: string[] = [];
+    for (const lane of lanes) {
+        if (lane.trackId === targetId) {
+            visitedLaneIds.add(lane.id);
+            queue.push(lane.id);
+        }
+    }
+    while (queue.length > 0) {
+        const sourceLaneId = queue.shift()!;
+        for (const lane of lanes) {
+            if (lane.linkedLaneId !== sourceLaneId || visitedLaneIds.has(lane.id)) {
+                continue;
+            }
+            visitedLaneIds.add(lane.id);
+            queue.push(lane.id);
+            if (lane.trackId !== targetId) {
+                affectedIds.add(lane.trackId);
+            }
+        }
+    }
+
+    return [...affectedIds];
+};
+
 /** One reader per target capability, so a capability the registry adds must say whose object it names. */
 const OWNER_READERS: Readonly<Record<TargetCapability, OwnerReader>> = {
     track: findTrackOrVcaMembers,
     'folder-track': ownsItself,
     'armable-track': ownsItself,
     'duplicable-track': ownsItself,
-    'removable-track': findTrackOrVcaMembers,
+    'removable-track': findRemovableTrackAffectedIds,
     'hideable-track': findTrackOrVcaMembers,
     'disableable-track': findTrackOrVcaMembers,
     'routable-source': ownsItself,

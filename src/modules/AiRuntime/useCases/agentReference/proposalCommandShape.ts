@@ -384,6 +384,24 @@ function getProjectClipEffectObjectIds(actionType: string, context: ProjectConte
     });
 }
 
+/** Project-wide MIDI content effects (the chord track) reach every track that follows it. */
+function getProjectChordEffectObjectIds(actionType: string, context: ProjectContext): string[] {
+    const effect = getExecutableAppActionEffect(actionType);
+    if (effect?.scope !== 'project' || !effect.dimensions.includes('midi-content')) {
+        return [];
+    }
+    return context.tracks.flatMap((track) => {
+        if (track.followChordTrack !== true) {
+            return [];
+        }
+        return [
+            track.id,
+            ...track.clips.filter((clip) => clip.type === 'midi').map((clip) => clip.id),
+            ...(track.alternativeClipIds ?? []),
+        ];
+    });
+}
+
 /** Whole-object protection includes content effects without widening separate control facets. */
 function getTouchedObjectIds(actionType: string, payload: Readonly<Record<string, unknown>>, context: ProjectContext) {
     return [
@@ -391,6 +409,7 @@ function getTouchedObjectIds(actionType: string, payload: Readonly<Record<string
             ...getDeclaredTouchedObjectIds(actionType, payload, context),
             ...getControlOwnerIds(actionType, payload, context),
             ...getProjectClipEffectObjectIds(actionType, context),
+            ...getProjectChordEffectObjectIds(actionType, context),
         ]),
     ];
 }
@@ -402,6 +421,7 @@ export const proposalCommandShape = {
     createdObject: getCreatedObject,
     identity: getIdentity,
     objectIds: getObjectIds,
+    projectChordEffectObjectIds: getProjectChordEffectObjectIds,
     targetObjects: getTargetObjects,
     targets: getTargets,
     touchedObjectIds: getTouchedObjectIds,
