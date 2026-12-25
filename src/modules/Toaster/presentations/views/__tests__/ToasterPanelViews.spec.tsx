@@ -107,6 +107,16 @@ describe('Toaster views', () => {
         expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
     });
 
+    it('edges the frame round the grid and round the mixer as a device display', () => {
+        renderPanel();
+
+        for (const view of ['Pattern', 'Mixer'] as const) {
+            openView(view);
+            const frame = screen.getByRole('tabpanel', { name: view }).querySelector('[data-recess-edge]');
+            expect(frame, view).toHaveClass('shadow-(--shadow-screen)');
+        }
+    });
+
     it('switches views without changing the instrument or writing a parameter', () => {
         renderPanel();
         const before = toasterStore.value?.[DEVICE_ID];
