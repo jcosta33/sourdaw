@@ -2,8 +2,7 @@ import { type KnobReach } from '#/components/daw/KnobReachArc';
 
 import { type FermenterPatch } from '../../models/FermenterPatch';
 import { applyFermenterMacroMapping } from '../../useCases/applyFermenterMacroMapping';
-
-import { normalizeMacroMappings } from './macroTargets';
+import { normalizeMacroMappings } from '../components/macroTargets';
 
 /**
  * For each parameter a macro targets, its value with that macro at 0 and at 1. A macro sets its targets and
