@@ -2205,8 +2205,16 @@ describe('stored controllers for native built-in instruments (#3779)', () => {
                 ccByClipId: { 'clip-1': ccRows },
                 pitchBendByClipId: { 'clip-1': bendRows },
                 projectClipControllers: () => ccRows.map((row) => ({ ...row, closesClip: false })),
-                projectChannelBend: () =>
-                    bendRows.map((row) => ({ beat: row.beat, channel: row.channel, value: row.value })),
+                projectChannelBend: ({ frameAtBeat }) =>
+                    bendRows.map((row) => ({
+                        beat: row.beat,
+                        frame: frameAtBeat(row.beat),
+                        recordedBeat: row.beat,
+                        value: row.value,
+                        rangeSemitones: 2,
+                        channel: row.channel,
+                        channelScoped: false,
+                    })),
                 registeredParameterChase: projectChasedRegisteredParameters,
             },
             span: input.span ?? { startSeconds: 0, endSeconds: 8 },
