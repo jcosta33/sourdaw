@@ -346,12 +346,15 @@ describe('the timeline header items against the real shortcut listener and actio
         byKeyKeeps: () => HTMLElement;
         byKey: () => Promise<void>;
         byPointer: () => Promise<void>;
+        /** Where the focus is after a pointer removed, the row staying. */
+        byPointerLeaves: () => HTMLElement;
     };
     const removals: Removal[] = [
         {
             removal: 'its last chord is deleted',
             text: 'Removed C chord at beat 4.',
             byKeyKeeps: optionsKey,
+            byPointerLeaves: () => document.body,
             byKey: async () => {
                 act(() => chord().focus());
                 await pressKey('Delete');
@@ -370,6 +373,7 @@ describe('the timeline header items against the real shortcut listener and actio
             removal: 'all chords are cleared from the lane menu',
             text: 'Removed all chords.',
             byKeyKeeps: optionsKey,
+            byPointerLeaves: () => document.body,
             byKey: async () => {
                 act(() => optionsKey().focus());
                 await openLaneMenu();
@@ -388,6 +392,7 @@ describe('the timeline header items against the real shortcut listener and actio
             removal: 'all chords are cleared from the options menu',
             text: 'Removed all chords.',
             byKeyKeeps: optionsKey,
+            byPointerLeaves: optionsKey,
             byKey: async () => {
                 act(() => optionsKey().focus());
                 await pressKey('Enter');
@@ -429,7 +434,7 @@ describe('the timeline header items against the real shortcut listener and actio
         await expect.poll(() => chordTrackStore.value?.events).toEqual([]);
         await expect.poll(() => saidTimes(removal.text)).toBe(1);
         expect(lane()).toBeInTheDocument();
-        expect(screen.getByLabelText('Beat ruler')).not.toHaveFocus();
+        await expect.poll(() => document.activeElement).toBe(removal.byPointerLeaves());
     });
 
     it.each(removals)('lets the row go and puts the focus on the ruler when $removal by key', async (removal) => {
@@ -477,12 +482,8 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(lane).toBeNull();
         expect(saidTimes('Removed')).toBe(0);
-        const ruler = screen.getByLabelText('Beat ruler');
-        if (by === 'key') {
-            await expect.poll(() => document.activeElement).toBe(ruler);
-        } else {
-            expect(ruler).not.toHaveFocus();
-        }
+        const focused = by === 'key' ? screen.getByLabelText('Beat ruler') : document.body;
+        await expect.poll(() => document.activeElement).toBe(focused);
     });
 
     it('keeps the focus on the options key when following is switched off with chords left', async () => {
@@ -674,39 +675,57 @@ describe('the timeline header items against the real shortcut listener and actio
         },
         { surfaceName: 'the chord picker from Add track', surface: pickerChord, open: openPickerFromAddTrack },
     ];
+    const otherChord = named(/^D chord at beat 12/);
+    const layerRow = () => screen.getByRole('row', { name: 'Lift adjustment layer' });
+    const page = () => document.body;
+    /** What is pressed, and where the press leaves the focus: a layer row takes it, a header item does not. */
     const outsidePresses = [
-        ['a marker flag', flag],
-        ['a section', intro],
-        ['a region', region],
-    ] as const;
+        { targetName: 'a marker flag', target: flag, focusedAfter: page },
+        { targetName: 'a section', target: intro, focusedAfter: page },
+        { targetName: 'a region', target: region, focusedAfter: page },
+        { targetName: 'another chord', target: otherChord, focusedAfter: page },
+        { targetName: 'a layer row', target: layerRow, focusedAfter: layerRow },
+    ];
 
     it.each(
         surfaces.flatMap((shown) =>
-            outsidePresses.flatMap(([targetName, target]) =>
+            outsidePresses.flatMap((outside) =>
                 [
                     ['left', 0],
                     ['right', 2],
-                ].map(([side, button]) => ({ ...shown, targetName, target, side, button: button as number }))
+                ].map(([side, button]) => ({ ...shown, ...outside, side, button: button as number }))
             )
         )
     )(
         'closes $surfaceName on a $side press on $targetName and only then lets Delete reach the clips',
-        async ({ surface, open, target, button }) => {
+        async ({ surface, open, target, focusedAfter, button }) => {
+            const stored = chordTrackStore.value!;
+            chordTrackStore.set({
+                ...stored,
+                events: [...stored.events, { id: 'c2', beat: 12, duration: 4, root: 2, quality: 'major' }],
+            });
+            flushAutomergeStorageWrites();
+            const contents = { ...AS_SEEDED, chords: 2 };
             // The column draws the chords inside its measured width, which this DOM leaves at 0.
             vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
             render(<ColumnHost withTrackList />, { wrapper: TooltipProvider });
             await open();
             expect(surface()).toBeInTheDocument();
 
+            await pressKey('Delete');
+
+            expect(clipIds()).toEqual(['clip-1']);
+            expect(headerContents()).toEqual(contents);
+
             await act(async () => {
                 pressWithMouse(target(), { button, clientX: 90 });
             });
 
             expect(surface()).toBeNull();
-            expect(document.body).toHaveFocus();
+            expect(focusedAfter()).toHaveFocus();
             await pressKey('Delete');
             await expect.poll(clipIds).toEqual([]);
-            expect(headerContents()).toEqual(AS_SEEDED);
+            expect(headerContents()).toEqual(contents);
         }
     );
 
