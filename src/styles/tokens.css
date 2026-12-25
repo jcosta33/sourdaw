@@ -167,10 +167,9 @@
     --color-letter-solo: #ebdf66;
     /* The mute and solo line: how far above the foot it stands. */
     --lamp-line-foot: 1px;
-    /* What a lit lamp sits in: a dark socket and its lip in light, its own glow in dark. */
+    /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;
-    --lamp-glow: 60%;
     /* A chip or key tone as its lamp's colour: its own lightness and colour strength here, fixed ones in
        light, where a dark accent has to read as lit. The hue is always the tone's. */
     --lamp-lightness: l;
@@ -475,7 +474,6 @@
     --lamp-line-foot: 1.5px;
     --color-lamp-seat: #2a231e;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
-    --lamp-glow: 0%;
     --lamp-lightness: 0.74;
     --lamp-chroma: 0.15;
 

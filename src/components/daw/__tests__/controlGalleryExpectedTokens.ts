@@ -171,7 +171,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--lamp-line-foot', darkValue: '1px', lightValue: '1.5px' },
     { name: '--color-lamp-seat', darkValue: 'transparent', lightValue: '#2a231e' },
     { name: '--color-lamp-seat-lip', darkValue: 'transparent', lightValue: 'rgba(255, 254, 250, 0.35)' },
-    { name: '--lamp-glow', darkValue: '60%', lightValue: '0%' },
     { name: '--lamp-lightness', darkValue: 'l', lightValue: '0.74' },
     { name: '--lamp-chroma', darkValue: 'c', lightValue: '0.15' },
     { name: '--color-meter-safe', darkValue: '#5f9c74', lightValue: '#337447' },

@@ -539,8 +539,7 @@
         background-color: var(--lamp, var(--color-lamp));
         box-shadow:
             0 0 0 1px var(--color-lamp-seat),
-            0 1px 0 1px var(--color-lamp-seat-lip),
-            0 0 5px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+            0 1px 0 1px var(--color-lamp-seat-lip);
     }
 
     /* Forced colours: a hollow ring while off and a filled dot while on, told apart by shape. */
@@ -587,8 +586,7 @@
     background-color: var(--color-lamp);
     box-shadow:
         0 0 0 1px var(--color-lamp-seat),
-        0 1px 0 1px var(--color-lamp-seat-lip),
-        0 0 5px color-mix(in srgb, var(--color-lamp) var(--lamp-glow), transparent);
+        0 1px 0 1px var(--color-lamp-seat-lip);
     @media (forced-colors: active) {
         background-color: Highlight;
     }
@@ -599,16 +597,14 @@
     background-color: var(--lamp, var(--color-lamp));
     box-shadow:
         0 0 0 1px var(--color-lamp-seat),
-        0 1px 0 1px var(--color-lamp-seat-lip),
-        0 0 4px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+        0 1px 0 1px var(--color-lamp-seat-lip);
     @media (forced-colors: active) {
         background-color: Highlight;
     }
 }
 
 /* A key that can't be used keeps its full strength and goes quiet: one colour for its label and icons, over
- * any that the variant or a caller set, and no halo round a lamp that is still lit. These rules are in no
- * layer, so they outrank every utility. */
+ * any that the variant or a caller set. These rules are in no layer, so they outrank every utility. */
 button.daw-key-quiet:disabled,
 button.daw-key-quiet:disabled * {
     color: var(--quiet-label, var(--color-label-unavailable));
@@ -616,7 +612,6 @@ button.daw-key-quiet:disabled * {
 
 button.daw-key-quiet:disabled {
     text-decoration-color: currentcolor;
-    --lamp-glow: 0%;
 }
 
 button.daw-key-quiet:disabled[data-variant='destructive'] {
