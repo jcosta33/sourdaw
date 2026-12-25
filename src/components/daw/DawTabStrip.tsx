@@ -280,6 +280,30 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
     );
 };
 
+const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTMLElement, fadePx: number): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+    }
+    const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const currentIndex = tabs.indexOf(event.currentTarget);
+    if (currentIndex === -1) {
+        return;
+    }
+    const nextIndex = targetIndexForKey(event.key, currentIndex, tabs.length);
+    if (nextIndex === undefined) {
+        return;
+    }
+    event.preventDefault();
+    // The global shortcut layer would otherwise read Home and End as playhead seeks.
+    event.stopPropagation();
+    const nextTab = tabs[nextIndex];
+    nextTab?.focus();
+    // Native focus() does not scroll a tab that sits under the arrow, so the strip reveals it here.
+    if (nextTab) {
+        revealTab(scroller, nextTab, fadePx);
+    }
+};
+
 // WAI-ARIA Tabs pattern with manual activation: arrows, Home and End move focus only, and Enter or
 // Space (the button's own click) selects. Selecting a dock or sidebar tab mounts a heavy panel and
 // can resize the dock, so arrowing across the strip must not switch panels on every keystroke.
@@ -307,27 +331,10 @@ export const DawTabStrip = <TId extends string>({
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
         const scroller = scrollRef.current;
-        if (event.altKey || event.ctrlKey || event.metaKey || !scroller) {
+        if (!scroller) {
             return;
         }
-        const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]'));
-        const currentIndex = tabs.indexOf(event.currentTarget);
-        if (currentIndex === -1) {
-            return;
-        }
-        const nextIndex = targetIndexForKey(event.key, currentIndex, tabs.length);
-        if (nextIndex === undefined) {
-            return;
-        }
-        event.preventDefault();
-        // The global shortcut layer would otherwise read Home and End as playhead seeks.
-        event.stopPropagation();
-        const nextTab = tabs[nextIndex];
-        nextTab?.focus();
-        // Native focus() does not scroll a tab that sits under the arrow, so the strip reveals it here.
-        if (nextTab) {
-            revealTab(scroller, nextTab, fadePx);
-        }
+        moveFocusForKey(event, scroller, fadePx);
     };
 
     return (
