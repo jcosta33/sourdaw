@@ -10,6 +10,9 @@ export function scheduleDynamicsWarmupRestore(
     deviceEntriesByTrack: Parameters<typeof collectDynamicsCompressorNodes>[0],
     warmupSeconds: number
 ): void {
+    if (warmupSeconds <= 0) {
+        return;
+    }
     for (const comp of collectDynamicsCompressorNodes(deviceEntriesByTrack)) {
         comp.attack?.setValueAtTime(comp.attack.value, warmupSeconds);
         comp.release?.setValueAtTime(comp.release.value, warmupSeconds);

@@ -47,7 +47,6 @@ import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
 import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
-import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
@@ -67,6 +66,7 @@ import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
+import { resolveTrackCompensationDelay } from './resolveTrackCompensationDelay';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
 import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
@@ -224,15 +224,6 @@ function readCompensationInput(
 /** A render with no region has no end for its material to reach. */
 function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number {
     return regionEndSeconds ?? Number.POSITIVE_INFINITY;
-}
-
-/** Combine this track's latency compensation with any dynamics-compressor warmup pre-roll. */
-function resolveTrackCompensationDelay(
-    trackId: string,
-    compensationInput: LatencyCompensationInput | undefined,
-    warmupDelaySeconds = 0
-): number {
-    return getCompensationDelay(trackId, undefined, undefined, compensationInput) + warmupDelaySeconds;
 }
 
 export async function scheduleTrackClips({

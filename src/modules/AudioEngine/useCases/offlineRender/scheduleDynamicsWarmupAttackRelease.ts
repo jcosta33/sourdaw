@@ -7,8 +7,12 @@ import { collectDynamicsCompressorNodes } from './collectDynamicsCompressorNodes
  * re-anchored at `t = 0`.
  */
 export function scheduleDynamicsWarmupAttackRelease(
-    deviceEntriesByTrack: Parameters<typeof collectDynamicsCompressorNodes>[0]
+    deviceEntriesByTrack: Parameters<typeof collectDynamicsCompressorNodes>[0],
+    warmupSeconds?: number
 ): void {
+    if (warmupSeconds !== undefined && warmupSeconds <= 0) {
+        return;
+    }
     for (const comp of collectDynamicsCompressorNodes(deviceEntriesByTrack)) {
         comp.attack?.setValueAtTime(1, 0);
         comp.release?.setValueAtTime(0, 0);
