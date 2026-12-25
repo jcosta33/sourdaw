@@ -5,9 +5,9 @@ import { type timeSignatureMapStore, type transportStore } from '#/modules/Trans
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 import { releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 
-import { addMarkerAt, describeMarkerPosition, setMarkerFlagColor } from './markerFlagActions';
+import { describeMarkerPosition } from './markerFlagActions';
 import { RulerFlagItem } from './RulerFlagItem';
-import { RulerMarkerMenu } from './RulerMarkerMenu';
+import { RulerHeldMenu } from './RulerHeldMenu';
 import { useMarkerFlagKeyboard } from './useMarkerFlagKeyboard';
 import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 
@@ -91,34 +91,7 @@ export const RulerMarkerFlags = ({
                 </div>
             ) : null}
             <StatusAnnouncement announcement={keyboard.announcement} />
-            {menu ? (
-                // The menu is portalled out, but its focus still bubbles here: a marker's menu holds its flag's.
-                <div
-                    className="contents"
-                    onFocus={() => {
-                        if (menu.kind === 'marker') {
-                            keyboard.holdFocus(menu.markerId);
-                        }
-                    }}
-                >
-                    <RulerMarkerMenu
-                        menu={menu}
-                        markerColor={
-                            menu.kind === 'marker'
-                                ? markers.find((marker) => marker.id === menu.markerId)?.color
-                                : undefined
-                        }
-                        onClose={() => {
-                            keyboard.releaseFocus();
-                            model.setMenu(null);
-                        }}
-                        onAdd={addMarkerAt}
-                        onRename={model.startRename}
-                        onColor={setMarkerFlagColor}
-                        onDelete={(markerId, fromKeyboard) => void keyboard.deleteMarker(markerId, fromKeyboard)}
-                    />
-                </div>
-            ) : null}
+            {menu ? <RulerHeldMenu menu={menu} model={model} keyboard={keyboard} /> : null}
         </>
     );
 };

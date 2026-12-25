@@ -8,7 +8,8 @@ import { type Marker } from '../../models/Marker';
 import { type RulerFlag } from './rulerFlagLayout';
 import { RulerMarkerFlag } from './RulerMarkerFlag';
 import { RulerMarkerNameField } from './RulerMarkerNameField';
-import { FLAG_REACH_PX, type useMarkerFlagKeyboard } from './useMarkerFlagKeyboard';
+import { FLAG_REACH_PX } from './useMarkerFlagFocus';
+import { type useMarkerFlagKeyboard } from './useMarkerFlagKeyboard';
 import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 
 /** The width the name field's `w-36` gives it. */

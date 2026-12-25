@@ -16,26 +16,14 @@ type ChordPickerCardProps = {
 };
 
 /**
- * The chord picker as the keyboard works it: the focus goes in, and Escape or a choice sends it back.
- * It hangs from the body under its opener, since the timeline column clips what reaches past it.
+ * Puts the card under its opener with the focus in it, and hands the focus back as the card goes
+ * where `returnsFocusRef` says it is owed.
  */
-export const ChordPickerCard = ({
-    cardRef,
-    openerRef,
-    pending,
-    onPick,
-    onClose,
-}: ChordPickerCardProps): ReactElement => {
-    /** Set by Escape and by a choice: only those owe the opener its focus back. */
-    const returnsFocusRef = useRef(false);
-
-    // A focus that left on its own stays where it went.
-    const handleFocusLeave = (): void => {
-        returnsFocusRef.current = false;
-        onClose();
-    };
-    const handleBlur = useCloseOnFocusLeave({ surfaceRef: cardRef, pending, onLeave: handleFocusLeave });
-
+const usePickerPlacement = (
+    cardRef: RefObject<HTMLDivElement | null>,
+    openerRef: RefObject<HTMLElement | null>,
+    returnsFocusRef: RefObject<boolean>
+): void => {
     useLayoutEffect(() => {
         const card = cardRef.current;
         const opener = openerRef.current;
@@ -63,7 +51,31 @@ export const ChordPickerCard = ({
                 opener?.focus();
             }
         };
-    }, [cardRef, openerRef]);
+    }, [cardRef, openerRef, returnsFocusRef]);
+};
+
+/**
+ * The chord picker as the keyboard works it: the focus goes in, and Escape or a choice sends it back.
+ * It hangs from the body under its opener, since the timeline column clips what reaches past it.
+ */
+export const ChordPickerCard = ({
+    cardRef,
+    openerRef,
+    pending,
+    onPick,
+    onClose,
+}: ChordPickerCardProps): ReactElement => {
+    /** Set by Escape and by a choice: only those owe the opener its focus back. */
+    const returnsFocusRef = useRef(false);
+
+    // A focus that left on its own stays where it went.
+    const handleFocusLeave = (): void => {
+        returnsFocusRef.current = false;
+        onClose();
+    };
+    const handleBlur = useCloseOnFocusLeave({ surfaceRef: cardRef, pending, onLeave: handleFocusLeave });
+
+    usePickerPlacement(cardRef, openerRef, returnsFocusRef);
 
     const handlePick = (root: number, quality: ChordQuality): void => {
         returnsFocusRef.current = true;
