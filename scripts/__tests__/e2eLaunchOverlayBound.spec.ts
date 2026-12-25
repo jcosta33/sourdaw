@@ -72,7 +72,11 @@ function isOverlayLabel(expression: ts.Expression | undefined): boolean {
 }
 
 function namedPropertyValue(property: ts.ObjectLiteralElementLike, name: string): ts.Expression | undefined {
-    if (ts.isPropertyAssignment(property) && ts.isIdentifier(property.name) && property.name.text === name) {
+    if (
+        ts.isPropertyAssignment(property) &&
+        (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) &&
+        property.name.text === name
+    ) {
         return property.initializer;
     }
     if (ts.isShorthandPropertyAssignment(property) && property.name.text === name) {
@@ -95,7 +99,11 @@ function propertyInitializer(options: ts.Expression | undefined, name: string): 
 }
 
 function constInitializerOf(identifier: ts.Identifier, checker: ts.TypeChecker): ts.Expression | undefined {
-    const declaration = checker.getSymbolAtLocation(identifier)?.declarations?.[0];
+    const symbol =
+        ts.isShorthandPropertyAssignment(identifier.parent) && identifier.parent.name === identifier
+            ? checker.getShorthandAssignmentValueSymbol(identifier.parent)
+            : checker.getSymbolAtLocation(identifier);
+    const declaration = symbol?.declarations?.[0];
     if (
         declaration === undefined ||
         !ts.isVariableDeclaration(declaration) ||
@@ -159,8 +167,77 @@ function pollsOverlayVisibility(callback: ts.Expression | undefined, checker: ts
     );
 }
 
-function waitsForDisappearance(options: ts.Expression | undefined): boolean {
-    const state = propertyInitializer(options, 'state');
+function resolveConstExpression(
+    expression: ts.Expression | undefined,
+    checker: ts.TypeChecker,
+    depth = 0
+): ts.Expression | undefined {
+    if (expression === undefined) {
+        return undefined;
+    }
+    const subject = unwrap(expression);
+    if (ts.isIdentifier(subject)) {
+        if (depth >= ALIAS_DEPTH_LIMIT) {
+            return undefined;
+        }
+        const initializer = constInitializerOf(subject, checker);
+        if (initializer === undefined) {
+            return undefined;
+        }
+        return resolveConstExpression(initializer, checker, depth + 1);
+    }
+    return subject;
+}
+
+function objectPropertyOf(
+    options: ts.Expression | undefined,
+    name: string,
+    checker: ts.TypeChecker,
+    depth = 0
+): ts.Expression | undefined {
+    if (depth >= ALIAS_DEPTH_LIMIT) {
+        return undefined;
+    }
+    const subject = resolveConstExpression(options, checker, depth);
+    if (subject === undefined || !ts.isObjectLiteralExpression(subject)) {
+        return undefined;
+    }
+    let value: ts.Expression | undefined;
+    for (const property of subject.properties) {
+        if (ts.isSpreadAssignment(property)) {
+            value = objectPropertyOf(property.expression, name, checker, depth + 1) ?? value;
+        } else {
+            value = namedPropertyValue(property, name) ?? value;
+        }
+    }
+    return value;
+}
+
+function resolveTimeoutText(
+    expression: ts.Expression,
+    checker: ts.TypeChecker,
+    sourceFile: ts.SourceFile,
+    depth = 0
+): string {
+    const resolvesToBound = (candidate: ts.Expression, remainingDepth: number): boolean => {
+        const subject = unwrap(candidate);
+        if (!ts.isIdentifier(subject)) {
+            return false;
+        }
+        if (subject.text === BOUND_NAME) {
+            return true;
+        }
+        if (remainingDepth >= ALIAS_DEPTH_LIMIT) {
+            return false;
+        }
+        const initializer = constInitializerOf(subject, checker);
+        return initializer !== undefined && resolvesToBound(initializer, remainingDepth + 1);
+    };
+    return resolvesToBound(expression, depth) ? BOUND_NAME : expression.getText(sourceFile);
+}
+
+function waitsForDisappearance(options: ts.Expression | undefined, checker: ts.TypeChecker): boolean {
+    const state = resolveConstExpression(objectPropertyOf(options, 'state', checker), checker);
     return state !== undefined && ts.isStringLiteralLike(state) && DISAPPEARANCE_STATES.has(state.text);
 }
 
@@ -195,40 +272,136 @@ function timeoutOf(
         if (ts.isSpreadAssignment(property)) {
             timeout = timeoutOf(property.expression, checker, sourceFile, depth + 1) ?? timeout;
         } else {
-            timeout = namedPropertyValue(property, 'timeout')?.getText(sourceFile) ?? timeout;
+            const value = namedPropertyValue(property, 'timeout');
+            if (value !== undefined) {
+                timeout = resolveTimeoutText(value, checker, sourceFile, depth);
+            }
         }
     }
     return timeout;
 }
 
-/**
- * `expect.poll(...)` reads as an appearance wait unless its terminal matcher
- * asserts the overlay is gone: any `.not`, `.toBe(false)`, or `.toBeFalsy()`.
- * A poll with no terminal matcher, or one the census does not recognise, stays
- * judged.
- */
-function pollAssertsDisappearance(poll: ts.CallExpression): boolean {
+function callbackPollsNegated(callback: ts.Expression | undefined): boolean {
+    if (callback === undefined || !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))) {
+        return false;
+    }
+    let returned: ts.Expression | undefined;
+    if (ts.isArrowFunction(callback) && !ts.isBlock(callback.body)) {
+        returned = callback.body;
+    } else if (
+        ts.isBlock(callback.body) &&
+        callback.body.statements.length === 1 &&
+        ts.isReturnStatement(callback.body.statements[0])
+    ) {
+        returned = callback.body.statements[0].expression;
+    } else {
+        return false;
+    }
     let negated = false;
-    let node: ts.Node = poll;
+    let current = returned !== undefined ? unwrap(returned) : undefined;
+    while (
+        current !== undefined &&
+        ts.isPrefixUnaryExpression(current) &&
+        current.operator === ts.SyntaxKind.ExclamationToken
+    ) {
+        negated = !negated;
+        current = unwrap(current.operand);
+    }
+    return negated;
+}
+
+function chainAssertsDisappearance(root: ts.Node, callbackNegated: boolean): boolean {
+    let notNegated = false;
+    let node: ts.Node = root;
     while (ts.isPropertyAccessExpression(node.parent) && node.parent.expression === node) {
         const access: ts.PropertyAccessExpression = node.parent;
         if (access.name.text === 'not') {
-            negated = true;
+            notNegated = true;
             node = access;
             continue;
         }
         const matcher = access.parent;
         if (!ts.isCallExpression(matcher) || matcher.expression !== access) {
-            return negated;
+            return !callbackNegated && notNegated;
         }
-        const expected = matcher.arguments[0];
-        return (
-            negated ||
+        const expected = matcher.arguments[0] !== undefined ? unwrap(matcher.arguments[0]) : undefined;
+        const matchesFalse =
             access.name.text === 'toBeFalsy' ||
-            (access.name.text === 'toBe' && expected !== undefined && expected.kind === ts.SyntaxKind.FalseKeyword)
-        );
+            ((access.name.text === 'toBe' || access.name.text === 'toEqual' || access.name.text === 'toStrictEqual') &&
+                expected?.kind === ts.SyntaxKind.FalseKeyword);
+        const matchesTrue =
+            access.name.text === 'toBeTruthy' ||
+            ((access.name.text === 'toBe' || access.name.text === 'toEqual' || access.name.text === 'toStrictEqual') &&
+                expected?.kind === ts.SyntaxKind.TrueKeyword);
+        if (callbackNegated) {
+            return notNegated ? matchesFalse : matchesTrue;
+        }
+        return notNegated || matchesFalse;
     }
-    return negated;
+    return !callbackNegated && notNegated;
+}
+
+function collectIdentifierUsages(
+    scope: ts.Node,
+    symbol: ts.Symbol,
+    declarationName: ts.Identifier,
+    checker: ts.TypeChecker,
+    usages: ts.Identifier[]
+): void {
+    ts.forEachChild(scope, (child) => {
+        if (ts.isIdentifier(child) && child !== declarationName && checker.getSymbolAtLocation(child) === symbol) {
+            usages.push(child);
+        }
+        collectIdentifierUsages(child, symbol, declarationName, checker, usages);
+    });
+}
+
+/**
+ * `expect.poll(...)` reads as an appearance wait unless its terminal matcher
+ * asserts the overlay is gone: any `.not`, `.toBe(false)`, `.toEqual(false)`,
+ * `.toStrictEqual(false)`, or `.toBeFalsy()` (and the inverted polarity when
+ * the callback itself negates `isVisible()`). A poll with no terminal matcher,
+ * or one the census does not recognise, stays judged.
+ */
+function pollAssertsDisappearance(poll: ts.CallExpression, checker: ts.TypeChecker, callbackNegated: boolean): boolean {
+    if (ts.isPropertyAccessExpression(poll.parent) && poll.parent.expression === poll) {
+        return chainAssertsDisappearance(poll, callbackNegated);
+    }
+    let wrapped: ts.Node = poll;
+    while (
+        ts.isParenthesizedExpression(wrapped.parent) ||
+        ts.isNonNullExpression(wrapped.parent) ||
+        ts.isAsExpression(wrapped.parent) ||
+        ts.isSatisfiesExpression(wrapped.parent)
+    ) {
+        wrapped = wrapped.parent;
+    }
+    if (
+        ts.isVariableDeclaration(wrapped.parent) &&
+        wrapped.parent.initializer === wrapped &&
+        (wrapped.parent.parent.flags & ts.NodeFlags.Const) !== 0 &&
+        ts.isIdentifier(wrapped.parent.name)
+    ) {
+        const declarationName = wrapped.parent.name;
+        const symbol = checker.getSymbolAtLocation(declarationName);
+        if (symbol === undefined) {
+            return false;
+        }
+        let scope: ts.Node | undefined = wrapped.parent.parent;
+        while (scope !== undefined && !ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope)) {
+            scope = scope.parent;
+        }
+        if (scope === undefined) {
+            return false;
+        }
+        const usages: ts.Identifier[] = [];
+        collectIdentifierUsages(scope, symbol, declarationName, checker, usages);
+        if (usages.length === 0) {
+            return false;
+        }
+        return usages.every((usage) => chainAssertsDisappearance(usage, callbackNegated));
+    }
+    return false;
 }
 
 /**
@@ -246,15 +419,26 @@ function describeFirstPaintWait(call: ts.CallExpression, checker: ts.TypeChecker
     if (method === 'toBeVisible') {
         const subject = callee.expression;
         const target = isExpectCall(subject) ? subject.arguments[0] : undefined;
-        return target !== undefined && isOverlayLocator(target, checker) ? { options: call.arguments[0] } : undefined;
+        if (target === undefined || !isOverlayLocator(target, checker)) {
+            return undefined;
+        }
+        const visible = resolveConstExpression(objectPropertyOf(call.arguments[0], 'visible', checker), checker);
+        if (visible?.kind === ts.SyntaxKind.FalseKeyword) {
+            return undefined;
+        }
+        return { options: call.arguments[0] };
     }
     if (method === 'waitFor') {
-        const appears = !waitsForDisappearance(call.arguments[0]);
+        const appears = !waitsForDisappearance(call.arguments[0], checker);
         return appears && isOverlayLocator(callee.expression, checker) ? { options: call.arguments[0] } : undefined;
     }
     if (method === 'poll') {
         const isExpectPoll = ts.isIdentifier(callee.expression) && callee.expression.text === 'expect';
-        if (!isExpectPoll || !pollsOverlayVisibility(call.arguments[0], checker) || pollAssertsDisappearance(call)) {
+        if (
+            !isExpectPoll ||
+            !pollsOverlayVisibility(call.arguments[0], checker) ||
+            pollAssertsDisappearance(call, checker, callbackPollsNegated(call.arguments[0]))
+        ) {
             return undefined;
         }
         return { options: call.arguments[1] };
@@ -631,6 +815,90 @@ describe('launch overlay first-paint bound', () => {
             );
 
             expect(waitsOffTheBound(waits).map((wait) => wait.line)).toEqual([2, 3]);
+        });
+
+        it('accepts shorthand and aliased timeouts bound to the shared bound', () => {
+            const { waits } = analyzeSynthetic(
+                'const timeout = LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS;',
+                'const boundAlias = LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS;',
+                'await expect(page.getByLabel(LAUNCH_SCREEN_NAME)).toBeVisible({ timeout });',
+                'await page.getByLabel(LAUNCH_SCREEN_NAME).waitFor({ timeout: boundAlias });'
+            );
+
+            expect(waits).toHaveLength(2);
+            expect(waitsOffTheBound(waits)).toEqual([]);
+        });
+
+        it('flags shorthand and aliased short timeouts with their original source text', () => {
+            const { waits } = analyzeSynthetic(
+                'const SHORT_MS = 5_000;',
+                'const timeout = 5_000;',
+                'await expect(page.getByLabel(LAUNCH_SCREEN_NAME)).toBeVisible({ timeout: SHORT_MS });',
+                'await page.getByLabel(LAUNCH_SCREEN_NAME).waitFor({ timeout });'
+            );
+
+            expect(waitsOffTheBound(waits)).toEqual([
+                { line: 3, timeout: 'SHORT_MS' },
+                { line: 4, timeout: 'timeout' },
+            ]);
+        });
+
+        it('flags quoted timeout keys', () => {
+            const { waits } = analyzeSynthetic(
+                "await expect(page.getByLabel(LAUNCH_SCREEN_NAME)).toBeVisible({ 'timeout': 5_000 });",
+                'await page.getByLabel(LAUNCH_SCREEN_NAME).waitFor({ "timeout": 5_000 });'
+            );
+
+            expect(waitsOffTheBound(waits)).toEqual([
+                { line: 1, timeout: '5_000' },
+                { line: 2, timeout: '5_000' },
+            ]);
+        });
+
+        it('does not judge disappearance waitFor calls with non-inline state', () => {
+            const { waits } = analyzeSynthetic(
+                'const overlay = page.getByLabel(LAUNCH_SCREEN_NAME);',
+                "const hiddenState = 'hidden';",
+                "const hiddenOpts = { state: 'hidden', timeout: 5_000 };",
+                "await overlay.waitFor({ state: 'hidden' as const, timeout: 5_000 });",
+                'await overlay.waitFor({ state: hiddenState });',
+                'await overlay.waitFor(hiddenOpts);'
+            );
+
+            expect(waits).toEqual([]);
+        });
+
+        it('does not judge toBeVisible with visible set to false', () => {
+            const { waits } = analyzeSynthetic(
+                'const overlay = page.getByLabel(LAUNCH_SCREEN_NAME);',
+                'const opts = { visible: false, timeout: 5_000 };',
+                'await expect(overlay).toBeVisible({ visible: false, timeout: 5_000 });',
+                'await expect(overlay).toBeVisible(opts);'
+            );
+
+            expect(waits).toEqual([]);
+        });
+
+        it('does not judge disappearance polls using toEqual, toStrictEqual, negated callbacks, or const pollers', () => {
+            const { waits } = analyzeSynthetic(
+                'const overlay = page.getByLabel(LAUNCH_SCREEN_NAME);',
+                'await expect.poll(() => overlay.isVisible(), { timeout: 5_000 }).toEqual(false);',
+                'await expect.poll(() => overlay.isVisible(), { timeout: 5_000 }).toStrictEqual(false);',
+                'await expect.poll(async () => !(await overlay.isVisible()), { timeout: 5_000 }).toBe(true);',
+                'const poller = expect.poll(() => overlay.isVisible(), { timeout: 5_000 });',
+                'await poller.toBe(false);'
+            );
+
+            expect(waits).toEqual([]);
+        });
+
+        it('judges a negated expect.poll callback asserting false', () => {
+            const { waits } = analyzeSynthetic(
+                'const overlay = page.getByLabel(LAUNCH_SCREEN_NAME);',
+                'await expect.poll(async () => !(await overlay.isVisible()), { timeout: 5_000 }).toBe(false);'
+            );
+
+            expect(waitsOffTheBound(waits)).toEqual([{ line: 2, timeout: '5_000' }]);
         });
 
         it('reads the first-paint argument of launch_new_project from code, not comments', () => {
