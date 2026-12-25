@@ -422,7 +422,8 @@ export class TrackNode {
         gate.setValueAtTime(target, now + CARRIER_GATE_LANDING_SEC);
     }
 
-    public setSoloGate(gated: boolean, directOutputMuted = false): void {
+    public setSoloGate(gated: boolean, options?: { directOutputMuted?: boolean }): void {
+        const directOutputMuted = options?.directOutputMuted ?? false;
         this.strip.soloGated = gated;
         this.strip.preFaderTap.gain.setTargetAtTime(gated ? 0 : 1, this.deps.context.currentTime, 0.005);
         if (this.strip.directOutputMuted !== directOutputMuted) {

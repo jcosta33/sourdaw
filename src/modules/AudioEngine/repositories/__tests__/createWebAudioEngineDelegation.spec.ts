@@ -606,7 +606,7 @@ describe('AudioEngine — public API delegation and lifecycle', () => {
         engine.setTrackSoloGate('t1', true);
 
         expect(trackMocks('t1').setMute).toHaveBeenCalledWith(true);
-        expect(trackMocks('t1').setSoloGate).toHaveBeenCalledWith(true, false);
+        expect(trackMocks('t1').setSoloGate).toHaveBeenCalledWith(true, { directOutputMuted: false });
     });
 
     describe('setNativeCarriedTracks', () => {

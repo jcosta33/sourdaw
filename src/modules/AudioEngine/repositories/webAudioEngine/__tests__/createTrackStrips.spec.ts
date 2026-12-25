@@ -219,8 +219,8 @@ describe('createTrackStrips', () => {
 
         expect(node('t1').setMute.mock.calls).toEqual([[true], [false]]);
         expect(node('t1').setSoloGate.mock.calls).toEqual([
-            [true, false],
-            [false, true],
+            [true, { directOutputMuted: false }],
+            [false, { directOutputMuted: true }],
         ]);
     });
 

@@ -35,8 +35,8 @@ export function createAnalyserFallbackMeter(context: AudioContext, panNode: Ster
 /** Loudest absolute sample one channel's time-domain data holds. */
 export function channelPeak(buffer: Float32Array): number {
     let peak = 0;
-    for (let i = 0; i < buffer.length; i++) {
-        peak = Math.max(peak, Math.abs(buffer[i]!));
+    for (const sample of buffer) {
+        peak = Math.max(peak, Math.abs(sample));
     }
     return peak;
 }

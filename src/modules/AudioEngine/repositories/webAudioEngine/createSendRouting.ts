@@ -218,6 +218,32 @@ function reconnectSendsOfTrack(sendNodes: Map<string, SendNode>, trackId: string
     }
 }
 
+function applyAllowedSendBusIds(
+    state: Pick<SendApplyState, 'readContext' | 'sendNodes' | 'allowedSendBusIdsBySourceTrack'>,
+    isFallback: () => boolean,
+    sourceTrackId: string,
+    allowedBusIds: ReadonlySet<string> | null
+): void {
+    if (allowedBusIds === null) {
+        state.allowedSendBusIdsBySourceTrack.delete(sourceTrackId);
+    } else {
+        state.allowedSendBusIdsBySourceTrack.set(sourceTrackId, allowedBusIds);
+    }
+    if (isFallback()) {
+        return;
+    }
+    for (const send of state.sendNodes.values()) {
+        if (send.sourceTrackId !== sourceTrackId) {
+            continue;
+        }
+        const nextGated = allowedBusIds !== null && !allowedBusIds.has(send.busId);
+        if (send.soloGated !== nextGated) {
+            send.soloGated = nextGated;
+            rampSendGain(state.readContext, send.gainNode.gain, nextGated ? 0 : send.level);
+        }
+    }
+}
+
 export function createSendRouting(ports: SendRoutingPorts): SendRouting {
     const { isFallback, scheduleTrackSendAutomation, mutateRuntimeGraph } = ports;
     const sendNodes = new Map<string, SendNode>();
@@ -230,41 +256,6 @@ export function createSendRouting(ports: SendRoutingPorts): SendRouting {
         allowedSendBusIdsBySourceTrack,
     };
 
-    function setSend(sourceTrackId: string, busId: string, level: number, preFader: boolean): void {
-        if (isFallback()) {
-            return;
-        }
-        mutateRuntimeGraph(() => applySend(state, sourceTrackId, busId, level, preFader));
-    }
-
-    function scheduleSendAutomation(sourceTrackId: string, busId: string, level: number, time: number): void {
-        if (isFallback()) {
-            return;
-        }
-        scheduleTrackSendAutomation(sourceTrackId, busId, level, time);
-    }
-
-    function setTrackAllowedSendBusIds(sourceTrackId: string, allowedBusIds: ReadonlySet<string> | null): void {
-        if (allowedBusIds === null) {
-            allowedSendBusIdsBySourceTrack.delete(sourceTrackId);
-        } else {
-            allowedSendBusIdsBySourceTrack.set(sourceTrackId, allowedBusIds);
-        }
-        if (isFallback()) {
-            return;
-        }
-        for (const send of sendNodes.values()) {
-            if (send.sourceTrackId !== sourceTrackId) {
-                continue;
-            }
-            const nextGated = allowedBusIds !== null && !allowedBusIds.has(send.busId);
-            if (send.soloGated !== nextGated) {
-                send.soloGated = nextGated;
-                rampSendGain(ports.readContext, send.gainNode.gain, nextGated ? 0 : send.level);
-            }
-        }
-    }
-
     function removeSendsWhere(matches: (send: SendNode) => boolean): void {
         for (const send of Array.from(sendNodes.values())) {
             if (matches(send)) {
@@ -275,9 +266,19 @@ export function createSendRouting(ports: SendRoutingPorts): SendRouting {
 
     return {
         sendNodes,
-        setSend,
-        scheduleSendAutomation,
-        setTrackAllowedSendBusIds,
+        setSend: (sourceTrackId, busId, level, preFader) => {
+            if (!isFallback()) {
+                mutateRuntimeGraph(() => applySend(state, sourceTrackId, busId, level, preFader));
+            }
+        },
+        scheduleSendAutomation: (sourceTrackId, busId, level, time) => {
+            if (!isFallback()) {
+                scheduleTrackSendAutomation(sourceTrackId, busId, level, time);
+            }
+        },
+        setTrackAllowedSendBusIds: (sourceTrackId, allowedBusIds) => {
+            applyAllowedSendBusIds(state, isFallback, sourceTrackId, allowedBusIds);
+        },
         crossfadeSendTap: (existing, busStrip, preFader, clampedLevel) => {
             crossfadeSendTap(state, existing, busStrip, preFader, clampedLevel);
         },

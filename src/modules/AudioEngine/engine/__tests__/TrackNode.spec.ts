@@ -1355,21 +1355,21 @@ describe('TrackNode', () => {
                 setTargetAtTime: ReturnType<typeof vi.fn>;
             };
 
-            track.setSoloGate(false, false);
+            track.setSoloGate(false, { directOutputMuted: false });
             expect(carrierGain.cancelScheduledValues).not.toHaveBeenCalled();
             expect(carrierGain.setTargetAtTime).not.toHaveBeenCalled();
 
-            track.setSoloGate(false, true);
+            track.setSoloGate(false, { directOutputMuted: true });
             expect(track.strip.directOutputMuted).toBe(true);
             expect(carrierGain.cancelScheduledValues).toHaveBeenCalledTimes(1);
             expect(carrierGain.setTargetAtTime).toHaveBeenCalledWith(0, ctx.currentTime, 0.005);
             expect(carrierGain.setValueAtTime).toHaveBeenCalledWith(0, ctx.currentTime + 0.05);
             expect(postSendGain.setTargetAtTime).not.toHaveBeenCalled();
 
-            track.setSoloGate(false, true);
+            track.setSoloGate(false, { directOutputMuted: true });
             expect(carrierGain.cancelScheduledValues).toHaveBeenCalledTimes(1);
 
-            track.setSoloGate(false, false);
+            track.setSoloGate(false, { directOutputMuted: false });
             expect(track.strip.directOutputMuted).toBe(false);
             expect(carrierGain.cancelScheduledValues).toHaveBeenCalledTimes(2);
             expect(carrierGain.setTargetAtTime).toHaveBeenLastCalledWith(1, ctx.currentTime, 0.005);
@@ -1388,7 +1388,7 @@ describe('TrackNode', () => {
                 setTargetAtTime: ReturnType<typeof vi.fn>;
             };
 
-            track.setSoloGate(false, true);
+            track.setSoloGate(false, { directOutputMuted: true });
             carrierGain.setTargetAtTime.mockClear();
 
             track.setNativeCarried(true);

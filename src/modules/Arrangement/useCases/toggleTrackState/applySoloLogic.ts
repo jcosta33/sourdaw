@@ -29,9 +29,10 @@ function applySoloEffects(
             setTrackGain(action.trackId, action.gain);
             continue;
         }
-        const muted = ungatedFeederTrackIds.has(action.trackId)
-            ? (feederMutedByTrackId.get(action.trackId) ?? action.muted)
-            : action.muted;
+        let muted = action.muted;
+        if (ungatedFeederTrackIds.has(action.trackId)) {
+            muted = feederMutedByTrackId.get(action.trackId) ?? action.muted;
+        }
         setTrackMute(action.trackId, muted);
     }
 

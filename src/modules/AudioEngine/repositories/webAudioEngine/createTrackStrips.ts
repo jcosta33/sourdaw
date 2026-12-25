@@ -431,7 +431,7 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
             trackNodes.get(trackId)?.setMute(muted);
         },
         setTrackSoloGate: (trackId, gated, directOutputMuted = false) => {
-            trackNodes.get(trackId)?.setSoloGate(gated, directOutputMuted);
+            trackNodes.get(trackId)?.setSoloGate(gated, { directOutputMuted });
         },
         getTrackPeakLevel: (trackId) => trackNodes.get(trackId)?.getPeakLevel() ?? 0,
         setNativeCarriedTracks: (trackIds) => setNativeCarriedTracks(state, trackIds),
