@@ -4154,9 +4154,11 @@ fn register_runtime_with_engine(
 /// would park every graph batch, every transport update and the quit cascade
 /// behind a third party's editor code, so both callers install once their engine
 /// guard is out of scope — the way `unload_plugin_runtime` keeps its own control
-/// visit outside that lock. Waiting under the instance's own lifecycle gate is
-/// the point rather than a cost: what that gate holds off is another operation
-/// on this same instance.
+/// visit outside that lock. The single-instance load path installs under its
+/// own lifecycle lease; `AttachPass::settle` releases every chunk lease first
+/// so one instance's wake wait never blocks another instance's unload, and a
+/// wake install racing a concurrent unload is refused cleanly by
+/// `SharedHostedPlugin`'s lifecycle gate.
 ///
 /// A wake that could not be installed is reported and nothing else: the
 /// registration itself succeeded, and the plugin gets the answer a host with no
@@ -4346,11 +4348,17 @@ impl AttachPass {
         eprintln!("[Plugin] instance '{instance_id}' could not attach to the engine: {reason}");
     }
 
-    /// Settle what one attach hold did, with the engine lock free: install
-    /// each taken instance's host-request wake, park each refused one again.
-    /// Each lease ends with its own instance's settle, so the wait an install
-    /// makes on the instance stays under that instance's lease.
+    /// Settle what one attach hold did, with the engine lock free.
+    ///
+    /// Phase 1 records each taken instance, parks each refused one again, and
+    /// drops every lifecycle lease in the chunk so no lease is held across
+    /// another instance's wake wait. Phase 2 installs each taken instance's
+    /// host-request wake outside all lifecycle leases; a wake install racing a
+    /// concurrent unload is refused cleanly by `SharedHostedPlugin`'s lifecycle
+    /// gate.
     fn settle(&mut self, state: &AppState, attempts: Vec<AttachAttempt>) {
+        let mut wakes_to_install = Vec::with_capacity(attempts.len());
+
         for AttachAttempt {
             instance_id,
             lease,
@@ -4360,7 +4368,7 @@ impl AttachPass {
         {
             match outcome {
                 Ok(registration) => {
-                    install_host_request_wake(&instance_id, &registration.runtime);
+                    wakes_to_install.push((instance_id.clone(), registration.runtime));
                     self.attached.push(AttachedPlugin {
                         instance_id,
                         engine_plugin_id: registration.engine_plugin_id,
@@ -4378,6 +4386,10 @@ impl AttachPass {
                 }
             }
             drop(lease);
+        }
+
+        for (instance_id, runtime) in wakes_to_install {
+            install_host_request_wake(&instance_id, &runtime);
         }
     }
 
@@ -9125,6 +9137,167 @@ mod tests {
             engine_free_at_install.load(std::sync::atomic::Ordering::SeqCst),
             "the wake must be installed with the engine lock free: the wait is \
              the plugin's, and everything behind that lock would wait with it"
+        );
+    }
+
+    /// A chunk attach releases every instance's lifecycle lease before
+    /// installing host-request wakes, so an unload of another instance in the
+    /// same chunk does not wait behind an earlier instance's wake install.
+    #[test]
+    fn an_attach_chunk_releases_all_leases_before_installing_host_request_wakes() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let state = Arc::new(AppState::default());
+        let (engine, mut command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+
+        let (a_in_wake_tx, a_in_wake_rx) = std::sync::mpsc::channel();
+        let (release_a_tx, release_a_rx) = std::sync::mpsc::channel();
+        let release_a_rx = Arc::new(Mutex::new(release_a_rx));
+        let b_installs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let c_installs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+        let mut wrapper_a =
+            ClapWrapper::new_engine_owned_command_fixture("Chunk A", Vec::new(), false);
+        {
+            let a_in_wake_tx = a_in_wake_tx.clone();
+            let release_a_rx = Arc::clone(&release_a_rx);
+            wrapper_a.observe_engine_owned_command_fixture_notifier_install(Box::new(move || {
+                let _ = a_in_wake_tx.send(());
+                let _ = release_a_rx
+                    .lock()
+                    .expect("release_a_rx lock should not poison")
+                    .recv();
+            }));
+        }
+
+        let mut wrapper_b =
+            ClapWrapper::new_engine_owned_command_fixture("Chunk B", Vec::new(), false);
+        {
+            let b_installs = Arc::clone(&b_installs);
+            wrapper_b.observe_engine_owned_command_fixture_notifier_install(Box::new(move || {
+                b_installs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }));
+        }
+
+        let mut wrapper_c =
+            ClapWrapper::new_engine_owned_command_fixture("Chunk C", Vec::new(), false);
+        {
+            let c_installs = Arc::clone(&c_installs);
+            wrapper_c.observe_engine_owned_command_fixture_notifier_install(Box::new(move || {
+                c_installs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }));
+        }
+
+        {
+            let mut plugins = state
+                .plugins
+                .lock()
+                .expect("plugins lock should be available");
+            for (instance_id, name, wrapper) in [
+                ("chunk-a", "Chunk A", wrapper_a),
+                ("chunk-b", "Chunk B", wrapper_b),
+                ("chunk-c", "Chunk C", wrapper_c),
+            ] {
+                plugins.insert(
+                    instance_id.to_string(),
+                    PluginInstanceData {
+                        plugin: Arc::new(SharedHostedPlugin::new(HostedRuntime::from(wrapper))),
+                        name: name.to_string(),
+                        parameters: Vec::new(),
+                        has_gui: false,
+                        chain_kind: DeviceKind::Effect,
+                        load_resolution: VettedRegistryEntry::fixture(),
+                    },
+                );
+            }
+        }
+
+        let attach_state = Arc::clone(&state);
+        let attach_thread = std::thread::spawn(move || attach_dormant_plugins(&attach_state, 3));
+
+        a_in_wake_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("chunk-a should enter install_host_request_wake");
+
+        let (unload_c_tx, unload_c_rx) = std::sync::mpsc::channel();
+        let unload_state = Arc::clone(&state);
+        let unload_thread = std::thread::spawn(move || {
+            let reply = crate::block_on_test(unload_plugin(
+                Some(PluginInstanceId("chunk-c".to_string())),
+                &NoWindowHost,
+                &unload_state,
+            ));
+            let _ = unload_c_tx.send(reply);
+        });
+
+        let unload_c = match unload_c_rx.recv_timeout(std::time::Duration::from_secs(2)) {
+            Ok(reply) => reply,
+            Err(error) => {
+                let _ = release_a_tx.send(());
+                let _ = unload_thread.join();
+                let _ = attach_thread.join();
+                panic!("chunk-c unload must not block while chunk-a installs its wake: {error}");
+            }
+        };
+
+        let _ = release_a_tx.send(());
+        unload_thread.join().expect("unload thread should finish");
+        let attached = attach_thread
+            .join()
+            .expect("attach thread should finish")
+            .expect("the dormant chunk must attach");
+
+        let reply = unload_c.expect("chunk-c unload should succeed");
+        assert_eq!(reply.unloaded_instance_ids, ["chunk-c"]);
+        assert!(
+            reply.errors.is_empty(),
+            "chunk-c unload should report no errors: {:?}",
+            reply.errors
+        );
+
+        let taken: Vec<&str> = attached
+            .iter()
+            .map(|plugin| plugin.instance_id.as_str())
+            .collect();
+        assert_eq!(taken, ["chunk-a", "chunk-b", "chunk-c"]);
+        assert_eq!(
+            b_installs.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "chunk-b should still have its host-request wake installed"
+        );
+        assert_eq!(
+            c_installs.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "chunk-c was unloaded before its wake install ran"
+        );
+
+        {
+            let engine_plugins = state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock should be available");
+            assert!(engine_plugins.contains_key("chunk-a"));
+            assert!(engine_plugins.contains_key("chunk-b"));
+            assert!(!engine_plugins.contains_key("chunk-c"));
+        }
+        assert!(
+            state
+                .plugins
+                .lock()
+                .expect("plugins lock should be available")
+                .is_empty(),
+            "no instance should remain parked in state.plugins"
+        );
+
+        // Drain the capture ring so unread `add_hosted_plugin` commands stop
+        // holding their `Arc<SharedHostedPlugin>` clones before the sweep.
+        while command_rx.pop().is_ok() {}
+        state.sweep_retired_engine_plugins(&NoWindowHost);
+        assert_eq!(
+            state.unreclaimed_retirement_count(),
+            0,
+            "settle must release its runtime clone so chunk-c is reclaimed"
         );
     }
 
