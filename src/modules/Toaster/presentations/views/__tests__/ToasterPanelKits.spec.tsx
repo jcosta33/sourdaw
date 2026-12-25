@@ -246,7 +246,7 @@ describe('Toaster kit list', () => {
         fireEvent.click(kitsKey());
 
         const rows = screen.getAllByRole('button', { name: /^Load kit / });
-        const others = rows.filter((row) => row.getAttribute('aria-label') !== `Load kit ${chosenName}`);
+        const others = rows.filter((row) => row.getAttribute('aria-label') !== `Load kit ${String(chosenName)}`);
 
         expect(others.length).toBeGreaterThan(0);
         for (const row of others) {
