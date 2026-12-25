@@ -37,16 +37,16 @@ describe('ClipGainEnvelopeSection (integration)', () => {
             const handlers = getArrangementHandlers();
             switch (action.type) {
                 case 'addGainEnvelopePoint':
-                    handlers.addGainEnvelopePoint.execute(action);
+                    void handlers.addGainEnvelopePoint.execute(action);
                     break;
                 case 'removeGainEnvelopePoint':
-                    handlers.removeGainEnvelopePoint.execute(action);
+                    void handlers.removeGainEnvelopePoint.execute(action);
                     break;
                 case 'toggleClipGainEnvelope':
-                    handlers.toggleClipGainEnvelope.execute(action);
+                    void handlers.toggleClipGainEnvelope.execute(action);
                     break;
                 case 'resetClipGainEnvelope':
-                    handlers.resetClipGainEnvelope.execute(action);
+                    void handlers.resetClipGainEnvelope.execute(action);
                     break;
                 default:
                     throw new Error(`Unhandled action in integration test mock: ${action.type}`);
@@ -59,7 +59,7 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         const handlers = getArrangementHandlers();
         while (createdClipIds.length > 0) {
             const clipId = createdClipIds.pop()!;
-            handlers.setClipGainEnvelope.execute({
+            void handlers.setClipGainEnvelope.execute({
                 type: 'setClipGainEnvelope',
                 payload: { clipId, envelope: null },
             });
@@ -140,7 +140,7 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         expect(screen.getByLabelText('Add breakpoint')).toBeEnabled();
 
         act(() => {
-            handlers.setClipGainEnvelope.execute({
+            void handlers.setClipGainEnvelope.execute({
                 type: 'setClipGainEnvelope',
                 payload: {
                     clipId,
@@ -162,7 +162,7 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         expect(screen.getByLabelText('Add breakpoint')).toBeDisabled();
 
         act(() => {
-            handlers.setClipGainEnvelope.execute({
+            void handlers.setClipGainEnvelope.execute({
                 type: 'setClipGainEnvelope',
                 payload: {
                     clipId,
