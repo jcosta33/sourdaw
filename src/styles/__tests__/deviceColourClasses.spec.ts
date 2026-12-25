@@ -29,6 +29,10 @@ describe('device colour classes', () => {
         expect(cardSource).toContain(`[--d:var(${tokenName(id)})]`);
     });
 
+    it.each(DEVICE_IDS)('map the %s device to its own colour class', (id) => {
+        expect(DEVICE_COLOUR_CLASS_NAME[id]).toBe(`[--d:var(${tokenName(id)})]`);
+    });
+
     it.each(DEVICE_IDS)('declare the colour token of the %s device in the dark theme', (id) => {
         expect(darkDeclarations.get(tokenName(id))).toBeTruthy();
     });

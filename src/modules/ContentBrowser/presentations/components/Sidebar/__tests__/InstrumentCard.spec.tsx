@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 
+import type { DeviceArtId } from '../deviceArt';
 import {
     CARD_FOCUS_BAND_CLASS_NAME,
     CARD_GRADIENT_CLASS_NAME,
@@ -10,6 +11,8 @@ import {
     InstrumentCard,
     KIND_COLOUR_CLASS_NAME,
 } from '../InstrumentCard';
+
+const DEVICE_IDS = Object.keys(DEVICE_COLOUR_CLASS_NAME) as DeviceArtId[];
 
 describe('InstrumentCard', () => {
     it('paints the device-tinted gradient and the focus band on its button', () => {
@@ -32,9 +35,9 @@ describe('InstrumentCard', () => {
         expect(art).toHaveClass('forced-colors:hidden');
     });
 
-    it('reads its device colour from the literal device class', () => {
-        render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
-        expect(screen.getByRole('button').className.split(' ')).toContain(DEVICE_COLOUR_CLASS_NAME.levain);
+    it.each(DEVICE_IDS)('reads the %s device colour from its own literal device class', (deviceId) => {
+        render(<InstrumentCard deviceId={deviceId} label="Card" kind="Kind" description="d" onClick={vi.fn()} />);
+        expect(screen.getByRole('button').className.split(' ')).toContain(DEVICE_COLOUR_CLASS_NAME[deviceId]);
     });
 
     it('should render label and invoke onClick', () => {
