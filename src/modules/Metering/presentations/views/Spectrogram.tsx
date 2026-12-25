@@ -13,7 +13,7 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { useThemeRevision } from '#/components/useThemeRevision';
-import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
+import { getMasterSpectrumAnalyser, getTrackSpectrumAnalyser } from '#/modules/AudioEngine/useCases';
 
 import { screenColor } from '../renderers/screenPalette';
 
@@ -163,7 +163,10 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
         ctx.fillRect(0, 0, width, height);
 
         const draw = (): void => {
-            const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
+            let analyser = getMasterSpectrumAnalyser();
+            if (trackId) {
+                analyser = getTrackSpectrumAnalyser(trackId) ?? analyser;
+            }
 
             const binCount = analyser.frequencyBinCount;
             const sampleRate = analyser.context.sampleRate;

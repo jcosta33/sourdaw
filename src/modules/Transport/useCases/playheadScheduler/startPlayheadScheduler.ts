@@ -369,16 +369,16 @@ export function startPlayheadScheduler(
     let initialSchedulingAnchor: number | undefined;
     schedulerSession.lastTickTime = ctx.currentTime;
     schedulerSession.accumulatedPosition = state.playheadPosition;
+    const initialCapture = readCapture();
     if (!preparedInitial) {
         playheadClockRef.beat = state.playheadPosition;
         playheadClockRef.audioTimeSeconds = ctx.currentTime;
+        if (initialCapture.carrier === 'browser' && getOwnedRecordingClipIds().length > 0) {
+            observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
+        }
     }
     playheadPositionRef.current = state.playheadPosition;
-    const initialCapture = readCapture();
     captureClock.observe(state, initialCapture);
-    if (initialCapture.carrier === 'browser' && getOwnedRecordingClipIds().length > 0) {
-        observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
-    }
     // A new roll begins at this store position, so its wrap history starts
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
@@ -743,7 +743,7 @@ export function startPlayheadScheduler(
         }
 
         const priorPendingSeam = schedulerSession.pendingSeam;
-        if (browserCapture && loopChanged && getOwnedRecordingClipIds().length > 0) {
+        if (browserCapture && loopChanged && (!initial || !preparedInitial) && getOwnedRecordingClipIds().length > 0) {
             observeRecordingPassEntry(schedulerSession.accumulatedPosition, now, true);
         }
         let currentTempo = getTempoAtBeat(changes, schedulerSession.accumulatedPosition, current.tempo);
@@ -761,7 +761,7 @@ export function startPlayheadScheduler(
             deltaSec,
             current.tempo
         );
-        if (browserCapture && getOwnedRecordingClipIds().length > 0) {
+        if (browserCapture && (!initial || !preparedInitial) && getOwnedRecordingClipIds().length > 0) {
             observeRecordingPassEntry(newPosition, now);
         }
         // Where this tick's window opens, before the advance below commits
@@ -1676,6 +1676,9 @@ export function startPlayheadScheduler(
             onRoll?.(now, publishedBeat);
             if (!cancellation.isCurrent()) {
                 return;
+            }
+            if (browserCapture && getOwnedRecordingClipIds().length > 0) {
+                observeRecordingPassEntry(publishedBeat, now, true);
             }
             if (seam && finalizePassClocks.some((finalize) => !finalize(seam.seamAudioTime))) {
                 throw new Error('Initial recording pass no longer owns its capture clock');

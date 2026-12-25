@@ -202,6 +202,7 @@ import { refusesPurePercentList } from './groundingStrategies/refusesPurePercent
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { resolveManyTargetRule } from './groundingStrategies/resolveManyTargetRule';
 import { resolveOtherIntentLevelStep } from './groundingStrategies/resolveOtherIntentLevelStep';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
@@ -297,6 +298,7 @@ type GroundToolCallInput = {
     index: number;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     statedNames: readonly string[];
@@ -387,6 +389,7 @@ type ResolveActionPromptScopeInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     ranges: string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
@@ -1658,6 +1661,7 @@ function resolveActionPromptScope({
     context,
     prompt,
     plannedActionNames,
+    plannedCalls,
     ranges,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -1701,6 +1705,7 @@ function resolveActionPromptScope({
         assertedArguments,
         context,
         plannedActionNames,
+        plannedCalls,
         prompt,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -4846,6 +4851,7 @@ function groundToolCall({
     index,
     prompt,
     plannedActionNames,
+    plannedCalls,
     resolvedTargetOverrides,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -4925,6 +4931,7 @@ function groundToolCall({
         context,
         prompt,
         plannedActionNames,
+        plannedCalls,
         ranges,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -5155,32 +5162,23 @@ function groundToolCall({
         }
         if (targetRule.cardinality === 'many') {
             const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
-            const result = resolveAgentReferenceArray({
-                assertedIds: assertedValue,
+            const result = resolveManyTargetRule({
+                actionName: call.name,
+                actionScope,
+                argument: targetRule.argument,
+                assertedValue,
                 capability: targetRule.capability,
                 context,
                 dependencyId: dependencyValue,
                 prompt: targetPrompt,
                 risk: getAppActionExecutionPolicy(call.name).risk,
+                resolveReferenceArray: resolveAgentReferenceArray,
+                resolveDestinationTrack: resolveAgentReference,
             });
             if (result.status === 'rejected') {
-                if (result.reason === 'ambiguous-target') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Target ${targetRule.argument} is ambiguous in the user request`
-                    );
-                }
-                if (result.reason === 'asserted-target-mismatch') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Provider target ${targetRule.argument} does not match the exactly grounded project references`
-                    );
-                }
-                return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
+                return rejection(index, call.name, result.reason);
             }
-            groundedArguments[targetRule.argument] = result.ids;
+            groundedArguments[targetRule.argument] = result.value;
             continue;
         }
         const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
@@ -8437,6 +8435,7 @@ function bridgeUnrefinedLlmToolCalls(
                 index,
                 prompt,
                 plannedActionNames: effectiveCalls.map((candidate) => candidate.name),
+                plannedCalls: effectiveCalls,
                 sameActionAssertedArguments: sameActionCalls.map((candidate) => candidate.arguments),
                 sameActionCallCount,
                 statedNames: getStatedNames(effectiveCalls),

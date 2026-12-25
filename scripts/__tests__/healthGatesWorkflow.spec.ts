@@ -8,6 +8,7 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -614,8 +615,27 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
-    if (checkout['fetch-depth'] !== 0 || checkout['persist-credentials'] !== false) {
-        throw new Error('required scope must read complete history without persisted credentials');
+    if (checkout['fetch-depth'] !== 2 || checkout['persist-credentials'] !== false) {
+        throw new Error('required scope must bootstrap depth-2 checkout without persisted credentials');
+    }
+    const fetchHistory = stepNamed(scope, 'Fetch planning history');
+    const fetchHistoryRun = typeof fetchHistory.run === 'string' ? fetchHistory.run : '';
+    const fetchHistoryEnv = recordAt(fetchHistory, 'env');
+    if (
+        fetchHistory.if !== undefined ||
+        fetchHistory['continue-on-error'] !== undefined ||
+        fetchHistory['timeout-minutes'] !== 4 ||
+        fetchHistoryEnv.BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        fetchHistoryEnv.HEAD_SHA !== '${{ github.event.pull_request.head.sha }}' ||
+        !fetchHistoryRun.includes('http.lowSpeedLimit=1000') ||
+        !fetchHistoryRun.includes('http.lowSpeedTime=60') ||
+        !fetchHistoryRun.includes('--no-tags') ||
+        !fetchHistoryRun.includes('--no-recurse-submodules') ||
+        !fetchHistoryRun.includes('merge-base')
+    ) {
+        throw new Error(
+            'required scope must block on bounded planning-history fetch using immutable revisions and ancestry checks'
+        );
     }
     if (stepNamed(scope, 'Enable Corepack').run !== 'corepack enable') {
         throw new Error('required scope must enable the pinned package manager');
@@ -637,6 +657,8 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     }
     const steps = scope.steps;
     const setupOrder = [
+        'Checkout',
+        'Fetch planning history',
         'Enable Corepack',
         'Set up pnpm',
         'Set up Node',
@@ -650,6 +672,10 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const indexes = setupOrder.map((name) =>
         steps.findIndex((step: unknown) => asRecord(step, 'scope step').name === name)
     );
+    const [checkoutIndex, fetchHistoryIndex] = indexes;
+    if (checkoutIndex === undefined || fetchHistoryIndex === undefined || fetchHistoryIndex !== checkoutIndex + 1) {
+        throw new Error('required scope must fetch planning history immediately after Checkout');
+    }
     let previous = -1;
     for (const index of indexes) {
         if (index <= previous) {
@@ -1434,6 +1460,9 @@ function assertScopeTimeBudgets(candidate: UnknownRecord): void {
     const checkoutStep = stepNamed(scopeJob, 'Checkout');
     if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
         throw new Error('scope checkout must declare timeout-minutes >= 5');
+    }
+    if (stepTimeoutMinutes(scopeJob, 'Fetch planning history') > 4) {
+        throw new Error('Fetch planning history timeout-minutes must be <= 4');
     }
     const env = recordAt(checkoutStep, 'env');
     if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
@@ -5130,6 +5159,26 @@ describe('health gates workflow contract', () => {
             1
         );
         expect(() => assertRequiredScopePlan(missing)).toThrow();
+
+        for (const depth of [0, 1]) {
+            const badDepth = asRecord(structuredClone(workflow), 'bad depth');
+            recordAt(stepNamed(jobAt(badDepth, 'scope'), 'Checkout'), 'with')['fetch-depth'] = depth;
+            expect(() => assertRequiredScopePlan(badDepth)).toThrow(
+                'required scope must bootstrap depth-2 checkout without persisted credentials'
+            );
+        }
+        const softenedFetch = asRecord(structuredClone(workflow), 'softened fetch');
+        stepNamed(jobAt(softenedFetch, 'scope'), 'Fetch planning history')['continue-on-error'] = true;
+        expect(() => assertRequiredScopePlan(softenedFetch)).toThrow(
+            'required scope must block on bounded planning-history fetch'
+        );
+        const missingFetch = asRecord(structuredClone(workflow), 'missing fetch');
+        const fetchSteps = arrayAt(jobAt(missingFetch, 'scope'), 'steps');
+        fetchSteps.splice(
+            fetchSteps.findIndex((step) => asRecord(step, 'step').name === 'Fetch planning history'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missingFetch)).toThrow();
     });
 
     it('keeps the required scope and full nightly train separate', () => {
@@ -7027,8 +7076,15 @@ describe('health gates workflow contract', () => {
             'Check changed files early timeout-minutes must be <= 2'
         );
 
+        const slowFetchHistory = structuredClone(health);
+        stepNamed(jobAt(slowFetchHistory, 'scope'), 'Fetch planning history')['timeout-minutes'] = 5;
+        jobAt(slowFetchHistory, 'scope')['timeout-minutes'] = 37;
+        expect(() => assertScopeTimeBudgets(slowFetchHistory)).toThrow(
+            'Fetch planning history timeout-minutes must be <= 4'
+        );
+
         const tightScopeJob = structuredClone(health);
-        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 27;
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 31;
         expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
             'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
         );
@@ -7520,6 +7576,107 @@ describe('health gates workflow contract', () => {
         expect(surface(secondGate)).toThrow('health-gates.yml job scope must not be named Gate');
     });
 
+    it('rejects quoted expression smuggling and escaping local action refs', () => {
+        const repoRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-security-'));
+        const outsideRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-outside-'));
+        const prefixOutsideRoot = `${repoRoot}-evil`;
+        try {
+            const realActionDir = join(repoRoot, 'real-action');
+            mkdirSync(realActionDir, { recursive: true });
+            writeFileSync(join(realActionDir, 'action.yml'), 'name: Real\n');
+            mkdirSync(join(outsideRoot, 'action'), { recursive: true });
+            writeFileSync(join(outsideRoot, 'action', 'action.yml'), 'name: Outside\n');
+            mkdirSync(prefixOutsideRoot, { recursive: true });
+            writeFileSync(join(prefixOutsideRoot, 'action.yml'), 'name: PrefixOutside\n');
+            mkdirSync(join(repoRoot, 'deep'), { recursive: true });
+
+            symlinkSync(outsideRoot, join(repoRoot, 'outside-link'));
+            symlinkSync(join(outsideRoot, 'action'), join(repoRoot, 'direct-outside-action'));
+            symlinkSync(join(repoRoot, 'missing-target'), join(repoRoot, 'dangling-link'));
+            symlinkSync(realActionDir, join(repoRoot, 'valid-link'));
+            symlinkSync(repoRoot, join(repoRoot, 'deep', 'root-link'));
+            symlinkSync(prefixOutsideRoot, join(repoRoot, 'prefix-outside'));
+
+            const surface = (set: WorkflowSet) => () =>
+                assertWorkflowSecuritySurface(Object.fromEntries(workflowFiles(set)), { repoRoot });
+
+            const quotedToken = cloneWorkflows('quoted closing braces hiding github.token');
+            jobAt(quotedToken.validation, 'static').env = {
+                HIDDEN: "${{ format('}}{0}', github.token) }}",
+            };
+            expect(surface(quotedToken)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const escapedQuoteSecret = cloneWorkflows('escaped single quote before closing braces hiding secret');
+            jobAt(escapedQuoteSecret.validation, 'static').env = {
+                HIDDEN: "${{ format('a''}}b{0}', secrets.VERCEL_TOKEN) }}",
+            };
+            expect(surface(escapedQuoteSecret)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const unclosedExpression = cloneWorkflows('unclosed expression hiding github.token');
+            jobAt(unclosedExpression.validation, 'static').env = {
+                HIDDEN: "${{ format('}}', github.token",
+            };
+            expect(surface(unclosedExpression)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const multiExpressionSecret = cloneWorkflows('second expression reading secret after quoted braces');
+            jobAt(multiExpressionSecret.validation, 'static').env = {
+                HIDDEN: "${{ format('}}', 'ok') }} ${{ secrets.VERCEL_TOKEN }}",
+            };
+            expect(surface(multiExpressionSecret)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const quotedBracesNoSecret = cloneWorkflows('quoted closing braces without secret');
+            jobAt(quotedBracesNoSecret.validation, 'static').env = {
+                SAFE: "${{ format('}}', 'ok') }}",
+            };
+            expect(surface(quotedBracesNoSecret)).not.toThrow();
+
+            const backslashEscape = cloneWorkflows('backslash local action escape');
+            stepNamed(jobAt(backslashEscape.validation, 'lint'), 'Set up pnpm').uses = './foo\\..\\..\\evil';
+            expect(surface(backslashEscape)).toThrow(
+                'validation.yml job lint must pin "./foo\\\\..\\\\..\\\\evil" to a full commit SHA or a ./ path inside the repository'
+            );
+
+            for (const escapingRef of [
+                './direct-outside-action',
+                './outside-link/action',
+                './dangling-link',
+                './outside-link/../in-repo',
+                './deep/root-link/../../outside',
+                './dangling-link/../real-action',
+                './nonexistent/../evil',
+                './real-action\0',
+                './prefix-outside',
+            ]) {
+                const escaped = cloneWorkflows(`escaping local action ${escapingRef}`);
+                stepNamed(jobAt(escaped.validation, 'lint'), 'Set up pnpm').uses = escapingRef;
+                expect(surface(escaped), escapingRef).toThrow(
+                    `validation.yml job lint must pin ${JSON.stringify(escapingRef)} to a full commit SHA or a ./ path inside the repository`
+                );
+            }
+
+            const validSymlink = cloneWorkflows('valid in-repo symlink local action');
+            stepNamed(jobAt(validSymlink.validation, 'lint'), 'Set up pnpm').uses = './valid-link';
+            expect(surface(validSymlink)).not.toThrow();
+
+            const runtimeOnlyPath = cloneWorkflows('runtime-only nonexistent local action path');
+            stepNamed(jobAt(runtimeOnlyPath.validation, 'lint'), 'Set up pnpm').uses =
+                './control/.github/actions/setup-pnpm';
+            expect(surface(runtimeOnlyPath)).not.toThrow();
+        } finally {
+            rmSync(repoRoot, { recursive: true, force: true });
+            rmSync(outsideRoot, { recursive: true, force: true });
+            rmSync(prefixOutsideRoot, { recursive: true, force: true });
+        }
+    });
+
     it('pins the trusted nightly evidence reporter before granting issue writes', () => {
         expect(HEALTH_GATE_WORKFLOW_FILES).toContain('nightly-evidence-report.yml');
         const surface = (set: WorkflowSet) => () =>
@@ -7593,7 +7750,10 @@ describe('health gates workflow contract', () => {
             /\.ya?ml$/.test(file)
         )) {
             const candidate = loadWorkflow(file).parsed;
-            callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
+            callers += assertVerifiedPnpmCallers(
+                candidate,
+                file === 'wasm-artifacts.yml' || file === 'quantum-measurements.yml'
+            );
         }
         expect(callers).toBe(25);
 
@@ -7612,6 +7772,16 @@ describe('health gates workflow contract', () => {
         const sourceAction = structuredClone(hostedWasm);
         stepNamed(jobAt(sourceAction, 'build-artifacts'), PNPM_SETUP_STEP).uses = './source/.github/actions/setup-pnpm';
         expect(() => assertVerifiedPnpmCallers(sourceAction, true)).toThrow('verified pnpm acquisition');
+
+        for (const uses of ['./.github/actions/setup-pnpm', './source/.github/actions/setup-pnpm']) {
+            const mutatedMeasurement = structuredClone(hostedQuantumMeasurement);
+            stepNamed(jobAt(mutatedMeasurement, 'measure'), PNPM_SETUP_STEP).uses = uses;
+            expect(() => assertVerifiedPnpmCallers(mutatedMeasurement, true)).toThrow('verified pnpm acquisition');
+        }
+        const controlManifest = structuredClone(hostedQuantumMeasurement);
+        recordAt(stepNamed(jobAt(controlManifest, 'measure'), PNPM_SETUP_STEP), 'with').package_json_file =
+            'control/package.json';
+        expect(() => assertVerifiedPnpmCallers(controlManifest, true)).toThrow('must select the source pnpm manifest');
     });
 
     it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly job', () => {

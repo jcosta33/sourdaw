@@ -72,6 +72,8 @@ const REALTIME_AUDIO_PREFIXES = [
     'crates/daw-dsp/',
     'crates/daw-engine/',
     'src/modules/AudioEngine/',
+    'src/modules/AudioRendering/',
+    'src/modules/PluginHost/',
     'public/wasm/',
     'public/audio/worklets/',
 ] as const;

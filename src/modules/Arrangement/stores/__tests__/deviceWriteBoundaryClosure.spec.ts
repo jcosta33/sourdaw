@@ -1052,6 +1052,12 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // literal label's quality words are read. Pure prompt reading; no
         // device hydration or write.
         'src/modules/AiRuntime/useCases/readUnaccountedQualityWord.ts': 3,
+        // Count provenance: new file entry, measured 3 — the
+        // `compilePerceptualConstraints` import, its module path and one call
+        // that blanks the clauses the constraint reader consumed while keeping
+        // their leading polarity word before unmatched whole-mix qualities are
+        // read. Pure prompt reading; no device hydration or write.
+        'src/modules/AiRuntime/useCases/vibeRun/readUnmatchedMixQualities.ts': 3,
         // Arrangement: compileAddDeviceAction / compileReorderDevicesAction /
         // compileLoadPresetActions / compileTrackStripInitializationSnapshot.
         // Compilers, barrel re-exports, the loadPreset handler, and
@@ -1242,6 +1248,11 @@ const DEVICE_DATA_COUNTS = {
         // `PlannedOwnerProjection.ts`) may pass live state; the clone is that
         // `lookup`, so the write lands on a copy, never a store.
         'src/modules/Arrangement/models/DeviceChainProjectors.ts': 7,
+        // `applyLinkedParameterWrites` puts the values set along with a
+        // parameter into a map its caller owns: the detached clone in
+        // `projectDeviceWrite`, or the new map `setDeviceParameter` publishes
+        // through its own classified `updateTrack` write.
+        'src/modules/Arrangement/models/LinkedParameterWrites.ts': 1,
         // Count provenance: measured 3 — the empty working-owner parameter map,
         // plus the two snapshot projections of owner and source devices. These
         // return values and never publish project state. Plus 1 member
