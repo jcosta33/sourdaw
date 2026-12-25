@@ -22,12 +22,13 @@ const themedShadowClass = new RegExp(`(?<![\\w-])(?:${themedShadows.join('|')})(
 
 /** The source files that mention `shadow-`, from one git search over the tree instead of a walk that reads every file. */
 const sourceFilesMentioningShadow = (): string[] => {
-    const listing = execFileSync('git', ['grep', '-l', '-F', '--untracked', '-e', 'shadow-', '--', 'src'], {
+    const search = ['grep', '-l', '-z', '-F', '--color=never', '--untracked', '--no-recurse-submodules'];
+    const listing = execFileSync('git', [...search, '-e', 'shadow-', '--', 'src'], {
         cwd: repoRoot,
         encoding: 'utf8',
     });
     return listing
-        .split('\n')
+        .split('\0')
         .filter((path) => /\.(?:css|tsx?)$/u.test(path) && !path.includes('__tests__'))
         .map((path) => resolve(repoRoot, path));
 };
