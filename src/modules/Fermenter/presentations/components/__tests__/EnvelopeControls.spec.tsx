@@ -26,6 +26,7 @@ function renderEnvelopes() {
             filterR={0.25}
             onAmpChange={onAmpChange}
             onFilterChange={onFilterChange}
+            readPatchValue={() => 0}
         />
     );
 }

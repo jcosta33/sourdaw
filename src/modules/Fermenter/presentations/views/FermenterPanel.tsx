@@ -214,6 +214,7 @@ function SectionContent({
                 onModelChange={(value) => onParam('filterModel', value)}
                 onCutoffChange={(value) => onParam('filterCutoff', value)}
                 onResonanceChange={(value) => onParam('filterResonance', value)}
+                readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 onModeChange={(value) => onParam('filterMode', value)}
                 onEnvAmountChange={(value) => onParam('filterEnvAmount', value)}
                 onDriveChange={(value) => onParam('filterDrive', value)}
@@ -237,6 +238,7 @@ function SectionContent({
                     filterR={patch.filterRelease}
                     onAmpChange={(key, value) => onParam(key, value)}
                     onFilterChange={(key, value) => onParam(key, value)}
+                    readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 />
                 <div aria-hidden="true" className="daw-groove-x h-0.5" />
                 <LfoSection
@@ -258,7 +260,15 @@ function SectionContent({
         return <ModulationSection rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />;
     }
 
-    return <EffectsSection key={`${deviceId}:${patchOwner}`} rotaryKnob={MacroReachKnob} {...patch} onParam={onParam} />;
+    return (
+        <EffectsSection
+            key={`${deviceId}:${patchOwner}`}
+            rotaryKnob={MacroReachKnob}
+            {...patch}
+            onParam={onParam}
+            readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
+        />
+    );
 }
 
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {

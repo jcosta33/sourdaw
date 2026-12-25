@@ -8,6 +8,7 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { FERMENTER_EFFECT_NAMES, type FermenterEffectValues } from '../../models/FermenterEffectChain';
+import { type ReadPatchValue } from '../hooks/readPatchValue';
 import { useCanvasPicture } from '../hooks/useCanvasPicture';
 import { useEffectDrag } from '../hooks/useEffectDrag';
 import { useElementVisible } from '../hooks/useElementVisible';
@@ -31,9 +32,10 @@ type EffectDisplayProps = {
     effect: PicturedEffect;
     values: FermenterEffectValues;
     onParam: (key: string, value: number) => void;
+    readPatchValue: ReadPatchValue;
 };
 
-export const EffectDisplay = ({ effect, values, onParam }: EffectDisplayProps): ReactElement => {
+export const EffectDisplay = ({ effect, values, onParam, readPatchValue }: EffectDisplayProps): ReactElement => {
     const wellRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const headerRef = useRef<HTMLDivElement>(null);
@@ -41,7 +43,7 @@ export const EffectDisplay = ({ effect, values, onParam }: EffectDisplayProps): 
     const { shapes, name, words, labels } = effectPicture(effect, values);
 
     useCanvasPicture({ canvasRef, headerRef, visible, scene: shapes, draw: drawEffectPicture });
-    const drag = useEffectDrag({ effect, values, onParam, headerRef });
+    const drag = useEffectDrag({ effect, values, onParam, readPatchValue, headerRef });
 
     return (
         <div

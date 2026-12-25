@@ -38,7 +38,9 @@ function lowestContrast(element: Element, theme: Theme, token: string, grounds: 
 
 /** Delay and chorus on, the rest off, so that the chain shows both states. */
 function renderSection(): void {
-    render(<EffectsSection {...DEFAULT_PATCH} delayMix={0.3} chorusMix={0.5} onParam={vi.fn()} />);
+    render(
+        <EffectsSection {...DEFAULT_PATCH} delayMix={0.3} chorusMix={0.5} onParam={vi.fn()} readPatchValue={() => 0} />
+    );
 }
 
 const chainKey = (effect: string) => screen.getByRole('button', { name: new RegExp(`^${effect},`, 'u') });

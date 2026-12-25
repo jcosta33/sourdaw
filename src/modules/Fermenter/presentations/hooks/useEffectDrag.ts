@@ -10,6 +10,7 @@ import { type FermenterEffectValues } from '../../models/FermenterEffectChain';
 import { COMPRESSOR_RANGE_DB, DELAY_SPAN_MS, type PicturedEffect } from '../components/effectPicture';
 import { effectPlot, type EffectPlot } from '../renderers/drawEffectPicture';
 
+import { type ReadPatchValue } from './readPatchValue';
 import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
 
 const MAX_DRIVE = 10;
@@ -90,12 +91,19 @@ type EffectDragOptions = {
     effect: PicturedEffect;
     values: FermenterEffectValues;
     onParam: (key: string, value: number) => void;
+    readPatchValue: ReadPatchValue;
     /** The labels across the top of the picture, which the plot starts below. */
     headerRef: RefObject<HTMLElement | null>;
 };
 
-export function useEffectDrag({ effect, values, onParam, headerRef }: EffectDragOptions): PictureDragHandlers {
-    return usePictureDrag((event, bounds): PictureGesture<number> | null => {
+export function useEffectDrag({
+    effect,
+    values,
+    onParam,
+    readPatchValue,
+    headerRef,
+}: EffectDragOptions): PictureDragHandlers {
+    return usePictureDrag((event, bounds): PictureGesture<{ value: number }> | null => {
         const header = headerRef.current;
         const headerFoot = header ? header.offsetTop + header.offsetHeight : 0;
         const target = dragTarget(effect, values, {
@@ -109,11 +117,12 @@ export function useEffectDrag({ effect, values, onParam, headerRef }: EffectDrag
         }
 
         return {
-            held: values[target.key],
-            valuesAt: target.valueAt,
+            held: { value: values[target.key] },
+            valuesAt: (across, up) => ({ value: target.valueAt(across, up) }),
+            read: () => ({ value: readPatchValue(target.key) }),
             send: (next, sent) => {
-                if (next !== sent) {
-                    onParam(target.key, next);
+                if (next.value !== sent.value) {
+                    onParam(target.key, next.value);
                 }
             },
         };
