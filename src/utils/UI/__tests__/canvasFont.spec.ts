@@ -142,6 +142,16 @@ describe('fillTabularText', () => {
         }
     });
 
+    it('measures each digit once per call and reuses that width when drawing it', () => {
+        const measureText = vi.fn((text: string) => ({ width: measureWidth(text) }));
+        const ctx: TabularTextContext = { textAlign: 'left', measureText, fillText: () => undefined };
+
+        fillTabularText(ctx, '12.5', 0, 10);
+
+        // Ten digits for the advance width, then one measure for the '.' cell. Drawing reuses the digit widths.
+        expect(measureText).toHaveBeenCalledTimes(11);
+    });
+
     it('keeps a non-digit at its own width', () => {
         const { ctx, drawn } = recordingContext('left');
         fillTabularText(ctx, '-1', 0, 10);

@@ -42,6 +42,23 @@ describe('DecayEqOverlay — font after fonts load', () => {
     });
 });
 
+describe('DecayEqOverlay — multiplier label', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('draws the multiplier glyph by glyph so its digits are tabular', () => {
+        const ctx = canvas2d();
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        render(<DecayEqOverlay multipliers={[1, 1, 1, 1, 1, 1]} onChange={vi.fn()} width={200} height={60} />);
+
+        // The last band's value is drawn last: "1.0×" as four glyphs.
+        const drawnTexts = fillText.mock.calls.map(([text]) => text);
+        expect(drawnTexts.slice(-4)).toEqual(['1', '.', '0', '×']);
+    });
+});
+
 function mockRect(canvas: HTMLElement, w = 200, h = 60): void {
     canvas.getBoundingClientRect = () => ({
         left: 0,

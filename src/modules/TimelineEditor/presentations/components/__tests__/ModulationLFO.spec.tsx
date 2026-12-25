@@ -77,7 +77,9 @@ describe('ModulationLFO', () => {
 
         expect(clearRectSpy).toHaveBeenCalledWith(0, 0, 20, 20);
         expect(roundRectSpy).toHaveBeenCalledWith(0, 0, 20, 20, 4);
-        expect(fillTextSpy).toHaveBeenCalledWith('2.5 Hz', 16, 17);
+        // The rate is drawn glyph by glyph so its digits are tabular; the glyphs spell the same label.
+        expect(fillTextSpy.mock.calls.map(([text]) => text)).toEqual(['2', '.', '5', ' ', 'H', 'z']);
+        expect(fillTextSpy.mock.calls.every(([, , y]) => y === 17)).toBe(true);
         // Background fill, center line, waveform stroke, waveform fill: the path is stroked at least twice.
         expect(strokeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
@@ -42,6 +42,7 @@ describe('drawNotePropertyLane fonts', () => {
     afterEach(() => {
         document.documentElement.style.removeProperty('--font-sans');
         resetResolvedTokenCache();
+        vi.restoreAllMocks();
     });
 
     it('labels a bar value in the app sans font at its size weight', () => {
@@ -52,6 +53,16 @@ describe('drawNotePropertyLane fonts', () => {
         drawLane([{ note, clipId: 'clip' }], ctx);
 
         expect(ctx.font).toBe(`500 7px ${SANS_LIST}`);
+    });
+
+    it('draws the bar value digit by digit so its digits are tabular', () => {
+        const ctx = canvasContext();
+        const fillText = vi.spyOn(ctx, 'fillText');
+
+        drawLane([{ note, clipId: 'clip' }], ctx);
+
+        // The value is 100: three digit glyphs, each centred in a tabular advance.
+        expect(fillText.mock.calls.map(([text]) => text)).toEqual(['1', '0', '0']);
     });
 
     it('draws the empty-lane hint in the app sans font at its size weight', () => {

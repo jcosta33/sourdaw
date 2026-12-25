@@ -8,7 +8,7 @@
 import { type ReactElement, useRef, useEffect, type PointerEvent } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
-import { canvasFont } from '#/utils/UI/canvasFont';
+import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 const BAND_FREQS = [100, 400, 1200, 3500, 8000, 12000];
@@ -174,7 +174,7 @@ export const DecayEqOverlay = ({
 
             // Value
             ctx.fillStyle = 'rgba(140,200,220,0.6)';
-            ctx.fillText(`${multipliers[b]!.toFixed(1)}×`, x, y + 14);
+            fillTabularText(ctx, `${multipliers[b]!.toFixed(1)}×`, x, y + 14);
         }
     }, [multipliers, width, height, fontRevision]);
 

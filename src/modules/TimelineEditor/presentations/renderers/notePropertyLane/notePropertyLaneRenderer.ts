@@ -1,4 +1,4 @@
-import { canvasFont } from '#/utils/UI/canvasFont';
+import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { brightenColor, colorWithAlpha } from '../../helpers/oklchColor';
@@ -86,7 +86,7 @@ const drawLaneNote = ({
         ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
         ctx.font = canvasFont({ family: 'sans', sizePx: 7 });
         ctx.textAlign = 'center';
-        ctx.fillText(String(val), x + 1 + barW / 2, barY - 2);
+        fillTabularText(ctx, String(val), x + 1 + barW / 2, barY - 2);
     }
 
     const curve = getCurve?.(note);
