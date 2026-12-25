@@ -1251,6 +1251,11 @@ const DEVICE_DATA_COUNTS = {
         // `PlannedOwnerProjection.ts`) may pass live state; the clone is that
         // `lookup`, so the write lands on a copy, never a store.
         'src/modules/Arrangement/models/DeviceChainProjectors.ts': 7,
+        // `applyLinkedParameterWrites` puts the values set along with a
+        // parameter into a map its caller owns: the detached clone in
+        // `projectDeviceWrite`, or the new map `setDeviceParameter` publishes
+        // through its own classified `updateTrack` write.
+        'src/modules/Arrangement/models/LinkedParameterWrites.ts': 1,
         // Count provenance: measured 3 — the empty working-owner parameter map,
         // plus the two snapshot projections of owner and source devices. These
         // return values and never publish project state. Plus 1 member

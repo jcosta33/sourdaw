@@ -97,7 +97,7 @@ async function drawnColours(page: Page, which: 'envelope' | 'lfo'): Promise<numb
         .locator('canvas')
         .evaluate((canvas) => {
             if (!(canvas instanceof HTMLCanvasElement)) {
-                throw new Error('Expected a canvas');
+                throw new TypeError('Expected a canvas');
             }
             const context = canvas.getContext('2d');
             if (!context || canvas.width === 0) {
