@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
-/** A translucent `rgba()` token's colour once it is painted on the screen's bed. */
-function tintOnScreen(theme: Theme, name: string): string {
+/** The opaque colour a translucent `rgba()` token becomes once it is painted on the screen's bed. */
+function paintedOnScreen(theme: Theme, name: string): string {
     const value = readThemeToken(theme, name);
     const channels = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/u.exec(value);
     if (channels === null) {
@@ -15,14 +15,9 @@ function tintOnScreen(theme: Theme, name: string): string {
     return mix(top, readThemeToken(theme, '--color-screen'), Number(alpha));
 }
 
-/** The contrast a translucent token has against the bed it is painted on. */
-function tintContrast(theme: Theme, name: string): number {
-    return contrastRatio(tintOnScreen(theme, name), readThemeToken(theme, '--color-screen'));
-}
-
 /** The screen at the glow's full strength, which no point inside it exceeds. */
 function glowOnScreen(theme: Theme): string {
-    return tintOnScreen(theme, '--color-screen-glow');
+    return paintedOnScreen(theme, '--color-screen-glow');
 }
 
 function contrastOnScreen(theme: Theme, name: string): number {
@@ -73,14 +68,18 @@ describe('a device screen', () => {
         expect(contrastRatio(device, before)).toBeGreaterThanOrEqual(3);
     });
 
-    it('draws the grid and the reference line as visibly in light as in dark', () => {
-        const gridDifference =
-            tintContrast('light', '--color-screen-grid') - tintContrast('dark', '--color-screen-grid');
-        const referenceDifference =
-            contrastOnScreen('light', '--color-screen-reference') -
-            contrastOnScreen('dark', '--color-screen-reference');
+    it.each(THEMES)(
+        "ranks Gluten's curve over the reference line, and that over the grid, in the %s theme",
+        (theme) => {
+            const bed = readThemeToken(theme, '--color-screen');
+            const grid = paintedOnScreen(theme, '--color-screen-grid');
+            const gridContrast = contrastRatio(grid, bed);
+            const referenceContrast = contrastOnScreen(theme, '--color-screen-reference');
 
-        expect(Math.abs(gridDifference)).toBeLessThan(0.05);
-        expect(Math.abs(referenceDifference)).toBeLessThan(0.2);
-    });
+            expect(contrastRatio(readThemeToken(theme, '--color-device-gluten'), grid)).toBeGreaterThanOrEqual(3);
+            expect(referenceContrast).toBeGreaterThanOrEqual(3);
+            expect(gridContrast).toBeLessThan(referenceContrast);
+            expect(referenceContrast).toBeLessThan(contrastOnScreen(theme, '--color-device-gluten'));
+        }
+    );
 });
