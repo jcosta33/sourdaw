@@ -62,7 +62,7 @@ describe('the level history under its labels', () => {
         act(() => drawNext?.(performance.now()));
 
         const path = container.querySelector('[data-slot="history-before"]')?.getAttribute('d') ?? '';
-        const heights = [...path.matchAll(/[ML][-\d.]+ ([-\d.]+)/gu)].map((match) => Number(match[1]));
+        const heights = Array.from(path.matchAll(/[ML][-\d.]+ ([-\d.]+)/gu), (match) => Number(match[1]));
         const { top, bottom } = shown(drawingOf(container, 'before'));
         expect(heights.length).toBeGreaterThan(0);
         expect(Math.min(...heights)).toBeGreaterThan(top);

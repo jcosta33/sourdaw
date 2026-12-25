@@ -76,10 +76,43 @@ type ValueFieldProps = ClosedProps<{
     size?: 'sm' | 'panel';
 }>;
 
-const SIZE_CLASS_NAMES: Record<NonNullable<ValueFieldProps['size']>, string> = {
-    sm: 'py-0.5 text-[11px] leading-[15px]',
-    panel: 'h-7 text-xs leading-[1.3]',
+/** Each size's box, and the forced-colours edge it adds. */
+const SIZE_CLASS_NAMES: Record<NonNullable<ValueFieldProps['size']>, { edge: string; box: string }> = {
+    sm: { edge: '', box: 'py-0.5 text-[11px] leading-[15px]' },
+    panel: { edge: FORCED_EDGE_CLASS_NAME, box: 'h-7 text-xs leading-[1.3]' },
 };
+
+/** The spinbutton's classes, by its size and by whether it is dragged or read only. */
+function fieldClassName({
+    size = 'sm',
+    isDragging,
+    readOnly,
+}: {
+    size: ValueFieldProps['size'];
+    isDragging: boolean;
+    readOnly: boolean;
+}): string {
+    const { edge, box } = SIZE_CLASS_NAMES[size];
+
+    return cn(
+        // `touch-none`: without it the browser claims a single-finger
+        // drag as a scroll/pan gesture and answers our capture with
+        // `pointercancel`, so the field cannot be scrubbed by touch at
+        // all — measured as pointerdown → gotpointercapture →
+        // pointercancel, zero `onChange`. `RotaryKnob` already carries
+        // it. `select-none` only stops text selection; it does not
+        // surrender the gesture.
+        // The forced edge brings its own focus outline. A `focus-visible:outline-none` here would
+        // outrank the edge and take both away.
+        edge,
+        'daw-recess flex items-center justify-center rounded-sm px-1.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'transition-[color,box-shadow,border-color] duration-fast',
+        'cursor-ns-resize',
+        isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',
+        readOnly && 'cursor-default text-text-disabled hover:text-text-disabled',
+        box
+    );
+}
 
 /**
  * Snap to the nearest step, without the binary-float residue the bare
@@ -117,7 +150,7 @@ export const ValueField = ({
     onPreview,
     onPreviewCancel,
     dragBasis,
-    size = 'sm',
+    size,
 }: ValueFieldProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
     const [pendingValue, setPendingValue] = useState<number | null>(null);
@@ -478,24 +511,7 @@ export const ValueField = ({
                 onLostPointerCapture={handlePointerInterrupt}
                 onDoubleClick={handleDoubleClick}
                 onKeyDown={handleKeyDown}
-                className={cn(
-                    // `touch-none`: without it the browser claims a single-finger
-                    // drag as a scroll/pan gesture and answers our capture with
-                    // `pointercancel`, so the field cannot be scrubbed by touch at
-                    // all — measured as pointerdown → gotpointercapture →
-                    // pointercancel, zero `onChange`. `RotaryKnob` already carries
-                    // it. `select-none` only stops text selection; it does not
-                    // surrender the gesture.
-                    // The forced edge brings its own focus outline. A `focus-visible:outline-none` here would
-                    // outrank the edge and take both away.
-                    size === 'panel' && FORCED_EDGE_CLASS_NAME,
-                    'daw-recess flex items-center justify-center rounded-sm px-1.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                    'transition-[color,box-shadow,border-color] duration-fast',
-                    'cursor-ns-resize',
-                    isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',
-                    readOnly && 'cursor-default text-text-disabled hover:text-text-disabled',
-                    SIZE_CLASS_NAMES[size]
-                )}
+                className={fieldClassName({ size, isDragging, readOnly })}
             >
                 {roundedValue}
                 {unit}

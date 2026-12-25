@@ -261,6 +261,14 @@ class GlutenProcessor extends AudioWorkletProcessor {
         this._heldGrDb = 0;
     }
 
+    _holdBlockLevels(inst: GlutenInstance): void {
+        if (this._sabView) {
+            this._heldGrDb = Math.min(this._heldGrDb, inst.get_gr_db());
+            this._heldInputDb = Math.max(this._heldInputDb, inst.get_input_db());
+            this._heldOutputDb = Math.max(this._heldOutputDb, inst.get_output_db());
+        }
+    }
+
     /**
      * Nothing feeds the device, so no block will be metered until something does. Without this the
      * panel would keep the last block's levels. Latency still holds, so its slot is left alone.
@@ -350,11 +358,7 @@ class GlutenProcessor extends AudioWorkletProcessor {
                 out1.set(this._outRightView.get(outMem, outRightPtr, frames));
             }
 
-            if (this._sabView) {
-                this._heldGrDb = Math.min(this._heldGrDb, inst.get_gr_db());
-                this._heldInputDb = Math.max(this._heldInputDb, inst.get_input_db());
-                this._heldOutputDb = Math.max(this._heldOutputDb, inst.get_output_db());
-            }
+            this._holdBlockLevels(inst);
 
             this._meterCounter++;
             if (this._meterCounter >= this._blocksPerReading) {

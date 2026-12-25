@@ -1194,7 +1194,7 @@
     },
     "src/components/daw/ValueField.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -12939,22 +12939,6 @@
         },
         "vitest/no-conditional-expect": {
             "count": 1
-        }
-    },
-    "src/modules/Gluten/presentations/components/GlutenCurve.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
-    "src/modules/Gluten/presentations/components/GrHistory.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
         }
     },
     "src/modules/Gluten/presentations/views/GlutenPanel.tsx": {

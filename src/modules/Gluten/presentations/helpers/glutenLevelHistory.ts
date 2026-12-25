@@ -72,6 +72,15 @@ function extendStretch(stretch: Stretch, x: string, reading: LevelReading): void
     stretch.reduction += `L${x} ${reductionY(reading.grDb).toFixed(1)}`;
 }
 
+/** Adds a point to the open stretch, or opens one with it. */
+function addPoint(stretch: Stretch | null, x: string, reading: LevelReading): Stretch {
+    if (stretch === null) {
+        return startStretch(x, reading);
+    }
+    extendStretch(stretch, x, reading);
+    return stretch;
+}
+
 function closeStretch(paths: LevelHistoryPaths, stretch: Stretch, endX: string): void {
     paths.before += `M${stretch.top[0]}L${stretch.bottom[0]}Z`;
     paths.after += `M${stretch.top[1]}L${stretch.bottom[1]}Z`;
@@ -156,12 +165,7 @@ export function createLevelHistory(): {
                 continue;
             }
 
-            const x = historyX(timeMs, nowMs).toFixed(1);
-            if (stretch === null) {
-                stretch = startStretch(x, reading);
-            } else {
-                extendStretch(stretch, x, reading);
-            }
+            stretch = addPoint(stretch, historyX(timeMs, nowMs).toFixed(1), reading);
             lastMs = timeMs;
             last = reading;
         }

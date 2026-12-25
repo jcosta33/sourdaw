@@ -1,8 +1,8 @@
 import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 
+import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
-import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
@@ -61,7 +61,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const hasSessionState = allInstances[deviceId] !== undefined;
     const state: GlutenState = allInstances[deviceId] ?? getGlutenState(deviceId);
     const [section, setSection] = useState<GlutenSection>('Dynamics');
-    const tabIdPrefix = useId();
+    const tabsId = useId();
     const panelId = useId();
     const workspaceRef = useRef<HTMLElement>(null);
     const tabPanelRef = useRef<HTMLDivElement>(null);
@@ -170,7 +170,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     <DawTabStrip
                         size="panel"
                         label="Gluten editor sections"
-                        idPrefix={tabIdPrefix}
+                        idPrefix={tabsId}
                         items={SECTIONS.map((name) => ({ id: name, label: name }))}
                         activeId={section}
                         onChange={selectSection}
@@ -218,7 +218,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 ref={tabPanelRef}
                                 id={panelId}
                                 role="tabpanel"
-                                aria-labelledby={getDawTabId(tabIdPrefix, section)}
+                                aria-labelledby={getDawTabId(tabsId, section)}
                                 className="-mt-3 flex flex-col gap-3.5 pt-3"
                             >
                                 {/* Beside the curve the history gives up what a tab's controls take. */}
