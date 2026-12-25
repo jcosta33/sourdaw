@@ -80,11 +80,13 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
     ),
 }));
 
-vi.mock('#/modules/Automation/stores', () => ({
+vi.mock('#/modules/Automation/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/stores')>()),
     automationStore: mocks.automationStore,
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: mocks.trackStore,
     timelineViewStore: mocks.timelineViewStore,
     scrollTimeline: mocks.rawScrollTimeline,
@@ -134,11 +136,13 @@ vi.mock('../../../models/AutomationViewTypes', () => ({
     // Type only
 }));
 
-vi.mock('#/modules/Command/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppActionBatch: mocks.executeUserAppActionBatch,
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     addAutomationLane: mocks.addAutomationLane,
     getSendAutomationBusId: () => null,
     toggleLaneCollapsed: mocks.toggleLaneCollapsed,
