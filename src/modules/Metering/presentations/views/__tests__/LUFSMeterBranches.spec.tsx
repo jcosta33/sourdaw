@@ -175,3 +175,24 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
         }
     });
 });
+
+describe('LUFSMeter — fractional box sizing', () => {
+    it('sizes the backing store to the rounded fractional box at dpr 1', () => {
+        vi.stubGlobal('devicePixelRatio', 1);
+        const rectSpy = vi
+            .spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(DOMRect.fromRect({ width: 48.6, height: 51.6 }));
+        try {
+            render(<LUFSMeter />);
+            const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="LUFS:"]');
+            if (!canvas) {
+                throw new Error('LUFSMeter did not render its canvas');
+            }
+            expect(canvas.width).toBe(Math.round(48.6));
+            expect(canvas.height).toBe(Math.round(51.6));
+        } finally {
+            rectSpy.mockRestore();
+            vi.unstubAllGlobals();
+        }
+    });
+});
