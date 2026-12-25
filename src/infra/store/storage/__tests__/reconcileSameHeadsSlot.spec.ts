@@ -1,4 +1,4 @@
-import { change, clone, from, getConflicts, getHeads, merge } from '@automerge/automerge';
+import { change, clone, from, getConflicts, merge } from '@automerge/automerge';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
