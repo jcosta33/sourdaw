@@ -106,10 +106,7 @@
     --color-device-fermenter: #9dbb9d;
     --color-device-toaster: #d1a87f;
 
-    /* A device's screen: its bed, its labels, its grid and the reference line a reading is compared with. */
-    --color-screen: #040303;
-    --color-screen-label: #a39e98;
-    --color-screen-grid: rgba(255, 238, 214, 0.055);
+    /* The reference line a reading on a device's screen is compared with. */
     --color-screen-reference: #6b655e;
     /* A needle scale on a screen: its figures and arc, the arc's high end, and the warmth at the foot. */
     --color-screen-scale: #e0b174;
@@ -158,6 +155,8 @@
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
         0 0.5px 0 rgb(255 238 214 / 0.016);
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
+    --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
@@ -415,6 +414,11 @@
     --text-label: 0.75rem;
     --text-value: 0.75rem;
     --text-body: 0.75rem;
+
+    /* Instrument screens: dark bed in Dark, light well in Light; each theme meets the screen contrast limits */
+    --color-screen: #040303;
+    --color-screen-grid: rgba(255, 255, 255, 0.06);
+    --color-screen-label: #a39e98;
 }
 
 :root {
@@ -474,6 +478,7 @@
         inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+    --shadow-screen: var(--shadow-recess);
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
@@ -521,9 +526,6 @@
     --color-device-fermenter: #355436;
     --color-device-toaster: #6e4514;
 
-    --color-screen: #c9c4bd;
-    --color-screen-label: #4d4640;
-    --color-screen-grid: rgba(40, 31, 24, 0.05);
     --color-screen-reference: #66605a;
     --color-screen-scale: #5a2c12;
     --color-screen-scale-high: #9a4318;
@@ -609,4 +611,9 @@
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+
+    /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */
+    --color-screen: var(--color-bg-well);
+    --color-screen-grid: rgba(70, 55, 40, 0.14);
+    --color-screen-label: #5f5750;
 }
