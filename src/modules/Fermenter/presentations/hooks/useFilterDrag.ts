@@ -2,7 +2,7 @@
  * Dragging on the filter picture: across is the cutoff, up and down the resonance, both counted from the values
  * held at the press, so a press alone moves nothing.
  */
-import { type PointerEvent, useLayoutEffect, useRef } from 'react';
+import { type PointerEvent, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
@@ -16,11 +16,15 @@ const RESONANCE_PER_HEIGHT = 20;
 
 type Values = { cutoff: number; resonance: number };
 
-type FilterDragOptions = Values & {
+type Writers = {
     onCutoffChange: (cutoff: number) => void;
     onResonanceChange: (resonance: number) => void;
-    readPatchValue: ReadPatchValue;
 };
+
+type FilterDragOptions = Values &
+    Writers & {
+        readPatchValue: ReadPatchValue;
+    };
 
 type Drag = {
     pointerId: number;
@@ -33,7 +37,9 @@ type Drag = {
     /** What the store held right after the drag last wrote each value: a write can be bounded. */
     stored: Values;
     /** The writers and reader as they were at the press, so a drag stays with the device it started on. */
-    write: Pick<FilterDragOptions, 'onCutoffChange' | 'onResonanceChange' | 'readPatchValue'>;
+    write: Writers & Pick<FilterDragOptions, 'readPatchValue'>;
+    /** The writers of the last render, which a moved track leaves as the only ones accepted. */
+    latest: RefObject<Writers>;
     stopWatching: () => void;
 };
 
@@ -65,14 +71,47 @@ function draggedValues(drag: Drag, event: PointerEvent<HTMLElement>): Values {
     return { cutoff, resonance };
 }
 
+/**
+ * The latest writers while the store holds what the drag last stored, which a moved track leaves so. Otherwise
+ * those of the press, which the panel refuses once the device under the drag is another.
+ * A write refused while the track moves ends the drag's writing until release.
+ */
+function writersFor({ stored, write, latest }: Drag): Writers {
+    const untouched =
+        write.readPatchValue('filterCutoff') === stored.cutoff &&
+        write.readPatchValue('filterResonance') === stored.resonance;
+
+    return untouched ? latest.current : write;
+}
+
+/** Writes one value and gives what the drag has stored after it: a refused write stores nothing. */
+function writeAndReadBack(write: () => void, read: () => number, stored: number): number {
+    const before = read();
+    write();
+    const after = read();
+
+    return after === before ? stored : after;
+}
+
 function send(drag: Drag, next: Values): void {
+    const writers = writersFor(drag);
+    const { readPatchValue } = drag.write;
+
     if (next.cutoff !== drag.sent.cutoff) {
-        drag.write.onCutoffChange(next.cutoff);
-        drag.stored = { ...drag.stored, cutoff: drag.write.readPatchValue('filterCutoff') };
+        const cutoff = writeAndReadBack(
+            () => writers.onCutoffChange(next.cutoff),
+            () => readPatchValue('filterCutoff'),
+            drag.stored.cutoff
+        );
+        drag.stored = { ...drag.stored, cutoff };
     }
     if (next.resonance !== drag.sent.resonance) {
-        drag.write.onResonanceChange(next.resonance);
-        drag.stored = { ...drag.stored, resonance: drag.write.readPatchValue('filterResonance') };
+        const resonance = writeAndReadBack(
+            () => writers.onResonanceChange(next.resonance),
+            () => readPatchValue('filterResonance'),
+            drag.stored.resonance
+        );
+        drag.stored = { ...drag.stored, resonance };
     }
     drag.sent = next;
 }
@@ -93,11 +132,12 @@ type DragStart = {
     bounds: DOMRect;
     held: Values;
     write: Drag['write'];
+    latest: Drag['latest'];
     onEscape: () => void;
 };
 
 /** Captures the pointer on the picture and notes where the drag starts from. */
-function beginDrag(event: PointerEvent<HTMLElement>, { bounds, held, write, onEscape }: DragStart): Drag {
+function beginDrag(event: PointerEvent<HTMLElement>, { bounds, held, write, latest, onEscape }: DragStart): Drag {
     const { width, height } = bounds;
     const target = event.currentTarget;
     const pointerId = event.pointerId;
@@ -117,6 +157,7 @@ function beginDrag(event: PointerEvent<HTMLElement>, { bounds, held, write, onEs
         sent: held,
         stored: held,
         write,
+        latest,
         stopWatching,
     };
 }
@@ -129,6 +170,11 @@ export function useFilterDrag({
     readPatchValue,
 }: FilterDragOptions): FilterDragHandlers {
     const dragRef = useRef<Drag | null>(null);
+    const latestRef = useRef<Writers>({ onCutoffChange, onResonanceChange });
+
+    useLayoutEffect(() => {
+        latestRef.current = { onCutoffChange, onResonanceChange };
+    });
 
     /** Ends the drag, and gives it back to the caller. */
     function release(): Drag | null {
@@ -166,7 +212,8 @@ export function useFilterDrag({
         event.preventDefault();
 
         const write = { onCutoffChange, onResonanceChange, readPatchValue };
-        dragRef.current = beginDrag(event, { bounds, held: { cutoff, resonance }, write, onEscape: cancel });
+        const held = { cutoff, resonance };
+        dragRef.current = beginDrag(event, { bounds, held, write, latest: latestRef, onEscape: cancel });
     }
 
     function onPointerMove(event: PointerEvent<HTMLElement>): void {
