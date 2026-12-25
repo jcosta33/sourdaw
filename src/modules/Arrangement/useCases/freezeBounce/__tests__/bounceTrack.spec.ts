@@ -923,14 +923,31 @@ describe('bounceTrack', () => {
             expect(replaced?.pan).toBe(-25);
         });
 
-        it('keeps the source fader and pan when the caller owns the undo unit', async () => {
+        it('commits the baked fader, pan, and mixer automation when the caller owns the undo unit', async () => {
+            const gainLane: LaneFixture = { id: 'lane-gain', trackId: 'track-1', parameterId: 'gain' };
+            const panLane: LaneFixture = { id: 'lane-pan', trackId: 'track-1', parameterId: 'pan' };
+            const deviceLane: LaneFixture = { id: 'lane-device', trackId: 'track-1', parameterId: 'drive' };
+            const clipLane: LaneFixture = {
+                id: 'lane-clip',
+                trackId: 'track-1',
+                clipId: 'clip-1',
+                parameterId: 'gain',
+            };
+            const otherTrackLane: LaneFixture = { id: 'lane-other', trackId: 'track-2', parameterId: 'gain' };
+            mocks.getAutomationLanes.mockImplementation(() => [
+                gainLane,
+                panLane,
+                deviceLane,
+                clipLane,
+                otherTrackLane,
+            ]);
             const sourceTrack = createMixerTrack();
             setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
             mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
 
-            // consolidateAllTracks inverts through a track-clip-state restore that
-            // does not carry gain/pan; committing there would write a level undo
-            // cannot put back.
+            // consolidateAllTracks carries gain, pan, and retired mixer automation
+            // lanes inside its track-clip-state inverse, so deferred-undo bounces
+            // commit mixer state into the track just like standalone bounces (#9013).
             await bounceTrack('track-1', {
                 includeInserts: true,
                 includeSends: false,
@@ -942,8 +959,10 @@ describe('bounceTrack', () => {
             });
 
             const replaced = mocks.trackStore.value?.tracks[0];
-            expect(replaced?.gain).toBe(0.5);
-            expect(replaced?.pan).toBe(-25);
+            expect(replaced?.gain).toBe(1);
+            expect(replaced?.pan).toBe(0);
+            expect(mocks.removeAutomationLane.mock.calls.map((call) => call[0])).toEqual(['lane-gain', 'lane-pan']);
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
         });
 
         it('retires the committed gain/pan lanes, restores them on undo, retires them again on redo', async () => {

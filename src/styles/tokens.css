@@ -167,7 +167,7 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    /* The label and icons of a key, choice, menu entry or row that can't be used. Never a value. */
+    /* The label and icons of a key, choice or row that can't be used. Never a value. */
     --color-label-unavailable: #88837d;
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
