@@ -207,7 +207,9 @@ function seedProjectData() {
 
 /** The pads, by index, the engine holds with the flag raised. */
 function engineRaised(flag: 'muted' | 'soloed'): number[] {
-    return [...engine.flags[flag]].filter(([, value]) => value === 1).map(([pad]) => pad);
+    return Array.from(engine.flags[flag])
+        .filter(([, value]) => value === 1)
+        .map(([pad]) => pad);
 }
 
 /** The pads, by index, whose key on the strip is drawn pressed. */
@@ -242,7 +244,7 @@ describe('the Toaster mixer in the panel, through to the engine', () => {
 
     /** A press on a pad's M or S, then that frame. */
     function press(key: 'Mute' | 'Solo', pad: number): void {
-        fireEvent.click(screen.getByRole('button', { name: `${key} ${PAD_NAMES[pad]}` }));
+        fireEvent.click(screen.getByRole('button', { name: `${key} ${String(PAD_NAMES[pad])}` }));
         runFrame();
     }
 
@@ -319,7 +321,7 @@ describe('the Toaster mixer in the panel, through to the engine', () => {
     it("takes a volume set from a fader's keys to the engine and into the saved project", async () => {
         openMixer();
 
-        fireEvent.keyDown(screen.getByRole('slider', { name: `${PAD_NAMES[3]} volume` }), { key: 'Home' });
+        fireEvent.keyDown(screen.getByRole('slider', { name: `${String(PAD_NAMES[3])} volume` }), { key: 'Home' });
         runFrame();
 
         expect([...engine.volumes]).toEqual([[3, 0]]);

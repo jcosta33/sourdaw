@@ -341,7 +341,7 @@ describe('the chosen Toaster mixer strip name', () => {
                 onSelectPad={onSelectPad}
             />
         );
-        const [chosen = [], other = []] = [...container.querySelectorAll('[data-strip-name]')].map((name) =>
+        const [chosen = [], other = []] = Array.from(container.querySelectorAll('[data-strip-name]'), (name) =>
             (name.getAttribute('class') ?? '').split(' ')
         );
         return [chosen, other];
@@ -411,6 +411,10 @@ function forcedHitArea(key: Element): Map<string, string> {
 /** The border forced colours give a key, side by side, as the utility this key wears declares it. */
 function forcedBorder(key: Element): Record<'top' | 'right' | 'bottom' | 'left', number> {
     const utility = ['daw-key', 'daw-key-on'].find((name) => key.classList.contains(name));
+    if (utility === undefined) {
+        throw new Error('the key wears neither daw-key nor daw-key-on');
+    }
+
     const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
     const body = new RegExp(`@utility ${utility} \\{\\n([\\s\\S]*?)\\n\\}`, 'u').exec(css)?.[1];
     const forced = /@media \(forced-colors: active\) \{([^}]*)\}/u.exec(body ?? '')?.[1];
