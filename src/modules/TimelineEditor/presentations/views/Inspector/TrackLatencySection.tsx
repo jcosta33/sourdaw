@@ -19,7 +19,7 @@ export const TrackLatencySection = ({ trackId }: TrackLatencySectionProps): Reac
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="Latency" />
+            <DawHeaderBand compact placement="inPanel" title="Latency" />
             {hasLatency ? (
                 <Stack gap={1} className="px-1">
                     <DawReadoutRow

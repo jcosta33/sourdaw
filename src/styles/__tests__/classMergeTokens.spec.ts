@@ -35,7 +35,7 @@ const prefixesWithoutMerging = [
     'lamp',
 ];
 
-// Exact custom-property names that no utility reads, so no class of theirs can compete.
+// Exact names, not a prefix: `daw-inset-surface` reads these as plain var()s and Tailwind builds no utility from them.
 const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

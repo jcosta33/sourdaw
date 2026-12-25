@@ -175,3 +175,74 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
         }
     });
 });
+
+describe('LUFSMeter — fractional resize observation', () => {
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+
+    it('rounds a fractional observed box to whole backing pixels at dpr 1', () => {
+        const callbacks: ResizeObserverCallback[] = [];
+        class CapturingResizeObserver {
+            constructor(callback: ResizeObserverCallback) {
+                callbacks.push(callback);
+            }
+            observe(): void {}
+            unobserve(): void {}
+            disconnect(): void {}
+        }
+        globalThis.ResizeObserver = CapturingResizeObserver;
+        vi.stubGlobal('devicePixelRatio', 1);
+        try {
+            render(<LUFSMeter width={48} height={52} />);
+            const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="LUFS:"]');
+            if (!canvas) {
+                throw new Error('LUFSMeter did not render its canvas');
+            }
+
+            const callback = callbacks.at(-1);
+            if (!callback) {
+                throw new Error('LUFSMeter did not observe its canvas');
+            }
+            const boxSize: ResizeObserverSize = { blockSize: 51.6, inlineSize: 48.6 };
+            act(() => {
+                callback(
+                    [
+                        {
+                            target: canvas,
+                            contentRect: DOMRectReadOnly.fromRect({ width: 48.6, height: 51.6 }),
+                            borderBoxSize: [boxSize],
+                            contentBoxSize: [boxSize],
+                            devicePixelContentBoxSize: [boxSize],
+                        },
+                    ],
+                    {} as ResizeObserver
+                );
+            });
+            expect(canvas.width).toBe(49);
+            expect(canvas.height).toBe(52);
+        } finally {
+            globalThis.ResizeObserver = OriginalResizeObserver;
+            vi.unstubAllGlobals();
+        }
+    });
+});
+
+describe('LUFSMeter — fractional box sizing', () => {
+    it('sizes the backing store to the rounded fractional box at dpr 1', () => {
+        vi.stubGlobal('devicePixelRatio', 1);
+        const rectSpy = vi
+            .spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(DOMRect.fromRect({ width: 48.6, height: 51.6 }));
+        try {
+            render(<LUFSMeter />);
+            const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="LUFS:"]');
+            if (!canvas) {
+                throw new Error('LUFSMeter did not render its canvas');
+            }
+            expect(canvas.width).toBe(Math.round(48.6));
+            expect(canvas.height).toBe(Math.round(51.6));
+        } finally {
+            rectSpy.mockRestore();
+            vi.unstubAllGlobals();
+        }
+    });
+});
