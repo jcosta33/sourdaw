@@ -289,6 +289,202 @@ describe('resource admission', () => {
         }
     });
 
+    it('admits waiters in FIFO arrival order so a smaller job cannot starve a larger one', async () => {
+        const root = fixtureRoot('fifo-queue');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let availableBytes = 6 * GiB;
+        let aSamples = 0;
+        let bSamples = 0;
+        let bAdmitted = false;
+        const aWaits: string[] = [];
+        const bWaits: string[] = [];
+        const admissionOrder: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        let promiseB: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 8 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                memorySampler: () => {
+                    aSamples += 1;
+                    return availableBytes;
+                },
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            }).then((session) => {
+                admissionOrder.push('A');
+                return session;
+            });
+
+            await vi.waitFor(() => expect(aSamples).toBeGreaterThanOrEqual(1));
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(aWaits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
+
+            promiseB = enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                memorySampler: () => {
+                    bSamples += 1;
+                    return availableBytes;
+                },
+                waitIntervalMs: 10,
+                onWait: (message) => bWaits.push(message),
+            }).then((session) => {
+                bAdmitted = true;
+                admissionOrder.push('B');
+                return session;
+            });
+
+            await vi.waitFor(() => expect(bSamples >= 3 || bAdmitted).toBe(true));
+            expect(bAdmitted).toBe(false);
+            expect(bWaits).toEqual([
+                'waiting for validation queue: 1 older waiter(s) ahead (oldest needs 10240 MiB, 6144 MiB available)',
+            ]);
+
+            availableBytes = 12 * GiB;
+            const [sessionA, sessionB] = await Promise.all([promiseA, promiseB]);
+            expect(admissionOrder).toEqual(['A', 'B']);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            sessionA.release();
+            sessionB.release();
+        } finally {
+            availableBytes = 24 * GiB;
+            await Promise.allSettled([
+                promiseA?.then((session) => session.release()),
+                promiseB?.then((session) => session.release()),
+            ]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('reaps a dead waiter so it does not block subsequent admissions', async () => {
+        const root = fixtureRoot('dead-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        mkdirSync(queueRoot, { recursive: true });
+        const deadPath = join(queueRoot, 'dead.json');
+        writeFileSync(
+            deadPath,
+            JSON.stringify({
+                token: 'dead',
+                pid: 2 ** 22 + 12_345,
+                cwd: 'fixture',
+                command: 'fixture',
+                startedAt: 'Mon Nov  9 10:00:00 2026',
+                processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                sequence: 1,
+                enqueuedAt: Date.now() - 10_000,
+                requiredRssBytes: 8 * GiB,
+                memoryReserveBytes: 2 * GiB,
+            })
+        );
+        try {
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 4 * GiB,
+                totalMemoryBytes: 24 * GiB,
+            });
+
+            expect(existsSync(deadPath)).toBe(false);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            session.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('does not let an infeasible older waiter deadlock smaller runnable jobs and cleans up on error', async () => {
+        const root = fixtureRoot('infeasible-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let aAvailableBytes: number | undefined = 6 * GiB;
+        const aWaits: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 20 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                memorySampler: () => aAvailableBytes,
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            });
+
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(existsSync(queueRoot)).toBe(true);
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            const sessionB = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 6 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                waitIntervalMs: 10,
+            });
+            sessionB.release();
+
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            aAvailableBytes = undefined;
+            await expect(promiseA).rejects.toThrow('available memory could not be measured');
+            expect(readdirSync(queueRoot)).toEqual([]);
+        } finally {
+            aAvailableBytes = undefined;
+            await Promise.allSettled([promiseA]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.each([
+        ['invalid JSON', '{ not json'],
+        [
+            'invalid schema',
+            JSON.stringify({
+                token: 'bad-schema',
+                pid: process.pid,
+                processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                sequence: 0,
+                enqueuedAt: Date.now(),
+                requiredRssBytes: 8 * 1024 ** 3,
+                memoryReserveBytes: 2 * 1024 ** 3,
+            }),
+        ],
+    ])('reaps a corrupt waiter file (%s) and ignores directories named like a waiter', async (_label, content) => {
+        const root = fixtureRoot('corrupt-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        const directoryPath = join(queueRoot, 'dir.json');
+        mkdirSync(directoryPath, { recursive: true });
+        const keptPath = join(directoryPath, 'kept.txt');
+        writeFileSync(keptPath, 'not ours');
+        const corruptPath = join(queueRoot, 'corrupt.json');
+        writeFileSync(corruptPath, content);
+        try {
+            const session = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 4 * GiB,
+                totalMemoryBytes: 24 * GiB,
+            });
+
+            expect(existsSync(corruptPath)).toBe(false);
+            expect(existsSync(keptPath)).toBe(true);
+            session.release();
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('skips a reservation its owner released while admission samples it', async () => {
         const root = fixtureRoot('released-during-sample');
         try {
