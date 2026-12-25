@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
     findInlineMidiNoteAt,
     forEachMidiNoteRect,
+    isMidiFrameDrawable,
     resolveInlineMidiPointer,
     resolveInlineNoteBeat,
+    resolveMidiClipFrame,
     resolveMidiPitchWindow,
     type InlineMidiFrame,
     type InlineMidiGeometryClip,
@@ -43,7 +45,7 @@ const offsetLoopedClip = (): InlineMidiGeometryClip => ({
 const collectRects = (clip: InlineMidiGeometryClip, frame: InlineMidiFrame) => {
     const window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
     const rects: Array<{ id: string; pitch: number; x: number; y: number; width: number; height: number }> = [];
-    forEachMidiNoteRect(clip, frame, window, { inline: true }, (visited, x, y, width, height) => {
+    forEachMidiNoteRect(clip, frame, window, { inline: true }, (visited, { x, y, width, height }) => {
         rects.push({ id: visited.id, pitch: visited.pitch, x, y, width, height });
     });
     return rects;
@@ -90,6 +92,74 @@ describe('resolveMidiPitchWindow', () => {
         const window = resolveMidiPitchWindow([note('a', 60, 0, 1), note('b', 64, 1, 1)], false, 40);
 
         expect(window).toMatchObject({ minPitch: 60, maxPitch: 64, pitchRange: 4 });
+    });
+});
+
+describe('the narrowest note bar', () => {
+    it.each([
+        { inline: false, pixelScale: 1, width: 1.5 },
+        { inline: false, pixelScale: 2, width: 3 },
+        { inline: true, pixelScale: 1, width: 2 },
+    ])('is $width px when inline is $inline at $pixelScale device px to one', ({ inline, pixelScale, width }) => {
+        const clip = { startBeat: 0, endBeat: 1000, midiNotes: [note('short', 60, 0, 0.001)] };
+        const frame = resolveMidiClipFrame(inline, 0, 100 * pixelScale, 0, 80 * pixelScale, pixelScale);
+        const pitches = resolveMidiPitchWindow(clip.midiNotes, inline, frame.contentHeight);
+        const widths: number[] = [];
+
+        forEachMidiNoteRect(clip, frame, pitches, { inline, pixelScale }, (_note, { width: barWidth }) => {
+            widths.push(barWidth);
+        });
+
+        expect(widths).toEqual([width]);
+    });
+});
+
+describe('resolveMidiClipFrame', () => {
+    // A row of 80 at y 100: the clip spans 101 to 178 in CSS px, the inline note area 102 to 178.
+    it.each([1, 2])('stops a closed preview 3 px above the clip bottom at %d device px to one', (scale) => {
+        const frame = resolveMidiClipFrame(false, 0, 100, 100 * scale, 80 * scale, scale);
+
+        expect(frame.contentTop).toBe(119 * scale);
+        expect(frame.contentTop + frame.contentHeight).toBe(174 * scale);
+    });
+
+    it.each([1, 2])('leaves the inline area on the clip padding at %d device px to one', (scale) => {
+        const frame = resolveMidiClipFrame(true, 0, 100, 100 * scale, 80 * scale, scale);
+
+        expect(frame.contentTop).toBe(102 * scale);
+        expect(frame.contentTop + frame.contentHeight).toBe(178 * scale);
+    });
+
+    // A variation lane of 24 gives up the room under the name too, up to where the name's line ends.
+    it.each([
+        { trackHeight: 23, top: 17, height: 3, drawable: false },
+        { trackHeight: 24, top: 17, height: 4, drawable: true },
+        { trackHeight: 26, top: 19, height: 4, drawable: true },
+        { trackHeight: 29, top: 19, height: 4, drawable: true },
+    ])('gives up the clearance first on a row of $trackHeight', ({ trackHeight, top, height, drawable }) => {
+        const frame = resolveMidiClipFrame(false, 0, 100, 0, trackHeight);
+
+        expect(frame.contentTop).toBe(top);
+        expect(frame.contentHeight).toBe(height);
+        expect(isMidiFrameDrawable(frame)).toBe(drawable);
+    });
+
+    // Scales where insets in device px do not add back to whole numbers.
+    const displayScales = [0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 1.8, 2, 2.2, 2.4, 2.5, 3];
+
+    it.each([
+        { trackHeight: 23, drawable: false },
+        { trackHeight: 23.99, drawable: false },
+        { trackHeight: 24, drawable: true },
+        { trackHeight: 25, drawable: true },
+        { trackHeight: 26, drawable: true },
+    ])('decides the same for a row of $trackHeight at every display scale', ({ trackHeight, drawable }) => {
+        const drawableAt = displayScales.filter((scale) => {
+            const frame = resolveMidiClipFrame(false, 0, 100, 0, trackHeight * scale, scale);
+            return isMidiFrameDrawable(frame, scale);
+        });
+
+        expect(drawableAt).toEqual(drawable ? displayScales : []);
     });
 });
 
@@ -236,7 +306,7 @@ describe('inline MIDI geometry law', () => {
                 frame,
                 window,
                 { inline: true, visibleBeats: { from: 128, to: 131 } },
-                (_n, x) => {
+                (_n, { x }) => {
                     starts.push(x / PIXELS_PER_BEAT);
                 }
             );
@@ -293,7 +363,7 @@ describe('inline MIDI geometry law', () => {
                 frame,
                 window,
                 { inline: true, visibleBeats: { from: 4.04, to: 4.5 } },
-                (_n, x) => {
+                (_n, { x }) => {
                     starts.push(x / 40);
                 }
             );
