@@ -122,6 +122,23 @@ describe('Toaster footer tools', () => {
         expect(knobNames('Kit')).toEqual(['Swing', 'Space', 'Spray', 'Bits', 'Dust', 'Master']);
     });
 
+    // The pads print no level, so the chosen pad's knob is where one pad's level is read.
+    it("writes the chosen pad's level as a percentage on its knob, and follows it", () => {
+        renderPanel();
+        const kit = createDefaultKit();
+
+        act(() =>
+            updateKit(DEVICE_ID, {
+                pads: kit.pads.map((pad, index) => (index === 0 ? { ...pad, volume: 0.65 } : pad)),
+            })
+        );
+
+        const level = screen.getByRole('slider', { name: 'Level' });
+        expect(level).toHaveAttribute('aria-valuenow', '0.65');
+        expect(level).toHaveAttribute('aria-valuetext', '65%');
+        expect(screen.getByRole('region', { name: 'Selected pad' })).toHaveTextContent('65%');
+    });
+
     it('gives the reason on a knob the pad sound cannot use, on focus too', () => {
         renderPanel();
         const crunch = screen.getByRole('slider', { name: 'Crunch' });
