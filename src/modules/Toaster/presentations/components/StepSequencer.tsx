@@ -88,6 +88,13 @@ function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly
     return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : BASE_SOUND_LOCK_ENGINES;
 }
 
+function getPlayingStep(isPlaying: boolean, currentStep: number): number {
+    if (!isPlaying) {
+        return -1;
+    }
+    return currentStep;
+}
+
 export const StepSequencer = ({
     pattern,
     pads,
@@ -112,7 +119,7 @@ export const StepSequencer = ({
         y: number;
     } | null>(null);
     const stepCount = pattern.stepsPerBar * pattern.bars;
-    const playingStep = isPlaying ? currentStep : -1;
+    const playingStep = getPlayingStep(isPlaying, currentStep);
     const soundLockEngines = getSoundLockEngines(modalVoicing);
     const hasContextMenu = Boolean(
         onSetSoundLock || onSetRetrigger || onSetCondition || onSetProbability || onSetMicroTiming
