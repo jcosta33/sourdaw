@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+
 import { type SixteenLevelsTarget } from '../../../models/SixteenLevelsTarget';
 import { createDefaultKit, type PadState } from '../../../models/ToasterKit';
 import { PadGrid } from '../PadGrid';
@@ -188,6 +190,25 @@ describe('a struck pad', () => {
         strike(2);
 
         expect(lit.map((entry) => entry.pad)).toEqual(['2']);
+    });
+});
+
+describe("a pad's stylesheet rules", () => {
+    it('reach the parts of a chosen, struck pad, which no utility class may override', () => {
+        render(grid({}, 0));
+        strike(0);
+        const shipped = stylesheetRules().map((rule) => rule.selector);
+        const elementClip = ".toaster-pad[aria-pressed='true'] > .toaster-pad-element";
+        const struckShadow = ".toaster-pad[aria-pressed='true'][data-struck]";
+        const contrastFrame = `${struckShadow}::after`;
+
+        expect(shipped).toEqual(expect.arrayContaining([elementClip, struckShadow, contrastFrame]));
+        expect(light(0).matches(elementClip)).toBe(true);
+        expect(pad(0).querySelector('[data-pad-rest]')?.matches(elementClip)).toBe(true);
+        // The frame is a pseudo-element of the pad, so the pad itself has to match what comes before `::after`.
+        expect(pad(0).matches(struckShadow)).toBe(true);
+        // A utility beats a component rule, and an `overflow-*` one would cut off the high-contrast frame.
+        expect([...pad(0).classList].filter((name) => /(?:^|:|!)overflow-/u.test(name))).toEqual([]);
     });
 });
 

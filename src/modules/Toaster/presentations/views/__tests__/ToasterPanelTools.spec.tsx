@@ -589,6 +589,36 @@ describe('Toaster footer tools', () => {
         expect(amountBox()).toHaveFocus();
     });
 
+    // In the app React redraws on the store write before the copy's result reaches the button. Flushing the
+    // write in an act of its own, ahead of resolving, puts these two cases in that order.
+    it('moves focus to the B list when the write is refused but the session took the copy', async () => {
+        const copy = Promise.withResolvers<boolean>();
+        mocks.copyMorphTargetPattern.mockReturnValue(copy.promise);
+        renderPanel();
+        copyButton().focus();
+        fireEvent.click(copyButton());
+
+        addMorphTarget();
+        expect(screen.queryByRole('button', { name: 'Copy as B' })).not.toBeInTheDocument();
+        await act(async () => copy.resolve(false));
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).toHaveFocus();
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not create the B copy.');
+    });
+
+    // A browser that does not focus a button on a mouse press leaves the focus on the page.
+    it('leaves focus alone when the copy button never had it', async () => {
+        const copy = Promise.withResolvers<boolean>();
+        mocks.copyMorphTargetPattern.mockReturnValue(copy.promise);
+        renderPanel();
+        fireEvent.click(copyButton());
+
+        addMorphTarget();
+        await act(async () => copy.resolve(true));
+
+        expect(document.body).toHaveFocus();
+    });
+
     it('asks for one copy however often the button is pressed before it lands', async () => {
         const copy = Promise.withResolvers<boolean>();
         mocks.copyMorphTargetPattern.mockReturnValueOnce(copy.promise);

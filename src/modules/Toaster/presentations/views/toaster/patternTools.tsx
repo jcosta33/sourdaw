@@ -1,4 +1,4 @@
-import { type ReactElement, useRef } from 'react';
+import { type ReactElement, useLayoutEffect, useRef } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
@@ -107,32 +107,34 @@ const getMorphTargetId = (deviceId: string): string => `toaster-morph-target-${d
 function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
     // Writes queue, so a press made before the copy lands would make another.
     const isCopyingRef = useRef(false);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    const targetListId = getMorphTargetId(panel.deviceId);
 
-    async function copyAsB(button: HTMLButtonElement): Promise<void> {
+    // A refused write still sets B for the session, so the hand-on follows the button leaving, not the copy's result.
+    // A layout cleanup runs while the button is still in the document and can still say whether it has the focus.
+    useLayoutEffect(() => {
+        const button = buttonRef.current;
+        return () => {
+            if (document.activeElement === button) {
+                document.getElementById(targetListId)?.focus();
+            }
+        };
+    }, [targetListId]);
+
+    async function copyAsB(): Promise<void> {
         if (isCopyingRef.current) {
             return;
         }
         isCopyingRef.current = true;
-        const hadFocus = document.activeElement === button;
         try {
-            const committed = await panel.onCopyMorphTarget();
-            // Gone or going, the button leaves focus on the page; anywhere else is the musician's own move.
-            const isFocusStranded = document.activeElement === button || document.activeElement === document.body;
-            if (committed && hadFocus && isFocusStranded) {
-                document.getElementById(getMorphTargetId(panel.deviceId))?.focus();
-            }
+            await panel.onCopyMorphTarget();
         } finally {
             isCopyingRef.current = false;
         }
     }
 
     return (
-        <Button
-            type="button"
-            size="panel-sm"
-            title={COPY_AS_B_HINT}
-            onClick={(event) => void copyAsB(event.currentTarget)}
-        >
+        <Button ref={buttonRef} type="button" size="panel-sm" title={COPY_AS_B_HINT} onClick={() => void copyAsB()}>
             Copy as B
         </Button>
     );

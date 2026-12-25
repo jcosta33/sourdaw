@@ -334,6 +334,10 @@ function releasePad(context: ToasterActionContext): void {
 }
 
 async function selectPattern(context: ToasterActionContext, patternId: string): Promise<void> {
+    // The use case refuses the chosen pattern as no change, which is not a failure to report.
+    if (patternId === context.activePattern?.id) {
+        return;
+    }
     const committed = await selectMorphSourcePattern(context.deviceId, patternId);
     context.ui.setMorphFailure(committed ? null : 'Could not select the pattern.');
 }
@@ -418,10 +422,9 @@ function cancelGroovePreview(context: ToasterActionContext): void {
     context.ui.setGrooveAmountPreview(null);
 }
 
-async function copyMorphTarget(context: ToasterActionContext): Promise<boolean> {
+async function copyMorphTarget(context: ToasterActionContext): Promise<void> {
     const committed = await copyMorphTargetPattern(context.deviceId);
     context.ui.setMorphFailure(committed ? null : 'Could not create the B copy.');
-    return committed;
 }
 
 async function selectMorphTarget(context: ToasterActionContext, targetPatternId: string | null): Promise<void> {
