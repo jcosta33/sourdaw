@@ -307,7 +307,7 @@ describe('LUFSMeter — canvas painting', () => {
         expect(label).toMatchObject({ kind: 'fillText', x: 48, y: gridLineY, textBaseline: 'middle' });
     });
 
-    it('leaves 4px between the integrated bar and the scale labels on a 60px meter', () => {
+    it('puts the scale labels at the right edge of a 60px meter', () => {
         // The integrated bar ends at x=36. A 4px gap and the 20px label gutter put the labels'
         // right edge at 60, the meter's full width, so the widest label starts 4px past the bar.
         const { ops } = drawFrame(60);

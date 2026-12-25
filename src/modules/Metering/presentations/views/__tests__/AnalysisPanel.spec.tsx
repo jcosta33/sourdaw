@@ -210,7 +210,7 @@ describe('AnalysisPanel', () => {
         ['Spatial Panner', 'Position in space'],
         ['Phase Correlation', 'Mono compatibility'],
         ['LUFS', 'Momentary, short-term, and integrated loudness.'],
-    ])('captions the %s card with one line: "%s"', (title, caption) => {
+    ])('captions the %s card: "%s"', (title, caption) => {
         render(<AnalysisPanel />);
         const card = screen.getByRole('heading', { name: title }).parentElement;
         expect(card).toHaveTextContent(caption);

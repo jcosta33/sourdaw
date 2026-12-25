@@ -102,6 +102,15 @@ describe('DawAnalysisCard', () => {
         expect(screen.getByText('Level by frequency')).toHaveClass('mt-0.5', 'truncate');
     });
 
+    it('offers the whole caption as a tooltip when the detail is text', () => {
+        render(
+            <DawAnalysisCard title="Spectrum" detail="Level by frequency" size="square">
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        expect(screen.getByText('Level by frequency')).toHaveAttribute('title', 'Level by frequency');
+    });
+
     it('marks the whole card, heading and body together, as the analysis card slot', () => {
         render(
             <DawAnalysisCard title="Spectrum" size="square">
@@ -112,7 +121,7 @@ describe('DawAnalysisCard', () => {
         expect(card).toContainElement(screen.getByText('body'));
     });
 
-    it('keeps the body as the black inlay', () => {
+    it('gives the body the inlay classes and drops the shadow of the screen inside it', () => {
         render(
             <DawAnalysisCard title="Spectrum" size="square">
                 <span>body</span>
