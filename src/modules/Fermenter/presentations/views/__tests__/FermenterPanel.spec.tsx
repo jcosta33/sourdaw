@@ -896,6 +896,14 @@ describe('FermenterPanel', () => {
             expect(presetsKey()).toHaveFocus();
         });
 
+        it('heads the open list with a heading only a screen reader reads', () => {
+            renderPanel();
+
+            const heading = within(openList()).getByRole('heading', { level: 3, name: 'Preset bench' });
+
+            expect(heading).toHaveClass('sr-only');
+        });
+
         it('closes from its Close key and returns focus to the Presets key', () => {
             renderPanel();
             const bench = openList();
