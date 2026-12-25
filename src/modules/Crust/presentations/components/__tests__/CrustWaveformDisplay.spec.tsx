@@ -354,8 +354,9 @@ describe('CrustWaveformDisplay', () => {
                 deltaListen: false,
                 scrollSpeed: 'fast',
             });
-            const label = ctx.calls.some((c) => c.method === 'fillText' && c.args[0] === (-2).toFixed(1));
-            expect(label).toBe(false);
+            // The label is drawn a glyph at a time, so nothing at all may be drawn on its baseline.
+            const labelGlyphs = ctx.calls.filter((c) => c.method === 'fillText' && c.args[2] === 28);
+            expect(labelGlyphs).toEqual([]);
         });
     });
 });
