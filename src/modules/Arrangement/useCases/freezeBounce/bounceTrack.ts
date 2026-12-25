@@ -395,13 +395,18 @@ async function renderBounceAudio(
 
 function isEligibleBounceTarget(trackId: string): boolean {
     const tracks = trackStore.value?.tracks;
-    const initialTrack = tracks?.find((candidate) => candidate.id === trackId);
+    if (!tracks) {
+        return false;
+    }
+    if (isDrumPadTrack(tracks, trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return false;
+    }
+    const initialTrack = tracks.find((candidate) => candidate.id === trackId);
     return (
-        tracks !== undefined &&
         initialTrack !== undefined &&
         initialTrack.clips.length > 0 &&
-        getTrackEligibility(initialTrack.kind).acceptsBounce &&
-        !isDrumPadTrack(tracks, trackId)
+        getTrackEligibility(initialTrack.kind).acceptsBounce
     );
 }
 
@@ -430,12 +435,7 @@ function resolveBounceEdgeMicroFadeFlags(
 }
 
 export async function bounceTrack(trackId: string, options: BounceOptions): Promise<boolean> {
-    if (options.signal?.aborted) {
-        return false;
-    }
-
-    if (isDrumPadTrack(trackStore.value?.tracks ?? [], trackId)) {
-        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+    if (options.signal?.aborted || !isEligibleBounceTarget(trackId)) {
         return false;
     }
 
@@ -443,10 +443,6 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
     // storage transaction has stopped being ambient. Capture here while it is
     // still ambient; `await` outside, verify authority and write inside.
     const scope = options.transactionScope ?? captureAutomergeStorageTransactionScope();
-
-    if (!isEligibleBounceTarget(trackId)) {
-        return false;
-    }
 
     const source = captureBounceTrackSource({
         trackId,
