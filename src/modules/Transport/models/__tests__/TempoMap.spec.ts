@@ -472,3 +472,124 @@ describe('secondsBetweenBeats', () => {
         expect(secondsBetweenBeats(changes, 1, 4, 120)).toBeCloseTo(viaSamples, 6);
     });
 });
+
+describe('samplesToBeat exactness across flat and ramped maps', () => {
+    const sampleRate = 48_000;
+
+    function referenceBisect(changes: readonly TempoChange[], targetSeconds: number, defaultTempo: number): number {
+        let lowerBeat = targetSeconds < 0 ? -1 : 0;
+        let upperBeat = targetSeconds < 0 ? 0 : 1;
+        if (targetSeconds < 0) {
+            while (secondsBetweenBeats(changes, 0, lowerBeat, defaultTempo) > targetSeconds) {
+                lowerBeat *= 2;
+            }
+        } else {
+            while (secondsBetweenBeats(changes, 0, upperBeat, defaultTempo) < targetSeconds) {
+                upperBeat *= 2;
+            }
+        }
+        for (let iteration = 0; iteration < 64; iteration++) {
+            const midpoint = (lowerBeat + upperBeat) / 2;
+            if (secondsBetweenBeats(changes, 0, midpoint, defaultTempo) < targetSeconds) {
+                lowerBeat = midpoint;
+            } else {
+                upperBeat = midpoint;
+            }
+        }
+        return (lowerBeat + upperBeat) / 2;
+    }
+
+    it('inverts empty maps directly for positive and negative samples', () => {
+        expect(samplesToBeat([], 24_000, 120, sampleRate)).toBe(1);
+        expect(samplesToBeat([], 120_000, 120, sampleRate)).toBe(5);
+        expect(samplesToBeat([], -48_000, 120, sampleRate)).toBe(-2);
+    });
+
+    it('inverts single-change maps at beat 0 and beat > 0 for positive and negative samples', () => {
+        const atZero: TempoChange[] = [{ id: 'tc-0', beat: 0, tempo: 120, curve: 'instant' }];
+        expect(samplesToBeat(atZero, 48_000, 90, sampleRate)).toBe(2);
+        expect(samplesToBeat(atZero, -24_000, 90, sampleRate)).toBe(-1);
+        expect(samplesToBeat(atZero, 1e-13, 90, 1)).toBe(0);
+        expect(samplesToBeat(atZero, -1e-13, 90, 1)).toBe(0);
+
+        const afterZero: TempoChange[] = [{ id: 'tc-8', beat: 8, tempo: 150, curve: 'instant' }];
+        expect(samplesToBeat(afterZero, 19_200, 90, sampleRate)).toBe(1);
+        expect(samplesToBeat(afterZero, -19_200, 90, sampleRate)).toBe(-1);
+        expect(samplesToBeat(afterZero, 153_600, 90, sampleRate)).toBe(8);
+        expect(samplesToBeat(afterZero, 192_000, 90, sampleRate)).toBe(10);
+
+        const nearZero: TempoChange[] = [{ id: 'tc-tiny', beat: 1e-13, tempo: 120, curve: 'instant' }];
+        expect(samplesToBeat(nearZero, -1e-13, 120, 1)).toBe(1e-13);
+    });
+
+    it('inverts multi-change constant-tempo maps accurately', () => {
+        const constant: TempoChange[] = [
+            { id: 'tc-0', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'tc-4', beat: 4, tempo: 120, curve: 'instant' },
+            { id: 'tc-8', beat: 8, tempo: 120, curve: 'linear' },
+            { id: 'tc-16', beat: 16, tempo: 120, curve: 'instant' },
+        ];
+        for (const beat of [-2, 0, 2.5, 4, 6.25, 11.5, 16, 20.75]) {
+            const samples = beatToSamples(constant, beat, 90, sampleRate);
+            expect(samplesToBeat(constant, samples, 90, sampleRate)).toBeCloseTo(beat, 4);
+        }
+    });
+
+    it('snaps to the earliest change within 1e-12 seconds and respects shared-beat steps', () => {
+        const clustered: TempoChange[] = [
+            { id: 'tc-0', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'tc-tiny', beat: 1e-12, tempo: 120, curve: 'instant' },
+            { id: 'tc-4a', beat: 4, tempo: 140, curve: 'instant' },
+            { id: 'tc-4b', beat: 4, tempo: 60, curve: 'instant' },
+        ];
+        expect(samplesToBeat(clustered, 2e-13, 120, 1)).toBe(0);
+        const secondsAt4 = secondsBetweenBeats(clustered, 0, 4, 120);
+        expect(samplesToBeat(clustered, secondsAt4 + 5e-13, 120, 1)).toBe(4);
+        expect(samplesToBeat(clustered, secondsAt4 - 5e-13, 120, 1)).toBe(4);
+        expect(samplesToBeat(clustered, secondsAt4 + 1, 120, 1)).toBeCloseTo(5, 12);
+
+        const clusteredAfterZero: TempoChange[] = [
+            { id: 'tc-a', beat: 4, tempo: 120, curve: 'instant' },
+            { id: 'tc-b', beat: 4 + 1e-12, tempo: 240, curve: 'instant' },
+        ];
+        const secondsAtFirst = secondsBetweenBeats(clusteredAfterZero, 0, 4, 120);
+        expect(samplesToBeat(clusteredAfterZero, secondsAtFirst + 2e-13, 120, 1)).toBe(4);
+    });
+
+    it('falls back accurately when the first change sits at a negative beat', () => {
+        const withNegative: TempoChange[] = [
+            { id: 'tc-neg', beat: -4, tempo: 60, curve: 'instant' },
+            { id: 'tc-pos', beat: 4, tempo: 120, curve: 'instant' },
+        ];
+        expect(samplesToBeat(withNegative, -2, 120, 1)).toBeCloseTo(-2, 12);
+        expect(samplesToBeat(withNegative, -4, 120, 1)).toBe(-4);
+        expect(samplesToBeat(withNegative, -5, 120, 1)).toBeCloseTo(-5, 12);
+        expect(samplesToBeat(withNegative, 4, 120, 1)).toBe(4);
+        expect(samplesToBeat(withNegative, 5, 120, 1)).toBeCloseTo(6, 12);
+    });
+
+    it('matches reference bisection within 1e-9 beats across linear ramps and flat-linear spans', () => {
+        const mixed: TempoChange[] = [
+            { id: 'a', beat: 0, tempo: 80, curve: 'linear' },
+            { id: 'b', beat: 6, tempo: 160, curve: 'linear' },
+            { id: 'c', beat: 10, tempo: 160, curve: 'instant' },
+            { id: 'd', beat: 14, tempo: 120, curve: 'linear' },
+            { id: 'e', beat: 20, tempo: 200, curve: 'instant' },
+        ];
+        const maxSeconds = secondsBetweenBeats(mixed, 0, 24, 120);
+        for (let step = 1; step <= 40; step++) {
+            const targetSeconds = (maxSeconds * step) / 40;
+            const actual = samplesToBeat(mixed, targetSeconds, 120, 1);
+            const expected = referenceBisect(mixed, targetSeconds, 120);
+            expect(Math.abs(actual - expected)).toBeLessThan(1e-9);
+            expect(Math.abs(secondsBetweenBeats(mixed, 0, actual, 120) - targetSeconds)).toBeLessThan(1e-9);
+        }
+    });
+
+    it('returns non-finite targets without entering bisection', () => {
+        const changes: TempoChange[] = [{ id: 'tc-0', beat: 0, tempo: 120, curve: 'instant' }];
+        expect(Number.isNaN(samplesToBeat(changes, Number.NaN, 120, sampleRate))).toBe(true);
+        expect(samplesToBeat(changes, Number.POSITIVE_INFINITY, 120, sampleRate)).toBe(Number.POSITIVE_INFINITY);
+        expect(samplesToBeat(changes, Number.NEGATIVE_INFINITY, 120, sampleRate)).toBe(Number.NEGATIVE_INFINITY);
+    });
+});

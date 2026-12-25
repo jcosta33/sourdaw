@@ -14,7 +14,7 @@ import {
 } from '../../models/InlineMidiGeometry';
 import { type TimelineRenderModel, type ClipRenderModel } from '../../models/TimelineRenderModel';
 
-import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
+import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
 import { CLIP_LABEL_FILL_STYLE, CLIP_LABEL_FONT, computeClipLabelLayout } from './clipLabel';
 
 export const drawClip = (
@@ -486,16 +486,17 @@ const drawWaveformPeaks = (
         if (peaks.length === 0) {
             continue;
         }
-        const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
+        const beats = getAudioWaveformPeakBeats({ clip, model, occurrence, binCount: peaks.length });
+        const { viewportStartBeat, pixelsPerBeat } = model;
         ctx.beginPath();
-        ctx.moveTo(positions[0]! + padding, midY);
+        ctx.moveTo((beats[0]! - viewportStartBeat) * pixelsPerBeat + padding, midY);
         for (let index = 0; index < peaks.length; index++) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]! + padding, midY - peak * amplitude);
+            ctx.lineTo((beats[index]! - viewportStartBeat) * pixelsPerBeat + padding, midY - peak * amplitude);
         }
         for (let index = peaks.length - 1; index >= 0; index--) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]! + padding, midY + peak * amplitude);
+            ctx.lineTo((beats[index]! - viewportStartBeat) * pixelsPerBeat + padding, midY + peak * amplitude);
         }
         ctx.closePath();
         ctx.fill();
