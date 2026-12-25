@@ -7524,17 +7524,23 @@ describe('health gates workflow contract', () => {
     it('rejects quoted expression smuggling and escaping local action refs', () => {
         const repoRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-security-'));
         const outsideRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-outside-'));
+        const prefixOutsideRoot = `${repoRoot}-evil`;
         try {
             const realActionDir = join(repoRoot, 'real-action');
             mkdirSync(realActionDir, { recursive: true });
             writeFileSync(join(realActionDir, 'action.yml'), 'name: Real\n');
             mkdirSync(join(outsideRoot, 'action'), { recursive: true });
             writeFileSync(join(outsideRoot, 'action', 'action.yml'), 'name: Outside\n');
+            mkdirSync(prefixOutsideRoot, { recursive: true });
+            writeFileSync(join(prefixOutsideRoot, 'action.yml'), 'name: PrefixOutside\n');
+            mkdirSync(join(repoRoot, 'deep'), { recursive: true });
 
             symlinkSync(outsideRoot, join(repoRoot, 'outside-link'));
             symlinkSync(join(outsideRoot, 'action'), join(repoRoot, 'direct-outside-action'));
             symlinkSync(join(repoRoot, 'missing-target'), join(repoRoot, 'dangling-link'));
             symlinkSync(realActionDir, join(repoRoot, 'valid-link'));
+            symlinkSync(repoRoot, join(repoRoot, 'deep', 'root-link'));
+            symlinkSync(prefixOutsideRoot, join(repoRoot, 'prefix-outside'));
 
             const surface = (set: WorkflowSet) => () =>
                 assertWorkflowSecuritySurface(Object.fromEntries(workflowFiles(set)), { repoRoot });
@@ -7555,6 +7561,22 @@ describe('health gates workflow contract', () => {
                 'validation.yml job static must read exactly its pinned secrets: none'
             );
 
+            const unclosedExpression = cloneWorkflows('unclosed expression hiding github.token');
+            jobAt(unclosedExpression.validation, 'static').env = {
+                HIDDEN: "${{ format('}}', github.token",
+            };
+            expect(surface(unclosedExpression)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const multiExpressionSecret = cloneWorkflows('second expression reading secret after quoted braces');
+            jobAt(multiExpressionSecret.validation, 'static').env = {
+                HIDDEN: "${{ format('}}', 'ok') }} ${{ secrets.VERCEL_TOKEN }}",
+            };
+            expect(surface(multiExpressionSecret)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
             const quotedBracesNoSecret = cloneWorkflows('quoted closing braces without secret');
             jobAt(quotedBracesNoSecret.validation, 'static').env = {
                 SAFE: "${{ format('}}', 'ok') }}",
@@ -7567,7 +7589,17 @@ describe('health gates workflow contract', () => {
                 'validation.yml job lint must pin "./foo\\\\..\\\\..\\\\evil" to a full commit SHA or a ./ path inside the repository'
             );
 
-            for (const escapingRef of ['./direct-outside-action', './outside-link/action', './dangling-link']) {
+            for (const escapingRef of [
+                './direct-outside-action',
+                './outside-link/action',
+                './dangling-link',
+                './outside-link/../in-repo',
+                './deep/root-link/../../outside',
+                './dangling-link/../real-action',
+                './nonexistent/../evil',
+                './real-action\0',
+                './prefix-outside',
+            ]) {
                 const escaped = cloneWorkflows(`escaping local action ${escapingRef}`);
                 stepNamed(jobAt(escaped.validation, 'lint'), 'Set up pnpm').uses = escapingRef;
                 expect(surface(escaped), escapingRef).toThrow(
@@ -7586,6 +7618,7 @@ describe('health gates workflow contract', () => {
         } finally {
             rmSync(repoRoot, { recursive: true, force: true });
             rmSync(outsideRoot, { recursive: true, force: true });
+            rmSync(prefixOutsideRoot, { recursive: true, force: true });
         }
     });
 

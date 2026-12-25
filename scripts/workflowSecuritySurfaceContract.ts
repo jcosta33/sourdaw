@@ -8,7 +8,7 @@
  */
 
 import { lstatSync, realpathSync } from 'node:fs';
-import { dirname, join, posix, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { HEALTH_GATE_WORKFLOW_FILES } from './healthGateWorkflowContract.ts';
@@ -341,23 +341,20 @@ function isInsideCanonicalRoot(candidate: string, canonicalRepoRoot: string): bo
     return candidate === canonicalRepoRoot || candidate.startsWith(`${canonicalRepoRoot}${sep}`);
 }
 
-// A local action must stay inside this repository once its path is normalised
-// and any committed symlink segments are resolved.
+// A local action must stay inside this repository without parent traversal
+// segments, and every committed symlink segment must resolve inside the root.
 function isRepositoryLocalRef(ref: string, canonicalRepoRoot = realpathSync(DEFAULT_REPO_ROOT)): boolean {
     if (ref.includes('\\') || ref.includes('\0') || !ref.startsWith('./')) {
         return false;
     }
 
-    const normalised = posix.normalize(ref);
-    if (normalised === '..' || normalised.startsWith('../')) {
+    const segments = ref.split('/');
+    if (segments.includes('..')) {
         return false;
-    }
-    if (normalised === '.') {
-        return true;
     }
 
     let currentPath = canonicalRepoRoot;
-    for (const segment of normalised.split('/')) {
+    for (const segment of segments) {
         if (segment === '' || segment === '.') {
             continue;
         }

@@ -7961,10 +7961,7 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
 
                 expect(code).toBe(1);
                 const stored = readGuardFailureReceipt(fixture.repoRoot, fixture.laneName);
-                expect(stored?.reason).toBe(originalReceipt.reason);
-                expect(stored?.census).toBe(originalReceipt.census);
-                expect(stored?.failedAt).toBe(originalReceipt.failedAt);
-                expect(stored?.peakRssBytes).toBe(originalReceipt.peakRssBytes);
+                expect(stored).toEqual(originalReceipt);
             } finally {
                 rmSync(fixture.repoRoot, { recursive: true, force: true });
             }
