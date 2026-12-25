@@ -555,27 +555,24 @@ describe('semantic light theme', () => {
     it.each([
         { theme: 'Dark', readColor: readDarkColor },
         { theme: 'Light', readColor: readLightColor },
-    ])(
-        'keeps the $theme compact checkbox in its recess with a visible choice mark on every stop',
-        ({ readColor }) => {
-            const markup = renderToStaticMarkup(createElement(DawCompactCheckbox, { defaultChecked: true }));
-            const checkbox = parseActiveHtml(markup).querySelector('input');
-            if (checkbox === null) {
-                throw new Error('Expected the compact checkbox to render');
-            }
-            const classes = (checkbox.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-            expect(classes).toContain('daw-choice-box');
-
-            // The checked mark is non-text UI, so WCAG 1.4.11 asks for 3:1 against every stop it sits on.
-            const mark = readColor('--color-choice');
-            for (const [stop, background] of Object.entries(dawRecessStops(readColor))) {
-                expect(
-                    contrast(mark, background),
-                    `Compact checkbox mark on ${stop}: ${mark} over ${background}`
-                ).toBeGreaterThanOrEqual(3);
-            }
+    ])('keeps the $theme compact checkbox in its recess with a visible choice mark on every stop', ({ readColor }) => {
+        const markup = renderToStaticMarkup(createElement(DawCompactCheckbox, { defaultChecked: true }));
+        const checkbox = parseActiveHtml(markup).querySelector('input');
+        if (checkbox === null) {
+            throw new Error('Expected the compact checkbox to render');
         }
-    );
+        const classes = (checkbox.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
+        expect(classes).toContain('daw-choice-box');
+
+        // The checked mark is non-text UI, so WCAG 1.4.11 asks for 3:1 against every stop it sits on.
+        const mark = readColor('--color-choice');
+        for (const [stop, background] of Object.entries(dawRecessStops(readColor))) {
+            expect(
+                contrast(mark, background),
+                `Compact checkbox mark on ${stop}: ${mark} over ${background}`
+            ).toBeGreaterThanOrEqual(3);
+        }
+    });
 
     it.each([
         { theme: 'Dark', readColor: readDarkColor },
