@@ -7075,14 +7075,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/useCases/freezeBounce/bounceSelection.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/useCases/freezeBounce/captureSelectionBounceSource.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
