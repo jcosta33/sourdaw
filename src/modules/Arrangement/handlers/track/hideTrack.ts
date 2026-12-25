@@ -4,6 +4,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { hideTrack } from '../../useCases/toggleTrackState/hideTrack';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
 import { describeMissingTrack, readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 type HideTrackAction = Extract<AppAction, { type: 'hideTrack' }>;
@@ -28,6 +29,17 @@ function readLiveHidden(trackId: string): boolean | undefined {
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId)?.hidden;
 }
 
+const isHideTrackSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'hideTrack' ? action.payload : null),
+    readValue: (payload) => payload.hidden,
+    readExpected: (payload) => payload.expectedHidden,
+    forbidForwardGuard: true,
+    isForwardAllowed: (payload) => {
+        const track = readPlannedDisplayTrack(payload.trackId);
+        return !(track?.kind === 'master' && payload.hidden);
+    },
+});
+
 export const handleHideTrack = createHandler<'hideTrack'>({
     // Conflicts when `expectedHidden` no longer matches the live track. Proven by
     // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
@@ -36,6 +48,7 @@ export const handleHideTrack = createHandler<'hideTrack'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedHidden !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,
     validationRefusalReason: findRefusal,
+    validateSessionEntry: isHideTrackSessionEntry,
     isNoop: (action) => {
         const hidden = readLiveHidden(action.payload.trackId);
         return hidden === action.payload.hidden && (action.payload.expectedHidden ?? hidden) === hidden;

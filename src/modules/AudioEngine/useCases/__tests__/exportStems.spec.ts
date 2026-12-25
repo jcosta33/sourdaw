@@ -2224,6 +2224,44 @@ describe('exportStems — option parsing, validation & control flow', () => {
                     ])
                 );
             });
+
+            it('connects a stem with an asymmetric latent send through a 288-frame DelayNode and allocates none for equal routes', async () => {
+                const delays: Array<{ delayTime: { value: number }; connect: ReturnType<typeof vi.fn> }> = [];
+                const OriginalOffline = globalThis.OfflineAudioContext;
+                const DelayTrackingOffline = vi.fn(function DelayTrackingOfflineContext(
+                    channels: number,
+                    length: number,
+                    sampleRate: number
+                ) {
+                    const base = new OriginalOffline(channels, length, sampleRate);
+                    return Object.assign(base, {
+                        sampleRate,
+                        createDelay: vi.fn(() => {
+                            const node = { delayTime: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+                            delays.push(node);
+                            return node;
+                        }),
+                    });
+                });
+                vi.stubGlobal('OfflineAudioContext', DelayTrackingOffline);
+                trackStore.set({
+                    tracks: [
+                        {
+                            ...storeTrack('keys', 'hw_out', []),
+                            sends: [{ busId: 'fx-bus', level: 1, preFader: false }],
+                        },
+                        storeTrack('bassline', 'hw_out', []),
+                        storeTrack('fx-bus', 'hw_out', [latentDevice('bus-comp', 'builtin-compressor')]),
+                    ],
+                    selectedTrackId: null,
+                    ghostClips: [],
+                });
+
+                await exportStems({ ...region, sampleRate: 48_000 });
+
+                expect(delays).toHaveLength(1);
+                expect(delays[0]!.delayTime.value).toBeCloseTo(288 / 48_000, 10);
+            });
         });
     });
 });

@@ -14,6 +14,31 @@ export type SoundPreset = {
 
 type UserPatch = { id: string; name: string };
 
+/** The list's category tabs, in order. Results are ordered by the categories in this order. */
+export const CATEGORY_TABS = [
+    { id: 'all', label: 'All' },
+    { id: 'user', label: 'My Patches' },
+    { id: 'synth', label: 'Synth' },
+    { id: 'bass', label: 'Bass' },
+    { id: 'lead', label: 'Lead' },
+    { id: 'pad', label: 'Pad' },
+    { id: 'keys', label: 'Keys' },
+    { id: 'strings', label: 'Strings' },
+    { id: 'drums', label: 'Drums' },
+    { id: 'fx', label: 'FX' },
+];
+
+/** A category without a tab stands after all that have one. */
+function categoryRank(categoryId: string): number {
+    const rank = CATEGORY_TABS.findIndex((tab) => tab.id === categoryId);
+    return rank < 0 ? CATEGORY_TABS.length : rank;
+}
+
+/** By name between two categories without a tab, so that each one's presets stay together. */
+function byCategory(first: SoundPreset, second: SoundPreset): number {
+    return categoryRank(first.category) - categoryRank(second.category) || first.category.localeCompare(second.category);
+}
+
 type PresetFilterState = {
     search: string;
     category: string;
@@ -62,7 +87,7 @@ export function filterPresets(
         filtered = filtered.filter((p) => p.tags.includes(selectedTag));
     }
 
-    return filtered;
+    return filtered.toSorted(byCategory);
 }
 
 type UsePresetFilterInput = {

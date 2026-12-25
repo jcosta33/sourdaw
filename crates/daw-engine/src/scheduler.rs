@@ -1301,7 +1301,9 @@ impl GraphCommand {
             | Self::AddBus(..)
             | Self::RemoveBus(..)
             | Self::SetBusOutput(..)
-            | Self::SetClapAuxReturns(..) => true,
+            | Self::SetClapAuxReturns(..)
+            | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -1336,8 +1338,6 @@ impl GraphCommand {
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
             | Self::SetDetectorRoute(..)
-            | Self::SetTrackInputMonitoring(..)
-            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
             | Self::SetTrackSolo(..)

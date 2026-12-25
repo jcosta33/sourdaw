@@ -31,6 +31,15 @@ export const STRAY_QUANTITY = new RegExp(
     'iu'
 );
 
+/** Verbs that open a chord-add clause. */
+export const CHORD_VERBS = 'add|insert|place|put|write';
+
+/** Digit-only chord qualities read when glued directly to a case-sensitive root (e.g. G7, C9, A6). */
+export const DIGIT_ONLY_QUALITIES = '6|7|9';
+
+/** Optional target phrase directing a chord onto the chord track, blanked at most once per clause. */
+export const CHORD_TRACK_TARGET = /\b(?:to|on)\s+(?:the\s+)?chord\s+track\b/iu;
+
 /** The root and quality vocabulary the `addChordEvent` descriptor publishes, the one source both readers match. */
 export function getChordVocabulary() {
     const rules = getExecutableAppActionGroundingRules('addChordEvent')?.valueRules ?? [];
