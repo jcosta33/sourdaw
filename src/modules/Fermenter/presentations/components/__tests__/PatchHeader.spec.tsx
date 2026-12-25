@@ -86,6 +86,7 @@ describe('the compare keys with nothing to compare', () => {
         const { onShowSlot } = renderHeader('a');
 
         expect(key(name)).not.toHaveAttribute('aria-disabled');
+        expect(key(name)).toBeEnabled();
         expect(key(name)).not.toHaveAttribute('aria-describedby');
         expect(key(name)).toHaveClass('cursor-pointer');
 

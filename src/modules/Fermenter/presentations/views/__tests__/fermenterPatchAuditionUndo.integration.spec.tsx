@@ -333,6 +333,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         raf.mockRestore();
         expect(screen.getByText('Modified')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         return edited;
     }
 
@@ -345,6 +346,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         const auditioned = cloneFermenterPatch(getFermenterState(DEVICE_ID).patch);
         expect(committedPatch()).toEqual(auditioned);
         expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         expect(screen.queryByText('Modified')).toBeNull();
         return auditioned;
     }
@@ -564,6 +566,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
         await waitFor(() => expect(depth()).toBe(2));
         expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         expect(screen.getByText('Modified')).toBeInTheDocument();
     });
 
@@ -870,7 +873,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(committedPatch()).toEqual(auditioned);
         expect(readFermenterPatchOwner(DEVICE_ID)).toBe(ownerToken);
         expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Show patch B' })).not.toHaveAttribute('aria-disabled');
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeEnabled();
         const next = resolveFermenterPresetPatch('fermenter-init', []);
         if (!next) {
             throw new Error('Expected Blank Dough factory preset');
@@ -918,6 +923,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             expect(screen.getByRole('slider', { name: /^Brightness$/ })).toBeInTheDocument();
             expect(readFermenterPatchOwner(DEVICE_ID)).toBe(ownerToken);
             expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         }
     });
 
