@@ -217,8 +217,12 @@ export function trimToValidDirectionEnd(
     if (isValidEnd(text, fullEnd)) {
         return match;
     }
-    const groupName =
-        match.groups?.direction !== undefined ? 'direction' : match.groups?.trailing !== undefined ? 'trailing' : null;
+    let groupName: 'direction' | 'trailing' | null = null;
+    if (match.groups?.direction !== undefined) {
+        groupName = 'direction';
+    } else if (match.groups?.trailing !== undefined) {
+        groupName = 'trailing';
+    }
     const groupSpan = groupName === null ? undefined : match.indices?.groups?.[groupName];
     if (groupName !== null && groupSpan !== undefined && groupSpan[1] === fullEnd) {
         const ends = directionPrefixEnds(text, groupSpan[0], groupSpan[1]);
@@ -339,7 +343,7 @@ function extendObjectForOpeningMove(
     try {
         if (
             match.groups?.unmeasured !== undefined &&
-            match.groups?.direction === undefined &&
+            match.groups.direction === undefined &&
             match.indices?.groups?.unmeasured !== undefined
         ) {
             const initialEnds = objectMemberEnds(text, objectStart);
@@ -515,28 +519,38 @@ export function createDirectionBoundary(directionCore?: string, tails: { want?: 
     const extWantY = tails.want === undefined ? null : new RegExp(tails.want, 'dyiu');
     const extWithoutY = tails.without === undefined ? null : new RegExp(tails.without, 'dyiu');
 
-    const makeEndCheck = (text: string) =>
-        createEndCheck(createConsequenceChecker(text), createNextDirectionChecker(text), createUnmeasuredMatcher(text));
+    function makeEndCheck(text: string) {
+        return createEndCheck(
+            createConsequenceChecker(text),
+            createNextDirectionChecker(text),
+            createUnmeasuredMatcher(text)
+        );
+    }
 
-    const trimWith = (
+    function trimWith(
         match: RegExpExecArray,
         text: string,
         isEnd: (masked: string, end: number) => boolean,
         mode: DirectionBoundaryMode
-    ): RegExpExecArray | null => {
+    ): RegExpExecArray | null {
         const direct = trimToValidDirectionEnd(match, text, isEnd);
-        const coreY = mode === 'without' ? extWithoutY : mode === 'want' ? extWantY : extDirY;
+        let coreY = extDirY;
+        if (mode === 'without') {
+            coreY = extWithoutY;
+        } else if (mode === 'want') {
+            coreY = extWantY;
+        }
         if (direct !== null || coreY === null) {
             return direct;
         }
         return extendObjectForOpeningMove(match, text, coreY, isEnd, mode === 'opt' || mode === 'want');
-    };
+    }
 
-    const forText = (text: string) => {
+    function forText(text: string) {
         const isEnd = makeEndCheck(text);
         return (match: RegExpExecArray, mode: DirectionBoundaryMode = 'req'): RegExpExecArray | null =>
             trimWith(match, text, isEnd, mode);
-    };
+    }
 
     return {
         forText,

@@ -205,15 +205,12 @@ type HoldPattern = ({ pattern: RegExp } | { match: (masked: string) => RegExpExe
     continuations: readonly RegExp[];
     directionEnd?: DirMode;
 };
-const holdPattern = (s: string, c: readonly RegExp[], directionEnd?: DirMode): HoldPattern => ({
-    pattern: new RegExp(s, 'dgiu'),
-    continuations: c,
-    directionEnd,
-});
-const optDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'opt');
-const reqDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'req');
-const wantDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'want');
-const withoutDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'without');
+function holdPattern(source: string, continuations: readonly RegExp[], directionEnd?: DirMode): HoldPattern {
+    return { pattern: new RegExp(source, 'dgiu'), continuations, directionEnd };
+}
+function dirPattern(source: string, directionEnd: DirMode, continuations = DIRECTION_CONTINUATIONS): HoldPattern {
+    return holdPattern(source, continuations, directionEnd);
+}
 
 /** What may follow a move named through a comparative or a causing verb: an object with its own move, or one that takes this move. */
 const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
@@ -232,19 +229,19 @@ const LISTED_NOUN = String.raw`${OBJECT_LIST}\s+${QUALIFIED}(?<listedNoun>${HOLD
 const HOLD_PATTERNS: readonly HoldPattern[] = [
     // "don't make it sound louder", "without making the drums any quieter", "don't make the mix any wider",
     // "don't go louder", "you should really not make it louder", "make sure not to make it louder"
-    optDir(
+    dirPattern(
         String.raw`\b(?:${OPENING_NEGATION}|${REQUESTED_NEGATION})\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
+        'opt'
     ),
     // "I don't want it louder", "I don't want the drums to get louder", "I wouldn't want the drums to ever get louder"
-    wantDir(
+    dirPattern(
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${WANT_TAIL}${DIRECTION_CLAUSE_END}`,
-        DIRECTION_CONTINUATIONS
+        'want'
     ),
     // "I don't want to make the drums wider", "I don't want you to make it louder", "I don't wanna make it louder"
-    optDir(
+    dirPattern(
         String.raw`${WISH_LEAD}\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
+        'opt'
     ),
     // "I don't want you to turn the drums up"
     holdPattern(
@@ -264,21 +261,19 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
     { match: matchModalHoldClauses, continuations: DIRECTION_CONTINUATIONS },
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
-    reqDir(
+    dirPattern(
         String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
+        'req',
         ASSURED_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
     // subject of the move it rules out
-    withoutDir(
+    dirPattern(
         String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${WITHOUT_TAIL}${DIRECTION_CLAUSE_END}`,
-        DIRECTION_CONTINUATIONS
+        'without'
     ),
     // "add some warmth so it doesn't sound louder": a purpose's "doesn't" or "don't" bounds, even through a linking verb
-    reqDir(
-        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
-    ),
+    dirPattern(String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})\s+${DIRECTION_CLAUSE}`, 'req'),
     // "don't raise the level of the drums", "don't change the drums volume", "don't widen the stereo image"
     holdPattern(String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${CLAUSE_END}`, [
         NOUN_CONTINUATION,
@@ -481,10 +476,14 @@ function continuationAt(continuations: readonly RegExp[], at: number, masked: st
     for (const continuation of continuations) {
         continuation.lastIndex = at;
         const raw = continuation.exec(masked);
-        if (raw === null) continue;
+        if (raw === null) {
+            continue;
+        }
         const unchecked = continuation !== DIRECTION_CONTINUATION && continuation !== RESTATED_CONTINUATION;
         const valid = unchecked ? raw : directionBoundary.trim(raw, masked);
-        if (valid !== null) return valid;
+        if (valid !== null) {
+            return valid;
+        }
     }
     return null;
 }
@@ -580,13 +579,13 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     if (!HOLD_WORD.test(masked)) {
         return [];
     }
-    const read = (found: RegExpExecArray[], entry: HoldPattern) =>
-        (entry.directionEnd ? directionBoundary.trimAll(found, masked, entry.directionEnd) : found).map((match) =>
+    const readable = HOLD_PATTERNS.flatMap((entry) => {
+        const found = 'match' in entry ? entry.match(masked) : matchesOf(entry.pattern, masked);
+        const trimmed = entry.directionEnd ? directionBoundary.trimAll(found, masked, entry.directionEnd) : found;
+        return trimmed.map((match) =>
             readHoldMatch(withContinuations(match, entry.continuations, masked), masked, prompt)
         );
-    const readable = HOLD_PATTERNS.flatMap((entry) =>
-        read('match' in entry ? entry.match(masked) : matchesOf(entry.pattern, masked), entry)
-    );
+    });
     const unreadable = directionBoundary
         .trimAll(matchesOf(UNREADABLE_DIRECTION, masked), masked)
         .map((m) => readUnreadableDirection(m, masked, prompt));
