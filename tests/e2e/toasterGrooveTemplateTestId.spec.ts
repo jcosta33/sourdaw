@@ -11,7 +11,7 @@ test.describe('Toaster Groove template', () => {
         await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
     });
 
-    test('MPC 60 Feel assignment enables amount and ArrowDown steps it to 0.99', async ({ page }) => {
+    test('MPC 60 Feel assignment enables amount and ArrowDown steps it to 99%', async ({ page }) => {
         const select = page.getByRole('combobox', { name: 'Pattern groove template' });
         await expect(select).toHaveValue('groove-straight');
 
