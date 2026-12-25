@@ -149,6 +149,11 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         darkValue: 'inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016)',
         lightValue: 'inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35)',
     },
+    {
+        name: '--shadow-screen',
+        darkValue: 'inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess)',
+        lightValue: 'var(--shadow-recess)',
+    },
     { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#14110f' },
     { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#5f5750' },
     { name: '--color-label-unavailable', darkValue: '#88837d', lightValue: '#776d64' },

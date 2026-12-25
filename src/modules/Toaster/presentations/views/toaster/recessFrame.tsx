@@ -10,7 +10,7 @@ export const RecessFrame = ({ children }: { children: ReactNode }): ReactElement
         <span
             aria-hidden="true"
             data-recess-edge=""
-            className="pointer-events-none absolute inset-0 z-20 rounded-sm shadow-(--shadow-recess)"
+            className="pointer-events-none absolute inset-0 z-20 rounded-sm shadow-(--shadow-screen)"
         />
     </div>
 );

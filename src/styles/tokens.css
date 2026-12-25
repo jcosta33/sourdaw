@@ -148,6 +148,8 @@
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
         0 0.5px 0 rgb(255 238 214 / 0.016);
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
+    --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
@@ -491,6 +493,7 @@
         inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+    --shadow-screen: var(--shadow-recess);
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
