@@ -911,16 +911,11 @@ async function dispatchPromptPlan(input: {
     });
     const declineText = describePlanningOutcome(result.planningOutcome);
     const baseText = declineText ?? 'No actions were matched or executed for your command.';
-    const content = formatEmptyBatchNotice({
-        baseText,
-        outcome: result.planningOutcome,
-        prompt: request.userText,
-        context,
-    });
+    const noticeArgs = { baseText, outcome: result.planningOutcome, prompt: request.userText, context };
     appendChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'assistant',
-        content,
+        content: formatEmptyBatchNotice(noticeArgs),
         timestamp: Date.now(),
         error: declineText ?? 'No actions matched',
     });
