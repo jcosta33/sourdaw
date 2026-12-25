@@ -150,7 +150,7 @@ const DIRECTION_CLAUSE = String.raw`${DIRECTION_CORE}${DIRECTION_CLAUSE_END}`;
 const WANT_TAIL = String.raw`(?:\s+${TO})?${STRESSED}\s+${DIRECTION_CORE}`;
 const WITHOUT_TAIL = String.raw`${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CORE}`;
 const directionBoundary = createDirectionBoundary(DIRECTION_CORE, { want: WANT_TAIL, without: WITHOUT_TAIL });
-const matchModalHoldClauses = createModalHoldMatcher(DIRECTION_CLAUSE, directionBoundary.trim);
+const matchModalHoldClauses = createModalHoldMatcher(DIRECTION_CLAUSE, directionBoundary.forText);
 /**
  * A later object under the same negation, joined as every list is: "don't make the mix louder, and the
  * vocal quieter", "don't make the mix wider, or the vocal brighter", "don't make it louder, nor make the

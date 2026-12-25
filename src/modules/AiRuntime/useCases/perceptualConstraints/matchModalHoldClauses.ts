@@ -131,7 +131,7 @@ function joinModalHoldMatch(masked: string, subjectStart: number, modalMatch: Re
  */
 export function createModalHoldMatcher(
     directionClause: string,
-    trim: (match: RegExpExecArray, masked: string) => RegExpExecArray | null = (match) => match
+    trimForText: (masked: string) => (match: RegExpExecArray) => RegExpExecArray | null = () => (match) => match
 ): (masked: string) => RegExpExecArray[] {
     const modalHoldHead = new RegExp(String.raw`(?<!\s)\s+${MODAL_NEGATION}\s+${directionClause}`, 'dgiu');
 
@@ -139,6 +139,7 @@ export function createModalHoldMatcher(
         const matches: RegExpExecArray[] = [];
         const failedMember = new Uint8Array(masked.length + 1);
         let searchStart = 0;
+        let trim: ((match: RegExpExecArray) => RegExpExecArray | null) | undefined;
 
         modalHoldHead.lastIndex = 0;
         resetSubjectPatterns();
@@ -158,7 +159,8 @@ export function createModalHoldMatcher(
                     continue;
                 }
 
-                const valid = trim(joinModalHoldMatch(masked, subjectStart, modalMatch), masked);
+                trim ??= trimForText(masked);
+                const valid = trim(joinModalHoldMatch(masked, subjectStart, modalMatch));
                 if (valid === null) {
                     modalHoldHead.lastIndex = modalIndex + 1;
                     continue;

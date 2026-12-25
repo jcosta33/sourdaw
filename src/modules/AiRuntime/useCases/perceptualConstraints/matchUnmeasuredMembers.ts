@@ -532,18 +532,24 @@ export function createDirectionBoundary(directionCore?: string, tails: { want?: 
         return extendObjectForOpeningMove(match, text, coreY, isEnd, mode === 'opt' || mode === 'want');
     };
 
+    const forText = (text: string) => {
+        const isEnd = makeEndCheck(text);
+        return (match: RegExpExecArray, mode: DirectionBoundaryMode = 'req'): RegExpExecArray | null =>
+            trimWith(match, text, isEnd, mode);
+    };
+
     return {
-        trim: (match: RegExpExecArray, text: string, mode: DirectionBoundaryMode = 'req') =>
-            trimWith(match, text, makeEndCheck(text), mode),
+        forText,
+        trim: (match: RegExpExecArray, text: string, mode: DirectionBoundaryMode = 'req') => forText(text)(match, mode),
         trimAll: (
             matches: readonly RegExpExecArray[],
             text: string,
             mode: DirectionBoundaryMode = 'req'
         ): RegExpExecArray[] => {
-            const isEnd = makeEndCheck(text);
+            const trimOne = forText(text);
             const valid: RegExpExecArray[] = [];
             for (const match of matches) {
-                const trimmed = trimWith(match, text, isEnd, mode);
+                const trimmed = trimOne(match, mode);
                 if (trimmed !== null) {
                     valid.push(trimmed);
                 }
