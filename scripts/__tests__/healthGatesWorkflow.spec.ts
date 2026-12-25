@@ -615,8 +615,27 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
-    if (checkout['fetch-depth'] !== 0 || checkout['persist-credentials'] !== false) {
-        throw new Error('required scope must read complete history without persisted credentials');
+    if (checkout['fetch-depth'] !== 2 || checkout['persist-credentials'] !== false) {
+        throw new Error('required scope must bootstrap depth-2 checkout without persisted credentials');
+    }
+    const fetchHistory = stepNamed(scope, 'Fetch planning history');
+    const fetchHistoryRun = typeof fetchHistory.run === 'string' ? fetchHistory.run : '';
+    const fetchHistoryEnv = recordAt(fetchHistory, 'env');
+    if (
+        fetchHistory.if !== undefined ||
+        fetchHistory['continue-on-error'] !== undefined ||
+        fetchHistory['timeout-minutes'] !== 4 ||
+        fetchHistoryEnv.BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        fetchHistoryEnv.HEAD_SHA !== '${{ github.event.pull_request.head.sha }}' ||
+        !fetchHistoryRun.includes('http.lowSpeedLimit=1000') ||
+        !fetchHistoryRun.includes('http.lowSpeedTime=60') ||
+        !fetchHistoryRun.includes('--no-tags') ||
+        !fetchHistoryRun.includes('--no-recurse-submodules') ||
+        !fetchHistoryRun.includes('merge-base')
+    ) {
+        throw new Error(
+            'required scope must block on bounded planning-history fetch using immutable revisions and ancestry checks'
+        );
     }
     if (stepNamed(scope, 'Enable Corepack').run !== 'corepack enable') {
         throw new Error('required scope must enable the pinned package manager');
@@ -638,6 +657,8 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     }
     const steps = scope.steps;
     const setupOrder = [
+        'Checkout',
+        'Fetch planning history',
         'Enable Corepack',
         'Set up pnpm',
         'Set up Node',
@@ -651,6 +672,10 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const indexes = setupOrder.map((name) =>
         steps.findIndex((step: unknown) => asRecord(step, 'scope step').name === name)
     );
+    const [checkoutIndex, fetchHistoryIndex] = indexes;
+    if (checkoutIndex === undefined || fetchHistoryIndex === undefined || fetchHistoryIndex !== checkoutIndex + 1) {
+        throw new Error('required scope must fetch planning history immediately after Checkout');
+    }
     let previous = -1;
     for (const index of indexes) {
         if (index <= previous) {
@@ -1435,6 +1460,9 @@ function assertScopeTimeBudgets(candidate: UnknownRecord): void {
     const checkoutStep = stepNamed(scopeJob, 'Checkout');
     if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
         throw new Error('scope checkout must declare timeout-minutes >= 5');
+    }
+    if (stepTimeoutMinutes(scopeJob, 'Fetch planning history') > 4) {
+        throw new Error('Fetch planning history timeout-minutes must be <= 4');
     }
     const env = recordAt(checkoutStep, 'env');
     if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
@@ -5131,6 +5159,26 @@ describe('health gates workflow contract', () => {
             1
         );
         expect(() => assertRequiredScopePlan(missing)).toThrow();
+
+        for (const depth of [0, 1]) {
+            const badDepth = asRecord(structuredClone(workflow), 'bad depth');
+            recordAt(stepNamed(jobAt(badDepth, 'scope'), 'Checkout'), 'with')['fetch-depth'] = depth;
+            expect(() => assertRequiredScopePlan(badDepth)).toThrow(
+                'required scope must bootstrap depth-2 checkout without persisted credentials'
+            );
+        }
+        const softenedFetch = asRecord(structuredClone(workflow), 'softened fetch');
+        stepNamed(jobAt(softenedFetch, 'scope'), 'Fetch planning history')['continue-on-error'] = true;
+        expect(() => assertRequiredScopePlan(softenedFetch)).toThrow(
+            'required scope must block on bounded planning-history fetch'
+        );
+        const missingFetch = asRecord(structuredClone(workflow), 'missing fetch');
+        const fetchSteps = arrayAt(jobAt(missingFetch, 'scope'), 'steps');
+        fetchSteps.splice(
+            fetchSteps.findIndex((step) => asRecord(step, 'step').name === 'Fetch planning history'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missingFetch)).toThrow();
     });
 
     it('keeps the required scope and full nightly train separate', () => {
@@ -7028,8 +7076,15 @@ describe('health gates workflow contract', () => {
             'Check changed files early timeout-minutes must be <= 2'
         );
 
+        const slowFetchHistory = structuredClone(health);
+        stepNamed(jobAt(slowFetchHistory, 'scope'), 'Fetch planning history')['timeout-minutes'] = 5;
+        jobAt(slowFetchHistory, 'scope')['timeout-minutes'] = 37;
+        expect(() => assertScopeTimeBudgets(slowFetchHistory)).toThrow(
+            'Fetch planning history timeout-minutes must be <= 4'
+        );
+
         const tightScopeJob = structuredClone(health);
-        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 27;
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 31;
         expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
             'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
         );
