@@ -114,6 +114,37 @@ function sameJson(actual: unknown, expected: unknown): boolean {
     return JSON.stringify(actual) === JSON.stringify(expected);
 }
 
+function findWrappedExpressionEnd(value: string, bodyStart: number): number {
+    let index = bodyStart;
+    let inSingleQuote = false;
+
+    while (index < value.length) {
+        const char = value[index];
+        if (inSingleQuote) {
+            if (char === "'" && value[index + 1] === "'") {
+                index += 2;
+                continue;
+            }
+            if (char === "'") {
+                inSingleQuote = false;
+            }
+            index += 1;
+            continue;
+        }
+        if (char === "'") {
+            inSingleQuote = true;
+            index += 1;
+            continue;
+        }
+        if (char === '}' && value[index + 1] === '}') {
+            return index;
+        }
+        index += 1;
+    }
+
+    return -1;
+}
+
 function extractWrappedExpressions(value: string): string[] {
     const expressions: string[] = [];
     let cursor = 0;
@@ -125,41 +156,14 @@ function extractWrappedExpressions(value: string): string[] {
         }
 
         const bodyStart = open + 3;
-        let index = bodyStart;
-        let inSingleQuote = false;
-        let closed = false;
-
-        while (index < value.length) {
-            const char = value[index];
-            if (inSingleQuote) {
-                if (char === "'") {
-                    if (value[index + 1] === "'") {
-                        index += 2;
-                        continue;
-                    }
-                    inSingleQuote = false;
-                }
-                index += 1;
-                continue;
-            }
-            if (char === "'") {
-                inSingleQuote = true;
-                index += 1;
-                continue;
-            }
-            if (char === '}' && value[index + 1] === '}') {
-                expressions.push(value.slice(bodyStart, index));
-                cursor = index + 2;
-                closed = true;
-                break;
-            }
-            index += 1;
-        }
-
-        if (!closed) {
+        const end = findWrappedExpressionEnd(value, bodyStart);
+        if (end === -1) {
             expressions.push(value.slice(bodyStart));
             break;
         }
+
+        expressions.push(value.slice(bodyStart, end));
+        cursor = end + 2;
     }
 
     return expressions;
