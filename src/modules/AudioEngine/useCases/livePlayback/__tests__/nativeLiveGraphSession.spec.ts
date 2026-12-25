@@ -5689,4 +5689,93 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
                 .some((command) => command.kind === 'schedule-midi')
         ).toBe(true);
     });
+
+    it('invokes held transport beforeRoll after maps install and MIDI arm, immediately before rolling', async () => {
+        const order: string[] = [];
+        mocks.setEngineTransportMaps.mockImplementationOnce((maps: unknown) => {
+            order.push('maps');
+            return Promise.resolve({
+                outcome: 'applied',
+                applied: {
+                    sampleRate: SAMPLE_RATE,
+                    tempoSegments: 1,
+                    timeSignatureSegments: 1,
+                    loopEnabled: (maps as EngineTransportMaps).loopRegion?.enabled === true,
+                    admittedBatch: 1,
+                },
+            });
+        });
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const wire = batch as NativeGraphWireBatch;
+            if (wire.commands.some((command) => command.kind === 'schedule-midi')) {
+                order.push('midi-arm');
+            }
+            if (wire.commands.some((command) => command.kind === 'set-transport' && command.playing)) {
+                order.push('roll');
+            }
+            return APPLIED;
+        });
+
+        trackStore.set({
+            tracks: [
+                createTrack({
+                    id: 'midi-1',
+                    kind: 'midi',
+                    devices: [
+                        { id: 'f-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                    ],
+                    clips: [midiClip('clip-1', 'midi-1')],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        let midiPassArmedAtBeforeRoll = false;
+        const result = await startNativeLiveGraphSession({
+            positionSeconds: 0,
+            transport: {
+                kind: 'held',
+                webAudioRollingSince: () => null,
+                beforeRoll: async () => {
+                    midiPassArmedAtBeforeRoll = nativeLiveMidiWriter.pass !== null;
+                    order.push('before-roll');
+                },
+            },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(result.outcome).toBe('started');
+        expect(midiPassArmedAtBeforeRoll).toBe(true);
+        expect(order.indexOf('maps')).toBeLessThan(order.indexOf('before-roll'));
+        expect(order.indexOf('before-roll')).toBeLessThan(order.indexOf('roll'));
+    });
+
+    it('disarms the MIDI writer and does not roll when held transport beforeRoll rejects', async () => {
+        const failure = new Error('beforeRoll failed');
+        let midiPassArmedAtBeforeRoll = false;
+        const resultPromise = startNativeLiveGraphSession({
+            positionSeconds: 0,
+            transport: {
+                kind: 'held',
+                webAudioRollingSince: () => null,
+                beforeRoll: async () => {
+                    midiPassArmedAtBeforeRoll = nativeLiveMidiWriter.pass !== null;
+                    throw failure;
+                },
+            },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        await expect(resultPromise).rejects.toBe(failure);
+        expect(midiPassArmedAtBeforeRoll).toBe(true);
+        expect(nativeLiveMidiWriter.pass).toBeNull();
+        expect(
+            appliedBatches().some((batch) =>
+                batch.commands.some((command) => command.kind === 'set-transport' && command.playing)
+            )
+        ).toBe(false);
+    });
 });

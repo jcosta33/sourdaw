@@ -30,6 +30,13 @@ type NativeSessionTransport =
            * Audio at `positionSeconds`, or `null` while the hold still stands.
            */
           webAudioRollingSince: () => number | null;
+          /**
+           * Optional hook run after the transport maps are installed and the
+           * MIDI pass is armed, immediately before the engine rolls, so Web
+           * Audio can prepare and emit its first window at a future anchor and
+           * wait for that shared instant.
+           */
+          beforeRoll?: () => Promise<void>;
       }>
     | Readonly<{ kind: 'rolling'; anchoredAtContextSeconds: number }>;
 
@@ -249,6 +256,14 @@ export async function rollNativeSessionTransport(input: {
         sampleRate: input.sampleRate,
         positionSeconds: input.positionSeconds,
     });
+    if (input.transport.kind === 'held' && input.transport.beforeRoll) {
+        try {
+            await input.transport.beforeRoll();
+        } catch (error) {
+            disarmNativeLiveMidiWriter();
+            throw error;
+        }
+    }
     const loopEnabled = maps.applied.loopEnabled;
 
     // Every join includes the backend's PCM/bank awaits in its live clock.
