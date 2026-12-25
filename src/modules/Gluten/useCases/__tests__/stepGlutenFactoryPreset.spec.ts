@@ -19,9 +19,7 @@ function putOn(name: string | undefined): void {
 
 /** Loads as the real selection does: the device carries the new name once the load resolves. */
 function loadPreset(_deviceId: string, presetId: string): Promise<void> {
-    return Promise.resolve().then(() => {
-        putOn(GLUTEN_PRESETS.find((preset) => preset.id === presetId)?.name);
-    });
+    return Promise.resolve().then(() => putOn(GLUTEN_PRESETS.find((preset) => preset.id === presetId)?.name));
 }
 
 describe('stepGlutenFactoryPreset', () => {

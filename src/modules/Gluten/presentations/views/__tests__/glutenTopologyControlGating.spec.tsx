@@ -252,6 +252,19 @@ const OVERVIEW_REASONS: Record<GlutenTopology, Partial<Record<string, string>>> 
     },
 };
 
+type ListedReason = { sentence: string | undefined; missing: string };
+
+function expectDescribedReason(element: Element, { sentence, missing }: ListedReason): void {
+    expect(sentence, missing).toBeDefined();
+    // A title as well would say the reason twice.
+    expect(element).not.toHaveAttribute('title');
+    expect(element).toHaveAccessibleDescription(sentence);
+}
+
+function expectTitledReason(element: Element): void {
+    expect((element.getAttribute('title') ?? '').length).toBeGreaterThan(40);
+}
+
 /**
  * A patch that has no *patch-state* gap active, so this sweep measures only the
  * topology census.
@@ -317,15 +330,12 @@ describe('every censused control is actually refused on the screen', () => {
                 // same node — a greyed control that cannot say why is the
                 // half-fix `RotaryKnob`'s `disabled` pairing exists to
                 // prevent.
-                if (controlSection(paramKey) === 'Dynamics') {
-                    const sentence = OVERVIEW_REASONS[gap.topology][paramKey];
-                    expect(sentence, `no sentence listed for ${paramKey} on ${gap.topology}`).toBeDefined();
-                    // A title as well would say the reason twice.
-                    expect(element).not.toHaveAttribute('title');
-                    expect(element).toHaveAccessibleDescription(sentence);
-                } else {
-                    expect((element.getAttribute('title') ?? '').length).toBeGreaterThan(40);
-                }
+                const expectReason =
+                    controlSection(paramKey) === 'Dynamics' ? expectDescribedReason : expectTitledReason;
+                expectReason(element, {
+                    sentence: OVERVIEW_REASONS[gap.topology][paramKey],
+                    missing: `no sentence listed for ${paramKey} on ${gap.topology}`,
+                });
             }
         }
     });

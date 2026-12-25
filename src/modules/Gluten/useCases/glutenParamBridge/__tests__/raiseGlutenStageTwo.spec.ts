@@ -54,7 +54,6 @@ describe('raiseGlutenStageTwo', () => {
 
     function expectNothingRaised(): void {
         expect(stage()).toEqual({ blendTopology: 'fet', blendAmount: 0 });
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith('Could not set the second stage.', 'error');
         expect(updateDeviceParam).not.toHaveBeenCalled();
     }
 
@@ -63,6 +62,7 @@ describe('raiseGlutenStageTwo', () => {
 
         await raiseGlutenStageTwo(DEVICE_ID, 'diode');
 
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith('Could not set the second stage.', 'error');
         expectNothingRaised();
     });
 
@@ -71,6 +71,7 @@ describe('raiseGlutenStageTwo', () => {
 
         await raiseGlutenStageTwo(DEVICE_ID, 'diode');
 
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith('Could not set the second stage.', 'error');
         expectNothingRaised();
     });
 

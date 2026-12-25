@@ -1,10 +1,10 @@
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
-import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
-import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
+import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
+import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -214,7 +214,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const hasSessionState = allInstances[deviceId] !== undefined;
     const state: GlutenState = allInstances[deviceId] ?? getGlutenState(deviceId);
     const [section, setSection] = useState<GlutenSection>('Dynamics');
-    const tabIdPrefix = useId();
+    const tabsId = useId();
     const panelId = useId();
     const workspaceRef = useRef<HTMLElement>(null);
     const sectionRef = useRef<HTMLDivElement>(null);
@@ -837,7 +837,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     <DawTabStrip
                         size="panel"
                         label="Gluten editor sections"
-                        idPrefix={tabIdPrefix}
+                        idPrefix={tabsId}
                         items={SECTIONS.map((name) => ({ id: name, label: name }))}
                         activeId={section}
                         onChange={selectSection}
@@ -860,7 +860,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     shrink={false}
                     id={panelId}
                     role="tabpanel"
-                    aria-labelledby={getDawTabId(tabIdPrefix, section)}
+                    aria-labelledby={getDawTabId(tabsId, section)}
                     className="device-window-content pt-3.5 pb-[11px]"
                 >
                     <section

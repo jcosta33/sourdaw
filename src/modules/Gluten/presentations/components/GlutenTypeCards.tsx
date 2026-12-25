@@ -15,7 +15,7 @@ export const GlutenTypeCards = ({
     chosen: GlutenTopology;
     onChoose: (topology: GlutenTopology) => void;
 }): ReactElement => {
-    const idPrefix = useId();
+    const baseId = useId();
 
     return (
         <div
@@ -27,7 +27,7 @@ export const GlutenTypeCards = ({
             {TOPOLOGIES.map((topology) => {
                 const meta = TOPOLOGY_META[topology];
                 const active = chosen === topology;
-                const descriptionId = `${idPrefix}-${topology}`;
+                const descriptionId = `${baseId}-${topology}`;
                 return (
                     <button
                         key={topology}

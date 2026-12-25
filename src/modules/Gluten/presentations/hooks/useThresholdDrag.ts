@@ -72,14 +72,14 @@ function putBack(drag: ThresholdDrag): void {
  * undo entry. A drag that is cancelled, or whose curve goes away, puts the old value back.
  */
 export function useThresholdDrag(threshold: number, onThresholdChange: ThresholdChange | undefined) {
-    const drag = useRef<ThresholdDrag | null>(null);
+    const dragRef = useRef<ThresholdDrag | null>(null);
 
     // A panel closed mid-drag sends no pointer event, and the engine would keep a value the song does not have.
     useEffect(
         () => () => {
-            if (drag.current) {
-                putBack(drag.current);
-                drag.current = null;
+            if (dragRef.current) {
+                putBack(dragRef.current);
+                dragRef.current = null;
             }
         },
         []
@@ -87,7 +87,7 @@ export function useThresholdDrag(threshold: number, onThresholdChange: Threshold
 
     function onPointerDown(event: PointerEvent<SVGSVGElement>): void {
         const { width } = event.currentTarget.getBoundingClientRect();
-        if (!onThresholdChange || drag.current || event.button !== 0 || width <= 0) {
+        if (!onThresholdChange || dragRef.current || event.button !== 0 || width <= 0) {
             return;
         }
 
@@ -95,11 +95,11 @@ export function useThresholdDrag(threshold: number, onThresholdChange: Threshold
         const { pointerId, clientX: startX, clientY: startY } = event;
         const awaitsSideways = event.pointerType === 'touch';
         const press = { pointerId, startX, startY, awaitsSideways, threshold, anchor };
-        drag.current = { ...press, previewed: null, change: onThresholdChange };
+        dragRef.current = { ...press, previewed: null, change: onThresholdChange };
         event.currentTarget.setPointerCapture(pointerId);
         event.currentTarget.style.cursor = 'ew-resize';
         if (!awaitsSideways) {
-            preview(drag.current, anchor);
+            preview(dragRef.current, anchor);
         }
     }
 
@@ -107,7 +107,7 @@ export function useThresholdDrag(threshold: number, onThresholdChange: Threshold
         if (!onThresholdChange) {
             return;
         }
-        const active = drag.current;
+        const active = dragRef.current;
         if (!active) {
             event.currentTarget.style.cursor = isOnThresholdLine(event, threshold) ? 'ew-resize' : 'grab';
             return;
@@ -125,7 +125,7 @@ export function useThresholdDrag(threshold: number, onThresholdChange: Threshold
     }
 
     function endDrag(event: PointerEvent<SVGSVGElement>): void {
-        const active = drag.current;
+        const active = dragRef.current;
         if (!active || active.pointerId !== event.pointerId) {
             return;
         }
@@ -133,7 +133,7 @@ export function useThresholdDrag(threshold: number, onThresholdChange: Threshold
             preview(active, active.anchor);
         }
         const settled = active.previewed ?? active.threshold;
-        drag.current = null;
+        dragRef.current = null;
         event.currentTarget.style.cursor = isOnThresholdLine(event, settled) ? 'ew-resize' : 'grab';
         if (event.type !== 'pointerup') {
             putBack(active);

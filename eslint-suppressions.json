@@ -379,11 +379,6 @@
       "count": 1
     }
   },
-  "src/modules/Gluten/presentations/components/GlutenCurve.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 2
-    }
-  },
   "src/modules/GrandBoule/presentations/components/PianoModel3D.tsx": {
     "react-hooks/refs": {
       "count": 4

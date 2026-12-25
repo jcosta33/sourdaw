@@ -95,6 +95,10 @@ export function glutenReductionDb(levelDb: number, settings: GlutenCurveSettings
             return Math.max(softKneeReductionDb(levelDb, threshold, allButtons ? 18 : ratio, 3), -60);
         case 'diode':
             return diodeReductionDb(levelDb, threshold, ratio);
+        default: {
+            const unhandledTopology: never = topology;
+            throw new Error(`Unknown Gluten topology: ${String(unhandledTopology)}`);
+        }
     }
 }
 
