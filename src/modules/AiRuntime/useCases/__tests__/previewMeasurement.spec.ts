@@ -3235,7 +3235,7 @@ describe('repeating a committed single-recipe measured preview', () => {
         });
     });
 
-    it('does not treat a dropped recipeSource from an augmented batch as a committed recipe', async () => {
+    it('drops recipeSource and measuredPreview from the approval view of an augmented batch', async () => {
         addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
         const revision = captureProjectRevision();
         scriptSingleRecipePreview({
@@ -3248,7 +3248,7 @@ describe('repeating a committed single-recipe measured preview', () => {
         expect(getAgentApprovalView({ confirmationId })).toMatchObject({ recipes: [], measuredPreview: null });
     });
 
-    it('does not treat a dropped recipeSource from a mutated batch as a committed recipe', async () => {
+    it('drops recipeSource and measuredPreview from the approval view when a measured value changes before persistence', async () => {
         addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
         const revision = captureProjectRevision();
         scriptSingleRecipePreview({
@@ -3328,7 +3328,7 @@ describe('repeating a committed single-recipe measured preview', () => {
         });
     });
 
-    it('does not treat a subset reproposal as a committed recipe even when the digest matches', async () => {
+    it('drops recipeSource from a subset reproposal even when the digest matches', async () => {
         addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
         const revision = captureProjectRevision();
         scriptSingleRecipePreview({
@@ -3383,7 +3383,7 @@ describe('repeating a committed single-recipe measured preview', () => {
                 numberOfChannels: 2,
                 duration: seconds,
                 getChannelData: () => channel,
-            } as unknown as AudioBuffer;
+            };
         });
         const revision = captureProjectRevision();
         scriptSingleRecipePreview({
