@@ -429,12 +429,8 @@ describe('DawSearchInput', () => {
 
     it('does not invoke a document bubble keydown listener on composing Escape', () => {
         const documentKeyDown = vi.fn();
-        const ControlledSearch = () => {
-            const [value, setValue] = useState('ferment');
-            return <DawSearchInput value={value} onChange={setValue} aria-label="Search" />;
-        };
 
-        render(<ControlledSearch />);
+        render(<DawSearchInput value="" onChange={vi.fn()} aria-label="Search" />);
 
         document.addEventListener('keydown', documentKeyDown);
         try {
@@ -448,8 +444,38 @@ describe('DawSearchInput', () => {
             fireEvent(input, composingEscape);
 
             expect(documentKeyDown).not.toHaveBeenCalled();
+            expect(composingEscape.defaultPrevented).toBe(false);
         } finally {
             document.removeEventListener('keydown', documentKeyDown);
         }
+    });
+
+    it('resets composition tracking on blur so a later non-composing Escape still clears', () => {
+        const onClear = vi.fn();
+        const onBlur = vi.fn();
+        const ControlledSearch = () => {
+            const [value, setValue] = useState('ferment');
+            return (
+                <DawSearchInput
+                    value={value}
+                    onChange={setValue}
+                    onClear={onClear}
+                    onBlur={onBlur}
+                    aria-label="Search"
+                />
+            );
+        };
+
+        render(<ControlledSearch />);
+
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        fireEvent.compositionStart(input);
+        fireEvent.blur(input);
+        expect(onBlur).toHaveBeenCalledTimes(1);
+
+        fireEvent.keyDown(input, { key: 'Escape', isComposing: false, keyCode: 27 });
+
+        expect(input).toHaveValue('');
+        expect(onClear).toHaveBeenCalledTimes(1);
     });
 });

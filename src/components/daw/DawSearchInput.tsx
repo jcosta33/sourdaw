@@ -1,4 +1,11 @@
-import { type ComponentProps, type CompositionEvent, type KeyboardEvent, type ReactElement, useRef } from 'react';
+import {
+    type ComponentProps,
+    type CompositionEvent,
+    type FocusEvent,
+    type KeyboardEvent,
+    type ReactElement,
+    useRef,
+} from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -58,6 +65,7 @@ export const DawSearchInput = ({
     onKeyDown,
     onCompositionStart,
     onCompositionEnd,
+    onBlur,
     ref,
     ...props
 }: DawSearchInputProps): ReactElement => {
@@ -93,6 +101,11 @@ export const DawSearchInput = ({
     const handleCompositionEnd = (event: CompositionEvent<HTMLInputElement>) => {
         isComposingRef.current = false;
         onCompositionEnd?.(event);
+    };
+
+    const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
+        isComposingRef.current = false;
+        onBlur?.(event);
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -133,6 +146,7 @@ export const DawSearchInput = ({
                 onKeyDown={handleKeyDown}
                 onCompositionStart={handleCompositionStart}
                 onCompositionEnd={handleCompositionEnd}
+                onBlur={handleBlur}
                 className={cn(
                     'min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden',
                     SIZE_TEXT_CLASS[size],
