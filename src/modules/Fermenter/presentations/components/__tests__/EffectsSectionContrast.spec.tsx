@@ -26,13 +26,14 @@ function expectUnfaded(element: Element): void {
     }
 }
 
-/** The element's text colour is `token`, by its own class, and that colour reads at 4.5:1 on each ground. */
-function expectReadable(element: Element, theme: Theme, token: string, grounds: readonly string[]): void {
+/**
+ * Holds the element to `token` as its text colour, by its own class and unfaded, and reads that colour on
+ * whichever of the grounds it reads worst on.
+ */
+function lowestContrast(element: Element, theme: Theme, token: string, grounds: readonly string[]): number {
     expect(element).toHaveClass(`text-${token}`);
     expectUnfaded(element);
-    for (const ground of grounds) {
-        expect(contrastRatio(color(theme, token), ground), `${token} on ${ground}`).toBeGreaterThanOrEqual(4.5);
-    }
+    return Math.min(...grounds.map((ground) => contrastRatio(color(theme, token), ground)));
 }
 
 /** Delay and chorus on, the rest off, so that the chain shows both states. */
@@ -58,16 +59,18 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         const key = chainKey(effect);
         const grounds = nameToken === 'choice' ? chosenPlates(theme) : plates(theme);
 
-        expectReadable(key, theme, nameToken, grounds);
+        expect(lowestContrast(key, theme, nameToken, grounds), 'key').toBeGreaterThanOrEqual(4.5);
         expectUnfaded(within(key).getByText(effect));
-        expectReadable(within(key).getByText(state), theme, stateToken, grounds);
+        const stateText = within(key).getByText(state);
+        expect(lowestContrast(stateText, theme, stateToken, grounds), 'state').toBeGreaterThanOrEqual(4.5);
     });
 
     it('keeps a chosen effect that is on at 4.5:1', () => {
         renderSection();
         fireEvent.click(chainKey('Delay'));
 
-        expectReadable(within(chainKey('Delay')).getByText('30%'), theme, 'text-primary', chosenPlates(theme));
+        const mix = within(chainKey('Delay')).getByText('30%');
+        expect(lowestContrast(mix, theme, 'text-primary', chosenPlates(theme))).toBeGreaterThanOrEqual(4.5);
     });
 
     it.each([
@@ -75,13 +78,7 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         ['Distortion', ['Distortion drive', 'Distortion tone', 'Distortion mix']],
         [
             'Compressor',
-            [
-                'Compressor threshold',
-                'Compressor ratio',
-                'Compressor attack',
-                'Compressor release',
-                'Compressor mix',
-            ],
+            ['Compressor threshold', 'Compressor ratio', 'Compressor attack', 'Compressor release', 'Compressor mix'],
         ],
         ['Reverb', ['Reverb decay', 'Reverb mix']],
         ['Delay', ['Delay time', 'Delay feedback', 'Delay mix']],
@@ -94,8 +91,8 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
 
         for (const knob of knobs) {
             const [name, value] = knobLines(knob);
-            expectReadable(name!, theme, 'text-tertiary', plates(theme));
-            expectReadable(value!, theme, 'text-primary', plates(theme));
+            expect(lowestContrast(name!, theme, 'text-tertiary', plates(theme)), knob).toBeGreaterThanOrEqual(4.5);
+            expect(lowestContrast(value!, theme, 'text-primary', plates(theme)), knob).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -103,8 +100,10 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         renderSection();
         fireEvent.click(chainKey('Reverb'));
 
-        expectReadable(screen.getByRole('button', { name: 'Plate' }), theme, 'choice', chosenPlates(theme));
-        expectReadable(screen.getByRole('button', { name: 'FDN' }), theme, 'choice-idle', plates(theme));
+        const plate = screen.getByRole('button', { name: 'Plate' });
+        const fdn = screen.getByRole('button', { name: 'FDN' });
+        expect(lowestContrast(plate, theme, 'choice', chosenPlates(theme)), 'chosen key').toBeGreaterThanOrEqual(4.5);
+        expect(lowestContrast(fdn, theme, 'choice-idle', plates(theme)), 'unchosen key').toBeGreaterThanOrEqual(4.5);
     });
 
     it.each([
@@ -121,9 +120,11 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         const ground = [color(theme, 'screen')];
 
         expect(well).toHaveClass('daw-screen');
-        expectReadable(within(well).getByText(effect), theme, 'device-fermenter', ground);
+        const title = within(well).getByText(effect);
+        expect(lowestContrast(title, theme, 'device-fermenter', ground), effect).toBeGreaterThanOrEqual(4.5);
         for (const label of labels) {
-            expectReadable(within(well).getByText(label), theme, 'screen-label', ground);
+            const word = within(well).getByText(label);
+            expect(lowestContrast(word, theme, 'screen-label', ground), label).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -131,7 +132,9 @@ describe.each(THEMES)('Effects tab contrast in the %s theme', (theme) => {
         renderSection();
         fireEvent.click(chainKey('Chorus'));
 
-        expectReadable(screen.getByText('Left'), theme, 'device-fermenter', [color(theme, 'screen')]);
+        const left = screen.getByText('Left');
+        const ground = [color(theme, 'screen')];
+        expect(lowestContrast(left, theme, 'device-fermenter', ground), 'Left').toBeGreaterThanOrEqual(4.5);
         for (const line of ['device-fermenter', 'screen-reference']) {
             expect(contrastRatio(color(theme, line), color(theme, 'screen')), line).toBeGreaterThanOrEqual(3);
         }

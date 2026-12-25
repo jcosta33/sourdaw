@@ -141,7 +141,7 @@ describe('EffectsSection', () => {
             renderSection({ voiceDrive: 2, reverbMix: 0.2, masterGain: 0.84, eqMidGain: -3 });
 
             const keys = screen.getByRole('group', { name: 'Effect chain' }).querySelectorAll('button');
-            expect([...keys].map((key) => key.getAttribute('aria-label'))).toEqual([
+            expect(Array.from(keys, (key) => key.getAttribute('aria-label'))).toEqual([
                 'Voice, On',
                 'Distortion, Off',
                 'Compressor, Off',
