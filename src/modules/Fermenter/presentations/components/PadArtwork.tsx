@@ -32,7 +32,8 @@ export const PadArtwork = ({ x, y, hollow = false, children }: PadArtworkProps):
     const puckTop = `${(1 - y) * 100}%`;
 
     return (
-        <div aria-hidden="true" className="absolute inset-0">
+        // Clipped, so that nothing drawn covers the line round the display.
+        <div aria-hidden="true" className="absolute inset-0 [clip-path:inset(1px)]">
             {GRID_LINES.map((offset) => (
                 <div
                     key={`column-${offset}`}

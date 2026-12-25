@@ -212,6 +212,14 @@ describe('ModulationSection pictures', () => {
         }
     });
 
+    it('keeps each drawing 1px free of the display’s edge at its sides, and whole above and below', () => {
+        renderSection();
+
+        for (const name of [CONTOUR, STEPS]) {
+            expect(picture(name)).toHaveClass('[clip-path:inset(-4px_1px)]');
+        }
+    });
+
     it('gives the pictures no control to work', () => {
         renderSection();
 

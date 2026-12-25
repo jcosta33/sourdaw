@@ -73,7 +73,7 @@ export const OscillatorDisplay = ({ deviceId, patch, onParam }: OscillatorDispla
                     ref={canvasRef}
                     role="img"
                     aria-label={oscillatorPictureName(patch)}
-                    className="absolute inset-0 size-full"
+                    className="absolute inset-0 size-full [clip-path:inset(1px)]"
                 />
             ) : (
                 <p className="absolute inset-0 flex items-center justify-center text-[11px] leading-[14px] text-screen-label">

@@ -158,8 +158,6 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
     const pointer = usePadDrag({
         xValue: at.x,
         yValue: at.y,
-        // Held for the whole drag, and empty: only the release is spoken.
-        spoken: '',
         onGestureStart: morph.start,
         onPointerChange: morph.move,
         onGestureEnd: morph.end,
@@ -204,7 +202,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                     {describedCorners(names, at, applied)}
                 </span>
                 <span className="sr-only" aria-live="polite" aria-atomic="true">
-                    {pointer.heldSpoken ?? sentence}
+                    {sentence}
                 </span>
             </div>
         </div>
