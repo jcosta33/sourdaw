@@ -117,18 +117,28 @@ type CachedLayout = {
     warpMarkers: readonly WarpMarkerLike[] | undefined;
     key: string;
     occurrences: readonly AudioWaveformOccurrence[];
-    peakPositions: Map<string, Float64Array>;
+    peakBeats: Map<string, Float64Array>;
 };
 
 const layoutCache = new WeakMap<ClipRenderModel, CachedLayout>();
 
-function layoutKey(
-    clip: ClipRenderModel,
-    model: TimelineRenderModel,
-    sampleRate: number,
-    bufferLength: number,
-    maxBins: number
-): string {
+function layoutKey({
+    clip,
+    model,
+    visibleStartBeat,
+    visibleEndBeat,
+    sampleRate,
+    bufferLength,
+    maxBins,
+}: {
+    clip: ClipRenderModel;
+    model: TimelineRenderModel;
+    visibleStartBeat: number;
+    visibleEndBeat: number;
+    sampleRate: number;
+    bufferLength: number;
+    maxBins: number;
+}): string {
     return [
         clip.startBeat,
         clip.endBeat,
@@ -146,13 +156,29 @@ function layoutKey(
         clip.loopEnabled,
         clip.loopLength,
         model.tempo,
-        model.viewportStartBeat,
-        model.viewportEndBeat,
+        visibleStartBeat,
+        visibleEndBeat,
         model.pixelsPerBeat,
         sampleRate,
         bufferLength,
         maxBins,
     ].join(':');
+}
+
+function isCachedLayoutValid(
+    cached: CachedLayout | undefined,
+    clip: ClipRenderModel,
+    model: TimelineRenderModel,
+    key: string
+): cached is CachedLayout {
+    return (
+        cached !== undefined &&
+        cached.timeline === model.sourceTimeline &&
+        cached.programme === clip.audioProgramme &&
+        cached.warp === clip.warp &&
+        cached.warpMarkers === clip.warp?.markers &&
+        cached.key === key
+    );
 }
 
 function visibleSourceWindow(
@@ -415,23 +441,19 @@ export function getAudioWaveformOccurrences({
     bufferLength: number;
     maxBins: number;
 }): readonly AudioWaveformOccurrence[] {
+    const visibleStartBeat = Math.max(model.viewportStartBeat, clip.startBeat);
+    const visibleEndBeat = Math.min(model.viewportEndBeat, clip.endBeat);
+    if (visibleEndBeat <= visibleStartBeat) {
+        return [];
+    }
     const timeline = model.sourceTimeline ?? flatSourceTimeline(60 / model.tempo);
-    const key = layoutKey(clip, model, sampleRate, bufferLength, maxBins);
+    const key = layoutKey({ clip, model, visibleStartBeat, visibleEndBeat, sampleRate, bufferLength, maxBins });
     const cached = layoutCache.get(clip);
-    if (
-        cached &&
-        cached.timeline === model.sourceTimeline &&
-        cached.programme === clip.audioProgramme &&
-        cached.warp === clip.warp &&
-        cached.warpMarkers === clip.warp?.markers &&
-        cached.key === key
-    ) {
+    if (isCachedLayoutValid(cached, clip, model, key)) {
         return cached.occurrences;
     }
 
     const occurrences: AudioWaveformOccurrence[] = [];
-    const visibleStartBeat = Math.max(model.viewportStartBeat, clip.startBeat);
-    const visibleEndBeat = Math.min(model.viewportEndBeat, clip.endBeat);
     for (const source of clip.audioProgramme ?? [clip]) {
         const clipBeats = source.endBeat - source.startBeat;
         const loop = projectClipLoopExpansion({
@@ -474,9 +496,49 @@ export function getAudioWaveformOccurrences({
         warpMarkers: clip.warp?.markers,
         key,
         occurrences,
-        peakPositions: new Map(),
+        peakBeats: new Map(),
     });
     return occurrences;
+}
+
+/** Cached source-bin timeline beats through the same inverse song clock as playback. */
+export function getAudioWaveformPeakBeats({
+    clip,
+    model,
+    occurrence,
+    binCount,
+}: {
+    clip: ClipRenderModel;
+    model: TimelineRenderModel;
+    occurrence: AudioWaveformOccurrence;
+    binCount: number;
+}): Float64Array {
+    const cached = layoutCache.get(clip);
+    const key = `${occurrence.iteration}:${binCount}`;
+    const prior = cached?.peakBeats.get(key);
+    if (prior) {
+        return prior;
+    }
+    const beats = new Float64Array(binCount + 1);
+    const span = occurrence.span;
+    const sourceSpan = span.sourceEndSeconds - span.sourceStartSeconds;
+    if (occurrence.warp) {
+        const { map, anchorBeat, anchorSourceSeconds } = occurrence.warp;
+        for (let index = 0; index <= binCount; index++) {
+            const sourceSeconds = span.sourceStartSeconds + (sourceSpan * index) / binCount;
+            beats[index] = timelineBeatAtSource(map, anchorBeat, anchorSourceSeconds, sourceSeconds);
+        }
+    } else {
+        const timeline = model.sourceTimeline ?? flatSourceTimeline(60 / model.tempo);
+        for (let index = 0; index <= binCount; index++) {
+            const sourceSeconds = span.sourceStartSeconds + (sourceSpan * index) / binCount;
+            const songSeconds =
+                span.soundStartSongSeconds + (sourceSeconds - span.sourceStartSeconds) / span.stretchRatio;
+            beats[index] = timeline.beatAtSeconds(songSeconds);
+        }
+    }
+    cached?.peakBeats.set(key, beats);
+    return beats;
 }
 
 /** Cached source-bin placement through the same inverse song clock as playback. */
@@ -491,33 +553,13 @@ export function getAudioWaveformPeakPositions({
     occurrence: AudioWaveformOccurrence;
     binCount: number;
 }): Float64Array {
-    const cached = layoutCache.get(clip);
-    const key = `${occurrence.iteration}:${binCount}`;
-    const prior = cached?.peakPositions.get(key);
-    if (prior) {
-        return prior;
-    }
-    const positions = new Float64Array(binCount + 1);
-    const timeline = model.sourceTimeline ?? flatSourceTimeline(60 / model.tempo);
-    const span = occurrence.span;
-    if (occurrence.warp) {
-        const { map, anchorBeat, anchorSourceSeconds } = occurrence.warp;
-        for (let index = 0; index <= binCount; index++) {
-            const sourceSeconds =
-                span.sourceStartSeconds + ((span.sourceEndSeconds - span.sourceStartSeconds) * index) / binCount;
-            const beat = timelineBeatAtSource(map, anchorBeat, anchorSourceSeconds, sourceSeconds);
-            positions[index] = (beat - model.viewportStartBeat) * model.pixelsPerBeat;
-        }
-    } else {
-        for (let index = 0; index <= binCount; index++) {
-            const sourceSeconds =
-                span.sourceStartSeconds + ((span.sourceEndSeconds - span.sourceStartSeconds) * index) / binCount;
-            const songSeconds =
-                span.soundStartSongSeconds + (sourceSeconds - span.sourceStartSeconds) / span.stretchRatio;
-            const beat = timeline.beatAtSeconds(songSeconds);
+    const beats = getAudioWaveformPeakBeats({ clip, model, occurrence, binCount });
+    const positions = new Float64Array(beats.length);
+    for (let index = 0; index < beats.length; index++) {
+        const beat = beats[index];
+        if (beat !== undefined) {
             positions[index] = (beat - model.viewportStartBeat) * model.pixelsPerBeat;
         }
     }
-    cached?.peakPositions.set(key, positions);
     return positions;
 }

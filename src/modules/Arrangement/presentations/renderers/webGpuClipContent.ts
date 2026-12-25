@@ -12,7 +12,7 @@ import {
 } from '../../models/InlineMidiGeometry';
 import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
 
-import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
+import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
 import {
     CLIP_CONTENT_SIDE_INSET_CSS_PX,
     clipContent,
@@ -249,11 +249,12 @@ function drawWaveform(pass: ClipPass, drawn: DrawnClip, bufferId: string, buffer
         if (peaks.length === 0) {
             continue;
         }
-        const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
+        const beats = getAudioWaveformPeakBeats({ clip, model, occurrence, binCount: peaks.length });
         let loudest = 0;
         // There is one more edge than there are bins: a run ends on the edge the next starts on.
         let edge = 0;
-        for (const position of positions) {
+        for (const beat of beats) {
+            const position = (beat - model.viewportStartBeat) * model.pixelsPerBeat;
             const startsRun = edge % binStep === 0;
             if (edge > 0 && (startsRun || edge === peaks.length)) {
                 run.to = position;

@@ -12,7 +12,7 @@ import {
 } from '../../models/InlineMidiGeometry';
 import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
 
-import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
+import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
 import {
     CLIP_CONTENT_SIDE_INSET_CSS_PX,
     clipBodySpan,
@@ -211,30 +211,37 @@ export function drawMidiNotePreview(drawn: DrawnCanvasClip): void {
 /** The outline of one occurrence: out along the top of its peaks and back along the bottom. */
 function traceWaveformOutline(
     ctx: CanvasRenderingContext2D,
-    positions: ArrayLike<number>,
+    beats: ArrayLike<number>,
     peaks: ArrayLike<number>,
-    { origin, midY, amplitude }: { origin: number; midY: number; amplitude: number }
+    {
+        viewportStartBeat,
+        pixelsPerBeat,
+        origin,
+        midY,
+        amplitude,
+    }: { viewportStartBeat: number; pixelsPerBeat: number; origin: number; midY: number; amplitude: number }
 ): void {
     ctx.beginPath();
-    // There is a position for every peak and one more, so the guards only narrow the types.
+    // There is a beat for every peak and one more, so the guards only narrow the types.
     for (let index = 0; index < peaks.length; index++) {
-        const position = positions[index];
+        const beat = beats[index];
         const peak = peaks[index];
-        if (position === undefined || peak === undefined) {
+        if (beat === undefined || peak === undefined) {
             continue;
         }
+        const x = (beat - viewportStartBeat) * pixelsPerBeat - origin;
         if (index === 0) {
-            ctx.moveTo(position - origin, midY);
+            ctx.moveTo(x, midY);
         }
-        ctx.lineTo(position - origin, midY - peak * amplitude);
+        ctx.lineTo(x, midY - peak * amplitude);
     }
     for (let index = peaks.length - 1; index >= 0; index--) {
-        const position = positions[index];
+        const beat = beats[index];
         const peak = peaks[index];
-        if (position === undefined || peak === undefined) {
+        if (beat === undefined || peak === undefined) {
             continue;
         }
-        ctx.lineTo(position - origin, midY + peak * amplitude);
+        ctx.lineTo((beat - viewportStartBeat) * pixelsPerBeat - origin, midY + peak * amplitude);
     }
     ctx.closePath();
 }
@@ -276,10 +283,11 @@ export function drawWaveformPeaks(drawn: DrawnCanvasClip, buffer: AudioBuffer): 
         if (peaks.length === 0) {
             continue;
         }
-        const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
+        const beats = getAudioWaveformPeakBeats({ clip, model, occurrence, binCount: peaks.length });
+        const { viewportStartBeat, pixelsPerBeat } = model;
         paintContent(drawn, (style, origin) => {
             ctx.fillStyle = style;
-            traceWaveformOutline(ctx, positions, peaks, { origin, midY, amplitude });
+            traceWaveformOutline(ctx, beats, peaks, { viewportStartBeat, pixelsPerBeat, origin, midY, amplitude });
             ctx.fill();
         });
     }

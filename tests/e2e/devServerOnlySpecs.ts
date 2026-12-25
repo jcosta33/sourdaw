@@ -22,6 +22,7 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/timelineHeaderRows.spec.ts',
     'tests/e2e/builtinDeviceAutomationOffline.spec.ts',
     'tests/e2e/compressorAutoMakeupRender.spec.ts',
+    'tests/e2e/compressorBeatZeroExport.spec.ts',
     'tests/e2e/controlGallery.spec.ts',
     'tests/e2e/controlledRecipesEffect.spec.ts',
     'tests/e2e/crossfadeSourceTimingAcceptance.spec.ts',

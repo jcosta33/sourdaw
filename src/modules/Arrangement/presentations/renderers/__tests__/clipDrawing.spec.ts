@@ -857,6 +857,33 @@ describe('drawClip (Coordinate Conventions)', () => {
         expect(waveform.slice(0, 3).map((point: number[]) => point[0])).toEqual([100, 125, 150]);
     });
 
+    it('moves a loaded waveform by the scrolled distance without reading the tempo map again', () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+        mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.1, 0.5, 0.25]));
+        const clip = create_audio_clip({ startBeat: 4, endBeat: 8 });
+        // The tempo halves at beat 6, inside the clip.
+        const beatAtSeconds = vi.fn((seconds: number) => (seconds <= 3 ? seconds * 2 : 6 + (seconds - 3)));
+        const sourceTimeline = {
+            secondsAtBeat: (beat: number) => (beat <= 6 ? beat / 2 : 3 + (beat - 6)),
+            beatAtSeconds,
+        };
+        const draw_at = (viewportStartBeat: number): number[] => {
+            mockCtx.lineTo.mockClear();
+            const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16, sourceTimeline };
+            drawClip(mockCtx, clip, create_test_model(view), 0, 40);
+            const waveform = mockCtx.lineTo.mock.calls.filter((args: number[]) => args[1] !== 2.5);
+            return waveform.map((point: number[]) => point[0]);
+        };
+
+        const first = draw_at(0);
+        expect(first).toHaveLength(6);
+        expect(beatAtSeconds).toHaveBeenCalled();
+        beatAtSeconds.mockClear();
+
+        expect(draw_at(2)).toEqual(first.map((x) => x - 50));
+        expect(beatAtSeconds).not.toHaveBeenCalled();
+    });
+
     it('should not read waveform peaks when the cached audio buffer is missing', () => {
         mocks.getCachedAudioBuffer.mockReturnValue(null);
 
