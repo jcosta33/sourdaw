@@ -735,21 +735,23 @@ function clearMidiClipDataDroppedByRestore(
  * vacuously true on `[]`, and a `replacement` track nobody checked is an unguarded
  * overwrite of whatever is live there now.
  *
- * Clip-scoped automation lanes are the second guard, applied per replacement entry
- * in one pass with `applyClipAutomationLaneTransition`, which both validates and
- * writes each entry's lanes before moving to the next. With two or more replacement
- * entries — `consolidateAllTracks` is multi-track by construction — an earlier
- * entry's automation writes can already be live when a later entry refuses,
- * returning `conflict` after this loop has mutated the store. That is not a defect
- * in this loop: `executeAppAction` runs `execute` inside an ambient storage
- * transaction and calls `storage_transaction.abort()` on a `conflict` result before
- * throwing, which walks back every pending write this synchronous call made,
- * including the earlier entries' automation. The all-or-nothing guarantee is real
- * but inherited from the caller, not produced locally by this loop's ordering —
- * reordering the loop, adding an early return, or introducing an `await` would
- * silently remove it while leaving this comment's claim intact. If this handler
- * ever needs the guarantee to hold locally instead, `restoreStripSilenceState` and
- * `restoreClipGlueState` show the route: pre-flight every entry with
+ * Clip-scoped and track-level mixer automation lanes are the second guard,
+ * applied per replacement entry in one pass with
+ * `applyClipAutomationLaneTransition` and `applyTrackMixerAutomationLaneTransition`,
+ * which both validate and write each entry's lanes before moving to the next.
+ * With two or more replacement entries — `consolidateAllTracks` is multi-track
+ * by construction — an earlier entry's automation writes can already be live when
+ * a later entry refuses, returning `conflict` after this loop has mutated the
+ * store. That is not a defect in this loop: `executeAppAction` runs `execute`
+ * inside an ambient storage transaction and calls `storage_transaction.abort()`
+ * on a `conflict` result before throwing, which walks back every pending write
+ * this synchronous call made, including the earlier entries' automation. The
+ * all-or-nothing guarantee is real but inherited from the caller, not produced
+ * locally by this loop's ordering — reordering the loop, adding an early return,
+ * or introducing an `await` would silently remove it while leaving this
+ * comment's claim intact. If this handler ever needs the guarantee to hold
+ * locally instead, `restoreStripSilenceState` and `restoreClipGlueState` show
+ * the route: pre-flight every entry with
  * `clipAutomationLaneTransitionMatchesStore` before applying any of them.
  *
  * `undoable: false` — invoked only by undo/redo machinery; must not itself

@@ -19,6 +19,12 @@ function trackMixerAutomationLaneTransitionMatchesStore(
     if (!valuesEqual(sortById(liveMixerLanes), sortById(expectedLanes))) {
         return false;
     }
+    if (!replacementLanes.every((lane) => isTrackMixerAutomationLane(lane, trackId))) {
+        return false;
+    }
+    if (new Set(replacementLanes.map((lane) => lane.id)).size !== replacementLanes.length) {
+        return false;
+    }
 
     const expectedIds = new Set(expectedLanes.map((lane) => lane.id));
     const liveLaneIds = new Set(liveLanes.map((lane) => lane.id));

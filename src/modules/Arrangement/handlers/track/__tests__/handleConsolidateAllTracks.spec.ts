@@ -199,6 +199,19 @@ describe('handleConsolidateAllTracks', () => {
 
         // A partial write is still a write: one bounced track changed real
         // clips, so the undo unit this command files has content to restore.
+        it('returns written when at least one bounce in the loop writes', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
+            mocks.bounceInPlace.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+            const result = await handleConsolidateAllTracks.execute({
+                type: 'consolidateAllTracks',
+                payload: undefined,
+            });
+
+            expect(mocks.bounceInPlace).toHaveBeenCalledTimes(2);
+            expect(result).toEqual({ status: 'written' });
+        });
+
         it('forwards retiredAutomationLaneIds from deferred bounce writes into commitValidation', async () => {
             mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
             const commitValidation = vi.fn().mockReturnValue({
@@ -250,19 +263,6 @@ describe('handleConsolidateAllTracks', () => {
                     retiredAutomationLaneIds: ['lane-gain-t1', 'lane-pan-t1', 'lane-gain-t2'],
                 })
             );
-        });
-
-        it('returns written when at least one bounce in the loop writes', async () => {
-            mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
-            mocks.bounceInPlace.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-
-            const result = await handleConsolidateAllTracks.execute({
-                type: 'consolidateAllTracks',
-                payload: undefined,
-            });
-
-            expect(mocks.bounceInPlace).toHaveBeenCalledTimes(2);
-            expect(result).toEqual({ status: 'written' });
         });
     });
 

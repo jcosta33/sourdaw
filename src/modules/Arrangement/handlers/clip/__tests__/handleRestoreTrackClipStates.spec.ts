@@ -1757,7 +1757,7 @@ describe('handleRestoreTrackClipStates', () => {
             };
         }
 
-        function seedAutomationLanes(initial: readonly ClipAutomationLaneSnapshot[]): ClipAutomationLaneSnapshot[] {
+        function seedAutomationLanes(initial: readonly ClipAutomationLaneSnapshot[]): void {
             let live = structuredClone([...initial]);
             mocks.getAutomationLanes.mockImplementation(() => structuredClone(live));
             mocks.removeAutomationLane.mockImplementation((laneId) => {
@@ -1766,7 +1766,6 @@ describe('handleRestoreTrackClipStates', () => {
             mocks.restoreAutomationLanes.mockImplementation((lanes) => {
                 live = [...live, ...structuredClone([...lanes])];
             });
-            return live;
         }
 
         it('restores gain, pan, and mixerAutomationLanes when present on both sides', () => {

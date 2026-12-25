@@ -1890,11 +1890,11 @@ describe('bounceTrack async authority and source guards', () => {
         expect(trackStore.value?.tracks[1]?.gain).toBe(0.6);
         expect(trackStore.value?.tracks[1]?.pan).toBe(-25);
         expect(trackStore.value?.tracks[1]?.clips).toEqual(beforeTracks[1]?.clips);
-        const undoneStoreLaneIds = (automationStore.value?.lanes ?? []).map((lane) => lane.id).sort();
-        const undoneRawLaneIds = (rawAutomationLanes() as Array<{ id: string }>).map((lane) => lane.id).sort();
-        const expectedAllLaneIds = seededLanes.map((lane) => lane.id).sort();
-        expect(undoneStoreLaneIds).toEqual(expectedAllLaneIds);
-        expect(undoneRawLaneIds).toEqual(expectedAllLaneIds);
+        const sortLanesById = <T extends { id: string }>(lanes: readonly T[]): T[] =>
+            [...lanes].sort((left, right) => left.id.localeCompare(right.id));
+        const expectedAllLanes = sortLanesById(seededLanes);
+        expect(sortLanesById(automationStore.value?.lanes ?? [])).toEqual(expectedAllLanes);
+        expect(sortLanesById(rawAutomationLanes() as Array<{ id: string }>)).toEqual(expectedAllLanes);
 
         await redo();
         flushAutomergeStorageWrites();
