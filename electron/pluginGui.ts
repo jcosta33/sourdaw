@@ -93,6 +93,11 @@ export type EditorWindowResizableRequest = {
     readonly resizable: boolean;
 };
 
+export type EditorWindowAspectRatioRequest = {
+    readonly label: string;
+    readonly aspectRatio: number;
+};
+
 /** One editor's size in the logical units both sides of the seam speak. */
 export type EditorSize = {
     readonly width: number;
@@ -137,6 +142,7 @@ export type EditorWindow = {
      * host chose.
      */
     readonly setResizable: (resizable: boolean) => void;
+    readonly setAspectRatio: (aspectRatio: number) => void;
     readonly show: () => void;
     readonly showInactive: () => void;
     readonly focus: () => void;
@@ -218,6 +224,7 @@ export type PluginWindowHost = {
     readonly exists: (label: string) => boolean;
     readonly setSize: (request: EditorWindowSizeRequest) => void;
     readonly setResizable: (request: EditorWindowResizableRequest) => void;
+    readonly setAspectRatio: (request: EditorWindowAspectRatioRequest) => void;
     readonly showAndFocus: (label: string) => void;
     readonly destroy: (label: string) => void;
     readonly hide: (label: string) => void;
@@ -789,6 +796,12 @@ export const createPluginWindowHost = (deps: PluginWindowHostDeps): PluginWindow
                 window.setResizable(request.resizable);
             });
         },
+        setAspectRatio: (request) => {
+            withEditor(request.label, (window) => {
+                const ratio = Number.isFinite(request.aspectRatio) && request.aspectRatio > 0 ? request.aspectRatio : 0;
+                window.setAspectRatio(ratio);
+            });
+        },
         showAndFocus: (label) => {
             withEditor(label, (window) => {
                 window.show();
@@ -932,6 +945,7 @@ export type PluginWindowHostCallbacks = {
     readonly editorWindowExists: PluginWindowHost['exists'];
     readonly setEditorWindowSize: PluginWindowHost['setSize'];
     readonly setEditorWindowResizable: PluginWindowHost['setResizable'];
+    readonly setEditorWindowAspectRatio: PluginWindowHost['setAspectRatio'];
     readonly showAndFocusEditorWindow: PluginWindowHost['showAndFocus'];
     readonly destroyEditorWindow: PluginWindowHost['destroy'];
     readonly hideEditorWindow: PluginWindowHost['hide'];
@@ -1075,6 +1089,7 @@ export const registerPluginWindowHost = (
         editorWindowExists: host.exists,
         setEditorWindowSize: host.setSize,
         setEditorWindowResizable: host.setResizable,
+        setEditorWindowAspectRatio: host.setAspectRatio,
         showAndFocusEditorWindow: host.showAndFocus,
         destroyEditorWindow: host.destroy,
         hideEditorWindow: host.hide,
