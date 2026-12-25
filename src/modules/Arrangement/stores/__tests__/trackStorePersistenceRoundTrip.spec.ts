@@ -499,7 +499,7 @@ describe('sanitizeTrackSnapshot — freeze state render settings round-trip', ()
                 },
             })
         );
-        expect(Object.hasOwn(absent.tracks[0]!.freezeState!.renderSettings!, 'printedLatencySeconds')).toBe(false);
+        expect(Object.hasOwn(absent.tracks[0]!.freezeState.renderSettings!, 'printedLatencySeconds')).toBe(false);
 
         for (const invalid of [-0.006, Number.NaN, 'late']) {
             const result = sanitizeTrackSnapshot(

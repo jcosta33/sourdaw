@@ -570,6 +570,34 @@ function normalize_track_alternative_array(value: unknown): TrackAlternative[] |
     return value.map(normalize_track_alternative).filter(is_not_null);
 }
 
+function normalize_render_settings(raw: unknown): FreezeState['renderSettings'] | undefined {
+    if (!is_plain_object(raw)) {
+        return undefined;
+    }
+    if (
+        !is_finite_number(raw.sampleRate) ||
+        !is_finite_number(raw.bitDepth) ||
+        !is_finite_number(raw.channelCount) ||
+        !is_finite_number(raw.tailLengthSeconds)
+    ) {
+        return undefined;
+    }
+    const render_settings: NonNullable<FreezeState['renderSettings']> = {
+        sampleRate: raw.sampleRate,
+        bitDepth: raw.bitDepth,
+        channelCount: raw.channelCount,
+        tailLengthSeconds: raw.tailLengthSeconds,
+    };
+    // Optional: absent identifies pre-field legacy buffers (version 0).
+    if (is_finite_number(raw.bakeVersion)) {
+        render_settings.bakeVersion = raw.bakeVersion;
+    }
+    if (is_finite_number(raw.printedLatencySeconds) && raw.printedLatencySeconds >= 0) {
+        render_settings.printedLatencySeconds = raw.printedLatencySeconds;
+    }
+    return render_settings;
+}
+
 function normalize_freeze_state(value: unknown): FreezeState | null {
     if (!is_plain_object(value) || !is_freeze_status(value.status)) {
         return null;
@@ -610,28 +638,9 @@ function normalize_freeze_state(value: unknown): FreezeState | null {
         freeze_state.compensationSeconds = value.compensationSeconds;
     }
 
-    if (is_plain_object(value.renderSettings)) {
-        const render_settings = value.renderSettings;
-        if (
-            is_finite_number(render_settings.sampleRate) &&
-            is_finite_number(render_settings.bitDepth) &&
-            is_finite_number(render_settings.channelCount) &&
-            is_finite_number(render_settings.tailLengthSeconds)
-        ) {
-            freeze_state.renderSettings = {
-                sampleRate: render_settings.sampleRate,
-                bitDepth: render_settings.bitDepth,
-                channelCount: render_settings.channelCount,
-                tailLengthSeconds: render_settings.tailLengthSeconds,
-            };
-            // Optional: absent identifies pre-field legacy buffers (version 0).
-            if (is_finite_number(render_settings.bakeVersion)) {
-                freeze_state.renderSettings.bakeVersion = render_settings.bakeVersion;
-            }
-            if (is_finite_number(render_settings.printedLatencySeconds) && render_settings.printedLatencySeconds >= 0) {
-                freeze_state.renderSettings.printedLatencySeconds = render_settings.printedLatencySeconds;
-            }
-        }
+    const render_settings = normalize_render_settings(value.renderSettings);
+    if (render_settings !== undefined) {
+        freeze_state.renderSettings = render_settings;
     }
 
     return freeze_state;

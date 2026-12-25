@@ -100,6 +100,26 @@ function resolveEffectiveTailSeconds(track: Track, printedLatencySeconds: number
     return bakedTail.atLeastSeconds;
 }
 
+function resolveClipBeatBounds(clips: readonly Clip[]): { startBeat: number; endBeat: number } {
+    let startBeat = Infinity;
+    let endBeat = -Infinity;
+    for (const context of clips) {
+        if (context.startBeat < startBeat) {
+            startBeat = context.startBeat;
+        }
+        if (context.endBeat > endBeat) {
+            endBeat = context.endBeat;
+        }
+    }
+    if (startBeat === Infinity) {
+        startBeat = 0;
+    }
+    if (endBeat === -Infinity) {
+        endBeat = 1;
+    }
+    return { startBeat, endBeat };
+}
+
 export function flattenTrack(trackId: string): boolean {
     const target = resolveEligibleClipWriteTarget({ trackId });
     if (target.status !== 'eligible') {
@@ -121,22 +141,7 @@ export function flattenTrack(trackId: string): boolean {
         return false;
     }
 
-    let startBeat = Infinity;
-    let endBeat = -Infinity;
-    for (const context of track.clips) {
-        if (context.startBeat < startBeat) {
-            startBeat = context.startBeat;
-        }
-        if (context.endBeat > endBeat) {
-            endBeat = context.endBeat;
-        }
-    }
-    if (startBeat === Infinity) {
-        startBeat = 0;
-    }
-    if (endBeat === -Infinity) {
-        endBeat = 1;
-    }
+    const { startBeat, endBeat } = resolveClipBeatBounds(track.clips);
 
     // Flatten judges by a different rule from freeze and bounce, on purpose.
     //

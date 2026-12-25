@@ -1,9 +1,46 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { TrackDummy } from '#/modules/Arrangement/__tests__/TrackDummy';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 
 import { getFrozenTrackPrintedLatency } from '../getFrozenTrackPrintedLatency';
+
+function makeTrack(overrides: Partial<Track> = {}): Track {
+    return {
+        id: 'track-1',
+        name: 'Track 1',
+        kind: 'audio',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: 0.8,
+        pan: 0,
+        color: '#ff0000',
+        clips: [],
+        devices: [],
+        sends: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: 'master',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: 'alt-1',
+        alternatives: [{ id: 'alt-1', name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        midiFx: [],
+        ...overrides,
+    };
+}
 
 describe('getFrozenTrackPrintedLatency', () => {
     beforeEach(() => {
@@ -13,7 +50,7 @@ describe('getFrozenTrackPrintedLatency', () => {
     it('returns 0 when the track is missing or lacks a device array', () => {
         expect(getFrozenTrackPrintedLatency('missing')).toBe(0);
 
-        const malformed = TrackDummy.create({ id: 't1', kind: 'audio' });
+        const malformed = makeTrack({ id: 't1', kind: 'audio' });
         trackStore.set({
             tracks: [{ ...malformed, devices: undefined as unknown as typeof malformed.devices }],
             selectedTrackId: null,
@@ -24,7 +61,7 @@ describe('getFrozenTrackPrintedLatency', () => {
     it('returns the device latency for a single track with builtin-compressor', () => {
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                makeTrack({
                     id: 't1',
                     kind: 'audio',
                     devices: [
@@ -47,7 +84,7 @@ describe('getFrozenTrackPrintedLatency', () => {
     it('returns 0 when the builtin-compressor is bypassed', () => {
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                makeTrack({
                     id: 't1',
                     kind: 'audio',
                     devices: [
@@ -64,7 +101,7 @@ describe('getFrozenTrackPrintedLatency', () => {
     it('returns the session depth when another track has deeper latency', () => {
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                makeTrack({
                     id: 't1',
                     kind: 'audio',
                     devices: [
@@ -77,7 +114,7 @@ describe('getFrozenTrackPrintedLatency', () => {
                         },
                     ],
                 }),
-                TrackDummy.create({
+                makeTrack({
                     id: 't2',
                     kind: 'audio',
                     devices: [
@@ -107,7 +144,7 @@ describe('getFrozenTrackPrintedLatency', () => {
     it('excludes output route delay when sending to a latent return bus', () => {
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                makeTrack({
                     id: 't1',
                     kind: 'audio',
                     outputId: 'hw_out',
@@ -122,7 +159,7 @@ describe('getFrozenTrackPrintedLatency', () => {
                     ],
                     sends: [{ busId: 'fx-bus', level: 1, preFader: false }],
                 }),
-                TrackDummy.create({
+                makeTrack({
                     id: 'fx-bus',
                     kind: 'bus',
                     outputId: 'hw_out',
@@ -156,7 +193,7 @@ describe('getFrozenTrackPrintedLatency', () => {
     it('returns 0 for an external-plugin device', () => {
         trackStore.set({
             tracks: [
-                TrackDummy.create({
+                makeTrack({
                     id: 't1',
                     kind: 'audio',
                     devices: [
