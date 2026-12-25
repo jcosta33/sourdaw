@@ -1,5 +1,7 @@
 import { createRenderBusyError } from '../../errors/RenderBusyError';
 import { makeOfflineFrameScheduler } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
+import { getOutputRouteDelaySeconds } from '../latencyCompensation/compensation/getOutputRouteDelaySeconds';
+import { getSendRouteDelaySeconds } from '../latencyCompensation/compensation/getSendRouteDelaySeconds';
 
 import { acquireRenderLock } from './acquireRenderLock';
 import { acquireRenderLockFromAgentRender } from './acquireRenderLockFromAgentRender';
@@ -46,6 +48,32 @@ function readNativeRender(
         };
     }
     return { ...native, dynamicsWarmupFrameCount: 0 };
+}
+
+function createConfiguredOfflineBackend(params: {
+    offlineCtx: OfflineAudioContext;
+    masterGain: GainNode;
+    input: ReturnType<typeof captureOfflineRenderInput>;
+    onWarning: OfflineRenderOptions['onWarning'];
+    cancellationSignal: AbortSignal | undefined;
+    refuseFailedFaustDevices: boolean;
+}): WebAudioOfflineBackend {
+    const { offlineCtx, masterGain, input, onWarning, cancellationSignal, refuseFailedFaustDevices } = params;
+    const { sampleRate } = input;
+    return createOfflineRenderBackend({
+        context: offlineCtx,
+        masterNode: masterGain,
+        onWarning,
+        instruments: input.instruments,
+        loadedExternalInstanceIds: input.loadedExternalInstanceIds,
+        cancellationSignal,
+        refuseFailedFaustDevices,
+        deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
+        getOutputRouteDelaySeconds: (trackId) =>
+            getOutputRouteDelaySeconds(trackId, sampleRate, { input: input.scheduling.latency }),
+        getSendRouteDelaySeconds: (sourceTrackId, busId) =>
+            getSendRouteDelaySeconds(sourceTrackId, busId, sampleRate, { input: input.scheduling.latency }),
+    });
 }
 
 /**
@@ -101,15 +129,13 @@ export async function executeOfflineRender(
             const masterGain = offlineCtx.createGain();
             masterGain.gain.value = plan.masterGainValue;
             masterGain.connect(offlineCtx.destination);
-            backend = createOfflineRenderBackend({
-                context: offlineCtx,
-                masterNode: masterGain,
+            backend = createConfiguredOfflineBackend({
+                offlineCtx,
+                masterGain,
+                input,
                 onWarning: callbacks.onWarning,
-                instruments: input.instruments,
-                loadedExternalInstanceIds: input.loadedExternalInstanceIds,
                 cancellationSignal,
                 refuseFailedFaustDevices: holder === 'musician-export',
-                deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
             });
             const graph = await buildOfflineWebAudioGraph({
                 input,

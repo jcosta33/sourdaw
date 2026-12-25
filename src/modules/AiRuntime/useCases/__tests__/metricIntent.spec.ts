@@ -1309,14 +1309,51 @@ describe('finite workflow metric intake', () => {
         expect(getPlanningProviderSchemaContract().identity).toBe(contract.identity);
     });
 
-    it('rejects mixed initial workflow intake and proposal before any admission', async () => {
+    it('retries mixed initial workflow intake and proposal on non-final turns and rejects without admitting if mixing persists', async () => {
         const value = workflowFixture();
         const admit = vi.fn(() => {
             throw new Error('Mixed initial control must never be admitted.');
         });
-        const outcome = await runApplicationOwnedToolLoop({
+        const directives: unknown[] = [];
+        const mixedOutcome = await runApplicationOwnedToolLoop({
             loopId: 'mixed-workflow-intake',
             requireWholeRequestIntake: true,
+            terminalToolNames: new Set(['command.batch.propose']),
+            interpretation: {
+                toolName: 'selectCreativeInterpretation',
+                workflowToolName: 'selectWorkflowCapability',
+                admit,
+            },
+            requestTurn: async ({ turn, directive }) => {
+                directives.push(directive);
+                return {
+                    status: 'complete',
+                    toolCalls: [
+                        { ...value.call, id: `actual-workflow-intake-${String(turn)}` },
+                        { id: `mixed-proposal-${String(turn)}`, name: 'command.batch.propose', arguments: {} },
+                    ],
+                };
+            },
+        });
+        expect(directives.slice(0, 3)).toEqual([
+            { mode: 'auto', parallelToolCalls: false },
+            { mode: 'auto', parallelToolCalls: false },
+            { mode: 'auto', parallelToolCalls: false },
+        ]);
+        expect(mixedOutcome).toMatchObject({
+            status: 'rejected',
+            reason: 'Provider returned a tool outside the required application tool-loop set.',
+            turns: 4,
+        });
+        expect(
+            mixedOutcome.receipts.filter((receipt) => receipt.error?.code === 'single-call-intake-required')
+        ).toHaveLength(6);
+        expect(admit).not.toHaveBeenCalled();
+
+        const finalTurnOutcome = await runApplicationOwnedToolLoop({
+            loopId: 'mixed-workflow-intake-final',
+            requireWholeRequestIntake: true,
+            limits: { maxTurns: 1 },
             terminalToolNames: new Set(['command.batch.propose']),
             interpretation: {
                 toolName: 'selectCreativeInterpretation',
@@ -1328,9 +1365,10 @@ describe('finite workflow metric intake', () => {
                 toolCalls: [value.call, { name: 'command.batch.propose', arguments: {} }],
             }),
         });
-        expect(outcome).toMatchObject({
+        expect(finalTurnOutcome).toMatchObject({
             status: 'rejected',
-            reason: 'Whole-request intake is required before preparation, compilation or proposal.',
+            reason: 'Provider returned a tool outside the required application tool-loop set.',
+            turns: 1,
         });
         expect(admit).not.toHaveBeenCalled();
     });

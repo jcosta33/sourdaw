@@ -1,3 +1,5 @@
+import { RouteDelaySlot } from '../../engine/routeDelaySlot';
+
 import type { BusStrip, SendNode, TrackChannelStrip } from '../../models/AudioEngineState';
 
 /**
@@ -32,6 +34,13 @@ export type SendRouting = {
         transition?: SendGateTransition
     ): void;
     crossfadeSendTap(existing: SendNode, busStrip: BusStrip, preFader: boolean, clampedLevel: number): void;
+    setSendRouteDelay(
+        sourceTrackId: string,
+        busId: string,
+        delaySeconds: number,
+        options: { crossfade: boolean }
+    ): void;
+    getSendRouteDelay(sourceTrackId: string, busId: string): number;
     removeSend(sourceTrackId: string, busId: string): void;
     sendsForTrack(sourceTrackId: string): SendNode[];
     /** Re-attaches every send of the track to the matching tap of its rebuilt strip. */
@@ -86,6 +95,7 @@ type SendGraphPorts = Pick<SendRoutingPorts, 'readContext' | 'readTrackStrip'>;
 type SendApplyState = SendGraphPorts &
     Pick<SendRoutingPorts, 'ensureBusStrip'> & {
         readonly sendNodes: Map<string, SendNode>;
+        readonly sendDelaySlots: Map<string, RouteDelaySlot>;
         readonly allowedSendBusIdsBySourceTrack: Map<string, ReadonlySet<string>>;
     };
 
@@ -100,7 +110,11 @@ type SendApplyState = SendGraphPorts &
  * on the audio thread, so the RT graph is untouched by the cleanup.
  */
 function crossfadeSendTap(
-    { readContext, readTrackStrip }: SendGraphPorts,
+    {
+        readContext,
+        readTrackStrip,
+        sendDelaySlots,
+    }: SendGraphPorts & { readonly sendDelaySlots: Map<string, RouteDelaySlot> },
     existing: SendNode,
     busStrip: BusStrip,
     preFader: boolean,
@@ -118,7 +132,13 @@ function crossfadeSendTap(
     newGain.gain.setValueAtTime(0, now);
     newGain.gain.linearRampToValueAtTime(clampedLevel, end);
     newTap.connect(newGain);
-    newGain.connect(busStrip.gainNode);
+    const key = `${existing.sourceTrackId}→${existing.busId}`;
+    const delaySlot = sendDelaySlots.get(key);
+    if (delaySlot) {
+        delaySlot.attachSource(newGain);
+    } else {
+        newGain.connect(busStrip.gainNode);
+    }
 
     // Ramp the outgoing gain to silence over the same window. Pin its current
     // value first so the ramp starts from where it is, not from a stale
@@ -141,10 +161,14 @@ function crossfadeSendTap(
         } catch {
             // The old source edge may already be gone after wider teardown.
         }
-        try {
-            oldGain.disconnect();
-        } catch {
-            // removeSend or resetGraph may already have torn down the gain.
+        if (delaySlot) {
+            delaySlot.detachSource(oldGain);
+        } else {
+            try {
+                oldGain.disconnect();
+            } catch {
+                // removeSend or resetGraph may already have torn down the gain.
+            }
         }
     }, teardownMs);
 }
@@ -156,7 +180,8 @@ function applySend(
     level: number,
     preFader: boolean
 ): boolean {
-    const { readContext, readTrackStrip, ensureBusStrip, sendNodes, allowedSendBusIdsBySourceTrack } = state;
+    const { readContext, readTrackStrip, ensureBusStrip, sendNodes, sendDelaySlots, allowedSendBusIdsBySourceTrack } =
+        state;
     const strip = readTrackStrip(sourceTrackId);
     if (!strip) {
         return false;
@@ -186,7 +211,14 @@ function applySend(
     sendGain.gain.value = soloGated ? 0 : clampedLevel;
     const tap = sendTap(strip, preFader);
     tap.connect(sendGain);
-    sendGain.connect(busMutation.value.gainNode);
+    sendDelaySlots.set(
+        key,
+        new RouteDelaySlot({
+            context: readContext(),
+            source: sendGain,
+            destination: busMutation.value.gainNode,
+        })
+    );
     sendNodes.set(key, {
         sourceTrackId,
         busId,
@@ -199,7 +231,12 @@ function applySend(
     return true;
 }
 
-function removeSendFromGraph(sendNodes: Map<string, SendNode>, sourceTrackId: string, busId: string): boolean {
+function removeSendFromGraph(
+    sendNodes: Map<string, SendNode>,
+    sendDelaySlots: Map<string, RouteDelaySlot>,
+    sourceTrackId: string,
+    busId: string
+): boolean {
     const key = `${sourceTrackId}→${busId}`;
     const send = sendNodes.get(key);
     if (!send) {
@@ -210,8 +247,14 @@ function removeSendFromGraph(sendNodes: Map<string, SendNode>, sourceTrackId: st
     } catch {
         // The source edge may already be gone after a graph rebuild.
     }
-    send.gainNode.disconnect();
+    const delaySlot = sendDelaySlots.get(key);
+    sendDelaySlots.delete(key);
     sendNodes.delete(key);
+    if (delaySlot) {
+        delaySlot.dispose();
+    } else {
+        send.gainNode.disconnect();
+    }
     return true;
 }
 
@@ -291,19 +334,21 @@ function applyAllowedSendBusIds(params: {
 export function createSendRouting(ports: SendRoutingPorts): SendRouting {
     const { isFallback, scheduleTrackSendAutomation, mutateRuntimeGraph } = ports;
     const sendNodes = new Map<string, SendNode>();
+    const sendDelaySlots = new Map<string, RouteDelaySlot>();
     const allowedSendBusIdsBySourceTrack = new Map<string, ReadonlySet<string>>();
     const state: SendApplyState = {
         readContext: ports.readContext,
         readTrackStrip: ports.readTrackStrip,
         ensureBusStrip: ports.ensureBusStrip,
         sendNodes,
+        sendDelaySlots,
         allowedSendBusIdsBySourceTrack,
     };
 
     function removeSendsWhere(matches: (send: SendNode) => boolean): void {
         for (const send of Array.from(sendNodes.values())) {
             if (matches(send)) {
-                removeSendFromGraph(sendNodes, send.sourceTrackId, send.busId);
+                removeSendFromGraph(sendNodes, sendDelaySlots, send.sourceTrackId, send.busId);
             }
         }
     }
@@ -326,8 +371,16 @@ export function createSendRouting(ports: SendRoutingPorts): SendRouting {
         crossfadeSendTap: (existing, busStrip, preFader, clampedLevel) => {
             crossfadeSendTap(state, existing, busStrip, preFader, clampedLevel);
         },
+        setSendRouteDelay: (sourceTrackId, busId, delaySeconds, options) => {
+            if (isFallback()) {
+                return;
+            }
+            sendDelaySlots.get(`${sourceTrackId}→${busId}`)?.setDelay(delaySeconds, options);
+        },
+        getSendRouteDelay: (sourceTrackId, busId) =>
+            sendDelaySlots.get(`${sourceTrackId}→${busId}`)?.getDelaySeconds() ?? 0,
         removeSend: (sourceTrackId, busId) =>
-            mutateRuntimeGraph(() => removeSendFromGraph(sendNodes, sourceTrackId, busId)),
+            mutateRuntimeGraph(() => removeSendFromGraph(sendNodes, sendDelaySlots, sourceTrackId, busId)),
         sendsForTrack: (sourceTrackId) =>
             Array.from(sendNodes.values()).filter((send) => send.sourceTrackId === sourceTrackId),
         reconnectTrack: (trackId, strip) => {
@@ -342,9 +395,13 @@ export function createSendRouting(ports: SendRoutingPorts): SendRouting {
         },
         resetEffects: () =>
             Array.from(sendNodes.values(), (send) => () => {
-                removeSendFromGraph(sendNodes, send.sourceTrackId, send.busId);
+                removeSendFromGraph(sendNodes, sendDelaySlots, send.sourceTrackId, send.busId);
             }),
         clear: () => {
+            for (const slot of sendDelaySlots.values()) {
+                slot.dispose();
+            }
+            sendDelaySlots.clear();
             allowedSendBusIdsBySourceTrack.clear();
             sendNodes.clear();
         },

@@ -377,6 +377,7 @@ describe('FloatingDevicePanel device window row', () => {
         expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
             'var(--color-device-gluten)'
         );
+        expect(screen.getByTestId('floating-device-panel-mark')).toHaveClass('forced-colors:bg-[CanvasText]!');
     });
 
     it("draws the device's name at weight 500", () => {
@@ -476,12 +477,12 @@ describe('FloatingDevicePanel device window row', () => {
             fireEvent.pointerUp(control, { pointerId: 1 });
         }
         expect(capture).not.toHaveBeenCalled();
-        expect(dialog).toHaveStyle({ left: '184px', top: '54px' });
+        expect(dialog).toHaveStyle({ left: '184px', top: '106px' });
 
         fireEvent.pointerDown(move, { button: 0, pointerId: 2, clientX: 200, clientY: 100 });
         fireEvent.pointerMove(move, { pointerId: 2, clientX: 220, clientY: 120 });
         fireEvent.pointerUp(move, { pointerId: 2 });
-        expect(dialog).toHaveStyle({ left: '204px', top: '74px' });
+        expect(dialog).toHaveStyle({ left: '204px', top: '126px' });
         // jsdom cannot hit-test, so this pins what lets a press on the mark or name reach the move control.
         expect(screen.getByTestId('floating-device-panel-mark')).toHaveClass('pointer-events-none');
         expect(within(dialog).getByText('Gluten')).toHaveClass('pointer-events-none');
@@ -555,8 +556,14 @@ describe('FloatingDevicePanel window edge', () => {
 
             const handle = screen.getByRole('separator', { name: `Resize Gluten ${axis}` });
             expect(handle).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
-            // Forced colours would paint its transparent border as a bar along the window's edge.
-            expect(handle).toHaveClass('forced-colors:border-[Canvas]');
+            // Forced colours paint a border of any colour, so it has none until pointed at or dragged.
+            expect(handle).toHaveClass('forced-colors:border-none');
+            expect(handle).not.toHaveClass('forced-colors:border-[Canvas]');
+            expect(handle).toHaveClass('forced-colors:hover:border-solid', 'forced-colors:active:border-solid');
+            expect(handle).toHaveClass(
+                'forced-colors:hover:border-[CanvasText]',
+                'forced-colors:active:border-[CanvasText]'
+            );
             // A border in transition there is painted in the text colour, and the line stays when it ends.
             expect(handle).toHaveClass('transition-colors', 'forced-colors:transition-none');
         }

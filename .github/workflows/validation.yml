@@ -578,7 +578,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
 
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
@@ -1254,12 +1258,27 @@ jobs:
 
       - name: Fetch immutable base SHA
         working-directory: scan-target
+        timeout-minutes: 4
         run: |
           set -euo pipefail
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-            git fetch --no-tags --no-recurse-submodules --unshallow origin "$BASE_SHA" "$HEAD_SHA"
-          else
-            git fetch --no-tags --no-recurse-submodules origin "$BASE_SHA" "$HEAD_SHA"
+          is_shallow=$(git rev-parse --is-shallow-repository)
+          if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            for attempt in 1 2; do
+              is_shallow=$(git rev-parse --is-shallow-repository)
+              fetch_args=(--no-tags --no-recurse-submodules)
+              if [ "$is_shallow" = true ]; then
+                fetch_args+=(--unshallow)
+              fi
+              fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
+              if git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+                break
+              fi
+              if [ "$attempt" -eq 2 ]; then
+                printf 'PR secret scan failed to fetch pinned histories after %s attempts\n' "$attempt" >&2
+                exit 1
+              fi
+              sleep 5
+            done
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
@@ -1267,6 +1286,10 @@ jobs:
           fi
           git cat-file -e "$BASE_SHA^{commit}"
           git cat-file -e "$HEAD_SHA^{commit}"
+          if ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null; then
+            printf 'PR secret scan requires a common ancestor between %s and %s\n' "$BASE_SHA" "$HEAD_SHA" >&2
+            exit 1
+          fi
 
       - name: Install trusted Gitleaks
         working-directory: ${{ github.workspace }}
