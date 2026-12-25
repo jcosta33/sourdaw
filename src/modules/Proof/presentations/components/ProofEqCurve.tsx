@@ -11,6 +11,8 @@ import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
 import { type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { canvasFont } from '#/utils/UI/canvasFont';
+import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { type ProofPatch, type ProofPatchEdit } from '../../models/ProofPatch';
 
@@ -202,6 +204,7 @@ export const ProofEqCurve = ({
     onPatchChange,
 }: Props): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
     const activePointerIdRef = useRef<number | null>(null);
     const dragBandRef = useRef<number | null>(null);
     const dragStartBandRef = useRef<ProofPatch['eqBands'][number] | null>(null);
@@ -386,7 +389,7 @@ export const ProofEqCurve = ({
 
         // Frequency labels
         ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.font = '7px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 7 });
         ctx.textAlign = 'center';
         for (const freq of [100, 1000, 10000]) {
             const x = freqToX(freq, w);
@@ -497,12 +500,12 @@ export const ProofEqCurve = ({
             const chLabel = CHANNEL_INDICATORS[band.channel];
             if (chLabel) {
                 ctx.fillStyle = color;
-                ctx.font = 'bold 6px system-ui';
+                ctx.font = canvasFont({ family: 'sans', sizePx: 6, weight: 500 });
                 ctx.textAlign = 'center';
                 ctx.fillText(chLabel, x, y - 8);
             }
         }
-    }, [patch, width, height]);
+    }, [patch, width, height, fontRevision]);
 
     // Drag handling
     const handlePointerDown = (e: React.PointerEvent) => {

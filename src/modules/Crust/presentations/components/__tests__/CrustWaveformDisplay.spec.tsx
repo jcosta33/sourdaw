@@ -3,6 +3,8 @@ import type { ComponentProps } from 'react';
 import { render } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
 import { CrustWaveformDisplay } from '../CrustWaveformDisplay';
 
 type Draw = ComponentProps<typeof CrustWaveformDisplay>;
@@ -118,6 +120,26 @@ describe('CrustWaveformDisplay', () => {
         const { container } = render(<CrustWaveformDisplay {...props} />);
         return { ctx, container };
     }
+
+    it('reads its readout font from the app mono token on every frame', () => {
+        document.documentElement.style.setProperty('--font-mono', 'Made Up Mono');
+        resetResolvedTokenCache();
+        try {
+            const { ctx } = renderWithRecording({
+                grDb: -2,
+                inputDb: -3,
+                outputDb: -5,
+                lufsShortTerm: -12,
+                lufsTarget: null,
+                deltaListen: false,
+                scrollSpeed: 'fast',
+            });
+            expect(ctx.font).toContain('Made Up Mono');
+        } finally {
+            document.documentElement.style.removeProperty('--font-mono');
+            resetResolvedTokenCache();
+        }
+    });
 
     describe('canvas element attributes', () => {
         it('renders the canvas with role=img, the accessible label, and fixed backing size', () => {

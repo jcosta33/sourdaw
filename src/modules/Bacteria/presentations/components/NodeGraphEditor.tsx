@@ -248,14 +248,7 @@ export const NodeGraphEditor = ({
             })}
 
             {/* Routing mode label */}
-            <text
-                x={width - 8}
-                y={16}
-                textAnchor="end"
-                fill="rgba(255,255,255,0.2)"
-                fontSize={8}
-                fontFamily="monospace"
-            >
+            <text x={width - 8} y={16} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize={8} className="font-mono">
                 {globalRouting}
             </text>
         </svg>

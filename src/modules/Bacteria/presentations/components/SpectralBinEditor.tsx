@@ -7,6 +7,8 @@
 import { type ReactElement, useRef, useEffect, useState } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { canvasFont } from '#/utils/UI/canvasFont';
+import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 type SpectralBinEditorProps = {
     width: number;
@@ -26,6 +28,7 @@ export const SpectralBinEditor = ({
     mode,
 }: SpectralBinEditorProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
 
     const resolveValues = (): number[] =>
         initialValues.length === numBins ? initialValues : Array.from({ length: numBins }, () => 0.5);
@@ -68,7 +71,7 @@ export const SpectralBinEditor = ({
 
         // Frequency labels (log scale)
         ctx.fillStyle = 'rgba(255,255,255,0.15)';
-        ctx.font = '7px monospace';
+        ctx.font = canvasFont({ family: 'mono', sizePx: 7 });
         const freqLabels = [100, 500, 1000, 5000, 10000];
         for (const freq of freqLabels) {
             const logPos =
@@ -121,7 +124,7 @@ export const SpectralBinEditor = ({
     useEffect(() => {
         draw();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [values, numBins, width, height, mode]);
+    }, [values, numBins, width, height, mode, fontRevision]);
 
     const updateBinsFromPointer = (e: React.PointerEvent): void => {
         const rect = canvasRef.current?.getBoundingClientRect();

@@ -10,6 +10,8 @@ import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader'
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
+import { canvasFont } from '#/utils/UI/canvasFont';
+import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { type LegatoConfig } from '../../models/LevainPatch';
 
@@ -21,6 +23,7 @@ type LegatoTuningProps = {
 // ── Legato visualization ────────────────────────────────────────────
 const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -66,7 +69,7 @@ const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): 
         ctx.setLineDash([]);
 
         // Labels
-        ctx.font = '9px sans-serif';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
         ctx.textAlign = 'center';
 
         ctx.fillStyle = 'rgba(245,158,11,0.7)';
@@ -95,7 +98,7 @@ const LegatoDiagram = ({ slowMs, fastMs }: { slowMs: number; fastMs: number }): 
         ctx.moveTo(slowStart + (w - slowStart) * 0.15, h * 0.65);
         ctx.quadraticCurveTo(slowStart + (w - slowStart) * 0.5, h * 0.25, slowStart + (w - slowStart) * 0.85, h * 0.65);
         ctx.stroke();
-    }, [slowMs, fastMs]);
+    }, [slowMs, fastMs, fontRevision]);
 
     return (
         <canvas

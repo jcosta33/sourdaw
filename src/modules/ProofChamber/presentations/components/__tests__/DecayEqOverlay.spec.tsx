@@ -1,7 +1,46 @@
-import { fireEvent, render } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DecayEqOverlay } from '../DecayEqOverlay';
+
+const STABLE_MULTIPLIERS = [1, 1, 1, 1, 1, 1];
+
+function canvas2d(): CanvasRenderingContext2D {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) {
+        throw new Error('expected the 2d canvas stub');
+    }
+    return ctx;
+}
+
+describe('DecayEqOverlay — font after fonts load', () => {
+    afterEach(() => {
+        document.documentElement.style.removeProperty('--font-sans');
+        resetResolvedTokenCache();
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    it('repaints its band labels in the app font once fonts finish loading', () => {
+        document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
+        resetResolvedTokenCache();
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const ctx = canvas2d();
+        render(<DecayEqOverlay multipliers={STABLE_MULTIPLIERS} onChange={vi.fn()} width={200} height={60} />);
+        expect(ctx.font).toContain('Made Up Sans');
+
+        document.documentElement.style.setProperty('--font-sans', 'Later Sans');
+        resetResolvedTokenCache();
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+
+        expect(ctx.font).toContain('Later Sans');
+    });
+});
 
 function mockRect(canvas: HTMLElement, w = 200, h = 60): void {
     canvas.getBoundingClientRect = () => ({
