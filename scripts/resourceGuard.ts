@@ -17,7 +17,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { freemem, platform, totalmem } from 'node:os';
-import { basename, dirname, join, parse, resolve, win32 } from 'node:path';
+import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
@@ -45,6 +45,11 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import {
+    RESOURCE_ROOT_ENV,
+    resolveAdmissionRoot,
+    type DefaultAdmissionRootPorts,
+} from './resourceGuardAdmissionRoot.ts';
 import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
 import {
     darwinExternalBorrowers,
@@ -108,6 +113,11 @@ import {
     type WaiterRecord,
 } from './resourceGuardWaiterQueue.ts';
 
+export {
+    RESOURCE_ROOT_ENV,
+    defaultAdmissionRoot,
+    type DefaultAdmissionRootPorts,
+} from './resourceGuardAdmissionRoot.ts';
 export { parseCgroupAvailableBytes, parseCgroupLimitBytes } from './resourceGuardCgroup.ts';
 export { readGuardFailureReceipt };
 export {
@@ -124,7 +134,6 @@ function errorMessage(error: unknown): string {
 }
 
 export const RESOURCE_SESSION_ENV = 'SOURDAW_RESOURCE_SESSION';
-export const RESOURCE_ROOT_ENV = 'SOURDAW_RESOURCE_ROOT';
 const PROCESS_SESSION_ENV = 'SOURDAW_PROCESS_SESSION';
 
 export type ResourceProfile = 'focused' | 'broad' | 'extended';
@@ -470,48 +479,6 @@ class OutputTail {
             omittedBytes: Math.max(0, this.totalBytes - this.value.byteLength),
         };
     }
-}
-
-export type DefaultAdmissionRootPorts = {
-    platform?: NodeJS.Platform;
-    env?: NodeJS.ProcessEnv;
-    readDarwinUserTempDir?: () => { status: number | null; stdout: string | null; error?: Error };
-};
-
-export function defaultAdmissionRoot(ports: DefaultAdmissionRootPorts = {}): string {
-    const hostPlatform = ports.platform ?? platform();
-    if (hostPlatform === 'darwin') {
-        const result =
-            ports.readDarwinUserTempDir?.() ??
-            spawnSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', env: {} });
-        const message = 'cannot determine shared macOS admission root via /usr/bin/getconf DARWIN_USER_TEMP_DIR';
-        if (result.status !== 0 || result.error !== undefined || typeof result.stdout !== 'string') {
-            throw new Error(message, result.error === undefined ? undefined : { cause: result.error });
-        }
-        const raw = result.stdout.trim();
-        if (raw === '' || !raw.startsWith('/') || /[\0\r\n]/.test(raw)) throw new Error(message);
-        return raw.replace(/\/+$/, '') || '/';
-    }
-    if (hostPlatform === 'win32') {
-        const env = ports.env ?? process.env;
-        for (const candidate of [env.LOCALAPPDATA, env.SystemRoot, env.windir]) {
-            const trimmed = candidate?.trim();
-            if (trimmed && win32.isAbsolute(trimmed) && !/[\0\r\n]/.test(trimmed)) return win32.join(trimmed, 'Temp');
-        }
-        throw new Error(
-            'cannot determine shared Windows admission root: LOCALAPPDATA, SystemRoot, and windir are unset or invalid'
-        );
-    }
-    return '/tmp';
-}
-
-function resolveAdmissionRoot(root?: string, env = process.env, ports?: DefaultAdmissionRootPorts): string {
-    if (root === '') throw new Error('admissionRoot must not be empty');
-    const resolvedEnv = ports?.env ?? env;
-    const explicit = root ?? resolvedEnv[RESOURCE_ROOT_ENV];
-    if (!explicit) return defaultAdmissionRoot({ ...ports, env: resolvedEnv });
-    if (explicit.trim() === '') throw new Error(`${RESOURCE_ROOT_ENV} or admissionRoot must not be whitespace-only`);
-    return explicit;
 }
 
 function resourceLockPath(root: string): string {

@@ -256,6 +256,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/recoverDeliveryLock.ts',
         'scripts/removeLane.ts',
         'scripts/resourceGuard.ts',
+        'scripts/resourceGuardAdmissionRoot.ts',
         'scripts/resourceGuardCgroup.ts',
         'scripts/resourceGuardDarwinFileProof.ts',
         'scripts/resourceGuardDisk.ts',
