@@ -17,9 +17,71 @@ const LABEL_CLASS_NAME =
 // forced colours the two squares are a thin fill and an outline, as the two levels are.
 const SQUARE_CLASS_NAME = 'mr-1 size-2 rounded-[1px]';
 
+/**
+ * The levels and the reduction, whose paths the history hook writes through these refs.
+ * Two cuts of one drawing, so the 24px above the levels stay free for the labels while the divider keeps its
+ * place at 138 of 200 units, 69% of any height.
+ * SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
+ */
+const LevelDrawing = ({
+    beforeRef,
+    afterRef,
+    reductionFillRef,
+    reductionLineRef,
+}: ReturnType<typeof useLevelHistory>): ReactElement => (
+    <div role="img" aria-label="Level before and after, with reduction below" className="absolute inset-0">
+        <svg
+            viewBox={`0 ${-WAVE_MARGIN} ${HISTORY_WIDTH} ${DIVIDER_Y + 2 * WAVE_MARGIN}`}
+            preserveAspectRatio="none"
+            className="absolute inset-x-0 top-6 block h-[calc(69%-24px)] w-full"
+        >
+            <path
+                ref={beforeRef}
+                data-slot="history-before"
+                className="fill-screen-before forced-colors:fill-[CanvasText] forced-colors:[fill-opacity:0.3]"
+            />
+            <path
+                ref={afterRef}
+                data-slot="history-after"
+                fillOpacity={0.3}
+                strokeWidth={1.1}
+                vectorEffect="non-scaling-stroke"
+                className="fill-device-gluten stroke-device-gluten forced-colors:fill-none forced-colors:stroke-[CanvasText]"
+            />
+        </svg>
+        {/* The divider lies on the top edge, so its stroke may reach above it. */}
+        <svg
+            viewBox={`0 ${DIVIDER_Y} ${HISTORY_WIDTH} ${HISTORY_HEIGHT - DIVIDER_Y}`}
+            preserveAspectRatio="none"
+            className="absolute inset-x-0 top-[69%] block h-[31%] w-full overflow-visible"
+        >
+            <path
+                d={`M0 ${DIVIDER_Y}H${HISTORY_WIDTH}`}
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+                className="stroke-screen-grid forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]"
+            />
+            <path
+                ref={reductionFillRef}
+                data-slot="history-reduction-fill"
+                fillOpacity={0.13}
+                className="fill-screen-reduction forced-colors:fill-none"
+            />
+            <path
+                ref={reductionLineRef}
+                data-slot="history-reduction-line"
+                fill="none"
+                strokeWidth={1.5}
+                vectorEffect="non-scaling-stroke"
+                className="stroke-screen-reduction forced-colors:stroke-[CanvasText]"
+            />
+        </svg>
+    </div>
+);
+
 /** A device's level going in and coming out over the last few seconds, with its gain reduction below. */
 export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactElement => {
-    const { beforeRef, afterRef, reductionFillRef, reductionLineRef } = useLevelHistory(deviceId);
+    const historyRefs = useLevelHistory(deviceId);
 
     return (
         <div
@@ -28,59 +90,7 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
                 FORCED_EDGE_CLASS_NAME
             )}
         >
-            {/*
-                Two cuts of one drawing, so the 24px above the levels stay free for the labels while the divider
-                keeps its place at 138 of 200 units, 69% of any height.
-                SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
-            */}
-            <div role="img" aria-label="Level before and after, with reduction below" className="absolute inset-0">
-                <svg
-                    viewBox={`0 ${-WAVE_MARGIN} ${HISTORY_WIDTH} ${DIVIDER_Y + 2 * WAVE_MARGIN}`}
-                    preserveAspectRatio="none"
-                    className="absolute inset-x-0 top-6 block h-[calc(69%-24px)] w-full"
-                >
-                    <path
-                        ref={beforeRef}
-                        data-slot="history-before"
-                        className="fill-screen-before forced-colors:fill-[CanvasText] forced-colors:[fill-opacity:0.3]"
-                    />
-                    <path
-                        ref={afterRef}
-                        data-slot="history-after"
-                        fillOpacity={0.3}
-                        strokeWidth={1.1}
-                        vectorEffect="non-scaling-stroke"
-                        className="fill-device-gluten stroke-device-gluten forced-colors:fill-none forced-colors:stroke-[CanvasText]"
-                    />
-                </svg>
-                {/* The divider lies on the top edge, so its stroke may reach above it. */}
-                <svg
-                    viewBox={`0 ${DIVIDER_Y} ${HISTORY_WIDTH} ${HISTORY_HEIGHT - DIVIDER_Y}`}
-                    preserveAspectRatio="none"
-                    className="absolute inset-x-0 top-[69%] block h-[31%] w-full overflow-visible"
-                >
-                    <path
-                        d={`M0 ${DIVIDER_Y}H${HISTORY_WIDTH}`}
-                        fill="none"
-                        vectorEffect="non-scaling-stroke"
-                        className="stroke-screen-grid forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]"
-                    />
-                    <path
-                        ref={reductionFillRef}
-                        data-slot="history-reduction-fill"
-                        fillOpacity={0.13}
-                        className="fill-screen-reduction forced-colors:fill-none"
-                    />
-                    <path
-                        ref={reductionLineRef}
-                        data-slot="history-reduction-line"
-                        fill="none"
-                        strokeWidth={1.5}
-                        vectorEffect="non-scaling-stroke"
-                        className="stroke-screen-reduction forced-colors:stroke-[CanvasText]"
-                    />
-                </svg>
-            </div>
+            <LevelDrawing {...historyRefs} />
             <span className={cn(LABEL_CLASS_NAME, 'top-[7px] gap-2')}>
                 <span className="flex items-center">
                     {/* Forced colours replace a background, unlike the drawing's SVG paint, so this one opts out. */}
