@@ -227,11 +227,17 @@ describe('ChordTrackLane', () => {
     it('culls chord blocks that scroll off-screen', () => {
         mockChordState = {
             enabled: false,
-            events: [oneEvent, { id: 'c2', beat: 1000, duration: 1, root: 2, quality: 'min7' }],
+            events: [
+                oneEvent,
+                { id: 'shown', beat: 60, duration: 4, root: 7, quality: 'major' },
+                { id: 'c2', beat: 1000, duration: 1, root: 2, quality: 'min7' },
+            ],
         };
-        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
-        expect(screen.getByText('C')).toBeInTheDocument();
-        expect(screen.queryByText('Dm7')).not.toBeInTheDocument();
+        // The view starts at beat 50, so `oneEvent` is past its left edge and `c2` past its right.
+        const { container } = render(<ChordTrackLane pixelsPerBeat={16} scrollX={800} viewportWidth={1000} />);
+        // By the attribute: a chip outside the view draws no name whether it is mounted or not.
+        const mounted = [...container.querySelectorAll('[data-chord-event-id]')];
+        expect(mounted.map((chip) => chip.getAttribute('data-chord-event-id'))).toEqual(['shown']);
     });
 
     it('culls against the real viewport width instead of a fixed guess', () => {
