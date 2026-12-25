@@ -32,6 +32,10 @@ describe('SAVED_PROJECT_STATE_SURFACES', () => {
             'src/modules/Arrangement/useCases/clip/moveClip.ts',
             'src/modules/Arrangement/useCases/clipLoop/restoreClipLoopLength.ts',
             'src/modules/Arrangement/useCases/clipStretch/restoreClipStretchState.ts',
+            'src/modules/Arrangement/handlers/clipGainEnvelope/handleSetClipGainEnvelope.ts',
+            'src/modules/Arrangement/useCases/restoreStripSilenceState.ts',
+            'src/modules/Arrangement/useCases/captureTrackClipStates.ts',
+            'src/modules/Arrangement/useCases/stripSilenceStateRestorable.ts',
         ];
 
         for (const path of recordedClipInversePaths) {
@@ -42,6 +46,7 @@ describe('SAVED_PROJECT_STATE_SURFACES', () => {
     it('excludes read-only, selection/UI, and similarly named unrelated paths from persisted state', () => {
         const excludedPaths = [
             'src/modules/Arrangement/useCases/clipSelection/selectClip.ts',
+            'src/modules/Arrangement/useCases/clipGainEnvelope/getAllClipGainEnvelopes.ts',
             'src/modules/Arrangement/useCases/timelineInteractions/hitTestClip/hitTestClip.ts',
             'src/modules/Arrangement/presentations/views/ArrangementView.tsx',
             'src/modules/Arrangement/useCases/addTrack.ts',

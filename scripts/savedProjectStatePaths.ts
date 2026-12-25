@@ -173,9 +173,12 @@ function matchesMatcher(path: string, matcher: SavedProjectStateMatcher): boolea
  *
  * - the Arrangement module's recorded-clip-inverse producers and matching replay/restore/live-edit
  *   routes (`handlers/clip/`, `handlers/restore/`, `handlers/clipStretch/`,
- *   `useCases/clipEditing/`, `useCases/clip/`, `useCases/clipLoop/`, `useCases/clipStretch/`),
- *   tagged for both `undo` and `persisted-state` so clip edits and their inverses always earn the
- *   `undo` review class regardless of diff size (#5694).
+ *   `handlers/clipGainEnvelope/`, `useCases/clipEditing/`, `useCases/clip/`, `useCases/clipLoop/`,
+ *   `useCases/clipStretch/`, and the top-level strip-silence capture/restore helpers
+ *   `useCases/restoreStripSilenceState.ts`, `useCases/captureTrackClipStates.ts`,
+ *   `useCases/stripSilenceStateRestorable.ts`), tagged for both `undo` and `persisted-state` so
+ *   clip edits and their inverses always earn the `undo` review class regardless of diff size
+ *   (#5694).
  *
  * Deliberately not matched: other modules' use cases, handlers, and read surfaces stay out — the
  * view holds only their slot-owning stores (the `createAutomergeStorage(` call sites above), their
@@ -184,8 +187,9 @@ function matchesMatcher(path: string, matcher: SavedProjectStateMatcher): boolea
  * `Arrangement/useCases/resetArrangementStoresForProject.ts` (reached by the `arrangementstore`
  * word marker; its direct store resets are a saved-project-state write the view keeps). Read-only,
  * selection/UI, and unrelated Arrangement paths (`useCases/clipSelection/`,
- * `useCases/timelineInteractions/`, `useCases/automationQueries/`, `presentations/`,
- * `useCases/addTrack.ts`) and similarly named paths outside `Arrangement/` stay out. `Command/`
+ * `useCases/clipGainEnvelope/`, `useCases/timelineInteractions/`, `useCases/automationQueries/`,
+ * `presentations/`, `useCases/addTrack.ts`) and similarly named paths outside `Arrangement/` stay
+ * out. `Command/`
  * stays out beyond its undo files and its `commandBatchIdempotencyStore` slot store, as do
  * the Project module's presentation views (`presentations/views/`), its semantic queries
  * (`semanticProjectQueries`, `semanticProjectIndex`, `semanticRangeOverlap`,
@@ -257,6 +261,22 @@ export const SAVED_PROJECT_STATE_SURFACES: readonly SavedProjectStateSurface[] =
     },
     {
         matcher: { kind: 'prefix', value: 'src/modules/arrangement/usecases/clipstretch/' },
+        scopes: ['undo', 'persisted-state'],
+    },
+    {
+        matcher: { kind: 'prefix', value: 'src/modules/arrangement/handlers/clipgainenvelope/' },
+        scopes: ['undo', 'persisted-state'],
+    },
+    {
+        matcher: { kind: 'exact', value: 'src/modules/arrangement/usecases/restorestripsilencestate.ts' },
+        scopes: ['undo', 'persisted-state'],
+    },
+    {
+        matcher: { kind: 'exact', value: 'src/modules/arrangement/usecases/capturetrackclipstates.ts' },
+        scopes: ['undo', 'persisted-state'],
+    },
+    {
+        matcher: { kind: 'exact', value: 'src/modules/arrangement/usecases/stripsilencestaterestorable.ts' },
         scopes: ['undo', 'persisted-state'],
     },
     { matcher: { kind: 'wordPrefix', value: 'migration' }, scopes: ['persisted-state'] },

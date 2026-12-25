@@ -245,6 +245,10 @@ describe('planReviewRisk', () => {
             'src/modules/Arrangement/useCases/clip/moveClip.ts',
             'src/modules/Arrangement/useCases/clipLoop/restoreClipLoopLength.ts',
             'src/modules/Arrangement/useCases/clipStretch/restoreClipStretchState.ts',
+            'src/modules/Arrangement/handlers/clipGainEnvelope/handleSetClipGainEnvelope.ts',
+            'src/modules/Arrangement/useCases/restoreStripSilenceState.ts',
+            'src/modules/Arrangement/useCases/captureTrackClipStates.ts',
+            'src/modules/Arrangement/useCases/stripSilenceStateRestorable.ts',
         ];
 
         for (const path of paths) {
@@ -259,6 +263,7 @@ describe('planReviewRisk', () => {
     it('should keep selection, UI, and similarly named unrelated clip paths small with a floor of 2', () => {
         const paths = [
             'src/modules/Arrangement/useCases/clipSelection/selectClip.ts',
+            'src/modules/Arrangement/useCases/clipGainEnvelope/getAllClipGainEnvelopes.ts',
             'src/modules/Arrangement/useCases/timelineInteractions/hitTestClip/hitTestClip.ts',
             'src/modules/AgentStudio/presentations/clipEditingPreview.tsx',
         ];
