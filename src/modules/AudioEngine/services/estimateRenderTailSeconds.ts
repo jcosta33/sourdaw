@@ -101,7 +101,9 @@ type TrackLike = {
      */
     id?: string;
     outputId?: string;
-    sends?: ReadonlyArray<{ busId: string }>;
+    /** Optional PDC output route delay holding this track's direct output back (seconds). */
+    outputDelaySeconds?: number;
+    sends?: ReadonlyArray<{ busId: string; delaySeconds?: number }>;
 };
 
 function readParameter(device: DeviceLike, parameterId: string, fallback: number): number {
@@ -320,6 +322,13 @@ function chainTailSeconds(track: TrackLike): number {
     return chainTail;
 }
 
+function sanitizePositiveSeconds(seconds: number | undefined): number {
+    if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
+        return 0;
+    }
+    return seconds;
+}
+
 export function estimateRenderTailSeconds(tracks: ReadonlyArray<TrackLike>): EstimateRenderTailSecondsOutput {
     const trackById = new Map<string, TrackLike>();
     for (const track of tracks) {
@@ -329,24 +338,31 @@ export function estimateRenderTailSeconds(tracks: ReadonlyArray<TrackLike>): Est
     }
 
     /**
-     * Where this track's signal goes: its output, plus every send.
+     * Where this track's signal goes: its output, plus every send, each paired
+     * with any PDC route delay on that edge.
      *
      * An id that names nothing in the set contributes no edge. `outputId` is
      * routinely `hw_out`, which is never a track, or `master` in a project that
      * carries no master track record — both are genuine ends of the line.
      */
-    function destinationsOf(track: TrackLike): TrackLike[] {
-        const destinations: TrackLike[] = [];
+    function destinationsOf(track: TrackLike): Array<{ track: TrackLike; edgeDelaySeconds: number }> {
+        const destinations: Array<{ track: TrackLike; edgeDelaySeconds: number }> = [];
         if (track.outputId !== undefined) {
             const output = trackById.get(track.outputId);
             if (output) {
-                destinations.push(output);
+                destinations.push({
+                    track: output,
+                    edgeDelaySeconds: sanitizePositiveSeconds(track.outputDelaySeconds),
+                });
             }
         }
         for (const send of track.sends ?? []) {
             const bus = trackById.get(send.busId);
             if (bus) {
-                destinations.push(bus);
+                destinations.push({
+                    track: bus,
+                    edgeDelaySeconds: sanitizePositiveSeconds(send.delaySeconds),
+                });
             }
         }
         return destinations;
@@ -354,7 +370,8 @@ export function estimateRenderTailSeconds(tracks: ReadonlyArray<TrackLike>): Est
 
     /**
      * The longest total this track can produce: its own chain plus the longest
-     * of the chains it feeds.
+     * of the chains it feeds (including any route delay on each edge, or on a
+     * terminal direct output that resolves outside `trackById`).
      *
      * A **maximum** over destinations, not a sum. A track feeds its output and
      * each of its sends simultaneously, so those are alternative routes for one
@@ -373,9 +390,12 @@ export function estimateRenderTailSeconds(tracks: ReadonlyArray<TrackLike>): Est
         }
 
         onPath.add(track);
-        let longestDownstream = 0;
+        let longestDownstream =
+            track.outputId === undefined || !trackById.has(track.outputId)
+                ? sanitizePositiveSeconds(track.outputDelaySeconds)
+                : 0;
         for (const destination of destinationsOf(track)) {
-            const candidate = longestTotalFrom(destination, onPath);
+            const candidate = destination.edgeDelaySeconds + longestTotalFrom(destination.track, onPath);
             if (candidate > longestDownstream) {
                 longestDownstream = candidate;
             }

@@ -9,6 +9,8 @@ type PlanPrintedLatencyFramesInput = {
     latency: LatencyCompensationInput;
     /** Device types on the strip the render leaves out of its print (`unprintedDeviceTypes`). */
     unprintedDeviceTypes?: readonly string[];
+    /** Include the strip's output route delay in the printed shift (defaults to `true`). */
+    includeOutputRouteDelay?: boolean;
     sampleRate: number;
     /** Frames the render holds without the shift, already within the renderer's cap. */
     baseFrameCount: number;
@@ -28,11 +30,12 @@ export function planPrintedLatencyFrames({
     trackId,
     latency,
     unprintedDeviceTypes,
+    includeOutputRouteDelay,
     sampleRate,
     baseFrameCount,
     onWarning,
 }: PlanPrintedLatencyFramesInput): number {
-    const shiftSeconds = getPrintedLatencyShift(trackId, latency, unprintedDeviceTypes);
+    const shiftSeconds = getPrintedLatencyShift(trackId, latency, unprintedDeviceTypes, { includeOutputRouteDelay });
     const wantedFrames = Math.max(0, Math.round(shiftSeconds * sampleRate));
     const roomFrames = Math.max(0, MAX_OFFLINE_FRAMES - baseFrameCount);
     if (wantedFrames <= roomFrames) {

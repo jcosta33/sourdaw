@@ -17,6 +17,7 @@ import { captureSubgraphRenderInput } from './captureSubgraphRenderInput';
 import { collectDeviceRuntimeFailures } from './collectDeviceRuntimeFailures';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { composeOfflineStripLevel } from './composeOfflineStripLevel';
+import { connectOfflineSubgraphRoutes } from './connectOfflineRouteWithDelay';
 import { connectOfflineToasterPadRoutes } from './connectOfflineToasterPadRoutes';
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
@@ -42,7 +43,6 @@ import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAu
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
 import { type OfflineScheduleTally, type OfflineTrackStrip, type PendingWorkletEvent } from './types';
-import { wireAdjustmentBusChain } from './wireAdjustmentBusChain';
 import { yieldToMain } from './yieldToMain';
 
 type CapturedAdjustmentLayers = Pick<NonNullable<ReturnType<typeof captureOfflineSubgraphInput>>, 'adjustmentLayers'>;
@@ -212,6 +212,7 @@ export async function renderTrackSubgraphOffline({
         targetTrackId,
         renderTracks,
         includeInserts,
+        includeOutputRouteDelay: targetMixer !== 'keepLive',
         latency,
         sampleRate,
         baseFrameCount,
@@ -402,42 +403,17 @@ export async function renderTrackSubgraphOffline({
             keyDelaySecFor: (route) => getSidechainKeyDelay(route, latency),
         });
 
-        for (const track of renderTracks) {
-            const strip = trackStripsById.get(track.id);
-            if (!strip) {
-                continue;
-            }
-
-            // The destination — the print or next strip downstream — with the track's DSP adjustment buses in between.
-            let destination: AudioNode | null = trackStripsById.get(track.outputId)?.inputNode ?? null;
-            if (track.id === targetTrackId || printTrackIds.includes(track.id)) {
-                destination = offlineCtx.destination;
-            }
-            if (destination) {
-                const buses = adjustmentBusesByTrackId.get(track.id);
-                if (buses) {
-                    wireAdjustmentBusChain(strip.outputNode, buses, destination, offlineCtx);
-                } else {
-                    offlineDeterministicSum(offlineCtx).connect(strip.outputNode, destination);
-                }
-            }
-
-            const sendsRendered = track.id === targetTrackId ? includeSends : true;
-            if (!sendsRendered) {
-                continue;
-            }
-            for (const send of track.sends) {
-                const busStrip = trackStripsById.get(send.busId);
-                if (!busStrip) {
-                    continue;
-                }
-                const sendGain = offlineCtx.createGain();
-                sendGain.gain.value = Math.max(0, Math.min(1, send.level));
-                const tapNode = send.preFader ? strip.preFaderTap : strip.outputNode;
-                tapNode.connect(sendGain);
-                offlineDeterministicSum(offlineCtx).connect(sendGain, busStrip.inputNode);
-            }
-        }
+        connectOfflineSubgraphRoutes({
+            offlineCtx,
+            renderTracks,
+            trackStripsById,
+            adjustmentBusesByTrackId,
+            targetTrackId,
+            printTrackIds,
+            includeSends,
+            keepLiveTargetMixer: targetMixer === 'keepLive',
+            latency,
+        });
 
         // A volume/pan composition that moves across the span is sampled per
         // slew tick onto the strip's fader and panner — the moving

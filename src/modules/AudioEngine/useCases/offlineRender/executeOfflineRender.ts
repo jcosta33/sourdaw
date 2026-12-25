@@ -1,5 +1,9 @@
 import { createRenderBusyError } from '../../errors/RenderBusyError';
 import { makeOfflineFrameScheduler } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
+import {
+    getOutputRouteDelaySeconds,
+    getSendRouteDelaySeconds,
+} from '../latencyCompensation/compensation/getRouteDelay';
 
 import { acquireRenderLock } from './acquireRenderLock';
 import { acquireRenderLockFromAgentRender } from './acquireRenderLockFromAgentRender';
@@ -110,6 +114,10 @@ export async function executeOfflineRender(
                 cancellationSignal,
                 refuseFailedFaustDevices: holder === 'musician-export',
                 deviceLatencyMs: input.scheduling.latency.deviceLatencyMs,
+                getOutputRouteDelaySeconds: (trackId) =>
+                    getOutputRouteDelaySeconds(trackId, sampleRate, { input: input.scheduling.latency }),
+                getSendRouteDelaySeconds: (sourceTrackId, busId) =>
+                    getSendRouteDelaySeconds(sourceTrackId, busId, sampleRate, { input: input.scheduling.latency }),
             });
             const graph = await buildOfflineWebAudioGraph({
                 input,

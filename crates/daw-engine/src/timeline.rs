@@ -3730,11 +3730,16 @@ impl TimelineGraph {
         let mut clamped = clamped_devices;
         for index in 0..track_count {
             let arrival = track_arrival[index];
+            let monitors_input = tracks[index].monitors_input;
             for send in tracks[index].sends.iter_mut() {
-                let hold = buses
-                    .iter()
-                    .position(|bus| bus.id == send.bus_id)
-                    .map_or(0, |bus| bus_summing_depth[bus].saturating_sub(arrival));
+                let hold = if monitors_input {
+                    0
+                } else {
+                    buses
+                        .iter()
+                        .position(|bus| bus.id == send.bus_id)
+                        .map_or(0, |bus| bus_summing_depth[bus].saturating_sub(arrival))
+                };
                 clamped += usize::from(send.delay.set_delay(hold));
             }
 
@@ -3750,15 +3755,19 @@ impl TimelineGraph {
             clamped += usize::from(input_clamped);
 
             let output = tracks[index].output;
-            let hold = hold_for(
-                output,
-                arrival,
-                tracks,
-                buses,
-                bus_summing_depth,
-                track_summing_depth,
-                master_depth,
-            );
+            let hold = if monitors_input {
+                0
+            } else {
+                hold_for(
+                    output,
+                    arrival,
+                    tracks,
+                    buses,
+                    bus_summing_depth,
+                    track_summing_depth,
+                    master_depth,
+                )
+            };
             clamped += usize::from(tracks[index].output_delay.set_delay(hold));
         }
         for index in 0..bus_count {
@@ -4105,14 +4114,14 @@ impl TimelineGraph {
                         if let Some(route) = detector_route.filter(|route| route.source == target) {
                             route.tap(left, right, detector_scratch);
                         }
-                        track.output_delay.run(left, right, frames);
-                        // What this strip hands its route, after the fader,
-                        // pan, mute and output delay above — the same pair
-                        // `route_sum` is about to sum. Folded into this
-                        // callback's running peak rather than replacing it,
-                        // because a callback can render this track over
-                        // several chunks.
+                        // Meter the strip before its output route delay so the
+                        // track meter matches the Web Audio tap point while the
+                        // master meter continues reading after all route delays.
+                        // Folded into this callback's running peak rather than
+                        // replacing it, because a callback can render this track
+                        // over several chunks.
                         track.callback_peak = track.callback_peak.max(pair_peak(left, right));
+                        track.output_delay.run(left, right, frames);
                     }
 
                     route_sum(
