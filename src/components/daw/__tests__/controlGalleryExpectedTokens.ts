@@ -98,13 +98,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-device-gluten', darkValue: '#b5a9cf', lightValue: '#55486e' },
     { name: '--color-device-fermenter', darkValue: '#9dbb9d', lightValue: '#355436' },
     { name: '--color-device-toaster', darkValue: '#d1a87f', lightValue: '#6e4514' },
-    { name: '--color-screen', darkValue: '#040303', lightValue: '#c9c4bd' },
-    { name: '--color-screen-label', darkValue: '#a39e98', lightValue: '#4d4640' },
-    {
-        name: '--color-screen-grid',
-        darkValue: 'rgba(255, 238, 214, 0.055)',
-        lightValue: 'rgba(40, 31, 24, 0.05)',
-    },
     { name: '--color-screen-reference', darkValue: '#6b655e', lightValue: '#66605a' },
     { name: '--color-screen-scale', darkValue: '#e0b174', lightValue: '#5a2c12' },
     { name: '--color-screen-scale-high', darkValue: '#e0703f', lightValue: '#9a4318' },
@@ -162,6 +155,11 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         name: '--shadow-seam',
         darkValue: 'inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016)',
         lightValue: 'inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35)',
+    },
+    {
+        name: '--shadow-screen',
+        darkValue: 'inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess)',
+        lightValue: 'var(--shadow-recess)',
     },
     { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#14110f' },
     { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#5f5750' },
@@ -424,4 +422,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--text-label', darkValue: '0.75rem', lightValue: null },
     { name: '--text-value', darkValue: '0.75rem', lightValue: null },
     { name: '--text-body', darkValue: '0.75rem', lightValue: null },
+    { name: '--color-screen', darkValue: '#040303', lightValue: 'var(--color-bg-well)' },
+    { name: '--color-screen-grid', darkValue: 'rgba(255, 255, 255, 0.06)', lightValue: 'rgba(70, 55, 40, 0.14)' },
+    { name: '--color-screen-label', darkValue: '#a39e98', lightValue: '#5f5750' },
 ];
