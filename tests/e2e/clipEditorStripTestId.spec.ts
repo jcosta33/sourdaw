@@ -9,6 +9,7 @@ const CLIP_COUNT = 8;
 const LONG_TRACK_NAME = 'Rhodes electric piano, left hand comping under the second verse, take two';
 const LONG_CLIP_NAME = 'Verse two left hand voicings with the pushed anticipations kept in';
 const FOCUS_RING_PX = 1;
+const NAMES_SHRINK_BELOW_PX = 575;
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -29,6 +30,11 @@ function expectInside(inner: Box, outer: Box, margin = 0): void {
 
 function clipEditorStrip(page: Page): Locator {
     return page.getByTestId('selected-track-clip-count').locator('..');
+}
+
+/** The strip draws its names in its own child boxes; the clip keys, which repeat the clip's name, lie deeper. */
+function headerClipName(strip: Locator): Locator {
+    return strip.locator(':scope > div > span[title]').nth(1);
 }
 
 /** One MIDI track with one clip, open in the dock's clip editor. */
@@ -92,7 +98,7 @@ test.describe('Clip editor strip beside long names', () => {
         await page.setViewportSize(NARROW_WINDOW);
 
         await expect(strip).toContainText(LONG_TRACK_NAME);
-        await expect(strip).toContainText(LONG_CLIP_NAME);
+        await expect(headerClipName(strip)).toContainText(LONG_CLIP_NAME);
 
         const keys = strip.locator('[data-slot="key-slot"]').getByRole('button');
         await expect(keys).toHaveCount(CLIP_COUNT);
@@ -156,9 +162,13 @@ test.describe('Clip editor strip beside long names', () => {
         await giveLongNames(page);
         await page.setViewportSize(NARROW_WINDOW);
         await expect(strip).toContainText(LONG_TRACK_NAME);
-        await expect(strip).toContainText(LONG_CLIP_NAME);
+        await expect(headerClipName(strip)).toContainText(LONG_CLIP_NAME);
 
         const stripBox = await boxOf(strip);
+        expect(
+            stripBox.width,
+            `the strip must be under ${NAMES_SHRINK_BELOW_PX}px wide, or the names never shrink to their floor`
+        ).toBeLessThan(NAMES_SHRINK_BELOW_PX);
         expect(stripBox.height).toBe(heightWithShortNames);
         const dockBox = await boxOf(page.locator('#bottom-dock-tabpanel'));
         for (const name of ['Waveform', 'Knead (Pitch)']) {
