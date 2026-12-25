@@ -3935,3 +3935,58 @@ describe('leading-courtesy pure percent lists and mixed-level single-scope expan
         expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(drums.id, { deltaDb: -3 })]);
     });
 });
+
+describe('unanswered decibel track levels outside the selected percent scope (#8685)', () => {
+    it.each([
+        {
+            prompt: '-3 dB on Drums then set the volume to 75% for Vocals; 75% for Bass',
+            tracks: [vocals, bass],
+            valueFor: () => ({ gain: 0.75 }),
+        },
+        {
+            prompt: 'set Drums to -6 dB; set the volume to 35% on Vocals and 90% on Keys',
+            tracks: [vocals, keys],
+            valueFor: (track: ProjectTrack) => ({ gain: track.id === vocals.id ? 0.35 : 0.9 }),
+        },
+        {
+            prompt: 'set Drums to -6 dB; set the volume to 35% on Vocals and 35% on Keys',
+            tracks: [vocals, keys],
+            valueFor: () => ({ gain: 0.35 }),
+        },
+        {
+            prompt: 'set the volume to 75% for Vocals; 75% for Bass; -3 dB on Drums',
+            tracks: [vocals, bass],
+            valueFor: () => ({ gain: 0.75 }),
+        },
+    ])('refuses every call on direct and compiled routes for "$prompt"', ({ prompt, tracks, valueFor }) => {
+        const direct = bridge(
+            tracks.map((track) => gainCall(track.id, valueFor(track))),
+            prompt
+        );
+        const compiled = bridgeCompiledGainList(prompt, tracks, projectContext, valueFor);
+
+        expect(direct.actions).toEqual([]);
+        expect(direct.rejections).toEqual(gainRejectionsOf(tracks.length));
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).toEqual(gainRejectionsOf(tracks.length));
+    });
+
+    it('refuses a single-call compiled percent scope beside an unanswered decibel clause', () => {
+        const prompt = '-3 dB on Drums then set the volume to 75% for Vocals';
+        const compiled = bridgeCompiledGainList(prompt, [vocals], projectContext, () => ({ gain: 0.75 }));
+
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).toEqual(gainRejectionsOf(1));
+    });
+
+    it.each([
+        'keep Drums at -6 dB; set the volume to 75% for Vocals; 75% for Bass',
+        'set the master to -3 dB; set the volume to 75% for Vocals; 75% for Bass',
+        'set the volume to 75% for Vocals; 75% for Bass because Drums peaks at -3 dB',
+    ])('keeps compiled percent calls grounded beside a non-fader or protected clause in "%s"', (prompt) => {
+        const compiled = bridgeCompiledGainList(prompt, [vocals, bass], projectContext, () => ({ gain: 0.75 }));
+
+        expect(compiled.rejections).toEqual([]);
+        expect(compiled.actions).toEqual([gainAction(vocals.id, { gain: 0.75 }), gainAction(bass.id, { gain: 0.75 })]);
+    });
+});
