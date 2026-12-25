@@ -158,6 +158,18 @@ test.describe('Fermenter preset list', () => {
         });
     }
 
+    for (const width of [1200, 320]) {
+        test(`starts a category heading on the names' left edge at ${width} wide`, async ({ page }) => {
+            await openFermenter(page);
+            await sizeWindow(page, width, 656);
+            await openList(page);
+            const heading = results(page).getByRole('heading', { level: 3 }).first();
+            const row = results(page).getByRole('button').first();
+
+            within(await textStart(heading), await textStart(row));
+        });
+    }
+
     test('keeps everything reachable and nothing wider than the list at 320 wide', async ({ page }) => {
         await openFermenter(page);
         await fermenter(page).getByRole('button', { name: 'Open save preset dialog', exact: true }).click();
