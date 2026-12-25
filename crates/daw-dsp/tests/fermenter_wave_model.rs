@@ -363,6 +363,8 @@ struct Patch {
     pulse_width: f32,
     warp_mode: u8,
     warp_amount: f32,
+    /// Grains and unison voices panned to the middle.
+    centred: bool,
 }
 
 impl Patch {
@@ -374,6 +376,7 @@ impl Patch {
             pulse_width: 0.5,
             warp_mode: 0,
             warp_amount: 0.0,
+            centred: false,
         }
     }
 }
@@ -395,7 +398,12 @@ fn voice_render(patch: &Patch) -> Vec<f32> {
 
     let mut voice = Voice::new(SAMPLE_RATE);
     voice.set_engine(patch.engine, SAMPLE_RATE);
-    voice.set_unison(patch.unison, 15.0, 0.7);
+    let spread = if patch.centred { 0.0 } else { 0.7 };
+    voice.set_unison(patch.unison, 15.0, spread);
+    if patch.centred {
+        // The engine's own grain settings with no pan spread.
+        voice.set_granular_params(20.0, 50.0, 0.0, 0.1, 0.0, 0.0);
+    }
     voice.set_waveform(patch.waveform);
     voice.set_pulse_width(patch.pulse_width);
     voice.configure_fm(0, &[1.0, 2.0, 3.0, 4.0], &[1.0, 0.8, 0.5, 0.3], 0.0, 1.0);
@@ -501,8 +509,11 @@ fn the_warp_phase_stands_still_where_the_voice_does_not_read_its_own_oscillator(
         ("sampler", 6, 1),
     ];
     for (name, engine, unison) in standing {
+        // Centred: the voice restores a left/right balance only above a fixed threshold, so scaling a
+        // stereo signal moves samples across it.
         let (sync, formant) = distance_from_standing_phase(Patch {
             unison,
+            centred: true,
             ..Patch::of(engine)
         });
         assert!(

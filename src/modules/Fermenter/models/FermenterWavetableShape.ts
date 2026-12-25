@@ -1,6 +1,7 @@
 import { REFERENCE_PHASE_STEP, REFERENCE_PHASES } from './FermenterWaveReference';
 
 const TABLE_SIZE = 2048;
+const TAU = Math.fround(2 * Math.PI);
 
 /** The engine picks a table with fewer harmonics for every octave the step per sample climbs. */
 const MIP_LEVEL = Math.max(0, Math.floor(Math.log2(REFERENCE_PHASE_STEP * TABLE_SIZE)));
@@ -22,25 +23,26 @@ const HARMONIC_RECIPES: readonly ((harmonic: number) => number)[] = [
 
 const tablesByWaveform = new Map<number, Float32Array>();
 
+/**
+ * Summed in single precision, angle included, as `Wavetable::from_harmonics` does it. The angle of a high
+ * harmonic is large enough there to be off by 1e-4 rad, which a fold in the warp magnifies.
+ */
 function buildTable(recipe: (harmonic: number) => number): Float32Array {
-    // Every harmonic of a table is a whole number of cycles, so one sine cycle serves them all.
-    const sineCycle = Float64Array.from({ length: TABLE_SIZE }, (_, index) =>
-        Math.sin((2 * Math.PI * index) / TABLE_SIZE)
-    );
-    const sum = new Float64Array(TABLE_SIZE);
+    const sum = new Float32Array(TABLE_SIZE);
 
     for (let harmonic = 1; harmonic <= HIGHEST_HARMONIC; harmonic += 1) {
-        const amplitude = recipe(harmonic);
+        const amplitude = Math.fround(recipe(harmonic));
         if (amplitude === 0) {
             continue;
         }
         for (let index = 0; index < TABLE_SIZE; index += 1) {
-            sum[index] += amplitude * sineCycle[(index * harmonic) % TABLE_SIZE];
+            const angle = Math.fround(Math.fround(TAU * (index / TABLE_SIZE)) * harmonic);
+            sum[index] += Math.fround(amplitude * Math.fround(Math.sin(angle)));
         }
     }
 
     const peak = sum.reduce((highest, value) => Math.max(highest, Math.abs(value)), 0);
-    return Float32Array.from(sum, (value) => value / peak);
+    return sum.map((value) => value / peak);
 }
 
 function tableFor(waveform: number): Float32Array {
