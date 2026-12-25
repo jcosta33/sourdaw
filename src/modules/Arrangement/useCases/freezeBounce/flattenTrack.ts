@@ -75,6 +75,26 @@ function buildFlattenedClip(input: {
     return clip;
 }
 
+function resolvePrintedLatencySeconds(track: Track): number {
+    const recordedPrintedLatency = track.freezeState.renderSettings?.printedLatencySeconds;
+    if (
+        typeof recordedPrintedLatency === 'number' &&
+        Number.isFinite(recordedPrintedLatency) &&
+        recordedPrintedLatency >= 0
+    ) {
+        return recordedPrintedLatency;
+    }
+    return getFrozenTrackPrintedLatency(track.id);
+}
+
+function resolveEffectiveTailSeconds(track: Track, printedLatencySeconds: number): number {
+    const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
+    if (bakedTail.known) {
+        return Math.max(0, bakedTail.seconds - printedLatencySeconds);
+    }
+    return bakedTail.atLeastSeconds;
+}
+
 export function flattenTrack(trackId: string): boolean {
     const target = resolveEligibleClipWriteTarget({ trackId });
     if (target.status !== 'eligible') {
@@ -139,17 +159,8 @@ export function flattenTrack(trackId: string): boolean {
         return false;
     }
 
-    const recordedPrintedLatency = track.freezeState.renderSettings?.printedLatencySeconds;
-    const printedLatencySeconds =
-        typeof recordedPrintedLatency === 'number' &&
-        Number.isFinite(recordedPrintedLatency) &&
-        recordedPrintedLatency >= 0
-            ? recordedPrintedLatency
-            : getFrozenTrackPrintedLatency(target.trackId);
-    const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
-    const effectiveTailSeconds = bakedTail.known
-        ? Math.max(0, bakedTail.seconds - printedLatencySeconds)
-        : bakedTail.atLeastSeconds;
+    const printedLatencySeconds = resolvePrintedLatencySeconds(track);
+    const effectiveTailSeconds = resolveEffectiveTailSeconds(track, printedLatencySeconds);
     const skipMicroFadeOut = shouldSkipFlattenMicroFadeOut(track, endBeat, effectiveTailSeconds, frozenBuffer);
     const newClip = buildFlattenedClip({
         trackId: target.trackId,
