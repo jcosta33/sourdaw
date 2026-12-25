@@ -552,8 +552,11 @@ describe('EffectsSection', () => {
         });
 
         it('puts both of an EQ band’s held values back on Escape', () => {
-            const onParam = vi.fn();
-            renderSection({ onParam });
+            const stored: Record<string, number> = { eqMidFreq: 1000, eqMidGain: 0 };
+            const onParam = vi.fn((key: string, value: number) => {
+                stored[key] = value;
+            });
+            renderSection({ onParam, readPatchValue: (key: string) => stored[key] });
             fireEvent.click(chainKey('EQ'));
             const canvas = sizedPicture();
 
