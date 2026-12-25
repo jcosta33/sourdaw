@@ -381,14 +381,18 @@ const validators = {
             'expectedClipIds',
             'expectedAlternativeClipIds',
             'expectedVcaGroupId',
-            'expectedVcaMembershipGroupIds',
         ]) &&
         Object.hasOwn(param, 'trackId') &&
         isNonEmptyString(param.trackId) &&
         isOptional(
             param.expectedKind,
             (value): value is NonNullable<PayloadOf<'removeTrack'>['expectedKind']> =>
-                value === 'audio' || value === 'midi' || value === 'bus' || value === 'master' || value === 'folder'
+                value === 'audio' ||
+                value === 'midi' ||
+                value === 'bus' ||
+                value === 'master' ||
+                value === 'folder' ||
+                value === 'vca'
         ) &&
         isOptional(param.expectedMuted, (value): value is boolean => typeof value === 'boolean') &&
         isOptional(
@@ -402,10 +406,6 @@ const validators = {
         isOptional(
             param.expectedVcaGroupId,
             (value): value is string | null => value === null || isNonEmptyString(value)
-        ) &&
-        isOptional(
-            param.expectedVcaMembershipGroupIds,
-            (value): value is readonly string[] => Array.isArray(value) && value.every(isNonEmptyString)
         ),
     renameTrack: (param): param is PayloadOf<'renameTrack'> =>
         isObj(param) && isString(param.trackId) && isString(param.name),
@@ -1269,27 +1269,11 @@ const validators = {
     setControlSurface: 'unchecked',
 
     // CV / VCA
-    createVcaGroup: (param): param is PayloadOf<'createVcaGroup'> =>
+    setTrackVca: (param): param is PayloadOf<'setTrackVca'> =>
         isObj(param) &&
-        hasExactKeys(param, ['name', 'trackIds']) &&
-        isNonEmptyString(param.name) &&
-        isUniqueNonEmptyStringArray(param.trackIds),
-    assignToVca: (param): param is PayloadOf<'assignToVca'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['trackId', 'vcaGroupId']) &&
+        hasExactKeys(param, ['trackId', 'vcaTrackId']) &&
         isNonEmptyString(param.trackId) &&
-        isNonEmptyString(param.vcaGroupId),
-    removeFromVca: (param): param is PayloadOf<'removeFromVca'> =>
-        isObj(param) && hasExactKeys(param, ['trackId']) && isNonEmptyString(param.trackId),
-    // `VCA_MAX_GAIN` (not `FADER_MAX_GAIN`): a VCA group's gain is a
-    // pre-fold multiplier, not a fader position — see the constant's own
-    // doc comment for why the render fold makes those two ceilings
-    // different things.
-    setVcaGain: (param): param is PayloadOf<'setVcaGain'> =>
-        isObj(param) &&
-        hasOnlyKeys(param, ['vcaGroupId', 'gain', 'gainDb', 'deltaDb']) &&
-        isNonEmptyString(param.vcaGroupId) &&
-        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setVcaGain),
+        (param.vcaTrackId === null || isNonEmptyString(param.vcaTrackId)),
 
     // Groove
     // A provider names the clip and the grid; the template and its source revision are application-materialized.

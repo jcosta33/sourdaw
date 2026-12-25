@@ -727,7 +727,7 @@ export const ProofEqCurve = ({
                             aria-valuemax={MAX_FREQ}
                             aria-valuenow={roundedFreq}
                             aria-valuetext={valueText}
-                            className="pointer-events-none absolute rounded-full focus:outline focus:outline-1 focus:outline-white/80"
+                            className="pointer-events-none absolute rounded-full focus:outline focus:outline-1 focus:outline-ring"
                             style={{
                                 left: `calc(${(left / width) * 100}% - 7px)`,
                                 top: top - 7,

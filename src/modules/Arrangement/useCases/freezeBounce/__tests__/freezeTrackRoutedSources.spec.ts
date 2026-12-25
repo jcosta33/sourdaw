@@ -41,7 +41,6 @@ import {
     takeLaneStore,
     type TakeLaneStoreState,
     trackStore,
-    vcaGroupStore,
 } from '../../../stores';
 import { createTrack } from '../../createTrack';
 import { addClip, getArrangementHandlers, removeClip, setArrangementEventBus } from '../../index';
@@ -113,7 +112,17 @@ function sidechainRoute(gain: number) {
 }
 
 function setVcaGain(gain: number): void {
-    vcaGroupStore.set({ groups: [{ id: 'vca-1', name: 'VCA', gain, muted: false, trackIds: [SOURCE_ID] }] });
+    const current = trackStore.value?.tracks ?? [];
+    const existing = current.find((track) => track.id === 'vca-1');
+    if (existing) {
+        updateTrack('vca-1', (track) => ({ ...track, gain }));
+        return;
+    }
+    const template = current[0]!;
+    trackStore.set({
+        ...trackStore.value!,
+        tracks: [...current, { ...template, id: 'vca-1', name: 'VCA', kind: 'vca', gain, clips: [], devices: [] }],
+    });
 }
 
 function joinSourceToVca(gain: number): void {
@@ -291,7 +300,6 @@ afterEach(() => {
     resetActionReplayAuthority();
     trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     sidechainStore.set({ routes: [] });
-    vcaGroupStore.set({ groups: [] });
     automationStore.set({ lanes: [] });
     takeLaneStore.set({ lanes: [] });
     adjustmentLayerStore.set({ layers: [] });
@@ -548,7 +556,9 @@ describe('a freeze whose render reads a routed source track', () => {
         let renderedGain: number | undefined;
         vi.mocked(renderTrackOffline).mockImplementation((_track, _start, _end, options) => {
             setVcaGain(0.9);
-            renderedGain = options?.captured?.source.project.vcaGroups[0]?.gain;
+            renderedGain = options?.captured?.source.project.tracks?.tracks.find(
+                (candidate) => candidate.id === 'vca-1'
+            )?.gain;
             setVcaGain(0.5);
             return Promise.resolve(renderedBuffer());
         });

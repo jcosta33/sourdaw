@@ -471,7 +471,6 @@ export const ElasticEditorPanel = (): ReactElement => {
                     <Row as="label" gap={1} shrink={false} className="text-[10px] text-muted-foreground">
                         Stretch
                         <DawCompactSelect
-                            className="daw-inset-surface rounded px-1 py-0.5 text-[10px] text-foreground"
                             value={warpState.stretchMode}
                             onChange={(e) => handleStretchMode(e.target.value as StretchMode)}
                             aria-label="Stretch mode"
@@ -489,7 +488,6 @@ export const ElasticEditorPanel = (): ReactElement => {
                     <Row as="label" gap={1} shrink={false} className="text-[10px] text-muted-foreground">
                         Algorithm
                         <DawCompactSelect
-                            className="daw-inset-surface rounded px-1 py-0.5 text-[10px] text-foreground"
                             value={warpSnapshot.defaultAlgorithm}
                             onChange={(e) => handleAlgorithm(e.target.value as WarpAlgorithm)}
                             aria-label="Warp algorithm"

@@ -67,8 +67,8 @@ describe('DawHitArea', () => {
         render(<DawHitArea aria-label="Ring">x</DawHitArea>);
 
         expect(screen.getByRole('button', { name: 'Ring' })).toHaveClass(
-            'focus-visible:after:outline-2',
-            'focus-visible:after:-outline-offset-2',
+            'focus-visible:after:outline-1',
+            'focus-visible:after:-outline-offset-1',
             'focus-visible:after:outline-solid',
             'relative',
             'after:absolute',

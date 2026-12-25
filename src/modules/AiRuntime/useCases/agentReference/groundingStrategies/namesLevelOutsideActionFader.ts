@@ -26,7 +26,6 @@ function isBareMasterReference(reference: string): boolean {
 function getOtherThanMasterReferences(context: ProjectContext): ProjectContext {
     return {
         ...context,
-        vcaGroups: context.vcaGroups?.filter((group) => !isBareMasterReference(group.name)),
         tracks: context.tracks
             .filter((track) => track.kind !== 'master' && !isBareMasterReference(track.name))
             .map((track) => ({

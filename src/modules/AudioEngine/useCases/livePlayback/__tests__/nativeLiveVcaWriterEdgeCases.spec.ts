@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { soloModeStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { soloModeStore, trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
@@ -81,7 +81,6 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
         disarmNativeLiveAutomationWriter();
         nativeLiveGraphSession.backend = null;
         trackStore.set({ tracks: [], selectedTrackId: null });
-        vcaGroupStore.set({ groups: [] });
         soloModeStore.set({ soloMode: 'sip' });
         automationStore.set({ lanes: [] });
         tempoMapStore.set({ changes: [] });
@@ -642,7 +641,6 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
                 },
             ],
             sidechainRoutes: [],
-            vcaGroups: [],
             takeLanes: null,
             gainEnvelopes: {},
             adjustmentLayers: [],
@@ -777,7 +775,6 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             midi: null,
             automationLanes: [],
             sidechainRoutes: [route],
-            vcaGroups: [],
             takeLanes: null,
             gainEnvelopes: {},
             adjustmentLayers: [],
@@ -868,5 +865,83 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             commands: [{ kind: 'set-track-output', trackId: 'kick', target: { kind: 'master' } }],
         });
         expect(kick.preFaderTap.gain.value).toBe(0);
+    });
+
+    it('never emits set-strip-solo-safe false for a master strip when VCA solo or master.soloSafe toggles', async () => {
+        const { backend, batches } = makeRecordingBackend();
+        nativeLiveGraphSession.backend = backend;
+        const master = normalizeTrack({
+            id: 'master',
+            name: 'Master',
+            kind: 'master',
+            outputId: 'hw_out',
+            soloSafe: false,
+        });
+        const vca = normalizeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca', gain: 1, soloed: false });
+        const kick = normalizeTrack({
+            id: 'kick',
+            name: 'Kick',
+            kind: 'audio',
+            gain: 0.8,
+            soloSafe: false,
+            vcaGroupId: 'vca-1',
+        });
+        trackStore.set({ tracks: [master, vca, kick], selectedTrackId: null });
+
+        armNativeLiveAutomationWriter({
+            stripTracks: [master, kick],
+            sampleRate: 48_000,
+            positionSeconds: 0,
+            programmeEndSeconds: 4,
+            seek: false,
+            provenAfterBatch: null,
+        });
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        const epoch = nativeLiveAutomationWriter.epoch;
+
+        trackStore.set({ tracks: [master, { ...vca, soloed: true }, kick], selectedTrackId: null });
+        await pumpNativeLiveAutomationWriter({
+            positionSeconds: 0.05,
+            loopWraps: null,
+            batchesApplied: batches.length,
+            writerEpoch: epoch,
+        });
+
+        trackStore.set({
+            tracks: [
+                { ...master, soloSafe: true },
+                { ...vca, soloed: true },
+                { ...kick, soloSafe: true },
+            ],
+            selectedTrackId: null,
+        });
+        await pumpNativeLiveAutomationWriter({
+            positionSeconds: 0.1,
+            loopWraps: null,
+            batchesApplied: batches.length,
+            writerEpoch: epoch,
+        });
+
+        trackStore.set({
+            tracks: [
+                { ...master, soloSafe: false },
+                { ...vca, soloed: true },
+                { ...kick, soloSafe: false },
+            ],
+            selectedTrackId: null,
+        });
+        await pumpNativeLiveAutomationWriter({
+            positionSeconds: 0.15,
+            loopWraps: null,
+            batchesApplied: batches.length,
+            writerEpoch: epoch,
+        });
+
+        const commands = batches.flatMap((batch) => batch.commands);
+        expect(commands).toContainEqual({ kind: 'set-vca-solo', vcaId: 'vca-1', soloed: true });
+        expect(commands).toContainEqual({ kind: 'set-strip-solo-safe', trackId: 'kick', soloSafe: true });
+        expect(commands).toContainEqual({ kind: 'set-strip-solo-safe', trackId: 'kick', soloSafe: false });
+        expect(commands).not.toContainEqual({ kind: 'set-strip-solo-safe', trackId: 'master', soloSafe: false });
+        expect(commands).not.toContainEqual({ kind: 'set-strip-solo-safe', trackId: 'master', soloSafe: true });
     });
 });

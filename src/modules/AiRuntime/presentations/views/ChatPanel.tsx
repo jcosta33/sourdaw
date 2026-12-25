@@ -190,7 +190,7 @@ const ChatMessageItem = ({
                 className={cn(
                     'text-xs px-3 py-2.5 rounded-lg max-w-[92%] leading-relaxed',
                     msgBubbleClassName,
-                    msg.error && 'bg-destructive/10 border-destructive/30 text-destructive-foreground'
+                    msg.error && 'bg-destructive/10 border-edge-sheet text-destructive-foreground'
                 )}
             >
                 {msg.role === 'assistant' ? (
@@ -562,7 +562,7 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                     return (
                         <div
                             key={`${continuation.runId}:${continuation.batchId}`}
-                            className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs"
+                            className="rounded-lg border border-edge-sheet bg-amber-500/10 px-3 py-2.5 text-xs"
                         >
                             <p className="font-medium text-foreground">Committed project change has pending effects</p>
                             <p className="mt-1 text-muted-foreground">{recoveryDescription}</p>
@@ -610,7 +610,7 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                 {preparedStemManualRepairs.map((recovery) => (
                     <div
                         key={`${recovery.runId}:${recovery.batchId}:prepared-stems`}
-                        className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs"
+                        className="rounded-lg border border-edge-sheet bg-destructive/10 px-3 py-2.5 text-xs"
                     >
                         <p className="font-medium text-foreground">Prepared stem import requires manual repair</p>
                         <p className="mt-1 text-muted-foreground">{recovery.reason}</p>
@@ -669,7 +669,7 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                 {llmAvailable ? (
                     routeBadge
                 ) : (
-                    <span className="ml-1 rounded-sm border border-destructive/20 bg-destructive/10 px-1.5 py-[2px] text-[9px] capitalize tracking-normal text-destructive">
+                    <span className="ml-1 rounded-sm border border-edge-sheet bg-destructive/10 px-1.5 py-[2px] text-[9px] capitalize tracking-normal text-destructive">
                         {isCheckingLlmAvailability ? 'Checking AI availability' : 'AI Not Available'}
                     </span>
                 )}

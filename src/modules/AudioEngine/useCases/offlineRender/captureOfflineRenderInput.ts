@@ -1,5 +1,3 @@
-import { getVcaGroupsState } from '#/modules/Arrangement/stores';
-
 import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../../engine/audioDeviceRuntimeSink';
 import { createExportError } from '../../errors/ExportError';
 import { capturesNativeCalibration } from '../deviceCapabilities/capturesNativeCalibration';
@@ -104,7 +102,6 @@ export function captureOfflineRenderInput(
         renderContext,
         sampleRate,
         scheduling: captureOfflineSchedulingInput(tracks, project, runtime),
-        vcaGroups: structuredClone(project ? project.vcaGroups : getVcaGroupsState()),
         soloMode: runtime.soloMode,
         instruments,
         nativeDevices,
