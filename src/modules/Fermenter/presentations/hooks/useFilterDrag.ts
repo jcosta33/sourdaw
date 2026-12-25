@@ -14,11 +14,15 @@ const RESONANCE_PER_HEIGHT = 20;
 
 type Values = { cutoff: number; resonance: number };
 
-type FilterDragOptions = Values & {
+type Writers = {
     onCutoffChange: (cutoff: number) => void;
     onResonanceChange: (resonance: number) => void;
-    readPatchValue: ReadPatchValue;
 };
+
+type FilterDragOptions = Values &
+    Writers & {
+        readPatchValue: ReadPatchValue;
+    };
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
@@ -45,21 +49,23 @@ export function useFilterDrag({
     onResonanceChange,
     readPatchValue,
 }: FilterDragOptions): PictureDragHandlers {
-    return usePictureDrag((_event, { width, height }): PictureGesture<Values> => {
+    const begin = (_event: unknown, { width, height }: DOMRect): PictureGesture<Values, Writers> => {
         const held = { cutoff, resonance };
 
         return {
             held,
             valuesAt: (across, up) => draggedValues(held, across / width, up / height),
             read: () => ({ cutoff: readPatchValue('filterCutoff'), resonance: readPatchValue('filterResonance') }),
-            send: (next, sent) => {
+            send: (next, sent, write) => {
                 if (next.cutoff !== sent.cutoff) {
-                    onCutoffChange(next.cutoff);
+                    write.onCutoffChange(next.cutoff);
                 }
                 if (next.resonance !== sent.resonance) {
-                    onResonanceChange(next.resonance);
+                    write.onResonanceChange(next.resonance);
                 }
             },
         };
-    });
+    };
+
+    return usePictureDrag(begin, { onCutoffChange, onResonanceChange });
 }
