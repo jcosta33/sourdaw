@@ -90,14 +90,14 @@ const PLACE_OPENER = new RegExp(
 
 const UNIVERSAL_EXCLUSIONS = '(?:everywhere|everything|anything|anywhere|all)';
 
-const EXCLUSION_CUE_WORDS = `except|outside|not|never|no|none|nothing|nowhere|neither|without|excluding|omitting|leaving\\s+out|save\\s+for|barring|skip(?:ping)?|avoid(?:ing)?|omit|exclude|leave\\s+out|rather\\s+than|instead\\s+of|aside\\s+from|other\\s+than|apart\\s+from|zero\\s+notes|${UNIVERSAL_EXCLUSIONS}\\s+(?:but|except|outside|other\\s+than|apart\\s+from|aside\\s+from)`;
+const EXCLUSION_CUE_WORDS = `except|outside|not|never|no|none|nothing|nowhere|neither|without|excluding|omitting|leaving\\s+out|save\\s+for|barring|skip(?:ping)?|avoid(?:ing)?|omit|exclude|leave\\s+out|rather\\s+than|instead\\s+of|aside\\s+from|other\\s+than|apart\\s+from|zero\\s+notes|${UNIVERSAL_EXCLUSIONS}(?:\\s*,?\\s+but|\\s+(?:except|outside|other\\s+than|apart\\s+from|aside\\s+from))`;
 
 const STANDALONE_PLACE_CLAUSE = new RegExp(
     String.raw`^(?:(?:only|just)\s+)?(?:${OPENER_PREPOSITIONS}|for\s+the|${EXCLUSION_CUE_WORDS})\b`,
     'iu'
 );
 
-const UNIVERSAL_BUT_PREFIX = new RegExp(String.raw`\b${UNIVERSAL_EXCLUSIONS}\s+but\s*,?\s*$`, 'iu');
+const UNIVERSAL_BUT_PREFIX = new RegExp(String.raw`\b${UNIVERSAL_EXCLUSIONS}\s*,?\s+but\s*,?\s*$`, 'iu');
 
 const NOTE_VALUE_WHOLE = new RegExp(`^(?:${NOTE_VALUE_PATTERN.source})$`, 'iu');
 
@@ -129,7 +129,7 @@ function readUnmaskedObjectNames(context: ProjectContext): string[] {
     const laneNames = (context.automationLanes ?? []).map((lane) => lane.name);
     const layerNames = (context.adjustmentLayers ?? []).map((layer) => layer.name);
     return [...deviceNames, ...laneNames, ...layerNames]
-        .map((name) => name.normalize('NFKC'))
+        .map((name) => name.normalize('NFKC').trim())
         .filter((name) => name.length > 0)
         .toSorted((left, right) => right.length - left.length);
 }
@@ -222,10 +222,10 @@ function isStandalonePlaceClause(
     phrases: readonly RequestTimePhrase[],
     catalog: GroundingCatalog
 ): boolean {
-    if (isCommandlessObjectClause(clause.masked, catalog)) {
+    const objectMaskedSlice = objectMasked.slice(clause.start, clause.end);
+    if (isCommandlessObjectClause(objectMaskedSlice, catalog)) {
         return false;
     }
-    const objectMaskedSlice = objectMasked.slice(clause.start, clause.end);
     if (!STANDALONE_PLACE_CLAUSE.test(objectMaskedSlice.trim())) {
         return false;
     }
@@ -270,7 +270,7 @@ function attachLeadingPlaceClauses(
             UNIVERSAL_BUT_PREFIX.test(objectMasked.slice(prevClause.start, openClause.start));
         const isBarePlace =
             followsUniversalBut &&
-            !isCommandlessObjectClause(openClause.masked, catalog) &&
+            !isCommandlessObjectClause(objectMasked.slice(openClause.start, openClause.end), catalog) &&
             phrases.some((phrase) => phrase.start < openClause.end && phrase.end > openClause.start);
         if (!isStandalonePlaceClause(openClause, objectMasked, phrases, catalog) && !isBarePlace) {
             break;

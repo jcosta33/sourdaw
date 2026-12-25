@@ -918,6 +918,7 @@ describe('addNotes stated range grounding (#9056)', () => {
 
         it.each([
             ['bar 2', 'add notes to the Verse clip in "bar 2"'],
+            ['bar 2 ', 'add notes to the Verse clip in "bar 2"'],
             ['the end', 'add notes to the Verse clip in "the end"'],
         ])('does not treat a device named "%s" in quotes as a time phrase even after merging', (deviceName, prompt) => {
             const context = makeContext({
@@ -996,6 +997,7 @@ describe('addNotes stated range grounding (#9056)', () => {
             ['outside range', 'add notes to the Verse clip outside bars 1 to 2', /cannot enforce/i],
             ['except range', 'add notes to the Verse clip except in bar 2', /negated or excluded/i],
             ['not in bar', 'add notes to the Verse clip not in bar 2', /negated or excluded|not grounded/i],
+            ['everywhere, but in bar', 'add notes to the Verse clip everywhere, but in bar 2', /negated or excluded/i],
             ['everywhere but in bar', 'add notes to the Verse clip everywhere but in bar 2', /negated or excluded/i],
             ['anywhere but in bar', 'add notes to the Verse clip, anywhere but in bar 2', /negated or excluded/i],
             ['rather than in bar', 'add notes to the Verse clip rather than in bar 2', /negated or excluded/i],
@@ -1178,6 +1180,7 @@ describe('addNotes stated range grounding (#9056)', () => {
             ['anywhere but in bar 2', 'Set Drums to -3 dB, anywhere but in bar 2, add notes to the Verse clip'],
             ['everywhere but bar 2', 'Set Drums to -3 dB, everywhere but bar 2, add notes to the Verse clip'],
             ['everywhere but, in bar 2', 'Set Drums to -3 dB, everywhere but, in bar 2, add notes to the Verse clip'],
+            ['everywhere, but in bar 2', 'Set Drums to -3 dB, everywhere, but in bar 2, add notes to the Verse clip'],
             [
                 'everywhere except in bar 2',
                 'Set Drums to -3 dB, everywhere except in bar 2, add notes to the Verse clip',
@@ -1222,6 +1225,62 @@ describe('addNotes stated range grounding (#9056)', () => {
                 expect.objectContaining({
                     name: 'addNotes',
                     reason: expect.stringMatching(/outside the requested range of beats 0 to 4/i),
+                })
+            );
+        });
+
+        it('honors section "Verse 2" even when a clip is named "Verse"', () => {
+            const context = makeContext({
+                sections: [{ id: 'sec-verse-2', name: 'Verse 2', startBeat: 0, endBeat: 4 }],
+            });
+
+            const admitted = groundBridge(
+                'in the Verse 2, add notes to the Verse clip',
+                [addNotesCall('clip-verse', [note(0, 1, 60, 100)])],
+                context
+            );
+            expect(admitted.rejections).toEqual([]);
+            expect(admitted.actions).toHaveLength(1);
+
+            const refused = groundBridge(
+                'in the Verse 2, add notes to the Verse clip',
+                [addNotesCall('clip-verse', [note(12, 1, 60, 100)])],
+                context
+            );
+            expect(refused.actions).toEqual([]);
+            expect(refused.rejections).toContainEqual(
+                expect.objectContaining({
+                    name: 'addNotes',
+                    reason: expect.stringMatching(/outside the requested range of beats 0 to 4/i),
+                })
+            );
+
+            const excludedWithIn = groundBridge(
+                'Set Drums to -3 dB, everywhere but in the Verse 2, add notes to the Verse clip',
+                [
+                    { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
+                    addNotesCall('clip-verse', [note(0, 1, 60, 100)]),
+                ],
+                context
+            );
+            expect(excludedWithIn.actions.some((action) => action.type === 'addNotes')).toBe(false);
+            expect(excludedWithIn.rejections).toContainEqual(
+                expect.objectContaining({
+                    name: 'addNotes',
+                    reason: expect.stringMatching(/negated or excluded/i),
+                })
+            );
+
+            const excludedBare = groundBridge(
+                'everywhere but the Verse 2, add notes to the Verse clip',
+                [addNotesCall('clip-verse', [note(0, 1, 60, 100)])],
+                context
+            );
+            expect(excludedBare.actions).toEqual([]);
+            expect(excludedBare.rejections).toContainEqual(
+                expect.objectContaining({
+                    name: 'addNotes',
+                    reason: expect.stringMatching(/cannot enforce|negated or excluded/i),
                 })
             );
         });
