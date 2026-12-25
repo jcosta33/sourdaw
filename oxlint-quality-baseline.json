@@ -1194,7 +1194,7 @@
     },
     "src/components/daw/ValueField.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
