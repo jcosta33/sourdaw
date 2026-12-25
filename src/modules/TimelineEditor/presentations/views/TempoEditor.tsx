@@ -334,7 +334,6 @@ export const TempoEditor = (): ReactElement => {
                               <DawCompactSelect
                                   value={time.newCurve}
                                   onChange={(event) => time.setNewCurve(event.target.value as 'instant' | 'linear')}
-                                  className="bg-muted px-1"
                                   aria-label="New tempo change curve type"
                               >
                                   <option value="instant">instant</option>

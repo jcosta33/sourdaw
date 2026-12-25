@@ -97,6 +97,7 @@ const UndoHistoryList = (): ReactElement => {
                         {[...state.pastSteps].reverse().map((step, index) => (
                             <DawUtilityListRow
                                 key={step.key}
+                                selection="pick-one"
                                 active={index === 0}
                                 title={step.label}
                                 titleClassName={cn(

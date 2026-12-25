@@ -1,10 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { createHmrPersistentState } from '#/utils/HMR/createHmrPersistentState';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type CrdtPersistenceMembershipConflictError } from '../errors/CrdtPersistenceMembershipConflictError';
-import { createCrdtPersistenceReplacementConflictError } from '../errors/CrdtPersistenceReplacementConflictError';
 import {
     createCrdtPersistenceRootLineageConflictError,
     type CrdtPersistenceRootLineageConflictError,
@@ -20,78 +17,36 @@ import {
     EMPTY_PERSISTENCE_AUTHORITY,
     type CrdtPersistenceAuthority,
 } from '../repositories/crdtPersistence/persistenceAuthorityModel';
-import { saveAllToIdb } from '../repositories/crdtPersistence/saveAllToIdb';
-import {
-    saveIncrementalsToIdb,
-    type SaveIncrementalsToIdbResult,
-} from '../repositories/crdtPersistence/saveIncrementalsToIdb';
+import { type SaveAllToIdbResult } from '../repositories/crdtPersistence/saveAllToIdb';
+import { type SaveIncrementalsToIdbResult } from '../repositories/crdtPersistence/saveIncrementalsToIdb';
 import { isBranchStateLockAvailable } from '../repositories/isBranchStateLockAvailable';
 
 import { branchTransitionHold } from './crdtBranching/branchTransitionHold';
 import { runWithBranchPersistenceLock } from './crdtBranching/runWithBranchPersistenceLock';
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
+import {
+    type AuthorityCheckResult,
+    type CrdtPersistenceDurableDisposition,
+    type CrdtPersistenceQueueState,
+    type FlushOutcome,
+    type PendingFullSnapshot,
+    type PersistenceAttempt,
+    type PersistStepOptions,
+} from './crdtPersistenceQueueTypes';
 import { CRDT_PROJECT_COMPACTION_THRESHOLD, crdtProjectCompactionState } from './crdtProjectCompactionState';
+import { crdtPendingChunkFlush } from './flushCrdtPendingChunks';
 import { getDurableDocumentIds } from './getDurableDocumentIds';
 import { getPersistenceMembershipConflict } from './getPersistenceMembershipConflict';
 import { getSortedDocumentIds } from './getSortedDocumentIds';
 import { inFlightProjectLoads } from './inFlightProjectLoads';
-import { saveDetachedBranchRoot, type DetachedRootTarget } from './saveDetachedBranchRoot';
+import { crdtFullSnapshotPersistence } from './persistCrdtFullSnapshot';
+import { persistDetachedCrdtRoot } from './persistDetachedCrdtRoot';
+import { type DetachedRootTarget } from './saveDetachedBranchRoot';
 import { sessionUndoWitnessStampPort } from './sessionUndoWitnessStampPort';
 import { whenProjectLoadsSettled } from './whenProjectLoadsSettled';
 
-type PendingIncrementalChunk = {
-    generation: number;
-    id: DocId;
-    chunk: Uint8Array;
-    inFlight: boolean;
-};
-
-type PendingFullSnapshot = {
-    generation: number;
-    bundle: DocumentBundle;
-    /** Absent on compatible HMR snapshots captured before explicit export frontiers. */
-    headsByDoc?: Map<DocId, string[]>;
-};
-
 const CRDT_PERSISTENCE_QUEUE_STATE_KEY = 'crdtDocument.persistenceQueue';
 const CRDT_PERSISTENCE_QUEUE_STATE_VERSION = 7;
-
-type CrdtPersistenceQueueState = {
-    version: number;
-    persistenceGeneration: number;
-    /**
-     * How many times the live project has been replaced by another one.
-     *
-     * Separate from the generation, which a load, a lineage transition or an
-     * HMR migration also bumps: a caller that has to tell "my project is gone"
-     * from "my queue moved on" can only read this.
-     */
-    replacementCount: number;
-    persistenceAbortController: AbortController;
-    operationTail: Promise<void>;
-    pendingChunks: PendingIncrementalChunk[];
-    pendingFullSnapshot: PendingFullSnapshot | null;
-    /** Progress of bytes retained by this queue, independent of native document handles and durable commit. */
-    exportFrontiers: Map<DocId, string[]>;
-    persistedBaseDocIds: Set<DocId>;
-    authority: CrdtPersistenceAuthority | null;
-    activeRootLineage: string;
-    nextRootLineage: string | null;
-    rootLineageTransitionFrom: string | null;
-    pendingRelabelFrom: string | null;
-    detachedTarget: DetachedRootTarget | null;
-    rootLineageConflict: CrdtPersistenceRootLineageConflictError | null;
-    replacementEpoch: string | null;
-    /**
-     * The authority the last committed save wrote, with the generation it
-     * belonged to. A project replacement has to know the exact authority its
-     * own bundle reached storage with, and the generation is what keeps a
-     * commit from a superseded generation out of that answer.
-     */
-    lastCommittedSave: { generation: number; authority: CrdtPersistenceAuthority } | null;
-    migrationReconciliationRequired: boolean;
-    migrationMembershipConflict: CrdtPersistenceMembershipConflictError | null;
-};
 
 function createInitialPersistenceQueueState(): CrdtPersistenceQueueState {
     return {
@@ -204,11 +159,6 @@ export type LoadCrdtPersistenceOperation = (input: {
     shouldCommit: () => boolean;
 }) => Promise<LoadCrdtPersistenceOperationResult>;
 
-type CrdtPersistenceDurableDisposition =
-    | { write: 'none' }
-    | { write: 'noop'; authority: CrdtPersistenceAuthority }
-    | { write: 'committed'; authority: CrdtPersistenceAuthority };
-
 export type CrdtPersistenceBarrierResult =
     | {
           status: 'settled';
@@ -228,10 +178,6 @@ export type CrdtPersistenceBarrierResult =
 export type CrdtPersistenceBarrierOperation = (input: {
     persistCurrentProject: (expectedRootHeads?: readonly string[]) => Promise<CrdtPersistenceBarrierResult>;
 }) => Promise<void>;
-
-type PersistenceAttempt = {
-    durable: CrdtPersistenceDurableDisposition;
-};
 
 function createPersistenceAttempt(): PersistenceAttempt {
     return { durable: { write: 'none' } };
@@ -690,11 +636,6 @@ function noOpPersistenceOperation(): Promise<void> {
     return Promise.resolve();
 }
 
-type AuthorityCheckResult =
-    | { kind: 'ready'; authority: CrdtPersistenceAuthority }
-    | { kind: 'detached'; snapshot: CrdtPersistenceSnapshot | null }
-    | { kind: 'superseded' };
-
 function isForeignDurableLineage(durableRootLineage: string): boolean {
     if (durableRootLineage === persistenceState.activeRootLineage) {
         return false;
@@ -742,123 +683,23 @@ async function ensureAuthorityOrDetached(generation: number, allowDetached: bool
     return { kind: 'ready', authority: durableAuthority };
 }
 
-type PersistStepOptions = {
-    generation: number;
-    settlePendingWrites: boolean;
-    attempt: PersistenceAttempt;
-    allowDetached: boolean;
+const detachedRootCallbacks = {
+    recordPersistenceCommit,
+    recordPersistenceNoop,
+    poisonRootLineageConflict,
+    settlePendingWritesBestEffort,
 };
 
-type DetachedSaveOutcome = Extract<
-    Awaited<ReturnType<typeof saveDetachedBranchRoot>>,
-    { status: 'reunited' | 'saved' }
->;
-
-function nextDetachedTargetForOutcome(result: DetachedSaveOutcome): DetachedRootTarget {
-    if (result.status === 'saved') {
-        return {
-            ...result.target,
-            notifiedDurableLineage: result.authority.rootLineage,
-        };
-    }
-    // Always keep detachedTarget set (even on a direct reunion where it was
-    // previously null): non-root docs in memory may be stale or missing
-    // compared to durable storage, so subsequent saves must keep merging only
-    // DOC_PREFIX_ROOT until this tab reloads or resets.
-    if (persistenceState.detachedTarget !== null) {
-        return {
-            ...persistenceState.detachedTarget,
-            notifiedDurableLineage: result.authority.rootLineage,
-        };
-    }
-    return {
-        branchId: persistenceState.activeRootLineage,
-        docId: `branch_${persistenceState.activeRootLineage}`,
-        branchName: persistenceState.activeRootLineage,
-        needsListRegistration: false,
-        wasCreated: false,
-        notifiedDurableLineage: result.authority.rootLineage,
-    };
-}
-
-function notifyDetachedSave(
-    result: Extract<DetachedSaveOutcome, { status: 'saved' }>,
-    previousNotified: string | null
-): void {
-    if (previousNotified === result.authority.rootLineage) {
-        return;
-    }
-    const message = result.target.wasCreated
-        ? `Another tab changed the active branch and removed this branch. Your edits here are being saved to "${result.target.branchName}".`
-        : `Another tab changed the active branch. Your edits here are being saved to "${result.target.branchName}".`;
-    notifyUser(message, 'warning');
-}
-
-async function applyDetachedSaveOutcome(
-    options: PersistStepOptions,
-    result: DetachedSaveOutcome,
-    previousNotified: string | null
-): Promise<void> {
-    persistenceState.authority = result.authority;
-    persistenceState.detachedTarget = nextDetachedTargetForOutcome(result);
-    persistenceState.nextRootLineage = null;
-    persistenceState.pendingRelabelFrom = null;
-    persistenceState.pendingChunks = [];
-    persistenceState.pendingFullSnapshot = null;
-    persistenceState.exportFrontiers.set(DOC_PREFIX_ROOT, result.mergedHeads);
-    if (result.wrote) {
-        recordPersistenceCommit(options.attempt, result.authority, options.generation);
-    } else {
-        recordPersistenceNoop(options.attempt, result.authority);
-    }
-    if (result.remoteBytesToMerge && options.generation === persistenceState.persistenceGeneration) {
-        await automergeRepository.mergeBundle(new Map([[DOC_PREFIX_ROOT, result.remoteBytesToMerge]]), {
-            shouldCommit: () => options.generation === persistenceState.persistenceGeneration,
-        });
-    }
-    if (result.status === 'saved') {
-        notifyDetachedSave(result, previousNotified);
-    }
-}
-
-async function persistDetachedRoot(
+function persistDetachedRoot(
     options: PersistStepOptions,
     initialSnapshot?: CrdtPersistenceSnapshot | null
 ): Promise<void> {
-    const durableLineage = initialSnapshot?.authority.rootLineage ?? persistenceState.authority?.rootLineage ?? '';
-    if (persistenceState.rootLineageTransitionFrom !== null || !options.allowDetached) {
-        throw poisonRootLineageConflict(persistenceState.activeRootLineage, durableLineage);
-    }
-    if (options.settlePendingWrites) {
-        settlePendingWritesBestEffort();
-    }
-    const localRoot = automergeRepository.getDoc(DOC_PREFIX_ROOT);
-    if (!localRoot) {
-        return;
-    }
-
-    const previousNotified = persistenceState.detachedTarget?.notifiedDurableLineage ?? null;
-    const result = await saveDetachedBranchRoot({
-        localRoot,
-        localBranchId: persistenceState.activeRootLineage,
-        expectedEpoch: persistenceState.authority?.epoch,
-        existingTarget: persistenceState.detachedTarget,
+    return persistDetachedCrdtRoot({
+        state: persistenceState,
+        options,
         initialSnapshot,
-        signal: persistenceState.persistenceAbortController.signal,
-        shouldCommit: () => options.generation === persistenceState.persistenceGeneration,
-        onTargetResolved: (target) => {
-            if (options.generation === persistenceState.persistenceGeneration) {
-                persistenceState.detachedTarget = target;
-            }
-        },
+        callbacks: detachedRootCallbacks,
     });
-    if (result.status === 'superseded' || options.generation !== persistenceState.persistenceGeneration) {
-        return;
-    }
-    if (result.status === 'unrecoverable-lineage-conflict') {
-        throw poisonRootLineageConflict(result.localRootLineage, result.durableRootLineage);
-    }
-    await applyDetachedSaveOutcome(options, result, previousNotified);
 }
 
 async function reconcileMigrationPersistenceSnapshot(generation: number): Promise<void> {
@@ -1088,12 +929,14 @@ async function persistIncrementalCrdtProject(options: PersistStepOptions): Promi
     }
     sessionUndoWitnessStampPort.stamp();
 
-    const captureResult = await captureAndFlushIncrementalChunks({
+    const captureResult = await crdtPendingChunkFlush.captureAndFlush({
+        state: persistenceState,
         generation: options.generation,
         identityEpoch: automergeRepository.getDocumentIdentityEpoch(),
         signal: persistenceState.persistenceAbortController.signal,
         attempt: options.attempt,
         allowDetached: options.allowDetached,
+        callbacks: persistenceFlushCallbacks,
     });
     if (captureResult.kind === 'detached') {
         await persistDetachedRoot(options, captureResult.snapshot);
@@ -1106,49 +949,6 @@ async function persistIncrementalCrdtProject(options: PersistStepOptions): Promi
     if (crdtProjectCompactionState.incrementalSaveCount >= CRDT_PROJECT_COMPACTION_THRESHOLD) {
         await compactCrdtProject(options);
     }
-}
-
-type FlushOutcome = { kind: 'done' } | { kind: 'detached'; snapshot: CrdtPersistenceSnapshot };
-
-async function captureAndFlushIncrementalChunks({
-    generation,
-    identityEpoch,
-    signal,
-    attempt,
-    allowDetached,
-}: {
-    generation: number;
-    identityEpoch: number;
-    signal: AbortSignal;
-    attempt: PersistenceAttempt;
-    allowDetached: boolean;
-}): Promise<FlushOutcome> {
-    const { exportFrontiers, pendingChunks } = persistenceState;
-    const captured = await automergeRepository
-        .capturePersistenceIncrementals(exportFrontiers, signal)
-        .catch((error: unknown) => {
-            if (signal.aborted || identityEpoch !== automergeRepository.getDocumentIdentityEpoch()) {
-                return [];
-            }
-            throw error;
-        });
-    const superseded = signal.aborted || generation !== persistenceState.persistenceGeneration;
-    if (superseded || identityEpoch !== automergeRepository.getDocumentIdentityEpoch()) {
-        if (attempt.durable.write === 'noop') {
-            attempt.durable = { write: 'none' };
-        }
-        if (superseded) {
-            return { kind: 'done' };
-        }
-        throw new Error('[CrdtPersistence] Document identity changed during incremental capture');
-    }
-    for (const { id, heads, chunk } of captured) {
-        if (chunk.length > 0) {
-            pendingChunks.push({ generation, id, chunk, inFlight: false });
-        }
-        exportFrontiers.set(id, heads);
-    }
-    return flushPendingChunks(generation, attempt, allowDetached);
 }
 
 async function flushBeforeCompaction(options: PersistStepOptions): Promise<{ ready: boolean; hadFailed: boolean }> {
@@ -1198,7 +998,7 @@ async function compactCrdtProject(options: PersistStepOptions): Promise<void> {
     if (options.generation !== persistenceState.persistenceGeneration) {
         return;
     }
-    if (failedSnapshot && areDocumentBundlesEqual(failedSnapshot.bundle, captured.bundle)) {
+    if (failedSnapshot && crdtFullSnapshotPersistence.areBundlesEqual(failedSnapshot.bundle, captured.bundle)) {
         return;
     }
 
@@ -1209,35 +1009,6 @@ async function compactCrdtProject(options: PersistStepOptions): Promise<void> {
     );
     if (result.kind === 'detached') {
         await persistDetachedRoot(options, result.snapshot);
-    }
-}
-
-async function flushPendingFullSnapshot(
-    generation: number,
-    attempt: PersistenceAttempt,
-    allowDetached: boolean
-): Promise<FlushOutcome> {
-    const pending = persistenceState.pendingFullSnapshot;
-    if (!pending || pending.generation !== generation) {
-        return { kind: 'done' };
-    }
-
-    if (!hasSameDocumentIds(pending.bundle, getActiveDocIds())) {
-        // An obsolete full bundle can contain a document removed since the
-        // failed attempt. Supersede it before retrying so a crash cannot leave
-        // the deleted document as the latest durable state.
-        persistenceState.exportFrontiers.clear();
-        persistenceState.pendingFullSnapshot = null;
-        return { kind: 'done' };
-    }
-
-    return persistFullSnapshot(pending, attempt, allowDetached);
-}
-
-function retainPendingFullSnapshot(pending: PendingFullSnapshot): void {
-    persistenceState.pendingFullSnapshot = pending;
-    if (pending.headsByDoc) {
-        persistenceState.exportFrontiers = new Map(pending.headsByDoc);
     }
 }
 
@@ -1277,299 +1048,60 @@ function detachedOutcomeFromCheck(authorityCheck: AuthorityCheckResult): FlushOu
     return null;
 }
 
-async function mergeFullSnapshotConflict({
-    expectedAuthority,
-    conflict,
-    currentPending,
-    allowDetached,
-}: {
-    expectedAuthority: CrdtPersistenceAuthority;
-    conflict: { authority: CrdtPersistenceAuthority; bundle: DocumentBundle };
-    currentPending: PendingFullSnapshot;
-    allowDetached: boolean;
-}): Promise<{ kind: 'outcome'; outcome: FlushOutcome } | { kind: 'retry'; pending: PendingFullSnapshot }> {
-    if (persistenceState.replacementEpoch !== null) {
-        throw createCrdtPersistenceReplacementConflictError({
-            expected: expectedAuthority,
-            actual: conflict.authority,
-        });
-    }
-    const detached = checkConflictDetachedOrMerge({ expectedAuthority, conflict, allowDetached });
-    if (detached) {
-        return { kind: 'outcome', outcome: detached };
-    }
-    assertSamePersistenceMembership(getActiveDocIds(), conflict.bundle);
-    await automergeRepository.mergeBundle(conflict.bundle, {
-        shouldCommit: () => currentPending.generation === persistenceState.persistenceGeneration,
-    });
-    if (currentPending.generation !== persistenceState.persistenceGeneration) {
-        return { kind: 'outcome', outcome: { kind: 'done' } };
-    }
-    const captured = await automergeRepository.capturePersistenceBundle();
-    if (currentPending.generation !== persistenceState.persistenceGeneration) {
-        return { kind: 'outcome', outcome: { kind: 'done' } };
-    }
-    persistenceState.authority = conflict.authority;
-    const updated = { ...currentPending, ...captured };
-    retainPendingFullSnapshot(updated);
-    return { kind: 'retry', pending: updated };
-}
+const persistenceFlushCallbacks = {
+    ensureAuthorityOrDetached,
+    checkConflictDetachedOrMerge,
+    detachedOutcomeFromCheck,
+    assertSamePersistenceMembership,
+    recordPersistenceCommit,
+    setCrdtPersistenceAuthority,
+    observeSupersededPersistenceCommit,
+    getActiveDocIds,
+};
 
-type FullSnapshotStepResult =
-    | { kind: 'committed' }
-    | { kind: 'outcome'; outcome: FlushOutcome }
-    | { kind: 'retry'; pending: PendingFullSnapshot };
-
-async function attemptPersistFullSnapshotStep({
-    currentPending,
-    attempt,
-    allowDetached,
-    generationSignal,
-}: {
-    currentPending: PendingFullSnapshot;
-    attempt: PersistenceAttempt;
-    allowDetached: boolean;
-    generationSignal: AbortSignal;
-}): Promise<FullSnapshotStepResult> {
-    const authorityCheck = await ensureAuthorityOrDetached(currentPending.generation, allowDetached);
-    const earlyOutcome = detachedOutcomeFromCheck(authorityCheck);
-    if (earlyOutcome || authorityCheck.kind !== 'ready') {
-        return { kind: 'outcome', outcome: earlyOutcome ?? { kind: 'done' } };
-    }
-    const expectedAuthority = authorityCheck.authority;
-    const result = await saveAllToIdb(currentPending.bundle, {
-        expectedAuthority,
-        nextEpoch: persistenceState.replacementEpoch ?? expectedAuthority.epoch,
-        nextRootLineage: persistenceState.nextRootLineage ?? expectedAuthority.rootLineage,
-        signal: generationSignal,
-    });
-    if (result.status === 'committed') {
-        recordPersistenceCommit(attempt, result.authority, currentPending.generation);
-    }
-    if (currentPending.generation !== persistenceState.persistenceGeneration) {
-        observeSupersededPersistenceCommit(result);
-        return { kind: 'outcome', outcome: { kind: 'done' } };
-    }
-    if (result.status === 'committed') {
-        setCrdtPersistenceAuthority(result.authority);
-        return { kind: 'committed' };
-    }
-    return mergeFullSnapshotConflict({
-        expectedAuthority,
-        conflict: result,
-        currentPending,
-        allowDetached,
-    });
-}
-
-/** Keep a serialized full bundle pending until its replace transaction commits. */
-async function persistFullSnapshot(
-    pending: PendingFullSnapshot,
-    attempt: PersistenceAttempt,
-    allowDetached: boolean
-): Promise<FlushOutcome> {
-    if (pending.generation !== persistenceState.persistenceGeneration) {
-        return { kind: 'done' };
-    }
-
-    const generationSignal = persistenceState.persistenceAbortController.signal;
-    let currentPending = pending;
-    retainPendingFullSnapshot(currentPending);
-
-    try {
-        while (currentPending.generation === persistenceState.persistenceGeneration) {
-            const step = await attemptPersistFullSnapshotStep({
-                currentPending,
-                attempt,
-                allowDetached,
-                generationSignal,
-            });
-            if (step.kind === 'outcome') {
-                return step.outcome;
-            }
-            if (step.kind === 'committed') {
-                break;
-            }
-            currentPending = step.pending;
-        }
-    } catch (error: unknown) {
-        if (pending.generation !== persistenceState.persistenceGeneration && generationSignal.aborted) {
-            return { kind: 'done' };
-        }
-        if (pending.generation === persistenceState.persistenceGeneration) {
-            persistenceState.pendingFullSnapshot = currentPending;
-        }
-        throw error;
-    }
-
-    completePendingFullSnapshot(currentPending);
-    return { kind: 'done' };
-}
-
-function completePendingFullSnapshot(currentPending: PendingFullSnapshot): void {
-    if (
-        currentPending.generation === persistenceState.persistenceGeneration &&
-        persistenceState.pendingFullSnapshot === currentPending
-    ) {
-        persistenceState.pendingFullSnapshot = null;
-        persistenceState.persistedBaseDocIds.clear();
-        for (const id of currentPending.bundle.keys()) {
-            persistenceState.persistedBaseDocIds.add(id);
-        }
-        crdtProjectCompactionState.incrementalSaveCount = 0;
-    }
-}
-
-function areDocumentBundlesEqual(left: DocumentBundle, right: DocumentBundle): boolean {
-    if (left.size !== right.size) {
-        return false;
-    }
-
-    for (const [id, leftBytes] of left) {
-        const rightBytes = right.get(id);
-        if (!rightBytes || leftBytes.length !== rightBytes.length) {
-            return false;
-        }
-        for (let index = 0; index < leftBytes.length; index++) {
-            if (leftBytes[index] !== rightBytes[index]) {
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
-
-async function mergeChunkFlushConflict({
-    generation,
-    chunks,
-    expectedAuthority,
-    conflict,
-    allowDetached,
-}: {
-    generation: number;
-    chunks: readonly PendingIncrementalChunk[];
-    expectedAuthority: CrdtPersistenceAuthority;
-    conflict: Extract<SaveIncrementalsToIdbResult, { status: 'conflict' }>;
-    allowDetached: boolean;
-}): Promise<FlushOutcome | null> {
-    const detached = checkConflictDetachedOrMerge({ expectedAuthority, conflict, allowDetached });
-    if (detached) {
-        return detached;
-    }
-    const localDocumentIds = new Set(getActiveDocIds());
-    for (const { id } of chunks) {
-        localDocumentIds.add(id);
-    }
-    assertSamePersistenceMembership(localDocumentIds, conflict.bundle);
-    await automergeRepository.mergeBundle(conflict.bundle, {
-        shouldCommit: () => generation === persistenceState.persistenceGeneration,
-    });
-    if (generation !== persistenceState.persistenceGeneration) {
-        return { kind: 'done' };
-    }
-    persistenceState.authority = conflict.authority;
-    return null;
-}
-
-async function runChunkFlushLoop({
-    generation,
-    chunks,
-    attempt,
-    allowDetached,
-}: {
-    generation: number;
-    chunks: readonly PendingIncrementalChunk[];
-    attempt: PersistenceAttempt;
-    allowDetached: boolean;
-}): Promise<FlushOutcome | 'committed'> {
-    const generationSignal = persistenceState.persistenceAbortController.signal;
-    while (generation === persistenceState.persistenceGeneration) {
-        const authorityCheck = await ensureAuthorityOrDetached(generation, allowDetached);
-        const earlyOutcome = detachedOutcomeFromCheck(authorityCheck);
-        if (earlyOutcome || authorityCheck.kind !== 'ready') {
-            return earlyOutcome ?? { kind: 'done' };
-        }
-        const expectedAuthority = authorityCheck.authority;
-        const result: SaveIncrementalsToIdbResult = await saveIncrementalsToIdb(
-            chunks.map(({ id, chunk }) => ({ id, chunk })),
-            { expectedAuthority, signal: generationSignal }
-        );
-        if (result.status === 'committed') {
-            recordPersistenceCommit(attempt, result.authority, generation);
-        }
-        if (generation !== persistenceState.persistenceGeneration) {
-            observeSupersededPersistenceCommit(result);
-            return { kind: 'done' };
-        }
-        if (result.status === 'committed') {
-            setCrdtPersistenceAuthority(result.authority);
-            return 'committed';
-        }
-        const conflictOutcome = await mergeChunkFlushConflict({
-            generation,
-            chunks,
-            expectedAuthority,
-            conflict: result,
-            allowDetached,
-        });
-        if (conflictOutcome) {
-            return conflictOutcome;
-        }
-    }
-    return { kind: 'done' };
-}
-
-async function flushPendingChunks(
+function flushPendingFullSnapshot(
     generation: number,
     attempt: PersistenceAttempt,
     allowDetached: boolean
 ): Promise<FlushOutcome> {
-    prunePendingChunks(generation);
-    const chunks = persistenceState.pendingChunks.filter(
-        (pending) => pending.generation === generation && !pending.inFlight
-    );
-    if (chunks.length === 0) {
-        return { kind: 'done' };
-    }
-    for (const pending of chunks) {
-        pending.inFlight = true;
-    }
-
-    const generationSignal = persistenceState.persistenceAbortController.signal;
-    try {
-        const outcome = await runChunkFlushLoop({ generation, chunks, attempt, allowDetached });
-        if (outcome !== 'committed') {
-            return outcome;
-        }
-    } catch (error) {
-        if (generation !== persistenceState.persistenceGeneration && generationSignal.aborted) {
-            return { kind: 'done' };
-        }
-        throw error;
-    } finally {
-        for (const pending of chunks) {
-            pending.inFlight = false;
-            if (pending.generation !== persistenceState.persistenceGeneration) {
-                removePendingChunk(pending);
-            }
-        }
-    }
-
-    if (generation !== persistenceState.persistenceGeneration) {
-        return { kind: 'done' };
-    }
-    for (const pending of chunks) {
-        removePendingChunk(pending);
-    }
-    // Every chunk in the atomic transaction is non-empty and committed here.
-    crdtProjectCompactionState.incrementalSaveCount += chunks.length;
-    return { kind: 'done' };
+    return crdtFullSnapshotPersistence.flushPending({
+        state: persistenceState,
+        generation,
+        attempt,
+        allowDetached,
+        callbacks: persistenceFlushCallbacks,
+    });
 }
 
-function observeSupersededPersistenceCommit(
-    result: SaveIncrementalsToIdbResult | Awaited<ReturnType<typeof saveAllToIdb>>
-): void {
+function persistFullSnapshot(
+    pending: PendingFullSnapshot,
+    attempt: PersistenceAttempt,
+    allowDetached: boolean
+): Promise<FlushOutcome> {
+    return crdtFullSnapshotPersistence.persist({
+        state: persistenceState,
+        pending,
+        attempt,
+        allowDetached,
+        callbacks: persistenceFlushCallbacks,
+    });
+}
+
+function flushPendingChunks(
+    generation: number,
+    attempt: PersistenceAttempt,
+    allowDetached: boolean
+): Promise<FlushOutcome> {
+    return crdtPendingChunkFlush.flush({
+        state: persistenceState,
+        generation,
+        attempt,
+        allowDetached,
+        callbacks: persistenceFlushCallbacks,
+    });
+}
+
+function observeSupersededPersistenceCommit(result: SaveIncrementalsToIdbResult | SaveAllToIdbResult): void {
     if (result.status !== 'committed' || persistenceState.rootLineageTransitionFrom === null) {
         return;
     }
@@ -1587,17 +1119,6 @@ function observeSupersededPersistenceCommit(
     }
 }
 
-function prunePendingChunks(generation: number): void {
-    const activeDocIds = new Set(automergeRepository.getDocIds());
-    for (let index = persistenceState.pendingChunks.length - 1; index >= 0; index--) {
-        const pending = persistenceState.pendingChunks[index];
-        if (pending && pending.generation === generation && !pending.inFlight && !activeDocIds.has(pending.id)) {
-            persistenceState.pendingChunks.splice(index, 1);
-            persistenceState.exportFrontiers.delete(pending.id);
-        }
-    }
-}
-
 function getActiveDocIds(): DocId[] {
     return getSortedDocumentIds(automergeRepository.getDocIds());
 }
@@ -1608,21 +1129,6 @@ function hasPersistedDocumentShapeChanged(activeDocIds: DocId[]): boolean {
     }
 
     return activeDocIds.some((id) => !persistenceState.persistedBaseDocIds.has(id));
-}
-
-function hasSameDocumentIds(bundle: DocumentBundle, docIds: DocId[]): boolean {
-    if (bundle.size !== docIds.length) {
-        return false;
-    }
-
-    return docIds.every((id) => bundle.has(id));
-}
-
-function removePendingChunk(pending: PendingIncrementalChunk): void {
-    const index = persistenceState.pendingChunks.indexOf(pending);
-    if (index >= 0) {
-        persistenceState.pendingChunks.splice(index, 1);
-    }
 }
 
 export const crdtPersistenceQueueCoordinator = Object.freeze({

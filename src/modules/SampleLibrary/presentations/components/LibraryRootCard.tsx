@@ -46,7 +46,7 @@ export const LibraryRootCard = ({
             tabIndex={0}
             aria-pressed={isActive}
             aria-label={`Library folder ${root.name}, ${statusText}`}
-            className={`flex items-center gap-2 px-2 py-1.5 rounded-md border cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan/60 ${
+            className={`flex items-center gap-2 px-2 py-1.5 rounded-md border cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
                 isActive ? 'border-white/10 bg-white/[0.06]' : 'border-transparent hover:bg-white/[0.03]'
             }`}
             onClick={onSelect}

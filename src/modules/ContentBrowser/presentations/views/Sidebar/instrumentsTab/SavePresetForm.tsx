@@ -50,7 +50,7 @@ function SavePresetFields({
                     placeholder="Preset name…"
                     value={name}
                     onChange={(event) => onNameChange(event.target.value)}
-                    className="h-7 text-xs flex-1 bg-surface-default border-border/50 focus-visible:border-border/80"
+                    className="h-7 text-xs flex-1 bg-surface-default border-border/50 focus-visible:border-border"
                     onKeyDown={(event) => {
                         if (event.nativeEvent.isComposing) {
                             return;
@@ -64,7 +64,7 @@ function SavePresetFields({
                 <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="h-7 w-7 hover:bg-surface-overlay"
+                    className="h-7 w-7 hover:bg-accent"
                     onClick={onCancel}
                     aria-label="Cancel"
                 >
@@ -76,7 +76,7 @@ function SavePresetFields({
                     value={category}
                     onChange={(event) => onCategoryChange(event.target.value as SoundPresetCategory)}
                     tone="inset"
-                    className="flex-1 px-1 text-[11px] h-7 bg-surface-default"
+                    className="flex-1 text-[11px] h-7"
                 >
                     {PRESET_CATEGORIES.map((presetCategory) => (
                         <option key={presetCategory} value={presetCategory}>

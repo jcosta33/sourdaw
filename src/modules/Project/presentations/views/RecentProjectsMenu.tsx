@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 
 import { DawKeycap } from '#/components/daw/DawKeycap';
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import {
     DropdownMenu,
@@ -202,7 +201,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     loop
                     sideOffset={4}
                     aria-label="Project menu"
-                    className="w-64 max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain rounded-md border border-border bg-surface-overlay p-0 py-1 shadow-lg"
+                    className="w-64 max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain p-0 py-1"
                 >
                     {/* ── Create ── */}
                     <DropdownMenuItem className={ITEM_CLASS} data-testid="menu-new-project" onSelect={handleNewProject}>
@@ -223,22 +222,18 @@ export const RecentProjectsMenu = (): ReactElement => {
                     <DropdownMenuSeparator className={SEPARATOR_CLASS} />
 
                     {/* ── Save & Export ── */}
-                    <DropdownMenuItem className={cn(ITEM_CLASS, 'justify-between')} onSelect={handleSave}>
-                        <Row as="span" gap={2}>
-                            <Save className="size-3 text-muted-foreground" aria-hidden="true" />
-                            Save
-                        </Row>
-                        <DawKeycap compact className="border-transparent bg-transparent px-0 text-muted-foreground/60">
+                    <DropdownMenuItem className={ITEM_CLASS} onSelect={handleSave}>
+                        <Save className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span>Save</span>
+                        <DawKeycap compact className="ml-auto h-4 border-transparent bg-transparent px-0 py-0">
                             ⌘S
                         </DawKeycap>
                     </DropdownMenuItem>
 
-                    <DropdownMenuItem className={cn(ITEM_CLASS, 'justify-between')} onSelect={handleExportAudio}>
-                        <Row as="span" gap={2}>
-                            <Music className="size-3 text-muted-foreground" aria-hidden="true" />
-                            Export Audio…
-                        </Row>
-                        <DawKeycap compact className="border-transparent bg-transparent px-0 text-muted-foreground/60">
+                    <DropdownMenuItem className={ITEM_CLASS} onSelect={handleExportAudio}>
+                        <Music className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span>Export Audio…</span>
+                        <DawKeycap compact className="ml-auto h-4 border-transparent bg-transparent px-0 py-0">
                             ⌘⇧E
                         </DawKeycap>
                     </DropdownMenuItem>

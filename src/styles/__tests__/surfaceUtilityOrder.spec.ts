@@ -25,7 +25,13 @@ const surfaces = [
     ['daw-readout-well', 'recoloured'],
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
+    // A select's chevron draws no fill or border, so every colour class on the select still applies.
+    ['daw-select-chevron', 'fullyRecoloured'],
     ['daw-flush', 'shadowOnly'],
+    // Forced colours draw the foot of a selected item; a border colour class on the same element still wins.
+    ['daw-forced-on', 'fullyRecoloured'],
+    // The focus outline is drawn inside the edge.
+    ['daw-forced-focus', 'fixed'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
     ['daw-header-band', 'fixed'],
@@ -138,6 +144,17 @@ describe('surface utility order', () => {
         expect(properties.length).toBeGreaterThan(0);
         expect(properties.filter((property) => !property.startsWith('--'))).toEqual([]);
     });
+
+    // Forced colours drop a background image, so a sheet's gradient needs a solid colour beneath it.
+    it.each(['daw-panel-surface', 'daw-floating-surface', 'daw-header-band'])(
+        'keeps %s opaque under its gradient',
+        (utility) => {
+            const body = new RegExp(`^@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'mu').exec(mainStylesheet)?.[1] ?? '';
+            const background = /background:\s*([^;]+);/u.exec(body)?.[1] ?? '';
+
+            expect(background.trimEnd()).toMatch(/,\s*var\(--surface-base\)$/u);
+        }
+    );
 
     it.each(surfaces)(
         'settles %s against background, shadow, border and top-border colour classes',

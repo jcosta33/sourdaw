@@ -6,10 +6,7 @@ import { cn } from '#/utils/Styles/cn';
 type DawMenuSectionLabelProps = HTMLAttributes<HTMLParagraphElement>;
 
 export const DawMenuSectionLabel = ({ className, children, ...props }: DawMenuSectionLabelProps): ReactElement => (
-    <p
-        className={cn('px-3 py-1 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground', className)}
-        {...props}
-    >
+    <p className={cn('px-3 py-1 text-caption font-medium text-text-tertiary', className)} {...props}>
         {children}
     </p>
 );
@@ -17,13 +14,28 @@ export const DawMenuSectionLabel = ({ className, children, ...props }: DawMenuSe
 type DawMenuSeparatorProps = HTMLAttributes<HTMLDivElement>;
 
 export const DawMenuSeparator = ({ className, ...props }: DawMenuSeparatorProps): ReactElement => (
-    <div className={cn('mx-2 my-1 border-t border-border/30', className)} {...props} />
+    <div
+        className={cn('mx-1 my-0.5 border-t border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]', className)}
+        {...props}
+    />
 );
 
-type DawMenuMutedRowProps = HTMLAttributes<HTMLDivElement>;
+type DawMenuMutedRowProps = HTMLAttributes<HTMLDivElement> & {
+    tone?: 'muted' | 'strong';
+};
 
-export const DawMenuMutedRow = ({ className, children, ...props }: DawMenuMutedRowProps): ReactElement => (
-    <div className={cn('px-3 py-1 text-[10px] text-muted-foreground', className)} {...props}>
+const MUTED_ROW_TONE_CLASS_NAMES: Record<NonNullable<DawMenuMutedRowProps['tone']>, string> = {
+    muted: 'text-text-tertiary',
+    strong: 'flex items-center gap-1 font-medium text-text-tertiary',
+};
+
+export const DawMenuMutedRow = ({
+    tone = 'muted',
+    className,
+    children,
+    ...props
+}: DawMenuMutedRowProps): ReactElement => (
+    <div className={cn('px-2 py-1 text-caption', MUTED_ROW_TONE_CLASS_NAMES[tone], className)} {...props}>
         {children}
     </div>
 );
@@ -35,7 +47,7 @@ type DawMenuDisabledRowProps = HTMLAttributes<HTMLDivElement> & {
 export const DawMenuDisabledRow = ({ icon, className, children, ...props }: DawMenuDisabledRowProps): ReactElement => (
     <Row gap={2} className={cn('cursor-not-allowed px-3 py-2 opacity-50', className)} aria-disabled="true" {...props}>
         {icon}
-        <span className="text-[10px] text-muted-foreground">{children}</span>
+        <span className="text-caption text-text-tertiary">{children}</span>
     </Row>
 );
 
@@ -77,7 +89,7 @@ export const DawMenuButton = ({
             <span className="truncate">{children}</span>
         </Row>
         {(trailingContent ?? shortcut) ? (
-            <span className="pl-4 text-[10px] text-muted-foreground">{trailingContent ?? shortcut}</span>
+            <span className="pl-4 text-caption text-text-tertiary">{trailingContent ?? shortcut}</span>
         ) : null}
     </Row>
 );

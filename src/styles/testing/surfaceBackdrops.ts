@@ -35,10 +35,19 @@ const TOP_TO_BOTTOM = new RegExp(
 
 const RGBA = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/u;
 
-/** A `var()` of an opaque hex or a translucent token, or either written out. */
-export function readColour(theme: Theme, value: string): Colour {
+/**
+ * A `var()` of an opaque hex, a translucent token, or either written out. `transparent` throws unless the caller
+ * names the token it expects to be transparent: an unexpected one would otherwise pass as adding nothing.
+ */
+export function readColour(theme: Theme, value: string, transparentTokens: readonly string[] = []): Colour {
     const token = /^var\((--[\w-]+)\)$/u.exec(value)?.[1];
     const written = token === undefined ? value : readThemeToken(theme, token);
+    if (written === 'transparent') {
+        if (token === undefined || !transparentTokens.includes(token)) {
+            throw new Error(`${value} is transparent, which no caller expects here`);
+        }
+        return { hex: '#000000', alpha: 0 };
+    }
     if (/^#[\da-f]{6}$/iu.test(written)) {
         return { hex: written, alpha: 1 };
     }
@@ -50,21 +59,24 @@ export function readColour(theme: Theme, value: string): Colour {
     return { hex: `#${hex}`, alpha: Number(alpha) };
 }
 
-function readLayer(theme: Theme, layer: string): Layer {
+function readLayer(theme: Theme, layer: string, transparentTokens: readonly string[]): Layer {
     const flat = FLAT.exec(layer)?.[1];
     if (flat !== undefined) {
-        const colour = readColour(theme, flat);
+        const colour = readColour(theme, flat, transparentTokens);
         return [colour, colour];
     }
     const [, top, bottom] = TOP_TO_BOTTOM.exec(layer) ?? [];
     if (top === undefined || bottom === undefined) {
         throw new Error(`Expected a flat colour or a two-stop top-to-bottom gradient, not ${layer}`);
     }
-    return [readColour(theme, top), readColour(theme, bottom)];
+    return [readColour(theme, top, transparentTokens), readColour(theme, bottom, transparentTokens)];
 }
 
-/** The composited colour at the top and at the bottom; in between it moves in a straight line. */
-export function surfaceBackdrops(theme: Theme, utility: string): string[] {
+/**
+ * The composited colour at the top and at the bottom; in between it moves in a straight line.
+ * `transparentTokens` names the tokens the caller expects to be transparent in this theme.
+ */
+export function surfaceBackdrops(theme: Theme, utility: string, transparentTokens: readonly string[] = []): string[] {
     const background = /(?:^|;)\s*background\s*:\s*([^;]+);/u.exec(gradientUtilities.get(utility) ?? '')?.[1];
     if (background === undefined) {
         throw new Error(`main.css has no ${utility} utility with a gradient background`);
@@ -73,7 +85,7 @@ export function surfaceBackdrops(theme: Theme, utility: string): string[] {
     const layers = background
         .trim()
         .split(/,\s*(?=linear-gradient\(|var\(--[\w-]+\)$)/u)
-        .map((layer) => readLayer(theme, layer.trim()));
+        .map((layer) => readLayer(theme, layer.trim(), transparentTokens));
     const [base, ...overlays] = layers.toReversed();
     if (base === undefined || base.some((colour) => colour.alpha !== 1)) {
         throw new Error(`The bottom layer of ${utility} is not opaque`);
