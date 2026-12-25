@@ -131,6 +131,15 @@ pub(crate) fn owe_reattach(holds: impl IntoIterator<Item = AttachHold>, since: R
     }
 }
 
+/// Drop an owed debt without counting a release or raising a wake.
+///
+/// Used when retiring a stalled engine cancels its pending
+/// [`AttachHold::RenderStall`] debt so it does not carry over to a
+/// replacement engine.
+pub(crate) fn clear_owed_hold(hold: AttachHold) {
+    wake_state().owed[hold.slot()] = false;
+}
+
 /// Owe a re-attach to command-ring room, which is due at once.
 ///
 /// The room an attach found missing frees as the callback drains, and that

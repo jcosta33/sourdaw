@@ -1112,6 +1112,9 @@ mod tests {
         assert!(locked_or_poisoned(&state.engine_plugins).is_empty());
         assert!(events.try_recv().is_err());
 
+        note_hold_released(AttachHold::RenderStall);
+        worker.assert_no_pass_within(Duration::from_millis(50));
+
         raise_reattach_wake();
         worker.wait_for_pass();
         assert!(events.try_recv().is_err());
