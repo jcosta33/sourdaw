@@ -33,7 +33,12 @@ export const LfoDisplay = ({ shape, rate }: { shape: number; rate: number }): Re
                 FORCED_EDGE_CLASS_NAME
             )}
         >
-            <canvas ref={canvasRef} role="img" aria-label={`LFO wave, ${name}`} className="absolute inset-0 size-full" />
+            <canvas
+                ref={canvasRef}
+                role="img"
+                aria-label={`LFO wave, ${name}`}
+                className="absolute inset-0 size-full"
+            />
             <span className="pointer-events-none absolute top-[9px] left-3 text-[11px] leading-[14px] whitespace-nowrap text-device-fermenter">
                 {name}
             </span>

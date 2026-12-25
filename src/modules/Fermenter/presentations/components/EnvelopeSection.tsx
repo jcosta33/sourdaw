@@ -49,10 +49,7 @@ type EnvelopeSectionProps = {
 };
 
 /** A stored value that is no number is shown as the parameter's default. */
-function readableSettings(
-    keys: typeof AMP_KEYS | typeof FILTER_KEYS,
-    stored: EnvelopeSettings
-): EnvelopeSettings {
+function readableSettings(keys: typeof AMP_KEYS | typeof FILTER_KEYS, stored: EnvelopeSettings): EnvelopeSettings {
     const read = (stage: EnvelopeStage): number =>
         Number.isFinite(stored[stage]) ? stored[stage] : fermenterParamDefault(keys[stage]);
 

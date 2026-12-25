@@ -30,7 +30,13 @@ describe("the engines' dimmed controls", () => {
             'fmModAmount',
             1.01,
         ],
-        ['Additive tilt', { oscEngine: 5, additivePartials: 2 }, 'Tilt needs at least 3 partials.', 'additiveTilt', 0.1],
+        [
+            'Additive tilt',
+            { oscEngine: 5, additivePartials: 2 },
+            'Tilt needs at least 3 partials.',
+            'additiveTilt',
+            0.1,
+        ],
         [
             'Additive odd emphasis',
             { oscEngine: 5, additivePartials: 1 },
