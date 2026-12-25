@@ -34,6 +34,60 @@ function resolveExistingBackupBranch({
     return backupBranch;
 }
 
+function isLeavingActiveBranch({
+    branchId,
+    activeBranchChanged,
+    previousActiveBranchId,
+    backupActiveBranchId,
+    nextActiveBranchId,
+}: {
+    branchId: string;
+    activeBranchChanged: boolean;
+    previousActiveBranchId: string;
+    backupActiveBranchId: string;
+    nextActiveBranchId: string;
+}): boolean {
+    if (!activeBranchChanged || nextActiveBranchId === branchId) {
+        return false;
+    }
+    return branchId === previousActiveBranchId || branchId === backupActiveBranchId;
+}
+
+function shouldIncludeNewBranch({
+    prevBranch,
+    nextBranch,
+    nextActiveBranchId,
+}: {
+    prevBranch: BranchRecord | undefined;
+    nextBranch: BranchRecord;
+    nextActiveBranchId: string;
+}): boolean {
+    if (prevBranch === undefined || nextBranch.branchId === nextActiveBranchId) {
+        return true;
+    }
+    return canonicalJson(prevBranch) !== canonicalJson(nextBranch);
+}
+
+function resolveNextActiveBranchId({
+    activeBranchChanged,
+    backupActiveBranchId,
+    nextActiveBranchId,
+    branches,
+}: {
+    activeBranchChanged: boolean;
+    backupActiveBranchId: string;
+    nextActiveBranchId: string;
+    branches: readonly BranchRecord[];
+}): string {
+    if (activeBranchChanged) {
+        return nextActiveBranchId;
+    }
+    if (branches.some((branch) => branch.branchId === backupActiveBranchId)) {
+        return backupActiveBranchId;
+    }
+    return nextActiveBranchId;
+}
+
 /**
  * Reconcile an own-session backup with a local branch-state commit.
  *
@@ -59,10 +113,13 @@ function applyLocalCommitToSessionBackup({
     for (const branch of backup.branches) {
         const nextBranch = nextById.get(branch.branchId);
         if (nextBranch !== undefined) {
-            const leavingActiveBranch =
-                activeBranchChanged &&
-                (branch.branchId === previous.activeBranchId || branch.branchId === backup.activeBranchId) &&
-                next.activeBranchId !== branch.branchId;
+            const leavingActiveBranch = isLeavingActiveBranch({
+                branchId: branch.branchId,
+                activeBranchChanged,
+                previousActiveBranchId: previous.activeBranchId,
+                backupActiveBranchId: backup.activeBranchId,
+                nextActiveBranchId: next.activeBranchId,
+            });
             nextBackupBranches.push(
                 resolveExistingBackupBranch({
                     backupBranch: branch,
@@ -84,23 +141,17 @@ function applyLocalCommitToSessionBackup({
             continue;
         }
         const prevBranch = prevById.get(nextBranch.branchId);
-        if (
-            prevBranch === undefined ||
-            nextBranch.branchId === next.activeBranchId ||
-            canonicalJson(prevBranch) !== canonicalJson(nextBranch)
-        ) {
+        if (shouldIncludeNewBranch({ prevBranch, nextBranch, nextActiveBranchId: next.activeBranchId })) {
             nextBackupBranches.push(nextBranch);
         }
     }
 
-    let activeBranchId: string;
-    if (activeBranchChanged) {
-        activeBranchId = next.activeBranchId;
-    } else if (nextBackupBranches.some((branch) => branch.branchId === backup.activeBranchId)) {
-        activeBranchId = backup.activeBranchId;
-    } else {
-        activeBranchId = next.activeBranchId;
-    }
+    const activeBranchId = resolveNextActiveBranchId({
+        activeBranchChanged,
+        backupActiveBranchId: backup.activeBranchId,
+        nextActiveBranchId: next.activeBranchId,
+        branches: nextBackupBranches,
+    });
 
     return {
         branches: nextBackupBranches,

@@ -49,22 +49,24 @@ function applyDetachedBranchRegistration({
         return { status: 'committed', revision: envelope.revision };
     }
 
-    const nextCurrent = inCurrent
-        ? envelope.current
-        : {
-              ...envelope.current,
-              branches: [...envelope.current.branches, record],
-          };
-    const nextSession =
-        envelope.session === null || inBackup
-            ? envelope.session
-            : {
-                  ...envelope.session,
-                  backup: {
-                      ...envelope.session.backup,
-                      branches: [...envelope.session.backup.branches, record],
-                  },
-              };
+    let nextCurrent = envelope.current;
+    if (!inCurrent) {
+        nextCurrent = {
+            ...envelope.current,
+            branches: [...envelope.current.branches, record],
+        };
+    }
+
+    let nextSession = envelope.session;
+    if (envelope.session !== null && !inBackup) {
+        nextSession = {
+            ...envelope.session,
+            backup: {
+                ...envelope.session.backup,
+                branches: [...envelope.session.backup.branches, record],
+            },
+        };
+    }
     const next = advance(envelope, {
         current: nextCurrent,
         session: nextSession,
