@@ -9,6 +9,7 @@ import { GlutenPickOne } from '../components/GlutenPickOne';
 import { formatSpokenMilliseconds, formatValue } from '../helpers/formatGlutenValue';
 import { characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
+import { keepFocusInDeviceWindow } from '../helpers/keepFocusInDeviceWindow';
 
 import { GlutenDiodeControls } from './GlutenDiodeControls';
 import { GlutenFetControls } from './GlutenFetControls';
@@ -94,7 +95,8 @@ export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; pat
                                             {heading}
                                         </div>
                                     )}
-                                    <div className={LINE_CLASS_NAME}>
+                                    {/* A type that stops running takes its controls with it. */}
+                                    <div ref={keepFocusInDeviceWindow} className={LINE_CLASS_NAME}>
                                         <Controls deviceId={deviceId} patch={patch} />
                                     </div>
                                 </GlutenDividedGroup>

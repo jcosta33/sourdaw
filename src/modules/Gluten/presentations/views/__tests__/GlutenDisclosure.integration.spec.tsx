@@ -1,3 +1,5 @@
+import { type ReactNode } from 'react';
+
 import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -43,6 +45,7 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
 import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
@@ -122,6 +125,16 @@ function rawTrack(): Track {
         throw new Error('Expected the committed Gluten track');
     }
     return track;
+}
+
+// The attributes by which the app knows a device window. The window itself belongs to WorkspaceShell, whose spec
+// covers closing it.
+function DeviceWindow({ children }: { children: ReactNode }) {
+    return (
+        <div role="dialog" aria-label="Gluten" aria-modal="false" data-device-editor="" tabIndex={-1}>
+            {children}
+        </div>
+    );
 }
 
 function registerHandlers(): void {
@@ -540,12 +553,15 @@ describe('Gluten complete editor through the real project action', () => {
         expect(updateDeviceParam).not.toHaveBeenCalled();
     });
 
-    async function renderWithSavedStage(blend: { blendTopology: number; blendAmount: number }): Promise<void> {
+    async function renderWithSavedStage(
+        blend: { blendTopology: number; blendAmount: number },
+        options?: { wrapper: typeof DeviceWindow }
+    ): Promise<void> {
         for (const [paramId, value] of Object.entries(blend)) {
             await executeUserAppAction({ type: 'setDeviceParameter', payload: { deviceId: 'a', paramId, value } });
         }
         clearUndoHistory();
-        render(<GlutenPanel deviceId="a" />);
+        render(<GlutenPanel deviceId="a" />, options);
     }
 
     function savedStage(): Record<string, unknown> {
@@ -579,6 +595,103 @@ describe('Gluten complete editor through the real project action', () => {
         expect(thenInto()).toHaveDisplayValue('Nothing');
         expect(undoHistoryStore.value?.past).toHaveLength(0);
     });
+
+    async function raiseStageInDeviceWindow(): Promise<void> {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 }, { wrapper: DeviceWindow });
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'fet' } });
+        });
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
+    }
+
+    it('hands the focus to the device window when an undo takes the focused amount away', async () => {
+        await raiseStageInDeviceWindow();
+        screen.getByRole('spinbutton', { name: 'Second stage amount' }).focus();
+
+        await act(() => undo());
+
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(screen.getByRole('dialog', { name: 'Gluten' })).toHaveFocus();
+        // The check the window's keyboard undo and redo make on the focused element.
+        expect(isDeviceEditorControlTarget(document.activeElement)).toBe(true);
+    });
+
+    it('leaves the focus where it is when an undo takes away an amount that does not hold it', async () => {
+        await raiseStageInDeviceWindow();
+        const threshold = screen.getByRole('slider', { name: 'Threshold' });
+        threshold.focus();
+        // React puts the focus back on a control that outlives the change, so the end state alone would not show the
+        // window having taken it.
+        const windowTookFocus = vi.fn();
+        screen.getByRole('dialog', { name: 'Gluten' }).addEventListener('focus', windowTookFocus);
+
+        await act(() => undo());
+
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(windowTookFocus).not.toHaveBeenCalled();
+        expect(threshold).toHaveFocus();
+    });
+
+    // FET comes in as the first stage from its card, or as the second from the menu. Either way its own group of
+    // controls appears, and undo takes the group away again.
+    const WAYS_TO_BRING_IN_FET = [
+        {
+            stage: 'first',
+            groupName: 'Primary — FET',
+            choose: () => fireEvent.click(screen.getByRole('button', { name: 'FET' })),
+            saved: { topology: 2 },
+        },
+        {
+            stage: 'second',
+            groupName: 'Stage two — FET',
+            choose: () => fireEvent.change(thenInto(), { target: { value: 'fet' } }),
+            saved: { blendTopology: 2 },
+        },
+    ];
+
+    async function bringInFetInDeviceWindow({ choose, saved }: (typeof WAYS_TO_BRING_IN_FET)[number]): Promise<void> {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 }, { wrapper: DeviceWindow });
+        openSection('Advanced');
+        await act(async () => {
+            choose();
+        });
+        await waitFor(() => expect(rawTrack().devices[0]!.parameterValues).toMatchObject(saved));
+    }
+
+    it.each(WAYS_TO_BRING_IN_FET)(
+        'hands the focus to the device window when an undo takes away the focused $stage stage’s controls',
+        async (way) => {
+            await bringInFetInDeviceWindow(way);
+            within(screen.getByRole('group', { name: way.groupName }))
+                .getByRole('slider', { name: 'Input' })
+                .focus();
+
+            await act(() => undo());
+
+            expect(screen.queryByRole('group', { name: way.groupName })).toBeNull();
+            expect(screen.getByRole('dialog', { name: 'Gluten' })).toHaveFocus();
+            // The check the window's keyboard undo and redo make on the focused element.
+            expect(isDeviceEditorControlTarget(document.activeElement)).toBe(true);
+        }
+    );
+
+    it.each(WAYS_TO_BRING_IN_FET)(
+        'leaves the focus where it is when an undo takes away $stage stage controls that do not hold it',
+        async (way) => {
+            await bringInFetInDeviceWindow(way);
+            const threshold = screen.getByRole('slider', { name: 'Threshold' });
+            threshold.focus();
+            // React puts the focus back on a control that outlives the change, so the window is watched as well.
+            const windowTookFocus = vi.fn();
+            screen.getByRole('dialog', { name: 'Gluten' }).addEventListener('focus', windowTookFocus);
+
+            await act(() => undo());
+
+            expect(screen.queryByRole('group', { name: way.groupName })).toBeNull();
+            expect(windowTookFocus).not.toHaveBeenCalled();
+            expect(threshold).toHaveFocus();
+        }
+    );
 
     it('shows a saved type at 0% as Nothing and writes nothing on opening', async () => {
         await renderWithSavedStage({ blendTopology: 3, blendAmount: 0 });
