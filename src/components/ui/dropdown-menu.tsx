@@ -97,7 +97,7 @@ function DropdownMenuItem({ className, inset, ref, ...props }: DropdownMenuItemP
             ref={ref}
             className={cn(
                 'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-caption text-text-primary outline-none transition-[background,color,box-shadow]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&>svg]:size-4 [&>svg]:shrink-0',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable [&>svg]:size-4 [&>svg]:shrink-0',
                 inset ? 'pl-8' : '',
                 className
             )}
@@ -117,7 +117,7 @@ function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props 
             ref={ref}
             className={cn(
                 'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-caption text-text-primary outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 className
             )}
             checked={checked}
@@ -144,7 +144,7 @@ function DropdownMenuRadioItem({ className, children, ref, ...props }: DropdownM
             ref={ref}
             className={cn(
                 'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-caption text-text-primary outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 className
             )}
             {...props}

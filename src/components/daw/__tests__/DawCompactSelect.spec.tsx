@@ -14,6 +14,17 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
     });
 
+    it('keeps a disabled select value at secondary text colour, not opacity', () => {
+        render(
+            <DawCompactSelect aria-label="Shape" disabled>
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+        expect(select).toHaveClass('disabled:text-text-secondary');
+        expect(select.className).not.toMatch(/opacity-/u);
+    });
+
     it('draws the dialog size 28px high with 9px before its label and the chevron lane after it', () => {
         render(
             <DawCompactSelect size="md" aria-label="Shape">

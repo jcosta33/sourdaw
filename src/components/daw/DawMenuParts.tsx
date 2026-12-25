@@ -46,9 +46,9 @@ type DawMenuDisabledRowProps = ClosedProps<HTMLAttributes<HTMLDivElement>> & {
 };
 
 export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabledRowProps): ReactElement => (
-    <Row gap={2} aria-disabled="true" {...props} className="cursor-not-allowed px-3 py-2 opacity-50">
+    <Row gap={2} aria-disabled="true" {...props} className="cursor-not-allowed px-3 py-2 text-label-unavailable">
         {icon}
-        <span className="text-caption text-text-tertiary">{children}</span>
+        <span className="text-caption">{children}</span>
     </Row>
 );
 
@@ -76,7 +76,7 @@ export const DawMenuButton = ({
         type={type}
         gap={2}
         className={cn(
-            'w-full rounded-sm px-2 py-1.5 text-left text-xs transition-colors disabled:pointer-events-none disabled:opacity-30',
+            'w-full rounded-sm px-2 py-1.5 text-left text-xs transition-colors disabled:pointer-events-none disabled:text-label-unavailable',
             tone === 'danger'
                 ? 'text-destructive hover:bg-destructive/10'
                 : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',

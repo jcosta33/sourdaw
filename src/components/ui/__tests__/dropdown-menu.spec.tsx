@@ -31,4 +31,20 @@ describe('DropdownMenu', () => {
         fireEvent.click(screen.getByRole('menuitem', { name: 'First' }));
         expect(onSelect).toHaveBeenCalled();
     });
+
+    it('turns a disabled item quiet by its label colour, never by opacity', async () => {
+        render(
+            <DropdownMenu>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuItem disabled>Locked</DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Open menu' }), { pointerId: 1 });
+        const item = await screen.findByRole('menuitem', { name: 'Locked' });
+        expect(item).toHaveClass('data-[disabled]:text-label-unavailable');
+        expect(item.className).not.toMatch(/opacity-/u);
+    });
 });
