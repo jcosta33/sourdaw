@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import ts from 'typescript';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from 'yaml';
 
@@ -48,6 +49,7 @@ import {
 } from '../ledgerMeasurementWorkflowContract';
 import { LINT_LEDGER_FILES } from '../lintLedgerCrossing';
 import { parsePnpmLock } from '../pnpmLock';
+import { selectValidationPlan } from '../prValidationScope';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
 
@@ -444,6 +446,16 @@ const GUARD_STORAGE_MACOS_TIMEOUT_MINUTES = 20;
 const GUARD_STORAGE_MACOS_STEP = 'Run guard storage census specs';
 const GUARD_STORAGE_MACOS_SPEC = 'scripts/__tests__/resourceGuardStorage.spec.ts';
 const GUARD_STORAGE_MACOS_RUN = `pnpm test:run ${GUARD_STORAGE_MACOS_SPEC}`;
+// vite.config.ts stays directly listed in guard:; its unused plugin, WASM and
+// sharding imports are excluded here because guard-storage-macos neither builds
+// nor sets PR_UNIT_COVERAGE_SHARD_ENV, and static/tooling-unit/build load it.
+const GUARD_STORAGE_MACOS_CLOSURE_SEEDS = [
+    GUARD_STORAGE_MACOS_SPEC,
+    'scripts/runVitestZeroTestGuard.ts',
+    'scripts/vitestProgressReporter.ts',
+    'scripts/vitestProgressSetup.ts',
+    'src/setupTests.ts',
+] as const;
 const PATHS_FILTER_VERDICT_ENV: ReadonlyArray<readonly [string, string]> = [
     ['RUST', 'rust'],
     ['SERVER', 'server'],
@@ -2678,38 +2690,136 @@ function resolveLocalClosureFile(rootDir: string, fromRel: string, specifier: st
     return undefined;
 }
 
-function collectGuardStorageClosure(rootDir: string): string[] {
+function scriptKindForClosureFile(filePath: string): ts.ScriptKind {
+    const extension = extname(filePath);
+    if (extension === '.tsx') {
+        return ts.ScriptKind.TSX;
+    }
+    if (extension === '.jsx') {
+        return ts.ScriptKind.JSX;
+    }
+    if (extension === '.js' || extension === '.cjs' || extension === '.mjs') {
+        return ts.ScriptKind.JS;
+    }
+    return ts.ScriptKind.TS;
+}
+
+function staticStringArgument(node: ts.Node | undefined): string | undefined {
+    if (node === undefined) {
+        return undefined;
+    }
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+        return node.text;
+    }
+    return undefined;
+}
+
+function closureCallName(expression: ts.Expression): string | undefined {
+    if (ts.isIdentifier(expression)) {
+        return expression.text;
+    }
+    if (ts.isPropertyAccessExpression(expression)) {
+        return expression.name.text;
+    }
+    return undefined;
+}
+
+function collectGuardStorageClosure(
+    rootDir: string,
+    seeds: readonly string[] = GUARD_STORAGE_MACOS_CLOSURE_SEEDS
+): string[] {
     const visited = new Set<string>();
-    const queue: string[] = [GUARD_STORAGE_MACOS_SPEC];
-    const relativeImportPattern =
-        /(?:import|export)\s+(?:type\s+)?(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']|import\s*\(\s*["'](\.[^"']+)["']\s*\)|require\s*\(\s*["'](\.[^"']+)["']\s*\)/g;
-    const scriptsResolvePattern = /resolve\(\s*["'](scripts\/[A-Za-z0-9_./-]+\.(?:ts|cjs|mjs|js))["']\s*\)/g;
+    const queue: string[] = [...seeds];
 
     while (queue.length > 0) {
         const current = queue.shift();
         if (current === undefined || visited.has(current)) {
             continue;
         }
+        const currentPath = join(rootDir, current);
+        if (!existsSync(currentPath) || !statSync(currentPath).isFile()) {
+            continue;
+        }
         visited.add(current);
-        const source = readFileSync(join(rootDir, current), 'utf8');
+        const source = readFileSync(currentPath, 'utf8');
+        const sourceFile = ts.createSourceFile(
+            current,
+            source,
+            ts.ScriptTarget.Latest,
+            true,
+            scriptKindForClosureFile(current)
+        );
 
-        for (const match of source.matchAll(relativeImportPattern)) {
-            const specifier = match[1] ?? match[2] ?? match[3];
-            if (specifier === undefined) {
-                continue;
+        const enqueueRelative = (specifier: string | undefined): void => {
+            if (specifier === undefined || !specifier.startsWith('.')) {
+                return;
             }
             const target = resolveLocalClosureFile(rootDir, current, specifier);
             if (target !== undefined && !visited.has(target)) {
                 queue.push(target);
             }
-        }
+        };
 
-        for (const match of source.matchAll(scriptsResolvePattern)) {
-            const literalPath = match[1];
-            if (literalPath !== undefined && existsSync(join(rootDir, literalPath)) && !visited.has(literalPath)) {
-                queue.push(literalPath);
+        const enqueueScriptPath = (candidate: string | undefined): void => {
+            if (candidate === undefined) {
+                return;
             }
-        }
+            const normalized = candidate.replaceAll('\\', '/').replace(/^\.\//, '');
+            if (!normalized.startsWith('scripts/') || !/\.(?:ts|tsx|cjs|mjs|js)$/.test(normalized)) {
+                return;
+            }
+            const targetPath = join(rootDir, normalized);
+            if (existsSync(targetPath) && statSync(targetPath).isFile() && !visited.has(normalized)) {
+                queue.push(normalized);
+            }
+        };
+
+        const visit = (node: ts.Node): void => {
+            if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+                enqueueRelative(node.moduleSpecifier.text);
+            } else if (
+                ts.isExportDeclaration(node) &&
+                node.moduleSpecifier !== undefined &&
+                ts.isStringLiteral(node.moduleSpecifier)
+            ) {
+                enqueueRelative(node.moduleSpecifier.text);
+            } else if (ts.isCallExpression(node)) {
+                const name = closureCallName(node.expression);
+                if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length >= 1) {
+                    enqueueRelative(staticStringArgument(node.arguments[0]));
+                } else if (name === 'require' && node.arguments.length >= 1) {
+                    enqueueRelative(staticStringArgument(node.arguments[0]));
+                } else if (
+                    ts.isCallExpression(node.expression) &&
+                    closureCallName(node.expression.expression) === 'createRequire' &&
+                    node.arguments.length >= 1
+                ) {
+                    enqueueRelative(staticStringArgument(node.arguments[0]));
+                } else if ((name === 'resolve' || name === 'join') && node.arguments.length >= 1) {
+                    const parts = node.arguments.map(staticStringArgument);
+                    for (const part of parts) {
+                        if (part !== undefined && part.startsWith('scripts/')) {
+                            enqueueScriptPath(part);
+                        }
+                    }
+                    if (parts[0] === 'scripts') {
+                        const leading: string[] = [];
+                        for (const part of parts) {
+                            if (part === undefined) {
+                                break;
+                            }
+                            leading.push(part);
+                        }
+                        if (leading.length >= 2) {
+                            enqueueScriptPath(leading.join('/'));
+                        }
+                    }
+                }
+            }
+            ts.forEachChild(node, visit);
+        };
+
+        visit(sourceFile);
     }
 
     return [...visited].sort();
@@ -6135,10 +6245,18 @@ describe('health gates workflow contract', () => {
         expect(() => assertGuardStorageMacosContract(workflowSet(), repositoryRoot)).not.toThrow();
 
         const guardPatterns = scopeFilterPatterns(validationWorkflow, 'guard');
+        for (const closureFile of collectGuardStorageClosure(repositoryRoot)) {
+            expect(selectValidationPlan([closureFile]).profile, closureFile).toBe('broad');
+        }
         for (const positivePath of [
             'scripts/resourceGuardStorage.ts',
             'scripts/resourceGuardDarwinFileProof.ts',
             'scripts/__tests__/resourceGuardStorage.spec.ts',
+            'scripts/runVitestZeroTestGuard.ts',
+            'scripts/vitestChildStop.ts',
+            'scripts/vitestProgressSetup.ts',
+            'scripts/vitestProgressReporter.ts',
+            'src/setupTests.ts',
             'package.json',
             'pnpm-lock.yaml',
             'tsconfig.json',
@@ -6148,6 +6266,36 @@ describe('health gates workflow contract', () => {
             '.github/workflows/health-gates.yml',
         ]) {
             expect(isClaimedByPatterns(positivePath, guardPatterns), positivePath).toBe(true);
+        }
+
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-guard-closure-'));
+        try {
+            mkdirSync(join(fixtureRoot, 'scripts'), { recursive: true });
+            writeFileSync(
+                join(fixtureRoot, 'scripts/entry.ts'),
+                [
+                    'import { createRequire } from "node:module";',
+                    'import { join } from "node:path";',
+                    'import {',
+                    "    // don't drop this import",
+                    '    value,',
+                    "} from './multiline';",
+                    "const marker = createRequire(import.meta.url)('./helper.cjs');",
+                    "const target = join('scripts', 'helper.ts');",
+                    'export { marker, target, value };',
+                ].join('\n')
+            );
+            writeFileSync(join(fixtureRoot, 'scripts/multiline.ts'), 'export const value = 1;\n');
+            writeFileSync(join(fixtureRoot, 'scripts/helper.cjs'), 'module.exports = true;\n');
+            writeFileSync(join(fixtureRoot, 'scripts/helper.ts'), 'export const helper = true;\n');
+            expect(collectGuardStorageClosure(fixtureRoot, ['scripts/entry.ts'])).toEqual([
+                'scripts/entry.ts',
+                'scripts/helper.cjs',
+                'scripts/helper.ts',
+                'scripts/multiline.ts',
+            ]);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true });
         }
 
         const scopeScript = assertScopeContract(validationWorkflow);
