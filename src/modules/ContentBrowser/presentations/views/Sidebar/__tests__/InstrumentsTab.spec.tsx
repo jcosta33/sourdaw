@@ -114,6 +114,14 @@ const makePanelActions = (overrides: Partial<SidebarPanelActions> = {}): Sidebar
     ...overrides,
 });
 
+const PLAY_DOUGH_LABELS = ['Fermenter', 'Toaster', 'Levain', 'Crumbs', 'Grand Boule'];
+
+/** The label of each card in the Play Dough group, in DOM order; a slot with no premium card reads as undefined. */
+const playDoughCardLabels = (): Array<string | undefined> => {
+    const cards = screen.getByText('Play Dough').nextElementSibling?.children ?? [];
+    return Array.from(cards, (card) => PLAY_DOUGH_LABELS.find((label) => card.textContent?.startsWith(label)));
+};
+
 describe('InstrumentsTab', () => {
     const mockTrack = {
         id: 'track-1',
@@ -516,6 +524,56 @@ describe('InstrumentsTab', () => {
         );
 
         expect(screen.queryByRole('button', { name: /^Crumbs/ })).not.toBeInTheDocument();
+    });
+
+    it('lists the five Play Dough cards in order, Crumbs included, on a supported platform', () => {
+        arrangementMocks.getFactoryPresets.mockReturnValue([
+            {
+                id: 'sampler-default',
+                name: 'Sampler',
+                category: 'keys',
+                description: 'Unified Sampler Suite',
+                trackKind: 'midi',
+                devices: [{ type: 'builtin-crumbs', name: 'Sampler', parameterValues: {} }],
+                tags: ['sampler', 'sample', 'playback'],
+                author: 'Sourdaw',
+                isFactory: true,
+            },
+        ]);
+
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+                panelActions={makePanelActions()}
+            />
+        );
+
+        expect(playDoughCardLabels()).toEqual(['Fermenter', 'Toaster', 'Levain', 'Crumbs', 'Grand Boule']);
+    });
+
+    it('lists the four Play Dough cards in order, with no empty slot, when Crumbs is withheld', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+                panelActions={makePanelActions()}
+            />
+        );
+
+        expect(playDoughCardLabels()).toEqual(['Fermenter', 'Toaster', 'Levain', 'Grand Boule']);
     });
 
     it('explains why a preserved preset with a withheld device cannot load', () => {

@@ -67,7 +67,7 @@ export const InstrumentCard = ({ deviceId, label, kind, description, onClick }: 
             aria-describedby={descriptionId}
             onClick={onClick}
         >
-            <span className="grid gap-[2px]">
+            <span className="grid gap-[2px] leading-[1.3]">
                 <span id={nameId} className="text-[14px] tracking-[-0.01em] text-text-primary">
                     {label}
                 </span>

@@ -179,7 +179,7 @@ export const NavCard = ({
             <span className="flex size-7 shrink-0 items-center justify-center text-[var(--color-browser-row-glyph)] group-hover:text-[var(--color-browser-row-glyph-hover)]">
                 <Icon className="size-4" strokeWidth={1.2} aria-hidden="true" />
             </span>
-            <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="grid min-w-0 flex-1 gap-0.5 leading-[1.3]">
                 <span className="flex min-w-0 items-baseline justify-between gap-2">
                     <span id={labelId} className="truncate text-[13px] text-foreground">
                         {label}
