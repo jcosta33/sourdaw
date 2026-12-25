@@ -490,7 +490,7 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
         const frozenTrack = makeTrack({
             id: 'frozen-track',
             frozen: true,
-            freezeState: { status: 'frozen', frozenBufferId: 'frozen-pcm', sourceSignature: 'sig' },
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-pcm' },
             clips: [
                 {
                     id: 'frozen-clip',
