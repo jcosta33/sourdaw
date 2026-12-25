@@ -1,7 +1,7 @@
 /** What a clip looks like, decided once for both timeline renderers. Sizes are CSS px. */
 
 import { TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
-import { CLIP_BOTTOM_INSET_CSS_PX, CLIP_TOP_INSET_CSS_PX, resolveMidiClipFrame } from '../../models/InlineMidiGeometry';
+import { clipBottomInsetCssPx, CLIP_TOP_INSET_CSS_PX, resolveMidiClipFrame } from '../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipInkVariant } from './timelinePalette';
@@ -71,7 +71,7 @@ export function shareUnderName(x: number, boxRight: number, fadeWidth: number, u
 }
 const MAX_HINT_BARS = 80;
 /** The note area of the shortest track row; a shorter lane has none to speak of. */
-const MIN_WAVEFORM_AREA_CSS_PX = 6;
+const MIN_WAVEFORM_AREA_CSS_PX = 5;
 
 /**
  * The clip's rounded corner: how far in from its side a clip starts, on a row whose middle lies
@@ -184,10 +184,15 @@ export function fadeOutEndY(clip: ClipRenderModel, top: number, height: number):
 }
 
 /** A clip body's top and height inside its track row, in the unit `pxScale` sizes one CSS px in. */
-export function clipBodySpan(trackTop: number, trackHeight: number, pxScale: number): { top: number; height: number } {
+export function clipBodySpan(
+    trackTop: number,
+    trackHeight: number,
+    pxScale: number,
+    inline: boolean
+): { top: number; height: number } {
     return {
         top: trackTop + CLIP_TOP_INSET_CSS_PX * pxScale,
-        height: trackHeight - (CLIP_TOP_INSET_CSS_PX + CLIP_BOTTOM_INSET_CSS_PX) * pxScale,
+        height: trackHeight - (CLIP_TOP_INSET_CSS_PX + clipBottomInsetCssPx(inline)) * pxScale,
     };
 }
 
@@ -203,7 +208,7 @@ export function waveformGeometry(
 ): { midY: number; amplitude: number } {
     let { contentTop, contentHeight } = resolveMidiClipFrame(false, 0, 0, trackTop, trackHeight, pxScale);
     if (contentHeight < MIN_WAVEFORM_AREA_CSS_PX * pxScale) {
-        ({ top: contentTop, height: contentHeight } = clipBodySpan(trackTop, trackHeight, pxScale));
+        ({ top: contentTop, height: contentHeight } = clipBodySpan(trackTop, trackHeight, pxScale, false));
     }
     return { midY: contentTop + contentHeight / 2, amplitude: contentHeight / 2 };
 }

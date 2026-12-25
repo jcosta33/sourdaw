@@ -620,9 +620,9 @@ describe('createWebGpuRenderer clip name labels', () => {
         // The variation lane spans 40..64 and the clip starts 1 px under its top; its 1 px top edge follows the corner.
         const edge = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
         expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 41, x2: 148, y2: 42 }));
-        // The body ends 2 px over the lane's foot, its last row in by the corner.
-        expect(rects).toContainEqual(expect.objectContaining({ x1: 50, y1: 42, x2: 149, y2: 61 }));
-        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 61, x2: 148, y2: 62 }));
+        // The body ends 3 px over the lane's foot, its last row in by the corner.
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 50, y1: 42, x2: 149, y2: 60 }));
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 60, x2: 148, y2: 61 }));
         const backing = rects.findIndex(
             (rect) => rect.x1 === 0 && rect.x2 === 400 && rect.y1 === 64 && rect.y2 === 104
         );
@@ -636,7 +636,7 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(rects[stroke]).toMatchObject({ rgb: [66, 131, 145], alpha: 1 });
         expect(rects[stroke]?.x2).toBeCloseTo(4);
         expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 105, x2: 148, y2: 106 }));
-        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 125, x2: 148, y2: 126 }));
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 124, x2: 148, y2: 125 }));
     });
 
     it('skips the label when the clip is too narrow to hold any text', async () => {
@@ -1660,7 +1660,7 @@ describe('createWebGpuRenderer render-path branches', () => {
         expect(rects_in(rects, mutedEdge)[0]!.alpha).toBeCloseTo(0.38);
         const lit = rects_in(rects, palette.lit.rgba, 1);
         expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 2, x2: 199, y2: 2.5 }));
-        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 199, y2: 45 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 43.5, x2: 199, y2: 44 }));
     });
 
     it('lays the top line of a muted clip once, beside its body', async () => {
@@ -2269,10 +2269,10 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         // Peaks sit on their true beats; the box they are cut to is padded 2 px.
         expect(xs).toEqual([50, 75, 100, 125, 125, 100, 75, 50]);
         expect(content.map((rect) => rect.x1)).toEqual([52, 75, 100, 125]);
-        expect(ctx.rect).toHaveBeenCalledWith(52, 1, 95, 45);
-        // A 48 px row: the clip spans y 1 to 46 and the area y 19 to 43, so peaks of 0.6 reach 7.2 px from y 31.
-        expect(Math.min(...ys)).toBeCloseTo(23.8, 3);
-        expect(Math.max(...ys)).toBeCloseTo(38.2, 3);
+        expect(ctx.rect).toHaveBeenCalledWith(52, 1, 95, 44);
+        // A 48 px row: the clip spans y 1 to 45 and the area y 19 to 42, so peaks of 0.6 reach 6.9 px from y 30.5.
+        expect(Math.min(...ys)).toBeCloseTo(23.6, 3);
+        expect(Math.max(...ys)).toBeCloseTo(37.4, 3);
         expect(Math.min(...content.map((rect) => rect.x1))).toBeCloseTo(52, 3);
         expect(Math.max(...content.map((rect) => rect.x2))).toBeCloseTo(147, 3);
         expect(Math.min(...content.map((rect) => rect.y1))).toBeCloseTo(Math.min(...ys), 3);
@@ -2853,7 +2853,7 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(sloped).toHaveLength(1);
         // The line is cut at the drawn edge, 1 px short of the clip's end, just above its foot.
         expect(sloped[0]!.x1).toBeCloseTo(99, 0);
-        expect(sloped[0]!.y1).toBeCloseTo(45.1, 0);
+        expect(sloped[0]!.y1).toBeCloseTo(44.5, 0);
         expect(sloped[0]!.x2).toBeCloseTo(50, 0);
     });
 
@@ -2882,14 +2882,14 @@ describe('createWebGpuRenderer frame composition', () => {
             [
                 [0, 1],
                 [25, 1],
-                [0, 46],
-                [0, 46],
+                [0, 45],
+                [0, 45],
             ],
             [
                 [99, 1],
                 [75, 1],
-                [99, 44.2],
-                [99, 44.2],
+                [99, 43.24],
+                [99, 43.24],
             ],
         ]);
         expect(rects).toHaveLength(unfaded.rects.length + 4);
@@ -2897,7 +2897,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
     it('cuts the wedge and the line of a partial fade at its gains', async () => {
         const plain = clip_at('faded', 0, 4);
-        // The clip runs from y 1 to 46: gain 0.5 is y 23.5 and gain 0.25 is y 34.75.
+        // The clip runs from y 1 to 45: gain 0.5 is y 23 and gain 0.25 is y 34.
         const faded = {
             ...plain,
             fadeInBeats: 1,
@@ -2915,25 +2915,25 @@ describe('createWebGpuRenderer frame composition', () => {
                 [
                     [0, 1],
                     [25, 1],
-                    [0, 23.5],
-                    [0, 23.5],
+                    [0, 23],
+                    [0, 23],
                 ],
                 [
                     [99, 1],
                     [75, 1],
-                    [99, 34.3],
-                    [75, 23.5],
+                    [99, 33.56],
+                    [75, 23],
                 ],
             ],
             lines: [
-                // A line's ends are read to the whole px: 23.5 as 24, 34.3 as 34.
+                // A line's ends are read to the whole px: 33.56 as 34.
                 [
-                    [0, 24],
+                    [0, 23],
                     [25, 1],
                 ],
                 [
                     [99, 34],
-                    [75, 24],
+                    [75, 23],
                 ],
             ],
         });
@@ -2949,8 +2949,8 @@ describe('createWebGpuRenderer frame composition', () => {
             [
                 [99, 1],
                 [75, 1],
-                [99, 46],
-                [75, 46],
+                [99, 45],
+                [75, 45],
             ],
         ]);
     });
@@ -2965,14 +2965,14 @@ describe('createWebGpuRenderer frame composition', () => {
                 [
                     [0, 1],
                     [25, 1],
-                    [0, 46],
-                    [25, 23.5],
+                    [0, 45],
+                    [25, 23],
                 ],
             ],
             lines: [
                 [
-                    [0, 46],
-                    [25, 24],
+                    [0, 45],
+                    [25, 23],
                 ],
             ],
         });
@@ -3086,8 +3086,8 @@ describe('createWebGpuRenderer frame composition', () => {
         const { bodyTop, bodyBottom, edge } = readTimelinePalette().clipInk('#336699', 'rest');
         // The body is y 1 to 47 less the gap, the top line its first px; the middle runs from there to the corner.
         const middle = rects.find((rect) => rect.x1 === 50 && rect.x2 === 149 && rect.y1 === 2)!;
-        const foot = rects.find((rect) => rect.x1 === 51 && rect.x2 === 148 && rect.y2 === 46)!;
-        const height = 45;
+        const foot = rects.find((rect) => rect.x1 === 51 && rect.x2 === 148 && rect.y2 === 45)!;
+        const height = 44;
         const mixed = (share: number) =>
             [0, 1, 2].map((channel) =>
                 Math.round(
@@ -3878,8 +3878,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             dpr: 1,
             box: { left: 50, right: 149 },
             top: [[51, 1, 148, 2]],
-            middle: [50, 2, 149, 37],
-            bottom: [[51, 37, 148, 38]],
+            middle: [50, 2, 149, 36],
+            bottom: [[51, 36, 148, 37]],
         },
         {
             dpr: 2,
@@ -3888,10 +3888,10 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
                 [102, 2, 296, 3],
                 [101, 3, 297, 4],
             ],
-            middle: [100, 4, 298, 74],
+            middle: [100, 4, 298, 72],
             bottom: [
-                [101, 74, 297, 75],
-                [102, 75, 296, 76],
+                [101, 72, 297, 73],
+                [102, 73, 296, 74],
             ],
         },
     ];
@@ -3947,11 +3947,28 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
             const notes = rects_in(rects, content_ink('#336699'), 1);
             expect(notes).toHaveLength(2);
-            // The clip ends at 38 CSS px.
-            expect(Math.max(...notes.map((note) => note.y2))).toBeCloseTo((38 - 3) * dpr, 3);
+            // The clip ends at 37 CSS px.
+            expect(Math.max(...notes.map((note) => note.y2))).toBeCloseTo((37 - 3) * dpr, 3);
         } finally {
             set_device_pixel_ratio(original_device_pixel_ratio);
         }
+    });
+
+    it.each([
+        { isInlineEditing: false, bottom: 37 },
+        { isInlineEditing: true, bottom: 38 },
+    ])('ends the body of a 40 px row at $bottom, inline $isInlineEditing', async ({ isInlineEditing, bottom }) => {
+        const clip = full_width_clip('c', {
+            startBeat: 2,
+            endBeat: 6,
+            type: 'midi',
+            audioBufferId: undefined,
+            isInlineEditing,
+        });
+
+        const { rects } = await frame([one_clip_track(0, 40, clip)]);
+
+        expect(Math.max(...clip_rows(rects, 50, 149, 2).map((row) => row[3]!))).toBe(bottom);
     });
 
     it('leaves a clip no wider than two corner radii square', async () => {
@@ -3962,7 +3979,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
         expect(clip_rows(rects, 50, 54, 0)).toEqual([
             [50, 1, 54, 2],
-            [50, 2, 54, 38],
+            [50, 2, 54, 37],
         ]);
     });
 
@@ -3991,7 +4008,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
             const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
 
-            // The body is x 50 to 149, y 1 to 38; the ring is 1.5 px of it.
+            // The body is x 50 to 149, y 1 to 37; the ring is 1.5 px of it.
             const palette = readTimelinePalette();
             let dash = 'isGhost' in kind ? palette.ghost.rgba : palette.linked.rgba;
             if ('generating' in kind) {
@@ -4001,15 +4018,15 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             const ring = rects_in(rects, lit(), 1);
             expect(ring).toContainEqual(expect.objectContaining({ x1: 51, y1: 1, x2: 148, y2: 2 }));
             expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 2, x2: 149, y2: 2.5 }));
-            expect(ring.every((rect) => rect.x1 >= 50 && rect.x2 <= 149 && rect.y1 >= 1 && rect.y2 <= 38)).toBe(true);
-            expect(ring.some((rect) => rect.x1 === 50 && (rect.y1 === 1 || rect.y2 === 38))).toBe(false);
+            expect(ring.every((rect) => rect.x1 >= 50 && rect.x2 <= 149 && rect.y1 >= 1 && rect.y2 <= 37)).toBe(true);
+            expect(ring.some((rect) => rect.x1 === 50 && (rect.y1 === 1 || rect.y2 === 37))).toBe(false);
             const dashes = rects_in(rects, dash, 1).filter((rect) => rect.y2 - rect.y1 <= 4 || rect.x2 - rect.x1 <= 4);
             expect(dashes.length).toBeGreaterThan(0);
             for (const rect of dashes) {
                 expect(rect.x1).toBeGreaterThanOrEqual(51.5);
                 expect(rect.x2).toBeLessThanOrEqual(147.5);
                 expect(rect.y1).toBeGreaterThanOrEqual(2.5);
-                expect(rect.y2).toBeLessThanOrEqual(36.5);
+                expect(rect.y2).toBeLessThanOrEqual(35.5);
             }
         }
     );
@@ -4019,22 +4036,22 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
         const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
 
-        // The body is x 50 to 149, y 1 to 38; the ring is 1.5 px of it, and follows the corner rows.
+        // The body is x 50 to 149, y 1 to 37; the ring is 1.5 px of it, and follows the corner rows.
         const shape = ({ x1, y1, x2, y2 }: DecodedRect) => [x1, y1, x2, y2];
         expect(rects_in(rects, lit(), 1).map(shape)).toEqual(
             expect.arrayContaining([
                 [51, 1, 148, 2],
                 [50, 2, 149, 2.5],
-                [50, 36.5, 149, 37],
-                [51, 37, 148, 38],
-                [50, 2.5, 51.5, 36.5],
-                [147.5, 2.5, 149, 36.5],
+                [50, 35.5, 149, 36],
+                [51, 36, 148, 37],
+                [50, 2.5, 51.5, 35.5],
+                [147.5, 2.5, 149, 35.5],
             ])
         );
         // Each handle is 4 px wide, two fifths of the body tall, 1 px in from its end.
         expect(rects_in(rects, lit(), 0.8).map(shape)).toEqual([
-            [51, 12.1, 55, 26.9],
-            [144, 12.1, 148, 26.9],
+            [51, 11.8, 55, 26.2],
+            [144, 11.8, 148, 26.2],
         ]);
     });
 
@@ -4073,7 +4090,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             const whole = (length: number) => Math.abs(length - 4) < 1e-3;
             return {
                 top: ink.filter((r) => r.y1 === 1 && whole(r.x2 - r.x1)).map((r) => r.x1),
-                bottom: ink.filter((r) => r.y2 === 38 && whole(r.x2 - r.x1)).map((r) => r.x1),
+                bottom: ink.filter((r) => r.y2 === 37 && whole(r.x2 - r.x1)).map((r) => r.x1),
                 right: ink.filter((r) => r.x2 === 149 && whole(r.y2 - r.y1)).map((r) => r.y1),
                 left: ink.filter((r) => r.x1 === 50 && whole(r.y2 - r.y1)).map((r) => r.y1),
             };
@@ -4084,15 +4101,15 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         const after = await dashes_at(1100);
         clock.mockRestore();
 
-        // One pattern runs round the 99 by 37 px outline: 4 px dashes every 8 px, 20 px along at 1 s,
+        // One pattern runs round the 99 by 36 px outline: 4 px dashes every 8 px, 20 px along at 1 s,
         // carried over each corner.
         const every8 = (first: number, count: number, step = 8) =>
             Array.from({ length: count }, (_unused, index) => first + index * step);
         const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
         expect(sorted(before.top)).toEqual(every8(54, 12));
-        expect(sorted(before.right)).toEqual(every8(2, 5));
-        expect(sorted(before.bottom)).toEqual(every8(53, 12));
-        expect(sorted(before.left)).toEqual(every8(1, 5));
+        expect(sorted(before.right)).toEqual(every8(2, 4));
+        expect(sorted(before.bottom)).toEqual(every8(52, 12));
+        expect(sorted(before.left)).toEqual(every8(7, 4));
 
         for (const [side, step] of [
             ['top', 2],
@@ -4107,10 +4124,10 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
     });
 
     it.each([
-        // 32 px a beat on a 400 px canvas. Seams 16 px apart: 24 of them, seven dashes down 37 px.
-        { loopLength: 0.5, alpha: 1, height: 3, quads: 24 * 7 },
+        // 32 px a beat on a 400 px canvas. Seams 16 px apart: 24 of them, six dashes down 36 px.
+        { loopLength: 0.5, alpha: 1, height: 3, quads: 24 * 6 },
         // Seams 8 px apart: 49 of them, each one solid quad.
-        { loopLength: 0.25, alpha: 0.5, height: 37, quads: 49 },
+        { loopLength: 0.25, alpha: 0.5, height: 36, quads: 49 },
     ])(
         'draws loop seams $loopLength beats apart at alpha $alpha, $height px to a quad',
         async ({ loopLength, alpha, height, quads }) => {
@@ -4215,7 +4232,7 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
     const bodies_of = (rects: DecodedRect[], clip = '#336699') => {
         const top = readTimelinePalette().clipInk(clip, 'rest').bodyTop.rgba;
         return rects_in(rects, top)
-            .filter((rect) => rect.y1 === 2 && rect.y2 === 37)
+            .filter((rect) => rect.y1 === 2 && rect.y2 === 36)
             .map(({ x1, x2, alpha }) => [x1, x2, Math.round(alpha * 100) / 100]);
     };
 
@@ -4345,7 +4362,7 @@ describe('createWebGpuRenderer cuts down the sides of a covering clip', () => {
     /** The quads in this ground that stand the height of a clip body, as [left, width, alpha]. */
     const cuts_in = (rects: DecodedRect[], dpr = 1, ground: Rgba = readTimelinePalette().lane.rgba) =>
         rects_in(rects, ground)
-            .filter((rect) => rect.y1 === dpr && rect.y2 === 38 * dpr)
+            .filter((rect) => rect.y1 === dpr && rect.y2 === 37 * dpr)
             .map((rect) => [rect.x1, device_px(rect.x2 - rect.x1), rect.alpha]);
 
     it.each([
@@ -4511,7 +4528,7 @@ describe('createWebGpuRenderer cuts down the sides of a covering clip', () => {
         expect(cuts_in(folder, 1, folderLane.rgba)).toEqual([[100, 1, 1]]);
         // The 24 px variation row starts under the 40 px track.
         const inRow = rects_in(variation, folderRow.rgba).filter((rect) => rect.x2 - rect.x1 === 1);
-        expect(inRow.map((rect) => [rect.x1, rect.y1, rect.y2])).toEqual([[100, 41, 62]]);
+        expect(inRow.map((rect) => [rect.x1, rect.y1, rect.y2])).toEqual([[100, 41, 61]]);
     });
 });
 

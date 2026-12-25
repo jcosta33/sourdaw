@@ -120,7 +120,7 @@ describe('resolveMidiClipFrame', () => {
         const frame = resolveMidiClipFrame(false, 0, 100, 100 * scale, 80 * scale, scale);
 
         expect(frame.contentTop).toBe(119 * scale);
-        expect(frame.contentTop + frame.contentHeight).toBe(175 * scale);
+        expect(frame.contentTop + frame.contentHeight).toBe(174 * scale);
     });
 
     it.each([1, 2])('leaves the inline area on the clip padding at %d device px to one', (scale) => {
@@ -130,15 +130,16 @@ describe('resolveMidiClipFrame', () => {
         expect(frame.contentTop + frame.contentHeight).toBe(178 * scale);
     });
 
-    // A variation lane of 24 gives up the 1 px above the name too, and keeps the smallest note area.
+    // A variation lane of 24 gives up the room under the name too, up to where the name's line ends.
     it.each([
-        { trackHeight: 23, height: 3, drawable: false },
-        { trackHeight: 24, height: 4, drawable: true },
-        { trackHeight: 26, height: 4, drawable: true },
-        { trackHeight: 29, height: 5, drawable: true },
-    ])('gives up the clearance first on a row of $trackHeight', ({ trackHeight, height, drawable }) => {
+        { trackHeight: 23, top: 17, height: 3, drawable: false },
+        { trackHeight: 24, top: 17, height: 4, drawable: true },
+        { trackHeight: 26, top: 19, height: 4, drawable: true },
+        { trackHeight: 29, top: 19, height: 4, drawable: true },
+    ])('gives up the clearance first on a row of $trackHeight', ({ trackHeight, top, height, drawable }) => {
         const frame = resolveMidiClipFrame(false, 0, 100, 0, trackHeight);
 
+        expect(frame.contentTop).toBe(top);
         expect(frame.contentHeight).toBe(height);
         expect(isMidiFrameDrawable(frame)).toBe(drawable);
     });

@@ -59,20 +59,26 @@ export const MIN_MIDI_CONTENT_HEIGHT = 4;
 
 /** How far a clip's body stands inside its track row. */
 export const CLIP_TOP_INSET_CSS_PX = 1;
-export const CLIP_BOTTOM_INSET_CSS_PX = 2;
+/** 2 px of room plus the row's own 1 px line. */
+const CLIP_BOTTOM_INSET_CSS_PX = 3;
 
 /** The inline editor's note area, above and below, from the row. The hit test reads pitches from it. */
 const INLINE_ROW_INSET = 2;
 /** The clip's name takes this much of a closed clip, from the clip's top. */
 const PREVIEW_HEADER_HEIGHT = 18;
+/** Where the name's line box ends in the row: under the clip's top, 3 px of padding and a 13 px line. */
+const NAME_LINE_BOTTOM = CLIP_TOP_INSET_CSS_PX + 3 + 13;
 /** Room between a closed clip's lowest notes and its bottom edge. */
 const PREVIEW_BOTTOM_GAP = 3;
+
+/** How far a clip's body ends above its row's foot. An edited clip keeps to its note area's inset. */
+export const clipBottomInsetCssPx = (inline: boolean): number => (inline ? INLINE_ROW_INSET : CLIP_BOTTOM_INSET_CSS_PX);
 
 /**
  * Where a MIDI clip's note area sits inside its track row: inset from the row
  * while inline editing, under the clip's name and clear of its bottom edge
- * otherwise. A row too short for both gives up that clearance first, then the 1 px
- * above the name. Every renderer and the hit test place the area from here, and a
+ * otherwise. A row too short for both gives up that clearance first, then the room
+ * under the name down to where its line ends. Every renderer and the hit test place the area from here, and a
  * closed audio clip places its waveform from it. `pixelScale` converts the
  * CSS-pixel insets for a renderer working in device pixels.
  */
@@ -84,10 +90,10 @@ export const resolveMidiClipFrame = (
     trackHeight: number,
     pixelScale = 1
 ): InlineMidiFrame => {
-    const bottom = (inline ? INLINE_ROW_INSET : CLIP_BOTTOM_INSET_CSS_PX) * pixelScale;
+    const bottom = clipBottomInsetCssPx(inline) * pixelScale;
     const underName = (CLIP_TOP_INSET_CSS_PX + PREVIEW_HEADER_HEIGHT) * pixelScale;
     const highestForNotes = trackHeight - bottom - MIN_MIDI_CONTENT_HEIGHT * pixelScale;
-    const previewTop = Math.max(PREVIEW_HEADER_HEIGHT * pixelScale, Math.min(underName, highestForNotes));
+    const previewTop = Math.max(NAME_LINE_BOTTOM * pixelScale, Math.min(underName, highestForNotes));
     const top = inline ? INLINE_ROW_INSET * pixelScale : previewTop;
     const room = trackHeight - top - bottom;
     const spare = Math.max(0, room - MIN_MIDI_CONTENT_HEIGHT * pixelScale);

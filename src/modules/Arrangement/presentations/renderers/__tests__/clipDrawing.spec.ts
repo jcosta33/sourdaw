@@ -274,12 +274,12 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             drawClip(mockCtx, clip, create_test_model(), 0, 80);
 
-            // Preview area starts 18px under the clip's top at 1 and stops 3px above its bottom at 78: height 56,
-            // split in two rows for a single pitch, and the note takes the lower one: y = 19 + 56 - 56 / 2 = 47.
+            // Preview area starts 18px under the clip's top at 1 and stops 3px above its bottom at 77: height 55,
+            // split in two rows for a single pitch, and the note takes the lower one, from y = 46 on whole pixels.
             // The clip's edge at 200 stays put and the offset of 12.5 rounds to 13; the right edge
             // 237.5 ends the bar at 237.
             const noteCall = mockCtx.fillRect.mock.calls.find((args: number[]) => args[0] === 213);
-            expect(noteCall).toEqual([213, 47, 24, 28]);
+            expect(noteCall).toEqual([213, 46, 24, 28]);
         });
     });
 
@@ -624,7 +624,7 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             expect(drawn(clip({ midiNotes }))).toEqual([
                 expect.objectContaining(standing(noteArea.contentHeight)),
-                // 64/127 of 56 is 28.2 px, drawn as 28 whole ones.
+                // 64/127 of 55 is 27.7 px, drawn as 28 whole ones.
                 expect.objectContaining(standing(28)),
                 expect.objectContaining(standing(noteArea.contentHeight)),
             ]);
@@ -655,8 +655,8 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             const [low, high] = drawn(clip({ midiNotes, drumNotes: false }));
 
-            // Thirteen rows of 4.3 px in the area from 19 to 75, on whole pixels.
-            expect([low?.top, low?.height]).toEqual([71, 4]);
+            // Thirteen rows of 4.2 px in the area from 19 to 74, on whole pixels.
+            expect([low?.top, low?.height]).toEqual([70, 4]);
             expect([high?.top, high?.height]).toEqual([19, 4]);
         });
     });
@@ -726,9 +726,9 @@ describe('drawClip (Coordinate Conventions)', () => {
         });
 
         it('draws partial fade-in and fade-out fill polygons and stroke lines at their normalized gain endpoints', () => {
-            // Clip [2, 6] at 25 px/beat: x = 50, w = 100. A 40 px row at 0 -> the clip is y = 1, h = 37.
-            // fadeIn 1 beat (25px): startGain 0.5 -> y=19.5, endGain 1 -> y=1.
-            // fadeOut 1 beat (25px): startGain 0.5 -> y=19.5, endGain 0.25 -> y=28.75.
+            // Clip [2, 6] at 25 px/beat: x = 50, w = 100. A 40 px row at 0 -> the clip is y = 1, h = 36.
+            // fadeIn 1 beat (25px): startGain 0.5 -> y=19, endGain 1 -> y=1.
+            // fadeOut 1 beat (25px): startGain 0.5 -> y=19, endGain 0.25 -> y=28.
             const ops: string[] = [];
             mockCtx.moveTo.mockImplementation((x: number, y: number) => ops.push(`M ${x},${y}`));
             mockCtx.lineTo.mockImplementation((x: number, y: number) => ops.push(`L ${x},${y}`));
@@ -756,10 +756,10 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(ops.slice(fadeInMoveIdx, fadeInMoveIdx + 8)).toEqual([
                 'M 50,1',
                 'L 75,1',
-                'L 50,19.5',
+                'L 50,19',
                 'Z',
                 'FILL',
-                'M 50,19.5',
+                'M 50,19',
                 'L 75,1',
                 'STROKE',
             ]);
@@ -769,12 +769,12 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(ops.slice(fadeOutMoveIdx, fadeOutMoveIdx + 9)).toEqual([
                 'M 125,1',
                 'L 149,1',
-                'L 149,28.38',
-                'L 125,19.5',
+                'L 149,27.64',
+                'L 125,19',
                 'Z',
                 'FILL',
-                'M 125,19.5',
-                'L 149,28.38',
+                'M 125,19',
+                'L 149,27.64',
                 'STROKE',
             ]);
         });
@@ -1033,8 +1033,8 @@ describe('drawClip outlines and names', () => {
 
             const lit = readTimelinePalette().lit.css;
             // Each path runs half the 1.5 px line inside what it outlines.
-            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([52.25, 3.25, 94.5, 32.5]);
-            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50.75, 1.75, 97.5, 35.5]);
+            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([52.25, 3.25, 94.5, 31.5]);
+            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50.75, 1.75, 97.5, 34.5]);
         }
     );
 
@@ -1082,7 +1082,7 @@ describe('drawClip outlines and names', () => {
         drawClip(ctx, clip_of({ isGhost: true }), create_test_model(), 0, 40);
 
         const dashed = strokes.filter((stroke) => stroke.dash.length > 0);
-        expect(dashed.map((stroke) => stroke.box)).toEqual([[50.75, 1.75, 97.5, 35.5]]);
+        expect(dashed.map((stroke) => stroke.box)).toEqual([[50.75, 1.75, 97.5, 34.5]]);
     });
 
     it.each([{ isLinkedInstance: true }, { generating: true }])(
@@ -1096,12 +1096,24 @@ describe('drawClip outlines and names', () => {
         }
     );
 
+    // The body's path starts at the clip's top, so its height is all that says where it ends.
+    it.each([
+        { kind: {}, height: 36 },
+        { kind: { type: 'midi' as const, isInlineEditing: true }, height: 37 },
+    ])('ends the body of a 40 px row $height px under its top, %o', ({ kind, height }) => {
+        const { ctx } = recording_ctx();
+
+        drawClip(ctx, clip_of(kind), create_test_model(), 0, 40);
+
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 99, height, 2);
+    });
+
     it('draws the top line as the first pixel of the rounded body', () => {
         const { ctx } = recording_ctx();
 
         drawClip(ctx, clip_of({}), create_test_model(), 0, 40);
 
-        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 99, 37, 2);
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 99, 36, 2);
         expect(ctx.fillRect).toHaveBeenCalledWith(50, 1, 99, 1);
         const order = (call: unknown) => vi.mocked(call as () => void).mock.invocationCallOrder[0]!;
         const line = vi.mocked(ctx.fillRect).mock.calls.findIndex((args) => args[0] === 50 && args[3] === 1);
@@ -1144,7 +1156,7 @@ describe('drawClip outlines and names', () => {
     ])('lays the top line of a see-through clip once, at $alpha', ({ kind, trackMuted, alpha }) => {
         const { ctx } = recording_ctx();
 
-        // The body is y 1 to 38; its top line is the first row of pixels.
+        // The body is y 1 to 37; its top line is the first row of pixels.
         const onLine = alphas_on_row(ctx, 1.5, () =>
             drawClip(ctx, clip_of(kind), create_test_model(), 0, 40, trackMuted)
         );
@@ -1157,8 +1169,8 @@ describe('drawClip outlines and names', () => {
 
         drawClip(ctx, clip_of({ muted: true }), create_test_model(), 0, 40);
 
-        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 99, 37, 2);
-        expect(ctx.fillRect).toHaveBeenCalledWith(49, 1, 101, 37);
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 99, 36, 2);
+        expect(ctx.fillRect).toHaveBeenCalledWith(49, 1, 101, 36);
     });
 
     it.each([{ muted: true }, {}])('paints the body under the top line, %o', (kind) => {
@@ -1178,7 +1190,7 @@ describe('drawClip outlines and names', () => {
 
         drawClip(ctx, clip_of({ startBeat: 0, endBeat }), create_test_model(), 0, 40);
 
-        expect(ctx.roundRect).toHaveBeenCalledWith(0, 0, width, 37, 0);
+        expect(ctx.roundRect).toHaveBeenCalledWith(0, 0, width, 36, 0);
         expect(ctx.fillRect).toHaveBeenCalledWith(0, 1, width, 1);
     });
 
@@ -1303,9 +1315,9 @@ describe('drawClip in a row of overlapping clips', () => {
             clip_at('b', 4, 8, { fadeInBeats: 1 }),
         ]);
 
-        // Full gain at the top of the body (y 1) to silence at its foot (y 38).
-        expect(under!.lines).toContainEqual({ from: [100, 1], to: [125, 38] });
-        expect(over!.lines).toContainEqual({ from: [100, 38], to: [125, 1] });
+        // Full gain at the top of the body (y 1) to silence at its foot (y 37).
+        expect(under!.lines).toContainEqual({ from: [100, 1], to: [125, 37] });
+        expect(over!.lines).toContainEqual({ from: [100, 37], to: [125, 1] });
         expect(over!.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([
             [100, 125, 0.55],
             [125, 199, 1],
@@ -1584,8 +1596,8 @@ describe('drawClip cuts down the sides of a covering clip', () => {
 
             expect(over!.alphas).toEqual([1, 1]);
             expect(over!.heights).toEqual([
-                [1, 37],
-                [1, 37],
+                [1, 36],
+                [1, 36],
             ]);
         }
     });
