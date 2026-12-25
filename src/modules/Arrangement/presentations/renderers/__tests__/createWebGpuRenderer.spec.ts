@@ -4150,9 +4150,9 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             ])
         );
         // The strength is the token's alpha, shaped by the shared table.
-        columns.forEach((rect, index) => {
+        for (const [index, rect] of columns.entries()) {
             expect(rect.alpha).toBeCloseTo(0.45 * glow[Math.floor(index / 2)]!, 6);
-        });
+        }
         expect(rects.at(-1)).toEqual(rects_in(rects, playhead.rgba, 1)[0]);
         set_device_pixel_ratio(original_device_pixel_ratio);
     });

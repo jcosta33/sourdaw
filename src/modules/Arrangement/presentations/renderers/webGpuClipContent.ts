@@ -252,7 +252,8 @@ function drawWaveform(pass: ClipPass, drawn: DrawnClip, bufferId: string, buffer
         const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
         let loudest = 0;
         // There is one more edge than there are bins: a run ends on the edge the next starts on.
-        positions.forEach((position, edge) => {
+        let edge = 0;
+        for (const position of positions) {
             const startsRun = edge % binStep === 0;
             if (edge > 0 && (startsRun || edge === peaks.length)) {
                 run.to = position;
@@ -264,7 +265,8 @@ function drawWaveform(pass: ClipPass, drawn: DrawnClip, bufferId: string, buffer
                 run.from = position;
             }
             loudest = Math.max(loudest, peaks[edge] ?? 0);
-        });
+            edge += 1;
+        }
     }
 }
 

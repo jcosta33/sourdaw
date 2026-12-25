@@ -203,13 +203,15 @@ function drawRowClips(frame: CanvasFrame, clips: readonly ClipRenderModel[], row
     const { model, width } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
     const stacking = getRowStacking(clips);
-    clips.forEach((clip, index) => {
+    let index = 0;
+    for (const clip of clips) {
         const x = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
         const w = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
         if (x + w >= 0 && x <= width) {
             drawClip(frame, clip, row, stacking?.[index]);
         }
-    });
+        index += 1;
+    }
 }
 
 /** The boxes behind the take names of a track's row, or nothing when it names no take. */
