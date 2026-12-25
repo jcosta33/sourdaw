@@ -220,7 +220,7 @@ describe('SignalFlowView', () => {
             ['one layer, chosen', { numLayers: 1, activeLayer: 0 }, 0],
             ['two layers', { numLayers: 2, activeLayer: 0 }, 1],
             ['a chosen layer that does not play', { numLayers: 1, activeLayer: 1 }, 1],
-        ])('says the settings may differ from the layers with %s: %i time(s)', (_case, overrides, lines) => {
+        ])('counts the lines saying the settings may differ from the layers: %s', (_case, overrides, lines) => {
             renderFlow(overrides);
             expect(screen.queryAllByText('Patch settings may differ from individual layers')).toHaveLength(lines);
         });
