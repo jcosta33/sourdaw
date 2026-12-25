@@ -841,9 +841,13 @@
 }
 
 /* A line box taller than the room would stand up into the row above, and take its clicks. */
-.track-row-channel .track-row-name > [data-track-name],
 .track-row-channel :is([data-rest] > button, [data-track-key]) > span {
     line-height: min(1lh, var(--track-key-room));
+}
+
+/* An odd line height puts the name's text on a whole pixel. */
+.track-row-channel .track-row-name > [data-track-name] {
+    line-height: min(25px, var(--track-key-room));
 }
 
 /* In a low row the keys stand up off the resize edge, which keeps its own clicks. */
