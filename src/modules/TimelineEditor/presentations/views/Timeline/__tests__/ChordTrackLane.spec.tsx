@@ -708,4 +708,68 @@ describe('ChordTrackLane', () => {
 
         expect(screen.getByRole('button', { name: 'C' }).closest('[role="menu"]')).not.toBeNull();
     });
+
+    it('renders contiguous chords at exact duration widths without overlap at song zoom', () => {
+        mockChordState = {
+            enabled: false,
+            events: [
+                { id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' },
+                { id: 'c2', beat: 4, duration: 4, root: 7, quality: 'major' },
+                { id: 'c3', beat: 8, duration: 4, root: 9, quality: 'major' },
+            ],
+        };
+        render(<ChordTrackLane pixelsPerBeat={2} scrollX={0} viewportWidth={1000} />);
+
+        const blockC = screen.getByRole('button', { name: 'C chord at beat 0' });
+        const blockG = screen.getByRole('button', { name: 'G chord at beat 4' });
+        const blockA = screen.getByRole('button', { name: 'A chord at beat 8' });
+
+        expect(blockC).toHaveStyle({ left: '0px', width: '8px' });
+        expect(blockG).toHaveStyle({ left: '8px', width: '8px' });
+        expect(blockA).toHaveStyle({ left: '16px', width: '8px' });
+
+        expect(within(blockC).getByText('C')).toHaveClass('sr-only');
+        expect(within(blockG).getByText('G')).toHaveClass('sr-only');
+        expect(within(blockA).getByText('A')).toHaveClass('sr-only');
+
+        expect(blockC).toHaveAttribute('title', 'C — 4 beats');
+        expect(blockG).toHaveAttribute('title', 'G — 4 beats');
+        expect(blockA).toHaveAttribute('title', 'A — 4 beats');
+    });
+
+    it('keeps chord block labels visible at normal zoom', () => {
+        mockChordState = {
+            enabled: false,
+            events: [{ id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' }],
+        };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        const blockC = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(within(blockC).getByText('C')).not.toHaveClass('sr-only');
+    });
+
+    it('stacks the controls and status header above the full-width blocks strip', () => {
+        mockChordState = {
+            enabled: false,
+            events: [{ id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' }],
+        };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        const blocksContainer = screen.getByRole('button', { name: 'C chord at beat 0' }).parentElement;
+        expect(blocksContainer).not.toBeNull();
+        expect(blocksContainer).toHaveClass('w-full', 'overflow-hidden');
+        expect(blocksContainer?.parentElement).toHaveClass('flex-col');
+
+        const status = screen.getByRole('status');
+        const alert = screen.getByRole('alert');
+        expect(status).not.toHaveClass('absolute');
+        expect(alert).not.toHaveClass('absolute');
+
+        const headerRow = blocksContainer?.previousElementSibling;
+        expect(headerRow).not.toBeNull();
+        expect(headerRow).toContainElement(screen.getByLabelText('Harmonic following'));
+        expect(headerRow).toContainElement(screen.getByLabelText('Add chord event'));
+        expect(headerRow).toContainElement(status);
+        expect(headerRow).toContainElement(alert);
+    });
 });

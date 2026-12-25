@@ -8,7 +8,7 @@
 
 import { type ReactElement } from 'react';
 
-import { Row } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 
@@ -17,6 +17,7 @@ import { ChordTrackControls, ChordTrackStatus } from './chordTrack/ChordTrackCon
 import { ChordTrackMenu } from './chordTrack/ChordTrackMenu';
 import {
     type ChordTrackViewState,
+    CHORD_TRACK_HEADER_HEIGHT,
     CHORD_TRACK_LANE_HEIGHT,
     defaultChordTrackState,
 } from './chordTrack/chordTrackModel';
@@ -45,21 +46,28 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
     const { menuRef, addRef } = controller;
 
     return (
-        <Row
+        <Stack
             shrink={false}
-            className="relative border-b border-border/40 bg-surface-base/60 select-none overflow-hidden"
+            className="relative border-b border-border/40 bg-surface-base/60 select-none"
             style={{ height: CHORD_TRACK_LANE_HEIGHT }}
             onContextMenu={handlers.handleContextMenu}
             role="region"
             aria-label="Chord track"
             aria-busy={pending}
         >
-            <ChordTrackControls {...buildChordTrackControlsProps(controller, handlers)} addRef={addRef} />
-            <ChordTrackStatus pending={pending} actionStatus={actionStatus} actionError={actionError} />
+            <Row
+                shrink={false}
+                justify="between"
+                className="relative z-10 border-b border-border/30 bg-surface-base/90 px-2"
+                style={{ height: CHORD_TRACK_HEADER_HEIGHT }}
+            >
+                <ChordTrackControls {...buildChordTrackControlsProps(controller, handlers)} addRef={addRef} />
+                <ChordTrackStatus pending={pending} actionStatus={actionStatus} actionError={actionError} />
+            </Row>
             <ChordTrackBlocks {...buildChordTrackBlocksProps(controller, handlers)} />
             {contextMenu.kind !== 'none' ? (
                 <ChordTrackMenu {...buildChordTrackMenuProps(controller, handlers, contextMenu)} menuRef={menuRef} />
             ) : null}
-        </Row>
+        </Stack>
     );
 };

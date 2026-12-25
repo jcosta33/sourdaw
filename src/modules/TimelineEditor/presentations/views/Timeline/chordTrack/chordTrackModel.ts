@@ -36,7 +36,12 @@ export type ChordTrackViewState = {
 
 export const defaultChordTrackState: ChordTrackViewState = { enabled: false, events: [] };
 
-export const CHORD_TRACK_LANE_HEIGHT = 26;
+export const CHORD_TRACK_HEADER_HEIGHT = 20;
+export const CHORD_TRACK_BLOCKS_HEIGHT = 26;
+export const CHORD_TRACK_LANE_HEIGHT = CHORD_TRACK_HEADER_HEIGHT + CHORD_TRACK_BLOCKS_HEIGHT;
+export const CHORD_BLOCK_MIN_RENDER_WIDTH = 1;
+export const CHORD_BLOCK_COMPACT_WIDTH_THRESHOLD = 28;
+export const CHORD_BLOCK_LABEL_MIN_WIDTH = 18;
 
 /**
  * oklch-based colors per root note — muted and metallic to match
@@ -90,6 +95,14 @@ export type ActionEffects = {
 };
 
 export const beatToX = (beat: number, pixelsPerBeat: number, scrollX: number): number => beat * pixelsPerBeat - scrollX;
+
+export const resolveChordBlockWidth = (duration: number, pixelsPerBeat: number): number => {
+    const rawWidth = duration * pixelsPerBeat;
+    if (!Number.isFinite(rawWidth) || rawWidth <= 0) {
+        return 0;
+    }
+    return Math.max(rawWidth, CHORD_BLOCK_MIN_RENDER_WIDTH);
+};
 
 export const isChordBlockCulled = (x: number, width: number, viewportWidth: number): boolean =>
     x + width < -20 || x > viewportWidth + 20;
