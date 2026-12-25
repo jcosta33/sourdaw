@@ -93,7 +93,7 @@ describe('DawAnalysisCard', () => {
         expect(headerWithDetail).not.toHaveClass('min-h-11');
     });
 
-    it('keeps the caption to one truncated line 4px below the title', () => {
+    it('keeps the caption to one truncated line 2px below the title', () => {
         render(
             <DawAnalysisCard title="Spectrum" detail="Level by frequency" size="square">
                 <span>body</span>
