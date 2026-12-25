@@ -257,7 +257,13 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     sectionCount={sections.length}
                     shownColor={shownSectionColor(sections, menuSectionIndex)}
                     onClose={() => {
-                        keyboard.releaseFocus();
+                        // A menu a key opened hands the focus back to its section, which a window without
+                        // the focus tells of only once it has it again. So the section stays the owner
+                        // until its own blur.
+                        const handsFocusBack = menu.kind === 'section' && menu.fromKeyboard;
+                        if (!handsFocusBack) {
+                            keyboard.releaseFocus();
+                        }
                         setMenu(null);
                     }}
                     onRename={startRename}

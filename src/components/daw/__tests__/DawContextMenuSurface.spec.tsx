@@ -82,20 +82,6 @@ describe('DawContextMenuSurface', () => {
         expect(handle_close).not.toHaveBeenCalled();
     });
 
-    it('stays open when the window loses the focus and leaves it inside the surface', () => {
-        const handle_close = vi.fn();
-
-        render(
-            <DawContextMenuSurface onClose={handle_close} role="menu" x={10} y={20}>
-                <button type="button">Item</button>
-            </DawContextMenuSurface>
-        );
-
-        fireEvent.focusOut(screen.getByRole('menu'));
-
-        expect(handle_close).not.toHaveBeenCalled();
-    });
-
     it('should render children without portal', () => {
         const { container } = render(
             <DawContextMenuSurface x={10} y={20} portal={false}>

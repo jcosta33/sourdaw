@@ -74,9 +74,7 @@ export const DawContextMenuSurface = ({
     // convention, and it keeps keydowns from falling through to the global
     // shortcut layer ungated once the menu no longer owns the keyboard.
     const handleSurfaceBlur = (event: FocusEvent<HTMLDivElement>): void => {
-        // The window losing the focus blurs too: it names no new target and leaves the focus inside.
-        const isWindowBlur = event.relatedTarget === null && event.currentTarget.contains(document.activeElement);
-        if (!isWindowBlur && !event.currentTarget.contains(event.relatedTarget)) {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
             onClose?.();
         }
     };

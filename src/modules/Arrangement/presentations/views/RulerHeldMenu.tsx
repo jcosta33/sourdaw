@@ -28,7 +28,12 @@ export const RulerHeldMenu = ({ menu, model, keyboard }: RulerHeldMenuProps): Re
                 menu.kind === 'marker' ? model.markers.find((marker) => marker.id === menu.markerId)?.color : undefined
             }
             onClose={() => {
-                keyboard.releaseFocus();
+                // A menu a key opened hands the focus back to its flag, which a window without the focus
+                // tells of only once it has it again. So the flag stays the owner until its own blur.
+                const handsFocusBack = menu.kind === 'marker' && menu.fromKeyboard;
+                if (!handsFocusBack) {
+                    keyboard.releaseFocus();
+                }
                 model.setMenu(null);
             }}
             onAdd={addMarkerAt}

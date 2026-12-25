@@ -542,7 +542,6 @@ describe('the timeline header items against the real shortcut listener and actio
 
     const holders = [
         { holder: 'the item', hold: async () => {} },
-        { holder: 'its menu opened by key', hold: () => pressKey('F10', { shiftKey: true }) },
         { holder: 'its name field', hold: () => pressKey('Enter') },
     ];
     const rows = [
@@ -558,10 +557,8 @@ describe('the timeline header items against the real shortcut listener and actio
             await act(async () => {});
             act(() => item().focus());
             await hold();
-            const openMenus = screen.queryAllByRole('menu').length;
 
             await blurWindow();
-            expect(screen.queryAllByRole('menu')).toHaveLength(openMenus);
             await removeFromOutside(itemId);
 
             await expect.poll(() => document.activeElement).toBe(neighbour());
@@ -569,16 +566,38 @@ describe('the timeline header items against the real shortcut listener and actio
         }
     );
 
+    /**
+     * A window without the focus sends no focus event for a `focus()` until it comes back: the item
+     * becomes the active element and hears nothing of it.
+     */
+    const withholdFocusEvents = (target: HTMLElement): (() => void) => {
+        const swallow = (event: Event): void => {
+            if (event.target === target) {
+                event.stopImmediatePropagation();
+            }
+        };
+        window.addEventListener('focus', swallow, true);
+        window.addEventListener('focusin', swallow, true);
+        return () => {
+            window.removeEventListener('focus', swallow, true);
+            window.removeEventListener('focusin', swallow, true);
+        };
+    };
+
     it.each(rows)(
-        'keeps $rowName the owner when the window loses the focus on its menu opened by pointer',
+        'keeps $rowName the owner when the window loses the focus on its menu opened by key',
         async ({ item, itemId, neighbour }) => {
             renderHeader();
             addHeaderItems();
             await act(async () => {});
-            await rightClick(item());
+            act(() => item().focus());
+            await pressKey('F10', { shiftKey: true });
 
+            const hearFocusAgain = withholdFocusEvents(item());
             await blurWindow();
-            expect(screen.getByRole('menu')).toBeInTheDocument();
+            hearFocusAgain();
+            expect(screen.queryByRole('menu')).toBeNull();
+            expect(item()).toHaveFocus();
             await removeFromOutside(itemId);
 
             await expect.poll(() => document.activeElement).toBe(neighbour());
@@ -586,21 +605,32 @@ describe('the timeline header items against the real shortcut listener and actio
         }
     );
 
-    it.each(rows)('lets $rowName go once the menu the pointer opened on it has closed', async ({ item, itemId }) => {
-        const toggled = renderHeader();
-        addHeaderItems();
-        await act(async () => {});
-        await rightClick(item());
-        await pressKey('Escape');
+    it.each(
+        rows.flatMap((row) =>
+            [
+                { closing: 'Escape', close: () => pressKey('Escape') },
+                { closing: 'the window losing the focus', close: blurWindow },
+            ].map((way) => ({ ...row, ...way }))
+        )
+    )(
+        'lets $rowName go once $closing has closed the menu the pointer opened on it',
+        async ({ item, itemId, close }) => {
+            const toggled = renderHeader();
+            addHeaderItems();
+            await act(async () => {});
+            await rightClick(item());
 
-        await removeFromOutside(itemId);
+            await close();
+            expect(screen.queryByRole('menu')).toBeNull();
+            await removeFromOutside(itemId);
 
-        expect(document.body).toHaveFocus();
-        await pressKey(' ');
-        await expect.poll(() => toggled.mock.calls.length).toBe(1);
-        await pressKey('Delete');
-        await expect.poll(clipIds).toEqual([]);
-    });
+            expect(document.body).toHaveFocus();
+            await pressKey(' ');
+            await expect.poll(() => toggled.mock.calls.length).toBe(1);
+            await pressKey('Delete');
+            await expect.poll(clipIds).toEqual([]);
+        }
+    );
 
     const heldRows = [
         {
