@@ -211,6 +211,47 @@ export const onTensionMouseDown = (
 
 // ── Breakpoint drag ───────────────────────────────────────────────────────────
 
+function pushPointMoveUndo(
+    laneId: string,
+    origBeat: number,
+    origValue: number,
+    currentBeat: number,
+    capturedId: string | undefined
+): void {
+    const finalLane = automationStore.value?.lanes.find((length) => length.id === laneId);
+    // Identified gestures keep their original target across crossings and
+    // same-beat neighbors. Legacy points have only a unique exact beat.
+    const finalCandidates = finalLane?.points.filter((point) => {
+        if (capturedId !== undefined) {
+            return point.id === capturedId;
+        }
+        return point.beat === currentBeat;
+    });
+    const finalPoint = finalCandidates?.length === 1 ? finalCandidates[0] : undefined;
+    const hasMoved = finalPoint !== undefined && (finalPoint.beat !== origBeat || finalPoint.value !== origValue);
+    if (!hasMoved || refuseLinkedAutomationLaneEdit(laneId)) {
+        return;
+    }
+
+    const finalBeat = finalPoint.beat;
+    const finalValue = finalPoint.value;
+    pushUndoEntry(
+        'Move automation point',
+        () => {
+            if (refuseLinkedAutomationLaneEdit(laneId)) {
+                return;
+            }
+            updateAutomationPoint(laneId, finalBeat, origValue, origBeat, capturedId);
+        },
+        () => {
+            if (refuseLinkedAutomationLaneEdit(laneId)) {
+                return;
+            }
+            updateAutomationPoint(laneId, origBeat, finalValue, finalBeat, capturedId);
+        }
+    );
+}
+
 export const onPointMouseDown = (
     pointBeat: number,
     event: ReactMouseEvent,
@@ -276,40 +317,7 @@ export const onPointMouseDown = (
         },
         () => {
             setDragPointBeat(null);
-            const finalLane = automationStore.value?.lanes.find((length) => length.id === lane.id);
-            // Identified gestures keep their original target across crossings and
-            // same-beat neighbors. Legacy points have only a unique exact beat.
-            const finalCandidates = finalLane?.points.filter((point) => {
-                if (capturedId !== undefined) {
-                    return point.id === capturedId;
-                }
-                return point.beat === currentBeat;
-            });
-            const finalPoint = finalCandidates?.length === 1 ? finalCandidates[0] : undefined;
-            const hasMoved =
-                finalPoint !== undefined && (finalPoint.beat !== origBeat || finalPoint.value !== origValue);
-            if (hasMoved) {
-                if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                    return;
-                }
-                const finalBeat = finalPoint.beat;
-                const finalValue = finalPoint.value;
-                pushUndoEntry(
-                    'Move automation point',
-                    () => {
-                        if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                            return;
-                        }
-                        updateAutomationPoint(lane.id, finalBeat, origValue, origBeat, capturedId);
-                    },
-                    () => {
-                        if (refuseLinkedAutomationLaneEdit(lane.id)) {
-                            return;
-                        }
-                        updateAutomationPoint(lane.id, origBeat, finalValue, finalBeat, capturedId);
-                    }
-                );
-            }
+            pushPointMoveUndo(lane.id, origBeat, origValue, currentBeat, capturedId);
         },
         () => {
             // `onMove` already wrote every intermediate position straight to the

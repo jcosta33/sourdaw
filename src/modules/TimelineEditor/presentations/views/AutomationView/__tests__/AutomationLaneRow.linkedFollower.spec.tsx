@@ -1,3 +1,6 @@
+import { act, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { automationStore } from '#/modules/Automation/stores';
 import { cancelDrawSession, getAutomationValueAtBeat, type getAutomationLanes } from '#/modules/Automation/useCases';
@@ -12,8 +15,6 @@ import {
 } from '#/modules/Command/useCases';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { act, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AutomationLane, type AutomationPoint } from '../../../../models/AutomationViewTypes';
 import { AutomationLaneRow } from '../AutomationLaneRow';
