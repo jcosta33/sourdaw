@@ -61,6 +61,12 @@ describe('LayerStack', () => {
             expect(removeButton()).toHaveTextContent('Remove layer 4');
         });
 
+        it('offers both buttons when three layers exist', () => {
+            render(<LayerStack {...defaultProps({ numLayers: 3 })} />);
+            expect(addButton()).toHaveTextContent('Add layer');
+            expect(removeButton()).toHaveTextContent('Remove layer 3');
+        });
+
         it('emits the decremented layer count when remove is clicked', () => {
             const onNumLayersChange = vi.fn();
             render(<LayerStack {...defaultProps({ numLayers: 3, onNumLayersChange })} />);
