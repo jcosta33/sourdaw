@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTrackState, type Track } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { automationStore } from '#/modules/Automation/stores';
+import * as automationUseCases from '#/modules/Automation/useCases';
+import * as commandUseCases from '#/modules/Command/useCases';
 
-import { buildMissingBuiltinBaseValueAction } from '../addBuiltinAutomationLane';
+import { addAutomationLaneWithBaseValue, buildMissingBuiltinBaseValueAction } from '../addBuiltinAutomationLane';
 
 const TRACK_ID = 'space-bus';
 
@@ -27,6 +30,7 @@ describe('buildMissingBuiltinBaseValueAction', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         setTrackStoreState(structuredClone(defaultTrackState));
+        automationStore.set({ lanes: [] });
     });
 
     it('returns null for track gain, pan, and send targets', () => {
@@ -102,6 +106,20 @@ describe('buildMissingBuiltinBaseValueAction', () => {
         ).toBeNull();
     });
 
+    it('returns null when the parameter is an own property even with non-finite or undefined value', () => {
+        for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, undefined]) {
+            const parameterValues = { mix: 1, decay_eq_2: value } as unknown as Record<string, number>;
+            const track = makeDutchOvenTrack(parameterValues);
+            expect(
+                buildMissingBuiltinBaseValueAction({
+                    trackId: TRACK_ID,
+                    parameterId: 'dutch-oven-1:decay_eq_2',
+                    track,
+                })
+            ).toBeNull();
+        }
+    });
+
     it('returns a guarded, suppressed setDeviceParameter action with the declared default for a missing built-in key', () => {
         const track = makeDutchOvenTrack({ mix: 1 }, { frozen: true });
         setTrackStoreState({ ...defaultTrackState, tracks: [track] });
@@ -125,5 +143,103 @@ describe('buildMissingBuiltinBaseValueAction', () => {
                 automationRecordingPolicy: 'suppressed',
             },
         });
+    });
+});
+
+describe('addAutomationLaneWithBaseValue', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        setTrackStoreState(structuredClone(defaultTrackState));
+        automationStore.set({ lanes: [] });
+    });
+
+    it('does nothing when an exact track-level lane already exists', () => {
+        setTrackStoreState({ ...defaultTrackState, tracks: [makeDutchOvenTrack({ mix: 1 })] });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-exact',
+                    trackId: TRACK_ID,
+                    parameterId: 'dutch-oven-1:decay_eq_2',
+                    parameterName: 'Decay EQ Mid',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0.25,
+                    maxValue: 4,
+                },
+            ],
+        });
+        const batchSpy = vi.spyOn(commandUseCases, 'executeUserAppActionBatch').mockResolvedValue();
+        const addSpy = vi.spyOn(automationUseCases, 'addAutomationLane').mockImplementation(() => {});
+
+        addAutomationLaneWithBaseValue(TRACK_ID, 'dutch-oven-1:decay_eq_2', 'Decay EQ Mid');
+
+        expect(batchSpy).not.toHaveBeenCalled();
+        expect(addSpy).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when an equivalent legacy track-level lane already exists', () => {
+        setTrackStoreState({ ...defaultTrackState, tracks: [makeDutchOvenTrack({ mix: 1 })] });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-legacy',
+                    trackId: TRACK_ID,
+                    parameterId: 'dutch-oven:decay_eq_2',
+                    parameterName: 'Decay EQ Mid',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0.25,
+                    maxValue: 4,
+                },
+            ],
+        });
+        const batchSpy = vi.spyOn(commandUseCases, 'executeUserAppActionBatch').mockResolvedValue();
+        const addSpy = vi.spyOn(automationUseCases, 'addAutomationLane').mockImplementation(() => {});
+
+        addAutomationLaneWithBaseValue(TRACK_ID, 'dutch-oven-1:decay_eq_2', 'Decay EQ Mid');
+
+        expect(batchSpy).not.toHaveBeenCalled();
+        expect(addSpy).not.toHaveBeenCalled();
+    });
+
+    it('passes shouldExecute and shouldCommit guards when batching a missing built-in base value', () => {
+        setTrackStoreState({ ...defaultTrackState, tracks: [makeDutchOvenTrack({ mix: 1 })] });
+        automationStore.set({ lanes: [] });
+        const batchSpy = vi.spyOn(commandUseCases, 'executeUserAppActionBatch').mockResolvedValue();
+
+        addAutomationLaneWithBaseValue(TRACK_ID, 'dutch-oven-1:decay_eq_2', 'Decay EQ Mid');
+
+        expect(batchSpy).toHaveBeenCalledTimes(1);
+        const options = batchSpy.mock.calls[0]?.[1];
+        expect(options?.shouldExecute?.()).toBe(true);
+        expect(options?.shouldCommit?.()).toBe(true);
+        expect(options?.groupLabel).toBe('Add Decay EQ Mid automation lane');
+
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-created',
+                    trackId: TRACK_ID,
+                    parameterId: 'dutch-oven-1:decay_eq_2',
+                    parameterName: 'Decay EQ Mid',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0.25,
+                    maxValue: 4,
+                },
+            ],
+        });
+        expect(options?.shouldExecute?.()).toBe(false);
+        expect(options?.shouldCommit?.()).toBe(false);
     });
 });

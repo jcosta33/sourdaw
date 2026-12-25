@@ -11,7 +11,6 @@ import { AUTOMATION_SLEW_ALPHA } from '#/utils/automationSlew';
 
 import { defaultTransportState, tempoMapStore, transportStore } from '../../../../stores';
 import { applyAutomation } from '../applyAutomation';
-import { restoreAutomationBaseValue } from '../restoreAutomationBaseValue';
 
 registerDeviceEnginePorts();
 
@@ -72,10 +71,17 @@ describe('built-in automation with initialized base value', () => {
         automationStore.set({ lanes: [] });
     });
 
-    it('drives applyAutomation and restores the initialized base value once decay_eq_2 is populated', () => {
+    it('refuses missing decay_eq_2, then drives applyAutomation and restores the initialized base value when disabled', () => {
+        const updateSpy = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+
+        // Missing key: applyAutomation deliberately refuses to drive decay_eq_2
+        setTrackStoreState({ ...defaultTrackState, tracks: [makeDutchOvenTrack({ mix: 1 })] });
+        applyAutomation(0);
+        expect(updateSpy).not.toHaveBeenCalled();
+
+        // Initialized key: applyAutomation drives decay_eq_2 with slew
         const track = makeDutchOvenTrack({ mix: 1, [PARAM_ID]: 1 });
         setTrackStoreState({ ...defaultTrackState, tracks: [track] });
-        const updateSpy = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
 
         applyAutomation(0);
         expect(updateSpy).toHaveBeenCalledWith(TRACK_ID, DEVICE_ID, PARAM_ID, 0.5);
@@ -85,12 +91,11 @@ describe('built-in automation with initialized base value', () => {
         const firstSlewedValue = 0.5 + AUTOMATION_SLEW_ALPHA * (2.5 - 0.5);
         expect(updateSpy).toHaveBeenCalledWith(TRACK_ID, DEVICE_ID, PARAM_ID, firstSlewedValue);
 
+        // Disabling the driven lane transitions applyAutomation to restore base value 1
         updateSpy.mockClear();
-        restoreAutomationBaseValue({
-            lane: { trackId: TRACK_ID, parameterId: TARGET_ID },
-            track,
-            landTime: 0,
-        });
+        const lane = automationStore.value!.lanes[0]!;
+        automationStore.set({ lanes: [{ ...lane, enabled: false }] });
+        applyAutomation(3);
         expect(updateSpy).toHaveBeenCalledWith(TRACK_ID, DEVICE_ID, PARAM_ID, 1);
     });
 });

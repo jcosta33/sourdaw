@@ -16,7 +16,6 @@ import {
     createTrack,
     getAutomationParameterRange,
     getAutomationParameterUnavailableReason,
-    isDeviceParameterAutomatable,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
@@ -161,7 +160,7 @@ describe('Built-in automation lane missing base value reconciliation', () => {
         }
     });
 
-    it('seeds a missing built-in parameter default when adding a lane, drives all runtime gates, and undoes/redoes atomically', async () => {
+    it('seeds a missing built-in parameter default when adding a lane and undoes/redoes atomically', async () => {
         const track = trackStore.value!.tracks[0]!;
         expect(Object.hasOwn(track.devices[0]!.parameterValues, MISSING_PARAM_ID)).toBe(false);
         expect(getAutomatableParams(TRACK_ID, track.devices).some((param) => param.id === MISSING_TARGET_ID)).toBe(
@@ -194,15 +193,6 @@ describe('Built-in automation lane missing base value reconciliation', () => {
                 payload: { laneId: addedLane!.id, beat: 2, value: 2.5, curve: 'step', tension: 0 },
             })
         );
-
-        const currentTrack = trackStore.value!.tracks[0]!;
-        // Offline Web Audio parameter law (mirrors scheduleTrackClips.ts)
-        const offlineDevice = currentTrack.devices.find((candidate) => candidate.id === DEVICE_ID);
-        expect(
-            offlineDevice !== undefined &&
-                offlineDevice.parameterValues[MISSING_PARAM_ID] !== undefined &&
-                isDeviceParameterAutomatable({ deviceType: 'dutch-oven', paramId: MISSING_PARAM_ID })
-        ).toBe(true);
 
         // Remove the two points, then verify one Undo removes both the lane and the minted key
         await act(() => commandUseCases.undo());

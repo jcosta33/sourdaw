@@ -1,5 +1,6 @@
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { clampDeviceParameterValue, getAutomationDeviceDescriptor } from '#/modules/Arrangement/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import { addAutomationLane, getSendAutomationBusId } from '#/modules/Automation/useCases';
 import { executeUserAppActionBatch } from '#/modules/Command/useCases';
 import {
@@ -8,6 +9,9 @@ import {
     resolveDeviceAutomationTargetIndex,
 } from '#/utils/automationDeviceTarget';
 import { type AppAction } from '#/utils/handlerContract';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { findEquivalentAutomationLane } from './automationViewHelpers';
 
 type BuildMissingBuiltinBaseValueInput = {
     trackId: string;
@@ -53,9 +57,11 @@ function resolveMissingBuiltinDefaultValue(device: Track['devices'][number], par
 
 /**
  * Returns a suppressed `setDeviceParameter` action seeding a built-in device's
- * declared default value when an automation target omits its key in
+ * declared default value when an automation target omits its own key in
  * `device.parameterValues`. Returns `null` for non-device targets, external
- * plugins, ambiguous targets, or parameters that already store a finite value.
+ * plugins, ambiguous targets, parameters that already have an own key
+ * (including non-finite values or `undefined`), or parameters without a finite
+ * default value.
  */
 export function buildMissingBuiltinBaseValueAction({
     trackId,
@@ -77,9 +83,7 @@ export function buildMissingBuiltinBaseValueAction({
     }
 
     const { device, paramId } = target;
-    const hasOwnValue = Object.hasOwn(device.parameterValues, paramId);
-    const existingValue = device.parameterValues[paramId];
-    if (hasOwnValue && existingValue !== undefined && Number.isFinite(existingValue)) {
+    if (Object.hasOwn(device.parameterValues, paramId)) {
         return null;
     }
 
@@ -97,18 +101,41 @@ export function buildMissingBuiltinBaseValueAction({
             expectedTrackId: trackId,
             expectedDeviceType: device.type,
             expectedDeviceIds: targetTrack.devices.map((candidate) => candidate.id),
-            expectedValuePresent: hasOwnValue,
+            expectedValuePresent: false,
             expectedTrackFrozen: targetTrack.frozen,
             automationRecordingPolicy: 'suppressed',
         },
     };
 }
 
+function hasExistingTrackLane(trackId: string, parameterId: string): boolean {
+    const trackLanes = (automationStore.value?.lanes ?? []).filter((lane) => lane.trackId === trackId && !lane.clipId);
+    if (trackLanes.length === 0) {
+        return false;
+    }
+    if (trackLanes.some((lane) => lane.parameterId === parameterId)) {
+        return true;
+    }
+    if (parameterId === 'gain' || parameterId === 'pan' || getSendAutomationBusId(parameterId) !== null) {
+        return false;
+    }
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+    if (!track) {
+        return false;
+    }
+    return findEquivalentAutomationLane(parameterId, trackLanes, track.devices, trackId) !== undefined;
+}
+
 /**
  * Adds a track automation lane, atomically seeding a missing built-in base
- * value in the same undo group when the target device omits the key.
+ * value in the same undo group when the target device omits the own key.
  */
 export function addAutomationLaneWithBaseValue(trackId: string, parameterId: string, parameterName: string): void {
+    const canAdd = () => !hasExistingTrackLane(trackId, parameterId);
+    if (!canAdd()) {
+        return;
+    }
+
     const baseAction = buildMissingBuiltinBaseValueAction({ trackId, parameterId });
     if (!baseAction) {
         addAutomationLane(trackId, parameterId, parameterName);
@@ -123,6 +150,12 @@ export function addAutomationLaneWithBaseValue(trackId: string, parameterId: str
                 payload: { trackId, parameterId, parameterName },
             },
         ],
-        { groupLabel: `Add ${parameterName} automation lane` }
-    );
+        {
+            shouldExecute: canAdd,
+            shouldCommit: canAdd,
+            groupLabel: `Add ${parameterName} automation lane`,
+        }
+    ).catch((error: unknown) => {
+        notifyUser(error instanceof Error ? error.message : 'Failed to add automation lane', 'error');
+    });
 }
