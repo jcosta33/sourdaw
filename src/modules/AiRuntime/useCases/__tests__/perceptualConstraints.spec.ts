@@ -5941,6 +5941,37 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
     );
 });
 
+describe('both … and … subject lists (#8563)', () => {
+    it.each([
+        ["both the drums and the bass mustn't get louder", ['drums', 'bass']],
+        ["both the drums and the bass shouldn't get any louder", ['drums', 'bass']],
+        ["don't make both the drums and the bass louder", ['drums', 'bass']],
+        ["both Vocal and Bass mustn't get louder", ['vocal', 'bass']],
+        ["the drums and the bass mustn't get louder", ['drums', 'bass']],
+    ])('bounds every member of %s', (prompt, trackIds) => {
+        expect(readOnFixture(prompt)).toEqual({
+            constraints: [measured('loudness-not-raised-v1', prompt, onTracks(...trackIds))],
+            unsupported: [],
+        });
+    });
+
+    it.each(["both the drums and the cello mustn't get louder", "both the drums mustn't get louder"])(
+        'records %s as unsupported without narrowing it to one track',
+        (prompt) => {
+            const result = readOnFixture(prompt);
+            expect(result.constraints).toEqual([]);
+            expect(result.unsupported.length).toBeGreaterThan(0);
+        }
+    );
+
+    it('keeps a track literally named "Both Drums" instead of stripping "both "', () => {
+        expect(resolveConstraintObject('both drums and bass', grammarContext('Both Drums'))).toMatchObject({
+            kind: 'tracks',
+            trackIds: ['extra-0', 'bass'],
+        });
+    });
+});
+
 describe('keep chains with trailing phrases (#8583)', () => {
     const COMPARATIVE_REASON =
         'It compares against another track or the mix, and a measured bound holds one scope only to its own figures.';

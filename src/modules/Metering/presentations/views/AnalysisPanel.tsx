@@ -11,7 +11,6 @@ import { Oscilloscope } from './Oscilloscope';
 import { PhaseCorrelationDisplay } from './PhaseCorrelationDisplay';
 import { Spectrogram } from './Spectrogram';
 import { SpectrumAnalyzer } from './SpectrumAnalyzer';
-import { Wavetable3D } from './Wavetable3D';
 
 type MeasuredBox = { width: number; height: number };
 
@@ -83,10 +82,6 @@ export const AnalysisPanel = (): ReactElement => {
 
                     <AnalysisTile title="Spectrogram" detail="Frequency over time" size="wide">
                         {({ width, height }) => <Spectrogram width={width} height={height} />}
-                    </AnalysisTile>
-
-                    <AnalysisTile title="Wavetable 3D" detail="Wavetable frames" size="wide">
-                        {({ width, height }) => <Wavetable3D width={width} height={height} />}
                     </AnalysisTile>
 
                     <AnalysisTile title="Goniometer" detail="Stereo image" size="square">
