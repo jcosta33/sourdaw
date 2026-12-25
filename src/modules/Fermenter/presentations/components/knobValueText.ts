@@ -107,6 +107,22 @@ export const formatCompression = (value: number): string => `${twoDecimals(value
 export const formatWidth = (value: number): string => (value < 0.01 ? 'Mono' : formatPercent(value));
 export const speakWidth = (value: number): string => (value < 0.01 ? 'Mono' : speakPercent(value));
 
+/** A glide time in seconds: off, in milliseconds, or from a second up in seconds. */
+export function formatGlide(seconds: number): string {
+    return seconds === 0 ? 'Off' : formatSeconds(seconds);
+}
+/** The knob's Shift step is a millisecond. */
+export function speakGlide(seconds: number): string {
+    if (seconds === 0) {
+        return 'Off';
+    }
+    if (Math.round(seconds * 1000) < 1000) {
+        return speakMilliseconds(seconds * 1000);
+    }
+    const spoken = Number(seconds.toFixed(3));
+    return spoken === twoDecimals(seconds) ? formatGlide(seconds) : `${spoken} s`;
+}
+
 /** A fraction too small to read in whole percent. */
 export const formatFinePercent = (value: number): string => `${(value * 100).toFixed(1)}%`;
 export const speakFinePercent = (value: number): string => `${twoDecimals(value * 100)}%`;

@@ -286,7 +286,7 @@ describe('Fermenter engine row', () => {
         seedProjectPatch({ ...DEFAULT_PATCH, numLayers: 2, activeLayer: 1 });
         renderPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Decrease layer count' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove layer 2' }));
         await waitFor(() => expect(readProjectPatch()?.activeLayer).toBe(0));
 
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));

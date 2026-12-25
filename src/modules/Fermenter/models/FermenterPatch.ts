@@ -408,7 +408,7 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     { id: 'noiseColor', label: 'Color', min: 0, max: 2, default: 0, unit: '', step: 1, group: 'noise' },
 
     // Drift
-    { id: 'oscDrift', label: 'Drift', min: 0, max: 1, default: 0, unit: '', group: 'osc' },
+    { id: 'oscDrift', label: 'Drift', min: 0, max: 1, default: 0, unit: '', group: 'osc', shownAs: 'percent' },
 
     // Time-Domain Warp
     { id: 'warpMode', label: 'Warp Mode', min: 0, max: 6, default: 0, unit: '', step: 1, group: 'warp' },
@@ -639,11 +639,29 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     },
 
     // MSEG
-    { id: 'msegToFilter', label: 'MSEG → Filter', min: -1, max: 1, default: 0, unit: '', group: 'mseg' },
+    {
+        id: 'msegToFilter',
+        label: 'MSEG → Filter',
+        min: -1,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'mseg',
+        shownAs: 'percent',
+    },
 
     // Step Sequencer
     { id: 'seqRate', label: 'Seq Rate', min: 0.5, max: 20, default: 4, unit: 'Hz', group: 'stepseq', scaling: 'log' },
-    { id: 'seqToPitch', label: 'Seq → Pitch', min: -1, max: 1, default: 0, unit: '', group: 'stepseq' },
+    {
+        id: 'seqToPitch',
+        label: 'Seq → Pitch',
+        min: -1,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'stepseq',
+        shownAs: 'percent',
+    },
 
     // Portamento
     { id: 'portamentoTime', label: 'Glide', min: 0, max: 2, default: 0, unit: 's', group: 'porta' },
@@ -779,11 +797,20 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     // Layer
     { id: 'activeLayer', label: 'Active Layer', min: 0, max: 3, default: 0, unit: '', step: 1, group: 'layer' },
     { id: 'numLayers', label: 'Layers', min: 1, max: 4, default: 1, unit: '', step: 1, group: 'layer' },
-    { id: 'layerLevel', label: 'Layer Level', min: 0, max: 1, default: 1, unit: '', group: 'layer' },
+    {
+        id: 'layerLevel',
+        label: 'Layer Level',
+        min: 0,
+        max: 1,
+        default: 1,
+        unit: '',
+        group: 'layer',
+        shownAs: 'percent',
+    },
     { id: 'layerPan', label: 'Layer Pan', min: -1, max: 1, default: 0, unit: '', group: 'layer' },
 
     // Chaos
-    { id: 'chaosAmount', label: 'Chaos', min: 0, max: 1, default: 0, unit: '', group: 'chaos' },
+    { id: 'chaosAmount', label: 'Chaos', min: 0, max: 1, default: 0, unit: '', group: 'chaos', shownAs: 'percent' },
     { id: 'chaosSpeed', label: 'Chaos Speed', min: 0.01, max: 10, default: 1, unit: '', group: 'chaos' },
 
     // Master
