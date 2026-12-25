@@ -149,9 +149,8 @@ describe('StepSequencer', () => {
         expect(onToggleStep).toHaveBeenCalledWith(0, 1);
     });
 
-    it('should surface the Alt-drag velocity gesture as a discoverable hint and per-cell tooltip', () => {
+    it('should surface the Alt-drag velocity gesture in the per-cell tooltip', () => {
         renderSeq();
-        expect(screen.getByText(/alt-drag/i)).toBeTruthy();
         const cell = screen.getAllByRole('checkbox')[0];
         expect(cell?.getAttribute('title')).toMatch(/alt-drag/i);
     });
@@ -646,7 +645,7 @@ describe('StepSequencer — sound locks', () => {
 });
 
 describe('StepSequencer — beat ruler, sticky header, and playback cursor', () => {
-    it('renders 16 step numbers, quarter-note beat-start markers, and alternating beat group surfaces', () => {
+    it('renders 16 step numbers and quarter-note beat-start markers', () => {
         const pads = [makePad(0), makePad(1)];
         const pattern = makePattern(2, 16);
 
@@ -666,33 +665,22 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
 
         for (let stepIndex = 0; stepIndex < 16; stepIndex += 1) {
             const rulerStep = screen.getByTestId(`toaster-ruler-step-${stepIndex}`);
-            expect(rulerStep).toHaveTextContent(String(stepIndex + 1));
+            expect(rulerStep).toHaveTextContent(new RegExp(`^${stepIndex + 1}$`));
         }
 
         const beatStarts = [0, 4, 8, 12];
         for (const stepIndex of beatStarts) {
             const rulerStep = screen.getByTestId(`toaster-ruler-step-${stepIndex}`);
             expect(rulerStep).toHaveAttribute('data-beat-start', 'true');
-            expect(rulerStep).toHaveTextContent(`B${Math.floor(stepIndex / 4) + 1}`);
         }
 
         const nonBeatStarts = [1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15];
         for (const stepIndex of nonBeatStarts) {
             expect(screen.getByTestId(`toaster-ruler-step-${stepIndex}`)).not.toHaveAttribute('data-beat-start');
         }
-
-        const beat1NonStart = screen.getByTestId('toaster-ruler-step-1');
-        const beat2NonStart = screen.getByTestId('toaster-ruler-step-5');
-        const beat3NonStart = screen.getByTestId('toaster-ruler-step-9');
-        const beat4NonStart = screen.getByTestId('toaster-ruler-step-13');
-
-        expect(beat1NonStart.className).toContain('bg-surface-raised');
-        expect(beat2NonStart.className).toContain('bg-surface-well');
-        expect(beat3NonStart.className).toContain('bg-surface-raised');
-        expect(beat4NonStart.className).toContain('bg-surface-well');
     });
 
-    it('uses bar.beat labels for multi-bar patterns', () => {
+    it('numbers the steps of a multi-bar pattern straight through', () => {
         const pads = [makePad(0)];
         const pattern: Pattern = {
             id: 'pat-multi',
@@ -718,14 +706,10 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
             />
         );
 
-        expect(screen.getByTestId('toaster-ruler-step-0')).toHaveTextContent('1.1');
-        expect(screen.getByTestId('toaster-ruler-step-4')).toHaveTextContent('1.2');
-        expect(screen.getByTestId('toaster-ruler-step-8')).toHaveTextContent('1.3');
-        expect(screen.getByTestId('toaster-ruler-step-12')).toHaveTextContent('1.4');
-        expect(screen.getByTestId('toaster-ruler-step-16')).toHaveTextContent('2.1');
-        expect(screen.getByTestId('toaster-ruler-step-20')).toHaveTextContent('2.2');
-        expect(screen.getByTestId('toaster-ruler-step-24')).toHaveTextContent('2.3');
-        expect(screen.getByTestId('toaster-ruler-step-28')).toHaveTextContent('2.4');
+        for (let stepIndex = 0; stepIndex < 32; stepIndex += 1) {
+            const rulerStep = screen.getByTestId(`toaster-ruler-step-${stepIndex}`);
+            expect(rulerStep).toHaveTextContent(new RegExp(`^${stepIndex + 1}$`));
+        }
     });
 
     it('highlights the active playback cursor column across ruler, active, and inactive cells while playing', () => {
@@ -744,10 +728,6 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
                 onSetVelocity={vi.fn()}
             />
         );
-
-        const readout = screen.getByTestId('toaster-step-readout');
-        expect(readout).toHaveTextContent('Step');
-        expect(readout).toHaveTextContent('13/16');
 
         const activeRulerStep = screen.getByTestId('toaster-ruler-step-12');
         expect(activeRulerStep).toHaveAttribute('aria-current', 'step');
@@ -794,32 +774,19 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
         expect(hitBar?.getAttribute('class')).not.toMatch(/\btransition/);
     });
 
-    it('keeps the sticky header containing legible edit guidance, live step readout, and ruler', () => {
+    it('keeps the ruler in the sticky header', () => {
         renderSeq({ pattern: makePattern(2, 16), currentStep: 3, isPlaying: false });
 
         const header = screen.getByTestId('toaster-step-header');
         expect(header).toHaveClass('sticky', 'top-0');
 
-        const hint = screen.getByText(/click to toggle/i);
-        expect(header).toContainElement(hint);
-        expect(hint).toHaveClass('text-text-secondary');
-        expect(hint.className).not.toContain('text-white/35');
-        expect(hint.className).not.toContain('text-[8px]');
-
-        const readout = screen.getByTestId('toaster-step-readout');
-        expect(header).toContainElement(readout);
-        expect(readout).toHaveTextContent('4/16');
-
         const ruler = screen.getByTestId('toaster-step-ruler');
         expect(header).toContainElement(ruler);
     });
 
-    it.each([20, -1])('renders a dash readout with no current step markers when currentStep is %i', (currentStep) => {
+    it.each([20, -1])('marks no current step when currentStep is %i', (currentStep) => {
         renderSeq({ pattern: makePattern(2, 16), currentStep, isPlaying: true });
 
-        const readout = screen.getByTestId('toaster-step-readout');
-        expect(readout).toHaveTextContent('Step');
-        expect(readout).toHaveTextContent('—');
         expect(document.querySelectorAll('[data-current="true"]')).toHaveLength(0);
         expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
     });
