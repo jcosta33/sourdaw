@@ -15,6 +15,7 @@ import {
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
+import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -63,9 +64,12 @@ import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
+import { planLastCommitContinuation } from '../planLastCommitContinuation';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
+import { readChatThreadContext } from '../readChatThreadContext';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { resolveMeasuredPreviewAudition } from '../resolveMeasuredPreviewAudition';
+import { sendChatMessage } from '../sendChatMessage';
 import { startMeasuredPreviewAudition } from '../startMeasuredPreviewAudition';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 
@@ -80,6 +84,68 @@ import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectS
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
+
+// Live device strips added by confirmPendingChatActions construct filter, compressor, panner and
+// shaper nodes and close their meter worklet ports on teardown.
+vi.hoisted(() => {
+    const OriginalAudioContext = globalThis.AudioContext;
+    const createAudioParam = (value: number) => ({
+        value,
+        setValueAtTime: () => undefined,
+        linearRampToValueAtTime: () => undefined,
+        exponentialRampToValueAtTime: () => undefined,
+        setTargetAtTime: () => undefined,
+        cancelScheduledValues: () => undefined,
+    });
+    const createNode = () => ({
+        connect: (destination: unknown) => destination,
+        disconnect: () => undefined,
+    });
+    function AudioContextWithDeviceNodes(options?: AudioContextOptions): AudioContext {
+        const context = new OriginalAudioContext(options);
+        return Object.assign(context, {
+            currentTime: 0,
+            createStereoPanner: () => ({ ...createNode(), pan: createAudioParam(0) }),
+            createBiquadFilter: () => ({
+                ...createNode(),
+                type: 'lowpass',
+                frequency: createAudioParam(350),
+                Q: createAudioParam(1),
+                gain: createAudioParam(0),
+                detune: createAudioParam(0),
+            }),
+            createDynamicsCompressor: () => ({
+                ...createNode(),
+                threshold: createAudioParam(-24),
+                knee: createAudioParam(30),
+                ratio: createAudioParam(12),
+                attack: createAudioParam(0.003),
+                release: createAudioParam(0.25),
+                reduction: 0,
+            }),
+            createWaveShaper: () => ({ ...createNode(), curve: null, oversample: 'none' }),
+        });
+    }
+    Object.defineProperty(globalThis, 'AudioContext', {
+        configurable: true,
+        writable: true,
+        value: AudioContextWithDeviceNodes,
+    });
+    const OriginalAudioWorkletNode = globalThis.AudioWorkletNode;
+    class AudioWorkletNodeWithClosablePort extends OriginalAudioWorkletNode {
+        constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+            super(context, name, options);
+            if (typeof this.port.close !== 'function') {
+                Object.defineProperty(this.port, 'close', { configurable: true, value: () => undefined });
+            }
+        }
+    }
+    Object.defineProperty(globalThis, 'AudioWorkletNode', {
+        configurable: true,
+        writable: true,
+        value: AudioWorkletNodeWithClosablePort,
+    });
+});
 
 // Only the engine's render boundary is replaced: compilation, grounding, the isolated preview,
 // target resolution and the measurement figures are the real ones.
@@ -526,7 +592,13 @@ async function approvalMeasuredPreview(revision: string) {
 }
 
 /** Persist a planned result for approval as the prompt route does, under a run that is planning. */
-function persistForApproval(planned: IntentResult, revision: string, prompt = PROMPT, retainReceipts = false): string {
+function persistForApproval(
+    planned: IntentResult,
+    revision: string,
+    prompt = PROMPT,
+    retainReceipts = false,
+    affectedIds: string[] = ['drums']
+): string {
     agentRunLifecycle.create({ runId: RUN_ID, request: prompt, mode: 'apply', createdRevision: null, createdAt: 1 });
     agentRunLifecycle.transitionPhase({ runId: RUN_ID, phase: 'planning' });
     if (retainReceipts) {
@@ -578,7 +650,7 @@ function persistForApproval(planned: IntentResult, revision: string, prompt = PR
         commandBatch: compiled.commandBatch,
         agentApproval: compiled.agentApproval,
         metricGoalState: compiled.metricGoalState,
-        affectedIds: ['drums'],
+        affectedIds,
         protectedUnchanged: [],
         measuredPreview: planned.measuredPreview,
         executionMode: 'atomic',
@@ -2815,5 +2887,544 @@ describe('real caller sequential measurement opportunity', () => {
             metricGoals: { status: 'blocked' },
         });
         assertUnchanged(before);
+    });
+});
+
+describe('repeating a committed single-recipe measured preview', () => {
+    const GUITAR_PROMPT = 'make the guitar warmer and measure it';
+
+    beforeEach(() => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'passage', name: 'Passage', startBeat: 0, endBeat: 8, color: '#ffffff' }],
+        });
+    });
+
+    afterEach(() => {
+        for (const track of trackStore.value?.tracks ?? []) {
+            removeTrackStrip(track.id);
+        }
+    });
+
+    function addTestTracks(tracks: Track[]): void {
+        trackStore.set({
+            tracks: [...(trackStore.value?.tracks ?? []), ...tracks],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+    }
+
+    function trackById(id: string): Track {
+        const track = trackStore.value?.tracks.find((candidate) => candidate.id === id);
+        if (track === undefined) {
+            throw new Error(`Expected track ${id}`);
+        }
+        return track;
+    }
+
+    function scriptSingleRecipePreview(options: {
+        revision: string;
+        recipeId?: string;
+        recipeCall: ToolCallResult;
+        previewArgs: Record<string, unknown>;
+        extraCommands?: ReadonlyArray<Readonly<Record<string, unknown>>>;
+        trackId?: string;
+        prompt?: string;
+    }): void {
+        const trackId = options.trackId ?? 'drums';
+        const recipeId = options.recipeId ?? 'drums-punchy';
+        const prompt = options.prompt ?? PROMPT;
+        const planning = vi.mocked(generateToolPlanningOutcome);
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt,
+            context: getProjectContext(),
+            projectRevision: options.revision,
+        });
+        const target = catalog.targets.find((candidate) => candidate.objectIds.includes(trackId));
+        const trackSlotIds = catalog.creationSlots
+            .filter((slot) => slot.objectType === 'track')
+            .map((slot) => slot.candidateId);
+        const ownSlots = catalog.creationSlots.filter(
+            (slot) =>
+                (slot.objectType === 'device' || slot.objectType === 'track') &&
+                (slot.parentCandidateId === null ||
+                    slot.parentCandidateId === target?.candidateId ||
+                    trackSlotIds.includes(slot.parentCandidateId))
+        );
+        if (target === undefined) {
+            throw new Error(`Expected catalog target for ${trackId}`);
+        }
+        planning.mockImplementationOnce(async (_systemPrompt, userMessage, toolSchemas) => {
+            const objective = readMetricPublication({ function: advertisedAnswerSchema(toolSchemas) }).find(
+                (row) => row.recipeId === recipeId
+            );
+            if (objective === undefined) {
+                throw new TypeError(`Expected published objective for recipe ${recipeId}.`);
+            }
+            return {
+                status: 'complete',
+                proposal: null,
+                toolCalls: [
+                    {
+                        id: 'interpretation-1',
+                        name: 'selectCreativeInterpretation',
+                        arguments: {
+                            catalogId: catalog.catalogId,
+                            modeId: 'edit',
+                            targetCandidateIds: [target.candidateId],
+                            editDimensionCandidateIds: catalog.dimensions
+                                .filter(({ dimension }) => dimension === 'processing' || dimension === 'arrangement')
+                                .map(({ candidateId }) => candidateId),
+                            constraintCandidateIds: [],
+                            creationSlotIds: ownSlots.map((slot) => slot.candidateId),
+                            uncertainty: 'none',
+                            answer: null,
+                            metricIntent: {
+                                kind: 'perceptual',
+                                uncertainty: 'none',
+                                objectives: [
+                                    {
+                                        objectiveId: objective.id,
+                                        scopeCandidateId: advertisedAnswerCandidateId(
+                                            [toolSchemas, userMessage],
+                                            trackId
+                                        ),
+                                        referenceScopeCandidateId: null,
+                                        rangeCandidateId: advertisedAnswerCandidateId(
+                                            [toolSchemas, userMessage],
+                                            'Passage',
+                                            'ranges'
+                                        ),
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                ],
+                providerTurn: { provider: 'openai', assistantItems: null },
+            };
+        });
+        const firstTurn: ToolCallResult[] = [options.recipeCall];
+        if ((options.extraCommands?.length ?? 0) > 0) {
+            firstTurn.push({
+                id: 'discover-extra',
+                name: 'agent.catalog.discover',
+                arguments: { category: 'command', names: ['setDeviceParameter'] },
+            });
+        }
+        planning
+            .mockResolvedValueOnce({
+                status: 'complete',
+                toolCalls: firstTurn,
+                proposal: null,
+                providerTurn: { provider: 'openai', assistantItems: null },
+            })
+            .mockResolvedValueOnce({
+                status: 'complete',
+                toolCalls: [{ id: 'measure-recipe', name: 'analysis.measure', arguments: options.previewArgs }],
+                proposal: null,
+                providerTurn: { provider: 'openai', assistantItems: null },
+            })
+            .mockResolvedValueOnce({
+                status: 'complete',
+                toolCalls: [
+                    proposeCall({ commands: options.extraCommands ?? [], compiledCallIds: ['measure-recipe'] }),
+                ],
+                proposal: null,
+                providerTurn: { provider: 'openai', assistantItems: null },
+            });
+    }
+
+    async function commitConfirmation(confirmationId: string): Promise<void> {
+        expect(await confirmPendingChatActions({ confirmationId })).toEqual({ status: 'executed' });
+        flushAutomergeStorageWrites();
+        expect(readChatThreadContext()?.lastCommit?.standing).toBe('standing');
+    }
+
+    function recipePreviewArgs(extra: Record<string, unknown> = {}): Record<string, unknown> {
+        return {
+            scope: DRUMS_SCOPE,
+            range: RANGE,
+            metrics: ['transientDensity'],
+            subject: 'preview',
+            recipeCallId: 'expand-1',
+            ...extra,
+        };
+    }
+
+    async function planAndPersistRecipe(
+        prompt = PROMPT,
+        affectedIds: string[] = ['drums']
+    ): Promise<{ planned: IntentResult; confirmationId: string }> {
+        const revision = captureProjectRevision();
+        const planned = await parsePromptToActions({
+            prompt,
+            context: getProjectContext(),
+            projectRevision: revision,
+            streamIdentity: { runId: RUN_ID, requestId: 'recipe-repeat', cancellationGeneration: 0 },
+        });
+        const failedReads = (planned.applicationToolReceipts ?? []).flatMap((receipt) =>
+            receipt.error === null ? [] : [receipt.error.safeMessage]
+        );
+        expect({ rejection: planned.rejectionReason ?? null, failedReads }).toEqual({
+            rejection: null,
+            failedReads: [],
+        });
+        const confirmationId = persistForApproval(planned, revision, prompt, true, affectedIds);
+        return { planned, confirmationId };
+    }
+
+    function updateConfirmationMeasuredPreview(
+        confirmationId: string,
+        update: (
+            measuredPreview: NonNullable<
+                ReturnType<typeof getPendingActionConfirmation>
+            >['approvalSnapshot']['measuredPreview']
+        ) => NonNullable<ReturnType<typeof getPendingActionConfirmation>>['approvalSnapshot']['measuredPreview']
+    ): void {
+        const state = pendingActionConfirmationStore.value!;
+        pendingActionConfirmationStore.set({
+            ...state,
+            confirmations: state.confirmations.map((confirmation) =>
+                confirmation.id !== confirmationId
+                    ? confirmation
+                    : {
+                          ...confirmation,
+                          approvalSnapshot: {
+                              ...confirmation.approvalSnapshot,
+                              measuredPreview: update(confirmation.approvalSnapshot.measuredPreview),
+                          },
+                      }
+            ),
+        });
+    }
+
+    function proposedConfirmations() {
+        return (pendingActionConfirmationStore.value?.confirmations ?? []).filter(
+            (candidate) => candidate.status === 'proposed'
+        );
+    }
+
+    it.each(['do the same to Drums 2', 'apply that recipe to Drums 2', 'Drums 2 too'])(
+        '"%s" repeats a committed single-recipe measured preview with its committed values and fresh device ids',
+        async (followUp) => {
+            addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+            const revision = captureProjectRevision();
+            scriptSingleRecipePreview({
+                revision,
+                recipeCall: recipeExpansionCall(),
+                previewArgs: recipePreviewArgs(),
+            });
+            const { confirmationId } = await planAndPersistRecipe();
+            expect(getPendingActionConfirmation(confirmationId)?.approvalSnapshot.adoptedRecipes ?? []).toEqual([]);
+            const originalView = getAgentApprovalView({ confirmationId });
+            expect(originalView?.recipes).toHaveLength(1);
+            await commitConfirmation(confirmationId);
+            const drumsDeviceIds = trackById('drums').devices.map((device) => device.id);
+            const callsBefore = vi.mocked(generateToolPlanningOutcome).mock.calls.length;
+
+            await sendChatMessage(followUp);
+
+            expect(vi.mocked(generateToolPlanningOutcome)).toHaveBeenCalledTimes(callsBefore);
+            const [card] = proposedConfirmations();
+            if (card === undefined) {
+                throw new Error(
+                    `Expected a proposed continuation card; last message: ${JSON.stringify(chatStore.value?.messages.at(-1))}`
+                );
+            }
+            expect(card.approvalSnapshot.adoptedRecipes).toEqual([
+                expect.objectContaining({
+                    recipeId: 'drums-punchy',
+                    targetId: 'drums-2',
+                }),
+            ]);
+            const payloads = JSON.stringify(card.actions.map((action) => action.payload));
+            expect(drumsDeviceIds.filter((id) => payloads.includes(id))).toEqual([]);
+            expect(card.actions).toContainEqual(
+                expect.objectContaining({
+                    type: 'setDeviceParameter',
+                    payload: expect.objectContaining({ paramId: 'comp-threshold', value: -18 }),
+                })
+            );
+            expect(await confirmPendingChatActions({ confirmationId: card.id })).toEqual({
+                status: 'executed',
+            });
+            flushAutomergeStorageWrites();
+            const targetCompressor = trackById('drums-2').devices.find(
+                (device) => device.type === 'builtin-compressor'
+            );
+            expect(targetCompressor?.parameterValues['comp-threshold']).toBe(-18);
+            expect(drumsDeviceIds).not.toContain(targetCompressor?.id);
+        }
+    );
+
+    it('repeats a committed single-element recipeCallIds measured preview identically', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: {
+                scope: DRUMS_SCOPE,
+                range: RANGE,
+                metrics: ['transientDensity'],
+                subject: 'preview',
+                recipeCallIds: ['expand-1'],
+            },
+        });
+        const { confirmationId } = await planAndPersistRecipe();
+        expect(getPendingActionConfirmation(confirmationId)?.approvalSnapshot.adoptedRecipes ?? []).toEqual([]);
+        await commitConfirmation(confirmationId);
+        const drumsDeviceIds = trackById('drums').devices.map((device) => device.id);
+
+        const continuation = planLastCommitContinuation({
+            prompt: 'do the same to Drums 2',
+            context: getProjectContext(),
+            thread: readChatThreadContext(),
+            projectRevision: captureProjectRevision(),
+        });
+
+        expect(continuation).toMatchObject({
+            status: 'recipe',
+            adoptedRecipes: [expect.objectContaining({ recipeId: 'drums-punchy', targetId: 'drums-2' })],
+        });
+        if (continuation.status !== 'recipe') {
+            throw new Error(`Expected recipe continuation, got ${continuation.status}`);
+        }
+        const payloads = JSON.stringify(continuation.grounded.actions.map((action) => action.payload));
+        expect(drumsDeviceIds.filter((id) => payloads.includes(id))).toEqual([]);
+        expect(continuation.grounded.actions).toContainEqual(
+            expect.objectContaining({
+                type: 'setDeviceParameter',
+                payload: expect.objectContaining({ paramId: 'comp-threshold', value: -18 }),
+            })
+        );
+    });
+
+    it('repeats an unchanged whole reproposal of a single-recipe measured preview', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+        });
+        const { confirmationId } = await planAndPersistRecipe();
+        const reproposed = await reproposePendingChatActions({ confirmationId });
+        if (reproposed.status !== 'reproposed') {
+            throw new Error(`Expected reproposal, got ${reproposed.status}`);
+        }
+        expect(getPendingActionConfirmation(reproposed.confirmationId)?.approvalSnapshot.adoptedRecipes ?? []).toEqual(
+            []
+        );
+        await commitConfirmation(reproposed.confirmationId);
+
+        const continuation = planLastCommitContinuation({
+            prompt: 'do the same to Drums 2',
+            context: getProjectContext(),
+            thread: readChatThreadContext(),
+            projectRevision: captureProjectRevision(),
+        });
+
+        expect(continuation).toMatchObject({
+            status: 'recipe',
+            adoptedRecipes: [expect.objectContaining({ recipeId: 'drums-punchy', targetId: 'drums-2' })],
+        });
+    });
+
+    it('does not treat a dropped recipeSource from an augmented batch as a committed recipe', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+            extraCommands: [{ name: 'setDeviceParameter', arguments: TRIM_EDIT }],
+        });
+        const { confirmationId } = await planAndPersistRecipe();
+        expect(getAgentApprovalView({ confirmationId })).toMatchObject({ recipes: [], measuredPreview: null });
+    });
+
+    it('does not treat a dropped recipeSource from a mutated batch as a committed recipe', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+        });
+        const planned = await parsePromptToActions({
+            prompt: PROMPT,
+            context: getProjectContext(),
+            projectRevision: revision,
+        });
+        expect(planned.measuredPreview?.recipeSource).toBeDefined();
+        const actions = planned.actions.map((action) =>
+            action.type === 'setDeviceParameter' && action.payload.paramId === 'comp-threshold'
+                ? { ...action, payload: { ...action.payload, value: -20 } }
+                : action
+        );
+        const confirmationId = persistForApproval({ ...planned, actions }, revision, PROMPT, true);
+        expect(getAgentApprovalView({ confirmationId })).toMatchObject({ recipes: [], measuredPreview: null });
+    });
+
+    it('does not treat a dropped or stale measuredPreview.recipeSource as a committed recipe', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+        });
+        const { confirmationId } = await planAndPersistRecipe();
+        await commitConfirmation(confirmationId);
+
+        updateConfirmationMeasuredPreview(confirmationId, (measuredPreview) =>
+            measuredPreview === undefined ? undefined : { ...measuredPreview, revision: `${revision}-stale` }
+        );
+        expect(
+            planLastCommitContinuation({
+                prompt: 'apply that recipe to Drums 2',
+                context: getProjectContext(),
+                thread: readChatThreadContext(),
+                projectRevision: captureProjectRevision(),
+            })
+        ).toMatchObject({ status: 'denied', reason: expect.stringContaining('applied no recipe') });
+        expect(
+            planLastCommitContinuation({
+                prompt: 'do the same to Drums 2',
+                context: getProjectContext(),
+                thread: readChatThreadContext(),
+                projectRevision: captureProjectRevision(),
+            })
+        ).toMatchObject({
+            status: 'denied',
+            reason: expect.stringContaining("acts on something other than one track's own setting"),
+        });
+
+        updateConfirmationMeasuredPreview(confirmationId, () => undefined);
+        expect(
+            planLastCommitContinuation({
+                prompt: 'apply that recipe to Drums 2',
+                context: getProjectContext(),
+                thread: readChatThreadContext(),
+                projectRevision: captureProjectRevision(),
+            })
+        ).toMatchObject({ status: 'denied', reason: expect.stringContaining('applied no recipe') });
+        expect(
+            planLastCommitContinuation({
+                prompt: 'do the same to Drums 2',
+                context: getProjectContext(),
+                thread: readChatThreadContext(),
+                projectRevision: captureProjectRevision(),
+            })
+        ).toMatchObject({
+            status: 'denied',
+            reason: expect.stringContaining("acts on something other than one track's own setting"),
+        });
+    });
+
+    it('does not treat a subset reproposal as a committed recipe even when the digest matches', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+        });
+        const { confirmationId } = await planAndPersistRecipe();
+        vi.spyOn(batchDigest, 'digestCommandBatchContent').mockReturnValue('same-content-digest');
+        const [deviceCommandId] = commandIdsOf(confirmationId);
+        if (deviceCommandId === undefined) {
+            throw new Error('Expected device command');
+        }
+        const reproposed = await reproposePendingChatActions({
+            confirmationId,
+            selectedIntentGroupIds: [deviceCommandId],
+        });
+        if (reproposed.status !== 'reproposed') {
+            throw new Error(`Expected subset reproposal, got ${reproposed.status}`);
+        }
+        expect(getAgentApprovalView({ confirmationId: reproposed.confirmationId })?.recipes).toEqual([]);
+        expect(
+            getPendingActionConfirmation(reproposed.confirmationId)?.approvalSnapshot.measuredPreview?.recipeSource
+        ).toBeUndefined();
+    });
+
+    it('recognizes guitar-warm from a single-recipe measured preview and refuses Keys with the role mismatch reason', async () => {
+        addTestTracks([
+            createTrack({ id: 'guitar', name: 'Guitar', kind: 'audio' }),
+            createTrack({ id: 'keys', name: 'Keys', kind: 'audio' }),
+        ]);
+        engine.renderTrackSubgraphOffline.mockImplementation(async (request: SubgraphRequest) => {
+            const track = request.renderTracks.find((candidate) => candidate.id === 'guitar');
+            const eqGain = (paramId: string) =>
+                10 **
+                ((track?.devices ?? [])
+                    .filter((device) => device.type === 'builtin-eq')
+                    .reduce((total, device) => total + (device.parameterValues[paramId] ?? 0), 0) /
+                    20);
+            const seconds = ((request.endBeat ?? 8) - (request.startBeat ?? 0)) / 2;
+            const length = SAMPLE_RATE * seconds;
+            const channel = new Float32Array(length);
+            const lowAmp = 0.3 * eqGain('eq-low-gain');
+            const highAmp = 0.5 * eqGain('eq-high-gain');
+            for (let frame = 0; frame < length; frame++) {
+                const t = frame / SAMPLE_RATE;
+                channel[frame] = lowAmp * Math.sin(2 * Math.PI * 150 * t) + highAmp * Math.sin(2 * Math.PI * 5_000 * t);
+            }
+            return {
+                sampleRate: SAMPLE_RATE,
+                length,
+                numberOfChannels: 2,
+                duration: seconds,
+                getChannelData: () => channel,
+            } as unknown as AudioBuffer;
+        });
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeId: 'guitar-warm',
+            trackId: 'guitar',
+            prompt: GUITAR_PROMPT,
+            recipeCall: {
+                id: 'expand-1',
+                name: 'recipe.expand',
+                arguments: {
+                    recipeId: 'guitar-warm',
+                    targetId: 'guitar',
+                    values: [
+                        { step: 0, paramId: 'eq-low-gain', value: 2.5 },
+                        { step: 0, paramId: 'eq-high-gain', value: -2 },
+                    ],
+                },
+            },
+            previewArgs: {
+                scope: { kind: 'tracks', ids: ['guitar'] },
+                range: RANGE,
+                metrics: ['frequencyBandEnergy', 'spectralCentroid'],
+                subject: 'preview',
+                recipeCallId: 'expand-1',
+            },
+        });
+        const { confirmationId } = await planAndPersistRecipe(GUITAR_PROMPT, ['guitar']);
+        expect(getPendingActionConfirmation(confirmationId)?.approvalSnapshot.adoptedRecipes ?? []).toEqual([]);
+        await commitConfirmation(confirmationId);
+
+        const continuation = planLastCommitContinuation({
+            prompt: 'do the same to Keys',
+            context: getProjectContext(),
+            thread: readChatThreadContext(),
+            projectRevision: captureProjectRevision(),
+        });
+
+        expect(continuation).toMatchObject({
+            status: 'denied',
+            reason: expect.stringContaining('Keys cannot take the recipe'),
+        });
+        expect(continuation.status === 'denied' ? continuation.reason : '').not.toContain(
+            "acts on something other than one track's own setting"
+        );
     });
 });
