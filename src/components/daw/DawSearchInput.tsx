@@ -52,6 +52,37 @@ const RECESS_PADDING_CLASS: Record<NonNullable<DawSearchInputProps['size']>, str
     micro: 'px-[7px] py-px',
 };
 
+function useSearchComposition({
+    onCompositionStart,
+    onCompositionEnd,
+    onBlur,
+}: Pick<DawSearchInputProps, 'onCompositionStart' | 'onCompositionEnd' | 'onBlur'>) {
+    const isComposingRef = useRef(false);
+
+    const handleCompositionStart = (event: CompositionEvent<HTMLInputElement>) => {
+        isComposingRef.current = true;
+        onCompositionStart?.(event);
+    };
+
+    const handleCompositionEnd = (event: CompositionEvent<HTMLInputElement>) => {
+        isComposingRef.current = false;
+        onCompositionEnd?.(event);
+    };
+
+    const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
+        isComposingRef.current = false;
+        onBlur?.(event);
+    };
+
+    const shouldIgnoreEscape = (event: KeyboardEvent<HTMLInputElement>): boolean =>
+        event.key === 'Escape' &&
+        (isComposingRef.current ||
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === IME_COMPOSITION_KEY_CODE);
+
+    return { handleCompositionStart, handleCompositionEnd, handleBlur, shouldIgnoreEscape };
+}
+
 export const DawSearchInput = ({
     value,
     onChange,
@@ -70,7 +101,11 @@ export const DawSearchInput = ({
     ...props
 }: DawSearchInputProps): ReactElement => {
     const inputRef = useRef<HTMLInputElement | null>(null);
-    const isComposingRef = useRef(false);
+    const { handleCompositionStart, handleCompositionEnd, handleBlur, shouldIgnoreEscape } = useSearchComposition({
+        onCompositionStart,
+        onCompositionEnd,
+        onBlur,
+    });
 
     const assignInputRef = (node: HTMLInputElement | null) => {
         inputRef.current = node;
@@ -93,28 +128,8 @@ export const DawSearchInput = ({
         inputRef.current?.focus();
     };
 
-    const handleCompositionStart = (event: CompositionEvent<HTMLInputElement>) => {
-        isComposingRef.current = true;
-        onCompositionStart?.(event);
-    };
-
-    const handleCompositionEnd = (event: CompositionEvent<HTMLInputElement>) => {
-        isComposingRef.current = false;
-        onCompositionEnd?.(event);
-    };
-
-    const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
-        isComposingRef.current = false;
-        onBlur?.(event);
-    };
-
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-        if (
-            event.key === 'Escape' &&
-            (isComposingRef.current ||
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === IME_COMPOSITION_KEY_CODE)
-        ) {
+        if (shouldIgnoreEscape(event)) {
             event.stopPropagation();
             return;
         }
