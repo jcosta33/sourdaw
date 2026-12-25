@@ -22,6 +22,7 @@ import { materializeCommandHandlerArguments } from '../materializeCommandHandler
 
 import { lowerSourceMacroAction } from './lowerSourceMacroAction';
 import { macroCoreReads } from './macroCoreReads';
+import { captureMacroUndoSnapshot, formatMacroStepRefusal, rollbackMacroAppliedSteps } from './rollbackMacroPlayback';
 import { replayTempoMapMacroAction } from './tempoMapMacroReplay';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -209,10 +210,34 @@ export async function playMacro(macroId: string): Promise<void> {
         clipIds: new Map(),
     };
 
-    for (const action of macro.actions) {
-        // The preceding step records history after its product transaction.
-        // Settle that pending truth before the next owner captures its source.
-        flushAutomergeStorageWrites();
-        await executeMacroAction(action, replayIdMappings, { groupId, groupLabel });
+    const undoSnapshot = captureMacroUndoSnapshot();
+
+    for (let stepIndex = 0; stepIndex < macro.actions.length; stepIndex += 1) {
+        const action = macro.actions[stepIndex]!;
+        try {
+            // The preceding step records history after its product transaction.
+            // Settle that pending truth before the next owner captures its source.
+            flushAutomergeStorageWrites();
+            await executeMacroAction(action, replayIdMappings, { groupId, groupLabel });
+        } catch (error) {
+            const rollbackFailure = await rollbackMacroAppliedSteps(undoSnapshot);
+            if (error instanceof AppActionConflictError) {
+                throw new AppActionConflictError(
+                    'playMacro',
+                    formatMacroStepRefusal({
+                        action,
+                        stepIndex,
+                        totalSteps: macro.actions.length,
+                        error,
+                        rollbackFailure,
+                    })
+                );
+            }
+            if (rollbackFailure !== null) {
+                const detail = error instanceof Error ? error.message : String(error);
+                throw new Error(`${detail}; could not roll back earlier steps (${rollbackFailure})`, { cause: error });
+            }
+            throw error;
+        }
     }
 }
