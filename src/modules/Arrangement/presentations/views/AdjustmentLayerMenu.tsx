@@ -6,8 +6,6 @@ import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Slider } from '#/components/ui/slider';
 import { captureGestureBeat } from '#/modules/Transport/stores';
-import { cn } from '#/utils/Styles/cn';
-import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
 import type { AdjustmentLayer, AdjustmentRegion } from '../../stores/adjustmentLayer';
 
@@ -169,7 +167,7 @@ export const AdjustmentLayerMenu = ({ menu, menuRef, actions, onClose }: Adjustm
         y={menu.y}
         onClose={onClose}
         data-testid="adjustment-layer-context-menu"
-        className={cn('min-w-[180px] p-1', SURFACE_FOCUS_CLASS_NAME)}
+        className="min-w-[180px] p-1"
         role="menu"
     >
         {menu.kind === 'layer' ? (

@@ -5,8 +5,6 @@ import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/d
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
-import { cn } from '#/utils/Styles/cn';
-import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
@@ -96,7 +94,7 @@ export const SectionBarMenu = ({
                 event.preventDefault();
                 event.stopPropagation();
             }}
-            className={cn('min-w-[140px] p-1', SURFACE_FOCUS_CLASS_NAME)}
+            className="min-w-[140px] p-1"
             role="menu"
         >
             {menu.kind === 'empty' ? (
