@@ -375,6 +375,8 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'lane:sync-parent': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/syncParentLane.ts',
+        'scripts/syncParentFailureAccounting.ts',
+        'scripts/syncParentFailureManifest.ts',
         'scripts/publishLane.ts',
         'scripts/pullRequestReadiness.ts',
         'scripts/sharedGitConfig.ts',

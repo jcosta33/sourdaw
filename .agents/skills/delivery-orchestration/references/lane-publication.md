@@ -350,4 +350,16 @@ bottom-up and main-only; sync the child, then publish and obtain fresh Gate and 
 Keep earlier slices related with `--relates` until closure is warranted, and verify the original
 end-to-end outcome on the final combined head.
 
+When a merge fails without conflicts (for example a missing or corrupted object), synchronization
+leaves files untouched, records a bounded manifest under `.agents/lane-stacks/` naming each
+materialized file's `(dev, ino, mode, size, sha256)` and Git state, and refuses subsequent syncs
+until recovered. When the manifest is marked recoverable (`HEAD` unchanged, no `MERGE_HEAD`, no
+unmerged paths, only verified regular untracked files), resolve the underlying fault first, then run
+`pnpm lane:sync-parent --lane <absolute-child-lane> --recover-failure <failure-id>` (offline, no
+GitHub auth required) to move only the verified accounted files by same-volume rename into the
+manifest's quarantine directory, write `recovery-receipt.json`, and archive the manifest to
+`manifest.json`. Foreign
+untracked files and gitignored files remain untouched. Never run `git clean`, `git reset`, or retry
+synchronization before resolving the underlying fault.
+
 See [historical stack admission](../historical-stack-admission.md) for a child without a descriptor or fork marker.

@@ -266,6 +266,8 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/supersedePullRequestGh.ts',
     'scripts/supersedeStaleLineageRecovery.ts',
     'scripts/supersessionReceipt.ts',
+    'scripts/syncParentFailureAccounting.ts',
+    'scripts/syncParentFailureManifest.ts',
     'scripts/syncParentLane.ts',
     'scripts/testInstructionVocabulary.ts',
     'scripts/testInstructions.ts',
