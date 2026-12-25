@@ -5894,6 +5894,13 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         expect(reasons).toEqual([reason]);
     });
 
+    it('keeps a typeless Darwin revoked descriptor an unresolved veto', () => {
+        const reasons: string[] = [];
+        const catalog = 'p693\0\nf347\0n(revoked)\0\np10\0\nf3\0tREG\0n/owned/tmp/held\0\n';
+        expect(parseLsofCensus(catalog, (reason) => reasons.push(reason))).toBeUndefined();
+        expect(reasons).toEqual(['descriptor-type-missing']);
+    });
+
     it('parses complete NUL file records and rejects malformed, truncated or opaque file evidence', () => {
         const valid = 'p10\0\nfcwd\0tDIR\0n/owned/tmp\0\nf3\0tREG\0n/owned/tmp/held\0\n';
         expect(parseLsofCensus(valid)).toEqual({
