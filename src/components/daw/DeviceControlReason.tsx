@@ -111,6 +111,11 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
         return true;
     };
 
+    // A live control mounts no content, so the tooltip could never close itself again.
+    if (reason === null && isOpen) {
+        setIsOpen(false);
+    }
+
     return (
         <Tooltip
             open={isOpen}
