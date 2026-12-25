@@ -3315,6 +3315,33 @@ fn hosted_device_plugin_id(
     Ok(plugin_id)
 }
 
+/// The engine plugin id of a device that accepts chased channel state: any
+/// hosted plugin, or a built-in body that takes stored controllers
+/// ([`BuiltinEffectType::takes_stored_controllers`]).
+fn chase_midi_device_plugin_id(
+    registry: &GraphRegistry,
+    track_id: &str,
+    device_id: &str,
+    command: &'static str,
+) -> Result<usize, GraphRefusal> {
+    let plugin_id = midi_device_plugin_id(registry, track_id, device_id, command)?;
+    let accepts_chase = registry
+        .devices
+        .get(device_id)
+        .is_some_and(|device| match device.origin {
+            DeviceOrigin::Hosted => true,
+            DeviceOrigin::Builtin(builtin) => builtin.takes_stored_controllers(),
+            DeviceOrigin::Crumbs => false,
+        });
+    if !accepts_chase {
+        return Err(GraphRefusal::NotHostedDevice {
+            command,
+            device_id: device_id.to_string(),
+        });
+    }
+    Ok(plugin_id)
+}
+
 fn check_seven_bit(
     command: &'static str,
     what: &'static str,
@@ -6882,7 +6909,7 @@ fn map_command(
             message,
         } => {
             let plugin_id =
-                hosted_device_plugin_id(registry, track_id, device_id, "chase-midi-channel")?;
+                chase_midi_device_plugin_id(registry, track_id, device_id, "chase-midi-channel")?;
             let event = build_channel_event(*channel, *message, "chase-midi-channel")?;
             refuse_chased_channel_mode(&event, "chase-midi-channel")?;
             ops.push(GraphCommand::ChaseMidi(plugin_id, event));
