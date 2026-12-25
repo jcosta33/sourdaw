@@ -62,7 +62,7 @@ describe('DawCompactSelect', () => {
             .filter((rule) => rule.selector === '.daw-select-chevron' && rule.conditional.length === 0)
             .flatMap((rule) => rule.declarations);
         const declared = (name: string): string | undefined =>
-            declarations.find(({ property }) => property === name)?.value.replace(/\s+/gu, ' ');
+            declarations.find(({ property }) => property === name)?.value.replaceAll(/\s+/gu, ' ');
 
         // The left half fills its top right, the right half its top left.
         expect(declared('background-image')).toBe(

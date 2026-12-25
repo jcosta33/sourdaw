@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -36,6 +36,17 @@ function renderKnob(reason: string | null, onChange = vi.fn()) {
 }
 
 describe('DeviceControlReason', () => {
+    // Fake timeouts that still pass with real time, so the queries' own waiting keeps working.
+    beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    /** The layer that closes it on a press or Escape starts listening a task after it opens. */
+    const nextTask = () => act(() => vi.advanceTimersByTimeAsync(0));
+
     it('describes the dimmed knob with its reason', () => {
         renderKnob(REASON);
 
@@ -84,8 +95,7 @@ describe('DeviceControlReason', () => {
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
         expect(knee).toHaveAccessibleDescription(REASON);
-        // The layer that closes it starts listening a task after it opens.
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await nextTask();
         tap(document.body);
 
         await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
@@ -115,8 +125,7 @@ describe('DeviceControlReason', () => {
         const knee = screen.getByRole('slider', { name: 'Knee' });
         tap(knee);
         await screen.findByRole('tooltip');
-        // The layer that closes it on a press starts listening a task after it opens.
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await nextTask();
 
         tapWithoutFocus(knee);
 
@@ -133,9 +142,6 @@ describe('DeviceControlReason', () => {
         fireEvent.mouseUp(target);
         fireEvent.click(target);
     }
-
-    /** The layer that closes it on a press or Escape starts listening a task after it opens. */
-    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
     it('opens on a mouse press of the refused knob', async () => {
         renderKnob(REASON);
