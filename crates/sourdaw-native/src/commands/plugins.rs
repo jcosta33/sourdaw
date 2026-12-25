@@ -4157,8 +4157,8 @@ fn register_runtime_with_engine(
 /// visit outside that lock. The single-instance load path installs under its
 /// own lifecycle lease; `AttachPass::settle` releases every chunk lease first
 /// so one instance's wake wait never blocks another instance's unload, and a
-/// concurrent unload is refused cleanly by `SharedHostedPlugin`'s lifecycle
-/// gate.
+/// wake install racing a concurrent unload is refused cleanly by
+/// `SharedHostedPlugin`'s lifecycle gate.
 ///
 /// A wake that could not be installed is reported and nothing else: the
 /// registration itself succeeded, and the plugin gets the answer a host with no
@@ -4353,8 +4353,9 @@ impl AttachPass {
     /// Phase 1 records each taken instance, parks each refused one again, and
     /// drops every lifecycle lease in the chunk so no lease is held across
     /// another instance's wake wait. Phase 2 installs each taken instance's
-    /// host-request wake outside all lifecycle leases; a concurrent unload is
-    /// refused cleanly by `SharedHostedPlugin`'s lifecycle gate.
+    /// host-request wake outside all lifecycle leases; a wake install racing a
+    /// concurrent unload is refused cleanly by `SharedHostedPlugin`'s lifecycle
+    /// gate.
     fn settle(&mut self, state: &AppState, attempts: Vec<AttachAttempt>) {
         let mut wakes_to_install = Vec::with_capacity(attempts.len());
 
