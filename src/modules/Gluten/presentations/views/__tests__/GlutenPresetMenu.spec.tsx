@@ -496,19 +496,6 @@ describe('the Gluten preset list', () => {
         expect(walked).toEqual([...listed, listed[0]]);
     });
 
-    it('draws one curve after the name in every row, hidden from screen readers', () => {
-        const list = renderOpenList('Gentle Glue');
-
-        const rows = within(factoryPresets(list)).getAllByRole('button');
-
-        expect(rows).toHaveLength(GLUTEN_PRESETS.length);
-        for (const presetRow of rows) {
-            expect(presetRow.querySelectorAll('svg')).toHaveLength(1);
-            expect(presetRow.lastElementChild).toHaveAttribute('aria-hidden', 'true');
-            expect(presetRow.lastElementChild?.tagName).toBe('svg');
-        }
-    });
-
     it('may grow to 30rem, within the room on screen', () => {
         const list = renderOpenList();
 

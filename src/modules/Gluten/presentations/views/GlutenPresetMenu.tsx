@@ -11,7 +11,6 @@ import { cn } from '#/utils/Styles/cn';
 
 import { GLUTEN_PRESET_GROUPS, type GlutenPreset, type GlutenPresetGroup } from '../../useCases/glutenPresets';
 import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPreset';
-import { GlutenPresetCurve } from '../components/GlutenPresetCurve';
 import { describePreset } from '../helpers/formatGlutenValue';
 
 const CATEGORIES = ['all', ...GLUTEN_PRESET_GROUPS.map((group) => group.category)];
@@ -135,7 +134,6 @@ const PresetRow = ({ deviceId, preset, current, onClose }: PresetRowProps): Reac
                     }}
                 >
                     <span className={cn('min-w-0 truncate', nameTone)}>{preset.name}</span>
-                    <GlutenPresetCurve patch={preset.patch} />
                 </PresetKey>
             </TooltipTrigger>
             <span id={descriptionId} hidden>
