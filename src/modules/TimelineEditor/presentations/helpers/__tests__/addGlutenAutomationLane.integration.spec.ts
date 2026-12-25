@@ -165,7 +165,7 @@ describe('adding an automation lane to a Gluten that saves only some of Amount, 
         await redo();
         expect(saved()).toEqual(after);
         for (const [writtenId, value] of engineWrites) {
-            expect([writtenId, value]).toEqual([writtenId, { ...saved() }[writtenId]]);
+            expect([writtenId, value]).toEqual([writtenId, saved()?.[writtenId]]);
         }
     });
 });
