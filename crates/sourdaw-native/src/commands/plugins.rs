@@ -2133,6 +2133,8 @@ fn vet_registry_hit<Rescan>(
 where
     Rescan: FnOnce(&str, &Path, &str, &str) -> Result<ScannedPlugin, RescanFailure>,
 {
+    let stale_path = entry.path.clone();
+    let mut adopted_in_registry = false;
     let mut outcome = try_vet_registry_entry(registry_store, scan_policy, &entry);
     if matches!(
         outcome,
@@ -2143,14 +2145,17 @@ where
             candidate.path != entry.path
                 || candidate.scanned_fingerprint != entry.scanned_fingerprint
         };
-        let adopted = read_registry_entry(plugin_registry, plugin_id)
-            .filter(candidate_changed)
-            .or_else(|| {
-                registry_store
+        let adopted =
+            match read_registry_entry(plugin_registry, plugin_id).filter(candidate_changed) {
+                Some(adopted) => {
+                    adopted_in_registry = true;
+                    Some(adopted)
+                }
+                None => registry_store
                     .last_known_entry(plugin_id)
                     .map(|last_known| last_known.as_registry_entry())
-                    .filter(candidate_changed)
-            });
+                    .filter(candidate_changed),
+            };
         if let Some(adopted) = adopted {
             entry = adopted;
             outcome = try_vet_registry_entry(registry_store, scan_policy, &entry);
@@ -2197,7 +2202,11 @@ where
             format: &entry.format,
             name: &entry.name,
             last_known_descriptor_id: &entry.descriptor_id,
-            replaces_rows_at: Some(&entry.path),
+            replaces_rows_at: Some(if adopted_in_registry {
+                entry.path.as_str()
+            } else {
+                stale_path.as_str()
+            }),
         },
         |reason| PluginCommandError::ChangedSinceScanned {
             name: entry.name.clone(),
@@ -17655,10 +17664,12 @@ mod tests {
             counting_rescan(&rescans),
         )
         .expect_err("an adopted row outside authorized scan roots must be refused");
-        assert!(
-            matches!(unauth_err, PluginCommandError::NotAuthorized { .. }),
-            "expected NotAuthorized, got: {unauth_err}"
-        );
+        match unauth_err {
+            PluginCommandError::NotAuthorized { path, .. } => {
+                assert_eq!(path, outside_path.display().to_string());
+            }
+            other => panic!("expected NotAuthorized, got: {other}"),
+        }
         assert_eq!(
             rescans.get(),
             0,
@@ -17680,23 +17691,55 @@ mod tests {
             .expect("moved plugin should be tampered");
 
         let rescans = std::cell::Cell::new(0);
+        let tamper_rescan =
+            |_format: &str, _path: &Path, _plugin_id: &str, _descriptor_id: &str| {
+                rescans.set(rescans.get() + 1);
+                Err(RescanFailure::Verdict(
+                    "tampered binary refused".to_string(),
+                ))
+            };
         let tamper_err = resolve_registry_entry(
             &session_registry,
             &session,
             &tamper_fixture.scan_policy(),
             "aaaa1111",
-            |_format, _path, _plugin_id, _descriptor_id| {
-                rescans.set(rescans.get() + 1);
-                Err(RescanFailure::Verdict(
-                    "tampered binary refused".to_string(),
-                ))
-            },
+            tamper_rescan,
         )
         .expect_err("a moved row tampered on disk must be refused")
         .to_string();
         assert!(
             tamper_err.contains(&new_path.display().to_string()),
             "refusal should reference the adopted tampered path Q, got: {tamper_err}"
+        );
+        assert_eq!(
+            rescans.get(),
+            1,
+            "tampered moved row should trigger one bounded rescan"
+        );
+        assert!(
+            !session_registry
+                .lock()
+                .expect("registry lock")
+                .contains_key("aaaa1111"),
+            "stale OldReverb.clap row must be removed on refusal"
+        );
+        let second_tamper_err = resolve_registry_entry(
+            &session_registry,
+            &session,
+            &tamper_fixture.scan_policy(),
+            "aaaa1111",
+            tamper_rescan,
+        )
+        .expect_err("second load of refused tampered row must answer from recorded refusal")
+        .to_string();
+        assert_eq!(
+            second_tamper_err, tamper_err,
+            "second load must return the recorded refusal"
+        );
+        assert_eq!(
+            rescans.get(),
+            1,
+            "second load must not trigger another rescan"
         );
     }
 

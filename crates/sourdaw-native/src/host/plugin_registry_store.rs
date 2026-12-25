@@ -926,6 +926,10 @@ impl PluginRegistryStore {
             {
                 return;
             }
+            let replaces_existing = stored
+                .entries
+                .get(plugin_id)
+                .is_some_and(|existing| entry.written_generation > existing.written_generation);
             stored.entries.insert(plugin_id.to_string(), entry.clone());
             if document.generation > stored.last_known_generation {
                 stored.last_known_generation = document.generation;
@@ -934,10 +938,16 @@ impl PluginRegistryStore {
             if quarantined || !entry_is_still_the_scanned_file(entry, scan_policy) {
                 return;
             }
-            plugin_registry
+            let mut registry = plugin_registry
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(plugin_id.to_string(), entry.as_registry_entry());
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if replaces_existing {
+                registry.insert(plugin_id.to_string(), entry.as_registry_entry());
+            } else {
+                registry
+                    .entry(plugin_id.to_string())
+                    .or_insert_with(|| entry.as_registry_entry());
+            }
             return;
         }
     }
@@ -5143,6 +5153,42 @@ mod tests {
                 .plugin
                 .path,
             expected_path
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_does_not_overwrite_in_memory_row_at_equal_generation() {
+        let test_root = TestRegistryRoot::create("registry-adopt-equal-gen-no-overwrite");
+        let old_path = test_root.write_plugin_file("OldReverb.clap", b"clap-bytes");
+        test_root.store().persist(&one_row(&old_path, "aaaa1111"));
+
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+
+        let fresh_path = test_root.write_plugin_file("FreshRescan.clap", b"clap-bytes-fresh");
+        let fresh_entry =
+            PluginRegistryEntry::from_scanned(&scanned_plugin(&fresh_path, "aaaa1111"), None);
+        session_registry
+            .lock()
+            .expect("registry lock")
+            .insert("aaaa1111".to_string(), fresh_entry);
+
+        session.adopt_entry_written_elsewhere(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+        );
+
+        assert_eq!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .expect("fresh in-memory row should remain")
+                .path,
+            fresh_path.display().to_string(),
+            "equal-generation disk read must not clobber a freshly published in-memory row"
         );
     }
 
