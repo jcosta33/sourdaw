@@ -523,8 +523,26 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     { id: 'filterResonance', label: 'Resonance', min: 0.5, max: 20, default: 1, unit: '', group: 'filter' },
     { id: 'filterMode', label: 'Filter Type', min: 0, max: 3, default: 0, unit: '', step: 1, group: 'filter' },
     { id: 'filterDrive', label: 'Drive', min: 0, max: 10, default: 0, unit: '', group: 'filter' },
-    { id: 'filterKeytrack', label: 'Key Track', min: 0, max: 1, default: 0, unit: '', group: 'filter' },
-    { id: 'filterEnvAmount', label: 'Env → Filter', min: -1, max: 1, default: 0.5, unit: '', group: 'filter' },
+    {
+        id: 'filterKeytrack',
+        label: 'Key Track',
+        min: 0,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'filter',
+        shownAs: 'percent',
+    },
+    {
+        id: 'filterEnvAmount',
+        label: 'Env → Filter',
+        min: -1,
+        max: 1,
+        default: 0.5,
+        unit: '',
+        group: 'filter',
+        shownAs: 'percent',
+    },
 
     // FM Engine
     { id: 'fmAlgorithm', label: 'FM Algorithm', min: 0, max: 7, default: 0, unit: '', step: 1, group: 'fm' },

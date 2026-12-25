@@ -282,7 +282,7 @@ describe('Fermenter macro arcs', () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Filter' }));
 
         // 180 Hz and 12 kHz on a logarithmic 20 Hz to 20 kHz sweep.
-        expect(spanOf('filterCutoff')).toEqual([86, 250]);
+        expect(spanOf('Cutoff')).toEqual([86, 250]);
     });
 
     it('draws the default warp move on Amount for the seventh macro and nothing for the first', () => {
