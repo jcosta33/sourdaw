@@ -52,12 +52,24 @@ const RECESS_PADDING_CLASS: Record<NonNullable<DawSearchInputProps['size']>, str
     micro: 'px-[7px] py-px',
 };
 
-function useSearchComposition({
+function useSearchInputHandlers({
+    value,
+    onChange,
+    onClear,
+    onKeyDown,
     onCompositionStart,
     onCompositionEnd,
     onBlur,
-}: Pick<DawSearchInputProps, 'onCompositionStart' | 'onCompositionEnd' | 'onBlur'>) {
+}: Pick<
+    DawSearchInputProps,
+    'value' | 'onChange' | 'onClear' | 'onKeyDown' | 'onCompositionStart' | 'onCompositionEnd' | 'onBlur'
+>) {
     const isComposingRef = useRef(false);
+
+    const handleClear = () => {
+        onChange('');
+        onClear?.();
+    };
 
     const handleCompositionStart = (event: CompositionEvent<HTMLInputElement>) => {
         isComposingRef.current = true;
@@ -74,13 +86,24 @@ function useSearchComposition({
         onBlur?.(event);
     };
 
-    const shouldIgnoreEscape = (event: KeyboardEvent<HTMLInputElement>): boolean =>
-        event.key === 'Escape' &&
-        (isComposingRef.current ||
+    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        const isComposing =
+            isComposingRef.current ||
             event.nativeEvent.isComposing ||
-            event.nativeEvent.keyCode === IME_COMPOSITION_KEY_CODE);
+            event.nativeEvent.keyCode === IME_COMPOSITION_KEY_CODE;
+        if (event.key === 'Escape' && isComposing) {
+            event.stopPropagation();
+            return;
+        }
+        if (event.key === 'Escape' && value) {
+            event.stopPropagation();
+            event.preventDefault();
+            handleClear();
+        }
+        onKeyDown?.(event);
+    };
 
-    return { handleCompositionStart, handleCompositionEnd, handleBlur, shouldIgnoreEscape };
+    return { handleClear, handleCompositionStart, handleCompositionEnd, handleBlur, handleKeyDown };
 }
 
 export const DawSearchInput = ({
@@ -93,18 +116,18 @@ export const DawSearchInput = ({
     inputClassName,
     className,
     type = 'search',
-    onKeyDown,
-    onCompositionStart,
-    onCompositionEnd,
-    onBlur,
     ref,
     ...props
 }: DawSearchInputProps): ReactElement => {
     const inputRef = useRef<HTMLInputElement | null>(null);
-    const { handleCompositionStart, handleCompositionEnd, handleBlur, shouldIgnoreEscape } = useSearchComposition({
-        onCompositionStart,
-        onCompositionEnd,
-        onBlur,
+    const handlers = useSearchInputHandlers({
+        value,
+        onChange,
+        onClear,
+        onKeyDown: props.onKeyDown,
+        onCompositionStart: props.onCompositionStart,
+        onCompositionEnd: props.onCompositionEnd,
+        onBlur: props.onBlur,
     });
 
     const assignInputRef = (node: HTMLInputElement | null) => {
@@ -118,27 +141,9 @@ export const DawSearchInput = ({
         return undefined;
     };
 
-    const handleClear = () => {
-        onChange('');
-        onClear?.();
-    };
-
     const handleClearClick = () => {
-        handleClear();
+        handlers.handleClear();
         inputRef.current?.focus();
-    };
-
-    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-        if (shouldIgnoreEscape(event)) {
-            event.stopPropagation();
-            return;
-        }
-        if (event.key === 'Escape' && value) {
-            event.stopPropagation();
-            event.preventDefault();
-            handleClear();
-        }
-        onKeyDown?.(event);
     };
 
     return (
@@ -158,16 +163,16 @@ export const DawSearchInput = ({
                 type={type}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
-                onKeyDown={handleKeyDown}
-                onCompositionStart={handleCompositionStart}
-                onCompositionEnd={handleCompositionEnd}
-                onBlur={handleBlur}
                 className={cn(
                     'min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden',
                     SIZE_TEXT_CLASS[size],
                     inputClassName
                 )}
                 {...props}
+                onKeyDown={handlers.handleKeyDown}
+                onCompositionStart={handlers.handleCompositionStart}
+                onCompositionEnd={handlers.handleCompositionEnd}
+                onBlur={handlers.handleBlur}
             />
             {value.length > 0 && (
                 <button
