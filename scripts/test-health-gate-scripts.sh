@@ -1292,6 +1292,10 @@ for (const [key, action] of compositeActions) {
         expect(false, `${actionLabel} must be a mapping`);
         continue;
     }
+    if (action.runs === null || typeof action.runs !== 'object' || Array.isArray(action.runs)) {
+        expect(false, `${actionLabel} runs must be a mapping`);
+        continue;
+    }
     if (key !== 'setup-pnpm/action.yml' && action?.runs?.using !== 'composite' && action?.runs?.steps === undefined) {
         continue;
     }

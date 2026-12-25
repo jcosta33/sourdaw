@@ -2640,7 +2640,7 @@ function assertNoContinueOnError(set: WorkflowSet): void {
             continue;
         }
         if (!Array.isArray(runs.steps)) {
-            throw new Error(`${actionLabel} must define a steps array`);
+            throw new TypeError(`${actionLabel} must define a steps array`);
         }
         for (const [index, stepValue] of runs.steps.entries()) {
             const step = asRecord(stepValue, `${actionLabel} step ${index}`);
