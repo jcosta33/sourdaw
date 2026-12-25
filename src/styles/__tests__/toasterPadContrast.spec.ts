@@ -71,13 +71,14 @@ function underLine(theme: Theme, token: string): string {
     return line;
 }
 
-const DARK_PAD_EDGE = 'inset 0 0 0 1px rgb(0 0 0 / 0.75)';
+/** The dark line all round, from the token a device display takes its edge from. */
+const DARK_PAD_EDGE = 'inset 0 0 0 1px var(--color-shadow-edge)';
 
 describe('a dark Toaster pad against the sheet', () => {
     it('has a dark edge on all four sides at rest and struck', () => {
         expect(shadowLayers('dark', '--pad-shadow-rest')).toContain(DARK_PAD_EDGE);
         expect(shadowLayers('dark', '--pad-shadow-struck')).toContain(DARK_PAD_EDGE);
-        const edge = readColour('dark', 'rgb(0 0 0 / 0.75)');
+        const edge = readColour('dark', 'var(--color-shadow-edge)');
         for (const face of padFaces('dark')) {
             const drawn = mix(edge.hex, face, edge.alpha);
             expect(contrastRatio(drawn, '#000000'), face).toBeLessThan(contrastRatio(face, '#000000'));
