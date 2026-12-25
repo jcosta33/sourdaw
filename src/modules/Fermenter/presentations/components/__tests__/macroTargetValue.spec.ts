@@ -42,6 +42,8 @@ describe('the amount a macro moves its target by', () => {
                 'audioModDepth',
                 'chorusMix',
                 'distMix',
+                'filterEnvAmount',
+                'filterKeytrack',
                 'filterSustain',
                 'fmLevel1',
                 'fmLevel2',
