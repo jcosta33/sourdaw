@@ -111,11 +111,6 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
         return true;
     };
 
-    // A live control mounts no content, so the tooltip could never close itself again.
-    if (reason === null && isOpen) {
-        setIsOpen(false);
-    }
-
     return (
         <Tooltip
             open={isOpen}
@@ -130,6 +125,12 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
                 // Each way of closing it on purpose ends the hold first: here, on Escape and on a press.
                 onFocus={focusScrollHold.start}
                 onBlur={focusScrollHold.release}
+                // The tooltip closes itself on leave only through its content, which a live control doesn't have.
+                onPointerLeave={() => {
+                    if (reason === null) {
+                        setIsOpen(false);
+                    }
+                }}
                 onPointerDown={(event) => {
                     focusScrollHold.release();
                     pressedWithRef.current = event.pointerType;

@@ -343,6 +343,28 @@ describe('DeviceControlReason', () => {
         expect(screen.queryByRole('tooltip')).toBeNull();
     });
 
+    it('shows the reason when a knob is dimmed under a resting pointer', async () => {
+        const { rerender } = renderKnob(null);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        await hover(knee);
+
+        rerender(REASON);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    it('shows the reason when a knob is dimmed while it has the focus', async () => {
+        const { rerender } = renderKnob(null);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        fireEvent.focus(knee);
+
+        rerender(REASON);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
     it('describes a knob that is dimmed but can still be set', () => {
         const onChange = vi.fn();
         render(
