@@ -8,14 +8,12 @@ import {
     LUFSMeter,
     Oscilloscope,
     PhaseCorrelationDisplay,
-    SpatialPanner,
     Spectrogram,
     SpectrumAnalyzer,
     Wavetable3D,
 } from '#/modules/Metering/presentations/views';
 
-type AnalyzerId =
-    'lufs' | 'goniometer' | 'oscilloscope' | 'spectrum' | 'spectrogram' | 'phase' | 'panner' | 'wavetable3d';
+type AnalyzerId = 'lufs' | 'goniometer' | 'oscilloscope' | 'spectrum' | 'spectrogram' | 'phase' | 'wavetable3d';
 
 const ANALYZER_OPTIONS: ReadonlyArray<{ id: AnalyzerId; label: string }> = [
     { id: 'lufs', label: 'LUFS' },
@@ -24,7 +22,6 @@ const ANALYZER_OPTIONS: ReadonlyArray<{ id: AnalyzerId; label: string }> = [
     { id: 'spectrum', label: 'Spectrum' },
     { id: 'spectrogram', label: 'Spectrogram' },
     { id: 'phase', label: 'Phase Correlation' },
-    { id: 'panner', label: 'Spatial Panner' },
     { id: 'wavetable3d', label: 'Wavetable 3D' },
 ];
 
@@ -35,14 +32,13 @@ const ANALYZER_RENDERERS: Record<AnalyzerId, () => ReactElement> = {
     spectrum: () => <SpectrumAnalyzer width={150} height={100} />,
     spectrogram: () => <Spectrogram width={150} height={100} />,
     phase: () => <PhaseCorrelationDisplay width={150} height={30} />,
-    panner: () => <SpatialPanner size={150} />,
     wavetable3d: () => <Wavetable3D width={150} height={120} />,
 };
 
 /**
- * Six of these eight views (all but SpatialPanner and Wavetable3D, which redraw
+ * Six of these seven views (all but Wavetable3D, which redraws
  * only on state/interaction changes) run their own `requestAnimationFrame` loop
- * over a live canvas (audit m18); mounting all eight together — as this section
+ * over a live canvas (audit m18); mounting all seven together — as this section
  * used to — means six continuous redraws for however long the master track's
  * Inspector stays open, regardless of which one anyone is looking at.
  * This section mounts only the selected analyzers, so switching away from a

@@ -9,7 +9,6 @@ import { Goniometer } from './Goniometer';
 import { LUFSMeter } from './LUFSMeter';
 import { Oscilloscope } from './Oscilloscope';
 import { PhaseCorrelationDisplay } from './PhaseCorrelationDisplay';
-import { SpatialPanner } from './SpatialPanner';
 import { Spectrogram } from './Spectrogram';
 import { SpectrumAnalyzer } from './SpectrumAnalyzer';
 import { Wavetable3D } from './Wavetable3D';
@@ -94,13 +93,6 @@ export const AnalysisPanel = (): ReactElement => {
                         {({ width, height }) => {
                             const state = Math.min(width, height);
                             return <Goniometer size={state} />;
-                        }}
-                    </AnalysisTile>
-
-                    <AnalysisTile title="Spatial Panner" detail="Position in space" size="square" fixedDisplay>
-                        {({ width, height }) => {
-                            const state = Math.min(width, height);
-                            return <SpatialPanner size={state} />;
                         }}
                     </AnalysisTile>
 

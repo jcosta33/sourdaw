@@ -89,14 +89,6 @@ vi.mock('../Goniometer', () => ({
     ),
 }));
 
-vi.mock('../SpatialPanner', () => ({
-    SpatialPanner: ({ size }: { size: number }) => (
-        <div data-testid="spatial-panner" style={{ width: size, height: size }}>
-            Spatial Panner
-        </div>
-    ),
-}));
-
 vi.mock('../Wavetable3D', () => ({
     Wavetable3D: ({ width, height }: { width: number; height: number }) => (
         <div data-testid="wavetable-3d" style={{ width, height }}>
@@ -150,10 +142,10 @@ describe('AnalysisPanel', () => {
         expect(screen.getByText('Goniometer')).toBeInTheDocument();
     });
 
-    it('should render Spatial Panner card', () => {
+    it('does not render the disconnected Spatial Panner card', () => {
         render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-spatial-panner')).toBeInTheDocument();
-        expect(screen.getByText('Spatial Panner')).toBeInTheDocument();
+        expect(screen.queryByTestId('analysis-card-spatial-panner')).not.toBeInTheDocument();
+        expect(screen.queryByText('Spatial Panner')).not.toBeInTheDocument();
     });
 
     it('should render LUFS card', () => {
@@ -174,7 +166,6 @@ describe('AnalysisPanel', () => {
         ['spectrogram', 'wide'],
         ['wavetable-3d', 'wide'],
         ['goniometer', 'square'],
-        ['spatial-panner', 'square'],
         ['lufs', 'wide'],
         ['phase-correlation', 'full'],
     ])('gives the %s card the %s size in one shared flow row', (testId, size) => {
@@ -184,7 +175,7 @@ describe('AnalysisPanel', () => {
         expect(card.parentElement).toHaveClass('flex', 'flex-wrap', 'items-start', 'gap-2', 'p-2');
     });
 
-    it.each([['spatial-panner'], ['lufs']])('keeps the %s card at a fixed display width', (testId) => {
+    it.each([['lufs']])('keeps the %s card at a fixed display width', (testId) => {
         render(<AnalysisPanel />);
         expect(screen.getByTestId(`analysis-card-${testId}`)).toHaveAttribute('data-fixed-display', 'true');
     });
@@ -207,7 +198,6 @@ describe('AnalysisPanel', () => {
         ['Spectrogram', 'Frequency over time'],
         ['Wavetable 3D', 'Wavetable frames'],
         ['Goniometer', 'Stereo image'],
-        ['Spatial Panner', 'Position in space'],
         ['Phase Correlation', 'Mono compatibility'],
         ['LUFS', 'Momentary, short-term, and integrated loudness.'],
     ])('captions the %s card: "%s"', (title, caption) => {
