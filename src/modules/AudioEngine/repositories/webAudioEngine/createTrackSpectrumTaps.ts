@@ -52,6 +52,13 @@ export function createTrackSpectrumTaps({ lifecycle, getTrackStrip }: TrackSpect
         }
 
         const context = lifecycle.context();
+        const fallback = lifecycle.isFallback();
+        const sink = fallback ? null : lifecycle.master().stereoTapSink;
+        if (!fallback && (strip.analyserNode.context !== context || sink?.context !== context)) {
+            remove(trackId);
+            return null;
+        }
+
         const existing = taps.get(trackId);
         if (existing && existing.source === strip.analyserNode && existing.context === context) {
             return existing.analyser;
@@ -61,9 +68,23 @@ export function createTrackSpectrumTaps({ lifecycle, getTrackStrip }: TrackSpect
         }
 
         const analyser = createSpectrumAnalyser(context);
-        if (!lifecycle.isFallback()) {
-            strip.analyserNode.connect(analyser);
-            analyser.connect(lifecycle.master().stereoTapSink);
+        if (sink) {
+            try {
+                strip.analyserNode.connect(analyser);
+                analyser.connect(sink);
+            } catch (error) {
+                try {
+                    strip.analyserNode.disconnect(analyser);
+                } catch {
+                    // never connected or already disconnected
+                }
+                try {
+                    analyser.disconnect();
+                } catch {
+                    // never connected or already disconnected
+                }
+                throw error;
+            }
         }
         taps.set(trackId, { source: strip.analyserNode, context, analyser });
         return analyser;

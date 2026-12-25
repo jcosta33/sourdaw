@@ -102,16 +102,17 @@ const drawLabels = (ctx: Canvas2D, plot: ScreenPlot, maxFreq: number): void => {
 /** Builds the tilted spectrum path once and strokes it wide then sharp. */
 const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceColor: string): void => {
     const binCount = spectrum.bins.length;
-    if (binCount <= 1 || spectrum.sampleRate <= 0) {
+    if (binCount <= 1 || !Number.isFinite(spectrum.sampleRate) || spectrum.sampleRate <= 0) {
         return;
     }
 
     const hzPerBin = spectrum.sampleRate / 2 / binCount;
+    const clampDb = (rawDb: number): number => (Number.isNaN(rawDb) ? -80 : Math.max(-80, rawDb));
     let started = false;
 
     const plotPoint = (freq: number, rawDb: number): void => {
         const x = freqToLogX(freq, plot.width, spectrum.maxFreq);
-        const db = Math.max(-80, rawDb);
+        const db = clampDb(rawDb);
         // Perceptual tilt: +3dB/octave above 1kHz
         const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
         const y = dbToY(tiltedDb, plot.plotHeight);
@@ -129,8 +130,8 @@ const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceCol
     // never extrapolate from DC bin 0 on coarser FFTs.
     const lowBin = Math.floor(MIN_DISPLAY_HZ / hzPerBin);
     if (lowBin >= 1 && lowBin + 1 < binCount && lowBin * hzPerBin < MIN_DISPLAY_HZ) {
-        const lowDb = Math.max(-80, spectrum.bins[lowBin]!);
-        const highDb = Math.max(-80, spectrum.bins[lowBin + 1]!);
+        const lowDb = clampDb(spectrum.bins[lowBin]!);
+        const highDb = clampDb(spectrum.bins[lowBin + 1]!);
         const fraction = (MIN_DISPLAY_HZ - lowBin * hzPerBin) / hzPerBin;
         plotPoint(MIN_DISPLAY_HZ, lowDb + fraction * (highDb - lowDb));
     }

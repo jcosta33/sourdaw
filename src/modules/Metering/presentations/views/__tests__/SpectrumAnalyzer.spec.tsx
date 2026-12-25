@@ -16,7 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { getTrackSpectrumAnalyser } from '#/modules/AudioEngine/useCases';
+import { getAudioSampleRate, getTrackSpectrumAnalyser } from '#/modules/AudioEngine/useCases';
 
 import { SCREEN_INSET_PX, SCREEN_LABEL_SIZE_PX } from '../../renderers/screenPalette';
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
@@ -516,5 +516,31 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         expect(first.op).toBe('moveTo');
         expect(first.x).toBeCloseTo(freqToLogX(hzPerBin, WIDTH, NYQUIST_CAP), 6);
         expect(first.y).toBeCloseTo(dbToY(-80, PLOT_HEIGHT), 6);
+    });
+
+    it('emits no NaN coordinates for non-finite sampleRate or NaN frequency bins', () => {
+        const sampleRateMock = vi.mocked(getAudioSampleRate);
+        sampleRateMock.mockReturnValueOnce(Number.NaN);
+        mountFirstFrame();
+        for (const path of strokedPathOps) {
+            for (const point of path) {
+                expect(Number.isFinite(point.x)).toBe(true);
+                expect(Number.isFinite(point.y)).toBe(true);
+            }
+        }
+
+        const highResBins = 2048;
+        masterAnalyser = createFakeAnalyser(highResBins);
+        writeSpectrum = (target: Float32Array): void => {
+            target.fill(-100);
+            target[1] = Number.NaN;
+            target[2] = Number.NaN;
+            target[5] = Number.NaN;
+        };
+        mountFirstFrame();
+        for (const point of traceOps()) {
+            expect(Number.isFinite(point.x)).toBe(true);
+            expect(Number.isFinite(point.y)).toBe(true);
+        }
     });
 });
