@@ -45,6 +45,7 @@ import {
 } from '../perceptualConstraints/constraintClauseWords';
 import { findExcludedDimensionEdit } from '../perceptualConstraints/findExcludedDimensionEdit';
 import { PERCEPTUAL_CONSTRAINT_INVARIANTS } from '../perceptualConstraints/perceptualConstraintInvariants';
+import { resolveConstraintObject } from '../perceptualConstraints/resolveConstraintObject';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
 
@@ -5287,4 +5288,128 @@ describe('reading one lone unmeasured move under a negation and under a keep', (
             [unread('keep the drums from getting punchier', unmeasured('punchier'))],
         ],
     ])('records the catalog quality prevented by the keep "%s"', readsAs);
+});
+
+describe('reading held-state closers', () => {
+    it.each<ReadingRow>([
+        [
+            'keep the vocal level locked while you brighten the mix',
+            [measured('loudness-held-v1', 'keep the vocal level locked', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level frozen',
+            [measured('loudness-held-v1', 'keep the vocal level frozen', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level fixed',
+            [measured('loudness-held-v1', 'keep the vocal level fixed', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level safe',
+            [measured('loudness-held-v1', 'keep the vocal level safe', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level as it was',
+            [measured('loudness-held-v1', 'keep the vocal level as it was', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal and drums level as they were',
+            [measured('loudness-held-v1', 'keep the vocal and drums level as they were', onTracks('vocal', 'drums'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
+describe('telling tracks apart whose names differ by a leading determiner', () => {
+    it.each<[string, string]>([
+        ["make sure the Pad doesn't get louder", 'extra-0'],
+        ["make sure That Pad doesn't get louder", 'extra-1'],
+        ["don't make The Band louder", 'extra-3'],
+        ["don't make the Band louder", 'extra-3'],
+        ["don't make Band louder", 'extra-2'],
+    ])('resolves "%s" to %s alone', (request, trackId) => {
+        const result = compilePerceptualConstraints(request, grammarContext('Pad', 'That Pad', 'Band', 'The Band'));
+        expect(result.constraints).toMatchObject([
+            { constraintId: 'loudness-not-raised-v1', scope: onTracks(trackId) },
+        ]);
+        expect(result.unsupported).toEqual([]);
+    });
+
+    it('falls back to stripping the leading determiner when only "The Band" exists', () => {
+        expect(resolveConstraintObject('Band', grammarContext('The Band'))).toMatchObject({
+            kind: 'tracks',
+            trackIds: ['extra-0'],
+        });
+    });
+
+    it('keeps the leading determiner check after dropping a bracketed aside', () => {
+        const result = compilePerceptualConstraints("don't make (the) Pad louder", grammarContext('Pad', 'That Pad'));
+        expect(result.constraints).toMatchObject([
+            { constraintId: 'loudness-not-raised-v1', scope: onTracks('extra-0') },
+        ]);
+        expect(result.unsupported).toEqual([]);
+    });
+});
+
+describe('reading make-certain assured requests', () => {
+    it.each<ReadingRow>([
+        whole("make certain the vocal doesn't get louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole("make certain the drums and the bass doesn't get louder", [
+            'loudness-not-raised-v1',
+            onTracks('drums', 'bass'),
+        ]),
+        whole("making certain the vocal doesn't get louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole("be certain the vocal doesn't get louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole('make certain that the drums do not get louder', LOUDER_ON_DRUMS),
+        whole("make certain the vocal isn't any louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole('make certain not to make the drums louder', LOUDER_ON_DRUMS),
+        [
+            "make certain the vocal isn't louder in the chorus",
+            [],
+            [unread("make certain the vocal isn't louder in the chorus", NET_REASON)],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
+describe('bounding a purpose clause with a plural subject', () => {
+    it.each<ReadingRow>([
+        [
+            "make the vocal punchier so the drums don't get louder",
+            [measured('loudness-not-raised-v1', "the drums don't get louder", onTracks('drums'))],
+            [],
+        ],
+        [
+            "add warmth so the drums don't get louder or the vocal louder",
+            [
+                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('drums')),
+                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('vocal')),
+            ],
+            [],
+        ],
+        [
+            "add warmth so the drums don't get punchier or the vocal louder",
+            [measured('loudness-not-raised-v1', "the drums don't get punchier or the vocal louder", onTracks('vocal'))],
+            [unread("the drums don't get punchier or the vocal louder", unmeasured('punchier'))],
+        ],
+        [
+            "make the vocal punchier so the drums don't get punchier or louder",
+            [measured('loudness-not-raised-v1', "the drums don't get punchier or louder", onTracks('drums'))],
+            [unread("the drums don't get punchier or louder", unmeasured('punchier'))],
+        ],
+        [
+            'add warmth so the drums do not get louder',
+            [measured('loudness-not-raised-v1', 'the drums do not get louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            "add warmth so that the drums don't sound louder",
+            [measured('loudness-not-raised-v1', "the drums don't sound louder", onTracks('drums'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
 });

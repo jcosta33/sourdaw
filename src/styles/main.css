@@ -5,17 +5,6 @@
 
 @source '../../index.html';
 
-/* The nested identity needs another 20px for its indent before the name and
- * full-size inline controls fit. Both use the same stacked layout below that floor. */
-@custom-variant track-header-stacked {
-    @container track-header (width < 175px) {
-        @slot;
-    }
-    @container nested-track-header (width < 195px) {
-        @slot;
-    }
-}
-
 @layer base {
     * {
         @apply border-border;
@@ -380,20 +369,12 @@
 }
 
 @utility daw-analysis-card {
-    background: var(--color-bg-panelInset);
+    background: var(--color-screen);
     box-shadow:
         inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
     border: 1px solid var(--color-shadow-edge);
     border-bottom: 1px solid var(--color-shadow-edge);
-}
-
-@utility daw-analysis-card-header {
-    border-bottom: 1px solid transparent;
-    background-image: linear-gradient(var(--color-border-soft), var(--color-border-soft));
-    background-size: 100% 1px;
-    background-repeat: no-repeat;
-    background-position: bottom;
 }
 
 @utility daw-display-surface {
@@ -720,8 +701,7 @@
         background-color: var(--lamp, var(--color-lamp));
         box-shadow:
             0 0 0 1px var(--color-lamp-seat),
-            0 1px 0 1px var(--color-lamp-seat-lip),
-            0 0 5px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+            0 1px 0 1px var(--color-lamp-seat-lip);
     }
 
     /* Forced colours: a hollow ring while off and a filled dot while on, told apart by shape. */
@@ -768,8 +748,7 @@
     background-color: var(--color-lamp);
     box-shadow:
         0 0 0 1px var(--color-lamp-seat),
-        0 1px 0 1px var(--color-lamp-seat-lip),
-        0 0 5px color-mix(in srgb, var(--color-lamp) var(--lamp-glow), transparent);
+        0 1px 0 1px var(--color-lamp-seat-lip);
     @media (forced-colors: active) {
         background-color: Highlight;
     }
@@ -780,16 +759,14 @@
     background-color: var(--lamp, var(--color-lamp));
     box-shadow:
         0 0 0 1px var(--color-lamp-seat),
-        0 1px 0 1px var(--color-lamp-seat-lip),
-        0 0 4px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+        0 1px 0 1px var(--color-lamp-seat-lip);
     @media (forced-colors: active) {
         background-color: Highlight;
     }
 }
 
 /* A key that can't be used keeps its full strength and goes quiet: one colour for its label and icons, over
- * any that the variant or a caller set, and no halo round a lamp that is still lit. These rules are in no
- * layer, so they outrank every utility. */
+ * any that the variant or a caller set. These rules are in no layer, so they outrank every utility. */
 button.daw-key-quiet:disabled,
 button.daw-key-quiet:disabled * {
     color: var(--quiet-label, var(--color-label-unavailable));
@@ -797,7 +774,6 @@ button.daw-key-quiet:disabled * {
 
 button.daw-key-quiet:disabled {
     text-decoration-color: currentcolor;
-    --lamp-glow: 0%;
 }
 
 button.daw-key-quiet:disabled[data-variant='destructive'] {
@@ -1054,6 +1030,463 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     /* Forced colours drop the gradients and shadows, which would leave no knob. */
     @media (forced-colors: active) {
         border: 1px solid CanvasText;
+    }
+}
+
+/* The sheet an arrangement track or folder row lies on, and the places its secondary controls take.
+ * A selected row is washed with its `--track-color`, at the chroma the theme shows. */
+@layer components {
+    .track-row-ground {
+        /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
+        --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+        /* The shared focus colour is too dim on a selected row's wash; utilities and the outline read these. */
+        --color-border-focus: var(--color-track-focus);
+        --color-ring: var(--color-track-focus);
+
+        background: var(--color-surface-panel);
+        border-bottom: 1px solid var(--color-recess-cut);
+        box-shadow: var(--track-row-light);
+    }
+
+    /* A tap would leave a hover on the row, so only a pointer that can hover has one. Where that
+     * pointer's device also takes a finger, `TrackListView` marks the list while touch is in use: no
+     * hover below draws on a marked list, and once a tap has ended (`used`) what a row draws without
+     * hover draws there too. */
+    @media (hover: hover) {
+        .track-row-ground:hover {
+            background: var(--color-surface-raised);
+        }
+
+        :where([data-touch-pointer]) .track-row-ground:hover {
+            background: var(--color-surface-panel);
+        }
+    }
+
+    .track-row-ground[data-selected] {
+        background: linear-gradient(
+            90deg,
+            oklch(
+                from
+                    color-mix(
+                        in oklab,
+                        var(--track-color-shown, var(--color-text-tertiary)) var(--track-wash-weight),
+                        var(--color-track-wash-base)
+                    )
+                    max(var(--track-wash-min-lightness), l) c h
+            ),
+            var(--color-track-wash-end) 75%
+        );
+    }
+
+    /* The bounds keep the strip at 3:1: the floor in dark, the ceiling on light paper. */
+    .track-row-strip {
+        background: oklch(
+            from
+                color-mix(
+                    in oklab,
+                    var(--track-color-shown, var(--color-text-tertiary)) var(--track-strip-weight),
+                    var(--color-track-strip-mix)
+                )
+                clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
+        );
+    }
+
+    /* A place for one control beside the track name, which gives up the width. At rest it takes none
+     * unless what it holds is switched on; it stays in the tab order either way. */
+    .track-row-slot {
+        width: 1.25rem;
+        margin-left: 0.25rem;
+    }
+
+    .track-row-slot[data-rest='hidden'] {
+        width: 0;
+        margin-left: 0;
+        overflow: clip;
+        opacity: 0;
+    }
+
+    /* Keyboard focus anywhere in the row draws them. A click leaves no `:focus-visible` behind, so it
+     * does not pin them open; typing in the name field does not count. A row selected on a list marked
+     * by touch draws More the same way. */
+    .track-row-ground:has(:focus-visible:not(input)) .track-row-slot[data-rest],
+    [role='row']:focus-visible .track-row-ground .track-row-slot[data-rest],
+    :where([data-touch-pointer='used']) .track-row-ground[data-selected] .track-row-slot[data-more] {
+        width: 1.25rem;
+        margin-left: 0.25rem;
+        overflow: visible;
+        opacity: 1;
+    }
+
+    @media (hover: hover) {
+        .track-row-ground:hover:not(:where([data-touch-pointer] *)) .track-row-slot[data-rest] {
+            width: 1.25rem;
+            margin-left: 0.25rem;
+            overflow: visible;
+            opacity: 1;
+        }
+    }
+
+    /* Without a pointer that can hover, the selected row is how the menu is reached. */
+    @media (hover: none) {
+        .track-row-ground[data-selected] .track-row-slot[data-more] {
+            width: 1.25rem;
+            margin-left: 0.25rem;
+            overflow: visible;
+            opacity: 1;
+        }
+    }
+}
+
+/* Every key of a row is pressed over this square, centred on it, as far as the row is high. The keys stand
+ * at least this far apart, so no two squares overlap, and a key clipped away has none. */
+.track-row-ground {
+    --track-key-target: 24px;
+    --track-key-room: calc(var(--track-row-height) - 1px);
+}
+
+/* A channel row also ends at its resize edge, 4px above its border. */
+.track-row-channel {
+    --track-key-room: calc(var(--track-row-height) - 5px);
+}
+
+.track-row-channel :is([data-track-key], [data-rest] > button, .track-row-name button),
+.track-row-folder [data-more] > button,
+.track-row-folder .track-row-chevron,
+.track-row-folder > [data-freeze-error] {
+    position: relative;
+}
+
+.track-row-channel :is([data-track-key], [data-rest] > button, .track-row-name button)::after,
+.track-row-folder [data-more] > button::after,
+.track-row-folder .track-row-chevron::after,
+.track-row-folder > [data-freeze-error]::after {
+    content: '';
+    position: absolute;
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: var(--track-key-target);
+    height: min(var(--track-key-target), var(--track-key-room));
+    translate: -50% -50%;
+}
+
+/* Nothing a channel row draws to press reaches its resize edge, however low the row. */
+.track-row-channel :is([data-rest], [data-rest] > button, [data-track-key], .track-row-name :is(button, input)) {
+    max-height: var(--track-key-room);
+}
+
+/* A line box taller than the room would stand up into the row above, and take its clicks. */
+.track-row-channel :is([data-rest] > button, [data-track-key]) > span {
+    line-height: min(1lh, var(--track-key-room));
+}
+
+/* An odd line height puts the name's text on a whole pixel. */
+.track-row-channel .track-row-name > [data-track-name] {
+    line-height: min(25px, var(--track-key-room));
+}
+
+/* In a low row the keys stand up off the resize edge, which keeps its own clicks. */
+.track-row-channel .track-row-line {
+    padding-bottom: clamp(0px, calc(33px - var(--track-row-height)), 4px);
+}
+
+/* An arrangement row whose content is under 197px holds its controls on one line of its own order.
+ * That is the first width where a wide row fits them all, beside 14px of strip and gap: a 20px name,
+ * the variation, monitor, arm and More keys at 24px each, M and S at 28px each and the meter at 11px.
+ * These rules are unlayered so that they can override the utilities on the row's parts.
+ *
+ * What a row draws at rest stays where it is: a key that joins appears on the name's side of it. From
+ * the name to the meter the line holds unlit monitor, unlit arm, More and the variation key, then M
+ * and S, then the lit monitor and arm keys. */
+
+/* A key holding the keyboard draws every key, and the name gives up its width. */
+.track-row-channel:has(:is([data-rest] button, [data-track-key]):focus-visible) {
+    --track-name-min: 0px;
+    --track-name-flex: 0 0 0px;
+    --track-name-opacity: 0;
+    --track-unlit-width: 1.25rem;
+    --track-unlit-shown: 1;
+    --track-unlit-opacity: 1;
+    --track-unlit-overflow: visible;
+}
+
+/* Touch cannot hover, so the selected row draws More too, and the name takes what is left. */
+@media (hover: none) {
+    .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible)) {
+        --track-name-min: 0px;
+    }
+}
+
+:where([data-touch-pointer='used'])
+    .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible)) {
+    --track-name-min: 0px;
+}
+
+/* A key has side borders only in forced colours, where one that is not drawn must give them up. The row is
+ * the container of the narrow rules, which therefore cannot set this on it. */
+@media (forced-colors: active) {
+    .track-row-channel {
+        --track-key-edge: 1px;
+    }
+}
+
+/* A row that holds the keyboard is outlined inside its own ground, where neither a neighbour's ground
+ * nor the list's edge covers it. It stands over the strip and the keys and takes no click. */
+[role='row']:focus-visible .track-row-ground::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    outline: 1px solid var(--color-ring);
+    outline-offset: -1px;
+}
+
+/* A hidden track's row is dimmed. While it holds the keyboard its sheet, outline and colour strip are
+ * drawn in full and what stands on the sheet is dimmed instead, so the outline keeps its contrast. A
+ * filter multiplies with the opacity a child already has, so a key or handle that is away stays away. */
+.track-row-hidden {
+    --track-hidden-strength: 0.5;
+
+    opacity: var(--track-hidden-strength);
+}
+
+[role='row']:focus-visible .track-row-hidden {
+    opacity: 1;
+}
+
+[role='row']:focus-visible .track-row-hidden > :not(.track-row-strip) {
+    filter: opacity(var(--track-hidden-strength));
+}
+
+/* Forced colours drop the wash of a selected row and would draw the focus outline like any other line.
+ * Both boxes lie inside the row; a row that is both shows both. */
+@media (forced-colors: active) {
+    .track-row-ground[data-selected] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [role='row']:focus-visible .track-row-ground::before {
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    [role='row']:focus-visible .track-row-ground[data-selected]::before {
+        inset: 2px;
+    }
+
+    /* The drop mark is a border, which would take the colour of the lines between rows. */
+    [role='row'][data-drop-target] {
+        border-top-color: Highlight;
+    }
+}
+
+@container track-header (max-width: 196px) {
+    .track-row-channel .track-row-strip {
+        margin-right: 0;
+    }
+
+    /* The line reaches into the row's gap and padding, which the row cannot change for itself. */
+    .track-row-channel .track-row-line {
+        gap: 0;
+        margin-inline: -6px -7px;
+        justify-content: flex-end;
+    }
+
+    /* The keys join the line's own items, to be ordered among M, S and the meter. */
+    .track-row-channel .track-row-actions {
+        display: contents;
+    }
+
+    /* The name asks for 20px and gives way first where the keys leave less, so nothing leaves the row. */
+    .track-row-channel .track-row-name {
+        flex: var(--track-name-flex, 1 1 20px);
+        min-width: 0;
+        opacity: var(--track-name-opacity, 1);
+    }
+
+    /* The name keeps its width and the badges after it clip; a focused badge stays whole. A badge button
+     * keeps its size for the name's box to clip: a clip of its own would round off its press area. */
+    .track-row-channel .track-row-name > :is([data-track-name], input) {
+        order: -1;
+        min-width: var(--track-name-min, min(20px, 100%));
+    }
+
+    .track-row-channel .track-row-name > :not([data-track-name], input, button, :focus-visible) {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: clip;
+    }
+
+    .track-row-channel [data-variation] {
+        order: 1;
+        margin-left: 0.25rem;
+    }
+
+    .track-row-channel [data-track-key] {
+        order: 2;
+        margin-left: 0.25rem;
+    }
+
+    .track-row-channel [data-rest='shown']:not([data-variation]) {
+        order: 3;
+        margin-left: 0.25rem;
+    }
+
+    .track-row-channel .track-row-line > canvas {
+        order: 4;
+        margin-left: 2px;
+    }
+
+    .track-row-channel [data-rest='hidden'] {
+        width: var(--track-unlit-width, 0px);
+        margin-left: calc(var(--track-unlit-shown, 0) * 0.25rem);
+        overflow: var(--track-unlit-overflow, clip);
+        opacity: var(--track-unlit-opacity, 0);
+    }
+
+    /* The variation key is left to the menu unless it holds the keyboard, when it takes More's place. */
+    .track-row-channel [data-variation]:not(:has(:focus-visible)) {
+        width: 0;
+        margin-left: 0;
+        overflow: clip;
+        opacity: 0;
+    }
+
+    .track-row-channel:has([data-variation] :focus-visible) [data-more] {
+        width: 0;
+        margin-left: 0;
+        overflow: clip;
+        opacity: 0;
+    }
+
+    /* A lit monitor or arm key takes the room of an unlit M or S, but not of an S after a lit M: S
+     * joining between M and that key would move M and take its place. */
+    .track-row-channel:has([data-rest='shown']:not([data-variation]))
+        [data-track-key][data-lit='false']:not(
+            :where([data-track-key='mute'][data-lit='true'] ~ [data-track-key='solo'])
+        ) {
+        width: var(--track-unlit-width, 0px);
+        margin-left: calc(var(--track-unlit-shown, 0) * 0.25rem);
+        border-inline-width: calc(var(--track-unlit-shown, 0) * var(--track-key-edge, 0px));
+        /* A latch key lets its press area out, which at no width would still take clicks. */
+        overflow: var(--track-unlit-overflow, clip);
+        opacity: var(--track-unlit-opacity, 0);
+    }
+
+    /* A selected, focused or pointed-at row draws M and S beside its name, which stays under the
+     * pointer: an unlit arm or monitor key there would take the click meant for the name. */
+    .track-row-channel:is([data-selected], [role='row']:focus-visible *):not(
+            :has(input, :is([data-rest] button, [data-track-key]):focus-visible)
+        )
+        [data-track-key][data-lit='false'],
+    :where([data-touch-pointer='used'])
+        .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible))
+        [data-more] {
+        width: 1.25rem;
+        margin-left: 0.25rem;
+        border-inline-width: var(--track-key-edge, 0px);
+        overflow: visible;
+        opacity: 1;
+    }
+
+    @media (hover: hover) {
+        .track-row-channel:hover:not(:where([data-touch-pointer] *)):not(
+                :has(input, :is([data-rest] button, [data-track-key]):focus-visible)
+            )
+            [data-track-key][data-lit='false'] {
+            width: 1.25rem;
+            margin-left: 0.25rem;
+            border-inline-width: var(--track-key-edge, 0px);
+            overflow: visible;
+            opacity: 1;
+        }
+    }
+
+    @media (hover: none) {
+        .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible))
+            [data-more] {
+            width: 1.25rem;
+            margin-left: 0.25rem;
+            overflow: visible;
+            opacity: 1;
+        }
+    }
+}
+
+/* The meter gives way where a 20px name, four keys and the meter no longer fit, as at the narrowest column
+ * beside a scrollbar. It goes by the row's width, not its state, so nothing moves under the pointer. */
+@container track-header (width < 118px) {
+    .track-row-channel .track-row-line > canvas {
+        display: none;
+    }
+}
+
+/* A column under the narrowest, which only a window too small for it forces: the name gives way first,
+ * then the meter, and the keys stay whole. The column's content is its width less a 1px border. */
+@container track-column (width < 135px) {
+    .track-row-channel {
+        --track-name-min: 0px;
+    }
+
+    @container track-header (width >= 98px) {
+        .track-row-channel:not(:has(:is([data-rest] button, [data-track-key]):focus-visible)) .track-row-line > canvas {
+            display: block;
+        }
+    }
+}
+
+/* A folder row indents by its own padding, so it asks the list's width, which is 9px of padding over a
+ * row's content. Narrow, it closes up, indents 5px a level and shows More in place of its count. */
+@container track-list (max-width: 205px) {
+    .track-row-folder {
+        gap: 2px;
+        /* More's press area ends 3px in, where the column's resize handle starts. */
+        padding-right: 5px;
+    }
+
+    /* The chevron's 24px square starts at the row's side, and the title stays where it was. */
+    .track-row-folder .track-row-chevron {
+        margin-left: calc(-10px - var(--track-indent-level, 0) * 7px);
+        margin-right: -5px;
+    }
+
+    .track-row-folder .track-row-title {
+        min-width: 20px;
+    }
+
+    .track-row-folder > [data-freeze-error] {
+        margin-right: 2px;
+    }
+
+    .track-row-folder
+        > :not(.track-row-chevron, .track-row-title, .track-row-tail, .sr-only, [data-freeze-error], :focus-visible) {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: clip;
+    }
+
+    .track-row-folder [data-more] {
+        margin-left: 0;
+    }
+
+    .track-row-folder:has(:focus-visible) .track-row-count,
+    [role='row']:focus-visible .track-row-folder .track-row-count,
+    :where([data-touch-pointer='used']) .track-row-folder[data-selected] .track-row-count {
+        display: none;
+    }
+
+    @media (hover: hover) {
+        .track-row-folder:hover:not(:where([data-touch-pointer] *)) .track-row-count {
+            display: none;
+        }
+    }
+
+    @media (hover: none) {
+        .track-row-folder[data-selected] .track-row-count {
+            display: none;
+        }
     }
 }
 

@@ -39,8 +39,6 @@ const surfaces = [
     ['daw-header-band', 'fixed'],
     ['daw-control-strip', 'fixed'],
     ['daw-analysis-card', 'fixed'],
-    // It draws a rule along its foot and no shadow, so a shadow class applies.
-    ['daw-analysis-card-header', 'shadowOnly'],
     // A key shades whatever ground it is given, so a caller's fill keeps the recess.
     // A key draws no border outside forced colours, so there is none for a screen to recolour.
     ['daw-key', 'recolouredBorderless'],

@@ -64,6 +64,7 @@ import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { resolveClipsWithComping } from '../../resolveComping';
 import {
     BOUNCE_OUTPUT_MISMATCH_PREFIX,
     BOUNCE_SOURCE_CHANGED_MESSAGE,
@@ -3056,5 +3057,147 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()).toEqual(expected);
         expect(cache).not.toHaveBeenCalled();
         expect(notifications).toEqual([{ message: BOUNCE_SOURCE_CHANGED_MESSAGE, level: 'warning' }]);
+    });
+
+    it('retires comped takes on bounceInPlace so the bounced clip resolves cleanly and restores/re-retires via Undo/Redo (#9042)', async () => {
+        const rawTakeLanes = () =>
+            structuredClone(getCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>('root')?.takeLanes?.lanes ?? []);
+        const seededLanes = [
+            {
+                id: 'lane-track-1',
+                trackId: 'track-1',
+                takes: [
+                    {
+                        id: 'take-1',
+                        clipId: 'source',
+                        name: 'Take 1',
+                        startBeat: 0,
+                        endBeat: 4,
+                        selected: false,
+                        sourceOffsetBeats: 0,
+                    },
+                    {
+                        id: 'take-2',
+                        clipId: 'source',
+                        name: 'Take 2',
+                        startBeat: 0,
+                        endBeat: 4,
+                        selected: true,
+                        sourceOffsetBeats: 1,
+                    },
+                ],
+                activeCompRegions: [
+                    { startBeat: 0, endBeat: 2, takeId: 'take-1' },
+                    { startBeat: 2, endBeat: 4, takeId: 'take-2' },
+                ],
+            },
+        ];
+        takeLaneStore.set({ lanes: seededLanes });
+        flushAutomergeStorageWrites();
+
+        const beforeTracks = rawTracks();
+        const beforeResolved = resolveClipsWithComping('track-1', beforeTracks[1]!.clips);
+        expect(
+            beforeResolved.map((clip) => ({
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+                audioOffsetBeats: clip.audioOffsetBeats,
+            }))
+        ).toEqual([
+            { startBeat: 0, endBeat: 2, audioOffsetBeats: 2 },
+            { startBeat: 2, endBeat: 4, audioOffsetBeats: 5 },
+        ]);
+
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        await executeAppAction({ type: 'bounceInPlace', payload: { trackId: 'track-1' } });
+        flushAutomergeStorageWrites();
+
+        const afterTracks = rawTracks();
+        expect(afterTracks[1]?.clips).toHaveLength(1);
+        const bouncedClip = afterTracks[1]!.clips[0]!;
+        expect(bouncedClip.id).not.toBe('source');
+
+        const afterResolved = resolveClipsWithComping('track-1', afterTracks[1]!.clips);
+        expect(
+            afterResolved.map((clip) => ({
+                id: clip.id,
+                startBeat: clip.startBeat,
+                endBeat: clip.endBeat,
+                audioBufferId: clip.audioBufferId,
+            }))
+        ).toEqual([
+            {
+                id: bouncedClip.id,
+                startBeat: bouncedClip.startBeat,
+                endBeat: bouncedClip.endBeat,
+                audioBufferId: bouncedClip.audioBufferId,
+            },
+        ]);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(rawTakeLanes()).toEqual([]);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(beforeTracks);
+        expect(takeLaneStore.value?.lanes).toEqual(seededLanes);
+        expect(rawTakeLanes()).toEqual(seededLanes);
+        expect(resolveClipsWithComping('track-1', rawTracks()[1]!.clips)).toEqual(beforeResolved);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(afterTracks);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        expect(rawTakeLanes()).toEqual([]);
+        expect(resolveClipsWithComping('track-1', rawTracks()[1]!.clips)).toEqual(afterResolved);
+    });
+
+    it('preserves source track take lane and comp regions on bounceToNewTrack (#9042)', async () => {
+        const rawTakeLanes = () =>
+            structuredClone(getCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>('root')?.takeLanes?.lanes ?? []);
+        const seededLanes = [
+            {
+                id: 'lane-track-1',
+                trackId: 'track-1',
+                takes: [
+                    {
+                        id: 'take-1',
+                        clipId: 'source',
+                        name: 'Take 1',
+                        startBeat: 0,
+                        endBeat: 4,
+                        selected: false,
+                        sourceOffsetBeats: 0,
+                    },
+                    {
+                        id: 'take-2',
+                        clipId: 'source',
+                        name: 'Take 2',
+                        startBeat: 0,
+                        endBeat: 4,
+                        selected: true,
+                        sourceOffsetBeats: 1,
+                    },
+                ],
+                activeCompRegions: [
+                    { startBeat: 0, endBeat: 2, takeId: 'take-1' },
+                    { startBeat: 2, endBeat: 4, takeId: 'take-2' },
+                ],
+            },
+        ];
+        takeLaneStore.set({ lanes: seededLanes });
+        flushAutomergeStorageWrites();
+
+        const beforeResolved = resolveClipsWithComping('track-1', rawTracks()[1]!.clips);
+
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        await executeAppAction({ type: 'bounceToNewTrack', payload: { trackId: 'track-1' } });
+        flushAutomergeStorageWrites();
+
+        expect(rawTracks()).toHaveLength(3);
+        expect(takeLaneStore.value?.lanes).toEqual(seededLanes);
+        expect(rawTakeLanes()).toEqual(seededLanes);
+        expect(resolveClipsWithComping('track-1', rawTracks()[1]!.clips)).toEqual(
+            beforeResolved.map((clip) => ({ ...clip, muted: true }))
+        );
     });
 });
