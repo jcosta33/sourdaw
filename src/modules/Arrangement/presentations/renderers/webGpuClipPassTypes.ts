@@ -28,6 +28,9 @@ export type TimelineLabel = {
 /** Queue a label and give the width of its text in CSS px, or 0 when none was drawn. */
 export type AddTimelineLabel = (label: TimelineLabel) => number;
 
+/** The canvas in device px, and how many of them make one CSS px. */
+export type FrameSize = { width: number; height: number; dpr: number };
+
 /** What every clip of one frame is drawn with. */
 export type ClipPass = {
     batch: QuadBatch;

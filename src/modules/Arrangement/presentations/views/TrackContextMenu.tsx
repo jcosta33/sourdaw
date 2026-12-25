@@ -16,7 +16,6 @@ import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track, type InputMonitoring } from '../../models/Track';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
-import { cancelFreezeTrack } from '../../useCases/freezeBounce/cancelFreezeTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../useCases/importMidiFile';
@@ -28,6 +27,7 @@ import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 import { useTracks } from '../hooks/useTracks';
 
 import { BounceOptionsDialog } from './BounceOptionsDialog';
+import { getFreezeAndBounceItems } from './TrackContextMenu/trackFreezeItems';
 import {
     getMuteItems,
     getSoloItems,
@@ -71,16 +71,6 @@ function getHideTrackItem(track: Track, close: () => void): { label: string; act
             close();
         },
     };
-}
-
-function getFreezeLabel(track: Track): string {
-    if (track.freezeState.status === 'freezing') {
-        return 'Cancel Freeze';
-    }
-    if (track.freezeState.status === 'stale') {
-        return 'Update Freeze';
-    }
-    return track.frozen ? 'Unfreeze' : 'Freeze';
 }
 
 function getArmItems(track: Track, close: () => void): MenuItem[] {
@@ -144,56 +134,6 @@ function getInputMonitorItems(track: Track, openInputMonitor: () => void): MenuI
             action: openInputMonitor,
         },
     ];
-}
-
-function getFreezeAndBounceItems(
-    track: Track,
-    close: () => void,
-    onFlatten: () => void,
-    onOpenBounce: () => void
-): MenuItem[] {
-    if (track.kind === 'vca') {
-        return [];
-    }
-    const isFreezing = track.freezeState.status === 'freezing';
-    const items: MenuItem[] = [
-        {
-            label: getFreezeLabel(track),
-            action: () => {
-                if (isFreezing) {
-                    // A refresh keeps the old render frozen while it runs; unfreezing would not stop it.
-                    cancelFreezeTrack(track.id);
-                } else if (track.frozen && track.freezeState.status !== 'stale') {
-                    void executeUserAppAction({
-                        type: 'unfreezeTrack',
-                        payload: { trackId: track.id },
-                    });
-                } else {
-                    void executeUserAppAction({
-                        type: 'freezeTrack',
-                        payload: { trackId: track.id },
-                    });
-                }
-                close();
-            },
-            testId: 'track-freeze-item',
-        },
-    ];
-    if (track.frozen) {
-        items.push({
-            label: 'Flatten Track',
-            action: onFlatten,
-            testId: 'track-flatten-item',
-        });
-    }
-    items.push({
-        label: 'Bounce...',
-        action: () => {
-            onOpenBounce();
-            close();
-        },
-    });
-    return items;
 }
 
 function getDisableTrackItems(track: Track, close: () => void): MenuItem[] {

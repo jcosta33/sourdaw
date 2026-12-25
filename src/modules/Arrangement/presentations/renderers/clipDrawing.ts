@@ -21,6 +21,7 @@ import {
     generatingBodyAlpha,
     generatingDashShift,
     GENERATING_DASH_CSS_PX,
+    isClipSelected,
     NAME_VEIL_PAD_CSS_PX,
     NAME_VEIL_ROW_HEIGHT_CSS_PX,
     showsClipName,
@@ -198,7 +199,7 @@ function layOutClip(
     { trackY, trackHeight, trackMuted = false, ground, takeNames = NO_TAKE_NAMES }: ClipRow,
     stacking: ClipStacking | undefined
 ): DrawnCanvasClip {
-    const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
+    const { pixelsPerBeat, viewportStartBeat } = model;
     const dpr = window.devicePixelRatio || 1;
     view.viewportStartBeat = viewportStartBeat;
     view.pixelsPerBeat = pixelsPerBeat;
@@ -208,7 +209,7 @@ function layOutClip(
     const left = drawnClipLeft(clip.startBeat, view);
     const right = drawnClipRight(clip, view, stacking?.endCovered ?? false);
     const body = clipBodySpan(trackY, trackHeight, 1);
-    const selected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
+    const selected = isClipSelected(clip, model);
     const muted = clip.muted || trackMuted;
     state.muted = muted;
     state.selected = selected;
