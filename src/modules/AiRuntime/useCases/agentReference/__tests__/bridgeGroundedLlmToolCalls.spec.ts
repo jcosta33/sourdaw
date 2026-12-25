@@ -1937,6 +1937,174 @@ describe('section references beside a section whose name the other contains', ()
             ).toEqual({ actions: [renameOf('section-chorus', 'Hook')], rejections: [] });
         });
 
+        describe('renameSection newName rationale and period boundaries', () => {
+            const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+            const songsForYou = { id: 'section-songs', name: 'Songs For You', startBeat: 16, endBeat: 32 };
+
+            it.each([
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Songs For You',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Songs For You',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis',
+                    newName: 'St. Louis',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis"',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis. Mute Drums',
+                    newName: 'St',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook because it lands',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook because it lands',
+                    newName: 'Hook because it lands',
+                },
+                {
+                    prompt: "rename the section Chorus from beat 16 to beat 32 to 'Chorus For You' because it lands",
+                    newName: 'Chorus For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to U.S.A.',
+                    newName: 'U',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to ""',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "   "',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as Songs For You',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis.',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, please',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook when ready',
+                    newName: 'Hook',
+                },
+            ])('refuses "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
+                const call = rename('Chorus', newName);
+                expect(groundSectionCall(call, prompt, [CHORUS, VERSE], extraTracks)).toEqual(
+                    refusal(call, NEW_NAME_MISMATCH)
+                );
+            });
+
+            it.each([
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: "rename the section Chorus from beat 16 to beat 32 to 'Chorus For You'",
+                    newName: 'Chorus For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis"',
+                    newName: 'St. Louis',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis" and mute Drums',
+                    newName: 'St. Louis',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook.',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook. Mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook and mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Chorus v2.1',
+                    newName: 'Chorus v2.1',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"!',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"?',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as "Songs For You"',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to “Songs For You”',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, and then mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+            ])('grounds "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
+                const call = rename('Chorus', newName);
+                expect(groundSectionCall(call, prompt, [CHORUS, VERSE], extraTracks)).toEqual({
+                    actions: [renameOf('section-chorus', newName)],
+                    rejections: [],
+                });
+            });
+
+            it('grounds a quoted old name containing a rationale word', () => {
+                const call = rename('Songs For You', 'St. Louis');
+                expect(
+                    groundSectionCall(
+                        call,
+                        'rename the section named "Songs For You" from beat 16 to beat 32 to "St. Louis"',
+                        [songsForYou, VERSE]
+                    )
+                ).toEqual({ actions: [renameOf('section-songs', 'St. Louis')], rejections: [] });
+            });
+
+            it('grounds an addSection with a quoted name containing a rationale word', () => {
+                const call = { name: 'addSection', arguments: { startBeat: 16, endBeat: 32, name: 'Songs For You' } };
+                expect(
+                    groundSectionCall(call, 'add a section named "Songs For You" from beat 16 to beat 32', [VERSE])
+                ).toEqual({
+                    actions: [{ type: 'addSection', payload: { startBeat: 16, endBeat: 32, name: 'Songs For You' } }],
+                    rejections: [],
+                });
+            });
+        });
+
         it('grounds a delete of a section named after its range', () => {
             expect(
                 groundSectionCall(removal('Chorus'), 'delete the section from beat 16 to beat 32 named Chorus', [
