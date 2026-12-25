@@ -436,10 +436,10 @@ export const MODAL_NEGATION = String.raw`(?:${MODAL_VERB_NEGATION}|${DOES_NEGATI
 /** A copula's own negation, which describes the sound as it is: "the vocal isn't louder". */
 const COPULA_NEGATION = String.raw`(?:${words([`${IS} ${NOT}`, `are ${NOT}`])}|${words(['isn t', 'aren t'], CONTRACTION)})${STRESSED}`;
 /**
- * The words that make what follows a request: after "make sure" or "ensure" a copula negation asks for
- * a bound ("make sure the vocal isn't any louder") rather than describing the sound.
+ * The words that make what follows a request: after "make sure", "make certain" or "ensure" a copula
+ * negation asks for a bound ("make sure the vocal isn't any louder") rather than describing the sound.
  */
-export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'ensure', 'ensuring', 'be sure'])}(?:\s+${words([THAT])})?`;
+export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'make certain', 'making certain', 'ensure', 'ensuring', 'be sure', 'be certain'])}(?:\s+${words([THAT])})?`;
 /**
  * The negations an assured clause states its bound through: "isn't", "doesn't get", "won't get", and a
  * plural subject's "don't get" ("make sure the drums don't get louder").
