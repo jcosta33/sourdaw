@@ -73,7 +73,7 @@ describe('handleSetDeviceParameter', () => {
         async (current) => {
             mocks.setDeviceParameter.mockReturnValue(true);
             mocks.getTrackStoreState.mockReturnValue({
-                tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: { gain: 0.8 } }] }],
+                tracks: [{ id: 't1', devices: [{ id: 'd1', type: 'builtin-gain', parameterValues: { gain: 0.8 } }] }],
             });
             const action = {
                 type: 'setDeviceParameter' as const,

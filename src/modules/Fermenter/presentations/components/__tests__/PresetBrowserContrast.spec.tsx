@@ -86,7 +86,7 @@ describe.each(THEMES)('preset list contrast in the %s theme', (theme) => {
     it('never prints a preset name quieter than its category', () => {
         renderBrowser();
         const row = screen.getByRole('button', { name: 'Other One' });
-        const category = row.lastElementChild!;
+        const category = screen.getByRole('heading', { name: 'Bass' });
 
         for (const end of PLATE_ENDS) {
             const plate = readThemeToken(theme, end);
@@ -108,18 +108,19 @@ describe.each(THEMES)('preset list contrast in the %s theme', (theme) => {
         }
     });
 
-    it('keeps the category beside a name and the count at 4.5:1', () => {
+    it('keeps the category headings and the count at 4.5:1', () => {
         renderBrowser();
-        const loadedCategory = screen.getByRole('button', { name: 'Loaded One' }).lastElementChild;
+        const headings = screen.getAllByRole('heading', { level: 3 });
         const count = screen.getByText('2 presets');
 
-        expect(loadedCategory).toHaveTextContent('Lead');
-        expect(loadedCategory).toHaveClass('text-text-tertiary');
-        expect(count).toHaveClass('text-text-tertiary');
+        expect(screen.getByRole('button', { name: 'Loaded One' })).toHaveTextContent(/^Loaded One$/u);
+        expect(headings.map((heading) => heading.textContent)).toEqual(['Bass', 'Lead']);
+        for (const text of [...headings, count]) {
+            expect(text).toHaveClass('text-text-tertiary');
+        }
         for (const end of PLATE_ENDS) {
             const plate = readThemeToken(theme, end);
             expect(contrastRatio(color(theme, 'text-tertiary'), plate), end).toBeGreaterThanOrEqual(4.5);
-            expect(contrastRatio(color(theme, 'text-tertiary'), filled(theme, plate)), end).toBeGreaterThanOrEqual(4.5);
         }
     });
 

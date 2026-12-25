@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { AUTHOR_BOT_NODE_ID, REQUIRED_REPOSITORY, REVIEWER_BOT_NODE_ID } from '../githubAppIdentity.ts';
-import { branchHoldsRevision, recordedRevisionsInTables, type RemoteBranch } from '../measurementRevisionHolders.ts';
+import {
+    MeasurementCompareError,
+    branchHoldsRevision,
+    isTransientCompareError,
+    isUnresolvableRevisionError,
+    recordedRevisionsInTables,
+    type RemoteBranch,
+} from '../measurementRevisionHolders.ts';
 import {
     classifyRemoteBranch,
     parsePruneRemoteBranchesArgs,
@@ -1193,6 +1200,157 @@ describe('branchHoldsRevision', () => {
             'gh: Not Found (HTTP 404)'
         );
     });
+
+    it.each<[string, string, string, boolean]>([
+        ['gh: unexpected end of JSON input', 'ahead', 'unexpected end of JSON input', true],
+        ['gh: Server Error (HTTP 502)', 'identical', 'HTTP 502', true],
+        ['read tcp 127.0.0.1: ECONNRESET', 'behind', 'ECONNRESET', false],
+    ])(
+        'retries transient compare error (%s) and succeeds on retry with %s',
+        (errorMessage, retryStatus, _label, expected) => {
+            let attempts = 0;
+            const sleeps: number[] = [];
+            const runner = (): string => {
+                attempts += 1;
+                if (attempts === 1) {
+                    throw new Error(errorMessage);
+                }
+                return retryStatus;
+            };
+
+            const result = branchHoldsRevision(branch('alpha', 'tip-alpha'), 'revision-sha', runner, {
+                retryDelaysMs: [25, 100],
+                sleep: (ms) => sleeps.push(ms),
+            });
+
+            expect(result).toBe(expected);
+            expect(attempts).toBe(2);
+            expect(sleeps).toEqual([25]);
+        }
+    );
+
+    it('recovers after multiple consecutive transient failures within the retry budget', () => {
+        let attempts = 0;
+        const sleeps: number[] = [];
+        const runner = (): string => {
+            attempts += 1;
+            if (attempts <= 2) {
+                throw new Error('gh: unexpected end of JSON input');
+            }
+            return 'ahead';
+        };
+
+        expect(
+            branchHoldsRevision(branch('alpha', 'tip-alpha'), 'revision-sha', runner, {
+                retryDelaysMs: [10, 40],
+                sleep: (ms) => sleeps.push(ms),
+            })
+        ).toBe(true);
+        expect(attempts).toBe(3);
+        expect(sleeps).toEqual([10, 40]);
+    });
+
+    it('fails closed with MeasurementCompareError naming branch, tip, revision, attempts, and cause after exhausting retries', () => {
+        const original = new Error('gh: unexpected end of JSON input');
+        let attempts = 0;
+        const sleeps: number[] = [];
+        const runner = (): string => {
+            attempts += 1;
+            throw original;
+        };
+
+        let caught: unknown;
+        try {
+            branchHoldsRevision(branch('fix/measured', 'abc123tip'), 'deadbeefrev', runner, {
+                retryDelaysMs: [15, 60],
+                sleep: (ms) => sleeps.push(ms),
+            });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(MeasurementCompareError);
+        const err = caught as MeasurementCompareError;
+        expect(attempts).toBe(3);
+        expect(sleeps).toEqual([15, 60]);
+        expect(err.attempts).toBe(3);
+        expect(err.branch).toEqual({ name: 'fix/measured', tip: 'abc123tip' });
+        expect(err.revision).toBe('deadbeefrev');
+        expect(err.cause).toBe(original);
+        expect(err.message).toContain('fix/measured');
+        expect(err.message).toContain('abc123tip');
+        expect(err.message).toContain('deadbeefrev');
+        expect(err.message).toContain('3 attempts');
+        expect(err.message).toContain('gh: unexpected end of JSON input');
+    });
+
+    it('does not retry HTTP 404 and rethrows the original error unchanged', () => {
+        const original = new Error('gh: Not Found (HTTP 404)');
+        let attempts = 0;
+        const sleeps: number[] = [];
+        const runner = (): string => {
+            attempts += 1;
+            throw original;
+        };
+
+        let caught: unknown;
+        try {
+            branchHoldsRevision(branch('alpha', 'tip-alpha'), 'revision-sha', runner, {
+                retryDelaysMs: [10, 40],
+                sleep: (ms) => sleeps.push(ms),
+            });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBe(original);
+        expect(attempts).toBe(1);
+        expect(sleeps).toEqual([]);
+    });
+
+    it('does not retry HTTP 403 rate limit and wraps it in MeasurementCompareError', () => {
+        const original = new Error('gh: API rate limit exceeded for installation (HTTP 403)');
+        let attempts = 0;
+        const sleeps: number[] = [];
+        const runner = (): string => {
+            attempts += 1;
+            throw original;
+        };
+
+        let caught: unknown;
+        try {
+            branchHoldsRevision(branch('alpha', 'tip-alpha'), 'revision-sha', runner, {
+                retryDelaysMs: [10, 40],
+                sleep: (ms) => sleeps.push(ms),
+            });
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(MeasurementCompareError);
+        const err = caught as MeasurementCompareError;
+        expect(attempts).toBe(1);
+        expect(sleeps).toEqual([]);
+        expect(err.attempts).toBe(1);
+        expect(err.cause).toBe(original);
+        expect(err.message).toContain('alpha');
+        expect(err.message).toContain('tip-alpha');
+        expect(err.message).toContain('revision-sha');
+        expect(err.message).toContain('HTTP 403');
+    });
+
+    it('classifies transient vs non-transient compare errors accurately', () => {
+        expect(isTransientCompareError(new Error('unexpected end of JSON input'))).toBe(true);
+        expect(isTransientCompareError(new Error('unexpected EOF'))).toBe(true);
+        expect(isTransientCompareError(new Error('gh: Bad Gateway (HTTP 502)'))).toBe(true);
+        expect(isTransientCompareError(new Error('getaddrinfo ENOTFOUND api.github.com'))).toBe(true);
+        expect(isTransientCompareError(new Error('socket hang up'))).toBe(true);
+        expect(isTransientCompareError(new Error('gh: Not Found (HTTP 404)'))).toBe(false);
+        expect(isTransientCompareError(new Error('gh: API rate limit exceeded (HTTP 403)'))).toBe(false);
+        expect(isTransientCompareError(new Error('gh: Unauthorized (HTTP 401)'))).toBe(false);
+        expect(isTransientCompareError(new Error('gh: Unprocessable Entity (HTTP 422)'))).toBe(false);
+        expect(isTransientCompareError('not an error object')).toBe(false);
+    });
 });
 
 describe('pruneRemoteBranches comparison-failure classification', () => {
@@ -1251,6 +1409,161 @@ describe('pruneRemoteBranches comparison-failure classification', () => {
             }
             throw new Error('gh: Not Found (HTTP 404)');
         });
+    });
+
+    it('wraps candidate, unnamed, and base compare failures with branch, tip, revision, and cause without deleting', () => {
+        const original = new Error('unexpected end of JSON input');
+        const cases: Array<{
+            label: string;
+            branches: RemoteBranch[];
+            pullRequests: Map<string, BranchPullRequest[]>;
+            expectedBranch: string;
+            expectedTip: string;
+            failOn: (candidate: RemoteBranch) => boolean;
+        }> = [
+            {
+                label: 'candidate branch',
+                branches: [branch('measured', 'tip-measured')],
+                pullRequests: new Map([['measured', [mergedPr(1, 'tip-measured')]]]),
+                expectedBranch: 'measured',
+                expectedTip: 'tip-measured',
+                failOn: (candidate) => candidate.name === 'measured',
+            },
+            {
+                label: 'unnamed branch',
+                branches: [branch('measured', 'tip-measured'), branch('other', 'tip-other')],
+                pullRequests: new Map([
+                    ['measured', [mergedPr(1, 'tip-measured')]],
+                    ['other', [openPr(2, 'tip-other')]],
+                ]),
+                expectedBranch: 'other',
+                expectedTip: 'tip-other',
+                failOn: (candidate) => candidate.name === 'other',
+            },
+            {
+                label: 'base branch',
+                branches: [branch('measured', 'tip-measured')],
+                pullRequests: new Map([['measured', [mergedPr(1, 'tip-measured')]]]),
+                expectedBranch: 'main',
+                expectedTip: 'tip-main',
+                failOn: (candidate) => candidate.name === 'main',
+            },
+        ];
+
+        for (const testCase of cases) {
+            const { port, deleteCalls } = fakePort({
+                branches: testCase.branches,
+                pullRequestsFor: () => testCase.pullRequests,
+                recordedMeasurementRevisions: () => [revision],
+                baseBranchTip: () => branch('main', 'tip-main'),
+                branchHoldsRevision: (candidate) => {
+                    if (testCase.failOn(candidate)) {
+                        throw original;
+                    }
+                    if (testCase.label === 'base branch') {
+                        throw new Error('gh: Not Found (HTTP 404)');
+                    }
+                    return testCase.label === 'unnamed branch';
+                },
+            });
+            const { log, lines } = collectingLog();
+            let caught: unknown;
+            try {
+                pruneRemoteBranches(applyArgs(), port, log);
+            } catch (error) {
+                caught = error;
+            }
+            expect(caught, testCase.label).toBeInstanceOf(MeasurementCompareError);
+            const err = caught as MeasurementCompareError;
+            expect(err.branch, testCase.label).toEqual({ name: testCase.expectedBranch, tip: testCase.expectedTip });
+            expect(err.revision, testCase.label).toBe(revision);
+            expect(err.cause, testCase.label).toBe(original);
+            expect(err.message, testCase.label).toContain(testCase.expectedBranch);
+            expect(err.message, testCase.label).toContain(testCase.expectedTip);
+            expect(err.message, testCase.label).toContain(revision);
+            expect(err.message, testCase.label).toContain('unexpected end of JSON input');
+            expect(deleteCalls, testCase.label).toEqual([]);
+            expect(
+                lines.some((line) => line.startsWith('spent: ')),
+                testCase.label
+            ).toBe(false);
+        }
+    });
+
+    it('does not double-wrap an existing MeasurementCompareError thrown by port.branchHoldsRevision', () => {
+        const innerCause = new Error('gh: unexpected end of JSON input');
+        const prewrapped = new MeasurementCompareError(branch('measured', 'tip-measured'), revision, innerCause, 3);
+        const { port, deleteCalls } = fakePort({
+            branches: [branch('measured', 'tip-measured')],
+            pullRequestsFor: () => new Map([['measured', [mergedPr(1, 'tip-measured')]]]),
+            recordedMeasurementRevisions: () => [revision],
+            baseBranchTip: () => branch('main', 'tip-main'),
+            branchHoldsRevision: () => {
+                throw prewrapped;
+            },
+        });
+        const { log, lines } = collectingLog();
+
+        let caught: unknown;
+        try {
+            pruneRemoteBranches(applyArgs(), port, log);
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBe(prewrapped);
+        expect((caught as MeasurementCompareError).cause).toBe(innerCause);
+        expect((caught as MeasurementCompareError).attempts).toBe(3);
+        expect(deleteCalls).toEqual([]);
+        expect(lines.some((line) => line.startsWith('spent: '))).toBe(false);
+    });
+
+    it('never misclassifies a MeasurementCompareError containing HTTP 404 as an unresolvable revision on candidate or base branch', () => {
+        const candidateError = new MeasurementCompareError(
+            branch('measured', 'tip-measured'),
+            revision,
+            'upstream HTTP 404'
+        );
+        const baseError = new MeasurementCompareError(branch('main', 'tip-main'), revision, 'upstream HTTP 404');
+
+        expect(isUnresolvableRevisionError(candidateError)).toBe(false);
+        expect(isUnresolvableRevisionError(baseError)).toBe(false);
+
+        const cases: Array<{ label: string; error: MeasurementCompareError; onBase: boolean }> = [
+            { label: 'candidate branch', error: candidateError, onBase: false },
+            { label: 'base branch', error: baseError, onBase: true },
+        ];
+
+        for (const testCase of cases) {
+            const { port, deleteCalls } = fakePort({
+                branches: [branch('measured', 'tip-measured')],
+                pullRequestsFor: () => new Map([['measured', [mergedPr(1, 'tip-measured')]]]),
+                recordedMeasurementRevisions: () => [revision],
+                baseBranchTip: () => branch('main', 'tip-main'),
+                branchHoldsRevision: (candidate) => {
+                    if (testCase.onBase) {
+                        if (candidate.name === 'main') {
+                            throw testCase.error;
+                        }
+                        throw new Error('gh: Not Found (HTTP 404)');
+                    }
+                    throw testCase.error;
+                },
+            });
+            const { log, lines } = collectingLog();
+            let caught: unknown;
+            try {
+                pruneRemoteBranches(applyArgs(), port, log);
+            } catch (error) {
+                caught = error;
+            }
+            expect(caught, testCase.label).toBe(testCase.error);
+            expect(deleteCalls, testCase.label).toEqual([]);
+            expect(
+                lines.some((line) => line.startsWith('unresolvable measurement revision')),
+                testCase.label
+            ).toBe(false);
+        }
     });
 
     it('refuses the run on an HTTP 404 for a revision that is not full hexadecimal, so a malformed name never reads as gone', () => {

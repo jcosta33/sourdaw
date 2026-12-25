@@ -12,7 +12,7 @@ import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { cn } from '#/utils/Styles/cn';
 
-import { filterPresets, type PresetFilter, type SoundPreset } from '../hooks/usePresetFilter';
+import { CATEGORY_TABS, filterPresets, type PresetFilter, type SoundPreset } from '../hooks/usePresetFilter';
 
 type PresetBrowserProps = {
     currentPresetId?: string | null;
@@ -23,19 +23,6 @@ type PresetBrowserProps = {
 };
 
 type PresetResult = ReturnType<typeof filterPresets>[number];
-
-const CATEGORIES = [
-    { id: 'all', label: 'All' },
-    { id: 'user', label: 'My Patches' },
-    { id: 'synth', label: 'Synth' },
-    { id: 'bass', label: 'Bass' },
-    { id: 'lead', label: 'Lead' },
-    { id: 'pad', label: 'Pad' },
-    { id: 'keys', label: 'Keys' },
-    { id: 'strings', label: 'Strings' },
-    { id: 'drums', label: 'Drums' },
-    { id: 'fx', label: 'FX' },
-];
 
 const TAGS = [
     'fermenter',
@@ -54,12 +41,24 @@ const TAGS = [
     'diode',
 ];
 
-/** A saved patch has no category of its own to print beside it. */
-function categoryLabel(categoryId: string): string | undefined {
-    if (categoryId === 'user') {
-        return undefined;
+/** A category's tab word, or for one without a tab its own name, capitalised. */
+function categoryLabel(categoryId: string): string {
+    const tab = CATEGORY_TABS.find((category) => category.id === categoryId);
+    return tab?.label ?? `${categoryId.charAt(0).toUpperCase()}${categoryId.slice(1)}`;
+}
+
+/** The results split at each change of category, which their order keeps together. */
+function byCategoryRuns(results: PresetResult[]): Array<{ category: string; presets: PresetResult[] }> {
+    const groups: Array<{ category: string; presets: PresetResult[] }> = [];
+    for (const preset of results) {
+        const last = groups.at(-1);
+        if (last?.category === preset.category) {
+            last.presets.push(preset);
+        } else {
+            groups.push({ category: preset.category, presets: [preset] });
+        }
     }
-    return CATEGORIES.find((category) => category.id === categoryId)?.label;
+    return groups;
 }
 
 const MOST_TAGS = 10;
@@ -143,25 +142,23 @@ function ChipRow({
 
 function PresetRow({
     name,
-    category,
+    headingId,
     loaded,
     onLoad,
 }: {
     name: string;
-    category: string | undefined;
+    headingId: string | undefined;
     loaded: boolean;
     onLoad: () => void;
 }): ReactElement {
-    const categoryId = useId();
-
     return (
         <Button
             type="button"
             variant="row"
-            // The category describes the row rather than joining its name, which stays the preset's.
-            aria-describedby={category === undefined ? undefined : categoryId}
+            // The group's heading describes the row rather than joining its name, which stays the preset's.
+            aria-describedby={headingId}
             aria-current={loaded ? 'true' : undefined}
-            // A name that is not chosen is printed above the category's strength, not at the shared row's idle one.
+            // A name that is not chosen is printed above the heading's strength, not at the shared row's idle one.
             className={cn(
                 'min-w-0 px-2 py-[5px] focus-visible:outline-1 focus-visible:-outline-offset-1 forced-colors:focus-visible:-outline-offset-2',
                 !loaded && 'text-text-secondary'
@@ -172,24 +169,60 @@ function PresetRow({
             <span dir="auto" className="min-w-0 flex-1 wrap-anywhere">
                 {name}
             </span>
-            {category === undefined ? null : (
-                <span id={categoryId} aria-hidden="true" className="shrink-0 text-text-tertiary">
-                    {category}
-                </span>
-            )}
         </Button>
+    );
+}
+
+type PresetRowsProps = {
+    presets: PresetResult[];
+    currentPresetId: string | null;
+    onLoadPreset: (presetId: string) => void;
+};
+
+function PresetRows({
+    presets,
+    headingId,
+    currentPresetId,
+    onLoadPreset,
+}: PresetRowsProps & { headingId?: string }): ReactElement[] {
+    return presets.map((preset) => (
+        <PresetRow
+            key={preset.id}
+            name={preset.name}
+            headingId={headingId}
+            loaded={preset.id === currentPresetId}
+            onLoad={() => onLoadPreset(preset.id)}
+        />
+    ));
+}
+
+/** One category's rows under its heading, on the columns of the whole list. */
+function PresetGroup({ category, ...rows }: PresetRowsProps & { category: string }): ReactElement {
+    const headingId = useId();
+
+    return (
+        <div
+            role="group"
+            aria-labelledby={headingId}
+            className="col-span-full mt-3.5 grid grid-cols-subgrid first:mt-0"
+        >
+            <h3 id={headingId} className="col-span-full mb-[5px] px-2 text-xs font-normal text-text-tertiary">
+                {categoryLabel(category)}
+            </h3>
+            <PresetRows {...rows} headingId={headingId} />
+        </div>
     );
 }
 
 /** The rows run across the columns, so that scrolling keeps the reading order. */
 function PresetResults({
     results,
-    showCategory,
+    grouped,
     currentPresetId,
     onLoadPreset,
 }: {
     results: PresetResult[];
-    showCategory: boolean;
+    grouped: boolean;
     currentPresetId: string | null;
     onLoadPreset: (presetId: string) => void;
 }): ReactElement {
@@ -209,15 +242,19 @@ function PresetResults({
             tabIndex={0}
             className="absolute inset-0 grid auto-rows-min grid-cols-1 content-start gap-x-2 overflow-y-auto focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring @min-[30rem]/presets:grid-cols-2 @min-[46rem]/presets:grid-cols-3"
         >
-            {results.map((preset) => (
-                <PresetRow
-                    key={preset.id}
-                    name={preset.name}
-                    category={showCategory ? categoryLabel(preset.category) : undefined}
-                    loaded={preset.id === currentPresetId}
-                    onLoad={() => onLoadPreset(preset.id)}
-                />
-            ))}
+            {grouped ? (
+                byCategoryRuns(results).map((group) => (
+                    <PresetGroup
+                        key={group.category}
+                        category={group.category}
+                        presets={group.presets}
+                        currentPresetId={currentPresetId}
+                        onLoadPreset={onLoadPreset}
+                    />
+                ))
+            ) : (
+                <PresetRows presets={results} currentPresetId={currentPresetId} onLoadPreset={onLoadPreset} />
+            )}
         </Stack>
     );
 }
@@ -240,7 +277,7 @@ export const PresetBrowser = ({
 
             {/* Each key slot keeps 2px above and below, which these margins count towards the drawn gaps. */}
             <div className="mt-2 shrink-0">
-                <ChipRow chips={CATEGORIES} chosen={category} onChoose={chooseCategory} />
+                <ChipRow chips={CATEGORY_TABS} chosen={category} onChoose={chooseCategory} />
             </div>
             {tagChips.length > 0 ? (
                 <div className="mt-0.5 shrink-0">
@@ -253,7 +290,8 @@ export const PresetBrowser = ({
             <div className="relative min-h-40 flex-1">
                 <PresetResults
                     results={results}
-                    showCategory={category === 'all' || search !== ''}
+                    // Saved patches have no category; a chosen one without a search is already named by its key.
+                    grouped={category !== 'user' && (category === 'all' || search !== '')}
                     currentPresetId={currentPresetId}
                     onLoadPreset={onLoadPreset}
                 />

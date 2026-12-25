@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
@@ -305,7 +305,8 @@ describe('PresetBrowser', () => {
             render(<PresetBrowser {...defaultProps()} />);
             const row = (): HTMLElement => screen.getByRole('button', { name: 'Bass Acid' });
 
-            expect(row()).toHaveTextContent('Bass AcidBass');
+            expect(row()).toHaveTextContent(/^Bass Acid$/u);
+            expect(screen.getByRole('group', { name: 'Bass' })).toContainElement(row());
             expect(row()).toHaveAccessibleDescription('Bass');
 
             fireEvent.click(screen.getByRole('button', { name: 'Bass', pressed: false }));
@@ -335,6 +336,88 @@ describe('PresetBrowser', () => {
             expect(printed).toHaveAttribute('dir', 'auto');
             expect(printed).toHaveClass('min-w-0', 'wrap-anywhere');
             expect(container.querySelector('img')).toBeNull();
+        });
+    });
+
+    describe('the groups', () => {
+        const CATEGORY_ORDER = ['synth', 'bass', 'lead', 'pad', 'keys', 'strings', 'drums', 'fx', 'guitar'];
+        const HEADINGS = ['Synth', 'Bass', 'Lead', 'Pad', 'Keys', 'Strings', 'Drums', 'FX', 'Guitar'];
+
+        const factoryIn = (category: string) => FERMENTER_PRESETS.filter((preset) => preset.category === category);
+        const printedName = (preset: Preset): string => preset.name.replace('Fermenter — ', '');
+
+        const headings = (): Array<string | null> =>
+            screen.queryAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+        const namesUnder = (heading: string): Array<string | null> =>
+            within(screen.getByRole('group', { name: heading }))
+                .getAllByRole('button')
+                .map((row) => row.textContent);
+
+        it('stands every factory preset once under its category, the categories in the tabs’ order', () => {
+            render(<PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS })} />);
+
+            expect(FERMENTER_PRESETS).toHaveLength(126);
+            expect(screen.getByText('126 presets')).toBeInTheDocument();
+            expect(headings()).toEqual(HEADINGS);
+            const results = screen.getByRole('region', { name: 'Preset results' });
+            expect(within(results).getAllByRole('button')).toHaveLength(126);
+            for (const [index, category] of CATEGORY_ORDER.entries()) {
+                expect(namesUnder(HEADINGS[index]!)).toEqual(factoryIn(category).map(printedName));
+            }
+        });
+
+        it('gives the guitar presets, which have no tab, their own heading', () => {
+            render(<PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS })} />);
+
+            expect(screen.queryByRole('button', { name: 'Guitar' })).not.toBeInTheDocument();
+            expect(namesUnder('Guitar')).toEqual(factoryIn('guitar').map(printedName));
+            expect(namesUnder('Guitar')).toHaveLength(4);
+        });
+
+        it('heads no category that a search leaves empty', () => {
+            render(<PresetBrowser {...defaultProps()} />);
+
+            fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'warm' } });
+
+            expect(headings()).toEqual(['Lead', 'Pad']);
+        });
+
+        it('heads no group in a chosen category without a search, nor among saved patches', () => {
+            render(<PresetBrowser {...defaultProps()} />);
+            const search = screen.getByPlaceholderText(/search/i);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Bass' }));
+            expect(headings()).toEqual([]);
+            expect(screen.queryByRole('group', { name: 'Bass' })).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: 'My Patches' }));
+            expect(headings()).toEqual([]);
+            fireEvent.change(search, { target: { value: 'patch' } });
+            expect(screen.getByRole('button', { name: 'My Patch' })).toBeInTheDocument();
+            expect(headings()).toEqual([]);
+        });
+
+        it.each([
+            ['on from the last of a group', factoryIn('synth').at(-1)!.id, 'Next preset', factoryIn('bass')[0]!.id],
+            ['back from the first of a group', factoryIn('bass')[0]!.id, 'Previous preset', factoryIn('synth').at(-1)!.id],
+            ['on from the end to the start', factoryIn('guitar').at(-1)!.id, 'Next preset', factoryIn('synth')[0]!.id],
+            ['back from the start to the end', factoryIn('synth')[0]!.id, 'Previous preset', factoryIn('guitar').at(-1)!.id],
+        ])('steps the shown order %s', (_where, currentPresetId, key, expected) => {
+            const onStepPreset = vi.fn();
+            render(
+                <PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS, currentPresetId, onStepPreset })} />
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: key }));
+
+            expect(onStepPreset).toHaveBeenLastCalledWith(expected);
+        });
+
+        it('leaves the presets it is given in their own order', () => {
+            const presets = [...FIXTURE_PRESETS];
+            render(<PresetBrowser {...defaultProps({ presets })} />);
+
+            expect(presets.map((preset) => preset.id)).toEqual(['p1', 'p2', 'p3', 'p4']);
         });
     });
 
