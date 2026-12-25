@@ -138,6 +138,60 @@ test.describe('Gluten panel — preset search filtering', () => {
             .toBe(16);
     });
 
+    for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 1680, height: 1020 },
+    ]) {
+        test.describe(`opened in a ${viewport.width} × ${viewport.height} app`, () => {
+            // Set before the window opens, which takes its size from the room there is.
+            test.use({ viewport });
+
+            test('shows the curve, the meters and the timing controls without scrolling', async ({ page }) => {
+                const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
+                const workspace = dialog.getByRole('region', { name: 'Gluten workspace', exact: true });
+                const readings = workspace.getByLabel('Meter readings', { exact: true });
+                const thenInto = workspace.getByRole('combobox', { name: 'Then into', exact: true });
+                const parts = {
+                    curve: workspace.getByRole('img', { name: 'Gluten compressor transfer curve', exact: true }),
+                    needle: workspace.getByRole('meter', { name: /gain reduction meter/ }),
+                    levels: workspace.getByRole('img', { name: 'Level before and after, with reduction below' }),
+                    ratio: workspace.getByRole('slider', { name: 'Ratio', exact: true }),
+                    attack: workspace.getByRole('slider', { name: 'Attack', exact: true }),
+                    release: workspace.getByRole('slider', { name: 'Release', exact: true }),
+                    autoRelease: workspace.getByRole('button', { name: 'Auto release', exact: true }),
+                    autoGain: workspace.getByRole('button', { name: 'Auto gain', exact: true }),
+                    thenInto,
+                };
+
+                // The readings stand over the foot of the workspace, so what is in sight ends where they begin.
+                const hidden = async (): Promise<string[]> => {
+                    const view = await workspace.boundingBox();
+                    const foot = await readings.boundingBox();
+                    const names: string[] = [];
+                    for (const [name, part] of Object.entries(parts)) {
+                        const box = await part.boundingBox();
+                        const inSight =
+                            view !== null &&
+                            foot !== null &&
+                            box !== null &&
+                            box.x >= view.x &&
+                            box.y >= view.y &&
+                            box.x + box.width <= view.x + view.width &&
+                            box.y + box.height <= foot.y;
+                        if (!inSight) {
+                            names.push(name);
+                        }
+                    }
+                    return names;
+                };
+
+                await expect.poll(hidden).toEqual([]);
+                expect(await workspace.evaluate((element) => element.scrollTop)).toBe(0);
+                await expect(thenInto).toBeEnabled();
+            });
+        });
+    }
+
     test('aligns the wide surfaces and reaches controls through one scroller at the host floor', async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
@@ -207,8 +261,9 @@ test.describe('Gluten panel — preset search filtering', () => {
         await lastStripStop.focus();
         await page.keyboard.press('Tab');
         await expect(workspace).toBeFocused();
+        const beforePageDown = await workspace.evaluate((element) => element.scrollTop);
         await page.keyboard.press('PageDown');
-        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(beforePageDown);
 
         const sidechain = sections.getByRole('tab', { name: 'Sidechain' });
         await sidechain.press('Enter');
@@ -218,6 +273,51 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(filter).toBeFocused();
         await filter.hover();
         await expect(filter).toBeInViewport({ ratio: 0.9 });
+        await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
+    });
+
+    test('brings a tab chosen again back into view, and keeps Auto gain keyboard-operable, at the host floor', async ({
+        page,
+    }) => {
+        const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
+        const panelBody = dialog.getByTestId('floating-device-panel-body');
+        const workspace = panelBody.getByRole('region', { name: 'Gluten workspace', exact: true });
+        const scrollTop = (): Promise<number> => workspace.evaluate((element) => element.scrollTop);
+        await dialog.getByLabel('Resize Gluten width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Gluten height', { exact: true }).press('Home');
+        await expect
+            .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().height)))
+            .toBe(160);
+
+        const sections = dialog.getByRole('tablist', { name: 'Gluten editor sections' });
+        const sidechain = sections.getByRole('tab', { name: 'Sidechain' });
+        const filter = workspace.getByRole('slider', { name: 'SC HPF', exact: true });
+        const filterStartsInView = async (): Promise<boolean> => {
+            const view = await workspace.boundingBox();
+            const box = await filter.boundingBox();
+            return view !== null && box !== null && box.y >= view.y - 1 && box.y < view.y + view.height;
+        };
+        await sidechain.press('Enter');
+        await workspace.focus();
+        await page.keyboard.press('Home');
+        await expect.poll(scrollTop).toBe(0);
+        expect(await filterStartsInView()).toBe(false);
+
+        await sidechain.press('Enter');
+
+        await expect.poll(filterStartsInView).toBe(true);
+        expect(await scrollTop()).toBeGreaterThan(0);
+
+        await sections.getByRole('tab', { name: 'Dynamics' }).press('Enter');
+        const autoGain = workspace.getByRole('button', { name: 'Auto gain', exact: true });
+        await autoGain.focus();
+        await expect(autoGain).toBeFocused();
+        await expect(autoGain).not.toHaveAttribute('aria-disabled', 'true');
+        const pressed = await autoGain.getAttribute('aria-pressed');
+        await autoGain.press('Space');
+        await expect(autoGain).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
+        await expect(autoGain).toBeFocused();
+        await expect(autoGain).toBeInViewport({ ratio: 0.9 });
         await expect.poll(() => panelBody.evaluate((element) => element.scrollTop)).toBe(0);
     });
 });
