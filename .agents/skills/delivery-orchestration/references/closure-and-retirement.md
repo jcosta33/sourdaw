@@ -37,9 +37,13 @@ string: it may be empty on a `repaired` or `transferred` entry, and on a
 `discarded` entry it must be non-blank, single-line and edge-trimmed. The file
 may be indented JSON or the rendered marker line.
 
-The transaction then posts the receipt plus a second lineage marker, converges
-duplicates to exactly one of each, and closes only afterwards, so a re-run after
-a partial transaction repairs rather than duplicates.
+The transaction then posts the head-bound receipt
+(`Superseded by #<replacement> at <40-hex-head>.`) plus a second lineage marker,
+converges duplicates to exactly one of each, and closes only afterwards, so a
+re-run after a partial transaction repairs rather than duplicates. `CLOSED`
+replay and stacked parent proofs still accept historical unbound
+`Superseded by #<replacement>.` receipts without upgrading markers, while
+refusing a head-bound receipt whose commit does not match the closed head.
 
 If an ambiguous supersession write left an author-Bot finding lineage marker
 behind and the old pull request's live review-thread set changed before the

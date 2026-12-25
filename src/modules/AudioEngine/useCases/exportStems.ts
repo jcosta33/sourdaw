@@ -27,6 +27,7 @@ import { canPreemptAgentRender } from './offlineRender/canPreemptAgentRender';
 import { captureLiveLatencyInput } from './offlineRender/captureLiveLatencyInput';
 import { checkCancel } from './offlineRender/checkCancel';
 import { collectDeviceRuntimeFailures } from './offlineRender/collectDeviceRuntimeFailures';
+import { connectOfflineOutputWithRouteDelay } from './offlineRender/connectOfflineOutputWithRouteDelay';
 import { connectOfflinePadOutputs } from './offlineRender/connectOfflinePadOutputs';
 import { connectOfflineToasterPadRoutes } from './offlineRender/connectOfflineToasterPadRoutes';
 import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './offlineRender/constants';
@@ -398,7 +399,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     });
                     connectOfflinePadOutputs(groupedPads, trackStripsById, strip.inputNode, sum);
                 }
-                sum.connect(strip.outputNode, offlineCtx.destination);
+                connectOfflineOutputWithRouteDelay(offlineCtx, track.id, strip.outputNode, { latency, sum });
 
                 // FX-9 — key sources shape the stem via sidechain only and never
                 // connect to `offlineCtx.destination`.

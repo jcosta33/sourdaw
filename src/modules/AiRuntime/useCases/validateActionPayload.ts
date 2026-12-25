@@ -452,10 +452,11 @@ const validators = {
         isNonNegativeNumber(param.startBeat),
     moveClips: (param): param is PayloadOf<'moveClips'> =>
         isObj(param) &&
-        hasExactKeys(param, ['moves']) &&
+        hasExactKeys(param, ['moves', 'ripple']) &&
         Array.isArray(param.moves) &&
         param.moves.length > 0 &&
-        param.moves.every(isClipMoveTarget),
+        param.moves.every(isClipMoveTarget) &&
+        param.ripple === false,
 
     // Device lifecycle
     addDevice: (param): param is PayloadOf<'addDevice'> =>

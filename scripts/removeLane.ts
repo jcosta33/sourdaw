@@ -41,10 +41,11 @@ import {
     mergedTimestamp,
     proveSupersession,
     readPullRequestComments,
-    readPullRequestReopenedAt,
+    readPullRequestStateEvents,
     readReplacementPullRequest,
     restPullRequestState,
     type IssueComment,
+    type PullRequestStateEvent,
     type ReplacementPullRequest,
 } from './supersessionReceipt.ts';
 
@@ -70,7 +71,7 @@ export type PullRequest = {
     mergedAt: string | null;
 };
 
-export type { IssueComment, ReplacementPullRequest };
+export type { IssueComment, PullRequestStateEvent, ReplacementPullRequest };
 
 export type LaneRemovalPort = {
     fetch: () => void;
@@ -87,7 +88,7 @@ export type LaneRemovalPort = {
     pullRequests: (branch: string) => PullRequest[];
     commitPullRequests?: (head: string) => PullRequest[];
     comments: (number: number) => IssueComment[];
-    reopenedAt: (number: number) => string[];
+    stateEvents: (number: number) => PullRequestStateEvent[];
     replacement: (number: number) => ReplacementPullRequest;
     lock: (path: string, reason?: string) => void;
     unlock: (path: string) => void;
@@ -446,14 +447,18 @@ function assertMainMergeBase(number: number, baseRefName: string | null): void {
  * that it arrived, so the named replacement must itself be merged before this lane counts as
  * spent.
  *
- * What this checks beyond the receipt is only that the pull request was not reopened at or after
- * the receipt was posted, and that the receipt's time is readable. GitHub cannot move a closed pull
- * request's head without a reopen, so that rules out pushes after closing. It does not cover the
- * window between posting the receipt and closing, while the pull request is still open: that rests
- * on `pr:supersede` verifying the head after it closes the pull request.
+ * What this checks beyond the receipt is that a head-bound receipt matches the pull request's
+ * current head, that the pull request was closed once at or after the receipt by the author App,
+ * that it was not reopened at or after the receipt was posted, and that the receipt's time is
+ * readable. Historical unbound receipts remain accepted under the same close, no-reopen, and
+ * merged-replacement checks.
  */
-function supersededReplacement(number: number, port: LaneRemovalPort): { number: number; mergedAt: string } {
-    const proof = proveSupersession(number, port);
+function supersededReplacement(
+    number: number,
+    head: string,
+    port: LaneRemovalPort
+): { number: number; mergedAt: string } {
+    const proof = proveSupersession(number, head, port);
     if (typeof proof === 'string') {
         refuse(proof);
     }
@@ -582,7 +587,7 @@ function validateOwnership(
     if (merged) {
         assertMainMergeBase(pullRequest.number, pullRequest.baseRefName);
     }
-    const replacement = merged ? undefined : supersededReplacement(pullRequest.number, port);
+    const replacement = merged ? undefined : supersededReplacement(pullRequest.number, pullRequest.headRefOid, port);
     const landedAt = replacement?.mergedAt ?? mergedAt;
     if (landedAt === null) {
         refuse(`PR #${pullRequest.number} merge completion is unproven`);
@@ -1212,7 +1217,7 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
             }
         },
         comments: (number) => readPullRequestComments(gh, repository(), number),
-        reopenedAt: (number) => readPullRequestReopenedAt(gh, repository(), number),
+        stateEvents: (number) => readPullRequestStateEvents(gh, repository(), number),
         replacement: (number) => readReplacementPullRequest(gh, repository(), number),
         lock: (path, reason = `lane-remove:${process.pid}`) =>
             shell.run('git', ['worktree', 'lock', '--reason', reason, path]),

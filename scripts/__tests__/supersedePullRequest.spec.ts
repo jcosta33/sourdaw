@@ -782,7 +782,9 @@ const repairedLineage: FindingLineage = {
     replacementPr: replacementNumber,
     entries: [repairedEntry],
 };
-const receiptBody = supersessionCommentBody(replacementNumber);
+const receiptBody = supersessionCommentBody(replacementNumber, head);
+const legacyReceiptBody = supersessionCommentBody(replacementNumber);
+const parentReceiptBody = supersessionCommentBody(replacementNumber, parentHead);
 const parentLineage: FindingLineage = {
     format: 'lineage-v1',
     oldPr: parentNumber,
@@ -819,7 +821,7 @@ function changeMarker(
     });
 }
 const validParentComments: [IssueComment, IssueComment] = [
-    markerComment('IC_parent_receipt', String(databaseBase + 20n), receiptBody),
+    markerComment('IC_parent_receipt', String(databaseBase + 20n), parentReceiptBody),
     markerComment('IC_parent_lineage', String(databaseBase + 21n), parentLineageBody),
 ];
 /**
@@ -920,6 +922,7 @@ type Input = {
     precloseParentProofChildComments?: (comments: IssueComment[]) => IssueComment[];
     finalParentProofChildComments?: (comments: IssueComment[]) => IssueComment[];
     parentBindingComments?: IssueComment[];
+    initialComments?: IssueComment[];
 };
 
 function fakePort(input: Input = {}) {
@@ -936,7 +939,7 @@ function fakePort(input: Input = {}) {
     let parentInspections = 0;
     let parentThreadReads = 0;
     let replacementInspections = 0;
-    let comments: IssueComment[] = [oldComment];
+    let comments: IssueComment[] = input.initialComments ? [...input.initialComments] : [oldComment];
     let parentComments = Array.from(input.parentComments ?? validParentComments);
     const postedIds: string[] = [];
     const allocate = (body: string): IssueComment => {
@@ -1128,7 +1131,7 @@ function fakePort(input: Input = {}) {
             state = 'CLOSED';
             closedAt = '2026-08-20T12:00:00Z';
             if (input.removeParentReceiptDuringClose) {
-                parentComments = parentComments.filter((comment) => comment.body !== receiptBody);
+                parentComments = parentComments.filter((comment) => comment.body !== parentReceiptBody);
             }
             return { closedAt };
         },
@@ -1389,7 +1392,22 @@ function realDependencyFixture(root: string, kind: 'direct' | 'late' | 'unrelate
     } else if (kind === 'unrelated') {
         namedParent = dag.reusedParent;
     }
-    const fixture = distinct ? distinctPort() : fakePort({ bases: [parentBranch] });
+    let fixture: ReturnType<typeof fakePort>;
+    if (distinct) {
+        fixture = distinctPort();
+    } else {
+        fixture = fakePort({
+            bases: [parentBranch],
+            parentComments: [
+                markerComment(
+                    'IC_parent_receipt',
+                    String(databaseBase + 20n),
+                    supersessionCommentBody(replacementNumber, namedParent)
+                ),
+                validParentComments[1],
+            ],
+        });
+    }
     const inspect = fixture.port.inspect;
     const comparisons: [string, string][] = [];
     fixture.port.inspect = (number) => {
@@ -5040,10 +5058,24 @@ describe('pull-request supersession', () => {
             {
                 parentComments: [
                     ...validParentComments,
-                    markerComment('IC_parent_receipt_2', String(databaseBase + 22n), receiptBody),
+                    markerComment('IC_parent_receipt_2', String(databaseBase + 22n), parentReceiptBody),
                 ],
             },
             /exactly one supersession receipt/i,
+        ],
+        [
+            'receipt is bound to another head',
+            {
+                parentComments: [
+                    markerComment(
+                        'IC_parent_receipt',
+                        String(databaseBase + 20n),
+                        supersessionCommentBody(replacementNumber, 'f'.repeat(40))
+                    ),
+                    validParentComments[1],
+                ],
+            },
+            new RegExp(`receipt does not match head ${parentHead}`, 'i'),
         ],
         [
             'receipt is foreign',
@@ -5052,7 +5084,7 @@ describe('pull-request supersession', () => {
                     markerComment(
                         'IC_parent_receipt',
                         String(databaseBase + 20n),
-                        receiptBody,
+                        parentReceiptBody,
                         'Bot',
                         REVIEWER_BOT_NODE_ID
                     ),
@@ -5143,6 +5175,10 @@ describe('pull-request supersession', () => {
         const { port, calls } = fakePort({
             bases: [parentBranch],
             parentHeads: [parentHead, movedHead],
+            parentComments: [
+                markerComment('IC_parent_receipt', String(databaseBase + 20n), legacyReceiptBody),
+                validParentComments[1],
+            ],
         });
         expect(() => runWithParent(port)).toThrow(/live base ref does not identify superseded parent/i);
         expect(calls.filter((call) => /^(?:comment|delete|close):/.test(call))).toEqual([]);
@@ -5467,6 +5503,67 @@ describe('pull-request supersession', () => {
                 renderFindingLineage(updatedLineage),
             ]);
         });
+    });
+
+    it('replays a closed PR with a historical unbound receipt without upgrading markers', () => {
+        const { port, calls, state } = fakePort({
+            initialState: 'CLOSED',
+            initialComments: [
+                oldComment,
+                markerComment('IC_legacy_receipt', String(databaseBase + 10n), legacyReceiptBody),
+                markerComment('IC_legacy_lineage', String(databaseBase + 11n), lineageBody),
+            ],
+        });
+        expect(run(port)).toBe(`pull-request-superseded:${oldNumber}:${replacementNumber}`);
+        expect(calls.filter((call) => /^(?:comment|delete|close):/.test(call))).toEqual([]);
+        expect(state().comments.map((comment) => comment.body)).toEqual([
+            oldComment.body,
+            legacyReceiptBody,
+            lineageBody,
+        ]);
+    });
+
+    it.each([
+        [
+            'a mismatched head-bound receipt',
+            [
+                oldComment,
+                markerComment(
+                    'IC_wrong_head',
+                    String(databaseBase + 10n),
+                    supersessionCommentBody(replacementNumber, 'f'.repeat(40))
+                ),
+                markerComment('IC_legacy_lineage', String(databaseBase + 11n), lineageBody),
+            ],
+        ],
+        [
+            'both legacy and head-bound receipts',
+            [
+                oldComment,
+                markerComment('IC_legacy_receipt', String(databaseBase + 10n), legacyReceiptBody),
+                markerComment('IC_bound_receipt', String(databaseBase + 11n), receiptBody),
+                markerComment('IC_legacy_lineage', String(databaseBase + 12n), lineageBody),
+            ],
+        ],
+    ])('refuses CLOSED replay carrying %s', (_label, initialComments) => {
+        const { port, calls } = fakePort({
+            initialState: 'CLOSED',
+            initialComments,
+        });
+        expect(() => run(port)).toThrow(/owned supersession marker is not an exact author-bot receipt/i);
+        expect(calls.filter((call) => /^(?:comment|delete|close):/.test(call))).toEqual([]);
+    });
+
+    it('accepts a historical unbound parent receipt when inspecting stacked parent completion', () => {
+        const { port, calls } = fakePort({
+            bases: [parentBranch],
+            parentComments: [
+                markerComment('IC_parent_receipt', String(databaseBase + 20n), legacyReceiptBody),
+                validParentComments[1],
+            ],
+        });
+        expect(runWithParent(port)).toBe(`pull-request-superseded:${oldNumber}:${replacementNumber}`);
+        expect(calls.filter((call) => call.startsWith('close:'))).toEqual([`close:${oldNumber}`]);
     });
 
     it('refuses a wrong-body comment receipt before checking stability or closing', () => {
@@ -6104,7 +6201,7 @@ describe('native read-only main parent completion inspection', () => {
                 sourceCommit: selection.sourceCommit,
                 parent: { number: parentNumber, head: parentHead, state: 'CLOSED' },
                 replacement: { number: replacementNumber, mergeCommit: childMerge },
-                receipt: { body: receiptBody, authorNodeId: AUTHOR_BOT_NODE_ID },
+                receipt: { body: parentReceiptBody, authorNodeId: AUTHOR_BOT_NODE_ID },
                 lineage: { body: parentLineageBody },
                 findingIds: [],
             });
@@ -6126,7 +6223,7 @@ describe('native read-only main parent completion inspection', () => {
         { parentComments: [...validParentComments, validParentComments[0]] },
         {
             parentComments: [
-                markerComment('foreign', '123', receiptBody, 'Bot', REVIEWER_BOT_NODE_ID),
+                markerComment('foreign', '123', parentReceiptBody, 'Bot', REVIEWER_BOT_NODE_ID),
                 validParentComments[1],
             ],
         },
@@ -6155,7 +6252,7 @@ describe('native read-only main parent completion inspection', () => {
     });
     it('bounds the wire and never treats unknown inspection argv as closure', () => {
         const { port } = fakePort({
-            parentComments: [markerComment('x'.repeat(32768), '123', receiptBody), validParentComments[1]],
+            parentComments: [markerComment('x'.repeat(32768), '123', parentReceiptBody), validParentComments[1]],
         });
         expect(() => inspectNativeParentCompletion(selection, port)).toThrow('inspection bound');
         const args = [

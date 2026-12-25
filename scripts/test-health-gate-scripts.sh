@@ -473,8 +473,23 @@ const expectedValidationJobs = [
 const scope = workflow.jobs?.scope;
 const scopePlan = stepNamed(scope, 'Plan affected checks');
 const scopeCheckout = stepNamed(scope, 'Checkout');
-expect(scopeCheckout?.with?.['fetch-depth'] === 0 && scopeCheckout?.with?.['persist-credentials'] === false,
-    'required scope must read complete history without persisting credentials');
+const scopeFetchHistory = stepNamed(scope, 'Fetch planning history');
+const scopeFetchHistoryRun = scopeFetchHistory?.run ?? '';
+expect(scopeCheckout?.with?.['fetch-depth'] === 2 && scopeCheckout?.with?.['persist-credentials'] === false,
+    'required scope must bootstrap depth-2 checkout without persisting credentials');
+expect(
+    scopeFetchHistory?.if === undefined &&
+        scopeFetchHistory?.['continue-on-error'] === undefined &&
+        scopeFetchHistory?.['timeout-minutes'] === 4 &&
+        scopeFetchHistory?.env?.BASE_SHA === '${{ github.event.pull_request.base.sha }}' &&
+        scopeFetchHistory?.env?.HEAD_SHA === '${{ github.event.pull_request.head.sha }}' &&
+        scopeFetchHistoryRun.includes('http.lowSpeedLimit=1000') &&
+        scopeFetchHistoryRun.includes('http.lowSpeedTime=60') &&
+        scopeFetchHistoryRun.includes('--no-tags') &&
+        scopeFetchHistoryRun.includes('--no-recurse-submodules') &&
+        scopeFetchHistoryRun.includes('merge-base'),
+    'required scope must fetch bounded planning history with immutable SHAs and ancestry checks'
+);
 expect(stepNamed(scope, 'Set up Node')?.with?.['node-version'] === '26.13.1',
     'required scope must use pinned Node');
 expect(scopePlan?.id === 'plan' && scopePlan?.run === 'node scripts/prValidationScope.ts plan' &&

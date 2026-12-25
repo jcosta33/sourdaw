@@ -159,13 +159,14 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getReferenceRanges } from './groundingStrategies/getReferenceRanges';
 import { getSectionNameInFullReason } from './groundingStrategies/getSectionNameInFullReason';
 import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
+import { getSectionNewNameFromPrompt } from './groundingStrategies/getSectionNewNameFromPrompt';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
+import { groundSectionNameClauseEnd } from './groundingStrategies/groundSectionNameClauseEnd';
 import { groundStatedNotesRange } from './groundingStrategies/groundStatedNotesRange';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isChordValueRule } from './groundingStrategies/isChordValueRule';
-import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
 import { isLevelContinuationClause } from './groundingStrategies/isLevelContinuationClause';
@@ -181,6 +182,7 @@ import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
 import { orderByRequestMention } from './groundingStrategies/orderByRequestMention';
+import { parseExplicitSectionName } from './groundingStrategies/parseExplicitSectionName';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
@@ -202,6 +204,7 @@ import { refusesPurePercentList } from './groundingStrategies/refusesPurePercent
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { resolveManyTargetRule } from './groundingStrategies/resolveManyTargetRule';
 import { resolveOtherIntentLevelStep } from './groundingStrategies/resolveOtherIntentLevelStep';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
@@ -296,6 +299,7 @@ type GroundToolCallInput = {
     index: number;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
     statedNames: readonly string[];
@@ -386,6 +390,7 @@ type ResolveActionPromptScopeInput = {
     context: ProjectContext;
     prompt: string;
     plannedActionNames: readonly string[];
+    plannedCalls?: readonly { name: string; arguments: Readonly<Record<string, unknown>> }[];
     ranges: string[];
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
@@ -1657,6 +1662,7 @@ function resolveActionPromptScope({
     context,
     prompt,
     plannedActionNames,
+    plannedCalls,
     ranges,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -1700,6 +1706,7 @@ function resolveActionPromptScope({
         assertedArguments,
         context,
         plannedActionNames,
+        plannedCalls,
         prompt,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -2962,22 +2969,6 @@ function getMarkerBeatFromPrompt(promptText: string): number | null {
     return getMarkerBeatReference(promptText)?.beat ?? null;
 }
 
-function parseExplicitSectionName(value: string): string | null {
-    const trimmed = value.trim();
-    const quoted = /^(?:"([^"]+)"|'([^']+)'|“([^”]+)”|‘([^’]+)’)$/u.exec(trimmed);
-    const quotedName = quoted?.[1] ?? quoted?.[2] ?? quoted?.[3] ?? quoted?.[4];
-    if (quotedName !== undefined) {
-        return quotedName.trim() || null;
-    }
-    if (!trimmed || /\b(?:either|or)\b/iu.test(trimmed)) {
-        return null;
-    }
-    return trimmed.replace(/[,:;.?!]+$/u, '').trim() || null;
-}
-
-/** Where a stated reason opens after a rename's section name, so the reason is never read as part of it. */
-const RENAME_RATIONALE_BOUNDARY_PATTERN = /\s+(?=(?:because|since|so|for|which|when|where)\b)/iu;
-
 function getSectionNameFromPrompt(promptText: string): string | null {
     const slot = getSectionNameSlot(promptText);
     if (slot === null) {
@@ -2991,24 +2982,6 @@ function getSectionNameFromPrompt(promptText: string): string | null {
         return parseExplicitSectionName(rawName);
     }
     const rationale = RATIONALE_BOUNDARY_PATTERN.exec(rawName);
-    return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
-}
-
-function getSectionNewNameFromPrompt(promptText: string): string | null {
-    if (!/\brename(?:\s+the)?\s+section\b/iu.test(promptText)) {
-        return null;
-    }
-    const range = readSectionRange(promptText);
-    if (!range) {
-        return null;
-    }
-    const suffix = promptText.slice(range.endIndex);
-    const replacement = /^\s+(?:to|as)\s+(.+?)\s*$/iu.exec(suffix);
-    if (!replacement) {
-        return null;
-    }
-    const rawName = replacement[1] ?? '';
-    const rationale = RENAME_RATIONALE_BOUNDARY_PATTERN.exec(rawName);
     return parseExplicitSectionName(rawName.slice(0, rationale?.index ?? rawName.length));
 }
 
@@ -3968,52 +3941,6 @@ function getRangeStatementText(
     return prompt.slice(scopeStart, end);
 }
 
-/**
- * The refusal for a section name read to the end of its clause where the request goes on, or null. The
- * clause splitter cuts at a bare "and", "but", "then" or a period, so a name read to the clause end may be
- * only the front of a longer name ("Verse and Chorus", "St. Louis"). The name stands only when nothing
- * but closing punctuation follows the clause, or when no section's full name goes on past it and the next
- * clause is itself a command. The next clause is the one the action's own split cuts after the name.
- */
-function groundSectionNameClauseEnd(input: {
-    actionName: string;
-    catalog: GroundingCatalog;
-    context: ProjectContext;
-    groundingRules: GroundingRules;
-    prompt: string;
-    scopeStart: number | undefined;
-    scopeText: string;
-}): string | null {
-    const { actionName, catalog, context, groundingRules, prompt, scopeStart, scopeText } = input;
-    const slot = getSectionNameSlot(scopeText);
-    if (scopeStart === undefined || slot?.readsToClauseEnd !== true) {
-        return null;
-    }
-    const scopeEnd = scopeStart + scopeText.length;
-    if (/^[\s.?!]*$/u.test(prompt.slice(scopeEnd))) {
-        return null;
-    }
-    if (isCutOfLongerSectionName(slot.text, context.sections ?? [])) {
-        return getValueMismatchReason('name');
-    }
-    const maskedPrompt = maskActionPrompt({
-        actionName,
-        prompt,
-        context,
-        masksProjectReferences: groundingRules.targetRules.length > 0,
-    });
-    const nextClause = splitAttachedSourceClauses(getPromptClauses(prompt, maskedPrompt), catalog).find(
-        (clause) => clause.start >= scopeEnd
-    );
-    const startsCommand =
-        nextClause !== undefined &&
-        resolveClauseActionIntent(
-            maskProjectReferences(prompt, context).slice(nextClause.start, nextClause.end),
-            catalog
-        ) !== null;
-    return startsCommand ? null : getValueMismatchReason('name');
-}
-
 type GroundedValueRefusalInput = {
     actionName: string;
     actionScope: ActionPromptScope;
@@ -4041,7 +3968,10 @@ function getGroundedValueRefusal(input: GroundedValueRefusalInput): string | nul
               input.clipRenameCarrier,
               input.admitsCreativeCall
           );
-    if (valueRejection || !namesSectionByRange(input.actionName)) {
+    const checksSectionClauseEnd =
+        namesSectionByRange(input.actionName) ||
+        input.groundingRules.valueRules.some((rule) => rule.kind === 'section-new-name');
+    if (valueRejection || !checksSectionClauseEnd) {
         if (valueRejection === null && input.actionName === 'addNotes' && !input.admitsPlanCreatedObject) {
             return groundStatedNotesRange({
                 catalog: input.catalog,
@@ -4644,6 +4574,7 @@ function groundToolCall({
     index,
     prompt,
     plannedActionNames,
+    plannedCalls,
     resolvedTargetOverrides,
     sameActionAssertedArguments,
     sameActionCallCount,
@@ -4723,6 +4654,7 @@ function groundToolCall({
         context,
         prompt,
         plannedActionNames,
+        plannedCalls,
         ranges,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -4953,32 +4885,23 @@ function groundToolCall({
         }
         if (targetRule.cardinality === 'many') {
             const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
-            const result = resolveAgentReferenceArray({
-                assertedIds: assertedValue,
+            const result = resolveManyTargetRule({
+                actionName: call.name,
+                actionScope,
+                argument: targetRule.argument,
+                assertedValue,
                 capability: targetRule.capability,
                 context,
                 dependencyId: dependencyValue,
                 prompt: targetPrompt,
                 risk: getAppActionExecutionPolicy(call.name).risk,
+                resolveReferenceArray: resolveAgentReferenceArray,
+                resolveDestinationTrack: resolveAgentReference,
             });
             if (result.status === 'rejected') {
-                if (result.reason === 'ambiguous-target') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Target ${targetRule.argument} is ambiguous in the user request`
-                    );
-                }
-                if (result.reason === 'asserted-target-mismatch') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Provider target ${targetRule.argument} does not match the exactly grounded project references`
-                    );
-                }
-                return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
+                return rejection(index, call.name, result.reason);
             }
-            groundedArguments[targetRule.argument] = result.ids;
+            groundedArguments[targetRule.argument] = result.value;
             continue;
         }
         const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
@@ -8235,6 +8158,7 @@ function bridgeUnrefinedLlmToolCalls(
                 index,
                 prompt,
                 plannedActionNames: effectiveCalls.map((candidate) => candidate.name),
+                plannedCalls: effectiveCalls,
                 sameActionAssertedArguments: sameActionCalls.map((candidate) => candidate.arguments),
                 sameActionCallCount,
                 statedNames: getStatedNames(effectiveCalls),

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type CreativeRequestAuthority } from '../../../models/CreativeInterpretation';
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
+import { validateActions } from '../../validateActions';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
 import { readExplicitProtections } from '../readExplicitProtections';
 
@@ -1936,6 +1937,174 @@ describe('section references beside a section whose name the other contains', ()
             ).toEqual({ actions: [renameOf('section-chorus', 'Hook')], rejections: [] });
         });
 
+        describe('renameSection newName rationale and period boundaries', () => {
+            const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+            const songsForYou = { id: 'section-songs', name: 'Songs For You', startBeat: 16, endBeat: 32 };
+
+            it.each([
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Songs For You',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Songs For You',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis',
+                    newName: 'St. Louis',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis"',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis. Mute Drums',
+                    newName: 'St',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook because it lands',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook because it lands',
+                    newName: 'Hook because it lands',
+                },
+                {
+                    prompt: "rename the section Chorus from beat 16 to beat 32 to 'Chorus For You' because it lands",
+                    newName: 'Chorus For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to U.S.A.',
+                    newName: 'U',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to ""',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "   "',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as Songs For You',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis.',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, please',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook when ready',
+                    newName: 'Hook',
+                },
+            ])('refuses "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
+                const call = rename('Chorus', newName);
+                expect(groundSectionCall(call, prompt, [CHORUS, VERSE], extraTracks)).toEqual(
+                    refusal(call, NEW_NAME_MISMATCH)
+                );
+            });
+
+            it.each([
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: "rename the section Chorus from beat 16 to beat 32 to 'Chorus For You'",
+                    newName: 'Chorus For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis"',
+                    newName: 'St. Louis',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "St. Louis" and mute Drums',
+                    newName: 'St. Louis',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook.',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook. Mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook and mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Chorus v2.1',
+                    newName: 'Chorus v2.1',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"!',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"?',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as "Songs For You"',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to “Songs For You”',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, and then mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
+                },
+            ])('grounds "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
+                const call = rename('Chorus', newName);
+                expect(groundSectionCall(call, prompt, [CHORUS, VERSE], extraTracks)).toEqual({
+                    actions: [renameOf('section-chorus', newName)],
+                    rejections: [],
+                });
+            });
+
+            it('grounds a quoted old name containing a rationale word', () => {
+                const call = rename('Songs For You', 'St. Louis');
+                expect(
+                    groundSectionCall(
+                        call,
+                        'rename the section named "Songs For You" from beat 16 to beat 32 to "St. Louis"',
+                        [songsForYou, VERSE]
+                    )
+                ).toEqual({ actions: [renameOf('section-songs', 'St. Louis')], rejections: [] });
+            });
+
+            it('grounds an addSection with a quoted name containing a rationale word', () => {
+                const call = { name: 'addSection', arguments: { startBeat: 16, endBeat: 32, name: 'Songs For You' } };
+                expect(
+                    groundSectionCall(call, 'add a section named "Songs For You" from beat 16 to beat 32', [VERSE])
+                ).toEqual({
+                    actions: [{ type: 'addSection', payload: { startBeat: 16, endBeat: 32, name: 'Songs For You' } }],
+                    rejections: [],
+                });
+            });
+        });
+
         it('grounds a delete of a section named after its range', () => {
             expect(
                 groundSectionCall(removal('Chorus'), 'delete the section from beat 16 to beat 32 named Chorus', [
@@ -3324,6 +3493,210 @@ describe('bridgeGroundedLlmToolCalls', () => {
             { type: 'addMarker', payload: { beat: 32, name: 'Chorus' } },
         ]);
         expect(compound.rejections).toEqual([]);
+        expect(rejected.every((result) => result.actions.length === 0)).toBe(true);
+        expect(rejected.every((result) => result.rejections.length === 1)).toBe(true);
+    });
+
+    it('grounds explicit multi-clip moves with preserved relative offsets (#9057)', () => {
+        const verse = {
+            id: 'clip-verse',
+            name: 'Verse',
+            type: 'midi' as const,
+            startBeat: 0,
+            endBeat: 16,
+            gain: 1,
+            locked: false,
+            noteCount: 4,
+        };
+        const hook = { ...verse, id: 'clip-hook', name: 'Hook', startBeat: 16, endBeat: 32 };
+        const outro = { ...verse, id: 'clip-outro', name: 'Outro', startBeat: 32, endBeat: 48 };
+        const lockedClip = { ...verse, id: 'clip-locked', name: 'Locked', startBeat: 48, endBeat: 56, locked: true };
+        const intro = { ...verse, id: 'clip-intro', name: 'Intro', startBeat: 0, endBeat: 8 };
+        const bass = {
+            ...createTrack({ id: 'track-bass', name: 'Bass', kind: 'midi' }),
+            clipCount: 4,
+            clips: [verse, hook, outro, lockedClip],
+        };
+        const keys = createTrack({ id: 'track-keys', name: 'Keys', kind: 'midi' });
+        const guitarTrack = {
+            ...createTrack({ id: 'track-guitar', name: 'Guitar', kind: 'midi' }),
+            clipCount: 1,
+            clips: [intro],
+        };
+        const context: ProjectContext = {
+            ...projectContext,
+            tracks: [bass, keys, guitarTrack, master],
+            selectedClipId: verse.id,
+            selectedClipIds: [verse.id, hook.id],
+        };
+        const twoMoves = [
+            { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+            { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
+        ];
+        const call = { name: 'moveClips', arguments: { moves: twoMoves } };
+        const threeCall = {
+            name: 'moveClips',
+            arguments: {
+                moves: [...twoMoves, { clipId: 'clip-outro', trackId: 'track-keys', startBeat: 64 }],
+            },
+        };
+        const accepted = bridge([call], 'move the clips Verse and Hook to Keys at beat 32', context);
+        const selected = bridge([call], 'move selected clips to Keys at beat 32', context);
+        const threeAccepted = bridge([threeCall], 'move the clips Verse, Hook, and Outro to Keys at beat 32', context);
+        const intoAccepted = bridge([call], 'move the clips Verse and Hook into Keys at beat 32', context);
+        const compoundMarker = bridge(
+            [call, { name: 'addMarker', arguments: { beat: 64, name: 'Chorus' } }],
+            'move the clips Verse and Hook to Keys at beat 32 and add a marker named Chorus at beat 64',
+            context
+        );
+        const compoundMoveClip = bridge(
+            [call, { name: 'moveClip', arguments: { clipId: 'clip-intro', trackId: 'track-guitar', startBeat: 16 } }],
+            'move the clips Verse and Hook to Keys at beat 32 and move the Intro clip to Guitar at beat 16',
+            context
+        );
+        const rejected = [
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 32 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 40 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 16 },
+                                { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 32 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-guitar', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-guitar', startBeat: 48 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-guitar', startBeat: 48 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 }],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge([threeCall], 'move the clips Verse and Hook to Keys at beat 32', context),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-locked', trackId: 'track-keys', startBeat: 80 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Locked to Keys at beat 32',
+                context
+            ),
+            bridge([call], 'move the clips Verse and Hook to Keys', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at bar 32', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at beat 32 or beat 48', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at beat 32%', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at beat 32 bars', context),
+            bridge([call], 'move the clips Verse and Hook to align with Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook close to Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook at beat 16 to Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook next to Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook through Keys at beat 32', context),
+        ];
+
+        expect(accepted.actions).toEqual([{ type: 'moveClips', payload: { moves: twoMoves, ripple: false } }]);
+        expect(validateActions(accepted.actions)).toEqual(accepted.actions);
+        expect(accepted.rejections).toEqual([]);
+        expect(selected.actions).toEqual(accepted.actions);
+        expect(selected.rejections).toEqual([]);
+        expect(threeAccepted.actions).toEqual([
+            {
+                type: 'moveClips',
+                payload: {
+                    moves: [...twoMoves, { clipId: 'clip-outro', trackId: 'track-keys', startBeat: 64 }],
+                    ripple: false,
+                },
+            },
+        ]);
+        expect(threeAccepted.rejections).toEqual([]);
+        expect(intoAccepted.actions).toEqual(accepted.actions);
+        expect(intoAccepted.rejections).toEqual([]);
+        expect(compoundMarker.actions).toEqual([
+            { type: 'moveClips', payload: { moves: twoMoves, ripple: false } },
+            { type: 'addMarker', payload: { beat: 64, name: 'Chorus' } },
+        ]);
+        expect(compoundMarker.rejections).toEqual([]);
+        expect(compoundMoveClip.actions).toEqual([
+            { type: 'moveClips', payload: { moves: twoMoves, ripple: false } },
+            { type: 'moveClip', payload: { clipId: 'clip-intro', trackId: 'track-guitar', startBeat: 16 } },
+        ]);
+        expect(compoundMoveClip.rejections).toEqual([]);
         expect(rejected.every((result) => result.actions.length === 0)).toBe(true);
         expect(rejected.every((result) => result.rejections.length === 1)).toBe(true);
     });
