@@ -45,6 +45,7 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
 import {
     darwinExternalBorrowers,
     missedProcessHeirs,
@@ -90,7 +91,18 @@ import {
     storageRecoveryPorts,
     type StorageRecoveryHost,
 } from './resourceGuardStorageProcessProof.ts';
+import {
+    blockingWaitersAhead,
+    formatQueueWaitMessage,
+    liveWaiters,
+    nextWaiterSequence,
+    removeWaiter,
+    resourceQueueRoot,
+    writeWaiter,
+    type WaiterRecord,
+} from './resourceGuardWaiterQueue.ts';
 
+export { parseCgroupAvailableBytes, parseCgroupLimitBytes } from './resourceGuardCgroup.ts';
 export { readGuardFailureReceipt };
 export {
     clearGuardFailureReceipt,
@@ -647,6 +659,7 @@ type ResourceSessionInput = {
     command?: string;
     requiredRssBytes?: number;
     availableMemoryBytes?: number;
+    totalMemoryBytes?: number;
     memorySampler?: () => number | undefined;
     activeRssSampler?: (owner: ReservationRecord) => number | undefined;
     processHost?: ProcessTreeHost;
@@ -886,6 +899,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     }
 
     const reservationsRoot = resourceReservationRoot(root);
+    const queueRoot = resourceQueueRoot(root);
     const requiredRssBytes = Math.max(
         input.requiredRssBytes ?? profiles.focused.maxRssBytes,
         minimumCommandBudgetBytes
@@ -897,6 +911,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     const waitIntervalMs = input.waitIntervalMs ?? 1_000;
     const token = randomUUID();
     const reservationPath = join(reservationsRoot, `${token}.json`);
+    const waiterPath = join(queueRoot, `${token}.json`);
     const processStart = processStartedAt(process.pid);
     if (processStart === undefined) {
         throw new Error('cannot identify the current process for validation admission');
@@ -914,83 +929,125 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
             ? {}
             : { orphanUntil: Date.now() + (input.orphanTimeoutMs ?? profiles.focused.timeoutMs) }),
     };
+    let selfWaiter: WaiterRecord | undefined;
     let waitReported = false;
     let recoveryStartedAt: number | undefined;
 
-    while (true) {
-        const previousRecoveryStartedAt = recoveryStartedAt;
-        recoveryStartedAt = undefined;
-        let lock: ResourceLock;
-        try {
-            lock = acquireResourceLock({ root, command: 'validation admission' });
-        } catch (error) {
-            if (error instanceof RecoveryContention) {
-                const now = performance.now();
-                recoveryStartedAt = previousRecoveryStartedAt ?? now;
-                if (previousRecoveryStartedAt === undefined) {
-                    input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
+    try {
+        while (true) {
+            const previousRecoveryStartedAt = recoveryStartedAt;
+            recoveryStartedAt = undefined;
+            let lock: ResourceLock;
+            try {
+                lock = acquireResourceLock({ root, command: 'validation admission' });
+            } catch (error) {
+                if (error instanceof RecoveryContention) {
+                    const now = performance.now();
+                    recoveryStartedAt = previousRecoveryStartedAt ?? now;
+                    if (previousRecoveryStartedAt === undefined) {
+                        input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
+                    }
+                    if (now - recoveryStartedAt >= 30_000) {
+                        throw new Error(
+                            `timed out after 30 seconds waiting for validation lock recovery: ${error.message}`,
+                            {
+                                cause: error,
+                            }
+                        );
+                    }
+                } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
+                    throw error;
                 }
-                if (now - recoveryStartedAt >= 30_000) {
-                    throw new Error(
-                        `timed out after 30 seconds waiting for validation lock recovery: ${error.message}`,
-                        {
-                            cause: error,
+                await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
+                continue;
+            }
+            try {
+                const availableBytes = readAvailableMemory();
+                if (availableBytes === undefined) {
+                    throw new Error('available memory could not be measured');
+                }
+                const reservations = liveReservations(reservationsRoot, processHost);
+                let activeHeadroomBytes = 0;
+                for (const reservation of reservations) {
+                    const rssBytes = sampleActiveRss(reservation.owner);
+                    if (rssBytes === undefined) {
+                        if (!existsSync(reservation.path)) {
+                            continue;
                         }
-                    );
-                }
-            } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
-                throw error;
-            }
-            await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
-            continue;
-        }
-        try {
-            const availableBytes = readAvailableMemory();
-            if (availableBytes === undefined) {
-                throw new Error('available memory could not be measured');
-            }
-            const reservations = liveReservations(reservationsRoot, processHost);
-            let activeHeadroomBytes = 0;
-            for (const reservation of reservations) {
-                const rssBytes = sampleActiveRss(reservation.owner);
-                if (rssBytes === undefined) {
-                    if (!existsSync(reservation.path)) {
+                        // reservationIsLive keeps an unreadable reservation alive, so an unreadable
+                        // sample is unknown usage: hold its full reservation and keep waiting while
+                        // its owner may still run. A dead owner past its orphan grace never recovers.
+                        if (
+                            !reservationProcessesAlive(reservation.owner, processHost) &&
+                            !reservationInOrphanGrace(reservation.owner)
+                        ) {
+                            throw new Error('active validation memory could not be measured');
+                        }
+                        activeHeadroomBytes += reservation.owner.reservedRssBytes;
                         continue;
                     }
-                    // reservationIsLive keeps an unreadable reservation alive, so an unreadable
-                    // sample is unknown usage: hold its full reservation and keep waiting while
-                    // its owner may still run. A dead owner past its orphan grace never recovers.
-                    if (
-                        !reservationProcessesAlive(reservation.owner, processHost) &&
-                        !reservationInOrphanGrace(reservation.owner)
-                    ) {
-                        throw new Error('active validation memory could not be measured');
-                    }
-                    activeHeadroomBytes += reservation.owner.reservedRssBytes;
-                    continue;
+                    activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
                 }
-                activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
+                const waiters = liveWaiters(queueRoot, processHost);
+                const cgroupLimitBytes = cgroupMemoryLimitBytes();
+                const hostTotalBytes =
+                    cgroupLimitBytes === undefined ? totalmem() : Math.min(totalmem(), cgroupLimitBytes);
+                const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(hostTotalBytes, availableBytes);
+                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes);
+                const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
+                if (blockingWaiters.length === 0 && availableBytes >= requiredAvailableBytes) {
+                    writeReservation(reservationPath, owner);
+                    if (selfWaiter !== undefined) {
+                        removeWaiter(waiterPath);
+                        selfWaiter = undefined;
+                    }
+                    return {
+                        root,
+                        reservationPath,
+                        token,
+                        owned: true,
+                        release: () => removeReservation(reservationPath),
+                    };
+                }
+                if (selfWaiter === undefined) {
+                    const candidateWaiter: WaiterRecord = {
+                        token,
+                        pid: owner.pid,
+                        cwd: owner.cwd,
+                        command: owner.command,
+                        startedAt: owner.startedAt,
+                        processStartedAt: owner.processStartedAt,
+                        sequence: nextWaiterSequence(waiters),
+                        enqueuedAt: Date.now(),
+                        requiredRssBytes,
+                        memoryReserveBytes: reserveBytes,
+                    };
+                    mkdirSync(queueRoot, { recursive: true });
+                    writeWaiter(waiterPath, candidateWaiter);
+                    selfWaiter = candidateWaiter;
+                } else if (!waiters.some((entry) => entry.owner.token === token)) {
+                    mkdirSync(queueRoot, { recursive: true });
+                    writeWaiter(waiterPath, selfWaiter);
+                }
+                if (!waitReported) {
+                    let message: string;
+                    if (availableBytes < requiredAvailableBytes || blockingWaiters.length === 0) {
+                        message = `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`;
+                    } else {
+                        message = formatQueueWaitMessage(blockingWaiters, availableBytes);
+                    }
+                    input.onWait?.(message);
+                    waitReported = true;
+                }
+            } finally {
+                lock.release();
             }
-            const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
-            if (availableBytes >= requiredAvailableBytes) {
-                writeReservation(reservationPath, owner);
-                return {
-                    root,
-                    reservationPath,
-                    token,
-                    owned: true,
-                    release: () => removeReservation(reservationPath),
-                };
-            }
-            const message = `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`;
-            if (!waitReported) {
-                input.onWait?.(message);
-                waitReported = true;
-            }
-        } finally {
-            lock.release();
+            await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
         }
-        await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
+    } finally {
+        if (selfWaiter !== undefined) {
+            removeWaiter(waiterPath);
+        }
     }
 }
 
@@ -1032,72 +1089,6 @@ function publishTrackedProcesses(session: ResourceSession, tree: ProcessTreeStat
     } catch {
         return false;
     }
-}
-
-export function parseCgroupAvailableBytes(limit: string, usage: string): number | undefined {
-    if (limit.trim() === 'max') {
-        return undefined;
-    }
-    const limitBytes = Number(limit.trim());
-    const usageBytes = Number(usage.trim());
-    if (!Number.isFinite(limitBytes) || !Number.isFinite(usageBytes) || limitBytes <= 0 || usageBytes < 0) {
-        return undefined;
-    }
-    if (limitBytes >= 2 ** 60) {
-        return undefined;
-    }
-    return Math.max(0, limitBytes - usageBytes);
-}
-
-function cgroupAvailableMemoryBytes(): number | undefined {
-    const candidates: Array<readonly [string, string]> = [];
-    const addHierarchy = (root: string, relativePath: string, limitName: string, usageName: string) => {
-        const segments = relativePath.split('/').filter(Boolean);
-        while (true) {
-            candidates.push([join(root, ...segments, limitName), join(root, ...segments, usageName)]);
-            if (segments.length === 0) {
-                break;
-            }
-            segments.pop();
-        }
-    };
-    try {
-        for (const line of readFileSync('/proc/self/cgroup', 'utf8').trim().split('\n')) {
-            const [hierarchy, controllers, cgroupPath] = line.split(':');
-            if (cgroupPath === undefined) {
-                continue;
-            }
-            const relativePath = cgroupPath.replace(/^\/+/, '');
-            if (hierarchy === '0' && controllers === '') {
-                addHierarchy('/sys/fs/cgroup', relativePath, 'memory.max', 'memory.current');
-            } else if ((controllers ?? '').split(',').includes('memory')) {
-                addHierarchy('/sys/fs/cgroup/memory', relativePath, 'memory.limit_in_bytes', 'memory.usage_in_bytes');
-            }
-        }
-    } catch {
-        // Standard root paths remain valid outside Linux cgroup namespaces.
-    }
-    if (candidates.length === 0) {
-        candidates.push(
-            ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory.current'],
-            ['/sys/fs/cgroup/memory/memory.limit_in_bytes', '/sys/fs/cgroup/memory/memory.usage_in_bytes']
-        );
-    }
-    let minimumAvailable: number | undefined;
-    for (const [limitPath, usagePath] of candidates) {
-        try {
-            const available = parseCgroupAvailableBytes(
-                readFileSync(limitPath, 'utf8'),
-                readFileSync(usagePath, 'utf8')
-            );
-            if (available !== undefined) {
-                minimumAvailable = minimumAvailable === undefined ? available : Math.min(minimumAvailable, available);
-            }
-        } catch {
-            // Try the next cgroup layout.
-        }
-    }
-    return minimumAvailable;
 }
 
 export function availableMemoryBytes(): number | undefined {
