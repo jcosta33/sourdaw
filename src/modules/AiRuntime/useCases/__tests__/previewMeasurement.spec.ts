@@ -330,11 +330,31 @@ function measureThenAdopt(proposal: Proposal, loopRevision: string) {
 }
 
 /** A hosted run's provider turns: interpret the request, measure the preview, propose exactly it. */
-function scriptMeasureThenAdoptTurns(revision: string, proposal: Proposal, metrics?: readonly string[]): void {
-    scriptTurns(revision, [
-        [measureCallFor('measure-1', proposal, metrics)],
-        [proposeCall({ commands: [], compiledCallIds: ['measure-1'] })],
-    ]);
+function scriptMeasureThenAdoptTurns(
+    revision: string,
+    proposal: Proposal,
+    metrics?: readonly string[],
+    plan?: Record<string, unknown>
+): void {
+    const proposalArgs: Record<string, unknown> = { commands: [], compiledCallIds: ['measure-1'] };
+    if (plan !== undefined) {
+        proposalArgs.plan = plan;
+    }
+    scriptTurns(revision, [[measureCallFor('measure-1', proposal, metrics)], [proposeCall(proposalArgs)]]);
+}
+
+function previewPlanFor(targetIds: readonly string[]) {
+    return {
+        semantic: { classification: 'simple', uncertainty: [] },
+        objective: PROMPT,
+        constraints: [],
+        scope: { targetIds: [...targetIds], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+        capabilityIds: [],
+        assetIds: [],
+        alternatives: [],
+        validationStrategy: [],
+        stoppingConditions: [],
+    };
 }
 
 /** The interpretation turn, then each scripted turn in order. */
@@ -656,7 +676,12 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
         async (source) => {
             const revision = captureProjectRevision();
             const history = structuredClone(undoHistoryStore.value);
-            scriptMeasureThenAdoptTurns(revision, proposalOf(lowerGain(DRUMS_GAIN_ID, -6)));
+            scriptMeasureThenAdoptTurns(
+                revision,
+                proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
+                undefined,
+                previewPlanFor([DRUMS_GAIN_ID])
+            );
             const result = await submitAdmittedPromptRequest({ prompt: PROMPT, source, requiresConfirmation: true });
             expect(result.status).toBe('awaiting-approval');
             if (result.status !== 'awaiting-approval') {
@@ -828,7 +853,12 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
     it('keeps the measured pair audible after a save, and refuses it once a fader moves, saved or not', async () => {
         seedSavableProject();
         const revision = captureProjectRevision();
-        scriptMeasureThenAdoptTurns(revision, proposalOf(lowerGain(DRUMS_GAIN_ID, -6)));
+        scriptMeasureThenAdoptTurns(
+            revision,
+            proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
+            undefined,
+            previewPlanFor([DRUMS_GAIN_ID])
+        );
         const result = await submitAdmittedPromptRequest({
             prompt: PROMPT,
             source: 'prompt-bar',

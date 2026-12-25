@@ -44,101 +44,24 @@ import {
     type SupersedePullRequestPort,
     type SupersededPullRequest,
 } from './supersedePullRequestGh.ts';
+import {
+    cleanupStaleLineage,
+    parseSupersedeInvocationArgs,
+    partitionExpectedStaleComments,
+    resolveStaleLineageRecovery,
+    staleRecoveryCompensationNote,
+    validatedRecoverableStaleLineageComments,
+    type StaleLineageRecovery,
+    type StaleRecoveryChecks,
+    type SupersedePullRequestArgs,
+} from './supersedeStaleLineageRecovery.ts';
 
-export type SupersedePullRequestArgs = {
-    oldNumber?: number;
-    head?: string;
-    replacementNumber?: number;
-    supersededParentNumber?: number;
-    parentReplacementNumber?: number;
-    lineagePath?: string;
-    help: boolean;
-    inspection?: { parentNumber: number; head: string; replacementNumber: number };
-};
+export type { StaleLineageRecovery, SupersedePullRequestArgs };
 const usage =
-    'usage: pnpm pr:supersede <old-pr-number> --head <40-hex-sha> --replacement <merged-pr-number> [--superseded-parent <closed-pr-number> [--parent-replacement <merged-parent-replacement-pr-number>]] --lineage <path-to-json>';
+    'usage: pnpm pr:supersede <old-pr-number> --head <40-hex-sha> --replacement <merged-pr-number> [--superseded-parent <closed-pr-number> [--parent-replacement <merged-parent-replacement-pr-number>]] --lineage <path-to-json> [--recover-stale-lineage <recovered-owner-oid>]';
 
 export function parseSupersedePullRequestArgs(args: string[]): SupersedePullRequestArgs {
-    if (args[0] === '--inspect-parent-completion') {
-        const parentNumber = Number(args[2]);
-        const replacementNumber = Number(args[6]);
-        const head = args[4];
-        if (
-            args.length !== 7 ||
-            args[1] !== '--parent-pr' ||
-            args[3] !== '--expected-head' ||
-            args[5] !== '--replacement' ||
-            !/^[1-9][0-9]*$/.test(args[2] ?? '') ||
-            !/^[1-9][0-9]*$/.test(args[6] ?? '') ||
-            !Number.isSafeInteger(parentNumber) ||
-            !Number.isSafeInteger(replacementNumber) ||
-            parentNumber === replacementNumber ||
-            head === undefined ||
-            !/^[0-9a-f]{40}$/.test(head)
-        ) {
-            fail('invalid native parent completion inspection arguments');
-        }
-        return { help: false, inspection: { parentNumber, head, replacementNumber } };
-    }
-    if (args[0] === '--help') {
-        if (args.length !== 1) {
-            fail('--help takes no other arguments');
-        }
-        return { help: true };
-    }
-    const carriesParentReplacement = args.length === 11;
-    const carriesParent = args.length === 9 || carriesParentReplacement;
-    const lineageFlagIndex = args.length - 2;
-    const lineagePathIndex = args.length - 1;
-    if (
-        (args.length !== 7 && !carriesParent) ||
-        args[1] !== '--head' ||
-        args[3] !== '--replacement' ||
-        (carriesParent && args[5] !== '--superseded-parent') ||
-        (carriesParentReplacement && args[7] !== '--parent-replacement') ||
-        args[lineageFlagIndex] !== '--lineage' ||
-        args[0] === undefined ||
-        args[2] === undefined ||
-        args[4] === undefined ||
-        args[lineagePathIndex] === undefined ||
-        args[lineagePathIndex].trim() === '' ||
-        !/^[1-9][0-9]*$/.test(args[0]) ||
-        !/^[0-9a-f]{40}$/i.test(args[2]) ||
-        !/^[1-9][0-9]*$/.test(args[4]) ||
-        (carriesParent && (args[6] === undefined || !/^[1-9][0-9]*$/.test(args[6]))) ||
-        (carriesParentReplacement && (args[8] === undefined || !/^[1-9][0-9]*$/.test(args[8])))
-    ) {
-        fail(usage);
-    }
-    const oldNumber = Number(args[0]);
-    const replacementNumber = Number(args[4]);
-    const supersededParentNumber = carriesParent ? Number(args[6]) : undefined;
-    const parentReplacementNumber = carriesParentReplacement ? Number(args[8]) : undefined;
-    if (
-        !Number.isSafeInteger(oldNumber) ||
-        !Number.isSafeInteger(replacementNumber) ||
-        oldNumber === replacementNumber ||
-        (supersededParentNumber !== undefined &&
-            (!Number.isSafeInteger(supersededParentNumber) ||
-                supersededParentNumber === oldNumber ||
-                supersededParentNumber === replacementNumber)) ||
-        (parentReplacementNumber !== undefined &&
-            (!Number.isSafeInteger(parentReplacementNumber) ||
-                parentReplacementNumber === oldNumber ||
-                parentReplacementNumber === replacementNumber ||
-                parentReplacementNumber === supersededParentNumber))
-    ) {
-        fail(usage);
-    }
-    return {
-        oldNumber,
-        head: args[2],
-        replacementNumber,
-        supersededParentNumber,
-        parentReplacementNumber,
-        lineagePath: args[lineagePathIndex],
-        help: false,
-    };
+    return parseSupersedeInvocationArgs(args, usage);
 }
 
 /**
@@ -1195,6 +1118,7 @@ type SupersessionInput = {
     lineage: FindingLineage;
     authorNodeId: string;
     port: SupersedePullRequestPort;
+    recoverStaleLineageOwner?: string;
 };
 
 class VerifiedSupersessionCompensationError extends Error {
@@ -1219,8 +1143,14 @@ export async function serializedSupersedePullRequest(
         input.oldNumber,
         'supersession',
         input.port,
-        (port) =>
-            supersedePullRequest(
+        (port) => {
+            const stale = resolveStaleLineageRecovery(
+                primaryRoot,
+                input.oldNumber,
+                input.expectedHead,
+                input.recoverStaleLineageOwner
+            );
+            return supersedePullRequest(
                 input.oldNumber,
                 input.expectedHead,
                 input.replacementNumber,
@@ -1228,8 +1158,11 @@ export async function serializedSupersedePullRequest(
                 input.authorNodeId,
                 port,
                 input.supersededParentNumber,
-                input.parentReplacementNumber
-            ),
+                input.parentReplacementNumber,
+                stale?.recovery,
+                stale?.assertCurrent
+            );
+        },
         serialize
     );
 }
@@ -1309,7 +1242,9 @@ export function supersedePullRequest(
     authorNodeId: string,
     port: SupersedePullRequestPort,
     supersededParentNumber?: number,
-    parentReplacementNumber?: number
+    parentReplacementNumber?: number,
+    staleLineageRecovery?: StaleLineageRecovery,
+    assertStaleLineageRecoveryCurrent?: () => void
 ): string {
     if (!isAuthorBotNodeId(authorNodeId)) {
         fail(`authenticated author actor ${authorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
@@ -1327,6 +1262,9 @@ export function supersedePullRequest(
         { body: supersessionCommentBody(replacementNumber), label: RECEIPT_LABEL },
         { body: renderFindingLineage(lineage), label: LINEAGE_LABEL },
     ];
+    if (staleLineageRecovery !== undefined && before.state !== PR_STATE.OPEN) {
+        fail(`PR #${oldNumber} stale finding lineage recovery requires an open pull request`);
+    }
     const completedReplay = before.state === PR_STATE.CLOSED;
     const replayBinding =
         completedReplay && replacement.base !== before.base ? completedParentBinding(before) : undefined;
@@ -1362,8 +1300,32 @@ export function supersedePullRequest(
         assertLocalStackEvidenceCurrent(stackedParentProof, port);
         return logSupersessionSuccess(oldNumber, replacementNumber, port);
     }
+    const staleComments =
+        staleLineageRecovery &&
+        validatedRecoverableStaleLineageComments(
+            before.comments,
+            oldNumber,
+            replacementNumber,
+            markers,
+            coveredFindings
+        );
+    const assertLocalProof = () => {
+        assertLocalStackEvidenceCurrent(stackedParentProof, port);
+        assertStaleLineageRecoveryCurrent?.();
+    };
+    const beforeStaleDelete = (afterMarkers: SupersededPullRequest) => {
+        assertFindingsUnchanged(oldNumber, coveredFindings, port);
+        if (stackedParentProof !== undefined) {
+            assertStackedParentProofUnchanged(stackedParentProof, before, port);
+            checkedChildBaseRef(afterMarkers, stackedParentProof.parent, false);
+            assertFindingsUnchanged(oldNumber, coveredFindings, port);
+        }
+        assertSupersessionAuthoritiesCurrent(replacement, stackedParentProof, port);
+        port.assertCurrentPullRequest(oldNumber, before);
+        assertLocalProof();
+    };
     closePullRequestWithMarkers(oldNumber, expectedHead, before, markers, port, {
-        assertLocalProof: () => assertLocalStackEvidenceCurrent(stackedParentProof, port),
+        assertLocalProof,
         beforeMarkers: () => {
             if (stackedParentProof !== undefined) {
                 assertStackedParentProofUnchanged(stackedParentProof, before, port);
@@ -1371,6 +1333,7 @@ export function supersedePullRequest(
             }
             assertSupersessionAuthoritiesCurrent(replacement, stackedParentProof, port);
         },
+        staleRecovery: staleComments ? { expectedStale: staleComments, beforeStaleDelete } : undefined,
         beforeClose: (markerIds) => {
             assertFindingsUnchanged(oldNumber, coveredFindings, port);
             if (stackedParentProof !== undefined) {
@@ -1432,6 +1395,7 @@ export function closePullRequestWithMarkers(
     checks: {
         assertLocalProof?: () => void;
         beforeMarkers?: () => void;
+        staleRecovery?: StaleRecoveryChecks<SupersededPullRequest>;
         beforeClose: (markerIds: string[]) => void;
         afterClose: (verified: SupersededPullRequest, markerIds: string[], receipt: PullRequestCloseReceipt) => void;
     }
@@ -1442,15 +1406,41 @@ export function closePullRequestWithMarkers(
     const transaction: CommentTransaction = { markers, attempts: 0, created: [] };
     let closeAttempted = false;
     let closeReceipt: PullRequestCloseReceipt | undefined;
+    let staleDeletionAttempted = false;
     try {
+        let initial = before.comments;
+        if (checks.staleRecovery !== undefined) {
+            initial = partitionExpectedStaleComments(before.comments, checks.staleRecovery.expectedStale).remaining;
+        }
         checks.beforeMarkers?.();
         for (const marker of markers) {
-            ensureMarker(number, marker, before.comments, transaction, port, checks.assertLocalProof);
+            ensureMarker(number, marker, initial, transaction, port, checks.assertLocalProof);
         }
         const afterMarkers = port.inspect(number);
         assertStableOpen(afterMarkers, number, expectedHead, before.base);
+        let ready = afterMarkers;
+        if (checks.staleRecovery !== undefined) {
+            ready = cleanupStaleLineage(number, afterMarkers, checks.staleRecovery, {
+                validateRemaining: (remaining) => {
+                    validatedCommentMarkers(remaining, markers);
+                    for (const marker of markers) {
+                        requireOneOrMoreCommentMarker(remaining, marker, markers, number);
+                    }
+                },
+                markAttempted: () => {
+                    staleDeletionAttempted = true;
+                },
+                assertLocalProof: checks.assertLocalProof,
+                deleteComment: port.deleteComment,
+                reinspect: () => {
+                    const next = port.inspect(number);
+                    assertStableOpen(next, number, expectedHead, before.base);
+                    return next;
+                },
+            });
+        }
         for (const marker of markers) {
-            convergeCommentMarkers(number, marker, afterMarkers, markers, port, checks.assertLocalProof);
+            convergeCommentMarkers(number, marker, ready, markers, port, checks.assertLocalProof);
         }
         const converged = port.inspect(number);
         assertStableOpen(converged, number, expectedHead, before.base);
@@ -1467,7 +1457,16 @@ export function closePullRequestWithMarkers(
         port.assertCurrentPullRequest(number, verified);
         checks.assertLocalProof?.();
     } catch (error) {
-        compensateSupersession(number, before, transaction, closeAttempted, closeReceipt, port, error);
+        compensateSupersession(
+            number,
+            before,
+            transaction,
+            closeAttempted,
+            closeReceipt,
+            staleDeletionAttempted,
+            port,
+            error
+        );
     }
 }
 
@@ -1503,6 +1502,7 @@ function compensateSupersession(
     transaction: CommentTransaction,
     closeAttempted: boolean,
     closeReceipt: PullRequestCloseReceipt | undefined,
+    staleDeletionAttempted: boolean,
     port: SupersedePullRequestPort,
     original: unknown
 ): never {
@@ -1514,12 +1514,16 @@ function compensateSupersession(
     if (current === undefined) {
         failures.push('cannot determine ambiguous supersession transaction state');
     } else {
-        const stateMayHaveMutated = closeReceipt !== undefined || closeAttempted;
+        const stateMayHaveMutated = closeReceipt !== undefined || closeAttempted || staleDeletionAttempted;
+        const note = staleRecoveryCompensationNote(
+            closeReceipt !== undefined || closeAttempted,
+            staleDeletionAttempted
+        );
         const unverified = transaction.attempts > transaction.created.length;
-        if (stateMayHaveMutated) {
-            failures.push('pull-request closure was attempted; preserving supersession markers as durable evidence');
+        if (note !== null) {
+            failures.push(note);
         }
-        if (!closeAttempted && current.state === PR_STATE.CLOSED && transaction.created.length > 0) {
+        if (!stateMayHaveMutated && current.state === PR_STATE.CLOSED && transaction.created.length > 0) {
             deleteCreatedNoncanonicalComments(current.comments, transaction, port, failures);
         } else if (unverified) {
             failures.push('ambiguous supersession comment mutation; refusing to delete an unverified comment');
@@ -1531,6 +1535,7 @@ function compensateSupersession(
         current !== undefined &&
         current.state === before.state &&
         !closeAttempted &&
+        !staleDeletionAttempted &&
         transaction.attempts === transaction.created.length
     ) {
         attempt(failures, 'verify supersession compensation', () => {
@@ -1918,6 +1923,7 @@ export async function runSupersedePullRequestCli(args: string[]): Promise<number
             lineage,
             authorNodeId: auth.minted.actorNodeId,
             port: shellPort(auth.session),
+            recoverStaleLineageOwner: parsed.recoverStaleLineageOwner,
         });
         return 0;
     } finally {

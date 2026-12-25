@@ -5,6 +5,7 @@ import { scrollTimelineViewportHorizontallyFromWheel } from '#/modules/Arrangeme
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type Track } from '../../../models/TrackViewTypes';
+import { ArrangeFrame } from '../ArrangeView/ArrangeFrame';
 import { AutomationBottomPanel } from '../AutomationBottomPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -23,8 +24,13 @@ const mocks = vi.hoisted(() => ({
     scrollTimelineViewportHorizontallyFromWheel: vi.fn(),
     setAutomationMode: vi.fn(),
     addAutomationLane: vi.fn(),
+    executeUserAppActionBatch: vi.fn(() => Promise.resolve()),
     toggleLaneCollapsed: vi.fn(),
     removeAutomationLane: vi.fn(),
+    getAutomatableParams: vi.fn(() => [
+        { id: 'volume', name: 'Volume' },
+        { id: 'pan', name: 'Pan' },
+    ]),
 }));
 
 vi.mock('#/components/daw/DawBlockedState', () => ({
@@ -59,7 +65,16 @@ vi.mock('#/components/daw/DawPanelSurface', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
-    BeatRulerBar: () => <div data-testid="beat-ruler">Beat Ruler</div>,
+    // The layout module reads the row heights from this barrel; the panel draws none of them.
+    BEAT_RULER_HEIGHT: 22,
+    TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
+    getAdjustmentLayerStripHeight: () => 0,
+    getArrangementBarHeight: () => 0,
+    BeatRulerBar: ({ showsPlayhead = false }: { showsPlayhead?: boolean }) => (
+        <div data-testid="beat-ruler" data-shows-playhead={showsPlayhead}>
+            Beat Ruler
+        </div>
+    ),
     TimelineChromeSurface: ({
         children,
         className,
@@ -75,17 +90,20 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
     ),
 }));
 
-vi.mock('#/modules/Automation/stores', () => ({
+vi.mock('#/modules/Automation/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/stores')>()),
     automationStore: mocks.automationStore,
 }));
 
-vi.mock('#/modules/Arrangement/stores', () => ({
+vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: mocks.trackStore,
     timelineViewStore: mocks.timelineViewStore,
     scrollTimeline: mocks.rawScrollTimeline,
 }));
 
-vi.mock('#/modules/Arrangement/useCases', () => ({
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     setAutomationMode: mocks.setAutomationMode,
     scrollTimelineViewportHorizontallyFromWheel: mocks.scrollTimelineViewportHorizontallyFromWheel,
 }));
@@ -120,10 +138,7 @@ vi.mock('../AutomationView/AutomationControls', async (importOriginal) => {
 });
 
 vi.mock('../../helpers/automationViewHelpers', () => ({
-    getAutomatableParams: vi.fn(() => [
-        { id: 'volume', name: 'Volume' },
-        { id: 'pan', name: 'Pan' },
-    ]),
+    getAutomatableParams: mocks.getAutomatableParams,
     LANE_HEIGHT: 120,
 }));
 
@@ -131,8 +146,15 @@ vi.mock('../../../models/AutomationViewTypes', () => ({
     // Type only
 }));
 
-vi.mock('#/modules/Automation/useCases', () => ({
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppActionBatch: mocks.executeUserAppActionBatch,
+}));
+
+vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Automation/useCases')>()),
     addAutomationLane: mocks.addAutomationLane,
+    getSendAutomationBusId: () => null,
     toggleLaneCollapsed: mocks.toggleLaneCollapsed,
     removeAutomationLane: mocks.removeAutomationLane,
     getAutomationLaneCeiling: vi.fn(),
@@ -204,6 +226,10 @@ describe('AutomationBottomPanel', () => {
                 disconnect(): void {}
             }
         );
+        mocks.getAutomatableParams.mockReturnValue([
+            { id: 'volume', name: 'Volume' },
+            { id: 'pan', name: 'Pan' },
+        ]);
         mocks.trackStore.value = { tracks: [], selectedTrackId: null };
         mocks.timelineViewStore.value = {
             scrollX: 0,
@@ -367,6 +393,44 @@ describe('AutomationBottomPanel', () => {
         }
     });
 
+    describe('beat 1 under the arrangement’s frame', () => {
+        const framePadding = () => {
+            const { container, unmount } = render(<ArrangeFrame>{null}</ArrangeFrame>);
+            const padding = Number.parseFloat((container.firstElementChild as HTMLElement).style.paddingLeft);
+            unmount();
+            return padding;
+        };
+
+        const renderPanel = (trackListOpen: boolean) => {
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen, trackListWidth: 200 };
+            render(<AutomationBottomPanel />);
+            return screen.getByTestId('beat-ruler');
+        };
+
+        it('starts the ruler and lanes past the track list and the frame', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(true);
+
+            expect(padding).toBeGreaterThan(0);
+            expect(ruler.closest('.grid')).toHaveStyle({
+                gridTemplateColumns: `${200 + padding}px minmax(0,1fr)`,
+            });
+        });
+
+        // No lanes under this ruler draw a playhead, so the ruler has to.
+        it.each([true, false])('asks its ruler for the playhead, track list open: %s', (trackListOpen) => {
+            expect(renderPanel(trackListOpen)).toHaveAttribute('data-shows-playhead', 'true');
+        });
+
+        it('keeps the frame’s inset with the track list closed', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(false);
+
+            expect(ruler.parentElement).toHaveStyle({ paddingLeft: `${padding}px` });
+        });
+    });
+
     it('lets the full track name wrap in its own header row', () => {
         const name = 'Long unbroken track identity with additional take and microphone details';
         mocks.trackStore.value = { tracks: [makeTrack({ name })], selectedTrackId: 'track-1' };
@@ -401,6 +465,61 @@ describe('AutomationBottomPanel', () => {
         } finally {
             clientWidth.mockRestore();
         }
+    });
+
+    it('batches a missing built-in device base value with addAutomationLane', () => {
+        mocks.getAutomatableParams.mockReturnValue([
+            { id: 'dutch-oven-1:decay_eq_2', name: 'Proof Chamber → Decay EQ Mid' },
+        ]);
+        mocks.trackStore.value = {
+            tracks: [
+                makeTrack({
+                    devices: [
+                        {
+                            id: 'dutch-oven-1',
+                            name: 'Proof Chamber',
+                            type: 'dutch-oven',
+                            bypassed: false,
+                            parameterValues: { mix: 1 },
+                        },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        };
+        mocks.workspaceStore.value = { trackListOpen: false, trackListWidth: 200 };
+
+        render(<AutomationBottomPanel />);
+        const addLaneButton = screen.getByRole('button', { name: 'Add Lane' });
+        fireEvent.click(addLaneButton);
+        const menu = screen.getByRole('menu');
+        fireEvent.click(within(menu).getByRole('button', { name: 'Proof Chamber → Decay EQ Mid' }));
+
+        expect(mocks.addAutomationLane).not.toHaveBeenCalled();
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+            [
+                expect.objectContaining({
+                    type: 'setDeviceParameter',
+                    payload: expect.objectContaining({
+                        deviceId: 'dutch-oven-1',
+                        paramId: 'decay_eq_2',
+                        value: 1,
+                        expectedValuePresent: false,
+                        automationRecordingPolicy: 'suppressed',
+                    }),
+                }),
+                {
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: 'track-1',
+                        parameterId: 'dutch-oven-1:decay_eq_2',
+                        parameterName: 'Proof Chamber → Decay EQ Mid',
+                        laneId: expect.stringMatching(/^auto-/),
+                    },
+                },
+            ],
+            expect.objectContaining({ groupLabel: expect.any(String) })
+        );
     });
 
     it('should route horizontal wheel movement through the Arrangement horizontal scroll use case', () => {

@@ -17,9 +17,13 @@ const mockSetDeviceParameter = vi.fn();
 const mockExecuteUserAppAction = vi.hoisted(() =>
     vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve())
 );
+const mockExecuteUserAppActionBatch = vi.hoisted(() =>
+    vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve())
+);
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: (...args: unknown[]) => mockExecuteUserAppAction(...args),
+    executeUserAppActionBatch: (...args: unknown[]) => mockExecuteUserAppActionBatch(...args),
 }));
 vi.mock('#/modules/Project/useCases', () => ({
     captureProjectTransitionAuthority: () => ({ isCurrent: () => true }),
@@ -837,6 +841,66 @@ describe('DeviceParameterControl', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
         expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+    });
+
+    it('should batch a missing built-in base value when automating from the parameter header', () => {
+        const previousTrackState = trackStore.value;
+        const dutchOvenDevice: Device = {
+            id: 'dutch-oven-1',
+            name: 'Proof Chamber',
+            type: 'dutch-oven',
+            bypassed: false,
+            parameterValues: { mix: 1 },
+        };
+        const decayEqParam: DeviceParameterView = {
+            id: 'decay_eq_2',
+            deviceId: 'dutch-oven',
+            name: 'Decay EQ Mid',
+            type: 'float',
+            value: 1,
+            defaultValue: 1,
+            minValue: 0.25,
+            maxValue: 4,
+            unit: 'x',
+            scaling: 'linear',
+            automatable: true,
+            hasAutomation: false,
+        };
+        trackStore.set({
+            tracks: [{ ...createTrack({ id: 'track-1', name: 'Space Bus', kind: 'bus' }), devices: [dutchOvenDevice] }],
+            selectedTrackId: 'track-1',
+        });
+        try {
+            render(<DeviceParameterControl param={decayEqParam} device={dutchOvenDevice} trackId="track-1" />);
+            fireEvent.click(screen.getByLabelText(/Automate Decay EQ Mid/i));
+            expect(mockAddAutomationLane).not.toHaveBeenCalled();
+            expect(mockExecuteUserAppActionBatch).toHaveBeenCalledExactlyOnceWith(
+                [
+                    expect.objectContaining({
+                        type: 'setDeviceParameter',
+                        payload: expect.objectContaining({
+                            deviceId: 'dutch-oven-1',
+                            paramId: 'decay_eq_2',
+                            value: 1,
+                            expectedValuePresent: false,
+                            automationRecordingPolicy: 'suppressed',
+                        }),
+                    }),
+                    {
+                        type: 'addAutomationLane',
+                        payload: {
+                            trackId: 'track-1',
+                            parameterId: 'dutch-oven-1:decay_eq_2',
+                            parameterName: 'Decay EQ Mid',
+                            laneId: expect.stringMatching(/^auto-/),
+                        },
+                    },
+                ],
+                expect.objectContaining({ groupLabel: expect.any(String) })
+            );
+        } finally {
+            trackStore.set(previousTrackState);
+        }
     });
 
     it('should call removeAutomationLane when automation button is clicked with active lane', () => {
