@@ -3,6 +3,7 @@ import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 import { type MetricGoalEvaluation } from '../models/MetricGoalAdmission';
 
 import { type HoldViolation } from './describeRecipeHoldFailure';
+import { type ObjectiveMetricId } from './metricGoalContractTypes';
 import { movedWithin } from './movedWithin';
 import {
     OBJECTIVE_METRIC_CHANGE_UNITS,
@@ -31,6 +32,13 @@ const TARGET_NEXT_STEP = 'Nothing in the project was changed. Ask for a differen
 const TOLERANCE_NEXT_STEP = 'Nothing in the project was changed. Ask for a gentler change or a different fix instead.';
 const MOST_DECIMALS = 17;
 
+function readMetricTableValue(
+    table: Readonly<Record<ObjectiveMetricId, string>>,
+    metricId: string | null
+): string | null {
+    return Object.entries(table).find(([id]) => id === metricId)?.[1] ?? null;
+}
+
 function formatMetricName(criterion: Criterion): string {
     if (criterion.metricId === null) {
         return 'the measured value';
@@ -40,7 +48,7 @@ function formatMetricName(criterion: Criterion): string {
         return `${criterion.band} band energy`;
     }
 
-    const label = OBJECTIVE_METRIC_LABELS[criterion.metricId];
+    const label = readMetricTableValue(OBJECTIVE_METRIC_LABELS, criterion.metricId) ?? criterion.metricId;
 
     if (criterion.band === null) {
         return label;
@@ -50,23 +58,11 @@ function formatMetricName(criterion: Criterion): string {
 }
 
 function readValueUnit(criterion: Criterion): string | null {
-    if (criterion.unit !== null) {
-        return criterion.unit;
-    }
-
-    if (criterion.metricId === null) {
-        return null;
-    }
-
-    return OBJECTIVE_METRIC_UNITS[criterion.metricId];
+    return criterion.unit ?? readMetricTableValue(OBJECTIVE_METRIC_UNITS, criterion.metricId);
 }
 
 function readChangeUnit(criterion: Criterion): string | null {
-    if (criterion.metricId === null) {
-        return criterion.unit;
-    }
-
-    return OBJECTIVE_METRIC_CHANGE_UNITS[criterion.metricId];
+    return readMetricTableValue(OBJECTIVE_METRIC_CHANGE_UNITS, criterion.metricId) ?? criterion.unit;
 }
 
 function roundDecimal(value: number, digits = 3): number {

@@ -325,12 +325,28 @@ describe('describeMetricGoalFailure', () => {
             { targetId: 'vocal', from: 0.182, to: 0.187 },
             nameOf
         );
+        const wrongMetric = describeMetricGoalFailure(
+            makeCriterion({ metricId: 'rms', band: null, unit: 'dBFS' }),
+            { targetId: 'vocal', from: -18, to: -17 },
+            nameOf
+        );
+        const wrongBand = describeMetricGoalFailure(
+            makeCriterion({ band: 'high-mid' }),
+            { targetId: 'vocal', from: 0.182, to: 0.187 },
+            nameOf
+        );
 
         expect(nonDirection).toBe(
             'This change cannot be applied because low-mid band energy on “Lead Vocal” rose from 0.182 to 0.195, beyond the allowed 0.01. Nothing in the project was changed. Ask for a gentler change or a different fix instead.'
         );
         expect(wrongIndex).toBe(
             'This change cannot be applied because low-mid band energy on “Lead Vocal” rose from 0.182 to 0.187 instead of falling. Nothing in the project was changed. Ask for a stronger change or a different fix instead.'
+        );
+        expect(wrongMetric).toBe(
+            'This change cannot be applied because RMS level on “Lead Vocal” rose from -18 dBFS to -17 dBFS instead of falling. Nothing in the project was changed. Ask for a stronger change or a different fix instead.'
+        );
+        expect(wrongBand).toBe(
+            'This change cannot be applied because high-mid band energy on “Lead Vocal” rose from 0.182 to 0.187 instead of falling. Nothing in the project was changed. Ask for a stronger change or a different fix instead.'
         );
     });
 
