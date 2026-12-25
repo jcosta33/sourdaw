@@ -39,6 +39,7 @@ import {
     hasExplicitTarget,
     main as runGuardCli,
     parseCgroupAvailableBytes,
+    parseCgroupLimitBytes,
     parseCliArgs,
     parseMemAvailableBytes,
     parsePsProcessCensus,
@@ -444,6 +445,47 @@ describe('resource admission', () => {
         }
     });
 
+    it('does not let an older waiter needing exact totalMemoryBytes deadlock smaller runnable jobs', async () => {
+        const root = fixtureRoot('exact-capacity-waiter');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        let aAvailableBytes: number | undefined = 6 * GiB;
+        const aWaits: string[] = [];
+        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
+        try {
+            promiseA = enterResourceSession({
+                root,
+                requiredRssBytes: 14 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                memorySampler: () => aAvailableBytes,
+                waitIntervalMs: 10,
+                onWait: (message) => aWaits.push(message),
+            });
+
+            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
+            expect(readdirSync(queueRoot).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+
+            const sessionB = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 6 * GiB,
+                totalMemoryBytes: 16 * GiB,
+                waitIntervalMs: 10,
+            });
+            sessionB.release();
+
+            aAvailableBytes = undefined;
+            await expect(promiseA).rejects.toThrow('available memory could not be measured');
+            expect(readdirSync(queueRoot)).toEqual([]);
+        } finally {
+            aAvailableBytes = undefined;
+            await Promise.allSettled([promiseA]);
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it.each([
         ['invalid JSON', '{ not json'],
         [
@@ -468,13 +510,22 @@ describe('resource admission', () => {
         writeFileSync(keptPath, 'not ours');
         const corruptPath = join(queueRoot, 'corrupt.json');
         writeFileSync(corruptPath, content);
+        const liveWaiterHost: ProcessTreeHost = {
+            platform: () => 'linux',
+            processTable: () => [],
+            processStartedAt: (pid) => (pid === process.pid ? 'Mon Nov  9 10:00:00 2026' : undefined),
+            terminateWindowsTree: () => undefined,
+            kill: () => undefined,
+        };
         try {
+            expect(isSameProcess(process.pid, 'Mon Nov  9 10:00:00 2026', liveWaiterHost)).toBe(true);
             const session = await enterResourceSession({
                 root,
                 requiredRssBytes: 2 * GiB,
                 memoryReserveBytes: 2 * GiB,
                 availableMemoryBytes: 4 * GiB,
                 totalMemoryBytes: 24 * GiB,
+                processHost: liveWaiterHost,
             });
 
             expect(existsSync(corruptPath)).toBe(false);
@@ -1529,6 +1580,15 @@ describe('linux memory sampling', () => {
     it('caps host availability at the cgroup remainder', () => {
         expect(parseCgroupAvailableBytes('8589934592', '2147483648')).toBe(6 * 1024 ** 3);
         expect(parseCgroupAvailableBytes('max', '2147483648')).toBeUndefined();
+    });
+
+    it('parses finite positive cgroup memory limits with parseCgroupLimitBytes', () => {
+        expect(parseCgroupLimitBytes('8589934592\n')).toBe(8 * 1024 ** 3);
+        expect(parseCgroupLimitBytes('max')).toBeUndefined();
+        expect(parseCgroupLimitBytes(String(2 ** 60))).toBeUndefined();
+        expect(parseCgroupLimitBytes('0')).toBeUndefined();
+        expect(parseCgroupLimitBytes('-1024')).toBeUndefined();
+        expect(parseCgroupLimitBytes('not-a-number')).toBeUndefined();
     });
 });
 

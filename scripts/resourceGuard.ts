@@ -876,8 +876,13 @@ function liveReservations(root: string, host: ProcessTreeHost): Array<{ owner: R
 
 function writeWaiter(path: string, waiter: WaiterRecord): void {
     const candidate = `${path}.candidate-${randomUUID()}`;
-    writeFileSync(candidate, `${JSON.stringify(waiter, null, 2)}\n`, 'utf8');
-    renameSync(candidate, path);
+    try {
+        writeFileSync(candidate, `${JSON.stringify(waiter, null, 2)}\n`, 'utf8');
+        renameSync(candidate, path);
+    } catch (error) {
+        rmSync(candidate, { force: true });
+        throw error;
+    }
 }
 
 function removeWaiter(path: string): void {
@@ -889,7 +894,7 @@ function compareWaiters(a: WaiterRecord, b: WaiterRecord): number {
 }
 
 function waiterFitsIdleHost(waiter: WaiterRecord, hostCapacityBytes: number): boolean {
-    return waiter.memoryReserveBytes + waiter.requiredRssBytes <= hostCapacityBytes;
+    return waiter.memoryReserveBytes + waiter.requiredRssBytes < hostCapacityBytes;
 }
 
 function parseWaiter(raw: string): WaiterRecord | undefined {
@@ -958,11 +963,7 @@ function liveWaiters(queueRoot: string, host: ProcessTreeHost): Array<{ owner: W
         let raw: string;
         try {
             raw = readFileSync(path, 'utf8');
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                continue;
-            }
-            removeWaiter(path);
+        } catch {
             continue;
         }
         const waiter = parseWaiter(raw);
@@ -1095,7 +1096,10 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                     activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
                 }
                 const waiters = liveWaiters(queueRoot, processHost);
-                const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(totalmem(), availableBytes);
+                const cgroupLimitBytes = cgroupMemoryLimitBytes();
+                const hostTotalBytes =
+                    cgroupLimitBytes === undefined ? totalmem() : Math.min(totalmem(), cgroupLimitBytes);
+                const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(hostTotalBytes, availableBytes);
                 const blockingWaiters = waiters.filter(
                     (entry) =>
                         entry.owner.token !== token &&
@@ -1199,22 +1203,27 @@ function publishTrackedProcesses(session: ResourceSession, tree: ProcessTreeStat
     }
 }
 
-export function parseCgroupAvailableBytes(limit: string, usage: string): number | undefined {
+export function parseCgroupLimitBytes(limit: string): number | undefined {
     if (limit.trim() === 'max') {
         return undefined;
     }
     const limitBytes = Number(limit.trim());
-    const usageBytes = Number(usage.trim());
-    if (!Number.isFinite(limitBytes) || !Number.isFinite(usageBytes) || limitBytes <= 0 || usageBytes < 0) {
+    if (!Number.isFinite(limitBytes) || limitBytes <= 0 || limitBytes >= 2 ** 60) {
         return undefined;
     }
-    if (limitBytes >= 2 ** 60) {
+    return limitBytes;
+}
+
+export function parseCgroupAvailableBytes(limit: string, usage: string): number | undefined {
+    const limitBytes = parseCgroupLimitBytes(limit);
+    const usageBytes = Number(usage.trim());
+    if (limitBytes === undefined || !Number.isFinite(usageBytes) || usageBytes < 0) {
         return undefined;
     }
     return Math.max(0, limitBytes - usageBytes);
 }
 
-function cgroupAvailableMemoryBytes(): number | undefined {
+function cgroupMemoryCandidates(): Array<readonly [string, string]> {
     const candidates: Array<readonly [string, string]> = [];
     const addHierarchy = (root: string, relativePath: string, limitName: string, usageName: string) => {
         const segments = relativePath.split('/').filter(Boolean);
@@ -1248,8 +1257,30 @@ function cgroupAvailableMemoryBytes(): number | undefined {
             ['/sys/fs/cgroup/memory/memory.limit_in_bytes', '/sys/fs/cgroup/memory/memory.usage_in_bytes']
         );
     }
+    return candidates;
+}
+
+function cgroupMemoryLimitBytes(): number | undefined {
+    if (platform() !== 'linux') {
+        return undefined;
+    }
+    let minimumLimit: number | undefined;
+    for (const [limitPath] of cgroupMemoryCandidates()) {
+        try {
+            const limit = parseCgroupLimitBytes(readFileSync(limitPath, 'utf8'));
+            if (limit !== undefined) {
+                minimumLimit = minimumLimit === undefined ? limit : Math.min(minimumLimit, limit);
+            }
+        } catch {
+            // Try the next cgroup layout.
+        }
+    }
+    return minimumLimit;
+}
+
+function cgroupAvailableMemoryBytes(): number | undefined {
     let minimumAvailable: number | undefined;
-    for (const [limitPath, usagePath] of candidates) {
+    for (const [limitPath, usagePath] of cgroupMemoryCandidates()) {
         try {
             const available = parseCgroupAvailableBytes(
                 readFileSync(limitPath, 'utf8'),
