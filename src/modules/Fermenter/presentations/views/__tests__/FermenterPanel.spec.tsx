@@ -296,10 +296,9 @@ describe('FermenterPanel', () => {
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
             const panel = within(screen.getByRole('tabpanel', { name: 'Modulation' }));
             expect(panel.getByRole('img', { name: /^Contour:/u })).toBeInTheDocument();
-            expect(within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')).toHaveAttribute(
-                'data-paramid',
-                'msegToFilter'
-            );
+            expect(
+                within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')
+            ).toHaveAttribute('data-paramid', 'msegToFilter');
         });
 
         it('shows the effect controls when the Effects tab is clicked', () => {
@@ -563,9 +562,10 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ portamentoTime: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            expect(
-                within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')
-            ).toHaveAttribute('data-paramid', 'portamentoTime');
+            expect(within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')).toHaveAttribute(
+                'data-paramid',
+                'portamentoTime'
+            );
             expect(screen.getByText('Off')).toBeInTheDocument();
         });
 
