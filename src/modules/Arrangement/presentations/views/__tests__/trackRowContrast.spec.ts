@@ -58,7 +58,7 @@ const backgroundOf = (selector: string): string => {
     if (background === undefined) {
         throw new Error(`${selector} has no background`);
     }
-    return background.replace(/\s+/gu, ' ');
+    return background.replaceAll(/\s+/gu, ' ');
 };
 
 /** The token a row's ground is, at rest and under the pointer. */
@@ -285,17 +285,20 @@ describe('the track colour strip in the dark theme', () => {
     /** Light enough that every hue stays above the floor. */
     const brightSweep = Array.from({ length: 72 }, (_unused, index) => `oklch(0.7 0.15 ${index * 5})`);
 
-    const expectStrip = (choice: string, mix: Rgba, lightness: number): void => {
-        const strip = oklab(stripInk('dark', parse(choice)));
-        expect(strip.l, choice).toBeCloseTo(lightness, 6);
-        expect(strip.a, choice).toBeCloseTo(oklab(mix).a, 6);
-        expect(strip.b, choice).toBeCloseTo(oklab(mix).b, 6);
+    /** The strip a choice is drawn with, and the one expected at `lightness` with the hue and chroma of `mix`. */
+    const stripAgainst = (choice: string, mix: Rgba, lightness: number) => {
+        const { a, b } = oklab(mix);
+        return {
+            strip: oklab(stripInk('dark', parse(choice))),
+            expected: { l: expect.closeTo(lightness, 6), a: expect.closeTo(a, 6), b: expect.closeTo(b, 6) },
+        };
     };
 
     it('gives every strip the higher of the floor and its mix, keeping the hue and chroma of the mix', () => {
         for (const choice of [...OFFERED_COLORS, ...brightSweep]) {
             const mix = stripMix('dark', parse(choice));
-            expectStrip(choice, mix, Math.max(floor(), oklabLightness(mix)));
+            const { strip, expected } = stripAgainst(choice, mix, Math.max(floor(), oklabLightness(mix)));
+            expect(strip, choice).toMatchObject(expected);
         }
     });
 
@@ -303,12 +306,14 @@ describe('the track colour strip in the dark theme', () => {
         for (const choice of brightSweep) {
             expect(oklabLightness(stripMix('dark', parse(choice))), choice).toBeGreaterThan(floor());
         }
-        expectStrip('#d98a45', plainMix('#d98a45'), oklabLightness(plainMix('#d98a45')));
+        const { strip, expected } = stripAgainst('#d98a45', plainMix('#d98a45'), oklabLightness(plainMix('#d98a45')));
+        expect(strip, '#d98a45').toMatchObject(expected);
     });
 
     it('lifts a saturated colour just under the floor to it', () => {
         const color = 'oklch(0.56 0.17 350)';
         expect(oklabLightness(plainMix(color))).toBeLessThan(0.545);
-        expectStrip(color, plainMix(color), 0.545);
+        const { strip, expected } = stripAgainst(color, plainMix(color), 0.545);
+        expect(strip, color).toMatchObject(expected);
     });
 });

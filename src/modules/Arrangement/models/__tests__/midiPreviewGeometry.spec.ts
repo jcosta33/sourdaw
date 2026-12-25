@@ -67,7 +67,7 @@ function draw(
     const window = resolveMidiPitchWindow(midiNotes, false, AREA_HEIGHT);
     const shapes: Shape[] = [];
     forEachMidiPreviewShape(clip, { frame, window }, { visibleBeats }, (shape) => {
-        shapes.push({ ...shape });
+        shapes.push(structuredClone(shape));
     });
     return shapes.sort((first, second) => first.x - second.x || first.y - second.y);
 }
@@ -411,10 +411,7 @@ describe('closed-clip note preview', () => {
         ];
 
         for (const options of changes) {
-            const fresh = draw(
-                notes.map((hit) => ({ ...hit })),
-                options
-            );
+            const fresh = draw(structuredClone(notes), options);
 
             expect(draw(notes, options), JSON.stringify(options)).toEqual(fresh);
         }
@@ -427,10 +424,7 @@ describe('closed-clip note preview', () => {
     ])('draws notes afresh when only the $changed changes', ({ before, after }) => {
         // Two pitches in turn, up to 3.4 beats in.
         const notes = every(3.57, 24).map((hit, index) => ({ ...hit, duration: 1, pitch: index % 2 === 0 ? 36 : 42 }));
-        const fresh = draw(
-            notes.map((hit) => ({ ...hit })),
-            after
-        );
+        const fresh = draw(structuredClone(notes), after);
 
         draw(notes, before);
 

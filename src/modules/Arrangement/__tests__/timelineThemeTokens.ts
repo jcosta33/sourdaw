@@ -53,12 +53,12 @@ const applied = new Set<string>();
 function declarationsOf(source: string, selector: string): [string, string][] {
     const start = source.indexOf(`${selector} {`);
     const block = source.slice(start, source.indexOf('\n}', start));
-    return [...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((match) => [match[1]!, match[2]!.trim()]);
+    return Array.from(block.matchAll(/(--[\w-]+):\s*([^;]+);/g)).map((match) => [match[1]!, match[2]!.trim()]);
 }
 
 /** The app's own tokens of one theme, read from the stylesheet. */
 export function applyShippedTheme(theme: 'dark' | 'light'): void {
-    const source = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replace(
+    const source = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replaceAll(
         /\/\*[\s\S]*?\*\//g,
         ''
     );

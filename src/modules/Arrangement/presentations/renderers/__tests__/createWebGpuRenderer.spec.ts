@@ -25,11 +25,11 @@ import {
 } from '../../../models/TimelineRenderModel';
 import { FADE_WEDGE_ALPHA, HINT_BAR_ALPHA } from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
-import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
+import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { getPlayheadShape } from '../playheadShape';
-import { COMP_REGION_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
+import { COMP_REGION_ALPHA } from '../timelineRows';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
@@ -4150,9 +4150,9 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             ])
         );
         // The strength is the token's alpha, shaped by the shared table.
-        columns.forEach((rect, index) => {
+        for (const [index, rect] of columns.entries()) {
             expect(rect.alpha).toBeCloseTo(0.45 * glow[Math.floor(index / 2)]!, 6);
-        });
+        }
         expect(rects.at(-1)).toEqual(rects_in(rects, playhead.rgba, 1)[0]);
         set_device_pixel_ratio(original_device_pixel_ratio);
     });

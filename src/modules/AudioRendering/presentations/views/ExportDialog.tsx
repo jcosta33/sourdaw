@@ -2,11 +2,11 @@ import { type ReactElement, useEffect, useState, useRef } from 'react';
 
 import { Flame, X, CheckCircle2 } from 'lucide-react';
 
+import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';

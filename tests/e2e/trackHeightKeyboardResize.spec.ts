@@ -1,8 +1,7 @@
 import { env } from 'node:process';
 
-import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
-
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
+import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';

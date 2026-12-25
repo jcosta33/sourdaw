@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef, type ReactElement } from 'react';
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChordTrackControls, ChordTrackStatus } from '../chordTrack/ChordTrackControls';

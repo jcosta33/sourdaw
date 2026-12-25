@@ -1,4 +1,5 @@
 import { type TimelineRenderer } from '../../models/RendererBackend';
+import { type TakeLane } from '../../models/TakeLane';
 import {
     type ClipRenderModel,
     type TimelineRenderModel,
@@ -11,7 +12,6 @@ import {
     getRenderedTrackTops,
     VARIATION_LANE_HEIGHT,
 } from '../../models/TimelineTrackExtent';
-import { type TakeLane } from '../../models/TakeLane';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { drawClip } from './clipDrawing';
@@ -20,6 +20,7 @@ import { CLIP_LABEL_FONT, fitClipLabel, measureFittedLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
 import { paintPlayhead } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
+import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 import {
     AUTOMATION_LINE_CSS_PX,
     COMP_REGION_ALPHA,
@@ -39,7 +40,6 @@ import {
     takeNameShows,
     takeRowHeight,
 } from './timelineRows';
-import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
 /** What every part of one frame draws with. Sizes are CSS px. */
 type CanvasFrame = {
@@ -203,13 +203,15 @@ function drawRowClips(frame: CanvasFrame, clips: readonly ClipRenderModel[], row
     const { model, width } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
     const stacking = getRowStacking(clips);
-    clips.forEach((clip, index) => {
+    let index = 0;
+    for (const clip of clips) {
         const x = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
         const w = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
         if (x + w >= 0 && x <= width) {
             drawClip(frame, clip, row, stacking?.[index]);
         }
-    });
+        index += 1;
+    }
 }
 
 /** The boxes behind the take names of a track's row, or nothing when it names no take. */

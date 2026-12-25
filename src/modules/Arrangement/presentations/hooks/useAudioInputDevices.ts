@@ -14,7 +14,7 @@ export function useAudioInputDevices(wanted: boolean): readonly AudioDeviceInfo[
 
     useEffect(() => {
         if (!wanted) {
-            return;
+            return undefined;
         }
         let current = true;
         void getAudioDevices().then((found) => {

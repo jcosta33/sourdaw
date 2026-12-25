@@ -4,8 +4,7 @@ import {
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../models/TimelineRenderModel';
-import { getRenderedTrackExtent, getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
-import { type TakeLane } from '../../models/TakeLane';
+import { getRenderedTrackExtent, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { thinMarkPixels } from './clipAppearance';
@@ -16,27 +15,17 @@ import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 import {
-    COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
     drawOrderClips,
     getRowStacking,
-    TAKE_NAME_INK,
     type RowGround,
     trackRowGround,
     VARIATION_ROW_GROUND,
-    type DeviceView,
-    type TakeBox,
-    takeBox,
-    takeLinePixels,
     type TakeNameBox,
-    takeNameBox,
-    takeNameLayout,
-    takeNameShows,
-    takeRowHeight,
 } from './timelineRows';
 import { chooseWaveformBinStep, countVisibleWaveformBins, createWebGpuClipPass } from './webGpuClipPass';
-import { type AddTimelineLabel, type ContentQuads, type TimelineLabel } from './webGpuClipPassTypes';
+import { type AddTimelineLabel, type ContentQuads, type FrameSize, type TimelineLabel } from './webGpuClipPassTypes';
 import {
     BYTES_PER_QUAD,
     createQuadBatch,
@@ -44,6 +33,17 @@ import {
     type QuadBatch,
     VERTICES_PER_QUAD,
 } from './webGpuQuadBatch';
+import {
+    type AcquireLabel,
+    countTakeQuads,
+    drawTakeLanes,
+    inkWidth,
+    type LaidTakeLane,
+    layOutTakeLanes,
+    type TakeName,
+    takeNameBoxes,
+    type TakeNamesByTrack,
+} from './webGpuTakeLanes';
 
 type ClipRow = Pick<TrackRenderModel, 'color' | 'muted'> & {
     clips: readonly ClipRenderModel[];
@@ -52,9 +52,6 @@ type ClipRow = Pick<TrackRenderModel, 'color' | 'muted'> & {
     height: number;
     takeNames?: readonly TakeNameBox[];
 };
-
-/** The boxes behind the take names of each track's row, by track id. */
-type TakeNamesByTrack = ReadonlyMap<string, readonly TakeNameBox[]>;
 
 function* getClipRows(
     model: TimelineRenderModel,
@@ -139,8 +136,6 @@ const INITIAL_QUADS = 32768;
 const MAX_QUADS = 131072;
 /** Waveforms are merged before they would take more of the ceiling than this. */
 const WAVEFORM_SHARE = 0.75;
-/** A take's fill, the strip under it and its four lines. */
-const TAKE_QUADS = 6;
 
 // Floats per text vertex: xy (2) + uv (2) = 4
 const FLOATS_PER_TEXT_VERTEX = 4;
@@ -149,8 +144,6 @@ const FLOATS_PER_TEXT_QUAD = VERTICES_PER_QUAD * FLOATS_PER_TEXT_VERTEX;
 const MAX_LANE_LABELS = 128;
 const MAX_CLIP_LABELS = 512;
 const MAX_LABELS = MAX_LANE_LABELS + MAX_CLIP_LABELS;
-
-type FrameSize = { width: number; height: number; dpr: number };
 
 /** Row backgrounds, row lines and the names that belong to a lane rather than a clip. */
 function drawRows(
@@ -229,159 +222,13 @@ function drawGrid(
     }
 }
 
-/** A take's name with the raster it was given, which is both measured and drawn. */
-type TakeName = { label: TimelineLabel; texture: ClipLabelTexture };
-
-type LaidTake = {
-    take: TakeLane['takes'][number];
-    box: TakeBox;
-    /** Null when the take is not named. */
-    name: TakeName | null;
-};
-
-type AcquireLabel = (label: TimelineLabel) => ClipLabelTexture | null;
-
-/** How far a label's ink reaches right of its pen, in CSS px: the raster starts left of it. */
-function inkWidth(texture: ClipLabelTexture, dpr: number): number {
-    return (texture.widthDevicePx + texture.offsetXDevicePx) / dpr;
-}
-
-type LaidTakeLane = { lane: TakeLane; trackColor: string; trackTop: number; trackBottom: number; takes: LaidTake[] };
-
-function takeLabel(
-    take: TakeLane['takes'][number],
-    box: TakeNameBox,
-    view: DeviceView,
-    palette: TimelinePalette
-): TimelineLabel | null {
-    const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(take, box, view);
-    if (!visible) {
-        return null;
-    }
-    const fill = palette[TAKE_NAME_INK].css;
-    return { text: take.name, font: WEBGPU_LABEL_FONT, fill, xCssPx, baselineYCssPx, maxWidthCssPx };
-}
-
-/** The take lanes whose track row is on the canvas, their takes and names placed. */
-function layOutTakeLanes(
-    model: TimelineRenderModel,
-    palette: TimelinePalette,
-    size: FrameSize,
-    acquire: AcquireLabel
-): LaidTakeLane[] {
-    const takeState = takeLaneStore.value;
-    if (!takeState || takeState.lanes.length === 0) {
-        return [];
-    }
-    const { height, dpr } = size;
-    const tops = getRenderedTrackTops(model.tracks);
-    const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
-
-    return takeState.lanes.flatMap((lane) => {
-        const trackIndex = model.tracks.findIndex((track) => track.id === lane.trackId);
-        const track = model.tracks[trackIndex];
-        const rowTop = tops[trackIndex];
-        if (!track || rowTop === undefined) {
-            return [];
-        }
-        const trackTop = (rowTop - model.scrollY) * dpr;
-        const trackBottom = trackTop + track.height * dpr;
-        if (trackBottom <= 0 || trackTop >= height) {
-            return [];
-        }
-        const rowHeight = takeRowHeight(track.height, lane.takes.length);
-        const row = { laneBottom: trackBottom, rowHeight };
-        const takes = lane.takes.map((take, index) => {
-            const box = takeBox(take, view, row, index);
-            const label = takeNameShows(rowHeight) ? takeLabel(take, box, view, palette) : null;
-            const texture = label ? acquire(label) : null;
-            return { take, box, name: label && texture ? { label, texture } : null };
-        });
-        return [{ lane, trackColor: track.color, trackTop, trackBottom, takes }];
-    });
-}
-
-/** The box behind every name that will be written. */
-function takeNameBoxes(takeLanes: readonly LaidTakeLane[], dpr: number): TakeNamesByTrack {
-    const byTrack = new Map<string, TakeNameBox[]>();
-    for (const { lane, takes } of takeLanes) {
-        for (const { box, name } of takes) {
-            const textWidth = name ? inkWidth(name.texture, dpr) : 0;
-            if (name && textWidth > 0) {
-                const boxes = byTrack.get(lane.trackId) ?? [];
-                boxes.push(takeNameBox(box, dpr, name.label.xCssPx + textWidth, dpr));
-                byTrack.set(lane.trackId, boxes);
-            }
-        }
-    }
-    for (const boxes of byTrack.values()) {
-        boxes.sort((one, other) => one.top - other.top);
-    }
-    return byTrack;
-}
-
 /** Quads the take lanes and playhead need, held back from the clips and envelopes before them. */
 function countReservedQuads(model: TimelineRenderModel, size: FrameSize, takeLanes: readonly LaidTakeLane[]): number {
     let quads = 0;
     forEachPlayheadColumn(model, size, () => {
         quads++;
     });
-    for (const { lane } of takeLanes) {
-        quads += lane.takes.length * TAKE_QUADS + lane.activeCompRegions.length;
-    }
-    return quads;
-}
-
-/** What the take lanes are drawn with. */
-type TakePen = { batch: QuadBatch; palette: TimelinePalette; queueName: (name: TakeName) => void };
-
-function drawTakeLanes(
-    { batch, palette, queueName }: TakePen,
-    model: TimelineRenderModel,
-    dpr: number,
-    takeLanes: readonly LaidTakeLane[]
-): void {
-    const perBeat = model.pixelsPerBeat * dpr;
-
-    for (const { lane, trackColor, trackTop, trackBottom, takes } of takeLanes) {
-        for (const { take, box, name } of takes) {
-            const { left, right, top, bottom, stripBottom } = box;
-            const ink = palette.takeInk(trackColor, take.selected);
-            const width = takeLinePixels(take.selected, dpr);
-            // Border lines no thicker than the box, which keeps them inside it.
-            const line = Math.min(width, bottom - top);
-
-            batch.ink(ink.fill.rgba, ink.fillAlpha);
-            batch.rect(left, top, right, bottom);
-            if (stripBottom > bottom) {
-                // Veiled as a take that is not chosen, whichever take stands over it.
-                const veil = palette.takeInk(trackColor, false);
-                batch.ink(veil.fill.rgba, veil.fillAlpha);
-                batch.rect(left, bottom, right, stripBottom);
-            }
-            batch.ink(ink.line.rgba);
-            // A take no wider than its line, as one being recorded is, is one line from its start.
-            const wide = right - left > width;
-            if (wide) {
-                batch.rect(left, top, right, top + line);
-                batch.rect(left, bottom - line, right, bottom);
-            }
-            batch.rect(left, top, left + width, bottom);
-            if (wide) {
-                batch.rect(right - width, top, right, bottom);
-            }
-            if (name) {
-                queueName(name);
-            }
-        }
-
-        for (const region of lane.activeCompRegions) {
-            const left = (region.startBeat - model.viewportStartBeat) * perBeat;
-            const right = (region.endBeat - model.viewportStartBeat) * perBeat;
-            batch.ink(palette.comp.rgba, COMP_REGION_ALPHA);
-            batch.rect(left, trackTop, right, trackBottom);
-        }
-    }
+    return quads + countTakeQuads(takeLanes);
 }
 
 /**

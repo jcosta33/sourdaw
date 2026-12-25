@@ -12,6 +12,7 @@ import {
     clipInkVariant,
     type ClipState,
     generatingBodyAlpha,
+    isClipSelected,
     NAME_VEIL_PAD_CSS_PX,
     NAME_VEIL_ROW_HEIGHT_CSS_PX,
     outlineInset,
@@ -80,7 +81,7 @@ function layOutClip(
     const from = (clip.startBeat - model.viewportStartBeat) * perBeat;
     const to = (clip.endBeat - model.viewportStartBeat) * perBeat;
     const box = { left: sides.left, right: sides.right, top: body.top, bottom: body.top + body.height, from, to };
-    const selected = clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
+    const selected = isClipSelected(clip, model);
     const muted = clip.muted || row.muted;
     state.muted = muted;
     state.selected = selected;

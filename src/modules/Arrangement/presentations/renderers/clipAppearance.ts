@@ -2,7 +2,7 @@
 
 import { TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
 import { CLIP_BOTTOM_INSET_CSS_PX, CLIP_TOP_INSET_CSS_PX, resolveMidiClipFrame } from '../../models/InlineMidiGeometry';
-import { type ClipRenderModel } from '../../models/TimelineRenderModel';
+import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipInkVariant } from './timelinePalette';
 
@@ -102,6 +102,13 @@ export function clipColor(clip: ClipRenderModel, trackColor: string): string {
  * same and do not add up. Each renderer keeps one and fills it per clip.
  */
 export type ClipState = { muted: boolean; selected: boolean; ghost: boolean };
+
+export function isClipSelected(
+    clip: Pick<ClipRenderModel, 'id'>,
+    model: Pick<TimelineRenderModel, 'selectedClipId' | 'selectedClipIds'>
+): boolean {
+    return clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
+}
 
 export function clipInkVariant({ muted, selected }: Pick<ClipState, 'muted' | 'selected'>): ClipInkVariant {
     if (muted) {

@@ -83,7 +83,7 @@ test.describe('Inspector — Signal Flow section', () => {
             .getByRole('grid', { name: /Track list/i })
             .getByRole('row')
             .first()
-            .click();
+            .click({ position: { x: 8, y: 8 } });
     });
 
     test('Signal Flow button toggles aria-expanded and reveals the routing graph', async ({ page }) => {

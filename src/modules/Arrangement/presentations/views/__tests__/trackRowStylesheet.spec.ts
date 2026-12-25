@@ -11,7 +11,7 @@ describe('track rows in forced colours', () => {
     const FORCED = '@media (forced-colors: active)';
     const declaredBy = (selector: string): Record<string, string> => {
         const rules = stylesheetRules().filter(
-            (rule) => rule.selector.replace(/\s+/gu, ' ') === selector && rule.conditional.includes(FORCED)
+            (rule) => rule.selector.replaceAll(/\s+/gu, ' ') === selector && rule.conditional.includes(FORCED)
         );
         expect(rules, selector).toHaveLength(1);
         return Object.fromEntries(rules[0]!.declarations.map(({ property, value }) => [property, value]));
@@ -82,7 +82,8 @@ describe('track row rules in main.css', () => {
     });
 
     // A selector laid out over several lines reads the same as one on a single line.
-    const flat = (selector: string): string => selector.replace(/\s+/gu, ' ').replace(/\( | \)/gu, (at) => at.trim());
+    const flat = (selector: string): string =>
+        selector.replaceAll(/\s+/gu, ' ').replaceAll(/\( | \)/gu, (at) => at.trim());
 
     it('keeps everything a hovered row draws or resizes off a list marked by touch, pressing or used', () => {
         const hovering = stylesheetRules().filter(
@@ -141,7 +142,7 @@ describe('track row rules in main.css', () => {
         );
 
         expect(background).toHaveLength(1);
-        expect(background[0]?.replace(/\s+/g, ' ')).toContain(
+        expect(background[0]?.replaceAll(/\s+/g, ' ')).toContain(
             'clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h'
         );
     });
@@ -213,7 +214,7 @@ describe('track row rules in main.css', () => {
     });
 
     it('holds a row on one line until its content reaches 197px, folder rows by the same row width', () => {
-        const queries = [...new Set(stylesheetRules().flatMap((rule) => rule.conditional))].filter((query) =>
+        const queries = Array.from(new Set(stylesheetRules().flatMap((rule) => rule.conditional))).filter((query) =>
             /@container track-(?:header|list) \(max-width/u.test(query)
         );
 
@@ -225,10 +226,9 @@ describe('track row rules in main.css', () => {
     });
 
     it('presses every key over a 24px square centred on it, no taller than the row', () => {
-        const target = stylesheetRules()
-            .flatMap((rule) => rule.declarations)
-            .filter(({ property }) => property === '--track-key-target')
-            .map(({ value }) => value);
+        const declarations = stylesheetRules().flatMap((rule) => rule.declarations);
+        const targetDeclarations = declarations.filter(({ property }) => property === '--track-key-target');
+        const target = targetDeclarations.map(({ value }) => value);
         const layers = stylesheetRules().filter(
             (rule) => rule.selector.includes('.track-row-') && rule.selector.includes('::after')
         );
@@ -275,7 +275,7 @@ describe('track row rules in main.css', () => {
         const declared = (selector: string): Record<string, string> =>
             Object.fromEntries(
                 narrow
-                    .filter((rule) => rule.selector.replace(/\s+/gu, ' ') === selector)
+                    .filter((rule) => rule.selector.replaceAll(/\s+/gu, ' ') === selector)
                     .flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]))
             );
         const clipped = narrow.find((rule) =>
@@ -322,7 +322,7 @@ describe('track row rules in main.css', () => {
             rule.selector.includes('.track-row-name >')
         );
 
-        expect(clipsNameParts.map((rule) => rule.selector.replace(/\s+/gu, ' '))).toContainEqual(
+        expect(clipsNameParts.map((rule) => rule.selector.replaceAll(/\s+/gu, ' '))).toContainEqual(
             expect.stringContaining(':not([data-track-name], input, button, :focus-visible)')
         );
         expect(
@@ -337,7 +337,7 @@ describe('track row rules in main.css', () => {
         const subjects = (selector: string): string[] => {
             let bare = selector;
             while (/\([^()]*\)/u.test(bare)) {
-                bare = bare.replace(/\([^()]*\)/gu, '');
+                bare = bare.replaceAll(/\([^()]*\)/gu, '');
             }
             return bare.split(',').map(
                 (part) =>
