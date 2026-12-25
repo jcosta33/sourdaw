@@ -197,6 +197,12 @@ describe('readUnmatchedMixQualities', () => {
             'louder',
             'cleaner',
         ]);
+        expect(
+            readUnmatchedMixQualities({ prompt: 'make it louder, not wider, and cleaner and bigger', context })
+        ).toEqual(['louder', 'cleaner', 'bigger']);
+        expect(
+            readUnmatchedMixQualities({ prompt: 'make it louder, not wider, and cleaner and not harsher', context })
+        ).toEqual(['louder', 'cleaner']);
         expect(readUnmatchedMixQualities({ prompt: 'make it louder, never harsher, but cleaner', context })).toEqual([
             'louder',
             'cleaner',

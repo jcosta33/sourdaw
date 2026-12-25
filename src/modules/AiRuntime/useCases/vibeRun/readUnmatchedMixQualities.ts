@@ -349,7 +349,10 @@ function advancePolarityForChunk(input: {
         return { proceed: false, resumedFromModifier: false, flushFirst: false };
     }
     const resumedFromModifier = canResumeAfterCommaAnd(state.polarity, sep, hasCommaBeforeSep);
-    if (state.polarity !== 'positive' && !resumedFromModifier) {
+    if (resumedFromModifier) {
+        state.polarity = 'positive';
+    }
+    if (state.polarity !== 'positive') {
         if (sep.toLowerCase() === 'or' || !FRESH_IMPERATIVE_HEAD.test(trimmed)) {
             return { proceed: false, resumedFromModifier: false, flushFirst: false };
         }
