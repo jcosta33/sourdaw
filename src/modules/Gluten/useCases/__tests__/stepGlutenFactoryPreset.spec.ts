@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_PATCH } from '../../models/GlutenPatch';
-import { glutenStore } from '../../stores/glutenStore';
-import { GLUTEN_PRESETS } from '../glutenPresets';
+import { getGlutenState, glutenStore } from '../../stores/glutenStore';
+import { GLUTEN_PRESET_GROUPS, GLUTEN_PRESETS } from '../glutenPresets';
 import { selectGlutenFactoryPreset } from '../selectGlutenFactoryPreset';
 import { type GlutenPresetStep, stepGlutenFactoryPreset } from '../stepGlutenFactoryPreset';
 
@@ -10,8 +10,9 @@ vi.mock('../selectGlutenFactoryPreset', () => ({ selectGlutenFactoryPreset: vi.f
 
 const select = vi.mocked(selectGlutenFactoryPreset);
 const DEVICE_ID = 'gluten-step-device';
-const IDS = GLUTEN_PRESETS.map((preset) => preset.id);
-const NAMES = GLUTEN_PRESETS.map((preset) => preset.name);
+const LISTED = GLUTEN_PRESET_GROUPS.flatMap((group) => group.presets);
+const IDS = LISTED.map((preset) => preset.id);
+const NAMES = LISTED.map((preset) => preset.name);
 
 function putOn(name: string | undefined): void {
     glutenStore.set({ [DEVICE_ID]: { patch: { ...DEFAULT_PATCH, name: name ?? '' }, uiLevel: 1 } });
@@ -41,6 +42,18 @@ describe('stepGlutenFactoryPreset', () => {
         await stepGlutenFactoryPreset(DEVICE_ID, step);
 
         expect(select.mock.calls).toEqual([[DEVICE_ID, expected]]);
+    });
+
+    // Literal names, so this cannot agree with whatever order the code derives.
+    it.each([
+        ['Tight Bus', 'Opto Leveler'],
+        ['Warm Diode Glue', 'Opto Vocal'],
+    ])('loads the next listed preset after %s, which is %s', async (from, expected) => {
+        putOn(from);
+
+        await stepGlutenFactoryPreset(DEVICE_ID, 1);
+
+        expect(getGlutenState(DEVICE_ID).patch.name).toBe(expected);
     });
 
     it('moves two presets when stepped twice before the first load resolves', async () => {

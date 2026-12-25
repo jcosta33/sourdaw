@@ -4,12 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
+import { glutenStore } from '../../../stores/glutenStore';
 import { GLUTEN_PRESETS } from '../../../useCases/glutenPresets';
+import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
 import { GlutenCurveColumn } from '../GlutenCurveColumn';
+import { GlutenPanel } from '../GlutenPanel';
 import { GlutenPresetMenu } from '../GlutenPresetMenu';
 
 // The shared setup stubs the tooltip out; these cases observe the real one.
 vi.unmock('#/components/ui/tooltip');
+vi.mock('../../../useCases/selectGlutenFactoryPreset', () => ({ selectGlutenFactoryPreset: vi.fn() }));
 
 const Tooltips = ({ children }: { children: ReactNode }): ReactElement => (
     <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
@@ -462,6 +467,32 @@ describe('the Gluten preset list', () => {
         await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Gluten presets' })).toBeNull());
         const reopened = openList();
         expect(within(reopened).getByRole('searchbox', { name: 'Search Gluten presets' })).toHaveValue('opto');
+    });
+
+    it('steps Next through every preset in the order All lists them, and back to the first', async () => {
+        const deviceId = 'gluten-walk-device';
+        const putOn = (name: string): void => {
+            glutenStore.set({ [deviceId]: { patch: { ...DEFAULT_PATCH, name }, uiLevel: 1 } });
+        };
+        vi.mocked(selectGlutenFactoryPreset).mockImplementation((_deviceId, presetId) => {
+            putOn(GLUTEN_PRESETS.find((preset) => preset.id === presetId)!.name);
+            return Promise.resolve();
+        });
+        putOn('Bus Glue');
+        render(<GlutenPanel deviceId={deviceId} />, { wrapper: Tooltips });
+        const listed = rowNames(factoryPresets(openList()));
+        const loaded = (): string => glutenStore.value?.[deviceId]?.patch.name ?? '';
+        const walked = [loaded()];
+
+        for (let step = 0; step < listed.length; step += 1) {
+            const from = loaded();
+            fireEvent.click(screen.getByRole('button', { name: 'Next preset' }));
+            await waitFor(() => expect(loaded()).not.toBe(from));
+            walked.push(loaded());
+        }
+
+        expect(listed).toHaveLength(GLUTEN_PRESETS.length);
+        expect(walked).toEqual([...listed, listed[0]]);
     });
 
     it('may grow to 30rem, within the room on screen', () => {
