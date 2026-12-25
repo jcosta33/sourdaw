@@ -219,7 +219,7 @@ function placeGluten(overrides: Record<string, number>): void {
 
 const TOPOLOGIES = ['VCA', 'Opto', 'FET', 'Diode'] as const;
 type ExportCase = { title: string; overrides: Record<string, number> };
-const CASES = TOPOLOGIES.flatMap<ExportCase>((name, topology) => {
+const CASES = TOPOLOGIES.flatMap((name, topology): ExportCase[] => {
     const second = (topology + 1) % TOPOLOGIES.length;
     return [
         { title: `${name} alone`, overrides: { topology } },
