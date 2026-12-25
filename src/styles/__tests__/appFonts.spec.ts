@@ -84,6 +84,12 @@ const uprightFacesOf = (family: string): readonly FontFace[] =>
 
 const isBarlowFile = (face: FontFace): boolean => face.sources.some((source) => BARLOW_FILE.test(source));
 
+const weightStyleKeyOf = (face: FontFace): string => `${face.style} ${face.weights[0]}`;
+
+// Inter and Noto Music files are named `<group>-normal.woff2` or `<group>-italic.woff2`; the group is shared by both styles.
+const fontFileGroupOf = (source: string): string =>
+    (source.split('/').at(-1) ?? source).replace(/-(normal|italic)\.woff2$/u, '');
+
 describe('app fonts', () => {
     it('loads appFonts.css from main.css', () => {
         expect(mainStylesheet).toMatch(/@import\s+'\.\/appFonts\.css';/u);
@@ -155,6 +161,28 @@ describe('app fonts', () => {
         for (const codepoint of COVERED_CODEPOINTS) {
             const covered = familyFaces.some((face) => coversCodepoint(face.unicodeRange, codepoint));
             expect(covered, `U+${codepoint.toString(16).toUpperCase()} has no face`).toBe(true);
+        }
+    });
+
+    it('declares one weight per face and gives every non-Barlow file group the Barlow weight and style pairs', () => {
+        for (const face of faces) {
+            expect(face.weights[0], `${face.sources.join(', ')} declares a weight range`).toBe(face.weights[1]);
+        }
+
+        const barlowPairs = new Set(faces.filter((face) => isBarlowFile(face)).map(weightStyleKeyOf));
+        const pairsByGroup = new Map<string, Set<string>>();
+        for (const face of faces.filter((candidate) => !isBarlowFile(candidate))) {
+            for (const source of face.sources) {
+                const group = fontFileGroupOf(source);
+                const pairs = pairsByGroup.get(group) ?? new Set<string>();
+                pairs.add(weightStyleKeyOf(face));
+                pairsByGroup.set(group, pairs);
+            }
+        }
+
+        expect(pairsByGroup.size).toBeGreaterThan(0);
+        for (const [group, pairs] of pairsByGroup) {
+            expect(Array.from(pairs).sort(), `${group} weight and style pairs`).toEqual(Array.from(barlowPairs).sort());
         }
     });
 });
