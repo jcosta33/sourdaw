@@ -144,6 +144,7 @@ export const schedulerSession = {
         destinationSongSeconds?: number;
         anchorAudioTime: number;
         anchorPosition: number;
+        stagedAudioClipIds?: Set<string>;
     } | null,
     // The audio-clock instant the most recent loop wrap pivoted on (#4784), or
     // `null` when no wrap has happened in this session. For one compensation

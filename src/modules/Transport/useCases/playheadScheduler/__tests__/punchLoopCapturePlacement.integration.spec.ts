@@ -1439,8 +1439,9 @@ describe('punch audio capture loop placement', () => {
             // at 51.16. Beat 8.12 then advances at 60 BPM to 8.16 at sample zero;
             // captured 100 ms latency puts media at 8.06. Earlier PCM keeps its map.
             expect(mediaOrigin).toBeCloseTo(origin, 10);
-            expect(clip.startBeat).toBeCloseTo(route === 'punch' ? 8 : origin, 10);
-            expect(clip.audioOffsetBeats ?? 0).toBeCloseTo(route === 'punch' ? 8 - origin : 0, 10);
+            const expectedStart = route === 'punch' ? 8 : Math.min(origin, 8);
+            expect(clip.startBeat).toBeCloseTo(expectedStart, 10);
+            expect(clip.audioOffsetBeats ?? 0).toBeCloseTo(expectedStart - origin, 10);
             expect(hardware.buffer!.duration).toBeCloseTo(51.4 - firstFrame, 10);
             expectProjectProjection();
             expect(undoHistoryStore.value?.past).toHaveLength(1);
@@ -3925,6 +3926,9 @@ describe('punch audio capture loop placement', () => {
         transportStore.set({ ...transportStore.value!, playheadPosition: 10 });
         toggleRecording();
         await vi.waitFor(() => expect(schedulerSession.worker?.onmessage).toBeTruthy(), { interval: 1 });
+        const firstPassDepth =
+            playheadClockRef.audioTimeSeconds - hardware.zeroFrame / hardware.sampleRate + hardware.latencySeconds;
+        expect(firstPassDepth).toBeCloseTo(0.2, 10);
         await advanceUntil(() => schedulerSession.pendingSeam !== null);
         const plannedSeam = schedulerSession.pendingSeam!.seamAudioTime;
         const first = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
@@ -3964,7 +3968,7 @@ describe('punch audio capture loop placement', () => {
         await stopActiveRecording();
         flushAutomergeStorageWrites();
         expect(lane().takes.find((take) => take.id === first.id)?.endBeat).toBeCloseTo(dyingEndBeat, 10);
-        expect(lane().takes.find((take) => take.id === first.id)?.passDepthSeconds).toBeCloseTo(0.1, 10);
+        expect(lane().takes.find((take) => take.id === first.id)?.passDepthSeconds).toBeCloseTo(firstPassDepth, 10);
         await executeAppAction(
             {
                 type: 'setCompRegion',
@@ -3976,10 +3980,10 @@ describe('punch audio capture loop placement', () => {
             (clip) => clip.regionStartBeat === 10
         )!;
         const firstSourceSeconds = ((selectedFirst.audioOffsetBeats ?? 0) * 60) / 210;
-        expect(firstSourceSeconds).toBeCloseTo(0.1, 10);
+        expect(firstSourceSeconds).toBeCloseTo(firstPassDepth, 10);
         const firstMedia = selectedFirst.audioBufferId && audioBufferCache.get(selectedFirst.audioBufferId);
         expect(firstMedia && firstMedia.getChannelData(0)[Math.round(firstSourceSeconds * hardware.sampleRate)]).toBe(
-            4800
+            Math.round(firstPassDepth * hardware.sampleRate)
         );
         const placedSecond = lane().takes.find((take) => take.id === second.id)!;
         const expectedDepth = editClock - hardware.zeroFrame / hardware.sampleRate + hardware.latencySeconds;
@@ -4070,6 +4074,8 @@ describe('punch audio capture loop placement', () => {
             toggleRecording();
             await vi.waitFor(() => expect(schedulerSession.worker?.onmessage).toBeTruthy(), { interval: 1 });
             const preRollSeconds = playheadClockRef.audioTimeSeconds - hardware.zeroFrame / hardware.sampleRate;
+            const expectedPassDepth = preRollSeconds + hardware.latencySeconds;
+            expect(expectedPassDepth).toBeCloseTo(0.2, 10);
             await advanceUntil(() => schedulerSession.pendingSeam !== null);
             const planned = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
             const endingBeat = playheadClockRef.beat;
@@ -4090,10 +4096,11 @@ describe('punch audio capture loop placement', () => {
             await recordingLifecycle.waitForCommits();
             const committed = lane().takes.find((take) => take.id === planned.id)!;
             expect(committed.endBeat).toBeCloseTo(endingBeat - hardware.latencySeconds * 2, 10);
-            expect(committed.passDepthSeconds).toBeCloseTo(0.1, 10);
-            expect(
-                (committed.endBeat - committed.startBeat) / 2 + committed.passDepthSeconds! + preRollSeconds
-            ).toBeCloseTo(hardware.buffer!.duration, 10);
+            expect(committed.passDepthSeconds).toBeCloseTo(expectedPassDepth, 10);
+            expect((committed.endBeat - committed.startBeat) / 2 + committed.passDepthSeconds!).toBeCloseTo(
+                hardware.buffer!.duration,
+                10
+            );
             expectProjectProjection();
             const raw = getCrdtDoc<Project>('root')!.takeLanes.lanes[0]!.takes.find((take) => take.id === planned.id)!;
             expect(raw).toEqual(committed);
@@ -4283,6 +4290,8 @@ describe('punch audio capture loop placement', () => {
             toggleRecording();
             await vi.waitFor(() => expect(schedulerSession.worker?.onmessage).toBeTruthy(), { interval: 1 });
             const preRollSeconds = playheadClockRef.audioTimeSeconds - hardware.zeroFrame / hardware.sampleRate;
+            const expectedPassDepth = preRollSeconds + hardware.latencySeconds;
+            expect(expectedPassDepth).toBeCloseTo(0.2, 10);
             await advanceUntil(() => schedulerSession.pendingSeam !== null);
             const planned = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
             const intendedEnd = route === 'automatic' ? 11.8 : playheadClockRef.beat;
@@ -4301,8 +4310,11 @@ describe('punch audio capture loop placement', () => {
             release();
             await stopping;
             const committed = lane().takes.find((take) => take.id === planned.id)!;
-            const intendedSourceEnd = 0.1 + (intendedEnd - 10) / 2 + preRollSeconds;
-            const expectedEnd = Math.min(intendedEnd, 10 + ((intendedSourceEnd - 0.1) * completionTempo) / 60);
+            const intendedSourceEnd = expectedPassDepth + (intendedEnd - 10) / 2;
+            const expectedEnd = Math.min(
+                intendedEnd,
+                10 + ((intendedSourceEnd - expectedPassDepth) * completionTempo) / 60
+            );
             expect(committed.endBeat).toBeCloseTo(expectedEnd, 10);
             expect(committed.passSourceEndSeconds).toBeCloseTo(intendedSourceEnd, 10);
             expect(committed.passSourceEndSeconds!).toBeLessThan(hardware.buffer!.duration);
@@ -4323,11 +4335,14 @@ describe('punch audio capture loop placement', () => {
             const terminalFileSeconds =
                 ((selected.audioOffsetBeats ?? 0) * 60) / completionTempo +
                 ((selected.regionEndBeat - selected.regionStartBeat) * 60) / completionTempo;
-            const expectedCompFileEnd = Math.min(intendedSourceEnd, 0.1 + ((intendedEnd - 10) * 60) / completionTempo);
+            const expectedCompFileEnd = Math.min(
+                intendedSourceEnd,
+                expectedPassDepth + ((intendedEnd - 10) * 60) / completionTempo
+            );
             expect(terminalFileSeconds).toBeCloseTo(expectedCompFileEnd, 10);
             expect(Math.round(terminalFileSeconds * hardware.sampleRate) - 1).toBeLessThan(hardware.buffer!.length);
             expect(selected.regionEndBeat).toBeCloseTo(expectedEnd, 10);
-            expect(committed.passDepthSeconds).toBeCloseTo(0.1, 10);
+            expect(committed.passDepthSeconds).toBeCloseTo(expectedPassDepth, 10);
             expectProjectProjection();
             const committedClip = structuredClone(recordedClips()[0]);
             const committedTakes = structuredClone(lane().takes);
@@ -5133,27 +5148,27 @@ describe('punch audio capture loop placement', () => {
         hardware.now = 50.5;
         roll();
         await vi.waitFor(() => expect(schedulerSession.worker).not.toBeNull(), { interval: 1 });
-        expect(playheadClockRef).toMatchObject({ beat: 10, audioTimeSeconds: 50.5 });
+        expect(playheadClockRef).toMatchObject({ beat: 10, audioTimeSeconds: 50.6 });
         await vi.waitFor(() => expect(hardware.now).toBe(50.525), { interval: 1 });
         await advanceUntil(
             () => playheadWrapCountRef.current >= 2 && lane().takes.some((take) => take.sourceOffsetBeats === 2)
         );
         await stopPlayback();
         const second = lane().takes.find((take) => take.sourceOffsetBeats === 2)!;
-        expect(second.passDepthSeconds).toBeCloseTo(2.35, 10);
+        expect(second.passDepthSeconds).toBeCloseTo(2.45, 10);
         const [capturedClip] = recordedClips();
         const mediaOrigin = capturedClip!.startBeat - (capturedClip!.audioOffsetBeats ?? 0);
-        expect(mediaOrigin).toBeCloseTo(9.65, 10);
-        expect(lane().takes.find((take) => take.sourceOffsetBeats === 0)!.passDepthSeconds).toBeCloseTo(0.35, 10);
+        expect(mediaOrigin).toBeCloseTo(9.55, 10);
+        expect(lane().takes.find((take) => take.sourceOffsetBeats === 0)!.passDepthSeconds).toBeCloseTo(0.45, 10);
         await executeAppAction(
             { type: 'setCompRegion', payload: { trackId: TRACK_ID, takeId: second.id, startBeat: 8, endBeat: 12 } },
             { skipUndo: true }
         );
         const selected = resolveClipsWithComping(TRACK_ID, recordedClips()).find((clip) => clip.regionStartBeat === 8)!;
-        expect(selected.audioOffsetBeats).toBeCloseTo(2.35, 10);
+        expect(selected.audioOffsetBeats).toBeCloseTo(2.45, 10);
         const frame = Math.round(selected.audioOffsetBeats! * hardware.sampleRate);
-        expect(frame).toBe(112800);
-        expect(hardware.buffer!.getChannelData(0)[frame]).toBe(112800);
+        expect(frame).toBe(117600);
+        expect(hardware.buffer!.getChannelData(0)[frame]).toBe(117600);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
         expectProjectProjection();
         const takes = structuredClone(lane().takes);
@@ -5178,12 +5193,13 @@ describe('punch audio capture loop placement', () => {
         hardware.now = 50.2;
         releaseRoll();
         await vi.waitFor(() => expect(schedulerSession.worker).not.toBeNull(), { interval: 1 });
-        expect(playheadClockRef).toMatchObject({ beat: 10, audioTimeSeconds: 50.2 });
+        expect(playheadClockRef.beat).toBe(10);
+        expect(playheadClockRef.audioTimeSeconds).toBeCloseTo(50.3, 10);
 
         // startAudioRecording can resolve before worker readiness. Model the
         // worklet's first nonempty block 200 ms after the transport rolls.
-        hardware.zeroFrame = Math.round(50.4 * hardware.sampleRate);
-        hardware.now = 50.6;
+        hardware.zeroFrame = Math.round(50.5 * hardware.sampleRate);
+        hardware.now = 50.7;
         await stopPlayback();
         const [clip] = recordedClips();
         expect(hardware.buffer?.duration).toBeCloseTo(0.2, 10);
@@ -5210,34 +5226,42 @@ describe('punch audio capture loop placement', () => {
             releaseFlush = resolve;
         });
 
-        toggleRecording();
-        await vi.waitFor(() => expect(hardware.rollStarts).toBe(1), { interval: 1 });
-        const oldHoldGeneration = schedulerSession.generation;
+        let successorWorker: typeof schedulerSession.worker = null;
+        try {
+            toggleRecording();
+            await vi.waitFor(() => expect(hardware.rollStarts).toBe(1), { interval: 1 });
+            const oldHoldGeneration = schedulerSession.generation;
 
-        hardware.now = 50.2;
-        const stopped = stopPlayback();
-        const stoppedGeneration = schedulerSession.generation;
-        expect(stoppedGeneration).toBeGreaterThan(oldHoldGeneration);
-        expect(hardware.flushes).toBe(1);
+            hardware.now = 50.2;
+            const stopped = stopPlayback();
+            const stoppedGeneration = schedulerSession.generation;
+            expect(stoppedGeneration).toBeGreaterThan(oldHoldGeneration);
+            expect(hardware.flushes).toBe(1);
 
-        hardware.rollGate = null;
-        hardware.now = 50.22;
-        await startPlayback();
-        const successorGeneration = schedulerSession.generation;
-        const successorWorker = schedulerSession.worker;
-        expect(successorGeneration).toBeGreaterThan(stoppedGeneration);
-        expect(successorWorker).not.toBeNull();
-        expect(playheadClockRef).toMatchObject({ beat: 8, audioTimeSeconds: 50.22 });
+            hardware.rollGate = null;
+            hardware.now = 50.22;
+            await startPlayback();
+            const successorGeneration = schedulerSession.generation;
+            successorWorker = schedulerSession.worker;
+            expect(successorGeneration).toBeGreaterThan(stoppedGeneration);
+            expect(successorWorker).not.toBeNull();
+            expect(playheadClockRef.beat).toBe(8);
+            expect(playheadClockRef.audioTimeSeconds).toBeCloseTo(50.32, 10);
 
-        releaseOldRoll();
-        await vi.waitFor(() => expect(hardware.now).toBeCloseTo(50.222, 10), { interval: 1 });
-        expect(schedulerSession.generation).toBe(successorGeneration);
-        expect(schedulerSession.worker).toBe(successorWorker);
-        expect(transportStore.value?.isPlaying).toBe(true);
-        expect(playheadClockRef).toMatchObject({ beat: 8, audioTimeSeconds: 50.22 });
+            releaseOldRoll();
+            await vi.waitFor(() => expect(hardware.now).toBeCloseTo(50.222, 10), { interval: 1 });
+            expect(schedulerSession.generation).toBe(successorGeneration);
+            expect(schedulerSession.worker).toBe(successorWorker);
+            expect(transportStore.value?.isPlaying).toBe(true);
+            expect(playheadClockRef.beat).toBe(8);
+            expect(playheadClockRef.audioTimeSeconds).toBeCloseTo(50.32, 10);
 
-        releaseFlush();
-        await stopped;
+            releaseFlush();
+            await stopped;
+        } finally {
+            releaseOldRoll();
+            releaseFlush();
+        }
 
         const [capturedClip] = recordedClips();
         expect(capturedClip?.startBeat).toBeCloseTo(7.4, 10);
