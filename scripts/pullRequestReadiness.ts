@@ -1,5 +1,12 @@
-import { AUTHOR_BOT_NODE_ID, REQUIRED_BASE_BRANCH } from './githubAppIdentity.ts';
-import { fail, PR_STATE, type GuardFailureReceipt, type LaneAdoption, type LaneAdoptionIntent } from './prContract.ts';
+import { AUTHOR_BOT_NODE_ID, REQUIRED_BASE_BRANCH, REQUIRED_REPOSITORY } from './githubAppIdentity.ts';
+import {
+    fail,
+    isLaneBranch,
+    PR_STATE,
+    type GuardFailureReceipt,
+    type LaneAdoption,
+    type LaneAdoptionIntent,
+} from './prContract.ts';
 
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/;
 
@@ -140,9 +147,19 @@ export function parseBranchPullRequests(
             fail('branch pull-request query returned a malformed row');
         }
         const { head, base } = row;
-        const headRepo = isPlainRecord(head.repo) ? head.repo.full_name : undefined;
-        const baseRepo = isPlainRecord(base) && isPlainRecord(base.repo) ? base.repo.full_name : undefined;
-        if (head.ref !== branch || headRepo !== repository || baseRepo !== repository || !isPlainRecord(base)) {
+        if (head.ref !== branch || head.repo === null) {
+            continue;
+        }
+        if (
+            !isPlainRecord(head.repo) ||
+            typeof head.repo.full_name !== 'string' ||
+            !isPlainRecord(base) ||
+            !isPlainRecord(base.repo) ||
+            typeof base.repo.full_name !== 'string'
+        ) {
+            fail('branch pull-request row has invalid repository metadata');
+        }
+        if (head.repo.full_name !== repository || base.repo.full_name !== repository) {
             continue;
         }
         matches.push(parseMatchingBranchPullRequestRow(row, head, base, head.ref));
@@ -242,20 +259,33 @@ export function assertMarkedPullRequestReady(
 
 function assertReadyAdoptionCustody(input: ReadyTransitionInput, pr: BranchPullRequestReadiness): void {
     const { lane, headSha, port } = input;
+    if (!isLaneBranch(lane.branch)) {
+        return;
+    }
     const adoption = port.adoptionRecord?.(lane.branch);
     const adoptionIntent = port.adoptionIntent?.(lane.branch);
     if (adoption === undefined && adoptionIntent !== undefined) {
         fail('orphaned adoption publication intent');
     }
-    if (
-        adoption !== undefined &&
-        (adoption.lanePath !== lane.path ||
-            adoption.pullRequest.branch !== lane.branch ||
-            adoption.pullRequest.number !== pr.number ||
-            adoption.pullRequest.id !== pr.id ||
-            adoption.pullRequest.base !== pr.baseRefName ||
-            (adoptionIntent !== undefined && adoptionIntent.head !== headSha))
-    ) {
+    if (adoption === undefined) {
+        return;
+    }
+    const custodyMismatch =
+        adoption.lanePath !== lane.path ||
+        adoption.pullRequest.branch !== lane.branch ||
+        adoption.pullRequest.repository !== REQUIRED_REPOSITORY ||
+        adoption.pullRequest.authorId !== AUTHOR_BOT_NODE_ID ||
+        adoption.pullRequest.number !== pr.number ||
+        adoption.pullRequest.id !== pr.id ||
+        adoption.pullRequest.base !== pr.baseRefName;
+    let headMismatch = headSha !== adoption.pullRequest.head;
+    if (adoptionIntent !== undefined) {
+        headMismatch =
+            adoptionIntent.nonce !== adoption.nonce ||
+            adoptionIntent.oldHead !== adoption.pullRequest.head ||
+            adoptionIntent.head !== headSha;
+    }
+    if (custodyMismatch || headMismatch) {
         fail('adopted pull request custody does not match the ready target');
     }
 }
@@ -284,7 +314,7 @@ function assertReadyPreconditions(input: ReadyTransitionInput): {
     const comparisonHead = stack?.head ?? baseSha;
     const expectedBase = stack?.branch ?? REQUIRED_BASE_BRANCH;
     if (port.aheadBehind(lane.path, comparisonHead, headSha).ahead < 1) {
-        fail('lane must be ahead of origin/main');
+        fail(`lane must be ahead of ${stack === undefined ? 'origin/main' : stack.branch}`);
     }
     const remoteRead = port.remoteBranchSha(lane.branch);
     if (remoteRead.kind === 'unreadable') {
@@ -327,10 +357,7 @@ export function executePullRequestReadyTransition(input: ReadyTransitionInput): 
     if (port.baseSha() !== baseSha) {
         fail('origin/main changed after its permission-scoped token was minted');
     }
-    if (
-        stack !== undefined &&
-        JSON.stringify(port.stackBase?.(lane.path, lane.branch, headSha, baseSha)) !== JSON.stringify(stack)
-    ) {
+    if (JSON.stringify(port.stackBase?.(lane.path, lane.branch, headSha, baseSha)) !== JSON.stringify(stack)) {
         fail('stack parent changed before marking pull request ready; reconcile and retry');
     }
     const marked = markPullRequestReady(pr.id, pr.number);

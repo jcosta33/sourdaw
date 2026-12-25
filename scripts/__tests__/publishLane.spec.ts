@@ -6459,6 +6459,9 @@ describe('draft-to-ready transition (--ready)', () => {
                 baseRefName: 'main',
             },
         });
+        legacy.port.adoptionRecord = () => {
+            throw new Error('invalid adopted branch');
+        };
         expect(readyLanePullRequest(undefined, legacy.port)).toBe(77);
 
         const foreignLegacy = readyPort({
@@ -6467,6 +6470,9 @@ describe('draft-to-ready transition (--ready)', () => {
             existing: 77,
             rows: [readinessRow({ headRefName: LEGACY_BRANCH, authorNodeId: 'BOT_foreign', authorLogin: 'other' })],
         });
+        foreignLegacy.port.adoptionRecord = () => {
+            throw new Error('invalid adopted branch');
+        };
         expect(() => readyLanePullRequest(undefined, foreignLegacy.port)).toThrow(/other \(Bot:BOT_foreign\)/);
     });
 
@@ -6514,6 +6520,7 @@ describe('draft-to-ready transition (--ready)', () => {
     it('wires shellPort REST and GraphQL readiness commands through the author GH_TOKEN', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-shell-ready-'));
         const ghLog = join(root, 'gh-calls.jsonl');
+        const graphqlErrorFile = join(root, 'graphql-error');
         const fakeGh = join(root, 'gh');
         const session = createGhSession('ghs_author_token', { PATH: process.env.PATH });
         try {
@@ -6521,13 +6528,15 @@ describe('draft-to-ready transition (--ready)', () => {
                 fakeGh,
                 [
                     '#!/usr/bin/env node',
-                    "import { appendFileSync } from 'node:fs';",
+                    "import { appendFileSync, existsSync } from 'node:fs';",
                     'const args = process.argv.slice(2);',
                     `appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
                     "if (args[0] === 'api' && args[1] === '--paginate') {",
                     `    console.log(JSON.stringify([[{ number: 77, node_id: ${JSON.stringify(READY_PR_ID)}, state: 'open', draft: true, merged_at: null, user: { node_id: ${JSON.stringify(AUTHOR_BOT_NODE_ID)}, type: 'Bot', login: 'hplovecraft208[bot]' }, head: { ref: 'agent/12/work', sha: ${JSON.stringify(READY_HEAD)}, repo: { full_name: 'jcosta33/sourdaw' } }, base: { ref: 'main', repo: { full_name: 'jcosta33/sourdaw' } } }]]));`,
                     "} else if (args[0] === 'api' && args[1] === 'graphql') {",
-                    `    console.log(JSON.stringify({ data: { markPullRequestReadyForReview: { pullRequest: { id: ${JSON.stringify(READY_PR_ID)}, number: 77, state: 'OPEN', isDraft: false, headRefName: 'agent/12/work', headRefOid: ${JSON.stringify(READY_HEAD)}, baseRefName: 'main' } } } }));`,
+                    `    const payload = { data: { markPullRequestReadyForReview: { pullRequest: { id: ${JSON.stringify(READY_PR_ID)}, number: 77, state: 'OPEN', isDraft: false, headRefName: 'agent/12/work', headRefOid: ${JSON.stringify(READY_HEAD)}, baseRefName: 'main' } } } };`,
+                    `    if (existsSync(${JSON.stringify(graphqlErrorFile)})) { payload.errors = [{ message: 'boom' }]; }`,
+                    '    console.log(JSON.stringify(payload));',
                     '} else { process.exit(1); }',
                     '',
                 ].join('\n')
@@ -6568,6 +6577,8 @@ describe('draft-to-ready transition (--ready)', () => {
                     `pullRequestId=${READY_PR_ID}`,
                 ],
             });
+            writeFileSync(graphqlErrorFile, '1');
+            expect(() => port.markPullRequestReady?.(READY_PR_ID, 77)).toThrow(/invalid GraphQL envelope/);
         } finally {
             session.dispose();
             rmSync(root, { recursive: true, force: true });
@@ -6582,6 +6593,7 @@ describe('draft-to-ready transition (--ready)', () => {
         const pushLog = join(fixtureRoot, 'push.log');
         const prWriteLog = join(fixtureRoot, 'pr-write.log');
         const readyLog = join(fixtureRoot, 'ready.log');
+        const ghCallsLog = join(fixtureRoot, 'gh-calls.jsonl');
         const stateFile = join(fixtureRoot, 'draft-state.json');
         try {
             initializeRepository(primary);
@@ -6672,9 +6684,11 @@ describe('draft-to-ready transition (--ready)', () => {
                     'const args = process.argv.slice(2);',
                     "if (args[0] === 'repo') console.log('jcosta33/sourdaw');",
                     "else if (args[0] === 'api' && args[1] === '--paginate') {",
+                    `    appendFileSync(${JSON.stringify(ghCallsLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
                     `    const state = JSON.parse(readFileSync(${JSON.stringify(stateFile)}, 'utf8'));`,
                     `    console.log(JSON.stringify([[{ number: 91, node_id: ${JSON.stringify(READY_PR_ID)}, state: 'open', draft: state.draft, merged_at: null, user: { node_id: ${JSON.stringify(AUTHOR_BOT_NODE_ID)}, type: 'Bot', login: 'hplovecraft208[bot]' }, head: { ref: 'fix/12/ready-lane', sha: ${JSON.stringify(authorizedHead)}, repo: { full_name: 'jcosta33/sourdaw' } }, base: { ref: 'main', repo: { full_name: 'jcosta33/sourdaw' } } }]]));`,
                     "} else if (args[0] === 'api' && args[1] === 'graphql') {",
+                    `    appendFileSync(${JSON.stringify(ghCallsLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
                     `    appendFileSync(${JSON.stringify(readyLog)}, JSON.stringify(args) + '\\n');`,
                     `    writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify({ draft: false }));`,
                     `    console.log(JSON.stringify({ data: { markPullRequestReadyForReview: { pullRequest: { id: ${JSON.stringify(READY_PR_ID)}, number: 91, state: 'OPEN', isDraft: false, headRefName: 'fix/12/ready-lane', headRefOid: ${JSON.stringify(authorizedHead)}, baseRefName: 'main' } } } }));`,
@@ -6701,6 +6715,31 @@ describe('draft-to-ready transition (--ready)', () => {
             expect(existsSync(pushLog)).toBe(false);
             expect(existsSync(prWriteLog)).toBe(false);
             expect(readFileSync(readyLog, 'utf8').trim().split('\n')).toHaveLength(1);
+            const ghCalls: unknown[] = readFileSync(ghCallsLog, 'utf8')
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line));
+            const restArgs = [
+                'api',
+                '--paginate',
+                '--slurp',
+                'repos/jcosta33/sourdaw/pulls?state=all&head=jcosta33%3Afix%2F12%2Fready-lane&per_page=100',
+            ];
+            expect(ghCalls).toEqual([
+                { token: 'ghs_minted', args: restArgs },
+                {
+                    token: 'ghs_minted',
+                    args: [
+                        'api',
+                        'graphql',
+                        '-f',
+                        `query=${MARK_PULL_REQUEST_READY_MUTATION}`,
+                        '-f',
+                        `pullRequestId=${READY_PR_ID}`,
+                    ],
+                },
+                { token: 'ghs_minted', args: restArgs },
+            ]);
         } finally {
             rmSync(fixtureRoot, { recursive: true, force: true });
         }

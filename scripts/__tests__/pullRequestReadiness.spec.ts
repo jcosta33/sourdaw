@@ -85,7 +85,7 @@ function makeAdoption(overrides: Partial<LaneAdoption> = {}): LaneAdoption {
         model: 'glm-5.3',
         sourceCommit: BASE_SHA,
         nonce: '11111111-1111-4111-8111-111111111111',
-        createdAt: '2026-12-25T00:00:00Z',
+        createdAt: '2026-12-25T00:00:00.000Z',
         ...overrides,
     };
 }
@@ -177,6 +177,10 @@ describe('branchPullRequestsArgs and parseBranchPullRequests', () => {
         ['non-array page element', [{}]],
         ['non-object row', [[null]]],
         ['missing head ref', [[{ head: {} }]]],
+        ['malformed head.repo object on match', [[rawRow({ head: { ref: BRANCH, sha: HEAD_SHA, repo: {} } })]]],
+        ['malformed head.repo scalar on match', [[rawRow({ head: { ref: BRANCH, sha: HEAD_SHA, repo: 123 } })]]],
+        ['malformed base object on match', [[rawRow({ base: null })]]],
+        ['malformed base.repo on match', [[rawRow({ base: { ref: REQUIRED_BASE_BRANCH, repo: {} } })]]],
         ['invalid state on match', [[rawRow({ state: 'merged' })]]],
         ['non-boolean draft on match', [[rawRow({ draft: 'yes' })]]],
         ['invalid merged_at on match', [[rawRow({ merged_at: 123 })]]],
@@ -375,6 +379,79 @@ describe('executePullRequestReadyTransition', () => {
                 }).port
             )
         ).toThrow(/custody does not match/);
+        expect(
+            runTransition(
+                makePort({
+                    adoptionRecord: () =>
+                        makeAdoption({ pullRequest: { ...makeAdoption().pullRequest, head: HEAD_SHA } }),
+                    adoptionIntent: () => undefined,
+                }).port
+            )
+        ).toBe(42);
+        expect(() =>
+            runTransition(
+                makePort({
+                    adoptionRecord: () => makeAdoption(),
+                    adoptionIntent: () => undefined,
+                }).port
+            )
+        ).toThrow(/custody does not match/);
+        expect(() =>
+            runTransition(
+                makePort({
+                    adoptionRecord: () => makeAdoption(),
+                    adoptionIntent: () => ({ ...intent, nonce: '22222222-2222-4222-8222-222222222222' }),
+                }).port
+            )
+        ).toThrow(/custody does not match/);
+        expect(() =>
+            runTransition(
+                makePort({
+                    adoptionRecord: () => makeAdoption(),
+                    adoptionIntent: () => ({ ...intent, oldHead: HEAD_SHA }),
+                }).port
+            )
+        ).toThrow(/custody does not match/);
+        expect(() =>
+            runTransition(
+                makePort({
+                    adoptionRecord: () =>
+                        makeAdoption({ pullRequest: { ...makeAdoption().pullRequest, repository: 'other/repo' } }),
+                    adoptionIntent: () => intent,
+                }).port
+            )
+        ).toThrow(/custody does not match/);
+        expect(() =>
+            runTransition(
+                makePort({
+                    adoptionRecord: () =>
+                        makeAdoption({ pullRequest: { ...makeAdoption().pullRequest, authorId: OTHER_BOT } }),
+                    adoptionIntent: () => intent,
+                }).port
+            )
+        ).toThrow(/custody does not match/);
+        const legacyPort = makePort({
+            readBranchPullRequests: () => [readyRow({ headRefName: 'hotfix/legacy-branch' })],
+            markPullRequestReady: (id, number) => markedPr({ id, number, headRefName: 'hotfix/legacy-branch' }),
+            adoptionRecord: () => {
+                throw new Error('invalid adopted branch');
+            },
+            adoptionIntent: () => {
+                throw new Error('invalid adopted branch');
+            },
+        });
+        expect(
+            executePullRequestReadyTransition({
+                lane: { path: '/repo/.agents/worktrees/legacy', branch: 'hotfix/legacy-branch' },
+                headSha: HEAD_SHA,
+                baseSha: BASE_SHA,
+                laneName: 'legacy',
+                port: legacyPort.port,
+                dirtyFailureMessage: 'has uncommitted changes',
+                objectStoreRewritesMessage: (branch, rewrites) =>
+                    `rewrites on ${branch}: grafts=${rewrites.graftsFile ?? 'none'} replace=${rewrites.replaceRefs}`,
+            })
+        ).toBe(42);
 
         let headReads = 0;
         expect(() =>
@@ -383,6 +460,21 @@ describe('executePullRequestReadyTransition', () => {
         let dirtyReads = 0;
         expect(() => runTransition(makePort({ dirty: () => ++dirtyReads > 1 }).port)).toThrow(/changed before marking/);
         expect(() => runTransition(makePort({ baseSha: () => OTHER_SHA }).port)).toThrow(/origin\/main changed/);
+        expect(() =>
+            runTransition(
+                makePort({
+                    aheadBehind: () => ({ ahead: 0, behind: 1 }),
+                    readBranchPullRequests: () => [readyRow({ baseRefName: 'feat/parent' })],
+                    stackBase: () => ({
+                        branch: 'feat/parent',
+                        head: BASE_SHA,
+                        parentNumber: 9,
+                        parentState: 'OPEN',
+                        parentHead: BASE_SHA,
+                    }),
+                }).port
+            )
+        ).toThrow(/lane must be ahead of feat\/parent/);
         let stackReads = 0;
         expect(() =>
             runTransition(
@@ -395,6 +487,26 @@ describe('executePullRequestReadyTransition', () => {
                         parentState: 'OPEN',
                         parentHead: BASE_SHA,
                     }),
+                }).port
+            )
+        ).toThrow(/stack parent changed/);
+        let appearedReads = 0;
+        expect(() =>
+            runTransition(
+                makePort({
+                    stackBase: () => {
+                        appearedReads += 1;
+                        if (appearedReads === 1) {
+                            return undefined;
+                        }
+                        return {
+                            branch: 'feat/parent',
+                            head: BASE_SHA,
+                            parentNumber: 9,
+                            parentState: 'OPEN',
+                            parentHead: BASE_SHA,
+                        };
+                    },
                 }).port
             )
         ).toThrow(/stack parent changed/);
