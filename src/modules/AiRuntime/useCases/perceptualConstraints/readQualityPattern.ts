@@ -92,10 +92,10 @@ function buildQualityPattern(): QualityPattern {
         String.raw`${LIST_JOIN}(?:(?<object>${OBJECT_MEMBERS}|${CONTINUATION_OBJECT_CHARACTER}+?)\s+)?${FROM}${preventedWords}${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}${JOINED_CLAUSE_END}`,
         'dyiu'
     );
-    const descriptorOf = (candidate: string): string | undefined => {
+    function descriptorOf(candidate: string): string | undefined {
         const normalized = normalizePhrase(candidate.replaceAll('-', ' '));
         return entries.find((entry) => entry.term.replaceAll('-', ' ') === normalized)?.descriptor;
-    };
+    }
     return {
         terms,
         pattern,

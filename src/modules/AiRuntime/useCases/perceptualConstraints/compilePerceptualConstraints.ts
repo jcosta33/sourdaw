@@ -1,5 +1,3 @@
-import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
-
 import {
     type PerceptualConstraintReading,
     type PerceptualConstraintScope,
@@ -10,19 +8,14 @@ import { unionPerceptualConstraintReadings } from '../../transformers/unionPerce
 import { maskTrackReferences } from '../maskTrackReferences';
 
 import {
-    AS,
     CLAUSE_END,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     FROM,
-    holdingKeep,
-    IN_CLAUSE_CHARACTER,
     JOINED_CLAUSE_END,
-    KEEP,
     KEEP_VERBS,
     LEAVE_VERB,
     LEFT_STATE,
-    LINKING_VERB,
     LIST_JOIN,
     LOW_END,
     MASK_GLYPH,
@@ -31,34 +24,26 @@ import {
     NO,
     NOT_PERMITTED,
     OBJECT_LIST,
-    OBJECT_MEMBER,
-    OBJECT_MEMBERS,
     OBJECT_PREPOSITION,
     ROLE_WORD,
     ROLE_WORDS,
     SAME_CLAUSE_CHARACTER,
     STOP_VERB,
-    TERM_JOIN,
     THE,
     TO,
-    WORD_CHARACTER,
 } from './constraintClauseWords';
 import {
     CHANGE_NOUN,
-    DIRECTION,
     directionConstraintIds,
     DYNAMIC_TERM,
     FAMILY_IDS,
     LOW_END_HOLDING_VERB,
     type MeasuredConstraintId,
     QUALITY_OF,
-    UNMEASURED_COMPARATIVE,
-    WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
 import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { normalizeObjectText } from './normalizeObjectText';
-import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
