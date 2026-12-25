@@ -84,7 +84,7 @@ const RELATIVE_HEDGE_WORDS: ReadonlySet<string> = new Set(['additional', 'anothe
 
 /** Approximation hedges that may stand between a landing connector or "to" and its figure. */
 const LANDING_HEDGE_WORDS: ReadonlySet<string> = new Set(
-    [...REACH_HEDGE_WORDS].filter((word) => !RELATIVE_HEDGE_WORDS.has(word))
+    Array.from(REACH_HEDGE_WORDS).filter((word) => !RELATIVE_HEDGE_WORDS.has(word))
 );
 
 /** Hedges allowed between "to" and a numeric percent target ("to no more than 60%", "to near 60%"). */
@@ -208,34 +208,40 @@ function isFollowedByToPercent(maskedScope: string, afterWordStart: number): boo
 }
 
 /**
+ * Whether the words after a candidate change word form a non-delta continuation: a percent
+ * destination ("down to <percent>", "up to <percent>") or a mixing placement idiom
+ * ("up front"/"up-front", "up in the mix", "cut through"/"cut-through").
+ */
+function isNonDeltaContinuation(maskedScope: string, word: string, afterWordStart: number): boolean {
+    if ((word === 'down' || word === 'up') && isFollowedByToPercent(maskedScope, afterWordStart)) {
+        return true;
+    }
+    const afterWord = maskedScope.slice(afterWordStart);
+    if (word === 'up' && /^(?:[\s-]+front|\s+in\s+the\s+mix)\b/iu.test(afterWord)) {
+        return true;
+    }
+    return word === 'cut' && /^[\s-]+through\b/iu.test(afterWord);
+}
+
+/**
  * Whether a non-comparative change word follows the unit directly ("5% down", "10% extra").
  * Landing-sensitive words ("up", "cut") yield when governed by a landing or source connector
  * across approximation hedges only ("to roughly 60% cut through the mix", "to about 60% up in
- * the mix"), and non-delta phrasal continuations ("down to <percent>", "up to <percent>",
- * "up front"/"up-front", "up in the mix", "cut through"/"cut-through") are excluded.
+ * the mix"), and non-delta phrasal continuations are excluded.
  */
 function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
-    const rest = maskedScope.slice(unitEnd);
-    const match = FOLLOWING_WORD_PATTERN.exec(rest);
-    const word = match?.[1]?.toLowerCase() ?? '';
+    const match = FOLLOWING_WORD_PATTERN.exec(maskedScope.slice(unitEnd));
+    if (match === null) {
+        return false;
+    }
+    const word = (match[1] ?? '').toLowerCase();
     if (!AFTER_UNIT_CHANGE_WORDS.has(word)) {
         return false;
     }
     if (LANDING_SENSITIVE_AFTER_UNIT_WORDS.has(word) && isGovernedByLanding(maskedScope, number)) {
         return false;
     }
-    const afterWordStart = unitEnd + (match?.[0] ?? '').length;
-    const afterWord = maskedScope.slice(afterWordStart);
-    if ((word === 'down' || word === 'up') && isFollowedByToPercent(maskedScope, afterWordStart)) {
-        return false;
-    }
-    if (word === 'up' && /^(?:[\s-]+front|\s+in\s+the\s+mix)\b/iu.test(afterWord)) {
-        return false;
-    }
-    if (word === 'cut' && /^[\s-]+through\b/iu.test(afterWord)) {
-        return false;
-    }
-    return true;
+    return !isNonDeltaContinuation(maskedScope, word, unitEnd + match[0].length);
 }
 
 /** A typographic apostrophe reads as the straight one. */
