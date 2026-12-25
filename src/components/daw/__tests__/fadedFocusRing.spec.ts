@@ -6,7 +6,13 @@ import { describe, expect, it } from 'vitest';
 
 // The focus colour reaches 3:1 on the dark surfaces only at full strength (docs/design-system.md), so a ring or
 // outline drawn in it takes no opacity. A variant such as focus-visible: sits before the match and hides nothing.
-const FADED_FOCUS_PATTERN = /(?<![\w-])(?:ring|outline)-(?:border-focus|ring)\/\d+/u;
+const FOCUS_UTILITY = String.raw`(?:ring|inset-ring|outline)`;
+const FOCUS_TOKEN = String.raw`(?:border-focus|ring)`;
+// The theme name (ring-ring) or the CSS variable behind it, as ring-(--color-ring) or ring-[var(--color-ring)].
+const FOCUS_COLOUR = String.raw`(?:${FOCUS_TOKEN}|\(--color-${FOCUS_TOKEN}\)|\[var\(--color-${FOCUS_TOKEN}\)\])`;
+// A number other than the full-strength 100, or a bracketed or variable value.
+const OPACITY_MODIFIER = String.raw`\/(?:(?!100(?![\d.]))\d+(?:\.\d+)?|\[[^\]]+\]|\([^)]+\))`;
+const FADED_FOCUS_PATTERN = new RegExp(String.raw`(?<![\w-])${FOCUS_UTILITY}-${FOCUS_COLOUR}${OPACITY_MODIFIER}`, 'u');
 
 const SRC_ROOT = join(import.meta.dirname, '..', '..', '..');
 const REPO_ROOT = join(SRC_ROOT, '..');
@@ -55,16 +61,30 @@ describe('focus rings and outlines', () => {
         'focus:ring-ring/50',
         'peer-focus-visible:ring-ring/50',
         'group-focus-within/row:outline-border-focus/70',
+        'inset-ring-ring/50',
+        'ring-(--color-ring)/50',
+        'outline-(--color-border-focus)/50',
+        'ring-[var(--color-border-focus)]/50',
+        'ring-ring/[0.5]',
+        'ring-ring/(--fade)',
     ])('detects %s as faded', (className) => {
         expect(FADED_FOCUS_PATTERN.test(`className="${className}"`)).toBe(true);
     });
 
-    it.each(['bg-ring/40', 'ring-border-focus', 'focus-visible:ring-ring', 'border-border-focus/70'])(
-        'lets %s pass',
-        (className) => {
-            expect(FADED_FOCUS_PATTERN.test(`className="${className}"`)).toBe(false);
-        }
-    );
+    it.each([
+        'bg-ring/40',
+        'ring-lit/40',
+        'ring-border-focus',
+        'ring-ring',
+        'inset-ring-ring',
+        'ring-(--color-ring)',
+        'ring-[var(--color-ring)]',
+        'ring-ring/100',
+        'focus-visible:ring-ring',
+        'border-border-focus/70',
+    ])('lets %s pass', (className) => {
+        expect(FADED_FOCUS_PATTERN.test(`className="${className}"`)).toBe(false);
+    });
 
     it('finds no product line that draws a faded focus ring or outline', () => {
         const files = ringOrOutlineFiles();
