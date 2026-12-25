@@ -119,9 +119,9 @@ describe('ChordTimelinePicker', () => {
         render(<Harness />);
         open();
 
-        fireEvent.mouseDown(screen.getByRole('menu'));
+        fireEvent.mouseDown(screen.getByRole('menu', { name: 'Choose a chord' }));
 
-        expect(screen.getByRole('menu')).toBeInTheDocument();
+        expect(screen.getByRole('menu', { name: 'Choose a chord' })).toBeInTheDocument();
     });
 
     it('stays open for a Tab from one of its chords to the next', () => {

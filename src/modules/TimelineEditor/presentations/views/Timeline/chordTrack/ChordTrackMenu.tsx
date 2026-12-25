@@ -273,6 +273,7 @@ export const ChordPickerPopover = ({
             className
         )}
         role="menu"
+        aria-label="Choose a chord"
         // A press between the chords keeps the focus on the picker, which would else close.
         tabIndex={-1}
     >
