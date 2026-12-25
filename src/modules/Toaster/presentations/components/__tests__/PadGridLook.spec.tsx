@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { type ReactElement } from 'react';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
@@ -217,7 +218,7 @@ describe("a pad's stylesheet rules", () => {
         // The frame is a pseudo-element of the pad, so the pad itself has to match what comes before `::after`.
         expect(pad(0).matches(struckShadow)).toBe(true);
         // A utility beats a component rule, and an `overflow-*` one would cut off the high-contrast frame.
-        expect([...pad(0).classList].filter((name) => /(?:^|:|!)overflow-/u.test(name))).toEqual([]);
+        expect(Array.from(pad(0).classList).filter((name) => /(?:^|:|!)overflow-/u.test(name))).toEqual([]);
     });
 });
 
@@ -235,7 +236,7 @@ describe("a pad's words", () => {
         render(grid({ 0: { name: 'Woodblock' }, 1: { name: 'Supercalifragilistic' } }));
 
         const name = pad(0).querySelector('[data-pad-name]');
-        expect([...(name?.childNodes ?? [])].map((node) => node.textContent || node.nodeName)).toEqual([
+        expect(Array.from(name?.childNodes ?? [], (node) => node.textContent || node.nodeName)).toEqual([
             'Wood',
             'WBR',
             'block',
