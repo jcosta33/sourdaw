@@ -1259,39 +1259,54 @@ for (const [file, parsed] of [
     }
 }
 const compositeActionsDir = `${process.env.REPO_ROOT}/.github/actions`;
-const compositeActionEntries = readdirSync(compositeActionsDir, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name)
-);
 const compositeActions = new Map();
-for (const entry of compositeActionEntries) {
-    if (!entry.isDirectory()) {
-        continue;
+const visitCompositeActions = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const fullPath = `${dir}/${entry.name}`;
+        const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+            if (entry.name === 'node_modules') {
+                continue;
+            }
+            visitCompositeActions(fullPath, relPath);
+            continue;
+        }
+        if (!entry.isFile() || (entry.name !== 'action.yml' && entry.name !== 'action.yaml')) {
+            continue;
+        }
+        const parsedAction = relPath === 'setup-pnpm/action.yml' ? setupPnpmAction : parse(readFileSync(fullPath, 'utf8'));
+        compositeActions.set(relPath, parsedAction);
     }
-    const actionPath = `${compositeActionsDir}/${entry.name}/action.yml`;
-    if (!existsSync(actionPath)) {
-        continue;
-    }
-    const parsedAction =
-        entry.name === 'setup-pnpm' ? setupPnpmAction : parse(readFileSync(actionPath, 'utf8'));
-    compositeActions.set(entry.name, parsedAction);
-}
-const loadedSetupPnpmAction = compositeActions.get('setup-pnpm');
+};
+visitCompositeActions(compositeActionsDir, '');
+const loadedSetupPnpmAction = compositeActions.get('setup-pnpm/action.yml');
 expect(
     loadedSetupPnpmAction?.runs?.using === 'composite' &&
         Array.isArray(loadedSetupPnpmAction?.runs?.steps) &&
         loadedSetupPnpmAction.runs.steps.length > 0,
     '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
 );
-for (const [name, action] of compositeActions) {
-    if (name !== 'setup-pnpm' && action?.runs?.using !== 'composite' && action?.runs?.steps === undefined) {
+for (const [key, action] of compositeActions) {
+    const actionLabel = `.github/actions/${key}`;
+    if (action === null || typeof action !== 'object' || Array.isArray(action)) {
+        expect(false, `${actionLabel} must be a mapping`);
         continue;
     }
-    const actionLabel = `.github/actions/${name}/action.yml`;
-    expect(Array.isArray(action?.runs?.steps), `${actionLabel} must define a steps array`);
-    for (const [index, step] of (action?.runs?.steps ?? []).entries()) {
-        const stepLabel = step?.name ?? step?.id ?? step?.uses ?? '<unnamed>';
+    if (key !== 'setup-pnpm/action.yml' && action?.runs?.using !== 'composite' && action?.runs?.steps === undefined) {
+        continue;
+    }
+    if (!Array.isArray(action?.runs?.steps)) {
+        expect(false, `${actionLabel} must define a steps array`);
+        continue;
+    }
+    for (const [index, step] of action.runs.steps.entries()) {
+        if (step === null || typeof step !== 'object' || Array.isArray(step)) {
+            expect(false, `${actionLabel} step ${index} must be a mapping`);
+            continue;
+        }
+        const stepLabel = step.name ?? step.id ?? step.uses ?? '<unnamed>';
         expect(
-            step?.['continue-on-error'] === undefined,
+            step['continue-on-error'] === undefined,
             `${actionLabel} step ${index} (${stepLabel}) must not continue on error, which would report the step green whatever it ran`
         );
     }

@@ -532,22 +532,32 @@ function loadWorkflow(fileName: string): { document: ReturnType<typeof parseDocu
 function loadCompositeActions(rootDir: string): Record<string, UnknownRecord> {
     const actionsDir = join(rootDir, '.github/actions');
     const actions: Record<string, UnknownRecord> = {};
-    for (const entry of readdirSync(actionsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        if (!entry.isDirectory()) {
-            continue;
+    const visit = (dir: string, prefix: string): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+            const fullPath = join(dir, entry.name);
+            const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+            if (entry.isDirectory()) {
+                if (entry.name === 'node_modules') {
+                    continue;
+                }
+                visit(fullPath, relPath);
+                continue;
+            }
+            if (!entry.isFile() || (entry.name !== 'action.yml' && entry.name !== 'action.yaml')) {
+                continue;
+            }
+            const label = `.github/actions/${relPath}`;
+            const document = parseDocument(readFileSync(fullPath, 'utf8'));
+            if (document.errors.length > 0) {
+                throw new Error(
+                    `${label} is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`
+                );
+            }
+            actions[relPath] = asRecord(document.toJS(), label);
         }
-        const actionPath = join(actionsDir, entry.name, 'action.yml');
-        if (!existsSync(actionPath)) {
-            continue;
-        }
-        const label = `.github/actions/${entry.name}/action.yml`;
-        const document = parseDocument(readFileSync(actionPath, 'utf8'));
-        if (document.errors.length > 0) {
-            throw new Error(`${label} is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`);
-        }
-        actions[entry.name] = asRecord(document.toJS(), label);
-    }
-    if (!Object.hasOwn(actions, 'setup-pnpm')) {
+    };
+    visit(actionsDir, '');
+    if (!Object.hasOwn(actions, 'setup-pnpm/action.yml')) {
         throw new Error('.github/actions/setup-pnpm/action.yml must exist');
     }
     return actions;
@@ -2611,10 +2621,10 @@ function assertNoContinueOnError(set: WorkflowSet): void {
             }
         }
     }
-    if (!Object.hasOwn(set.compositeActions, 'setup-pnpm')) {
+    if (!Object.hasOwn(set.compositeActions, 'setup-pnpm/action.yml')) {
         throw new Error('.github/actions/setup-pnpm/action.yml must exist in compositeActions');
     }
-    const setupPnpmAction = set.compositeActions['setup-pnpm'];
+    const setupPnpmAction = set.compositeActions['setup-pnpm/action.yml'];
     const setupPnpmRuns = asRecord(setupPnpmAction.runs, '.github/actions/setup-pnpm/action.yml runs');
     if (
         setupPnpmRuns.using !== 'composite' ||
@@ -2623,10 +2633,10 @@ function assertNoContinueOnError(set: WorkflowSet): void {
     ) {
         throw new Error('.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps');
     }
-    for (const [name, candidate] of Object.entries(set.compositeActions)) {
-        const actionLabel = `.github/actions/${name}/action.yml`;
+    for (const [key, candidate] of Object.entries(set.compositeActions)) {
+        const actionLabel = `.github/actions/${key}`;
         const runs = asRecord(candidate.runs, `${actionLabel} runs`);
-        if (name !== 'setup-pnpm' && runs.using !== 'composite' && runs.steps === undefined) {
+        if (key !== 'setup-pnpm/action.yml' && runs.using !== 'composite' && runs.steps === undefined) {
             continue;
         }
         if (!Array.isArray(runs.steps)) {
@@ -7398,8 +7408,8 @@ describe('health gates workflow contract', () => {
         expect(() => assertNoContinueOnError(workflowSet())).not.toThrow();
 
         const setupPnpmSteps = (set: WorkflowSet): UnknownRecord[] =>
-            arrayAt(asRecord(set.compositeActions['setup-pnpm'].runs, 'setup-pnpm runs'), 'steps').map((step, index) =>
-                asRecord(step, `setup-pnpm step ${index}`)
+            arrayAt(asRecord(set.compositeActions['setup-pnpm/action.yml'].runs, 'setup-pnpm runs'), 'steps').map(
+                (step, index) => asRecord(step, `setup-pnpm step ${index}`)
             );
 
         for (const [index, expectedName] of [
@@ -7430,7 +7440,10 @@ describe('health gates workflow contract', () => {
 
         const softenedGuestArchive = cloneWorkflows('softened guest-kernel-archives step');
         const guestSteps = arrayAt(
-            asRecord(softenedGuestArchive.compositeActions['guest-kernel-archives'].runs, 'guest-kernel-archives runs'),
+            asRecord(
+                softenedGuestArchive.compositeActions['guest-kernel-archives/action.yml'].runs,
+                'guest-kernel-archives runs'
+            ),
             'steps'
         );
         asRecord(guestSteps[0], 'guest-kernel-archives step 0')['continue-on-error'] = true;
@@ -7439,16 +7452,40 @@ describe('health gates workflow contract', () => {
         );
 
         const missingSetupPnpm = cloneWorkflows('missing setup-pnpm composite action');
-        delete missingSetupPnpm.compositeActions['setup-pnpm'];
+        delete missingSetupPnpm.compositeActions['setup-pnpm/action.yml'];
         expect(() => assertNoContinueOnError(missingSetupPnpm)).toThrow(
             '.github/actions/setup-pnpm/action.yml must exist in compositeActions'
         );
 
         const nonCompositeSetupPnpm = cloneWorkflows('non-composite setup-pnpm action');
-        asRecord(nonCompositeSetupPnpm.compositeActions['setup-pnpm'].runs, 'setup-pnpm runs').using = 'node20';
+        asRecord(nonCompositeSetupPnpm.compositeActions['setup-pnpm/action.yml'].runs, 'setup-pnpm runs').using =
+            'node20';
         expect(() => assertNoContinueOnError(nonCompositeSetupPnpm)).toThrow(
             '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
         );
+
+        const tempRoot = mkdtempSync(join(tmpdir(), 'sourdaw-composite-actions-'));
+        try {
+            mkdirSync(join(tempRoot, '.github/actions/setup-pnpm'), { recursive: true });
+            mkdirSync(join(tempRoot, '.github/actions/nested/sub'), { recursive: true });
+            writeFileSync(
+                join(tempRoot, '.github/actions/setup-pnpm/action.yml'),
+                'runs:\n  using: composite\n  steps:\n    - run: echo ok\n'
+            );
+            writeFileSync(
+                join(tempRoot, '.github/actions/nested/sub/action.yaml'),
+                'runs:\n  using: composite\n  steps:\n    - name: Softened\n      continue-on-error: true\n      run: echo bad\n'
+            );
+            const loaded = loadCompositeActions(tempRoot);
+            expect(Object.keys(loaded)).toEqual(['nested/sub/action.yaml', 'setup-pnpm/action.yml']);
+            const withNested = cloneWorkflows('nested action.yaml');
+            withNested.compositeActions = loaded;
+            expect(() => assertNoContinueOnError(withNested)).toThrow(
+                '.github/actions/nested/sub/action.yaml step 0 (Softened) must not continue on error'
+            );
+        } finally {
+            rmSync(tempRoot, { recursive: true, force: true });
+        }
     });
 
     it('requires exact-head native sensitivity after the warm baseline and preserves failed evidence', () => {
