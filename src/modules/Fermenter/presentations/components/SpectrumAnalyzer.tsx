@@ -1,6 +1,6 @@
 /**
- * The Spectrum tab's picture: the level of each frequency in the latest piece of the instrument's output, in
- * dB relative to full scale.
+ * The Spectrum tab's picture: the level of each frequency in the instrument's output, in dB relative to full
+ * scale.
  */
 import { type ReactElement, useRef } from 'react';
 
@@ -13,22 +13,29 @@ import { useSpectrumPicture } from '../hooks/useSpectrumPicture';
 import { SPECTRUM_FREQUENCY_MARKS, SPECTRUM_LEVEL_MARKS, SPECTRUM_PLOT } from '../renderers/drawSpectrum';
 
 type SpectrumAnalyzerProps = {
-    deviceId: string;
-    /** The rate the output's samples were taken at. */
+    /** The analyser on the instrument's output, or null while there is none. */
+    analyser: AnalyserNode | null;
+    engineAvailable: boolean;
+    /** The engine's sample rate, which the axis is laid out from. */
     sampleRate: number;
 };
 
 const LABEL_CLASS_NAME = 'pointer-events-none absolute text-[11px] leading-[14px] whitespace-nowrap text-screen-label';
 
-export const SpectrumAnalyzer = ({ deviceId, sampleRate }: SpectrumAnalyzerProps): ReactElement => {
+export const SpectrumAnalyzer = ({ analyser, engineAvailable, sampleRate }: SpectrumAnalyzerProps): ReactElement => {
     const wellRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const visible = useElementVisible(wellRef);
-    const sounding = useSpectrumPicture({ canvasRef, deviceId, sampleRate, visible });
+    const sounding = useSpectrumPicture({ canvasRef, analyser, sampleRate, visible });
     const axis = spectrumAxis(sampleRate);
     const shownFrequencies = SPECTRUM_FREQUENCY_MARKS.filter(
         ([, frequency]) => frequency >= axis.lowestHz && frequency <= axis.highestHz
     );
+
+    let name = sounding ? 'Spectrum analyzer' : 'Spectrum, no sound';
+    if (!engineAvailable) {
+        name = 'Spectrum unavailable, no audio engine';
+    }
 
     return (
         <div
@@ -39,12 +46,7 @@ export const SpectrumAnalyzer = ({ deviceId, sampleRate }: SpectrumAnalyzerProps
                 FORCED_EDGE_CLASS_NAME
             )}
         >
-            <canvas
-                ref={canvasRef}
-                role="img"
-                aria-label={sounding ? 'Spectrum analyzer' : 'Spectrum, no sound'}
-                className="absolute inset-0 size-full"
-            />
+            <canvas ref={canvasRef} role="img" aria-label={name} className="absolute inset-0 size-full" />
             {SPECTRUM_LEVEL_MARKS.map((level) => (
                 <span
                     key={level}

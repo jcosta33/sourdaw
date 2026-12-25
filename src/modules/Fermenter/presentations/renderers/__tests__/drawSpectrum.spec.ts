@@ -90,25 +90,36 @@ describe('drawSpectrum', () => {
     });
 
     it('places each step above 0 Hz by its frequency and its level', () => {
-        // Four steps of 1000 Hz each above 0 Hz.
-        const levels = Float32Array.of(0, 0, -45, -90, -Infinity);
+        // Four steps of 1000 Hz each from 0 Hz, up to half of 8000 Hz.
+        const levels = Float32Array.of(0, 0, -45, -Infinity);
 
         expect(lastPath(draw({ levels }))).toEqual([
             [246, 12],
             [306, 102],
             [341, 192],
-            [366, 192],
         ]);
     });
 
-    it('holds a level above full scale at the top of the plot', () => {
-        const levels = Float32Array.of(0, 12, 12, 12, 12);
+    it('draws the loudest of the steps that share a pixel column', () => {
+        // 4000 steps of 1 Hz each, many to a column towards the right.
+        const levels = new Float32Array(4000).fill(-60);
+        levels[3001] = -30;
 
-        expect(lastPath(draw({ levels })).map(([, y]) => y)).toEqual([12, 12, 12, 12]);
+        const line = lastPath(draw({ levels, sampleRate: 8000 }));
+
+        expect(Math.min(...line.map(([, y]) => y!))).toBe(72);
+        expect(line.filter(([, y]) => y === 72)).toHaveLength(1);
+        expect(line.length).toBeLessThanOrEqual(446);
+    });
+
+    it('holds a level above full scale at the top of the plot', () => {
+        const levels = Float32Array.of(0, 12, 12, 12);
+
+        expect(lastPath(draw({ levels })).map(([, y]) => y)).toEqual([12, 12, 12]);
     });
 
     it('fills under the line quietly, and not at all where fill is off', () => {
-        const levels = Float32Array.of(0, -10, -20, -30, -40);
+        const levels = Float32Array.of(0, -10, -20, -30);
 
         expect(draw({ levels }).filter(([name]) => name === 'fill')).toHaveLength(1);
         expect(draw({ levels, fill: false }).filter(([name]) => name === 'fill')).toHaveLength(0);

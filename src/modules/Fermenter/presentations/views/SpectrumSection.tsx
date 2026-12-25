@@ -1,24 +1,34 @@
 /**
- * The Spectrum tab: the spectrum of the instrument's output, which takes the spare height, over its waveform.
- * A view, because the sample rate comes from the audio engine.
+ * The Spectrum tab: the spectrum of the instrument's own output over its waveform, sharing the spare height two
+ * to one. A view, because the tap on the output and the sample rate come from the audio engine.
  */
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
-import { Stack } from '#/components/layout';
 import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 
+import { OutputWaveform } from '../components/OutputWaveform';
 import { PartGroup } from '../components/PartGroup';
-import { ResponsiveOutputTrace } from '../components/ResponsiveOutputTrace';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
+import { useDeviceOutputTap } from '../hooks/useDeviceOutputTap';
+import { useElementVisible } from '../hooks/useElementVisible';
 
-export const SpectrumSection = ({ deviceId }: { deviceId: string }): ReactElement => (
-    <div className="flex min-w-0 flex-1 flex-col gap-3.5">
-        <PartGroup name="Spectrum" className="flex-1">
-            <SpectrumAnalyzer deviceId={deviceId} sampleRate={getAudioSampleRate()} />
-        </PartGroup>
-        <Stack gap={1} shrink={false} className="min-w-0">
-            <h3 className="text-xs font-semibold text-foreground">Output waveform</h3>
-            <ResponsiveOutputTrace deviceId={deviceId} />
-        </Stack>
-    </div>
-);
+export const SpectrumSection = ({ deviceId }: { deviceId: string }): ReactElement => {
+    const sectionRef = useRef<HTMLDivElement>(null);
+    const visible = useElementVisible(sectionRef);
+    const { analyser, engineAvailable } = useDeviceOutputTap(deviceId, visible);
+
+    return (
+        <div ref={sectionRef} className="flex min-w-0 flex-1 flex-col gap-3.5">
+            <PartGroup name="Spectrum" className="shrink-0 grow-2">
+                <SpectrumAnalyzer
+                    analyser={analyser}
+                    engineAvailable={engineAvailable}
+                    sampleRate={getAudioSampleRate()}
+                />
+            </PartGroup>
+            <PartGroup name="Waveform" className="shrink-0 grow">
+                <OutputWaveform analyser={analyser} engineAvailable={engineAvailable} />
+            </PartGroup>
+        </div>
+    );
+};

@@ -413,7 +413,7 @@ test.describe('Fermenter panel workspace geometry', () => {
                 ).toBeGreaterThanOrEqual(11);
                 const oscillatorTab = dialog.getByRole('tab', { name: 'Oscillator', exact: true });
                 await dialog.getByRole('tab', { name: 'Spectrum', exact: true }).click();
-                const output = inspector.getByRole('heading', { name: 'Output waveform', exact: true }).locator('..');
+                const output = inspector.getByRole('heading', { name: 'Waveform', exact: true }).locator('..');
                 const trace = output.locator('canvas');
                 if (viewport.width === 1680) {
                     // The wide window holds the whole waveform, so nothing may scroll to show it.

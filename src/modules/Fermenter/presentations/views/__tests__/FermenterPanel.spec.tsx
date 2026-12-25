@@ -78,10 +78,12 @@ vi.mock('#/infra/store/useStoreSelector', async (importOriginal) => {
     };
 });
 
-// The Spectrum tab asks the engine for its sample rate, and no engine is composed here.
+// The Spectrum tab asks the engine for its sample rate and the device's output, and no engine is composed here.
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getAudioSampleRate: () => 48_000,
+    isEngineAudioAvailable: () => true,
+    getDeviceOutputNode: () => null,
 }));
 
 vi.mock('../../components/PresetBrowser', () => ({

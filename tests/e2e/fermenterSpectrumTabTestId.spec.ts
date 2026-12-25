@@ -14,6 +14,10 @@ function picture(page: Page): Locator {
     return fermenter(page).locator('[data-spectrum-display]');
 }
 
+function waveform(page: Page): Locator {
+    return fermenter(page).locator('[data-waveform-display]');
+}
+
 async function box(locator: Locator): Promise<{ left: number; top: number; width: number; height: number }> {
     return locator.evaluate((element) => {
         const { left, top, width, height } = element.getBoundingClientRect();
@@ -67,7 +71,9 @@ async function openSpectrumTab(page: Page, theme: (typeof THEMES)[number] = 'dar
 
 /** The group names and picture labels that are cut off. */
 async function cutText(page: Page): Promise<string[]> {
-    const texts = fermenter(page).locator('[role="tabpanel"] h3, [data-spectrum-display] span');
+    const texts = fermenter(page).locator(
+        '[role="tabpanel"] h3, [data-spectrum-display] span, [data-waveform-display] span'
+    );
     await expect(texts.first()).toBeVisible();
     return texts.evaluateAll((elements) =>
         elements.flatMap((element) => {
@@ -116,16 +122,21 @@ test.describe('Fermenter Spectrum tab', () => {
         const origin = await box(fermenter(page));
         const names = fermenter(page).locator('[role="tabpanel"] h3');
 
-        await expect(names).toHaveText(['Spectrum', 'Output waveform']);
-        for (const part of [await box(names.first()), low, await box(names.last())]) {
+        await expect(names).toHaveText(['Spectrum', 'Waveform']);
+        const wave = await box(waveform(page));
+        for (const part of [await box(names.first()), low, await box(names.last()), wave]) {
             within(part.left - origin.left, 16);
         }
         within(low.left + low.width - origin.left, 784);
+        within((await box(names.last())).top - (low.top + low.height), 14);
         expect(low.height).toBeGreaterThanOrEqual(200);
+        expect(wave.height).toBeGreaterThanOrEqual(96);
         expect(await cutText(page)).toEqual([]);
 
+        // The spare height goes two to one.
         await openAt(page, 1200, 760);
-        within((await box(picture(page))).height, low.height + 104);
+        within((await box(picture(page))).height - low.height, (104 * 2) / 3);
+        within((await box(waveform(page))).height - wave.height, 104 / 3);
     });
 
     test('keeps 200px and cuts nothing at 320 wide', async ({ page }) => {
@@ -144,7 +155,10 @@ test.describe('Fermenter Spectrum tab', () => {
             await expect(fermenter(page).getByRole('img', { name: 'Spectrum, no sound', exact: true })).toBeVisible();
             await expect.poll(() => drawnColours(page)).toBeGreaterThan(1);
             await expect(picture(page).getByText('1 kHz', { exact: true })).toBeVisible();
-            await expect(picture(page).getByText('100 Hz', { exact: true })).toHaveCount(0);
+            await expect(picture(page).getByText('100 Hz', { exact: true })).toBeVisible();
+            await expect(
+                fermenter(page).getByRole('img', { name: 'Output waveform, no sound', exact: true })
+            ).toBeVisible();
         });
     }
 
@@ -158,6 +172,7 @@ test.describe('Fermenter Spectrum tab', () => {
 
         await page.keyboard.down('a');
         await expect(fermenter(page).getByRole('img', { name: 'Spectrum analyzer', exact: true })).toBeVisible();
+        await expect(fermenter(page).getByRole('img', { name: 'Output waveform', exact: true })).toBeVisible();
         await page.keyboard.up('a');
     });
 

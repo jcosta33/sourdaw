@@ -1,5 +1,5 @@
 /**
- * Draws the spectrum picture: a grid at the marked levels and frequencies, and the levels of a piece of output
+ * Draws the spectrum picture: a grid at the marked levels and frequencies, and the levels of the output
  * as a line with a quiet fill below it. Frequency runs logarithmically, level linearly in dB.
  */
 import { type SpectrumAxis, spectrumAxisShare, SPECTRUM_FLOOR_DB } from '../../models/FermenterSpectrum';
@@ -43,7 +43,7 @@ export type SpectrumPicture = {
     width: number;
     height: number;
     pixelRatio: number;
-    /** One level in dB per frequency step from 0 Hz to half the sample rate, or null without sound. */
+    /** One level in dB per frequency step from 0 Hz up to half the sample rate, or null without sound. */
     levels: Float32Array | null;
     sampleRate: number;
     axis: SpectrumAxis;
@@ -84,14 +84,33 @@ function drawGrid(context: SpectrumPictureContext, picture: SpectrumPicture): vo
     context.stroke();
 }
 
-/** The line through every step above 0 Hz, which has no place on a logarithmic axis. */
-function traceLevels(context: SpectrumPictureContext, levels: Float32Array, picture: SpectrumPicture): void {
-    const stepHz = picture.sampleRate / ((levels.length - 1) * 2);
+type Peak = { x: number; level: number };
+
+/**
+ * The loudest step in each pixel column, so that no peak is lost where many steps share one. The step at 0 Hz
+ * has no place on a logarithmic axis.
+ */
+function columnPeaks(levels: Float32Array, picture: SpectrumPicture): Peak[] {
+    const stepHz = picture.sampleRate / (levels.length * 2);
+    const peaks: Peak[] = [];
 
     for (let step = 1; step < levels.length; step++) {
         const x = frequencyX(step * stepHz, picture);
-        const y = levelY(levels[step]!, picture);
-        if (step === 1) {
+        const level = levels[step]!;
+        const last = peaks.at(-1);
+        if (!last || Math.floor(x) !== Math.floor(last.x)) {
+            peaks.push({ x, level });
+        } else if (level > last.level) {
+            peaks[peaks.length - 1] = { x, level };
+        }
+    }
+    return peaks;
+}
+
+function traceLevels(context: SpectrumPictureContext, peaks: readonly Peak[], picture: SpectrumPicture): void {
+    for (const [index, { x, level }] of peaks.entries()) {
+        const y = levelY(level, picture);
+        if (index === 0) {
             context.moveTo(x, y);
         } else {
             context.lineTo(x, y);
@@ -103,6 +122,8 @@ function drawLevels(context: SpectrumPictureContext, levels: Float32Array, pictu
     const { width, height, stroke } = picture;
     const bottom = height - SPECTRUM_PLOT.foot;
 
+    const peaks = columnPeaks(levels, picture);
+
     // Steps outside the axis are cut off at the plot's sides.
     context.save();
     context.beginPath();
@@ -111,7 +132,7 @@ function drawLevels(context: SpectrumPictureContext, levels: Float32Array, pictu
 
     if (picture.fill) {
         context.beginPath();
-        traceLevels(context, levels, picture);
+        traceLevels(context, peaks, picture);
         context.lineTo(width, bottom);
         context.lineTo(SPECTRUM_PLOT.left, bottom);
         context.closePath();
@@ -122,7 +143,7 @@ function drawLevels(context: SpectrumPictureContext, levels: Float32Array, pictu
     }
 
     context.beginPath();
-    traceLevels(context, levels, picture);
+    traceLevels(context, peaks, picture);
     context.strokeStyle = stroke;
     context.lineWidth = LINE_WIDTH;
     context.lineJoin = 'round';
