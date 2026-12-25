@@ -23,14 +23,12 @@ operation command addTrack 1 available
 operation command applyGroove 1 available
 operation command armTrack 1 available
 operation command arpeggiate 1 available
-operation command assignToVca 1 available
 operation command automateParameterRange 1 available
 operation command bypassDevice 1 available
 operation command clearSolos 1 available
 operation command copyMidiArticulations 1 available
 operation command createBus 1 available
 operation command createDrumPreviewBranches 1 available
-operation command createVcaGroup 1 available
 operation command crossfadeClips 1 available
 operation command disableTrack 1 available
 operation command drawClip 1 available
@@ -60,7 +58,6 @@ operation command quantizeNotes 1 available
 operation command quantizeTransients 1 available
 operation command removeClip 1 available
 operation command removeDevice 1 available
-operation command removeFromVca 1 available
 operation command removeMarker 1 available
 operation command removeSection 1 available
 operation command removeSend 1 available
@@ -110,7 +107,7 @@ operation command setTrackHeight 1 available
 operation command setTrackNotes 1 available
 operation command setTrackOutput 1 available
 operation command setTrackPan 1 available
-operation command setVcaGain 1 available
+operation command setTrackVca 1 available
 operation command slipClipContent 1 available
 operation command soloTrack 1 available
 operation command splitClip 1 available

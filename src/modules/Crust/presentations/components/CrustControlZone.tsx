@@ -355,6 +355,7 @@ const LimiterControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                     {CRUST_OVERSAMPLE_FACTORS.map((option) => (
                         <DawPluginChip
                             key={option}
+                            choice
                             active={patch.oversampling === option}
                             tone="copper"
                             size="xs"
@@ -393,6 +394,7 @@ const SaturationControls = ({ patch, setParam, gestureAuthority, onCancel }: Sec
                 {SAT_ALGORITHMS.map((a) => (
                     <DawPluginChip
                         key={a}
+                        choice
                         active={patch.satAlgorithm === a}
                         tone="amber"
                         size="xs"
@@ -459,6 +461,7 @@ const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                     {(['wideband', '3band', '5band'] as const).map((mb) => (
                         <DawPluginChip
                             key={mb}
+                            choice
                             active={patch.multiBand === mb}
                             tone="steel"
                             size="xs"
@@ -477,6 +480,7 @@ const RoutingControls = ({ patch, setParam, gestureAuthority, onCancel }: Sectio
                     {(['stereo', 'ms'] as const).map((sm) => (
                         <DawPluginChip
                             key={sm}
+                            choice
                             active={patch.stereoMode === sm}
                             tone="steel"
                             size="xs"
@@ -584,6 +588,7 @@ const DitherControls = ({ patch, setParam }: SectionProps): ReactElement => {
                         {([16, 24, 32] as const).map((bd) => (
                             <DawPluginChip
                                 key={bd}
+                                choice
                                 active={effectiveBitDepth === bd}
                                 aria-disabled={depthLocked || undefined}
                                 title={fixedDepthNote ?? undefined}
