@@ -316,9 +316,11 @@ describe('exact row captures through real Command history and persistence (#5695
             const initial = readRows();
             const originalClip = structuredClone(readClip());
             await executeAppAction(slip());
-            const lifted = readRows();
-            const liftedBeat = 0.1 + (loopLength ?? 8);
-            expect(beats()).toEqual([liftedBeat, liftedBeat, liftedBeat]);
+            const afterSlip = readRows();
+            const slippedClip = structuredClone(readClip());
+            // Fresh MIDI slips rotate via loopOriginBeat and never lift stored rows (#9136).
+            expect(beats()).toEqual([0.1, 0.1, 0.1]);
+            expect(slippedClip.loopOriginBeat).toBe(-(loopLength ?? 8) + 1);
             await executeAppAction(trim());
             const trimmed = readRows();
             const trimmedClip = structuredClone(readClip());
@@ -327,13 +329,15 @@ describe('exact row captures through real Command history and persistence (#5695
             await saveAndReload();
             for (let cycle = 0; cycle < 3; cycle += 1) {
                 await expect(undo()).resolves.toEqual({ headConsumed: true });
-                expect(readRows()).toEqual(lifted);
+                expect(readRows()).toEqual(afterSlip);
+                expect(readClip()).toEqual(slippedClip);
                 await expect(undo()).resolves.toEqual({ headConsumed: true });
                 expect(readRows()).toEqual(initial);
                 expect(readClip()).toEqual(originalClip);
                 await saveAndReload();
                 await redo();
-                expect(readRows()).toEqual(lifted);
+                expect(readRows()).toEqual(afterSlip);
+                expect(readClip()).toEqual(slippedClip);
                 await redo();
                 expect(readRows()).toEqual(trimmed);
                 expect(readClip()).toEqual(trimmedClip);
@@ -626,9 +630,26 @@ describe('exact row captures through real Command history and persistence (#5695
         }
     );
 
+    it('refuses a malformed saved slip loopOriginBeat during session hydration', async () => {
+        seed(4);
+        await executeAppAction(slip());
+        await settleMirror();
+        const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)!);
+        saved.past.at(-1).inverseAction.payload.loopOriginBeat = 'bad-anchor';
+        const before = readRows();
+        const rawBefore = JSON.stringify(getCrdtDoc('root'));
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(saved));
+        register();
+        expect(undoStore.value?.past).toEqual([]);
+        expect(readRows()).toEqual(before);
+        expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
+    });
+
     it('refuses a replay whose live loop basis no longer matches its reciprocal displacement', async () => {
         seed();
+        // Slip rotates via loopOriginBeat without lifting rows (#9136); trim exercises non-zero row shift replay.
         await executeAppAction(slip());
+        await executeAppAction(trim());
         await undo();
         mutateCrdtDoc<{ tracks: TrackStoreState }>({
             id: 'root',
@@ -1001,9 +1022,10 @@ describe('exact row captures through real Command history and persistence (#5695
     );
 
     it('keeps aliased capability reversions coherent when both original entries replay with peers and reload', async () => {
-        seed();
+        // Use a wrapping trim (loopLength 4, trim 0 -> 5 shifts rows by -4) since fresh slips no longer lift rows (#9136).
+        seed(4);
         const initial = readRows();
-        await executeAppAction(slip());
+        await executeAppAction(trim(5));
         const originalEntry = undoStore.value?.past.at(-1);
         const id = actionHistoryStore.value?.entries.at(-1)?.id;
         if (!id || originalEntry?.kind !== 'action') {
@@ -1028,12 +1050,12 @@ describe('exact row captures through real Command history and persistence (#5695
         const peer = readRows();
         await redo();
         const beforeCounter = readRows();
-        expect(beforeCounter?.notesByClipId[CLIP_ID]?.[1]?.startBeat).toBe(0.2 + 8);
+        expect(beforeCounter?.notesByClipId[CLIP_ID]?.[1]?.startBeat).toBe(0.2 - 4);
         await redo();
         // This row did not exist when this counteraction captured its inverse.
         // It receives the current semantic translation, not another entry's capture.
         const afterCounter = structuredClone(peer)!;
-        afterCounter.notesByClipId[CLIP_ID]![1]!.startBeat = 0.2 + 8 - 8;
+        afterCounter.notesByClipId[CLIP_ID]![1]!.startBeat = 0.2 - 4 + 4;
         expect(readRows()).toEqual(afterCounter);
         expect(undoStore.value?.past).toHaveLength(2);
         expect(actionHistoryStore.value?.entries.find((entry) => entry.id === id)?.reverted).toBe(true);
@@ -1054,8 +1076,9 @@ describe('exact row captures through real Command history and persistence (#5695
     });
 
     it('aborts a partial owner write and retains actual history captures when the clip setter throws', async () => {
-        seed();
-        await executeAppAction(slip());
+        // Use a wrapping trim (loopLength 4, trim 0 -> 5 shifts rows by -4) since fresh slips no longer lift rows (#9136).
+        seed(4);
+        await executeAppAction(trim(5));
         await settleMirror();
         const before = snapshot();
         let partialMidi: ReturnType<typeof readRows> | undefined;

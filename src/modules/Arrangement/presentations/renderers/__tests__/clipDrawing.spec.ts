@@ -547,4 +547,62 @@ describe('drawClip (Coordinate Conventions)', () => {
         const firstWaveformLineTo = mockCtx.lineTo.mock.calls.find((args: number[]) => args[1] !== 2.5);
         expect(firstWaveformLineTo![0]).toBeCloseTo(50 + 2); // x + padding
     });
+
+    describe('loop seam markers on anchored slipped clips (#9136)', () => {
+        it('draws loop seam markers on the anchor grid instead of clip.startBeat + loopLength', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-loop',
+                startBeat: 8,
+                endBeat: 16,
+                name: 'Slipped Loop',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 5,
+                midiOffsetBeats: 3,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            // Seams sit at beats 9 and 13 (225px and 325px at 25px/beat), NOT beat 12 (300px).
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 2)
+                .map((args: number[]) => args[0]);
+            expect(seamXs).toEqual([225, 325]);
+        });
+
+        it('draws an interior loop seam even when loopLength equals the clip duration', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-loop-one-bar',
+                startBeat: 8,
+                endBeat: 12,
+                name: 'One Bar Slipped',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 5,
+                midiOffsetBeats: 3,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            // Seam sits at beat 9 (225px at 25px/beat) strictly inside (8, 12).
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 2)
+                .map((args: number[]) => args[0]);
+            expect(seamXs).toEqual([225]);
+        });
+    });
 });

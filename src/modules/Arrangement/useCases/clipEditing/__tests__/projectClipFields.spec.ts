@@ -132,17 +132,18 @@ describe('projectClipFields', () => {
             { type: 'slipClipContent', payload: { clipId: 'm', clipType: 'midi', offset: 1 } },
             projected
         );
-        expect(midi.midiOffsetBeats).toBe(1);
+        expect(projected.clips[0]?.midiOffsetBeats).toBe(1);
     });
 
-    it('projects a fresh MIDI slip wrapped into the loop', () => {
+    it('projects a fresh MIDI slip wrapped into the loop and counter-shifts loopOriginBeat', () => {
         const looped = ClipDummy.create({
             id: 'm',
             type: 'midi',
-            startBeat: 0,
-            endBeat: 16,
+            startBeat: 8,
+            endBeat: 24,
             loopEnabled: true,
             loopLength: 8,
+            loopOriginBeat: 8,
             midiOffsetBeats: 0,
         });
         const projected = trackWith(looped);
@@ -152,7 +153,18 @@ describe('projectClipFields', () => {
             projected
         );
 
-        expect(looped.midiOffsetBeats).toBe(2);
+        expect(projected.clips[0]?.midiOffsetBeats).toBe(2);
+        expect(projected.clips[0]?.loopOriginBeat).toBe(6);
+
+        projectClipFields(
+            {
+                type: 'slipClipContent',
+                payload: { clipId: 'm', clipType: 'midi', offset: 0, rowLiftBeats: 0, loopOriginBeat: null },
+            },
+            projected
+        );
+        expect(projected.clips[0]?.midiOffsetBeats).toBe(0);
+        expect(Object.hasOwn(projected.clips[0]!, 'loopOriginBeat')).toBe(false);
     });
 
     it('reads the offset a start trim leaves, wrapped into the loop, and the stored one when nothing is written', () => {

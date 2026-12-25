@@ -7828,7 +7828,9 @@ const schemaDefinitions = [
         properties: {
             clipId: 1,
             clipType: 51,
+            expectedLoopOriginBeat: 396,
             expectedOffset: 0,
+            loopOriginBeat: 396,
             midiRowCoordinates: 949,
             offset: 0,
             rowLiftBeats: 0,

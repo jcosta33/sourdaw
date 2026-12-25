@@ -38,10 +38,16 @@ describe('handleSlipClipContent', () => {
             payload: { clipId: 'c1', clipType: 'midi', offset: 1.5 },
         });
 
-        // A fresh keyless dispatch forwards no recorded lift — the handler
-        // passes the payload's field verbatim, so the use-case sees the
-        // keyless fresh-action shape, not a zero lift.
-        expect(mocks.slipClipContent).toHaveBeenCalledWith('c1', 'midi', 1.5, undefined, { restore: undefined });
+        // A fresh keyless dispatch forwards no recorded lift or anchor — the handler
+        // passes the payload's fields verbatim.
+        expect(mocks.slipClipContent).toHaveBeenCalledWith(
+            'c1',
+            'midi',
+            1.5,
+            undefined,
+            { restore: undefined },
+            undefined
+        );
     });
 
     it('provides a description with no inverse when the clip is gone', () => {
@@ -94,10 +100,18 @@ describe('handleSlipClipContent', () => {
         // Zero included: the replay keys verbatim restoration on the key's
         // presence, so a capture that omitted it at lift 0 sent the undo
         // through the fresh wrap law instead of restoring the captured
-        // offset (#5198 repair).
+        // offset (#5198 repair). The inverse also records loopOriginBeat (#9136).
         expect(desc.inverseAction).toEqual({
             type: 'slipClipContent',
-            payload: { clipId: 'cm', clipType: 'midi', offset: 0, rowLiftBeats: 0, expectedOffset: 1 },
+            payload: {
+                clipId: 'cm',
+                clipType: 'midi',
+                offset: 0,
+                rowLiftBeats: 0,
+                expectedOffset: 1,
+                loopOriginBeat: null,
+                expectedLoopOriginBeat: null,
+            },
         });
     });
 
@@ -158,10 +172,17 @@ describe('handleSlipClipContent', () => {
         });
         expect(handleSlipClipContent.execute(action)).toEqual({ status: 'written' });
         expect(Object.hasOwn(action.payload, 'midiRowCoordinates')).toBe(false);
-        expect(mocks.slipClipContent).toHaveBeenCalledWith('cm', 'midi', -1, undefined, {
-            restore: undefined,
-            capture,
-        });
+        expect(mocks.slipClipContent).toHaveBeenCalledWith(
+            'cm',
+            'midi',
+            -1,
+            undefined,
+            {
+                restore: undefined,
+                capture,
+            },
+            undefined
+        );
         expect(description.inverseAction).toMatchObject({ payload: { rowLiftBeats: -8, midiRowCoordinates: capture } });
         if (description.inverseAction?.type !== 'slipClipContent') {
             throw new Error('Expected a slip inverse');
@@ -184,7 +205,7 @@ describe('handleSlipClipContent', () => {
             ],
         });
         expect(handleSlipClipContent.execute(description.inverseAction)).toEqual({ status: 'written' });
-        expect(mocks.slipClipContent).toHaveBeenLastCalledWith('cm', 'midi', 0, -8, { restore: capture });
+        expect(mocks.slipClipContent).toHaveBeenLastCalledWith('cm', 'midi', 0, -8, { restore: capture }, null);
     });
 
     it.each([false, true])('distinguishes a fresh MIDI no-write from unsafe coordinate refusal: %s', (refused) => {
@@ -239,7 +260,7 @@ describe('handleSlipClipContent', () => {
 
         mocks.slipClipContent.mockReturnValueOnce(true);
         expect(handleSlipClipContent.execute(legacyInverse)).toEqual({ status: 'written' });
-        expect(mocks.slipClipContent).toHaveBeenCalledWith('cm', 'midi', 0, -8, { restore: undefined });
+        expect(mocks.slipClipContent).toHaveBeenCalledWith('cm', 'midi', 0, -8, { restore: undefined }, undefined);
     });
 
     it('refuses an unguarded legacy MIDI slip replay that omits rowLiftBeats as well', () => {
@@ -338,6 +359,54 @@ describe('handleSlipClipContent', () => {
         expect(handleSlipClipContent.validate?.(guardedInverse, replayContext)).toBe(true);
         mocks.slipClipContent.mockReturnValueOnce(true);
         expect(handleSlipClipContent.execute(guardedInverse, replayContext)).toEqual({ status: 'written' });
-        expect(mocks.slipClipContent).toHaveBeenCalledWith('cm', 'midi', 0, -8, { restore: undefined });
+        expect(mocks.slipClipContent).toHaveBeenCalledWith('cm', 'midi', 0, -8, { restore: undefined }, undefined);
+    });
+
+    it('refuses a MIDI slip replay when expectedLoopOriginBeat diverges from live loopOriginBeat', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'cm',
+                            trackId: 't1',
+                            type: 'midi',
+                            midiOffsetBeats: 3,
+                            loopOriginBeat: 5,
+                        }),
+                    ],
+                },
+            ],
+        });
+        const guardedInverse = {
+            type: 'slipClipContent' as const,
+            payload: {
+                clipId: 'cm',
+                clipType: 'midi' as const,
+                offset: 0,
+                rowLiftBeats: 0,
+                expectedOffset: 3,
+                loopOriginBeat: 8,
+                expectedLoopOriginBeat: 7,
+            },
+        };
+        const replayContext = { actions: [guardedInverse], actionIndex: 0, replaysRecordedHistory: true };
+
+        expect(handleSlipClipContent.validate?.(guardedInverse, replayContext)).toBe(false);
+        expect(handleSlipClipContent.execute(guardedInverse, replayContext)).toEqual({ status: 'conflict' });
+        expect(mocks.slipClipContent).not.toHaveBeenCalled();
+    });
+
+    it('refuses to capture an audio slip carrying loopOriginBeat', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [ClipDummy.create({ id: 'c1', trackId: 't1', type: 'audio' })] }],
+        });
+
+        const desc = handleSlipClipContent.describe({
+            type: 'slipClipContent',
+            payload: { clipId: 'c1', clipType: 'audio', offset: 1, loopOriginBeat: 2 },
+        });
+        expect(desc.inverseAction).toBeNull();
     });
 });

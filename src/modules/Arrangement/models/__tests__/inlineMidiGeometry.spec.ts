@@ -408,3 +408,138 @@ describe('a clip looping on a triplet grid', () => {
         expect(mismatches).toEqual([]);
     });
 });
+
+describe('anchored slipped looped MIDI geometry (#9136)', () => {
+    it('draws, hit-tests, and inverts slipped clips in exact agreement with playback', () => {
+        const cases = [
+            {
+                name: 'slip -1 (origin 5, offset 3)',
+                clip: {
+                    startBeat: 8,
+                    endBeat: 16,
+                    loopEnabled: true,
+                    loopLength: 4,
+                    loopOriginBeat: 5,
+                    midiOffsetBeats: 3,
+                    midiNotes: [
+                        note('n0', 60, 0, 0.25),
+                        note('n1', 61, 1, 0.25),
+                        note('n2', 62, 2, 0.25),
+                        note('n3', 63, 3, 0.25),
+                        note('outside', 72, 4.5, 0.25),
+                    ],
+                } satisfies InlineMidiGeometryClip,
+                expected: [
+                    ['n3', 8],
+                    ['n0', 9],
+                    ['n1', 10],
+                    ['n2', 11],
+                    ['n3', 12],
+                    ['n0', 13],
+                    ['n1', 14],
+                    ['n2', 15],
+                ] as const,
+            },
+            {
+                name: 'slip +1 (origin 7, offset 1)',
+                clip: {
+                    startBeat: 8,
+                    endBeat: 16,
+                    loopEnabled: true,
+                    loopLength: 4,
+                    loopOriginBeat: 7,
+                    midiOffsetBeats: 1,
+                    midiNotes: [
+                        note('n0', 60, 0, 0.25),
+                        note('n1', 61, 1, 0.25),
+                        note('n2', 62, 2, 0.25),
+                        note('n3', 63, 3, 0.25),
+                        note('outside', 72, 4.5, 0.25),
+                    ],
+                } satisfies InlineMidiGeometryClip,
+                expected: [
+                    ['n1', 8],
+                    ['n2', 9],
+                    ['n3', 10],
+                    ['n0', 11],
+                    ['n1', 12],
+                    ['n2', 13],
+                    ['n3', 14],
+                    ['n0', 15],
+                ] as const,
+            },
+        ];
+
+        for (const { clip, expected } of cases) {
+            const frame = frameFor(clip);
+            const rects = collectRects(clip, frame)
+                .map((rect) => [rect.id, rect.x / PIXELS_PER_BEAT] as const)
+                .sort((a, b) => a[1] - b[1]);
+            expect(rects).toEqual(expected);
+            expect(rects.some(([id]) => id === 'outside')).toBe(false);
+
+            for (const rect of collectRects(clip, frame)) {
+                const source = clip.midiNotes.find((candidate) => candidate.id === rect.id)!;
+                const pointer = resolveInlineMidiPointer(
+                    clip,
+                    frame,
+                    rect.x + rect.width / 2,
+                    rect.y + rect.height / 2
+                );
+                expect(pointer?.pitch).toBe(source.pitch);
+                expect(pointer?.noteBeat).toBeGreaterThanOrEqual(source.startBeat);
+                expect(pointer?.noteBeat).toBeLessThan(source.startBeat + source.duration);
+                expect(
+                    findInlineMidiNoteAt(clip, frame, rect.x + rect.width / 2, rect.y + rect.height / 2)?.noteId
+                ).toBe(rect.id);
+            }
+        }
+    });
+
+    it('draws a sustained note crossing the loop seam as seamless segments matching playback', () => {
+        const clip: InlineMidiGeometryClip = {
+            startBeat: 8,
+            endBeat: 16,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 5,
+            midiOffsetBeats: 3,
+            midiNotes: [note('sustain', 60, 3.5, 1)],
+        };
+        const rects = collectRects(clip, frameFor(clip))
+            .map((rect) => ({ start: rect.x / PIXELS_PER_BEAT, width: rect.width / PIXELS_PER_BEAT }))
+            .sort((a, b) => a.start - b.start);
+        expect(rects).toEqual([
+            { start: 8.5, width: 0.5 },
+            { start: 9, width: 0.5 },
+            { start: 12.5, width: 0.5 },
+            { start: 13, width: 0.5 },
+        ]);
+    });
+
+    it('wraps notes drawn on an unanchored looped clip with a positive offset', () => {
+        const clip: InlineMidiGeometryClip = {
+            startBeat: 8,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+            midiOffsetBeats: 3,
+            midiNotes: [
+                note('n0', 60, 0, 0.25),
+                note('n1', 61, 1, 0.25),
+                note('n2', 62, 2, 0.25),
+                note('n3', 63, 3, 0.25),
+            ],
+        };
+        const rects = collectRects(clip, frameFor(clip))
+            .map((rect) => [rect.id, rect.x / PIXELS_PER_BEAT] as const)
+            .sort((a, b) => a[1] - b[1]);
+        expect(rects).toEqual([
+            ['n3', 8],
+            ['n0', 9],
+            ['n1', 10],
+            ['n2', 11],
+        ]);
+        expect(resolveInlineNoteBeat(clip, 9)).toBeCloseTo(0);
+    });
+});

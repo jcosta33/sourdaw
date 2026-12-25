@@ -44,6 +44,10 @@ function reverseCapture(capture: Capture): Capture {
 function isSlipPairCoherent(pair: Pair, inverseCapture: Capture, originalCapture: Capture | undefined): boolean {
     const { action, inverseAction: inverse, redoAction: redo } = pair;
     if (action.type === 'slipClipContent' && inverse.type === 'slipClipContent' && redo.type === 'slipClipContent') {
+        const inverseAnchorValid =
+            !Object.hasOwn(inverse.payload, 'loopOriginBeat') || isCapturedOffset(inverse.payload.loopOriginBeat);
+        const actionAnchorValid =
+            !Object.hasOwn(action.payload, 'loopOriginBeat') || isCapturedOffset(action.payload.loopOriginBeat);
         return (
             action.payload.clipType === 'midi' &&
             inverse.payload.clipType === 'midi' &&
@@ -51,6 +55,8 @@ function isSlipPairCoherent(pair: Pair, inverseCapture: Capture, originalCapture
             isFiniteBeat(action.payload.offset) &&
             isFiniteBeat(inverse.payload.offset) &&
             isFiniteBeat(inverse.payload.rowLiftBeats) &&
+            inverseAnchorValid &&
+            actionAnchorValid &&
             inverse.payload.rowLiftBeats === -inverseCapture.beatDelta &&
             (!hasCapture(action) ||
                 (isFiniteBeat(action.payload.rowLiftBeats) &&

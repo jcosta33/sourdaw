@@ -57,4 +57,47 @@ describe('planStartTrim', () => {
         expect(plan !== null && plan !== 'refused' && Object.hasOwn(plan.clip, 'audioOffsetBeats')).toBe(false);
         expect(plan !== null && plan !== 'refused' && Object.hasOwn(plan.clip, 'midiOffsetBeats')).toBe(false);
     });
+
+    it('mints loopOriginBeat shifted by the positive midiOffsetBeats phase on an unanchored looped MIDI clip', () => {
+        const noLength = midiClip({
+            startBeat: 8,
+            endBeat: 12,
+            midiOffsetBeats: 3,
+            loopEnabled: true,
+        });
+        expect(planStartTrim(noLength, 9)).toMatchObject({
+            clip: { startBeat: 9, midiOffsetBeats: 1, loopOriginBeat: 5 },
+            rowShiftBeats: -3,
+        });
+
+        const withLength = midiClip({
+            startBeat: 8,
+            endBeat: 16,
+            midiOffsetBeats: 3,
+            loopEnabled: true,
+            loopLength: 4,
+        });
+        expect(planStartTrim(withLength, 9)).toMatchObject({
+            clip: { startBeat: 9, midiOffsetBeats: 0, loopOriginBeat: 5 },
+            rowShiftBeats: -4,
+        });
+    });
+
+    it('mints loopOriginBeat at startBeat when unanchored MIDI offset is zero, negative, or a whole loop multiple', () => {
+        for (const midiOffsetBeats of [0, -1, 100]) {
+            const clip = midiClip({
+                startBeat: 8,
+                endBeat: 16,
+                midiOffsetBeats,
+                loopEnabled: true,
+                loopLength: 4,
+            });
+            const plan = planStartTrim(clip, 9);
+            expect(plan).not.toBeNull();
+            expect(plan).not.toBe('refused');
+            if (plan !== null && plan !== 'refused') {
+                expect(plan.clip.loopOriginBeat).toBe(8);
+            }
+        }
+    });
 });

@@ -635,6 +635,51 @@ describe('useTimelineInteractions', () => {
         }
     );
 
+    it('slip preview on an anchored looped MIDI clip rotates both midiOffsetBeats and loopOriginBeat', () => {
+        mocks.trackStoreValue.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    clips: [
+                        {
+                            id: 'clip-1',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 16,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            loopOriginBeat: 8,
+                            midiOffsetBeats: 0,
+                        },
+                    ],
+                },
+            ],
+        };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'clip-1', trackId: 'track-1' });
+        mocks.hitTestClipEdge.mockReturnValue({ edge: 'body' });
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef));
+
+        act(() => {
+            result.current.handleMouseDown({
+                button: 0,
+                ctrlKey: true,
+                shiftKey: true,
+                clientX: 800,
+                clientY: 20,
+            } as any);
+        });
+        act(() => {
+            // Drag left by 100px (1 beat at 100 px/beat) -> offset -1 -> wrapped 3, loopOriginBeat 5.
+            result.current.handleMouseMove({ clientX: 700, clientY: 20 } as any);
+        });
+
+        expect(clipDragPreviewRef.current?.positions.get('clip-1')).toMatchObject({
+            midiOffsetBeats: 3,
+            loopOriginBeat: 5,
+        });
+    });
+
     const pointer = (pointerId: number, clientX: number, clientY: number) =>
         ({ pointerId, clientX, clientY, nativeEvent: { clientX, clientY } }) as any;
 
