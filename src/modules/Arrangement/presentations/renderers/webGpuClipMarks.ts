@@ -9,6 +9,7 @@ import {
     FADE_WEDGE_ALPHA,
     lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
+    resolveClipSeams,
     SEAM_DASH_CSS_PX,
     seamStroke,
     thinMarkPixels,
@@ -54,22 +55,23 @@ export function addName(
 
 function drawLoopSeams(pass: ClipPass, { clip, box, ink, fade }: DrawnClip): void {
     const { model, dpr, width, batch } = pass;
-    const clipLength = clip.endBeat - clip.startBeat;
-    const loopLength = clip.loopLength ?? clipLength;
-    const spacing = loopLength * model.pixelsPerBeat * dpr;
-    if (!(loopLength > 0 && loopLength < clipLength && spacing >= MIN_SEAM_SPACING_CSS_PX * dpr)) {
+    const { firstBeat, step, count } = resolveClipSeams(clip);
+    const pixelsPerBeat = model.pixelsPerBeat * dpr;
+    const spacing = step * pixelsPerBeat;
+    if (count === 0 || spacing < MIN_SEAM_SPACING_CSS_PX * dpr) {
         return;
     }
+    const firstX = box.from + (firstBeat - clip.startBeat) * pixelsPerBeat;
     const stroke = seamStroke(spacing / dpr);
     const dash = SEAM_DASH_CSS_PX * dpr;
     // A solid seam is a single dash the height of the clip.
     const length = stroke.solid ? box.bottom - box.top : dash;
     const dashes = { thickness: 0, dash: length, period: length + dash };
-    const first = Math.max(1, Math.floor(-box.from / spacing));
+    const first = Math.max(0, Math.floor(-firstX / spacing));
 
     batch.ink(ink.content.rgba, fade.content * stroke.alphaShare);
-    for (let seam = first; box.from + seam * spacing < Math.min(box.right, width); seam++) {
-        const x = box.from + seam * spacing;
+    for (let seam = first; seam < count && firstX + seam * spacing < Math.min(box.right, width); seam++) {
+        const x = firstX + seam * spacing;
         dashes.thickness = Math.min(thinMarkPixels(dpr), box.right - x);
         dashedColumn(pass, x, box, dashes);
     }

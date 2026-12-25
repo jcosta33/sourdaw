@@ -110,6 +110,14 @@ describe('BeatRulerBar', () => {
         expect(canvas).toBeInTheDocument();
     });
 
+    it('exposes the accurate gesture tooltip', () => {
+        const { container } = render(<BeatRulerBar />);
+        expect(container.firstChild).toHaveAttribute(
+            'title',
+            'Click to seek · Drag to scrub · Shift+drag to set loop region · Double-click to disable loop'
+        );
+    });
+
     it('should call seekPlayhead on mouse down', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
@@ -392,7 +400,7 @@ describe('BeatRulerBar', () => {
             const [id, frame] = vi.mocked(animationScheduler.register).mock.calls.at(-1)!;
 
             playheadPositionRef.current = 10;
-            frame(0);
+            frame(0, 0);
 
             expect(lines.at(-1)).toEqual([120, 0, 1, 22]);
             expect(animationScheduler.unregister).not.toHaveBeenCalledWith(id);

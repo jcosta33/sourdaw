@@ -7,7 +7,7 @@ import type {
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
@@ -80,7 +80,7 @@ export const AdjustmentRegionBand = ({
                 // The row clips at its ends, so the ring and the forced-colours outline are drawn inside.
                 className={cn(
                     'absolute inset-0 cursor-grab rounded-sm active:cursor-grabbing focus-visible:ring-inset',
-                    FORCED_EDGE_CLASS_NAME,
+                    FILLED_SHAPE_EDGE_CLASS_NAME,
                     'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-2',
                     SIGNAL_TOP_LINE_CLASS
                 )}

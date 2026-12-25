@@ -199,7 +199,16 @@ describe('lowerSourceMacroAction on captured source actions', () => {
         ],
         [
             'slipClipContent',
-            { type: 'slipClipContent', payload: { clipId: 'clip', clipType: 'midi', offset: 1, expectedOffset: 0 } },
+            {
+                type: 'slipClipContent',
+                payload: {
+                    clipId: 'clip',
+                    clipType: 'midi',
+                    offset: 1,
+                    expectedOffset: 0,
+                    expectedLoopOriginBeat: 4,
+                },
+            },
             { type: 'slipClipContent', payload: { clipId: 'clip', clipType: 'midi', offset: 1 } },
         ],
         [
