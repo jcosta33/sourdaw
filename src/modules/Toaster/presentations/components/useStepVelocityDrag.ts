@@ -12,7 +12,7 @@ export function useStepVelocityDrag({ onToggleStep, onSetVelocity }: StepVelocit
     const dragRef = useRef<{ padIndex: number; stepIndex: number; startY: number } | null>(null);
 
     function handleStepPointerDown(padIndex: number, stepIndex: number, event: PointerEvent<HTMLDivElement>): void {
-        if (event.button !== 0 && event.button !== undefined) {
+        if (event.button > 0) {
             return;
         }
 

@@ -239,9 +239,9 @@ function layOutChoices(card: HTMLElement): void {
         const isSoundRow = row.closest('[role="group"]') !== row;
         const left = isSoundRow ? 0 : 60;
         const width = isSoundRow ? 100 : 48;
-        items.forEach((item, index) => {
+        for (const [index, item] of items.entries()) {
             vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(new DOMRect(left + index * width, 0, width, 24));
-        });
+        }
     }
 }
 
