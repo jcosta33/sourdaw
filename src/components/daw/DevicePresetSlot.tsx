@@ -33,11 +33,13 @@ type DevicePresetSlotProps = ClosedProps<{
 }> &
     StepSwitch;
 
-const KEY_SHAPE_CLASS_NAME = 'grid h-6 w-[26px] shrink-0 place-items-center rounded-micro text-text-tertiary';
-const LIVE_KEY_CLASS_NAME = `${KEY_SHAPE_CLASS_NAME} hover:text-text-primary`;
-// Drawn like a `disabled` key, which the browser greys by itself under forced colours. The icon takes the fade,
-// so the focus ring of this still focusable key keeps its strength.
-const REFUSED_KEY_CLASS_NAME = `${KEY_SHAPE_CLASS_NAME} cursor-default forced-colors:text-[GrayText]`;
+const KEY_SHAPE_CLASS_NAME = 'grid h-6 w-[26px] shrink-0 place-items-center rounded-micro';
+const DISABLED_CLASS_NAME =
+    'disabled:opacity-100 disabled:text-label-unavailable forced-colors:disabled:text-[GrayText]';
+const LIVE_KEY_CLASS_NAME = `${KEY_SHAPE_CLASS_NAME} text-text-tertiary hover:text-text-primary ${DISABLED_CLASS_NAME}`;
+// Drawn like a `disabled` key: the unavailable colour at full strength, so the focus ring of this still focusable
+// key keeps its strength too. It names no hover or held colour, so neither brightens it.
+const REFUSED_KEY_CLASS_NAME = `${KEY_SHAPE_CLASS_NAME} cursor-default text-label-unavailable forced-colors:text-[GrayText]`;
 
 type StepKeyProps = {
     label: string;
@@ -64,7 +66,7 @@ const StepKey = ({ label, icon: Icon, onStep, disabled, disabledReason }: StepKe
                     disabled={disabled}
                     onClick={isRefused ? undefined : onStep}
                 >
-                    <Icon aria-hidden="true" className={cn('size-3.5', isRefused && 'opacity-50')} />
+                    <Icon aria-hidden="true" className="size-3.5" />
                 </Button>
             )}
         </DeviceControlReason>

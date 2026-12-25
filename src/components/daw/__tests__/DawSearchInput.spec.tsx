@@ -105,13 +105,13 @@ describe('DawSearchInput', () => {
         const input = screen.getByRole('searchbox', { name: 'Search' });
         const icon = container.querySelector('svg');
 
-        expect(wrapper).toHaveClass('h-7', 'gap-1.5', 'px-2');
+        expect(wrapper).toHaveClass('h-7', 'gap-1.5', 'px-[9px]', 'py-px');
         expect(input).toHaveClass('text-compact');
         expect(icon).toHaveClass('size-3.5');
 
         rerender(<DawSearchInput value="" onChange={vi.fn()} size="micro" aria-label="Search" />);
 
-        expect(wrapper).toHaveClass('h-6', 'gap-1', 'px-1.5');
+        expect(wrapper).toHaveClass('h-6', 'gap-1', 'px-[7px]', 'py-px');
         expect(input).toHaveClass('text-dense');
         expect(icon).toHaveClass('size-3');
     });
@@ -127,6 +127,32 @@ describe('DawSearchInput', () => {
         rerender(<DawSearchInput value="" onChange={vi.fn()} variant="ghost" aria-label="Search" />);
 
         expect(wrapper).toHaveClass('bg-transparent', 'border-transparent');
+    });
+
+    it('shows a focused default box as an outline on its container under forced colours', () => {
+        const { container } = render(<DawSearchInput value="" onChange={vi.fn()} aria-label="Search" />);
+
+        const wrapper = container.firstChild as HTMLElement;
+        expect(wrapper).toHaveClass(
+            'forced-colors:focus-within:outline-2',
+            'forced-colors:focus-within:-outline-offset-2',
+            'forced-colors:focus-within:outline-[CanvasText]'
+        );
+    });
+
+    it('shows a focused ghost box as an outline on its container under forced colours', () => {
+        const { container } = render(
+            <DawSearchInput value="" onChange={vi.fn()} variant="ghost" aria-label="Search" />
+        );
+
+        const wrapper = container.firstChild as HTMLElement;
+        expect(wrapper).toHaveClass(
+            'forced-colors:focus-within:outline-solid',
+            'forced-colors:focus-within:outline-2',
+            'forced-colors:focus-within:-outline-offset-2',
+            'forced-colors:focus-within:outline-[CanvasText]'
+        );
+        expect(wrapper.classList).not.toContain('forced-colors:outline-solid');
     });
 
     it('forwards additional HTML attributes (id, data-testid, disabled, etc.) to the input', () => {

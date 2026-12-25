@@ -1,4 +1,12 @@
-import { type ReactElement, type SetStateAction, useEffect, useState, useRef } from 'react';
+import {
+    type FocusEvent,
+    type ReactElement,
+    type ReactNode,
+    type SetStateAction,
+    useEffect,
+    useState,
+    useRef,
+} from 'react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawControlStrip } from '#/components/daw/DawControlStrip';
@@ -15,6 +23,7 @@ import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { clearPianoRollSelection, setPianoRollSelection } from '#/modules/MIDI/useCases';
 import { formatMusicalPosition } from '#/modules/Transport/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { useMeterInput } from '../hooks/useMeterInput';
 import { useTracks } from '../hooks/useTracks';
@@ -40,6 +49,29 @@ function editorSelectionScope(
         openedClipIds,
         key: JSON.stringify([track?.id, clip?.id, clip?.type, [...new Set(openedClipIds ?? [])].sort()]),
     };
+}
+
+// A key that is only partly in view counts as visible to native focus scrolling. Keyboard focus only: moving
+// a key on mouse down would take it from under the pointer before the click lands.
+function revealFocusedClipKey(event: FocusEvent<HTMLDivElement>): void {
+    if (event.target.matches(':focus-visible')) {
+        event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+}
+
+type HeaderNameProps = { name: string; className: string; children: ReactNode };
+
+// The strip cuts long names short. The wrapper has no overflow of its own, so as a flex item with a width it never
+// shrinks below the smaller of that width and its name: a short name stays whole, a long one keeps that much. The
+// clip keys give way first, down to their own floor.
+function HeaderName({ name, className, children }: HeaderNameProps): ReactElement {
+    return (
+        <div className="w-8 max-w-48 shrink basis-[max-content]">
+            <span className={cn('block truncate text-xs', className)} title={name}>
+                {children}
+            </span>
+        </div>
+    );
 }
 
 export const ClipView = (): ReactElement => {
@@ -147,8 +179,8 @@ export const ClipView = (): ReactElement => {
             return null;
         }
         return (
-            <div className="ml-4">
-                <DawKeySlot>
+            <div className="ml-4 shrink-0">
+                <DawKeySlot outlined={false}>
                     <Button
                         variant="segment"
                         size="sm"
@@ -203,9 +235,15 @@ export const ClipView = (): ReactElement => {
 
     return (
         <DawPanelSurface>
-            <DawControlStrip className="px-3 py-1.5">
-                <span className="text-xs font-medium text-foreground">{selectedTrack.name}</span>
-                {selectedClip ? <span className="text-xs text-muted-foreground">— {selectedClip.name}</span> : null}
+            <DawControlStrip className="px-3 py-1.5 whitespace-nowrap">
+                <HeaderName name={selectedTrack.name} className="font-medium text-foreground">
+                    {selectedTrack.name}
+                </HeaderName>
+                {selectedClip ? (
+                    <HeaderName name={selectedClip.name} className="text-muted-foreground">
+                        — {selectedClip.name}
+                    </HeaderName>
+                ) : null}
                 {selectedClip ? (
                     <span
                         className="text-[10px] text-muted-foreground/60"
@@ -232,20 +270,37 @@ export const ClipView = (): ReactElement => {
                     </span>
                 ) : null}
                 {selectedTrack.clips.length > 1 ? (
-                    <div className="ml-2">
-                        <DawKeySlot>
-                            {selectedTrack.clips.map((clip) => (
-                                <Button
-                                    key={clip.id}
-                                    variant="segment"
-                                    size="sm"
-                                    aria-pressed={clip.id === selectedClip?.id}
-                                    onClick={() => handleSelectClip(clip.id)}
-                                >
-                                    {clip.name}
-                                </Button>
-                            ))}
-                        </DawKeySlot>
+                    // As a flex item with a width, this never shrinks below the smaller of that width and its
+                    // keys: room for one key stays, even the longest, and short key rows get no blank space. Its shrink
+                    // factor is so much larger than the names' that they lose less than a layout unit before it reaches
+                    // that floor.
+                    <div className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content]">
+                        {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
+                        clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
+                        meet a scrolled key get one pixel more. */}
+                        <div
+                            className="min-w-0 scroll-px-1.25 overflow-x-auto p-1 pr-1.25"
+                            onFocus={revealFocusedClipKey}
+                        >
+                            <div className="flex w-max">
+                                <DawKeySlot outlined={false}>
+                                    {selectedTrack.clips.map((clip) => (
+                                        <Button
+                                            key={clip.id}
+                                            variant="segment"
+                                            size="xs"
+                                            aria-pressed={clip.id === selectedClip?.id}
+                                            onClick={() => handleSelectClip(clip.id)}
+                                        >
+                                            {/* A flex box draws no ellipsis on its own text. */}
+                                            <span className="max-w-30 truncate" title={clip.name}>
+                                                {clip.name}
+                                            </span>
+                                        </Button>
+                                    ))}
+                                </DawKeySlot>
+                            </div>
+                        </div>
                     </div>
                 ) : null}
                 {renderAudioEditModeToggle()}
