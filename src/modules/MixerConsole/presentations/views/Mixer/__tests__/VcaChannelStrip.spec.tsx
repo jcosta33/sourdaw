@@ -117,6 +117,7 @@ describe('VcaChannelStrip', () => {
 
         const assignedList = screen.getByTestId('vca-assigned-tracks-vca-1');
         expect(assignedList).toHaveAttribute('role', 'list');
+        expect(assignedList).not.toHaveAttribute('tabindex');
         expect(assignedList).toHaveTextContent('None');
 
         // Forbidden audio/channel controls must not render on a VCA strip.
@@ -160,6 +161,36 @@ describe('VcaChannelStrip', () => {
         const items = screen.getAllByRole('listitem');
         expect(items.map((item) => item.textContent)).toEqual(['Kick', 'Snare']);
         expect(screen.queryByText('Bass')).not.toBeInTheDocument();
+    });
+
+    it('keeps assigned rows unshrunk and makes the assigned list keyboard-scrollable with 22 tracks', () => {
+        const vca = makeTrack({ id: 'vca-1', name: 'Drums VCA' });
+        const members = Array.from({ length: 22 }, (_, index) =>
+            makeTrack({
+                id: `track-${index + 1}`,
+                name: `Track ${index + 1}`,
+                kind: 'audio',
+                vcaGroupId: 'vca-1',
+            })
+        );
+        trackStore.set({
+            tracks: [vca, ...members] as ProjectTrack[],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+
+        const assignedList = screen.getByTestId('vca-assigned-tracks-vca-1');
+        expect(assignedList).toHaveClass('overflow-y-auto', 'max-h-24', 'overscroll-contain');
+        expect(assignedList).toHaveAttribute('aria-label', 'Assigned tracks');
+        expect(assignedList).toHaveAttribute('tabindex', '0');
+
+        const items = screen.getAllByRole('listitem');
+        expect(items).toHaveLength(22);
+        for (const item of items) {
+            expect(item).toHaveClass('shrink-0');
+        }
     });
 
     it('supports inline rename, mute/solo toggles, and minimal context menu without Arm or VCA assignment', async () => {

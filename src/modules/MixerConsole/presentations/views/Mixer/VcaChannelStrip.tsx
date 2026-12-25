@@ -136,8 +136,9 @@ const VcaAssignedTracksList = ({
         <div
             role="list"
             aria-label="Assigned tracks"
+            tabIndex={assignedTracks.length > 0 ? 0 : undefined}
             data-testid={`vca-assigned-tracks-${trackId}`}
-            className="flex max-h-24 flex-col gap-0.5 overflow-y-auto"
+            className="flex max-h-24 flex-col gap-0.5 overflow-y-auto overscroll-contain outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
         >
             {assignedTracks.length === 0 ? (
                 <span className="text-[9px] text-muted-foreground">None</span>
@@ -146,7 +147,7 @@ const VcaAssignedTracksList = ({
                     <div
                         key={member.id}
                         role="listitem"
-                        className="flex items-center gap-1 truncate text-[9px] text-card-foreground"
+                        className="flex shrink-0 items-center gap-1 truncate text-[9px] text-card-foreground"
                         title={member.name}
                     >
                         <span
