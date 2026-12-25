@@ -345,6 +345,16 @@ describe('Toaster views', () => {
         expect(names[1]).not.toHaveClass('text-choice');
     });
 
+    it("keeps 1px of its room beside a pads column that cannot have its 396px, for a focused pad's ring", () => {
+        renderPanel();
+
+        expect(screen.getByRole('region', { name: 'Pads' })).toHaveClass(
+            'w-[calc(100%-1px)]',
+            'max-w-[396px]',
+            '@min-[936px]:w-[396px]'
+        );
+    });
+
     it('has scroll padding classes of the name column width and the ruler height', () => {
         renderPanel();
         const well = screen.getByRole('region', { name: 'Pattern steps' });

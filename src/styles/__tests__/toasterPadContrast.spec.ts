@@ -106,6 +106,28 @@ describe('a dark Toaster pad against the sheet', () => {
     });
 });
 
+/** What the unconditional rule for `selector` declares as `property`, its line breaks folded. */
+function padDeclares(selector: string, property: string): string | undefined {
+    const rule = stylesheetRules().find((found) => found.selector === selector && found.conditional.length === 0);
+    return rule?.declarations.find((found) => found.property === property)?.value.replaceAll(/\s+/gu, ' ');
+}
+
+describe("a Toaster pad's shadow", () => {
+    it('is drawn from the list its states fill', () => {
+        expect(padDeclares('.toaster-pad', 'box-shadow')).toBe('var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)');
+    });
+
+    it('takes the chosen shadow inside the coloured edge while chosen', () => {
+        expect(padDeclares(".toaster-pad[aria-pressed='true']", '--tw-shadow')).toBe(
+            'inset 0 0 0 1px var(--pad-edge), var(--pad-shadow-chosen)'
+        );
+    });
+
+    it('takes the struck shadow while a hit lasts', () => {
+        expect(padDeclares('.toaster-pad[data-struck]', '--tw-shadow')).toBe('var(--pad-shadow-struck)');
+    });
+});
+
 describe.each(THEMES)('%s Toaster pads', (theme) => {
     it.each(['--color-text-primary', '--color-text-secondary', '--color-text-tertiary'] as const)(
         'keeps %s at 4.5:1 or better on a pad of every colour, at rest and struck',
