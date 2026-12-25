@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { projectTrackThroughPriorBatchActions } from '../../../../handlers/projectTrackThroughPriorBatchActions';
 import { handleSetDeviceParameter } from '../../../../handlers/device/handleSetDeviceParameter';
+import { projectTrackThroughPriorBatchActions } from '../../../../handlers/projectTrackThroughPriorBatchActions';
 import { planLinkedParameterWrites } from '../../../../models/LinkedParameterWrites';
 import { createTrack } from '../../../../models/Track';
 import { defaultTrackState, trackStore } from '../../../../stores/trackStore';

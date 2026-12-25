@@ -4,9 +4,9 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { projectCapturedDevicePatch, projectCapturedDevicePatchWithMetadata } from './CapturedDevicePatchProjection';
 import { clampDeviceParameterValue } from './DeviceParameterLaw';
-import { applyLinkedParameterWrites, planLinkedParameterWrites } from './LinkedParameterWrites';
 import { type PluginDescriptor } from './DeviceParameterTypes';
 import { type DevicePatchState } from './DevicePatchState';
+import { applyLinkedParameterWrites, planLinkedParameterWrites } from './LinkedParameterWrites';
 import { type Device } from './Track';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;

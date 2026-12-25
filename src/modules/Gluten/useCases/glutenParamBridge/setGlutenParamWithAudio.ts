@@ -5,7 +5,8 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
-import { bridgeDeps, encodeGlutenValue, paramBatcher, savedGlutenValue } from './helpers';
+import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
+import { savedGlutenValue } from './savedGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
