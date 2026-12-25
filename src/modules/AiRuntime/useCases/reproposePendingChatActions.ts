@@ -337,6 +337,27 @@ function readReproposalMidiRefusal(
     return reason === null ? null : { status: 'rejected', reason };
 }
 
+function parseOriginalReproposalBatch(confirmation: PendingAppActionConfirmation, commandBatch: WorkingBatch) {
+    const retiredActionRefusal = readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: confirmation.approvalSnapshot.actions,
+    });
+    if (retiredActionRefusal !== null) {
+        return { status: 'rejected' as const, reason: retiredActionRefusal };
+    }
+    const parsedOriginal = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+    if (parsedOriginal.status === 'invalid') {
+        return { status: 'rejected' as const, reason: parsedOriginal.reason };
+    }
+    const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
+        operationTypes: parsedOriginal.envelope.commands.map((command) => command.operation),
+    });
+    if (retiredCommandRefusal !== null) {
+        return { status: 'rejected' as const, reason: retiredCommandRefusal };
+    }
+    return parsedOriginal;
+}
+
 function prepareReproposal(input: ReproposePendingChatActionsInput) {
     const confirmation = getPendingActionConfirmation(input.confirmationId);
     if (!confirmation) {
@@ -357,22 +378,9 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     if (!agentApproval) {
         return { status: 'rejected' as const, reason: 'The confirmation has no exact risk approval binding.' };
     }
-    const retiredActionRefusal = readRetiredRuntimeActionRefusal({
-        actions: confirmation.actions,
-        approvalActions: confirmation.approvalSnapshot.actions,
-    });
-    if (retiredActionRefusal !== null) {
-        return { status: 'rejected' as const, reason: retiredActionRefusal };
-    }
-    const parsedOriginal = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
-    if (parsedOriginal.status === 'invalid') {
-        return { status: 'rejected' as const, reason: parsedOriginal.reason };
-    }
-    const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
-        operationTypes: parsedOriginal.envelope.commands.map((command) => command.operation),
-    });
-    if (retiredCommandRefusal !== null) {
-        return { status: 'rejected' as const, reason: retiredCommandRefusal };
+    const parsedOriginal = parseOriginalReproposalBatch(confirmation, commandBatch);
+    if (parsedOriginal.status !== 'valid') {
+        return parsedOriginal;
     }
     const originalCommandIds = parsedOriginal.envelope.commands.map((command) => command.commandId);
     const selectsSubset = selectsPartialBatch(input, originalCommandIds);

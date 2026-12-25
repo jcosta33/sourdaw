@@ -181,37 +181,29 @@ function buildCommandEnvelope(action: AppAction, projectRevision: string) {
             time: [{ argument: 'startBeat', domain: 'musical', unit: 'beats', value: action.payload.startBeat }],
         });
     }
-    const objectReferences =
+    const objectReferences: Array<{ argument: string; id: string; scope: 'stable' }> = [];
+    if (
         'payload' in action &&
         action.payload &&
         'trackId' in action.payload &&
         typeof action.payload.trackId === 'string'
-            ? [{ argument: 'trackId', id: action.payload.trackId, scope: 'stable' as const }]
-            : [];
-    const parameterUnits =
-        action.type === 'setTrackGain'
-            ? [
-                  { argument: 'gain', unit: 'linear-gain' as const },
-                  { argument: 'expectedGain', unit: 'linear-gain' as const },
-              ]
-            : [];
-    const time =
-        action.type === 'bounceSelection'
-            ? [
-                  {
-                      argument: 'startBeat',
-                      domain: 'musical' as const,
-                      unit: 'beats' as const,
-                      value: action.payload.startBeat,
-                  },
-                  {
-                      argument: 'endBeat',
-                      domain: 'musical' as const,
-                      unit: 'beats' as const,
-                      value: action.payload.endBeat,
-                  },
-              ]
-            : [];
+    ) {
+        objectReferences.push({ argument: 'trackId', id: action.payload.trackId, scope: 'stable' });
+    }
+    const parameterUnits: Array<{ argument: string; unit: 'linear-gain' }> = [];
+    if (action.type === 'setTrackGain') {
+        parameterUnits.push(
+            { argument: 'gain', unit: 'linear-gain' },
+            { argument: 'expectedGain', unit: 'linear-gain' }
+        );
+    }
+    const time: Array<{ argument: string; domain: 'musical'; unit: 'beats'; value: number }> = [];
+    if (action.type === 'bounceSelection') {
+        time.push(
+            { argument: 'startBeat', domain: 'musical', unit: 'beats', value: action.payload.startBeat },
+            { argument: 'endBeat', domain: 'musical', unit: 'beats', value: action.payload.endBeat }
+        );
+    }
     return createVersionedCommandEnvelope({
         action,
         availableDeviceVersions: {},
@@ -294,7 +286,7 @@ function buildRawPreRetirementBatch(input: {
 }
 
 function createStubApproval(baseRevision: string, metricGoalState?: string): StoredApproval {
-    return {
+    const approval: StoredApproval = {
         schemaVersion: 1,
         explicitApprovalRequired: true,
         actionHashes: [],
@@ -315,8 +307,11 @@ function createStubApproval(baseRevision: string, metricGoalState?: string): Sto
             requiredTrustMode: 'apply-reversible',
             risk: 'bounded-reversible',
         },
-        ...(metricGoalState === undefined ? {} : { metricGoalState }),
     };
+    if (metricGoalState !== undefined) {
+        approval.metricGoalState = metricGoalState;
+    }
+    return approval;
 }
 
 function seedConfirmation(input: {
@@ -356,7 +351,7 @@ function seedConfirmation(input: {
     });
     agentRunLifecycle.transitionPhase({ runId: input.runId, phase: 'planning' });
     agentRunLifecycle.transitionPhase({ runId: input.runId, phase: 'waiting-for-approval' });
-    proposePendingActionConfirmation({
+    const proposal: Parameters<typeof proposePendingActionConfirmation>[0] = {
         id: input.id,
         runId: input.runId,
         prompt: 'Apply stored proposal',
@@ -366,14 +361,17 @@ function seedConfirmation(input: {
         commandEnvelopes: input.commandEnvelopes,
         commandBatch: input.commandBatch,
         agentApproval: input.agentApproval,
-        ...(input.metricGoalState === undefined ? {} : { metricGoalState: input.metricGoalState }),
         affectedIds: [TRACK_ID],
         protectedUnchanged: [],
         executionMode: 'atomic',
         groupId: input.batchId,
         groupLabel: 'Apply stored proposal',
         projectRevision: input.projectRevision,
-    });
+    };
+    if (input.metricGoalState !== undefined) {
+        proposal.metricGoalState = input.metricGoalState;
+    }
+    proposePendingActionConfirmation(proposal);
 
     return {
         assistantMessageId,

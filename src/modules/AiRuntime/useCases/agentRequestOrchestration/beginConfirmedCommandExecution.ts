@@ -162,30 +162,16 @@ function settleApprovalPreflightRejection(
     };
 }
 
-export function beginConfirmedCommandExecution(
-    input: BeginConfirmedCommandExecutionInput
-): BeginConfirmedCommandExecutionResult {
-    const { confirmation, priorVerifiedBatchReceipt, recoveringPendingEffects } = input;
-    const hasPriorVerifiedBatchReceipt = priorVerifiedBatchReceipt !== null;
-    const run = agentRunLifecycle.get(confirmation.runId);
-    const approvalPreflightFailure = hasPriorVerifiedBatchReceipt
-        ? null
-        : getApprovalPreflightFailure(confirmation, run);
-    if (approvalPreflightFailure) {
-        return settleApprovalPreflightRejection(confirmation, approvalPreflightFailure);
-    }
-
-    const commandBatch = confirmation.approvalSnapshot.commandBatch;
-    if (!commandBatch) {
-        return {
-            status: 'settled',
-            result: confirmationTerminalSettlement.failApprovalPreflight(
-                confirmation,
-                'The confirmation has no approved command batch.',
-                'authorization'
-            ),
-        };
-    }
+function parseConfirmedCommandBatch(
+    confirmation: PendingAppActionConfirmation,
+    commandBatch: NonNullable<PendingAppActionConfirmation['approvalSnapshot']['commandBatch']>,
+    hasPriorVerifiedBatchReceipt: boolean
+):
+    | { status: 'settled'; result: ReturnType<typeof confirmationTerminalSettlement.failApprovalPreflight> }
+    | {
+          status: 'valid';
+          envelope: Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope'];
+      } {
     const parsedCommandBatch = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
     if (parsedCommandBatch.status === 'invalid') {
         return {
@@ -211,6 +197,37 @@ export function beginConfirmedCommandExecution(
                 ),
             };
         }
+    }
+    return parsedCommandBatch;
+}
+
+export function beginConfirmedCommandExecution(
+    input: BeginConfirmedCommandExecutionInput
+): BeginConfirmedCommandExecutionResult {
+    const { confirmation, priorVerifiedBatchReceipt, recoveringPendingEffects } = input;
+    const hasPriorVerifiedBatchReceipt = priorVerifiedBatchReceipt !== null;
+    const run = agentRunLifecycle.get(confirmation.runId);
+    const approvalPreflightFailure = hasPriorVerifiedBatchReceipt
+        ? null
+        : getApprovalPreflightFailure(confirmation, run);
+    if (approvalPreflightFailure) {
+        return settleApprovalPreflightRejection(confirmation, approvalPreflightFailure);
+    }
+
+    const commandBatch = confirmation.approvalSnapshot.commandBatch;
+    if (!commandBatch) {
+        return {
+            status: 'settled',
+            result: confirmationTerminalSettlement.failApprovalPreflight(
+                confirmation,
+                'The confirmation has no approved command batch.',
+                'authorization'
+            ),
+        };
+    }
+    const parsedCommandBatch = parseConfirmedCommandBatch(confirmation, commandBatch, hasPriorVerifiedBatchReceipt);
+    if (parsedCommandBatch.status === 'settled') {
+        return parsedCommandBatch;
     }
     let trackedWorkLease: AgentRunWorkLease | null = null;
     let commandBudget: CommandBudgetReconciliation | null = null;
