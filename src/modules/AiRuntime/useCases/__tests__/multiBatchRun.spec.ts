@@ -56,10 +56,14 @@ import { revertVibeRun } from '../revertVibeRun';
 import { skipPendingVibeBatch } from '../skipPendingVibeBatch';
 
 import { landProjectEdit } from './landProjectEdit';
+import { metricGoalAudioBuffer } from './metricGoalWorkflowFixture';
 import { decodeReceiptContext, readReceiptSummary } from './receiptContextFixture';
+import { createTrack } from './trackFixture';
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
+
+type MasterRender = { durationBeats?: number };
 
 /**
  * AC-003 of #4372: a whole-project request plans a measured run of recipe batches behind its brief.
@@ -147,6 +151,8 @@ const audio = vi.hoisted(() => ({
     renderTrackSubgraphOffline: vi.fn(),
     renderOffline: vi.fn(),
     renderOfflineInput: vi.fn(),
+    // Read only for a preview's master mixdown, whose render `renderOfflineInput` stands in for.
+    captureOfflineRenderInput: vi.fn(),
     updateDeviceParam: vi.fn(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -506,6 +512,174 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         );
         expect(lastMessage()).toContain('on Drums');
         expect(agentRunLifecycle.get(brief.runId)?.phase).toBe('completed');
+    });
+
+    async function proposeBriefFor(
+        prompt: string,
+        requestedDescriptors: readonly string[],
+        protectedTargetIds: readonly string[] = []
+    ): Promise<Confirmation> {
+        scriptPlanningTurns([
+            briefIntake,
+            () => [
+                {
+                    id: 'brief-compile',
+                    name: 'brief.compile',
+                    arguments: {
+                        vision: 'A chosen sound',
+                        mixIntent: { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors },
+                    },
+                },
+            ],
+            (request) =>
+                proposeBrief(request).map((call) => ({
+                    ...call,
+                    arguments: {
+                        ...call.arguments,
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: 'Record the project intent the request describes.',
+                            constraints: [],
+                            scope: { targetIds: [], targetRanges: [], protectedTargetIds, protectedRanges: [] },
+                            capabilityIds: [],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: ['Compare the brief revision before writing.'],
+                            stoppingConditions: ['Stop if the brief changes before Confirm.'],
+                        },
+                    },
+                })),
+        ]);
+        await sendChatMessage(prompt);
+        return requireOnlyProposedCard();
+    }
+
+    /** The master renders a mix-wide loudness limit is measured on, the preview at its own level. */
+    function renderMaster(previewLevel: number): void {
+        landProjectEdit(() => {
+            const state = trackStore.value;
+            if (state === null) {
+                throw new Error('Expected project tracks');
+            }
+            const master = createTrack({ id: 'master', name: 'Master', kind: 'master' });
+            trackStore.set({ ...state, tracks: [...state.tracks, master] });
+        });
+        const tone = (level: number, durationBeats: number | undefined) =>
+            metricGoalAudioBuffer(
+                (time) => 0.2 * level * Math.sin(2 * Math.PI * 1000 * time),
+                (durationBeats ?? 0) / 2
+            );
+        audio.renderOffline.mockImplementation(async (options: MasterRender) => tone(1, options.durationBeats));
+        audio.renderOfflineInput.mockImplementation(async (_input: unknown, options: MasterRender) =>
+            tone(previewLevel, options.durationBeats)
+        );
+    }
+
+    async function confirmCard(card: Confirmation): Promise<void> {
+        await expect(confirmPendingChatActions({ confirmationId: card.id })).resolves.toEqual({
+            status: 'executed',
+        });
+    }
+
+    it.each([
+        ["make it warm, don't make it louder", ['warm']],
+        ["make it warm, don't make it any louder", ['warm']],
+        ["make it warm, don't make it louder please", ['warm']],
+        ["make it punchy, don't make it louder", ['punchy']],
+        ["make it warm, don't make it louder, leave the Vocal alone", ['warm']],
+    ] satisfies readonly (readonly [string, readonly string[]])[])(
+        'grounds and previews the first batch of %j',
+        async (prompt, descriptors) => {
+            renderMaster(1);
+            const brief = await proposeBriefFor(prompt, descriptors);
+
+            await confirmCard(brief);
+
+            expect(cardContent(requireOnlyProposedCard())).toContain('Fresh approval preview on ');
+        }
+    );
+
+    it.each(["make it warm, don't make it louder"])('applies the track batches of %j in turn', async (prompt) => {
+        renderMaster(1);
+        await confirmCard(await proposeBriefFor(prompt, ['warm']));
+
+        for (const targetId of [DRUMS_ID, VOCAL_ID, BASS_ID]) {
+            await confirmCard(requireOnlyProposedCard());
+            expect(trackDeviceTypes(targetId)).toEqual(['builtin-eq']);
+        }
+    });
+
+    function plannedTargets(card: Confirmation): string[] {
+        const schedule = agentRunLifecycle.get(card.runId)?.plan?.batchSchedule;
+        if (schedule?.kind !== 'vibe-run') {
+            throw new Error('Expected a scheduled vibe run');
+        }
+        const plan = readScheduledVibeRunPlan(schedule.serializedPlan);
+        return plan?.batches.flatMap((batch) => batch.targetIds) ?? [];
+    }
+
+    it.each(["make it warm, don't make it louder, leave the vocals alone"])(
+        'keeps the protected vocals out of the batches of %j',
+        async (prompt) => {
+            renderMaster(1);
+            const brief = await proposeBriefFor(prompt, ['warm'], [VOCAL_ID]);
+            expect(plannedTargets(brief)).toContain(DRUMS_ID);
+            expect(plannedTargets(brief)).not.toContain(VOCAL_ID);
+            await confirmCard(brief);
+
+            await confirmCard(requireOnlyProposedCard());
+
+            expect(trackDeviceTypes(DRUMS_ID)).toEqual(['builtin-eq']);
+            expect(trackDeviceTypes(VOCAL_ID)).toEqual([]);
+        }
+    );
+
+    it.each([
+        "make it warm, don't make it",
+        "make it warm, actually don't make it",
+        "make it warm, don't make it anymore",
+        "make it warm, don't make it after all",
+        "make it warm. No, don't do it",
+        'make it warm, never mind',
+        "make it warm don't make it louder never mind",
+        "make it warm, don't make it louder than the vocals",
+        "make it warm, don't make it I changed my mind",
+        "don't make it any louder but make it punchier",
+        "make it warm, don't make it nevermind",
+        "make it warm, don't make it louder and stop",
+        "make it brighter but don't make it harsh",
+        "make it crisper, actually don't make it crisper",
+        "make it warm, don't make it louder, or at all",
+        "make it punchy, don't make it warm",
+        'make it warm, don t make it louder',
+        "make it warm, don't make it louder thanks",
+        "make the drums warm, don't make it louder",
+        "make the bass warm, don't make it louder",
+        "leave the vocals alone, make it warm, don't make it louder",
+        "make it warm, leave the vocals alone, don't make it louder",
+        "make it warm, don't make it louder, warmer or brighter",
+        "make it warm, don't make it louder, stop",
+    ])('refuses the first batch of %j', async (prompt) => {
+        const brief = await proposeBriefFor(prompt, ['warm']);
+
+        await confirmPendingChatActions({ confirmationId: brief.id });
+
+        expect(proposedCards()).toEqual([]);
+        expect(trackDeviceTypes(DRUMS_ID)).toEqual([]);
+        expect(lastMessage()).toContain('not grounded in the user request');
+    });
+
+    it('refuses a batch whose preview breaks the loudness limit', async () => {
+        renderMaster(2);
+        const brief = await proposeBriefFor("make it warm, don't make it louder", ['warm']);
+        await confirmPendingChatActions({ confirmationId: brief.id });
+        const card = requireOnlyProposedCard();
+
+        const confirmed = await confirmPendingChatActions({ confirmationId: card.id });
+
+        expect(confirmed).not.toEqual({ status: 'executed' });
+        expect(trackDeviceTypes(DRUMS_ID)).toEqual([]);
+        expect(lastMessage()).toContain("The preview breaks “don't make it louder”");
     });
 
     it('stops on a rejected batch, saying which batches stayed applied, and proposes no later batch', async () => {

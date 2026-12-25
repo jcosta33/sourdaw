@@ -473,6 +473,14 @@ describe('creative catalog whole-mix targets', () => {
         'can you make the mix warmer?',
         'can we make the mix warmer',
         'could we make the mix warmer',
+        "make the mix warmer, don't make it louder",
+        'make the mix warmer, don’t make it louder',
+        "make the mix warmer but don't make it harsh",
+        "make the mix warmer and don't make it any louder",
+        'make the mix warmer without making it louder',
+        'make the mix warmer without making it muddy',
+        'make the whole mix warmer, do not make it louder',
+        "make the mix warmer, don't make it too bright please",
     ])('offers every plannable track, not the selected one alone, for "%s"', (prompt) => {
         const catalog = prepare(prompt, mixContext());
 
@@ -575,8 +583,12 @@ describe('creative catalog whole-mix targets', () => {
         'make the whole mix warmer in the chorus',
         'warm the whole mix, but not too much',
         'make the mix sound like a rainy night',
-        'make the mix warmer without making it muddy',
-        'make the whole mix warmer, do not make it louder',
+        "make it warmer, don't make the mix louder",
+        "make the mix warmer, don't make it",
+        "make the mix warmer, actually don't make it",
+        "make the mix warmer, don't make it happen",
+        "make the mix warmer, don't make it louder and add reverb",
+        "don't make the mix warmer",
         "I'd like the mix to be brighter",
         'make it warmer',
         'make it sit better in the mix',
@@ -641,6 +653,16 @@ describe('creative catalog whole-mix targets', () => {
 
         expect(provenances(catalog)).toEqual(['contextual-selection']);
         expect(targetIds(catalog)).toEqual([['track-guitar']]);
+    });
+
+    it.each([
+        ["make the mix warmer, don't make it louder on the drums", 'track-drums'],
+        ["make the mix warmer, don't make the vocals louder", 'track-vocals'],
+    ])('keeps the track a limit names as the target of "%s"', (prompt, trackId) => {
+        const catalog = prepare(prompt, mixContext());
+
+        expect(provenances(catalog)).toEqual(['explicit-reference']);
+        expect(targetIds(catalog)).toEqual([[trackId]]);
     });
 
     /** The mix context with a device the user named Reverb on the selected Guitar. */

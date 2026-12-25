@@ -77,6 +77,19 @@ function describeRangeRefusal(qualifier: string): string {
 const CUTS = 'turn Vocals down 2 dB and turn Snare down 2 dB';
 
 describe('a retraction or qualifier trailing a clause the splitter does not cut', () => {
+    it('cancels the raise for a trailing "don\'t make it louder"', () => {
+        const result = bridgeGroundedLlmToolCalls({
+            calls: [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: 2 } }],
+            prompt: "turn the vocals up 2 dB. No, don't make it louder",
+            context,
+            markerSignatures: [],
+            sectionSignatures: [],
+        });
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
     it.each(['-', '—', ':', '/', '?', '!', '--', '~', '*', '\t', '(', ' '])(
         'grounds nothing for a retraction after the separator %j',
         (separator) => {
