@@ -6,6 +6,7 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject }
 import { RotateCcw, Save, Shuffle } from 'lucide-react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
@@ -95,23 +96,39 @@ function PresetNameField({
     );
 }
 
+const NOTHING_TO_COMPARE = 'Load a preset to compare it with your patch.';
+
+// Each key stands in its reason's box, which shrinks to the key, so the key takes the width of its column
+// (76px less the group's line, inset and gap, halved) and the corner the group gives a key of its own.
+const COMPARE_KEY_SHAPE = 'flex w-[35px] rounded-[3px]';
+// Drawn like a `disabled` key, which it cannot be: that would drop the focus Undo can leave on it.
+const UNAVAILABLE_COMPARE_KEY =
+    'cursor-default text-label-unavailable hover:text-label-unavailable hover:bg-transparent forced-colors:text-[GrayText]';
+
 function CompareKeys({ activeSlot, onShowSlot }: Pick<PatchHeaderProps, 'activeSlot' | 'onShowSlot'>): ReactElement {
+    const unavailable = activeSlot === null;
+
     return (
         <div role="group" aria-label="Compare patches" className="w-[76px] shrink-0">
             <DawKeySlot size="panel" fullWidth>
                 {(['a', 'b'] as const).map((slot) => (
-                    <Button
-                        key={slot}
-                        type="button"
-                        variant="segment"
-                        size="panel-segment"
-                        aria-label={`Show patch ${slot.toUpperCase()}`}
-                        aria-pressed={activeSlot === slot}
-                        disabled={activeSlot === null}
-                        onClick={() => onShowSlot(slot)}
-                    >
-                        {slot.toUpperCase()}
-                    </Button>
+                    <DeviceControlReason key={slot} reason={unavailable ? NOTHING_TO_COMPARE : null}>
+                        {(reasonId) => (
+                            <Button
+                                type="button"
+                                variant="segment"
+                                size="panel-segment"
+                                className={cn(COMPARE_KEY_SHAPE, unavailable && UNAVAILABLE_COMPARE_KEY)}
+                                aria-label={`Show patch ${slot.toUpperCase()}`}
+                                aria-pressed={activeSlot === slot}
+                                aria-disabled={unavailable || undefined}
+                                aria-describedby={reasonId}
+                                onClick={unavailable ? undefined : () => onShowSlot(slot)}
+                            >
+                                {slot.toUpperCase()}
+                            </Button>
+                        )}
+                    </DeviceControlReason>
                 ))}
             </DawKeySlot>
         </div>
@@ -153,11 +170,23 @@ function PatchIconKeys({ saveKeyRef, saveLabel, onPressSave, onReset, onRandomiz
                 {/* Lucide's shapes fill more of their box than the drawn ones: 12px shows at the drawn size. */}
                 <Save aria-hidden="true" className="size-3" strokeWidth={2.25} />
             </Button>
-            <Button type="button" size="icon-panel" onClick={onReset} aria-label="Reset patch to default">
+            <Button
+                type="button"
+                size="icon-panel"
+                onKeyDown={claimRepeatedEnter}
+                onClick={onReset}
+                aria-label="Reset patch to default"
+            >
                 {/* The drawn arrow is taller than it is wide, so this square one takes a pixel more. */}
                 <RotateCcw aria-hidden="true" className="size-[13px]" strokeWidth={2.03} />
             </Button>
-            <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
+            <Button
+                type="button"
+                size="icon-panel"
+                onKeyDown={claimRepeatedEnter}
+                onClick={onRandomize}
+                aria-label="Randomize patch"
+            >
                 <Shuffle aria-hidden="true" className="size-3" strokeWidth={2.25} />
             </Button>
         </div>
