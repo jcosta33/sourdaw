@@ -2951,4 +2951,92 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         expect(soleRecoveredBranch(reloaded)).toBe(recoveredId);
         expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true, afterStoreRootOwnerWithdraw: true });
     });
+
+    it('keeps a branch forked during a collaboration session when leaving the session (#9149)', async () => {
+        const page = await openPage();
+        page.createProject();
+        page.edit('mainBase');
+        await page.compactProject();
+
+        const begun = await page.beginBranchSession();
+        if (begun.status !== 'begun') {
+            throw new Error(`Expected session to begin, got ${begun.reason}`);
+        }
+
+        const ideaId = await page.forkProjectBranch('Idea');
+        page.edit('ideaEdit');
+        await page.persistCrdtProject();
+
+        await expect(page.endBranchSession(begun.handle)).resolves.toBe('restored');
+
+        const state = page.branchState();
+        const mainRecord = state.branches.find(({ branchId }) => branchId === 'main');
+        const ideaRecord = state.branches.find(({ branchId }) => branchId === ideaId);
+        expect(mainRecord?.name).toBe('Main');
+        expect(mainRecord?.rootDocId).toBe('branch_main');
+        expect(ideaRecord?.name).toBe('Idea');
+        expect(ideaRecord?.rootDocId).toBe(`branch_${ideaId}`);
+        expect(state.activeBranchId).toBe(ideaId);
+        expect(page.heldRootLineage()).toBe(ideaId);
+
+        await expect(page.switchAndRead('main')).resolves.toEqual({ mainBase: true });
+
+        // Subsequent fork, delete, and reload keep every branch with zero recovered branches.
+        const secondId = await page.forkProjectBranch('Second');
+        page.edit('secondEdit');
+        await page.persistCrdtProject();
+        await page.deleteBranch(ideaId);
+        await page.persistCrdtProject();
+
+        const reloaded = await reloadPage();
+        expect(reloaded.recoveredBranches()).toEqual([]);
+        expect(reloaded.branchState().branches.map(({ branchId }) => branchId)).toEqual(['main', secondId]);
+        expect(reloaded.edits()).toEqual({ mainBase: true, secondEdit: true });
+        await expect(reloaded.switchAndRead('main')).resolves.toEqual({ mainBase: true });
+    });
+
+    it('keeps a branch switch made during a collaboration session across leave and reload (#9149)', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.switchBranch('main');
+        page.edit('mainOnly');
+        await page.persistCrdtProject();
+
+        const begun = await page.beginBranchSession();
+        if (begun.status !== 'begun') {
+            throw new Error(`Expected session to begin, got ${begun.reason}`);
+        }
+
+        await expect(page.switchAndRead(featureId)).resolves.toEqual({ shared: true, featureFirst: true });
+        await expect(page.endBranchSession(begun.handle)).resolves.toBe('restored');
+
+        expect(page.branchState().activeBranchId).toBe(featureId);
+        expect(page.heldRootLineage()).toBe(featureId);
+        expect(page.edits()).toEqual({ shared: true, featureFirst: true });
+
+        const reloaded = await reloadPage();
+        expect(reloaded.recoveredBranches()).toEqual([]);
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true });
+    });
+
+    it('keeps a branch deletion made during a collaboration session across leave and reload (#9149)', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.switchBranch('main');
+        page.edit('mainOnly');
+        await page.persistCrdtProject();
+
+        const begun = await page.beginBranchSession();
+        if (begun.status !== 'begun') {
+            throw new Error(`Expected session to begin, got ${begun.reason}`);
+        }
+
+        await page.deleteBranch(featureId);
+        await expect(page.endBranchSession(begun.handle)).resolves.toBe('restored');
+
+        expect(listedIds(page)).toEqual(['main']);
+        const reloaded = await reloadPage();
+        expect(reloaded.recoveredBranches()).toEqual([]);
+        expect(listedIds(reloaded)).toEqual(['main']);
+        expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true });
+    });
 });
