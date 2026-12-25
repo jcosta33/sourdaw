@@ -97,33 +97,41 @@ function livePullRequestGraphQlResponse(
     const baseRefName = pr.baseRefName ?? 'main';
     const baseRefOid = pr.baseRefOid ?? 'b'.repeat(40);
     const baseRefTargetOid = pr.baseRefTargetOid ?? baseRefOid;
-    const body = {
-        ...(pr.errors !== undefined ? { errors: pr.errors } : {}),
+    let baseRef: unknown = {
+        name: baseRefName,
+        prefix: 'refs/heads/',
+        repository: { nameWithOwner: 'jcosta33/sourdaw' },
+        target: { __typename: 'Commit', oid: baseRefTargetOid },
+    };
+    if ('baseRef' in pr) {
+        baseRef = pr.baseRef;
+    }
+    const pullRequest: Record<string, unknown> = {
+        number: pr.number ?? 42,
+        state: pr.state ?? 'OPEN',
+        headRefName: pr.headRefName ?? 'agent/12/work',
+        headRefOid: pr.headRefOid ?? 'a'.repeat(40),
+        baseRefName,
+        baseRefOid,
+        baseRef,
+    };
+    if (pr.title !== undefined) {
+        pullRequest.title = pr.title;
+    }
+    if (pr.body !== undefined) {
+        pullRequest.body = pr.body;
+    }
+    const body: Record<string, unknown> = {
         data: {
             repository: {
                 nameWithOwner: pr.repositoryNameWithOwner ?? 'jcosta33/sourdaw',
-                pullRequest: {
-                    number: pr.number ?? 42,
-                    ...(pr.title !== undefined ? { title: pr.title } : {}),
-                    ...(pr.body !== undefined ? { body: pr.body } : {}),
-                    state: pr.state ?? 'OPEN',
-                    headRefName: pr.headRefName ?? 'agent/12/work',
-                    headRefOid: pr.headRefOid ?? 'a'.repeat(40),
-                    baseRefName,
-                    baseRefOid,
-                    baseRef:
-                        'baseRef' in pr
-                            ? pr.baseRef
-                            : {
-                                  name: baseRefName,
-                                  prefix: 'refs/heads/',
-                                  repository: { nameWithOwner: 'jcosta33/sourdaw' },
-                                  target: { __typename: 'Commit', oid: baseRefTargetOid },
-                              },
-                },
+                pullRequest,
             },
         },
     };
+    if (pr.errors !== undefined) {
+        body.errors = pr.errors;
+    }
     return JSON.stringify(body);
 }
 
@@ -1265,7 +1273,7 @@ describe('live base ref validation and merge-base resolution', () => {
         'main ',
         'main\n',
         'main\x00',
-        'main\x7f',
+        'main\x7F',
         'main branch',
         '-main',
         '/main',

@@ -61,6 +61,17 @@ function fixture(parentMergedAt: string | null = '2026-09-13', env: NodeJS.Proce
         baseRef: undefined as unknown,
         hasCustomBaseRef: false,
     };
+    const resolveFixtureBaseRef = () => {
+        if (live.hasCustomBaseRef) {
+            return live.baseRef;
+        }
+        return {
+            name: live.baseRefName,
+            prefix: 'refs/heads/',
+            repository: { nameWithOwner: 'jcosta33/sourdaw' },
+            target: { __typename: 'Commit', oid: live.baseRefTargetOid ?? live.baseRefOid },
+        };
+    };
     const liveGraphQl = () =>
         JSON.stringify({
             data: {
@@ -73,14 +84,7 @@ function fixture(parentMergedAt: string | null = '2026-09-13', env: NodeJS.Proce
                         headRefOid: live.headRefOid,
                         baseRefName: live.baseRefName,
                         baseRefOid: live.baseRefOid,
-                        baseRef: live.hasCustomBaseRef
-                            ? live.baseRef
-                            : {
-                                  name: live.baseRefName,
-                                  prefix: 'refs/heads/',
-                                  repository: { nameWithOwner: 'jcosta33/sourdaw' },
-                                  target: { __typename: 'Commit', oid: live.baseRefTargetOid ?? live.baseRefOid },
-                              },
+                        baseRef: resolveFixtureBaseRef(),
                     },
                 },
             },
@@ -455,6 +459,18 @@ describe('real shell approval context', () => {
                 f.root,
                 (command, args, options) => {
                     if (command === 'gh' && args[0] === 'api' && args[1] === 'graphql') {
+                        let baseRef: unknown = {
+                            name: f.live.baseRefName,
+                            prefix: 'refs/heads/',
+                            repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                            target: {
+                                __typename: 'Commit',
+                                oid: f.live.baseRefTargetOid ?? f.live.baseRefOid,
+                            },
+                        };
+                        if (f.live.hasCustomBaseRef) {
+                            baseRef = f.live.baseRef;
+                        }
                         return JSON.stringify({
                             data: {
                                 repository: {
@@ -466,17 +482,7 @@ describe('real shell approval context', () => {
                                         headRefOid: f.live.headRefOid,
                                         baseRefName: f.live.baseRefName,
                                         baseRefOid: f.live.baseRefOid,
-                                        baseRef: f.live.hasCustomBaseRef
-                                            ? f.live.baseRef
-                                            : {
-                                                  name: f.live.baseRefName,
-                                                  prefix: 'refs/heads/',
-                                                  repository: { nameWithOwner: 'jcosta33/sourdaw' },
-                                                  target: {
-                                                      __typename: 'Commit',
-                                                      oid: f.live.baseRefTargetOid ?? f.live.baseRefOid,
-                                                  },
-                                              },
+                                        baseRef,
                                     },
                                 },
                             },

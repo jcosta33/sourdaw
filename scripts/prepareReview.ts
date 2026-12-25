@@ -32,17 +32,13 @@ import {
 
 export const SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
+const INVALID_BRANCH_REF_PATTERN = /^[-/]|[/.]$|\/\/|\.\.|@\{|[ ~^:?*[\\]/u;
+
 export function isValidBranchRefName(name: string): boolean {
-    if (name === '' || name !== name.trim() || name === '@') {
+    if (name === '' || name !== name.trim() || name === '@' || INVALID_BRANCH_REF_PATTERN.test(name)) {
         return false;
     }
-    if (/[\x00-\x1f\x7f ~^:?*[\\]/u.test(name)) {
-        return false;
-    }
-    if (name.startsWith('-') || name.startsWith('/') || name.endsWith('/') || name.endsWith('.')) {
-        return false;
-    }
-    if (name.includes('//') || name.includes('..') || name.includes('@{')) {
+    if (Array.from(name).some((ch) => ch.charCodeAt(0) <= 0x1f || ch.charCodeAt(0) === 0x7f)) {
         return false;
     }
     return name.split('/').every((segment) => segment !== '' && !segment.startsWith('.') && !segment.endsWith('.lock'));
@@ -191,113 +187,96 @@ function readRequestChangesRounds(
     }
 }
 
-const LIVE_PULL_REQUEST_BASE_QUERY =
-    'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number state headRefName headRefOid baseRefName baseRefOid baseRef{name prefix repository{nameWithOwner} target{__typename oid}}}}}';
-
-const REVIEW_PULL_REQUEST_QUERY =
-    'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number title body state headRefName headRefOid baseRefName baseRefOid baseRef{name prefix repository{nameWithOwner} target{__typename oid}}}}}';
+function pullRequestQuery(extraFields: string): string {
+    return `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){number ${extraFields}state headRefName headRefOid baseRefName baseRefOid baseRef{name prefix repository{nameWithOwner} target{__typename oid}}}}}`;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function repositoryOwnerAndName(): { owner: string; name: string } {
-    const [owner, name, ...rest] = REQUIRED_REPOSITORY.split('/');
-    if (owner === undefined || owner === '' || name === undefined || name === '' || rest.length > 0) {
-        fail(`invalid required repository: ${REQUIRED_REPOSITORY}`);
+function requireSha(value: unknown, message: string): string {
+    if (typeof value !== 'string' || !SHA_PATTERN.test(value)) {
+        fail(message);
     }
-    return { owner, name };
+    return value;
+}
+
+function requireNonEmptyString(value: unknown, message: string): string {
+    if (typeof value !== 'string' || value === '') {
+        fail(message);
+    }
+    return value;
 }
 
 function queryPullRequestRecord(
     gh: (args: string[]) => string,
     number: number,
-    query: string,
+    extraFields: string,
     label: string
 ): Record<string, unknown> {
-    const { owner, name } = repositoryOwnerAndName();
-    const raw = gh([
-        'api',
-        'graphql',
-        '-f',
-        `query=${query}`,
-        '-f',
-        `owner=${owner}`,
-        '-f',
-        `name=${name}`,
-        '-F',
-        `number=${number}`,
-    ]);
-    const response = parseJson<unknown>(raw, label);
+    const [owner, name, ...rest] = REQUIRED_REPOSITORY.split('/');
+    if (!owner || !name || rest.length > 0) {
+        fail(`invalid required repository: ${REQUIRED_REPOSITORY}`);
+    }
+    const query = pullRequestQuery(extraFields);
+    const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`];
+    const response = parseJson<unknown>(gh([...args, '-F', `number=${number}`]), label);
     if (!isRecord(response) || response.errors !== undefined) {
         fail(`${label}: invalid GraphQL pull request response`);
     }
-    const data = isRecord(response.data) ? response.data : undefined;
-    const repository = data && isRecord(data.repository) ? data.repository : undefined;
+    const repository =
+        isRecord(response.data) && isRecord(response.data.repository) ? response.data.repository : undefined;
     if (repository?.nameWithOwner !== REQUIRED_REPOSITORY) {
         fail(`${label}: repository mismatch in GraphQL pull request response`);
     }
-    const pullRequest = isRecord(repository.pullRequest) ? repository.pullRequest : undefined;
-    if (pullRequest === undefined) {
+    if (!isRecord(repository.pullRequest)) {
         fail(`${label}: pull request #${number} is unavailable`);
     }
-    return pullRequest;
+    return repository.pullRequest;
 }
 
-function parseLivePullRequestBaseRecord(
-    pullRequest: Record<string, unknown>,
-    number: number,
-    label: string
-): LivePullRequestBase {
-    if (pullRequest.number !== number) {
-        fail(`${label}: pull request number mismatch`);
-    }
-    if (typeof pullRequest.state !== 'string' || pullRequest.state === '') {
-        fail(`${label}: missing pull request state`);
-    }
-    if (typeof pullRequest.headRefOid !== 'string' || !SHA_PATTERN.test(pullRequest.headRefOid)) {
-        fail(`${label}: invalid pull request headRefOid`);
-    }
-    if (
-        typeof pullRequest.headRefName !== 'string' ||
-        pullRequest.headRefName.trim() === '' ||
-        pullRequest.headRefName !== pullRequest.headRefName.trim()
-    ) {
-        fail(`${label}: invalid pull request headRefName`);
-    }
-    if (typeof pullRequest.baseRefName !== 'string' || !isValidBranchRefName(pullRequest.baseRefName)) {
-        fail(`${label}: invalid pull request baseRefName`);
-    }
-    if (typeof pullRequest.baseRefOid !== 'string' || !SHA_PATTERN.test(pullRequest.baseRefOid)) {
-        fail(`${label}: invalid pull request baseRefOid`);
-    }
-    if (!isRecord(pullRequest.baseRef)) {
+function parseLiveBaseRefTarget(baseRef: unknown, baseRefName: string, number: number, label: string): string {
+    if (!isRecord(baseRef)) {
         fail(`${label}: pull request #${number} baseRef is unavailable`);
     }
-    const baseRef = pullRequest.baseRef;
-    if (baseRef.name !== pullRequest.baseRefName) {
+    if (baseRef.name !== baseRefName) {
         fail(`${label}: pull request baseRef name mismatch`);
     }
     if (baseRef.prefix !== 'refs/heads/') {
         fail(`${label}: pull request baseRef is not a branch ref`);
     }
-    const baseRepository = isRecord(baseRef.repository) ? baseRef.repository : undefined;
-    if (baseRepository?.nameWithOwner !== REQUIRED_REPOSITORY) {
+    if (!isRecord(baseRef.repository) || baseRef.repository.nameWithOwner !== REQUIRED_REPOSITORY) {
         fail(`${label}: pull request baseRef repository mismatch`);
     }
     const target = isRecord(baseRef.target) ? baseRef.target : undefined;
-    if (target?.__typename !== 'Commit' || typeof target.oid !== 'string' || !SHA_PATTERN.test(target.oid)) {
+    if (target?.__typename !== 'Commit') {
         fail(`${label}: pull request baseRef target is not a valid commit`);
     }
-    return {
-        number,
-        state: pullRequest.state,
-        headRefName: pullRequest.headRefName,
-        headRefOid: pullRequest.headRefOid,
-        baseRefName: pullRequest.baseRefName,
-        baseRefOid: pullRequest.baseRefOid,
-        baseRefTargetOid: target.oid,
-    };
+    return requireSha(target.oid, `${label}: pull request baseRef target is not a valid commit`);
+}
+
+function parseLivePullRequestBaseRecord(
+    pr: Record<string, unknown>,
+    number: number,
+    label: string
+): LivePullRequestBase {
+    if (pr.number !== number) {
+        fail(`${label}: pull request number mismatch`);
+    }
+    const state = requireNonEmptyString(pr.state, `${label}: missing pull request state`);
+    const headRefOid = requireSha(pr.headRefOid, `${label}: invalid pull request headRefOid`);
+    const headRefName = requireNonEmptyString(pr.headRefName, `${label}: invalid pull request headRefName`);
+    if (headRefName !== headRefName.trim()) {
+        fail(`${label}: invalid pull request headRefName`);
+    }
+    const baseRefName = requireNonEmptyString(pr.baseRefName, `${label}: invalid pull request baseRefName`);
+    if (!isValidBranchRefName(baseRefName)) {
+        fail(`${label}: invalid pull request baseRefName`);
+    }
+    const baseRefOid = requireSha(pr.baseRefOid, `${label}: invalid pull request baseRefOid`);
+    const baseRefTargetOid = parseLiveBaseRefTarget(pr.baseRef, baseRefName, number, label);
+    return { number, state, headRefName, headRefOid, baseRefName, baseRefOid, baseRefTargetOid };
 }
 
 export function readLivePullRequestBase(
@@ -305,25 +284,20 @@ export function readLivePullRequestBase(
     number: number,
     label: string
 ): LivePullRequestBase {
-    const pullRequest = queryPullRequestRecord(gh, number, LIVE_PULL_REQUEST_BASE_QUERY, label);
-    return parseLivePullRequestBaseRecord(pullRequest, number, label);
+    return parseLivePullRequestBaseRecord(queryPullRequestRecord(gh, number, '', label), number, label);
 }
 
 export function readReviewPullRequest(gh: (args: string[]) => string, number: number): ReviewPullRequest {
     const label = `PR #${number}`;
-    const pullRequest = queryPullRequestRecord(gh, number, REVIEW_PULL_REQUEST_QUERY, label);
-    const base = parseLivePullRequestBaseRecord(pullRequest, number, label);
-    if (typeof pullRequest.title !== 'string') {
+    const pr = queryPullRequestRecord(gh, number, 'title body ', label);
+    const base = parseLivePullRequestBaseRecord(pr, number, label);
+    if (typeof pr.title !== 'string') {
         fail(`${label}: missing pull request title`);
     }
-    if (pullRequest.body !== null && typeof pullRequest.body !== 'string') {
+    if (pr.body !== null && typeof pr.body !== 'string') {
         fail(`${label}: invalid pull request body`);
     }
-    return {
-        ...base,
-        title: pullRequest.title,
-        body: pullRequest.body,
-    };
+    return { ...base, title: pr.title, body: pr.body };
 }
 
 export function fetchLiveBaseAndHead(
@@ -331,31 +305,19 @@ export function fetchLiveBaseAndHead(
     credential: { token: string; helperDir: string },
     input: FetchBaseAndHeadInput
 ): string {
-    if (!isValidBranchRefName(input.baseRefName)) {
-        fail(`invalid base branch name: ${input.baseRefName}`);
+    const { baseRefName, baseRefTargetOid, baseRefOid, headRefOid } = input;
+    if (!isValidBranchRefName(baseRefName)) {
+        fail(`invalid base branch name: ${baseRefName}`);
     }
-    if (
-        !SHA_PATTERN.test(input.baseRefTargetOid) ||
-        !SHA_PATTERN.test(input.baseRefOid) ||
-        !SHA_PATTERN.test(input.headRefOid)
-    ) {
+    if (![baseRefTargetOid, baseRefOid, headRefOid].every((sha) => SHA_PATTERN.test(sha))) {
         fail('invalid commit SHA for live base and head fetch');
     }
-    const uniqueShas = Array.from(new Set([input.baseRefTargetOid, input.headRefOid, input.baseRefOid]));
+    const refspec = `refs/heads/${baseRefName}:refs/sourdaw-review-base`;
+    const shas = Array.from(new Set([baseRefTargetOid, headRefOid, baseRefOid]));
     return withIsolatedGitTransport(repository, credential, (transport) => {
-        transport.run([
-            'fetch',
-            '--no-tags',
-            '--no-write-fetch-head',
-            GITHUB_HTTPS_REMOTE,
-            `refs/heads/${input.baseRefName}:refs/sourdaw-review-base`,
-            ...uniqueShas,
-        ]);
-        const fetchedBaseOid = transport.capture(['rev-parse', '--verify', 'refs/sourdaw-review-base^{commit}']);
-        if (!SHA_PATTERN.test(fetchedBaseOid)) {
-            fail(`fetched base ref refs/heads/${input.baseRefName} did not resolve to a commit SHA`);
-        }
-        return fetchedBaseOid;
+        transport.run(['fetch', '--no-tags', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, refspec, ...shas]);
+        const oid = transport.capture(['rev-parse', '--verify', 'refs/sourdaw-review-base^{commit}']);
+        return requireSha(oid, `fetched base ref refs/heads/${baseRefName} did not resolve to a commit SHA`);
     });
 }
 
@@ -367,44 +329,29 @@ export function resolveActualBaseMergeBase(input: {
     headOid: string;
     mergeBase: (left: string, right: string) => string;
 }): string {
-    if (!isValidBranchRefName(input.baseRefName)) {
-        fail(`invalid base branch name: ${input.baseRefName}`);
+    const { baseRefName, reportedBaseOid, actualBaseOid, fetchedBaseOid, headOid, mergeBase } = input;
+    if (!isValidBranchRefName(baseRefName)) {
+        fail(`invalid base branch name: ${baseRefName}`);
     }
-    if (
-        input.reportedBaseOid === '' ||
-        input.actualBaseOid === '' ||
-        input.fetchedBaseOid === '' ||
-        input.headOid === ''
-    ) {
+    if (reportedBaseOid === '' || actualBaseOid === '' || fetchedBaseOid === '' || headOid === '') {
         fail('missing commit SHA while resolving actual base merge-base');
     }
-    if (input.reportedBaseOid !== input.actualBaseOid) {
-        const reportedMergeBase = input.mergeBase(input.reportedBaseOid, input.actualBaseOid);
-        if (reportedMergeBase !== input.reportedBaseOid) {
-            fail(
-                `reported baseRefOid ${input.reportedBaseOid} is not an ancestor of live base ${input.baseRefName} at ${input.actualBaseOid}`
-            );
-        }
+    if (reportedBaseOid !== actualBaseOid && mergeBase(reportedBaseOid, actualBaseOid) !== reportedBaseOid) {
+        fail(
+            `reported baseRefOid ${reportedBaseOid} is not an ancestor of live base ${baseRefName} at ${actualBaseOid}`
+        );
     }
-    if (input.fetchedBaseOid !== input.actualBaseOid) {
-        const fetchedAncestor = input.mergeBase(input.actualBaseOid, input.fetchedBaseOid);
-        if (fetchedAncestor !== input.actualBaseOid) {
-            fail(
-                `live base ${input.baseRefName} moved non-fast-forward from ${input.actualBaseOid} to ${input.fetchedBaseOid}`
-            );
-        }
+    if (fetchedBaseOid !== actualBaseOid && mergeBase(actualBaseOid, fetchedBaseOid) !== actualBaseOid) {
+        fail(`live base ${baseRefName} moved non-fast-forward from ${actualBaseOid} to ${fetchedBaseOid}`);
     }
-    const baseSha = input.mergeBase(input.actualBaseOid, input.headOid);
+    const baseSha = mergeBase(actualBaseOid, headOid);
     if (baseSha === '') {
-        fail(`could not resolve merge-base between ${input.actualBaseOid} and ${input.headOid}`);
+        fail(`could not resolve merge-base between ${actualBaseOid} and ${headOid}`);
     }
-    if (input.fetchedBaseOid !== input.actualBaseOid) {
-        const fetchedMergeBase = input.mergeBase(input.fetchedBaseOid, input.headOid);
-        if (fetchedMergeBase !== baseSha) {
-            fail(
-                `live base ${input.baseRefName} advanced from ${input.actualBaseOid} to ${input.fetchedBaseOid} and changed merge-base with ${input.headOid}`
-            );
-        }
+    if (fetchedBaseOid !== actualBaseOid && mergeBase(fetchedBaseOid, headOid) !== baseSha) {
+        fail(
+            `live base ${baseRefName} advanced from ${actualBaseOid} to ${fetchedBaseOid} and changed merge-base with ${headOid}`
+        );
     }
     return baseSha;
 }
