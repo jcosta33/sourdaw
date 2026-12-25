@@ -90,6 +90,8 @@ describe('Toaster kit list layout and search', () => {
         for (const { element } of trays()) {
             expect(element.querySelectorAll('svg')).toHaveLength(1);
             expect(element.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+            // The drawing fits its tray's width and keeps its proportions.
+            expect(element.querySelector('svg')).toHaveClass('h-auto', 'max-w-full');
             // Its colour, and the heading's: `toasterKitContrast` measures what this class draws.
             expect(element.querySelector('svg')?.parentElement).toHaveClass('toaster-kit-tint', 'text-(--kit-tint)');
         }

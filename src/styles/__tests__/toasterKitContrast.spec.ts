@@ -45,4 +45,12 @@ describe.each(THEMES)('Toaster kit tray in %s', (theme) => {
             );
         }
     });
+
+    it('draws the hover fill as a fainter choice fill', () => {
+        const fill = readColour(theme, readThemeToken(theme, '--color-choice-fill'));
+        const hover = readColour(theme, readThemeToken(theme, '--color-choice-fill-hover'));
+
+        expect(hover.hex).toBe(fill.hex);
+        expect(hover.alpha).toBeLessThan(fill.alpha);
+    });
 });
