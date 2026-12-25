@@ -1005,17 +1005,26 @@ describe('TransportBar', () => {
         const surface = screen.getByRole('dialog', { name: 'More transport controls' });
         expect(surface).toHaveFocus();
 
-        const focusRules = stylesheetRules().filter(
-            ({ selector, declarations }) =>
-                declarations.some(
-                    ({ property, value }) => property === 'outline' && value === '1px solid var(--color-ring)'
-                ) && surface.matches(selector)
-        );
+        const outlineRules = (outline: string) =>
+            stylesheetRules().filter(
+                ({ selector, declarations }) =>
+                    declarations.some(({ property, value }) => property === 'outline' && value === outline) &&
+                    surface.matches(selector)
+            );
+        const focusRules = outlineRules('1px solid var(--color-ring)');
+        const forcedRules = outlineRules('2px solid Highlight');
 
         expect(focusRules).toHaveLength(1);
         // jsdom cannot tell keyboard focus from mouse focus, so this pins the pseudo-class.
         expect(focusRules[0]?.selector).toContain(':focus-visible');
         expect(focusRules[0]?.declarations).toContainEqual({ property: 'outline-offset', value: '-1px' });
+        expect(focusRules[0]?.conditional).toEqual([]);
+
+        // The sheet's own border takes a system colour there, so the outline must lie inside it.
+        expect(forcedRules).toHaveLength(1);
+        expect(forcedRules[0]?.selector).toContain(':focus-visible');
+        expect(forcedRules[0]?.declarations).toContainEqual({ property: 'outline-offset', value: '-4px' });
+        expect(forcedRules[0]?.conditional).toEqual(['@media (forced-colors: active)']);
     });
 
     it('keeps More open when the window goes from 1024 to 819', () => {
