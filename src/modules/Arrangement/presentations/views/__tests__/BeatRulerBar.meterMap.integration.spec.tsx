@@ -417,6 +417,6 @@ describe('the mounted ruler follows committed meter-map history', () => {
         await expectFreshBar(0, 3, 10);
         expect(paints.at(-1)?.rectangles).toContainEqual(barLineAt(-21));
         expect(paints.at(-1)?.rectangles).toContainEqual(barLineAt(7));
-        expect(paints.at(-1)?.labels.some(({ text }) => text.startsWith('Drag'))).toBe(false);
+        expect(paints.at(-1)?.labels.every(({ text }) => /^\d+$/.test(text))).toBe(true);
     });
 });

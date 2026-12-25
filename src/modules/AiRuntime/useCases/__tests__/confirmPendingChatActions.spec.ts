@@ -180,9 +180,11 @@ function createRuntimeTestStrip(): NonNullable<ReturnType<typeof audioEngineUseC
         meterNode: null,
         analyserNode: context.createAnalyser(),
         carrierGate: context.createGain(),
+        postFaderSendGate: context.createGain(),
         preFaderSendGate: context.createGain(),
         muted: false,
         nativeCarried: false,
+        directOutputMuted: false,
         soloGated: false,
         soloed: false,
         deviceNodes: [

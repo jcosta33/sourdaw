@@ -262,20 +262,12 @@
 }
 
 @utility daw-analysis-card {
-    background: var(--color-bg-panelInset);
+    background: var(--color-screen);
     box-shadow:
         inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
     border: 1px solid var(--color-shadow-edge);
     border-bottom: 1px solid var(--color-shadow-edge);
-}
-
-@utility daw-analysis-card-header {
-    border-bottom: 1px solid transparent;
-    background-image: linear-gradient(var(--color-border-soft), var(--color-border-soft));
-    background-size: 100% 1px;
-    background-repeat: no-repeat;
-    background-position: bottom;
 }
 
 @utility daw-display-surface {

@@ -17,6 +17,7 @@ import {
     getUncoveredWidth,
     isChordBlockCulled,
     placeChordName,
+    resolveChordBlockWidth,
 } from './chordTrackModel';
 
 type ChordTrackDragHandlers = Pick<
@@ -40,7 +41,7 @@ export type ChordTrackBlocksProps = {
 type ChordTrackBlockProps = {
     event: ChordTrackEvent;
     x: number;
-    width: number;
+    chipWidth: number;
     /** The beats every chord is drawn at, to tell where the next one covers this chip. */
     starts: number[];
     beat: number;
@@ -55,7 +56,7 @@ type ChordTrackBlockProps = {
 const ChordTrackBlock = ({
     event,
     x,
-    width,
+    chipWidth,
     starts,
     beat,
     pixelsPerBeat,
@@ -65,8 +66,6 @@ const ChordTrackBlock = ({
     onKeyDown,
     onPointerDown,
 }: ChordTrackBlockProps): ReactElement => {
-    // The pixel left free parts one chip from the next.
-    const chipWidth = Math.max(width - 1, 0);
     const rootName = formatChordName({ ...event, quality: 'major' });
     const fontRevision = useFontRevision();
     const measure = (text: string): number => measureChordLabel(text, fontRevision);
@@ -138,7 +137,7 @@ export const ChordTrackBlocks = ({
                 const dragPreviewBeat = previewBeatOf(event);
                 const displayedBeat = dragPreviewBeat ?? event.beat;
                 const x = beatToX(displayedBeat, pixelsPerBeat, scrollX);
-                const width = event.duration * pixelsPerBeat;
+                const width = resolveChordBlockWidth(event.duration, pixelsPerBeat);
                 // Cull off-screen blocks against the real viewport width — a fixed
                 // guess here hid chord blocks on wide viewports (#2039). The dragged
                 // block holds pointer capture, so it stays mounted wherever its preview
@@ -151,7 +150,7 @@ export const ChordTrackBlocks = ({
                         key={event.id}
                         event={event}
                         x={x}
-                        width={width}
+                        chipWidth={width}
                         starts={starts}
                         beat={displayedBeat}
                         pixelsPerBeat={pixelsPerBeat}

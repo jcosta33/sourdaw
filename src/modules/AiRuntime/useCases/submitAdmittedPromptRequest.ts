@@ -33,6 +33,7 @@ import { agentRunCancellation } from './cancelAgentRun';
 import { compileAgentActionExecution } from './compileAgentActionExecution';
 import { describePlannedAction } from './describePlannedAction';
 import { executePromptActionGroup } from './executePromptActionGroup';
+import { formatEmptyBatchNotice } from './formatEmptyBatchNotice';
 import { getProjectContext } from './getProjectContext';
 import { handPromptRequestToChat } from './handPromptRequestToChat';
 import { notifyAiAnswer } from './notifyAiAnswer';
@@ -40,6 +41,7 @@ import { notifyAiChange } from './notifyAiChange';
 import { parsePromptToActions } from './parsePromptToActions';
 import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
+import { readUnplannedChordMentionNotice } from './readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
@@ -453,7 +455,9 @@ export async function submitAdmittedPromptRequest(
         if (planned.result.actions.length === 0) {
             transitionTerminalRun(runId, 'completed');
             await releasePlanOwnedStemResources();
-            notifyAiChange(describePlanningOutcome(planned.result.planningOutcome) ?? NO_PROMPT_ACTIONS_NOTICE, []);
+            const baseText = describePlanningOutcome(planned.result.planningOutcome) ?? NO_PROMPT_ACTIONS_NOTICE;
+            const args = { baseText, outcome: planned.result.planningOutcome, prompt, context: planned.context };
+            notifyAiChange(formatEmptyBatchNotice(args), []);
             return { status: 'no-op', runId };
         }
 
@@ -508,6 +512,11 @@ export async function submitAdmittedPromptRequest(
                 executionMode: planned.result.executionMode,
                 signal,
                 runId,
+                unplannedChordNotice: readUnplannedChordMentionNotice({
+                    prompt,
+                    actions: planned.result.actions,
+                    context: planned.context,
+                }),
                 // The allow path carries its compiled approval separately from
                 // the confirmation-flow approval; either one binds the batch to
                 // an observer-capable approval binding.
