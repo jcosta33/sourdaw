@@ -124,6 +124,19 @@ const Corner = ({ className, name, share, strongest }: CornerProps): ReactElemen
     </span>
 );
 
+/**
+ * Says for sight what the hollow dot marks; the pad's description says it to a screen reader. It stands a line
+ * higher on a pad too narrow to hold it between the bottom corners' names.
+ */
+const NotApplied = (): ReactElement => (
+    <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-[21px] left-1/2 -translate-x-1/2 text-[11px] leading-[14px] whitespace-nowrap text-screen-label @[240px]:bottom-[7px]"
+    >
+        Not applied
+    </span>
+);
+
 /** Each corner's name with its share of the sound at a place, in the corners' order. */
 function namedShares(names: readonly string[], at: MorphPosition): string {
     const weights = cornerWeights(at);
@@ -179,7 +192,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                 aria-describedby={descriptionId}
                 className={cn(
                     PAD_SCREEN_CLASS_NAME,
-                    'min-h-[200px] flex-1',
+                    '@container min-h-[200px] flex-1',
                     FORCED_EDGE_CLASS_NAME,
                     FOCUSED_SLIDER_CLASS_NAME
                 )}
@@ -196,6 +209,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                             strongest={shares !== null && weights[index] === strongest}
                         />
                     ))}
+                    {applied ? null : <NotApplied />}
                 </PadArtwork>
                 <MorphSliders at={at} applied={applied} onSet={setByKey} />
                 <span id={descriptionId} className="sr-only">

@@ -407,6 +407,42 @@ describe('EffectsSection', () => {
             expect(onParam.mock.calls).toEqual([['delayFeedback', 0.25]]);
         });
 
+        // A first repeat at 500 ms stands 100px across, to y 28 while the delay is off and 118 at a mix of 0.5.
+        it.each([
+            { delayMix: 0, tip: 28 },
+            { delayMix: 0.5, tip: 118 },
+        ])('keeps the delay as it is on a press at its drawn tip, at a mix of $delayMix', ({ delayMix, tip }) => {
+            const onParam = vi.fn();
+            renderSection({ onParam, delayTime: 500, delayMix });
+            fireEvent.click(chainKey('Delay'));
+
+            drag([100, tip], [100, tip]);
+            drag([200, tip], [200, tip]);
+
+            expect(onParam).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { delayMix: 0, tip: 28 },
+            { delayMix: 0.5, tip: 118 },
+        ])(
+            'drags the delay time from the first repeat’s tip and the feedback from its height, at a mix of $delayMix',
+            ({ delayMix, tip }) => {
+                const onParam = vi.fn();
+                renderSection({ onParam, delayTime: 500, delayFeedback: 0.35, delayMix });
+                fireEvent.click(chainKey('Delay'));
+
+                drag([100, tip], [200, tip]);
+                // A tenth of the plot's height down, from a press at the tip's height away from the repeat.
+                drag([200, tip], [200, tip + 18]);
+
+                expect(onParam.mock.calls).toEqual([
+                    ['delayTime', 1000],
+                    ['delayFeedback', 0.25],
+                ]);
+            }
+        );
+
         it('puts the held value back on Escape', () => {
             const onParam = vi.fn();
             renderSection({ onParam, distDrive: 2 });

@@ -215,9 +215,9 @@ describe('ModulationSection pictures', () => {
     it('keeps each drawing 1px free of the display’s edge at its sides, and whole above and below', () => {
         renderSection();
 
-        for (const name of [CONTOUR, STEPS]) {
-            expect(picture(name)).toHaveClass('[clip-path:inset(-4px_1px)]');
-        }
+        // The steps end 1px inside by a clip; the contour's margin keeps it further in than that.
+        expect(picture(STEPS)).toHaveClass('[clip-path:inset(-4px_1px)]');
+        expect(Number.parseFloat(picture(CONTOUR).style.left)).toBeGreaterThanOrEqual(1);
     });
 
     it('gives the pictures no control to work', () => {
@@ -226,6 +226,27 @@ describe('ModulationSection pictures', () => {
         for (const name of [CONTOUR, STEPS]) {
             expect(picture(name).closest('[data-modulation-picture]')!.querySelector('button, [tabindex]')).toBeNull();
         }
+    });
+
+    it('stands the contour and its times 12px in from the sides, as the Envelopes picture stands', () => {
+        renderSection();
+        const curve = picture(CONTOUR);
+        const times = screen.getByText('10 ms').parentElement!;
+
+        expect(curve.style.left).toBe('12px');
+        expect(curve.style.width).toBe('calc(100% - 24px)');
+        // A clip would cut the end of a curve that starts inside the display.
+        expect(curve).not.toHaveClass('[clip-path:inset(-4px_1px)]');
+        expect(times.style.left).toBe('12px');
+        expect(times.style.right).toBe('12px');
+    });
+
+    it('runs the steps from one side of the picture to the other', () => {
+        renderSection();
+        const curve = picture(STEPS);
+
+        expect(curve).toHaveClass('left-0', 'w-full');
+        expect(curve.getAttribute('style')).toBeNull();
     });
 
     it.each([

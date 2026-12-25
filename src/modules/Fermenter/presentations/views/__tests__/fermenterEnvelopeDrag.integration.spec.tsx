@@ -3,7 +3,7 @@
  * the undo history, and ends when the tab is left or another device takes the dragged one's place.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -200,6 +200,81 @@ describe('Fermenter envelope picture drag', () => {
         // A write reaches the panel's store at once, ahead of the frame that commits it.
         expect(getFermenterState(DEVICE).patch).toMatchObject(other);
         expect(isDragGestureActive()).toBe(false);
+    });
+
+    const fermenterValues = () =>
+        trackStore.value?.tracks.flatMap((track) => track.devices).find((device) => device.id === DEVICE)
+            ?.parameterValues;
+
+    /** Adds a track under the device's, and gives a move of the device's row to the other end of the list. */
+    function addSecondTrack(): () => void {
+        const tracks = trackStore.value;
+        if (!tracks) {
+            throw new Error('Expected tracks');
+        }
+        trackStore.set({ ...tracks, tracks: [...tracks.tracks, createTrack({ id: 'b', name: 'B', kind: 'midi' })] });
+        flushAutomergeStorageWrites();
+
+        return () => {
+            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    // A row already in a document cannot be inserted again, so the move inserts a copy.
+                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
+                    doc.tracks.tracks.splice(0, 1);
+                    doc.tracks.tracks.push(row);
+                },
+            });
+            trackStore.hydrate();
+        };
+    }
+
+    /** Moves the held drag on to a new place, and waits for the longer decay the project takes from it. */
+    async function dragOn(picture: HTMLElement, clientX: number, from: number): Promise<number> {
+        fireEvent.pointerMove(picture, { clientX, clientY: 58.8, pointerId: 1 });
+        const { ampDecay } = getFermenterState(DEVICE).patch;
+        expect(ampDecay).toBeGreaterThan(from);
+        await waitFor(() => expect(fermenterValues()?.ampDecay).toBe(ampDecay));
+        return ampDecay;
+    }
+
+    it('goes on writing after its track is moved and moved back, without an undo entry', async () => {
+        const moveRow = addSecondTrack();
+        const historyDepth = undoStore.value?.past.length ?? 0;
+        const picture = startDrag();
+        await expectValues(DRAGGED);
+
+        act(moveRow);
+        const moved = await dragOn(picture, 160, DRAGGED.ampDecay);
+        act(moveRow);
+        await dragOn(picture, 175, moved);
+        fireEvent.pointerUp(picture, { clientX: 175, clientY: 58.8, pointerId: 1 });
+
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+    });
+
+    it('puts both press values back on Escape after the track is moved', async () => {
+        const moveRow = addSecondTrack();
+        startDrag();
+        await expectValues(DRAGGED);
+
+        act(moveRow);
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        await waitFor(() => expect(fermenterValues()).toMatchObject({ ampDecay: 0.2, ampSustain: 0.7 }));
+        expect(getFermenterState(DEVICE).patch).toMatchObject({ ampDecay: 0.2, ampSustain: 0.7 });
+    });
+
+    it('keeps writing the envelope that was pressed when the other one is chosen mid-drag', async () => {
+        const picture = startDrag();
+        await expectValues(DRAGGED);
+        const { filterDecay, filterSustain } = getFermenterState(DEVICE).patch;
+        const choice = screen.getByRole('group', { name: 'Envelope to edit' });
+
+        fireEvent.click(within(choice).getByRole('button', { name: 'Filter' }));
+        await dragOn(picture, 160, DRAGGED.ampDecay);
+
+        expect(getFermenterState(DEVICE).patch).toMatchObject({ filterDecay, filterSustain });
     });
 
     it('leaves what a drag sent when the tab is left, and stops watching Escape', async () => {

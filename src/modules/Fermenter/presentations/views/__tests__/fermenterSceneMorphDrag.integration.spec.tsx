@@ -113,6 +113,7 @@ describe('Fermenter scene morph drag', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         cleanup();
         vi.restoreAllMocks();
         if (originalScrollIntoView) {
@@ -200,6 +201,77 @@ describe('Fermenter scene morph drag', () => {
         fireEvent.lostPointerCapture(pad, { pointerId: 1 });
 
         await waitFor(() => expect(holdersOf(reached)).toEqual(BOTH));
+    });
+
+    /** The pad's live region, and every change to it from now on. */
+    function watchSpeech(pad: HTMLElement) {
+        const live = pad.querySelector('[aria-live="polite"]');
+        if (!live) {
+            throw new Error('Expected the pad’s live region');
+        }
+        const delivered: MutationRecord[] = [];
+        const observer = new MutationObserver((records) => delivered.push(...records));
+        observer.observe(live, { characterData: true, childList: true, subtree: true });
+        const changes = () => {
+            delivered.push(...observer.takeRecords());
+            return delivered;
+        };
+        return { live, changes };
+    }
+
+    /** What the browser may still send a pad whose drag has already ended. */
+    function laterPointerEnds(pad: HTMLElement) {
+        fireEvent.pointerUp(pad, { clientX: 0, clientY: 200, pointerId: 1 });
+        fireEvent.lostPointerCapture(pad, { pointerId: 1 });
+    }
+
+    it.each(PAGE_LEAVES)('says a moved drag’s shares once when $leaving', async ({ leave }) => {
+        const schedule = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        const { pad } = await dragToCorner();
+        const reached = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+        const names = [...pad.querySelectorAll('[data-scene-corner]')].map((corner) =>
+            corner.getAttribute('data-scene-corner')
+        );
+        const shares = `${names[0]} 0%, ${names[1]} 100%, ${names[2]} 0%, ${names[3]} 0%`;
+        const readable = document.getElementById(pad.getAttribute('aria-describedby') ?? '');
+        const { live, changes } = watchSpeech(pad);
+        vi.useFakeTimers();
+
+        leave();
+
+        expect(live.textContent).toBe(shares);
+        expect(changes()).toHaveLength(1);
+
+        laterPointerEnds(pad);
+        act(() => vi.advanceTimersByTime(999));
+        expect(changes()).toHaveLength(1);
+        act(() => vi.advanceTimersByTime(1));
+        laterPointerEnds(pad);
+
+        expect(changes()).toHaveLength(2);
+        expect(live.textContent).toBe('');
+        expect(readable?.textContent).toBe(`From the top left, the corners are ${shares}.`);
+        // The one sample the drag took is the one write.
+        expect(schedule).toHaveBeenCalledTimes(1);
+        expect(holdersOf(reached)).toEqual(BOTH);
+    });
+
+    it.each(PAGE_LEAVES)('says and writes nothing for a drag that moved nothing when $leaving', ({ leave }) => {
+        const schedule = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        const pad = openPad();
+        const { live, changes } = watchSpeech(pad);
+        // A press on the resting dot takes hold of it where it stands.
+        fireEvent.pointerDown(pad, { clientX: 250, clientY: 100, pointerId: 1 });
+        expect(isDragGestureActive()).toBe(true);
+
+        leave();
+        expect(isDragGestureActive()).toBe(false);
+        laterPointerEnds(pad);
+
+        expect(changes()).toEqual([]);
+        expect(live.textContent).toBe('');
+        expect(schedule).not.toHaveBeenCalled();
+        expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toBeUndefined();
     });
 
     it('puts the held patch back on Escape', async () => {
@@ -313,10 +385,11 @@ describe('Fermenter scene morph drag', () => {
             ring: pad.querySelector('[data-pad-puck]')?.classList.contains('border-2'),
             notApplied: valueText?.endsWith(', not applied'),
             shares: pad.querySelectorAll('[data-scene-corner] > span').length > 4,
+            words: screen.queryByText('Not applied') !== null,
         };
     }
-    const APPLIED = { ring: false, notApplied: false, shares: true };
-    const NOT_APPLIED = { ring: true, notApplied: true, shares: false };
+    const APPLIED = { ring: false, notApplied: false, shares: true, words: false };
+    const NOT_APPLIED = { ring: true, notApplied: true, shares: false, words: true };
 
     const spokenByPad = () =>
         screen.getByRole('group', { name: 'Scene morph' }).querySelector('[aria-live="polite"]')?.textContent;

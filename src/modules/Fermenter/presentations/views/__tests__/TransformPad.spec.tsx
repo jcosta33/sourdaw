@@ -200,12 +200,62 @@ describe('TransformPad', () => {
     });
 
     it.each(THEMES)('keeps names, shares and the hollow dot visible on the screen in the %s theme', (theme) => {
+        renderPad();
+        // The words "Not applied" are small text in the label colour, so the label ratio below holds them too.
+        expect(screen.getByText('Not applied')).toHaveClass('text-screen-label', 'text-[11px]');
         const screenColour = readThemeToken(theme, '--color-screen');
         const against = (token: string) => contrastRatio(readThemeToken(theme, token), screenColour);
 
         expect(against('--color-screen-label')).toBeGreaterThanOrEqual(4.5);
         expect(against('--color-text-primary')).toBeGreaterThanOrEqual(4.5);
         expect(against('--color-accent-lavender')).toBeGreaterThanOrEqual(3);
+    });
+
+    describe('the words “Not applied”', () => {
+        const words = () => screen.queryByText('Not applied');
+
+        it('stand at the bottom centre with the hollow dot, for sight only, one line up on a narrow pad', () => {
+            const pad = renderPad();
+
+            const shown = words();
+            expect(shown).toHaveAttribute('aria-hidden', 'true');
+            expect(shown?.closest('[aria-live]')).toBeNull();
+            expect(shown).toHaveClass('left-1/2', '-translate-x-1/2', 'bottom-[21px]', '@[240px]:bottom-[7px]');
+            expect(shown).toHaveClass('pointer-events-none');
+            expect(pad).toHaveClass('@container');
+            expect(part(pad, '[data-pad-puck]')).toHaveClass('border-2');
+            expect(spoken(pad)).toBe('');
+            // A screen reader hears it from the description alone.
+            expect(pad).toHaveAccessibleDescription(AT_REST);
+        });
+
+        it('go once a drag has applied the place, and come back when the drag is cancelled', () => {
+            const pad = renderPad();
+
+            fireEvent.pointerDown(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+            expect(words()).toBeNull();
+            fireEvent.pointerCancel(pad, { pointerId: 1 });
+
+            expect(words()).not.toBeNull();
+            expect(spoken(pad)).toBe('');
+        });
+
+        it('go once a key has applied the place', () => {
+            renderPad();
+
+            fireEvent.keyDown(screen.getByRole('slider', { name: 'Scene morph X' }), { key: 'End' });
+
+            expect(words()).toBeNull();
+        });
+
+        it('let a drag start through them', () => {
+            renderPad();
+
+            fireEvent.pointerDown(screen.getByText('Not applied'), { clientX: 100, clientY: 186, pointerId: 1 });
+
+            expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
+            expect(words()).toBeNull();
+        });
     });
 
     describe('keyboard', () => {
