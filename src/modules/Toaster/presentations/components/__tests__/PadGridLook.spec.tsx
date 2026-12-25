@@ -222,6 +222,14 @@ describe("a pad's stylesheet rules", () => {
     });
 });
 
+describe("a focused pad's ring", () => {
+    it('stands 1px off its edge', () => {
+        render(grid());
+
+        expect(pad(0)).toHaveClass('focus-visible:outline-1', 'focus-visible:outline-offset-1');
+    });
+});
+
 describe("a pad's words", () => {
     it('names the engine in words and keeps the stored name in the title', () => {
         render(grid({ 0: { engineType: 'hihat-fm-closed' } }));
