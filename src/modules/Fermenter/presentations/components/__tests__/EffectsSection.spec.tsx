@@ -407,6 +407,42 @@ describe('EffectsSection', () => {
             expect(onParam.mock.calls).toEqual([['delayFeedback', 0.25]]);
         });
 
+        // A first repeat at 500 ms stands 100px across, to y 28 while the delay is off and 118 at a mix of 0.5.
+        it.each([
+            { delayMix: 0, tip: 28 },
+            { delayMix: 0.5, tip: 118 },
+        ])('keeps the delay as it is on a press at its drawn tip, at a mix of $delayMix', ({ delayMix, tip }) => {
+            const onParam = vi.fn();
+            renderSection({ onParam, delayTime: 500, delayMix });
+            fireEvent.click(chainKey('Delay'));
+
+            drag([100, tip], [100, tip]);
+            drag([200, tip], [200, tip]);
+
+            expect(onParam).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { delayMix: 0, tip: 28 },
+            { delayMix: 0.5, tip: 118 },
+        ])(
+            'drags the delay time from the first repeat’s tip and the feedback from its height, at a mix of $delayMix',
+            ({ delayMix, tip }) => {
+                const onParam = vi.fn();
+                renderSection({ onParam, delayTime: 500, delayFeedback: 0.35, delayMix });
+                fireEvent.click(chainKey('Delay'));
+
+                drag([100, tip], [200, tip]);
+                // A tenth of the plot's height down, from a press at the tip's height away from the repeat.
+                drag([200, tip], [200, tip + 18]);
+
+                expect(onParam.mock.calls).toEqual([
+                    ['delayTime', 1000],
+                    ['delayFeedback', 0.25],
+                ]);
+            }
+        );
+
         it('puts the held value back on Escape', () => {
             const onParam = vi.fn();
             renderSection({ onParam, distDrive: 2 });
@@ -613,6 +649,78 @@ describe('EffectsSection', () => {
             }
         });
 
+        it('lays the three bands in equal parts, a groove between two', () => {
+            renderSection();
+            fireEvent.click(chainKey('EQ'));
+            const controls = screen.getByRole('group', { name: 'EQ controls' });
+            const parts = Array.from(controls.children);
+
+            expect(parts.map((part) => part.getAttribute('aria-label') ?? part.getAttribute('aria-hidden'))).toEqual([
+                'Low',
+                'true',
+                'Mid',
+                'true',
+                'High',
+            ]);
+            expect(controls).toHaveClass(
+                'grid-cols-1',
+                'gap-x-[18px]',
+                'gap-y-3.5',
+                '@min-[40rem]/inspector:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)_2px_minmax(0,1fr)]'
+            );
+            for (const groove of [parts[1], parts[3]]) {
+                expect(groove).toHaveClass('daw-groove-x', '@min-[40rem]/inspector:daw-groove-y');
+            }
+            for (const band of ['Low', 'Mid', 'High']) {
+                expect(within(controls).getByRole('heading', { level: 3, name: band })).toBeInTheDocument();
+            }
+        });
+
+        it('hands the curve to the names, which stand over flat bands and under a band at the top', () => {
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(180);
+            renderSection({ eqLowGain: 24, eqLowQ: 0.1 });
+            fireEvent.click(chainKey('EQ'));
+            const display = document.querySelector<HTMLElement>('[data-effect-display]')!;
+            const top = (band: string): number => Number.parseFloat(within(display).getByText(band).style.top);
+
+            // Of a 180px plot the flat dots stand at 90, the raised one at 0. A name is 14px high.
+            expect(top('Low')).toBeGreaterThanOrEqual(4);
+            expect(top('High')).toBeLessThanOrEqual(90 - 4 - 14);
+        });
+
+        it('stands a flat band’s name under its point where a neighbour lifts the curve over it', () => {
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(180);
+            // A broad 6 dB low bell is still about 5 dB up at the mid band's 2 kHz, where its name would stand.
+            renderSection({ eqLowFreq: 500, eqLowGain: 6, eqLowQ: 0.1, eqMidFreq: 2000 });
+            fireEvent.click(chainKey('EQ'));
+            const display = document.querySelector<HTMLElement>('[data-effect-display]')!;
+
+            expect(Number.parseFloat(within(display).getByText('Mid').style.top)).toBeGreaterThanOrEqual(94);
+        });
+
+        it('patches the display’s ground behind only a name that stands on the curve', () => {
+            // The smallest plot, where with all three bands raised the High name finds no clear place.
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(280);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(72);
+            renderSection({ eqLowGain: 24, eqMidGain: 24, eqHighGain: 24 });
+            fireEvent.click(chainKey('EQ'));
+            const display = document.querySelector<HTMLElement>('[data-effect-display]')!;
+            const name = (band: string): HTMLElement => within(display).getByText(band);
+
+            expect(name('High')).toHaveClass(
+                'inline-block',
+                'p-0.5',
+                '-my-0.5',
+                'bg-screen',
+                'forced-colors:bg-[Canvas]'
+            );
+            expect(name('High').parentElement!.parentElement).toHaveClass('pointer-events-none');
+            expect(name('Low')).not.toHaveClass('bg-screen');
+            expect(name('Mid')).not.toHaveClass('bg-screen');
+        });
+
         it('moves the handles’ names when the picture changes size', () => {
             const callbacks: ResizeObserverCallback[] = [];
             // As in a browser, an observer hears of a resize only once it observes something.
@@ -636,10 +744,10 @@ describe('EffectsSection', () => {
                 Number.parseFloat(
                     within(document.querySelector<HTMLElement>('[data-effect-display]')!).getByText('Mid').style.left
                 );
-            // The name stands 6px right of the 1 kHz dot, a share of the width along the 20 Hz to 20 kHz axis.
-            // The DOM keeps a length to six figures.
+            // The 28px name stands centred over the 1 kHz dot, a share of the width along the 20 Hz to 20 kHz
+            // axis. The DOM keeps a length to six figures.
             const placed = (pixels: number): number =>
-                Number(((Math.log(1000 / 20) / Math.log(20_000 / 20)) * pixels + 6).toPrecision(6));
+                Number(((Math.log(1000 / 20) / Math.log(20_000 / 20)) * pixels - 14).toPrecision(6));
             expect(midName()).toBe(placed(400));
 
             width.mockReturnValue(800);

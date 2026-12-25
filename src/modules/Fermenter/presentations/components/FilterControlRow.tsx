@@ -169,7 +169,12 @@ export const FilterControlRow = (props: FilterControlRowProps): ReactElement => 
         </PartGroup>
         <PartGroove className={LAYOUT.afterMovement} />
         <PartGroup name="Type" className="w-[158px]">
-            <FilterTypeKeys model={props.model} mode={props.mode} onChoose={props.onModeChange} />
+            {/* Centred on the height of the knobs beside them, as Warp's keys are. */}
+            <div className="flex flex-1 items-center">
+                <div className="min-w-0 flex-1">
+                    <FilterTypeKeys model={props.model} mode={props.mode} onChoose={props.onModeChange} />
+                </div>
+            </div>
         </PartGroup>
     </div>
 );

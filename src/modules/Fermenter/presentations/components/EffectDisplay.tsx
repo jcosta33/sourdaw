@@ -76,7 +76,7 @@ export const EffectDisplay = ({ effect, values, onParam, readPatchValue }: Effec
                     ))}
                 </div>
             </div>
-            {shapes.handles ? <HandleLabels handles={shapes.handles} /> : null}
+            {shapes.handles ? <HandleLabels handles={shapes.handles} lines={shapes.lines} /> : null}
             {labels.map(({ text, share }) => (
                 <span
                     key={text}

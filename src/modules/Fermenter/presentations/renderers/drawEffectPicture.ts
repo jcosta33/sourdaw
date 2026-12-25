@@ -1,7 +1,8 @@
 /**
  * Draws an effect's picture: a faint grid, the untouched signal or the second side as a reference line, the
- * effect's line or pulses over it, a dot where a picture has a point to mark, and a dot for each handle. All
- * positions are shares of the plot, counted up from its foot.
+ * effect's line or pulses over it, a dot where a picture has a point to mark, and a dot for each handle. A quiet
+ * picture draws the effect's own line, pulses and dots in the reference colour, and dashes a second side's line,
+ * which the colours then no longer tell apart. All positions are shares of the plot, counted up from its foot.
  */
 
 /** The band left above the plot for one line of labels, and below it for the axis. */
@@ -12,6 +13,7 @@ const LABEL_GAP = 5;
 const LINE_WIDTH = 1.4;
 const PULSE_WIDTH = 3;
 const DOT_RADIUS = 4;
+const SECOND_SIDE_DASH: readonly number[] = [4, 3];
 
 export type PicturePoint = { x: number; y: number };
 
@@ -20,10 +22,12 @@ export type PictureHandle = PicturePoint & { name: string };
 
 export type EffectPictureShapes = {
     grid: { across: readonly number[]; up: readonly number[] };
-    lines: readonly { points: readonly PicturePoint[]; reference: boolean }[];
+    lines: readonly { points: readonly PicturePoint[]; reference: boolean; secondSide?: boolean }[];
     pulses: readonly PicturePoint[];
     dot: PicturePoint | null;
     handles?: readonly PictureHandle[];
+    /** The effect is out of the sound, and its shape is what turning it on would do. */
+    quiet: boolean;
 };
 
 export type EffectPlot = { top: number; bottom: number };
@@ -57,6 +61,7 @@ export type EffectPictureContext = Pick<
     | 'strokeStyle'
     | 'lineWidth'
     | 'lineJoin'
+    | 'setLineDash'
 >;
 
 /** The band the picture is drawn in, below labels that end `headerFoot` pixels down. */
@@ -129,13 +134,14 @@ function drawGrid(
 function drawLines(
     context: EffectPictureContext,
     lines: EffectPictureShapes['lines'],
-    frame: EffectFrame,
+    { colors, quiet }: { colors: { effect: string; reference: string }; quiet: boolean },
     surface: Surface
 ): void {
     for (const line of lines) {
+        context.setLineDash(quiet && line.secondSide ? [...SECOND_SIDE_DASH] : []);
         context.beginPath();
         trace(context, line.points, surface);
-        context.strokeStyle = line.reference ? frame.reference : frame.accent;
+        context.strokeStyle = line.reference ? colors.reference : colors.effect;
         context.lineWidth = LINE_WIDTH;
         context.lineJoin = 'round';
         context.stroke();
@@ -179,14 +185,17 @@ export function drawEffectPicture(
     context.beginPath();
     context.rect(0, plot.top, width, plot.bottom - plot.top);
     context.clip();
-    drawLines(context, shapes.lines, frame, surface);
-    drawPulses(context, shapes.pulses, frame.accent, surface);
+    const effectColor = shapes.quiet ? frame.reference : frame.accent;
+    const colors = { effect: effectColor, reference: frame.reference };
+    drawLines(context, shapes.lines, { colors, quiet: shapes.quiet }, surface);
+    context.setLineDash([]);
+    drawPulses(context, shapes.pulses, effectColor, surface);
     context.restore();
 
     if (shapes.dot) {
-        drawDot(context, placed(shapes.dot, surface), frame.accent);
+        drawDot(context, placed(shapes.dot, surface), effectColor);
     }
     for (const handle of shapes.handles ?? []) {
-        drawDot(context, handlePlace(handle, width, plot), frame.accent);
+        drawDot(context, handlePlace(handle, width, plot), effectColor);
     }
 }
