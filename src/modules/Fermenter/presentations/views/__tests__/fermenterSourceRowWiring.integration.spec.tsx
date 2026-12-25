@@ -272,8 +272,10 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
         expect(screen.getByRole('group', { name: 'Source' })).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Noise' })).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
-        // The waveform picture is drawn for the engines that have unison, which are the two it is true of.
-        expect(screen.queryByRole('img', { name: /oscillator waveform/u }) !== null).toBe(own === 'unison');
+        // A shape is calculated for four engines. The other three show their output, of which there is none yet.
+        const playsOutput = ['string', 'granular', 'sampler'].includes(own);
+        expect(screen.queryByRole('img', { name: /^Oscillator shape/u }) !== null).toBe(!playsOutput);
+        expect(screen.queryByText('Output picture unavailable') !== null).toBe(playsOutput);
         expect(screen.queryByRole('group', { name: 'Unison' }) !== null).toBe(own === 'unison');
         const shown = Object.entries(OWN_PARTS)
             .filter(([, find]) => find() !== null)

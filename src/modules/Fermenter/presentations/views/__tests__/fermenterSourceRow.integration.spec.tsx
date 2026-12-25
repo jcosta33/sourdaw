@@ -186,8 +186,7 @@ describe('Fermenter Source, Unison and Noise', () => {
     it('keeps Width live on the analog square and dimmed on FM', () => {
         const view = renderPanel({ oscEngine: 1, oscWaveform: 2 });
 
-        expect(screen.getByText('Patch waveform model · pulse width not shown')).toBeVisible();
-        expect(screen.getByRole('img', { name: 'square oscillator waveform' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Oscillator shape, Analog square' })).toBeInTheDocument();
         expect(dial('Pulse width')).not.toHaveClass('opacity-45');
         // The knob's MIDI-learn title can describe it, so this asks for the missing reason.
         expect(knob('Pulse width')).not.toHaveAttribute('aria-describedby');
@@ -195,9 +194,7 @@ describe('Fermenter Source, Unison and Noise', () => {
         view.unmount();
         renderPanel({ oscEngine: 2 });
 
-        expect(
-            screen.getByText('Stored patch waveform setting · model available for Wavetable and Analog')
-        ).toBeVisible();
+        expect(screen.getByRole('img', { name: 'Oscillator shape, FM' })).toBeInTheDocument();
         expect(dial('Pulse width')).toHaveClass('opacity-45');
     });
 

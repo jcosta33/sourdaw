@@ -14,7 +14,7 @@ import {
     scaledTogether,
 } from '../../models/FermenterWaveLines';
 import { fermenterTelemetry } from '../../stores/fermenterTelemetryStore';
-import { drawOscillatorLines } from '../components/drawOscillatorLines';
+import { drawOscillatorLines } from '../renderers/drawOscillatorLines';
 
 /**
  * The engine sends a piece about every 43 ms while it runs. After this long without one it is asleep or

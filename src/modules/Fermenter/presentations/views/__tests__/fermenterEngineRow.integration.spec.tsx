@@ -414,14 +414,13 @@ describe('Fermenter engine row', () => {
         await writes({ audioModDepth: 0.63 }, stepUp('Audio-rate modulation depth'));
     });
 
-    it('qualifies the waveform model for each engine and keeps Width live only on the one-voice analog square', () => {
+    it('names the picture for each engine and keeps Width live only on the one-voice analog square', () => {
         const width = () => screen.getByRole('slider', { name: 'Pulse width' });
         const dial = () => width().querySelector('.rounded-full');
         seedProjectPatch({ ...DEFAULT_PATCH, oscEngine: 1, oscWaveform: 2 });
         const view = renderPanel();
 
-        expect(screen.getByText('Patch waveform model · pulse width not shown')).toBeVisible();
-        expect(screen.getByRole('img', { name: 'square oscillator waveform' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Oscillator shape, Analog square' })).toBeInTheDocument();
         expect(dial()).not.toHaveClass('opacity-45');
         // The knob's MIDI-learn title can describe it, so this asks for the missing reason.
         expect(width()).not.toHaveAttribute('aria-describedby');
@@ -437,9 +436,7 @@ describe('Fermenter engine row', () => {
         seedProjectPatch({ ...DEFAULT_PATCH, oscEngine: 2 });
         renderPanel();
 
-        expect(
-            screen.getByText('Stored patch waveform setting · model available for Wavetable and Analog')
-        ).toBeVisible();
+        expect(screen.getByRole('img', { name: 'Oscillator shape, FM' })).toBeInTheDocument();
         expect(dial()).toHaveClass('opacity-45');
         expect(width()).toHaveAccessibleDescription("Only the Analog engine's square wave uses Width.");
     });
