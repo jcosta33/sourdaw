@@ -1,6 +1,8 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
+import { linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
+import { isLinkedParameterReplayFor, pinsTypeOfLinkedValues } from '../../models/LinkedParameterWrites';
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 
 type SetDeviceParameterAction = Extract<AppAction, { type: 'setDeviceParameter' }>;
@@ -17,7 +19,8 @@ function hasExecutionGuards(payload: SetDeviceParameterPayload): boolean {
         payload.expectedDeviceIds !== undefined ||
         payload.expectedValue !== undefined ||
         payload.expectedValuePresent !== undefined ||
-        payload.expectedTrackFrozen !== undefined
+        payload.expectedTrackFrozen !== undefined ||
+        payload.linkedValues !== undefined
     );
 }
 
@@ -156,6 +159,100 @@ function redoAgreesWithGuardedInverse(
     return redo.expectedValuePresent === true && redo.expectedValue === inverse.value;
 }
 
+type LinkedValues = NonNullable<SetDeviceParameterPayload['linkedValues']>;
+
+/** A forward write that says what it sets along names every such value, and removes none. */
+function isForwardLinkedValues(deviceType: string, paramId: string, linkedValues: LinkedValues): boolean {
+    if (!isLinkedParameterReplayFor(deviceType, paramId, linkedValues)) {
+        return false;
+    }
+    return Object.keys(linkedDeviceParameterValues(deviceType, paramId, 0)).every((linkedId) => {
+        const entry = linkedValues[linkedId];
+        return entry !== undefined && (entry.value !== null || entry.expectedValue === null);
+    });
+}
+
+/**
+ * What the forward write leaves at a value it sets along that held `before`: what
+ * it says, unless another writer had moved it, or else what its parameter derives.
+ */
+function linkedValueAfterForward({
+    forward,
+    deviceType,
+    linkedId,
+    derived,
+    before,
+}: {
+    forward: SetDeviceParameterPayload;
+    deviceType: string;
+    linkedId: string;
+    derived: number;
+    before: number | null;
+}): number | null {
+    const said = forward.linkedValues?.[linkedId];
+    if (said && said.expectedValue !== before) {
+        return before;
+    }
+    const value = said ? said.value : derived;
+    return value === null ? null : clampDeviceParameterValue({ deviceType, paramId: linkedId, value });
+}
+
+/**
+ * The values set along, when the pair records them: the inverse restores what
+ * was there and expects what the forward write left, and the redo mirrors it.
+ * A pair recorded before these values existed carries none on either leg.
+ */
+function linkedReplaysAgree({
+    forward,
+    inverse,
+    redo,
+    deviceType,
+    committedValue,
+}: {
+    forward: SetDeviceParameterPayload;
+    inverse: SetDeviceParameterPayload;
+    redo: SetDeviceParameterPayload | undefined;
+    deviceType: string;
+    committedValue: number;
+}): boolean {
+    const recorded = [inverse.linkedValues, redo?.linkedValues].filter((linkedValues) => linkedValues !== undefined);
+    if (!recorded.every((linkedValues) => isLinkedParameterReplayFor(deviceType, forward.paramId, linkedValues))) {
+        return false;
+    }
+    if (inverse.linkedValues === undefined) {
+        return redo?.linkedValues === undefined;
+    }
+    const derived = Object.entries(linkedDeviceParameterValues(deviceType, forward.paramId, committedValue));
+    const inverseEntries = Object.entries(inverse.linkedValues);
+    if (derived.length === 0 || inverseEntries.length !== derived.length) {
+        return false;
+    }
+    if (redo !== undefined && Object.keys(redo.linkedValues ?? {}).length !== derived.length) {
+        return false;
+    }
+    return derived.every(([linkedId, value]) => {
+        const restore = inverse.linkedValues?.[linkedId];
+        if (!restore) {
+            return false;
+        }
+        const written = linkedValueAfterForward({
+            forward,
+            deviceType,
+            linkedId,
+            derived: value,
+            before: restore.value,
+        });
+        if (restore.expectedValue !== written) {
+            return false;
+        }
+        if (redo === undefined) {
+            return true;
+        }
+        const replay = redo.linkedValues?.[linkedId];
+        return replay?.value === written && replay.expectedValue === restore.value;
+    });
+}
+
 function validateLegacyEntry(forward: SetDeviceParameterPayload, redo: SetDeviceParameterPayload | undefined): boolean {
     if (hasExecutionGuards(forward)) {
         return false;
@@ -189,6 +286,12 @@ function validateGuardedEntry(
     if (inverse.expectedValue !== committedValue) {
         return false;
     }
+    if (forward.linkedValues && !isForwardLinkedValues(deviceType, forward.paramId, forward.linkedValues)) {
+        return false;
+    }
+    if (!linkedReplaysAgree({ forward, inverse, redo, deviceType, committedValue })) {
+        return false;
+    }
     if (redo === undefined) {
         return true;
     }
@@ -216,6 +319,11 @@ function extractValidRedoPayload(
     return { valid: true, payload };
 }
 
+/** A forward write carries no removal, and pins the type of what it says it sets along. */
+function isForwardPayload(payload: SetDeviceParameterPayload): boolean {
+    return pinsTypeOfLinkedValues(payload) && payload.deleteParameter === undefined && isSelfConsistentPayload(payload);
+}
+
 /**
  * Validates that a persisted `setDeviceParameter` undo entry's forward,
  * inverse, and redo actions form a coherent replay pair without consulting
@@ -229,11 +337,11 @@ export function validateSetDeviceParameterSessionEntry(entry: HandlerSessionActi
         return false;
     }
     const forward = entry.action.payload;
-    if (forward.deleteParameter !== undefined || !isSelfConsistentPayload(forward)) {
+    if (!isForwardPayload(forward)) {
         return false;
     }
     if (entry.inverseAction === null) {
-        return entry.redoAction === undefined;
+        return entry.redoAction === undefined && forward.linkedValues === undefined;
     }
     if (entry.inverseAction.type !== 'setDeviceParameter') {
         return false;

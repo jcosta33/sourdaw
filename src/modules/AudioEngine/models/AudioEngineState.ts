@@ -667,6 +667,14 @@ export type AudioEngine = {
     refreshSidechainAlignment(
         keyDelayFor: (route: { sourceTrackId: string; targetTrackId: string; targetDeviceId: string }) => number
     ): void;
+    /** Re-resolve and apply PDC route delays on every live strip output and send edge. */
+    refreshRouteDelays?(
+        resolve: (params: { sampleRate: number }) => {
+            outputDelaySeconds: (trackId: string, nativeCarried: boolean) => number;
+            sendDelaySeconds: (sourceTrackId: string, busId: string, nativeCarried: boolean) => number;
+            crossfade: boolean;
+        }
+    ): void;
     waitForDevices(): Promise<AudioDeviceWaitResult>;
     /**
      * Publish the playhead to the worklet readers. `positionSeconds` is the same

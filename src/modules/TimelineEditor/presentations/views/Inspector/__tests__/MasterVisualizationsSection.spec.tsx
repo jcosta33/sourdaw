@@ -62,8 +62,6 @@ vi.mock('#/modules/Metering/presentations/views', async () => {
             );
             return <div data-testid="goniometer">Goniometer</div>;
         },
-        SpatialPanner: () => <div data-testid="spatial-panner">Spatial Panner</div>,
-        Wavetable3D: () => <div data-testid="wavetable-3d">Wavetable 3D</div>,
     };
 });
 
@@ -78,8 +76,6 @@ const ALL_ANALYZER_TEST_IDS = [
     'spectrum-analyzer',
     'spectrogram',
     'phase-correlation',
-    'spatial-panner',
-    'wavetable-3d',
 ];
 
 describe('MasterVisualizationsSection', () => {
@@ -96,10 +92,10 @@ describe('MasterVisualizationsSection', () => {
     });
 
     it('mounts only the LUFS meter by default', () => {
-        // Audit m18: mounting all eight analyzers together means seven
+        // Audit m18: mounting all six analyzers together means six
         // continuous requestAnimationFrame loops running for the entire time
         // the master track's Inspector is open, whether or not anyone is
-        // looking at seven of them. Only the default selection should mount.
+        // looking at six of them. Only the default selection should mount.
         renderWithTooltip(<MasterVisualizationsSection />);
 
         expect(screen.getByTestId('lufs-meter')).toBeInTheDocument();
@@ -136,9 +132,11 @@ describe('MasterVisualizationsSection', () => {
             'spectrum',
             'spectrogram',
             'phase',
-            'panner',
-            'wavetable3d',
         ]);
+        expect(screen.queryByTestId('spatial-panner')).not.toBeInTheDocument();
+        expect(select.querySelector('option[value="panner"]')).toBeNull();
+        expect(screen.queryByTestId('wavetable-3d')).not.toBeInTheDocument();
+        expect(select.querySelector('option[value="wavetable3d"]')).toBeNull();
     });
 
     it('offers a second analyzer slot that starts Off and excludes the primary choice', () => {
@@ -153,9 +151,9 @@ describe('MasterVisualizationsSection', () => {
             'spectrum',
             'spectrogram',
             'phase',
-            'panner',
-            'wavetable3d',
         ]);
+        expect(secondary.querySelector('option[value="panner"]')).toBeNull();
+        expect(secondary.querySelector('option[value="wavetable3d"]')).toBeNull();
     });
 
     it.each([

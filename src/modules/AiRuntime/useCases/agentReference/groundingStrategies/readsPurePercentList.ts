@@ -49,10 +49,11 @@ function readHead(clause: PromptClause, context: ProjectContext): { percent: num
 
 /**
  * The percent figure each track of a pure percent list states, or null when the whole request is no such
- * list (or the action is not a track gain): a head clause stating one percent figure for one track, then
- * only members, each one percent figure for one other whole-named track, or strict courtesy, with at least
- * one member that states its figure before its track. The master is never a member. Only in such a list
- * does a figure-first member continue the head's percent level onto its own track.
+ * list (or the action is not a track gain): optional leading strict courtesy clauses, a head clause stating
+ * one percent figure for one track, then only members, each one percent figure for one other whole-named
+ * track, or strict courtesy, with at least one member that states its figure before its track. The master
+ * is never a member. Only in such a list does a figure-first member continue the head's percent level onto
+ * its own track.
  */
 export function readsPurePercentList(
     actionName: string,
@@ -62,11 +63,16 @@ export function readsPurePercentList(
     if (actionName !== 'setTrackGain') {
         return null;
     }
-    const [head, ...rest] = clauses;
+    const headIndex = clauses.findIndex((clause) => !isStrictCourtesy(clause));
+    if (headIndex < 0) {
+        return null;
+    }
+    const head = clauses[headIndex];
     const stated = head === undefined ? null : readHead(head, context);
     if (stated === null) {
         return null;
     }
+    const rest = clauses.slice(headIndex + 1);
     const percents = new Map([[stated.trackId, stated.percent]]);
     let hasFigureFirstMember = false;
     for (const clause of rest) {

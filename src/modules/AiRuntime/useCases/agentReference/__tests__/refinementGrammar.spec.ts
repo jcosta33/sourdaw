@@ -5,6 +5,7 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import { refinementClauseReader } from '../refinementClauseReader';
+import { refinementProtectionForms } from '../refinementProtectionForms';
 import { refinementRequestReading } from '../refinementRequestReading';
 
 registerDeviceEnginePorts();
@@ -200,4 +201,32 @@ describe('refinement grammar at its owning readers', () => {
         expect([...result.values.entries()]).toEqual([]);
         expect(result.comparative).toBeNull();
     });
+
+    it.each([
+        ['Bass locked', ['track-bass']],
+        ['with Bass locked', ['track-bass']],
+        ['Bass and Keys as they were', ['track-bass', 'track-keys']],
+        ['with Bass and Keys as they were', ['track-bass', 'track-keys']],
+        ['Bass frozen', ['track-bass']],
+        ['Bass fixed', ['track-bass']],
+        ['Bass safe', ['track-bass']],
+        ['Bass as it was', ['track-bass']],
+    ])('reads headless held-state protection "%s" in refinement (#8595)', (text, expectedIds) => {
+        const pending = basis('mute Drums', [mute('track-drums')]);
+        const result = refinementClauseReader.removals({ text, basis: pending, context });
+
+        expect(result.status).toBe('read');
+        if (result.status !== 'read') {
+            throw new Error(`Expected read protection, got ${result.status}`);
+        }
+        expect(result.protectedTargets.map((target) => target.id)).toEqual(expectedIds);
+    });
+
+    it.each(['the bass is frozen', 'set bass fixed'])(
+        'returns null from refinementProtectionForms.read for non-protection "%s" (#8595)',
+        (words) => {
+            const candidates = refinementRequestReading.candidates(context);
+            expect(refinementProtectionForms.read(words, { candidates, pendingIds: new Set() })).toBeNull();
+        }
+    );
 });
