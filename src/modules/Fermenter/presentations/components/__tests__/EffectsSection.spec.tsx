@@ -356,7 +356,8 @@ describe('EffectsSection', () => {
 
         it('writes nothing for a press that never moves', () => {
             const onParam = vi.fn();
-            renderSection({ onParam });
+            // A macro can leave a value between the drag's steps, which a press must not round.
+            renderSection({ onParam, compThreshold: -20.4 });
             fireEvent.click(chainKey('Compressor'));
 
             drag([100, 100], [100, 100]);
