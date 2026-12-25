@@ -139,14 +139,12 @@ test.describe('Fermenter engine row and warp section', () => {
         );
         const waveforms = dialog.getByRole('group', { name: 'Oscillator waveform' });
         await waveforms.getByRole('button', { name: 'Square', exact: true }).click();
-        await expect(dialog.getByRole('img', { name: 'square oscillator waveform' })).toBeVisible();
+        await expect(dialog.getByRole('img', { name: 'Oscillator shape, Analog square' })).toBeVisible();
         const width = dialog.getByRole('slider', { name: 'Pulse width', exact: true });
         await expect(width).toBeVisible();
         await expect(width).not.toHaveAttribute('aria-describedby');
         await engines.getByRole('button', { name: 'FM', exact: true }).click();
-        await expect(
-            dialog.getByText('Stored patch waveform setting · model available for Wavetable and Analog')
-        ).toBeVisible();
+        await expect(dialog.getByRole('img', { name: 'Oscillator shape, FM' })).toBeVisible();
         await expect(width).toBeVisible();
         await expect(width).toHaveAccessibleDescription("Only the Analog engine's square wave uses Width.");
 
