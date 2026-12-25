@@ -1,9 +1,9 @@
 /*
- * One family, 'Barlow', carries all app text. Inter fills Greek and Cyrillic, and Noto Music
- * fills the three musical signs Barlow lacks. Barlow is drawn 8% larger (size-adjust) so its
- * x-height matches the Inter text it replaced. Subsets are listed in each package's own order,
+ * One family, 'Barlow', carries all app text. Inter fills Greek and Cyrillic. Barlow is drawn 8% larger
+ * (size-adjust) so its x-height matches the Inter text it replaced. The musical signs (U+266D-266F) are
+ * not declared here; the system font draws them. Subsets are listed in each package's own order,
  * so a later face wins any code point that two subsets both declare. Each face names one weight:
- * Chrome merges unicode-range faces only when weight and style match, so Inter and Noto Music get one
+ * Chrome merges unicode-range faces only when weight and style match, so Inter gets one
  * face per weight (300, 400, 500) and style.
  */
 
@@ -461,58 +461,4 @@
     src: url('../../node_modules/@fontsource-variable/inter/files/inter-greek-wght-italic.woff2')
         format('woff2-variations');
     unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
-}
-
-@font-face {
-    font-family: 'Barlow';
-    font-style: normal;
-    font-display: swap;
-    font-weight: 300;
-    src: url('../../node_modules/@fontsource/noto-music/files/noto-music-music-400-normal.woff2') format('woff2');
-    unicode-range: U+266D-266F;
-}
-
-@font-face {
-    font-family: 'Barlow';
-    font-style: normal;
-    font-display: swap;
-    font-weight: 400;
-    src: url('../../node_modules/@fontsource/noto-music/files/noto-music-music-400-normal.woff2') format('woff2');
-    unicode-range: U+266D-266F;
-}
-
-@font-face {
-    font-family: 'Barlow';
-    font-style: normal;
-    font-display: swap;
-    font-weight: 500;
-    src: url('../../node_modules/@fontsource/noto-music/files/noto-music-music-400-normal.woff2') format('woff2');
-    unicode-range: U+266D-266F;
-}
-
-@font-face {
-    font-family: 'Barlow';
-    font-style: italic;
-    font-display: swap;
-    font-weight: 300;
-    src: url('../../node_modules/@fontsource/noto-music/files/noto-music-music-400-normal.woff2') format('woff2');
-    unicode-range: U+266D-266F;
-}
-
-@font-face {
-    font-family: 'Barlow';
-    font-style: italic;
-    font-display: swap;
-    font-weight: 400;
-    src: url('../../node_modules/@fontsource/noto-music/files/noto-music-music-400-normal.woff2') format('woff2');
-    unicode-range: U+266D-266F;
-}
-
-@font-face {
-    font-family: 'Barlow';
-    font-style: italic;
-    font-display: swap;
-    font-weight: 500;
-    src: url('../../node_modules/@fontsource/noto-music/files/noto-music-music-400-normal.woff2') format('woff2');
-    unicode-range: U+266D-266F;
 }

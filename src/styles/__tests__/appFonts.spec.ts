@@ -17,7 +17,8 @@ const LATIN_UPRIGHT_FILE = /-latin-\d+-normal\.woff2$/u;
 const BARLOW_FILE = /\/@fontsource\/barlow\/files\//u;
 const UPRIGHT_WEIGHTS = [300, 400, 500] as const;
 const LATIN_CODEPOINTS = [0x41, 0x30] as const;
-const COVERED_CODEPOINTS = [0x391, 0x411, 0x266d] as const;
+const COVERED_CODEPOINTS = [0x391, 0x411] as const;
+const MUSIC_SIGN_CODEPOINTS = [0x266d, 0x266e, 0x266f] as const;
 
 type FontFace = {
     readonly family: string;
@@ -86,7 +87,7 @@ const isBarlowFile = (face: FontFace): boolean => face.sources.some((source) => 
 
 const weightStyleKeyOf = (face: FontFace): string => `${face.style} ${face.weights[0]}`;
 
-// Inter and Noto Music files are named `<group>-normal.woff2` or `<group>-italic.woff2`; the group is shared by both styles.
+// Inter files are named `<group>-normal.woff2` or `<group>-italic.woff2`; the group is shared by both styles.
 const fontFileGroupOf = (source: string): string =>
     (source.split('/').at(-1) ?? source).replace(/-(normal|italic)\.woff2$/u, '');
 
@@ -156,11 +157,18 @@ describe('app fonts', () => {
         }
     });
 
-    it('covers Greek, Cyrillic and the music signs with some app family face', () => {
+    it('covers Greek and Cyrillic with some app family face', () => {
         const familyFaces = uprightFacesOf(appFamily);
         for (const codepoint of COVERED_CODEPOINTS) {
             const covered = familyFaces.some((face) => coversCodepoint(face.unicodeRange, codepoint));
             expect(covered, `U+${codepoint.toString(16).toUpperCase()} has no face`).toBe(true);
+        }
+    });
+
+    it('leaves the music signs flat, natural and sharp to the system font', () => {
+        for (const codepoint of MUSIC_SIGN_CODEPOINTS) {
+            const claimed = faces.some((face) => coversCodepoint(face.unicodeRange, codepoint));
+            expect(claimed, `U+${codepoint.toString(16).toUpperCase()} is claimed by an @font-face`).toBe(false);
         }
     });
 

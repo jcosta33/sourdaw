@@ -29,7 +29,7 @@ const setToken = (name: string, value: string): void => {
 
 type FontLoad = (font: string, sample?: string) => Promise<unknown[]>;
 
-const WARM_UP_SAMPLE = 'Łệ Я Ҙ Ω ἀ ♭♮♯';
+const WARM_UP_SAMPLE = 'Łệ Я Ҙ Ω ἀ';
 const ITALIC_TAGLINE_LOAD = "italic 400 13px 'Made Up Sans Variable'";
 const WARM_UP_LOADS = [
     "300 13px 'Made Up Sans Variable'",
