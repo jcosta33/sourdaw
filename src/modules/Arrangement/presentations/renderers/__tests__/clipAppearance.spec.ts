@@ -5,8 +5,9 @@ import { clampRgba, parseCssColor, separationOklab, type Rgba } from '#/utils/UI
 
 import { applyShippedTheme, removeShippedTheme } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
+import { resolveMidiClipFrame } from '../../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../../models/TimelineRenderModel';
-import { waveformGeometry } from '../clipAppearance';
+import { clipBodySpan, waveformGeometry } from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
 import { readTimelinePalette } from '../timelinePalette';
 
@@ -19,16 +20,47 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 describe('waveformGeometry', () => {
     // Rows at y 100. The area runs from 18 px under the clip's top to 3 px over its bottom.
     it.each([
-        { trackHeight: 80, midY: 147, amplitude: 28 },
-        { trackHeight: 40, midY: 127, amplitude: 8 },
-        { trackHeight: 30, midY: 122, amplitude: 3 },
+        { trackHeight: 80, midY: 146.5, amplitude: 27.5 },
+        { trackHeight: 40, midY: 126.5, amplitude: 7.5 },
+        { trackHeight: 30, midY: 121.5, amplitude: 2.5 },
     ])('reaches the note area of a track row of $trackHeight', ({ trackHeight, midY, amplitude }) => {
         expect(waveformGeometry(100, trackHeight, 1)).toEqual({ midY, amplitude });
         expect(waveformGeometry(200, trackHeight * 2, 2)).toEqual({ midY: midY * 2, amplitude: amplitude * 2 });
     });
 
     it('fills the whole clip on a variation lane, too short to hold the name above it', () => {
-        expect(waveformGeometry(100, 24, 1)).toEqual({ midY: 111.5, amplitude: 10.5 });
+        expect(waveformGeometry(100, 24, 1)).toEqual({ midY: 111, amplitude: 10 });
+    });
+
+    // Scales where insets in device px do not add back to whole numbers. A row of 29.99 has an area
+    // just under the least one, so its waveform fills the body from 1 to 26.99.
+    it.each([
+        { trackHeight: 30, midY: 21.5, amplitude: 2.5 },
+        { trackHeight: 29.99, midY: 13.995, amplitude: 12.995 },
+        { trackHeight: 24, midY: 11, amplitude: 10 },
+    ])('places the waveform of a $trackHeight px row alike at every display scale', (row) => {
+        for (const scale of [0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 1.8, 2, 2.2, 2.4, 2.5, 3]) {
+            const { midY, amplitude } = waveformGeometry(0, row.trackHeight * scale, scale);
+
+            expect(midY, `centre at ${scale}`).toBeCloseTo(row.midY * scale);
+            expect(amplitude, `reach at ${scale}`).toBeCloseTo(row.amplitude * scale);
+        }
+    });
+});
+
+describe('a clip in a 40 px row', () => {
+    it('runs from 1 to 37 with its notes from 19 to 34 when closed, as the mockup draws it', () => {
+        const notes = resolveMidiClipFrame(false, 0, 0, 0, 40);
+
+        expect(clipBodySpan(0, 40, 1, false)).toEqual({ top: 1, height: 36 });
+        expect([notes.contentTop, notes.contentTop + notes.contentHeight]).toEqual([19, 34]);
+    });
+
+    it('keeps its body to 38 and its note area from 2 to 38 while edited in place', () => {
+        const notes = resolveMidiClipFrame(true, 0, 0, 0, 40);
+
+        expect(clipBodySpan(0, 40, 1, true)).toEqual({ top: 1, height: 37 });
+        expect([notes.contentTop, notes.contentTop + notes.contentHeight]).toEqual([2, 38]);
     });
 });
 

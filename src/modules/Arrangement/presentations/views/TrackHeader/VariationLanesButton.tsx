@@ -20,7 +20,7 @@ export const VariationLanesButton = ({ trackName, onHide }: VariationLanesButton
                 type="button"
                 aria-label={`Variation lanes for ${trackName}`}
                 aria-pressed
-                className="size-5 bg-accent-gold/20 text-accent-gold"
+                className="size-5"
                 onClick={(event) => {
                     event.stopPropagation();
                     onHide();

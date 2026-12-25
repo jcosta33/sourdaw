@@ -77,7 +77,7 @@ function layOutClip(
 ): DrawnClip {
     const { model, palette, dpr } = pass;
     const perBeat = model.pixelsPerBeat * dpr;
-    const body = clipBodySpan(row.top, row.height, dpr);
+    const body = clipBodySpan(row.top, row.height, dpr, clip.isInlineEditing ?? false);
     const from = (clip.startBeat - model.viewportStartBeat) * perBeat;
     const to = (clip.endBeat - model.viewportStartBeat) * perBeat;
     const box = { left: sides.left, right: sides.right, top: body.top, bottom: body.top + body.height, from, to };

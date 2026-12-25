@@ -255,8 +255,8 @@ describe('track row rules in main.css', () => {
             rule.declarations.filter(({ property }) => property === 'line-height').map(({ value }) => value)
         );
 
-        // The inherited line, or the room above the resize edge where that is less.
-        expect(heights).toEqual(['min(1lh, var(--track-key-room))']);
+        // Its own odd line, or the room above the resize edge where that is less.
+        expect(heights).toEqual(['min(25px, var(--track-key-room))']);
     });
 
     it('presses a folder row’s chevron and freeze badge over the square its More key takes', () => {
