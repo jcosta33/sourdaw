@@ -217,7 +217,7 @@ describe('real shell approval context', () => {
                             encoding: 'utf8',
                         });
                         if (result.status !== 0) {
-                            throw new Error(result.stderr || `${command} exited ${result.status}`);
+                            throw new Error(result.stderr || `${command} exited ${String(result.status ?? 'signal')}`);
                         }
                         return result.stdout.trim();
                     }

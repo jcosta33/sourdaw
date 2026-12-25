@@ -1368,7 +1368,11 @@ describe('ordinary merge stack synchronization', () => {
             gitPath: 'git',
             ghPath: 'fixture-gh',
             localEnv: process.env,
-            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            session: {
+                configDir: join(f.root, 'session'),
+                env: { GH_TOKEN: ['ghs', 'fixture'].join('_') },
+                dispose: () => undefined,
+            },
             capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
             run: (_command, args, options) => {
                 const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));

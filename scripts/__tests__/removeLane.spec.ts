@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { AUTHOR_BOT_NODE_ID, AUTHOR_LOCK_REASON } from '../githubAppIdentity.ts';
+import { AUTHOR_BOT_NODE_ID, AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
 import { guardFailureReceiptPath, supersessionCommentBody, type GuardFailureReceipt } from '../prContract.ts';
 import { prunableEntries } from '../pruneLane.ts';
 import {
@@ -2009,12 +2009,19 @@ describe('lane-removal fetch race', () => {
         const remote = join(fixtureRoot, 'remote.git');
         const writer = join(fixtureRoot, 'writer');
         const local = join(fixtureRoot, 'local');
-        const gitAt = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+        const env = {
+            ...githubAuthorizationGitEnv(),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_AUTHOR_NAME: 'Fixture',
+            GIT_AUTHOR_EMAIL: 'fixture@example.test',
+            GIT_COMMITTER_NAME: 'Fixture',
+            GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        };
+        const gitAt = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
         try {
             gitAt(fixtureRoot, ['init', '--bare', remote]);
             gitAt(fixtureRoot, ['clone', remote, writer]);
-            gitAt(writer, ['config', 'user.name', 'Fixture']);
-            gitAt(writer, ['config', 'user.email', 'fixture@example.com']);
             gitAt(writer, ['checkout', '-b', 'main']);
             writeFileSync(join(writer, 'base.txt'), 'base\n');
             gitAt(writer, ['add', 'base.txt']);
@@ -2029,13 +2036,14 @@ describe('lane-removal fetch race', () => {
             gitAt(writer, ['tag', '-a', 'v-next', '-m', 'annotated next']);
             const tagSha = gitAt(writer, ['rev-parse', 'refs/tags/v-next']);
             gitAt(writer, ['push', 'origin', 'main', 'refs/tags/v-next']);
-            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local, env }).status).not.toBe(0);
 
             const port = shellPort(
                 {
-                    capture: (command, args) => execFileSync(command, args, { cwd: local, encoding: 'utf8' }).trim(),
+                    capture: (command, args) =>
+                        execFileSync(command, args, { cwd: local, env, encoding: 'utf8' }).trim(),
                     run: (command, args) => {
-                        execFileSync(command, args, { cwd: local, encoding: 'utf8' });
+                        execFileSync(command, args, { cwd: local, env, encoding: 'utf8' });
                     },
                 },
                 local
@@ -2044,7 +2052,7 @@ describe('lane-removal fetch race', () => {
 
             expect(gitAt(local, ['rev-parse', 'refs/remotes/origin/main'])).toBe(nextMain);
             expect(gitAt(local, ['for-each-ref', 'refs/tags'])).toBe('');
-            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local, env }).status).not.toBe(0);
         } finally {
             rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
         }
