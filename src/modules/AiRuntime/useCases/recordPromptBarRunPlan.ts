@@ -1,10 +1,25 @@
 import { type parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import { workspaceStore } from '#/modules/WorkspaceShell/stores';
+import { toggleChatPanel } from '#/modules/WorkspaceShell/useCases';
 
-import { type AgentRunGrants } from '../models/AgentRun';
+import { type AgentRunGrants, type AgentRunPlan } from '../models/AgentRun';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
+import { type PlannedIntentResult } from '../models/IntentResult';
+import { getAgentPlanProposalIdentity } from '../transformers/normalizeAgentPlanProposal';
 import { type AgentRunPlanBoundRefusal } from '../validators/readAgentRunPlanBoundRefusal';
 
+import {
+    cloneGrants,
+    cloneScope,
+    getApplicationAssignedTargetIds,
+    getApplicationReadyAssetIdsForPlan,
+    getProviderKnownScope,
+} from './agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from './agentRunLifecycle';
+import { describeAgentRunPlanBoundRefusal } from './describeAgentRunPlanBoundRefusal';
+import { notifyAiChange } from './notifyAiChange';
+import { planAgentRun } from './planAgentRun';
+import { getPlanningProviderSchemaContract } from './planningProviderSchema';
 
 type BeatRange = { readonly startBeat: number; readonly endBeat: number };
 
@@ -36,6 +51,7 @@ export function recordPromptBarRunPlan(input: {
     envelope: PlannedEnvelope;
     authority: PlanAuthority;
     revision: string;
+    plan?: AgentRunPlan;
 }): AgentRunPlanBoundRefusal | null {
     const run = agentRunLifecycle.get(input.runId);
     if (!run) {
@@ -61,10 +77,129 @@ export function recordPromptBarRunPlan(input: {
             allowedOperationPrefixes: [...authority.grants.allowedOperationPrefixes],
         },
         budgets: run.budgets,
+        ...(input.plan === undefined ? {} : { plan: input.plan }),
     };
     const refusal = agentRunLifecycle.admitPlan(record);
     if (refusal === null) {
         agentRunLifecycle.recordPlan(record);
     }
     return refusal;
+}
+
+export type PlanAndRecordPromptBarRunResult = 'recorded' | 'rejected' | 'needs-user-decision';
+
+/**
+ * Validates the compiled Prompt Bar batch through `planAgentRun`, then records its plan, pauses it
+ * for a user decision in the AI chat panel, or fails the run with the refusal notice.
+ */
+export async function planAndRecordPromptBarRun(input: {
+    runId: string;
+    prompt: string;
+    actionLabels: readonly string[];
+    metricGoalState: string | undefined;
+    requiresConfirmation: boolean;
+    plannedResult: PlannedIntentResult;
+    envelope: Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope'];
+    authority: PlanAuthority;
+    revision: string;
+    transitionFailed: () => void;
+    releasePlanOwnedStemResources: () => Promise<void>;
+}): Promise<PlanAndRecordPromptBarRunResult> {
+    const admittedRun = agentRunLifecycle.get(input.runId);
+    if (!admittedRun) {
+        throw new Error('Admitted prompt run disappeared before command planning.');
+    }
+    const commandIds = input.envelope.commands.map((command) => command.commandId);
+    const planScope = cloneScope(input.authority.scope);
+    const planGrants = cloneGrants(input.authority.grants);
+    const plannedRun = planAgentRun({
+        request: input.prompt,
+        revision: input.revision,
+        actions: input.plannedResult.actions,
+        actionLabels: input.actionLabels,
+        scope: planScope,
+        grants: planGrants,
+        budgets: admittedRun.budgets,
+        requiresConfirmation: input.requiresConfirmation,
+        metricGoalState: input.metricGoalState,
+        applicationToolReceipts: input.plannedResult.applicationToolReceipts,
+        initialBaselineRefusal: input.plannedResult.initialBaselineRefusal,
+        batchSchedule: input.plannedResult.batchSchedule,
+        terminalMeasurementSettlement: input.plannedResult.terminalMeasurementSettlement,
+        providerProposal: input.plannedResult.providerProposal,
+        providerKnownScope: getProviderKnownScope(planScope, input.plannedResult.providerKnownTargetIds),
+        requireProviderProposal: input.plannedResult.executionMode === 'atomic',
+        applicationAssignedTargetIds: getApplicationAssignedTargetIds(input.envelope),
+        readyAssetIds: getApplicationReadyAssetIdsForPlan(input.runId, input.plannedResult.actions),
+    });
+    if (plannedRun.status === 'rejected') {
+        input.transitionFailed();
+        await input.releasePlanOwnedStemResources();
+        notifyAiChange(`Command not executed: ${plannedRun.reason}`, []);
+        return 'rejected';
+    }
+    if (plannedRun.status === 'needs-user-decision') {
+        await input.releasePlanOwnedStemResources();
+        agentRunLifecycle.recordDecision({
+            runId: input.runId,
+            decision: {
+                decisionId: crypto.randomUUID(),
+                capabilitySchemaIdentity: getPlanningProviderSchemaContract().identity,
+                proposalIdentity: getAgentPlanProposalIdentity({
+                    actions: input.plannedResult.actions,
+                    providerProposal: input.plannedResult.providerProposal ?? null,
+                    scope: planScope,
+                    grants: planGrants,
+                }),
+                budgets: admittedRun.budgets,
+                revision: input.revision,
+                scope: planScope,
+                grants: planGrants,
+                alternatives: plannedRun.decision.alternatives,
+                reason: plannedRun.decision.reason,
+                selectedAlternativeId: null,
+                resumeAttemptId: null,
+            },
+        });
+        agentRunLifecycle.requireManualResume({
+            runId: input.runId,
+            reason: plannedRun.decision.reason,
+            workIds: [],
+        });
+        if (workspaceStore.value?.chatPanelOpen !== true) {
+            toggleChatPanel();
+        }
+        notifyAiChange(`Decision required in the AI chat panel: ${plannedRun.decision.reason}`, []);
+        return 'needs-user-decision';
+    }
+    const planRefusal = recordPromptBarRunPlan({
+        runId: input.runId,
+        actionLabels: input.actionLabels,
+        metricGoalState: input.metricGoalState,
+        receipts: input.plannedResult.applicationToolReceipts,
+        envelope: input.envelope,
+        authority: input.authority,
+        revision: input.revision,
+        plan: {
+            ...plannedRun.plan,
+            commandIds,
+            serializedBatchIdentity: input.envelope.idempotencyKey,
+        },
+    });
+    if (planRefusal !== null) {
+        input.transitionFailed();
+        await input.releasePlanOwnedStemResources();
+        notifyAiChange(`Command not executed: ${describeAgentRunPlanBoundRefusal(planRefusal)}`, []);
+        return 'rejected';
+    }
+    agentRunLifecycle.recordBatch({
+        runId: input.runId,
+        batch: {
+            batchId: input.envelope.batchId,
+            commandIds,
+            status: input.requiresConfirmation ? 'waiting-for-approval' : 'planned',
+            receiptIdentity: null,
+        },
+    });
+    return 'recorded';
 }

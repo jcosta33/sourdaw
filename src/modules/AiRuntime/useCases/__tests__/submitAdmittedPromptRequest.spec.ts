@@ -187,6 +187,35 @@ const compiled = {
     requiresConfirmation: true,
 };
 
+function compiledForPrefixes(
+    prefixes: readonly string[],
+    overrides: Partial<typeof compiled> & { scope?: typeof authority.scope } = {}
+) {
+    const nextAuthority = {
+        ...authority,
+        ...(overrides.scope === undefined ? {} : { scope: overrides.scope }),
+        grants: { ...authority.grants, allowedOperationPrefixes: [...prefixes] },
+    };
+    return {
+        ...compiled,
+        ...overrides,
+        commandBatch: { ...commandBatch, authority: nextAuthority },
+    };
+}
+
+function registerLiveStemAssetsOnNextCreate(
+    stems: ReadonlyArray<{ audioBufferId: string; assetLeaseId?: string }>
+): void {
+    const create = agentRunLifecycle.create;
+    vi.spyOn(agentRunLifecycle, 'create').mockImplementationOnce((input) => {
+        const result = create(input);
+        if (result.status === 'created') {
+            preparedStemImportResources.register({ runId: input.runId, stems });
+        }
+        return result;
+    });
+}
+
 function providerResult(input: {
     correlationId: string;
     provider: 'openai-compatible' | 'webllm';
@@ -240,6 +269,7 @@ describe('submitAdmittedPromptRequest', () => {
                 batchId: 'batch-1',
                 idempotencyKey: 'batch-key-1',
                 scope: authority.scope,
+                preconditions: [],
                 commands: [{ commandId: 'command-1' }],
             },
         });
@@ -914,7 +944,10 @@ describe('submitAdmittedPromptRequest', () => {
         const stems = [{ audioBufferId: 'prepared-stem-1', assetLeaseId: 'asset-lease-1' }];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         const executorError = new Error('Command executor failed after resource acquisition');
-        mocks.compileAgentActionExecution.mockReturnValue({ ...compiled, requiresConfirmation: false });
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(
+            compiledForPrefixes(['importStemSet'], { requiresConfirmation: false })
+        );
         mocks.executePromptActionGroup.mockImplementation(async (executionInput) => {
             executionInput.onResourceOwnershipAcquired?.();
             throw executorError;
@@ -929,10 +962,13 @@ describe('submitAdmittedPromptRequest', () => {
     });
 
     it('cleans plan-owned stems when execution cannot acquire cleanup responsibility', async () => {
-        const stems = [{ audioBufferId: 'prepared-stem-1', assetLeaseId: 'asset-lease-1' }];
+        const stems = [{ audioBufferId: 'prepared-stem-acquire-fail', assetLeaseId: 'asset-lease-acquire-fail' }];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
         const acquisitionError = new Error('Command resource acquisition failed');
-        mocks.compileAgentActionExecution.mockReturnValue({ ...compiled, requiresConfirmation: false });
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(
+            compiledForPrefixes(['importStemSet'], { requiresConfirmation: false })
+        );
         mocks.executePromptActionGroup.mockRejectedValue(acquisitionError);
         const discard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue();
 
@@ -956,6 +992,8 @@ describe('submitAdmittedPromptRequest', () => {
                 },
             ];
             const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+            registerLiveStemAssetsOnNextCreate(stems);
+            mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
             const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
             const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
             const release = vi.spyOn(preparedStemImportResources, 'release');
@@ -992,6 +1030,8 @@ describe('submitAdmittedPromptRequest', () => {
             },
         ];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
         const cleanup = vi
             .spyOn(preparedStemImportCleanup, 'discard')
             .mockRejectedValueOnce(new Error('Retained lease cleanup failed'))
@@ -1029,6 +1069,8 @@ describe('submitAdmittedPromptRequest', () => {
             },
         ];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
         const cleanup = vi.spyOn(preparedStemImportCleanup, 'discard').mockResolvedValue(undefined);
         const oldDiscard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
         const transition = agentRunLifecycle.transitionPhase;
@@ -1056,6 +1098,8 @@ describe('submitAdmittedPromptRequest', () => {
     it('retains planner cleanup responsibility when stem lease construction throws before handoff', async () => {
         const stems = [{ audioBufferId: 'prepared-stem', assetLeaseId: 'asset-lease' }];
         const stemAction = { type: 'importStemSet', payload: { stems } } as AppAction;
+        registerLiveStemAssetsOnNextCreate(stems);
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['importStemSet']));
         const discard = vi.spyOn(preparedStemImportResources, 'discard').mockResolvedValue(undefined);
         await expect(
             submitAdmittedPromptRequest({
@@ -1285,6 +1329,7 @@ describe('submitAdmittedPromptRequest', () => {
             projectRevision: 'revision-1',
         });
 
+        mocks.compileAgentActionExecution.mockReturnValue(compiledForPrefixes(['createBus', 'setTrackGain']));
         await submitAdmittedPromptRequest({
             prompt: 'Create a Drum Bus, then set its gain to 0.8.',
             source: 'prompt-bar',
@@ -1334,6 +1379,7 @@ describe('submitAdmittedPromptRequest', () => {
                 batchId: 'batch-1',
                 idempotencyKey: 'batch-key-1',
                 scope: authority.scope,
+                preconditions: [],
                 commands: Array.from({ length: 257 }, (_, index) => ({ commandId: `command-${String(index)}` })),
             },
         });
@@ -1529,6 +1575,16 @@ describe('submitAdmittedPromptRequest', () => {
             protectedUnchanged: [{ id: 'track-bass', name: 'Bass' }],
             protectedControls: [{ trackId: 'track-keys', operations: ['setTrackPan'] }],
         });
+        mocks.compileAgentActionExecution.mockReturnValue(
+            compiledForPrefixes(['setTrackGain'], {
+                scope: {
+                    targetIds: ['track-drums'],
+                    targetRanges: [],
+                    protectedTargetIds: ['track-bass'],
+                    protectedRanges: [],
+                },
+            })
+        );
         mocks.planPromptActions.mockResolvedValue({
             context,
             result: { ...grounded, rawText: prompt, requiresConfirmation: true },

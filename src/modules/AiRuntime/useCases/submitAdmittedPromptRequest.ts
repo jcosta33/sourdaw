@@ -16,7 +16,9 @@ import { type ModelProviderResult } from '../models/ModelProviderProtocol';
 import { appendChatMessage } from '../stores/chatStore';
 import { describePlanningOutcome } from '../transformers/describePlanningOutcome';
 import { buildPresetContext } from '../transformers/promptParser/parsing';
+import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
+import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
 import { preparedStemImportResources } from './agentReference/registerPreparedStemImportResources';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import {
@@ -29,7 +31,6 @@ import { agentRunWorkLease } from './agentRunWorkLease';
 import { agentWorkBudget } from './agentWorkBudget';
 import { agentRunCancellation } from './cancelAgentRun';
 import { compileAgentActionExecution } from './compileAgentActionExecution';
-import { describeAgentRunPlanBoundRefusal } from './describeAgentRunPlanBoundRefusal';
 import { describePlannedAction } from './describePlannedAction';
 import { executePromptActionGroup } from './executePromptActionGroup';
 import { getProjectContext } from './getProjectContext';
@@ -39,7 +40,7 @@ import { notifyAiChange } from './notifyAiChange';
 import { parsePromptToActions } from './parsePromptToActions';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
-import { recordPromptBarRunPlan } from './recordPromptBarRunPlan';
+import { planAndRecordPromptBarRun } from './recordPromptBarRunPlan';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
@@ -63,6 +64,7 @@ export type SubmitAdmittedPromptRequestResult =
           runId: string;
       }
     | { status: 'awaiting-approval'; runId: string; confirmationId: string }
+    | { status: 'needs-user-decision'; runId: string }
     /** The request runs in the agent chat instead; the Prompt Bar shows no approval of its own. */
     | { status: 'handed-off'; runId: string };
 
@@ -409,6 +411,16 @@ export async function submitAdmittedPromptRequest(
         const actionLabels = planned.result.actions.map((action) =>
             describePlannedAction({ action, context: planned.context })
         );
+        const protectedUnchanged = unionProtectedObjects(
+            getApplicationProtectedObjects({
+                actions: planned.result.actions,
+                context: planned.context,
+                prompt,
+                workflowCapabilityId: planned.result.workflowCapabilityId,
+            }),
+            planned.result.protectionFacts?.protectedUnchanged ?? []
+        );
+        const protectedNames = new Map(protectedUnchanged.map((object) => [object.id, object.name]));
         const compiled = compileAgentActionExecution({
             actions: planned.result.actions,
             metricGoalState: planned.result.metricGoalState,
@@ -419,6 +431,7 @@ export async function submitAdmittedPromptRequest(
             group: { groupId: `prompt-${runId}`, groupLabel: 'Prompt action' },
             intent: prompt,
             projectRevision: planned.projectRevision,
+            protectedTargetIds: protectedUnchanged.map((object) => object.id),
             runId,
             mode: 'apply',
             requiresConfirmation: planned.result.requiresConfirmation || input.requiresConfirmation === true,
@@ -431,30 +444,22 @@ export async function submitAdmittedPromptRequest(
             throw new Error(parsed.reason);
         }
         const authority = compiled.commandBatch.authority;
-        const planRefusal = recordPromptBarRunPlan({
+        const planOutcome = await planAndRecordPromptBarRun({
             runId,
+            prompt,
             actionLabels,
             metricGoalState: compiled.metricGoalState,
-            receipts: planned.result.applicationToolReceipts,
+            requiresConfirmation: compiled.requiresConfirmation,
+            plannedResult: planned.result,
             envelope: parsed.envelope,
             authority,
             revision: planned.projectRevision,
+            transitionFailed: () => transitionTerminalRun(runId, 'failed'),
+            releasePlanOwnedStemResources,
         });
-        if (planRefusal !== null) {
-            transitionTerminalRun(runId, 'failed');
-            await releasePlanOwnedStemResources();
-            notifyAiChange(`Command not executed: ${describeAgentRunPlanBoundRefusal(planRefusal)}`, []);
-            return { status: 'rejected', runId };
+        if (planOutcome !== 'recorded') {
+            return { status: planOutcome, runId };
         }
-        agentRunLifecycle.recordBatch({
-            runId,
-            batch: {
-                batchId: parsed.envelope.batchId,
-                commandIds: parsed.envelope.commands.map((command) => command.commandId),
-                status: compiled.requiresConfirmation ? 'waiting-for-approval' : 'planned',
-                receiptIdentity: null,
-            },
-        });
 
         const execute = async (
             successVerb?: 'Confirmed',
@@ -495,7 +500,10 @@ export async function submitAdmittedPromptRequest(
                 commandBatch: compiled.commandBatch,
                 agentApproval: compiled.agentApproval,
                 affectedIds: [...authority.scope.targetIds],
-                protectedUnchanged: authority.scope.protectedTargetIds.map((id) => ({ id, name: id })),
+                protectedUnchanged: authority.scope.protectedTargetIds.map((id) => ({
+                    id,
+                    name: protectedNames.get(id) ?? id,
+                })),
                 protectionFacts: planned.result.protectionFacts,
                 matchSelectorPredicates: planned.result.matchSelectorPredicates,
                 adoptedRecipes: planned.result.adoptedRecipes,

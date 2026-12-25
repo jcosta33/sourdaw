@@ -48,7 +48,7 @@ function assertResumedProposalIdentity(
 }
 
 /** The ids this batch mints for objects that did not exist when the provider answered. */
-function getApplicationAssignedTargetIds(
+export function getApplicationAssignedTargetIds(
     envelope: Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope']
 ): string[] {
     return envelope.preconditions.flatMap((precondition) =>
@@ -56,7 +56,7 @@ function getApplicationAssignedTargetIds(
     );
 }
 
-function getProviderKnownScope(
+export function getProviderKnownScope(
     scope: ProviderKnownScopeInput,
     providerKnownTargetIds: readonly string[] | undefined
 ): AgentRunScope | undefined {
@@ -73,7 +73,10 @@ function getProviderKnownScope(
 
 const SELECTED_STEM_ASSETS_READY_ID = 'selected-stem-assets';
 
-function getApplicationReadyAssetIdsForPlan(runId: string, actions: readonly ExecutableRuntimeAction[]): string[] {
+export function getApplicationReadyAssetIdsForPlan(
+    runId: string,
+    actions: readonly ExecutableRuntimeAction[]
+): string[] {
     const selectedStems = actions.flatMap((action) => (action.type === 'importStemSet' ? action.payload.stems : []));
     const selectedStemAssetIds = selectedStems.map((stem) => stem.audioBufferId);
     if (selectedStemAssetIds.length === 0) {
@@ -97,7 +100,7 @@ function getApplicationReadyAssetIdsForPlan(runId: string, actions: readonly Exe
     return [SELECTED_STEM_ASSETS_READY_ID, ...new Set(selectedStems.map((stem) => stem.stemId))];
 }
 
-function cloneScope(scope: CompiledCommandBatchAuthority['scope']): AgentRunScope {
+export function cloneScope(scope: CompiledCommandBatchAuthority['scope']): AgentRunScope {
     return {
         targetIds: [...scope.targetIds],
         targetRanges: scope.targetRanges.map((range) => ({ ...range })),
@@ -106,7 +109,7 @@ function cloneScope(scope: CompiledCommandBatchAuthority['scope']): AgentRunScop
     };
 }
 
-function cloneGrants(grants: CompiledCommandBatchAuthority['grants']): AgentRunDecisionResume['grants'] {
+export function cloneGrants(grants: CompiledCommandBatchAuthority['grants']): AgentRunDecisionResume['grants'] {
     return {
         ...grants,
         allowedOperationPrefixes: [...grants.allowedOperationPrefixes],
