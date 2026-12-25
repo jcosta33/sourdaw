@@ -6119,3 +6119,174 @@ describe('keep chain continuations without from or joined by semicolon', () => {
         expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
     });
 });
+
+describe('keep chains past prevented or uncatalogued qualities', () => {
+    const measured = (
+        constraintId: MeasuredPerceptualConstraint['constraintId'],
+        clause: string,
+        trackId: string
+    ): MeasuredPerceptualConstraint => ({
+        constraintId,
+        clause,
+        scope: { kind: 'tracks', trackIds: [trackId] },
+        protection: { kind: 'measured' },
+    });
+    const unmeasured = (clause: string, term: string): UnsupportedPerceptualConstraint => ({
+        constraintId: 'unsupported',
+        clause,
+        reason: `No measurement the application takes shows that “${term}” holds.`,
+    });
+
+    it.each([
+        [
+            'keep the vocal from getting harsh and the drums from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting harsh and the drums from getting louder',
+                    'drums'
+                ),
+            ],
+            [unmeasured('keep the vocal from getting harsh and the drums from getting louder', 'harsh')],
+        ],
+        [
+            'keep the vocal from getting boxy and the drums from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting boxy and the drums from getting louder',
+                    'drums'
+                ),
+            ],
+            [unmeasured('keep the vocal from getting boxy and the drums from getting louder', 'boxy')],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from getting harsh and the bass from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsh and the bass from getting louder',
+                    'vocal'
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsh and the bass from getting louder',
+                    'bass'
+                ),
+            ],
+            [
+                unmeasured(
+                    'keep the vocal from getting louder and the drums from getting harsh and the bass from getting louder',
+                    'harsh'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal bright and the drums from getting harsh and the bass from getting louder',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from getting harsh and the bass from getting louder',
+                    'vocal'
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal bright and the drums from getting harsh and the bass from getting louder',
+                    'bass'
+                ),
+            ],
+            [
+                unmeasured(
+                    'keep the vocal bright and the drums from getting harsh and the bass from getting louder',
+                    'harsh'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from getting boomy and the bass from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting boomy and the bass from getting louder',
+                    'vocal'
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting boomy and the bass from getting louder',
+                    'bass'
+                ),
+            ],
+            [
+                unmeasured(
+                    'keep the vocal from getting louder and the drums from getting boomy and the bass from getting louder',
+                    'boomy'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting harsh and the drums from getting muddy and the bass from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting harsh and the drums from getting muddy and the bass from getting louder',
+                    'bass'
+                ),
+            ],
+            [
+                unmeasured(
+                    'keep the vocal from getting harsh and the drums from getting muddy and the bass from getting louder',
+                    'muddy'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from getting harsher and the bass from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsher and the bass from getting louder',
+                    'vocal'
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsher and the bass from getting louder',
+                    'bass'
+                ),
+            ],
+            [
+                unmeasured(
+                    'keep the vocal from getting louder and the drums from getting harsher and the bass from getting louder',
+                    'harsher'
+                ),
+            ],
+        ],
+        ['keep the drums from getting harsher', [], []],
+        ['keep the drums from getting boomier', [], []],
+        ['keep the bass from getting boomy', [], []],
+        ['stop the drums from getting harsher', [], []],
+        ['keep the drums from getting punchier', [], [unmeasured('keep the drums from getting punchier', 'punchier')]],
+        [
+            'keep the vocal from getting louder and the drums from getting harsh or louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsh or louder',
+                    'vocal'
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsh or louder',
+                    'drums'
+                ),
+            ],
+            [unmeasured('keep the vocal from getting louder and the drums from getting harsh or louder', 'harsh')],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from clipping',
+            [measured('loudness-not-raised-v1', 'keep the vocal from getting louder', 'vocal')],
+            [],
+        ],
+    ])('reads "%s"', (prompt, constraints, unsupported) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
+    });
+});
