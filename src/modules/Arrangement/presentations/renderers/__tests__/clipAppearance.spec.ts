@@ -286,9 +286,48 @@ describe.each(['dark', 'light'] as const)('a clip as drawn over its lane in the 
         }
     });
 
+    it.each(COLOURS)('draws the waveform and notes of a muted %s clip once faded, by their ink', (color) => {
+        for (const [look, variant] of [
+            [LOOKS.muted, 'muted'],
+            [LOOKS.mutedSelected, 'mutedSelected'],
+        ] as const) {
+            const audio = drawnLook(color, look);
+            const midi = drawnLook(color, look, { type: 'midi', midiNotes: notes });
+            const palette = readTimelinePalette();
+            const ink = palette.clipInk(color, variant).content.css;
+
+            // A selected clip's handles are filled too, in the ring ink.
+            expect(audio.filter((paint) => paint.kind === 'waveform' && paint.inks[0] !== palette.lit.css)).toEqual([
+                { kind: 'waveform', inks: [ink], alpha: 1 },
+            ]);
+            expect(midi.filter((paint) => paint.kind === 'note')).toContainEqual({
+                kind: 'note',
+                inks: [ink],
+                alpha: 1,
+            });
+        }
+    });
+
+    it('veils a fade on a muted clip no more than before, under a line in its dimmed ink', () => {
+        const palette = readTimelinePalette();
+
+        const paints = drawnLook('#336699', LOOKS.muted, { fadeInBeats: 2 });
+
+        const wedge = paints.filter((paint) => paint.inks[0] === palette.lane.css);
+        expect(wedge).toHaveLength(1);
+        expect(wedge[0]!.alpha).toBeCloseTo(0.36);
+        const lines = paints.filter((paint) => paint.kind === 'stroke');
+        expect(lines).toContainEqual({
+            kind: 'stroke',
+            inks: [palette.clipInk('#336699', 'muted').content.css],
+            alpha: 1,
+        });
+    });
+
     // A merged run is drawn at 0.74 and is under 3:1 even on a playing clip in the light theme, so
-    // the bound here is that muting or ghosting a clip never leaves one harder to read.
-    it.each(COLOURS)('keeps a crowded run on a %s clip no weaker than on a playing one', (color) => {
+    // the bound here is that ghosting a clip never leaves one harder to read. A muted clip's notes
+    // are just over 3:1 by design, which leaves its merged run under that.
+    it.each(COLOURS)('keeps a crowded run on a %s clip readable when muted or ghosted', (color) => {
         const merged = (look: Look): number => {
             const paints = drawnLook(color, look, { type: 'midi', midiNotes: notes });
             const bars = paints.filter((paint) => paint.kind === 'note');
@@ -296,8 +335,9 @@ describe.each(['dark', 'light'] as const)('a clip as drawn over its lane in the 
             return worst(weakest, grounds(paints));
         };
 
-        for (const look of [LOOKS.muted, LOOKS.ghost]) {
-            expect(merged(look)).toBeGreaterThanOrEqual(Math.min(3, merged(LOOKS.rest)));
+        expect(merged(LOOKS.ghost)).toBeGreaterThanOrEqual(Math.min(3, merged(LOOKS.rest)));
+        for (const look of [LOOKS.muted, LOOKS.mutedSelected]) {
+            expect(merged(look)).toBeGreaterThanOrEqual(1.8);
         }
     });
 

@@ -4694,7 +4694,7 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
 
     it.each([
         { kind: 'the waveform', changes: {}, whole: 1, thinned: 0.12 },
-        { kind: 'a muted waveform', changes: { muted: true }, whole: 0.8, thinned: 0.1 },
+        { kind: 'a muted waveform', changes: { muted: true }, whole: 1, thinned: 0.12 },
         { kind: 'a ghost waveform', changes: { isGhost: true }, whole: 0.8, thinned: 0.1 },
     ])('thins $kind inside the box behind the name and nowhere else', async ({ changes, whole, thinned }) => {
         const { rects } = await draw(changes);
@@ -4708,6 +4708,13 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         expect(alphas_at(rects, 70.5, midY)).toEqual([whole]);
         // The same column stays whole above the take's box.
         expect(alphas_at(rects, 55.5, 45)).toEqual([whole]);
+    });
+
+    it('draws the notes of a muted clip once faded, by their ink', async () => {
+        const { rects } = await draw({ type: 'midi', midiNotes: [note], audioBufferId: undefined, muted: true });
+
+        expect(rects.length).toBeGreaterThan(0);
+        expect(alphas_at(rects, 200.5, Math.max(...rects.map((rect) => rect.y2)) - 0.5)).toEqual([1]);
     });
 
     it('thins the notes behind the name, cutting a long one where the box starts and ends', async () => {

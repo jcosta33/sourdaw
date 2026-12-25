@@ -178,11 +178,11 @@ describe('clip ink in the dark theme', () => {
 describe('clip notes on near-black clips in the dark theme', () => {
     beforeEach(() => applyTheme('dark'));
 
-    const VARIANTS = [
-        ['rest', 1],
-        ['selected', 1],
-        ['muted', 0.4],
-        ['mutedSelected', 0.4],
+    const PLAYING = ['rest', 'selected'] as const;
+    // A muted clip's chroma is cut to 0.4; its body and edge are mixed, and its notes are then faded.
+    const MUTED = [
+        ['muted', 0.4, 0.27],
+        ['mutedSelected', 0.52, 0.38],
     ] as const;
     const plainMix = (color: string, chroma: number, weight: number, ground: string) =>
         channels(clampRgba(mixOklab(scaleChroma(parseCssColor(color)!, chroma), weight, parseCssColor(ground)!)));
@@ -190,7 +190,7 @@ describe('clip notes on near-black clips in the dark theme', () => {
     it.each(['#000000', '#010101'])('lifts the notes of a %s clip to 3:1 on its body, and no further', (color) => {
         const palette = readTimelinePalette();
 
-        for (const [variant, chroma] of VARIANTS) {
+        for (const variant of PLAYING) {
             const ink = palette.clipInk(color, variant);
             const onBody = Math.min(
                 contrast(ink.content.rgba, ink.bodyTop.rgba),
@@ -198,7 +198,11 @@ describe('clip notes on near-black clips in the dark theme', () => {
             );
             expect(onBody, variant).toBeGreaterThanOrEqual(3);
             expect(onBody, variant).toBeLessThan(3.05);
-            expect(channels(ink.edge.rgba)).toEqual(plainMix(color, chroma, 0.58, '#171412'));
+            expect(channels(ink.edge.rgba)).toEqual(plainMix(color, 1, 0.58, '#171412'));
+        }
+        for (const [variant] of MUTED) {
+            const ink = palette.clipInk(color, variant);
+            expect(channels(ink.edge.rgba)).toEqual(plainMix(color, 0.4, 0.58, '#171412'));
         }
     });
 
@@ -207,10 +211,16 @@ describe('clip notes on near-black clips in the dark theme', () => {
         (color) => {
             const palette = readTimelinePalette();
 
-            for (const [variant, chroma] of VARIANTS) {
+            for (const variant of PLAYING) {
                 const ink = palette.clipInk(color, variant);
-                expect(channels(ink.content.rgba), variant).toEqual(plainMix(color, chroma, 0.52, '#f3e2c8'));
-                expect(channels(ink.edge.rgba), variant).toEqual(plainMix(color, chroma, 0.58, '#171412'));
+                expect(channels(ink.content.rgba), variant).toEqual(plainMix(color, 1, 0.52, '#f3e2c8'));
+                expect(channels(ink.edge.rgba), variant).toEqual(plainMix(color, 1, 0.58, '#171412'));
+            }
+            for (const [variant, top, bottom] of MUTED) {
+                const ink = palette.clipInk(color, variant);
+                expect(channels(ink.bodyTop.rgba), variant).toEqual(plainMix(color, 0.4, top, '#171412'));
+                expect(channels(ink.bodyBottom.rgba), variant).toEqual(plainMix(color, 0.4, bottom, '#110f0e'));
+                expect(channels(ink.edge.rgba), variant).toEqual(plainMix(color, 0.4, 0.58, '#171412'));
             }
         }
     );
@@ -615,6 +625,53 @@ const HELD_COLOURS = [
     'not-a-colour',
 ];
 
+const DIMMED_VARIANTS = ['muted', 'mutedSelected'] as const;
+
+/** Both ends of a muted clip's body as drawn, over every ground a clip row is filled with. */
+function dimmedBodies(palette: TimelinePalette, color: string, variant: (typeof DIMMED_VARIANTS)[number]): Rgba[] {
+    const ink = palette.clipInk(color, variant);
+    const { body } = clipFade({ muted: true, ghost: false });
+    return [palette.lane, palette.folderRow, palette.folderLane].flatMap((ground) =>
+        [ink.bodyTop, ink.bodyBottom].map((paint) => over(paint.rgba, body, ground.rgba))
+    );
+}
+
+describe.each(['dark', 'light'] as const)('muted clips in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+
+    it('dims the name as far as 4.5:1 on the stock body it is hardest to read on', () => {
+        const palette = readTimelinePalette();
+        const [red, green, blue, alpha] = palette.clipNameInk(true).rgba;
+        const ratios = DIMMED_VARIANTS.flatMap((variant) =>
+            OFFERED_COLOURS.flatMap((color) =>
+                dimmedBodies(palette, color, variant).map((body) =>
+                    contrast(over([red, green, blue, 1], alpha, body), body)
+                )
+            )
+        );
+
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+        expect(Math.min(...ratios)).toBeLessThanOrEqual(5);
+        expect(palette.clipNameInk(false)).toBe(palette.clipName);
+    });
+
+    it.each(OFFERED_COLOURS)('draws the notes and waveform of a %s clip just over 3:1, under the name', (color) => {
+        const palette = readTimelinePalette();
+        const [red, green, blue, alpha] = palette.clipNameInk(true).rgba;
+
+        for (const variant of DIMMED_VARIANTS) {
+            const { content } = palette.clipInk(color, variant);
+            const bodies = dimmedBodies(palette, color, variant);
+            const onBody = Math.min(...bodies.map((body) => contrast(content.rgba, body)));
+            const name = Math.min(...bodies.map((body) => contrast(over([red, green, blue, 1], alpha, body), body)));
+
+            expect(onBody, variant).toBeGreaterThanOrEqual(3);
+            expect(onBody, variant).toBeLessThan(3.1);
+            expect(name - onBody, variant).toBeGreaterThan(1);
+        }
+    });
+});
+
 const SELECTED_LOOKS = [
     { variant: 'selected', fades: [clipFade({ muted: false, ghost: false }), clipFade({ muted: false, ghost: true })] },
     { variant: 'mutedSelected', fades: [clipFade({ muted: true, ghost: false })] },
@@ -798,16 +855,16 @@ const LIGHT_TOKENS = {
 const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];
 
 const LIGHT_CLIPS = [
-    'b5cadf c0ccd8 456b94 3a5572 | a0bddb aec2d6 456b94 3a5572 | c0c7cd c7cacb 5d6a78 4a545e | b1bbc5 bac0c5 5d6a78 4a545e',
-    'e9bbb6 e4c2bb 9b4e4d 77413f | e3a9a4 e1b3ad 9b4e4d 77413f | d4c0bc d5c5bf 805f5b 634c49 | ccb3af cfbab5 805f5b 634c49',
-    'b7cfb5 c1d0ba 47754a 3b5c3d | a2c4a3 b0c7ab 47754a 3b5c3d | c0c8bb c8cbbf 5f6d5b 4b5649 | b2beaf bbc2b4 5f6d5b 4b5649',
-    'dcc3a5 dbc7b0 8a5e28 6a4c27 | d4b38e d5bb9c 8a5e28 6a4c27 | cec3b6 d1c7bb 786450 5d5041 | c5b7a7 cabdae 786450 5d5041',
-    'cec1dd d1c6d7 735c91 5a4a6f | c1b1d8 c6b9d4 735c91 5a4a6f | c9c3cc cec8ca 6e6377 564f5d | bdb6c4 c4bdc4 6e6377 564f5d',
-    'dfbccd ddc3cb 8c5275 6c445c | d7abc3 d7b4c3 8c5275 6c445c | d0c1c5 d2c6c5 7a606b 5f4d55 | c7b4bb cbbbbe 7a606b 5f4d55',
-    'afcfcd bcd0cb 327475 2e5b5c | 97c3c3 a8c7c4 327475 2e5b5c | bec8c5 c6cbc5 596d6c 475655 | aebdbb b8c2be 596d6c 475655',
-    'e3bfac e0c4b4 945638 724631 | dcae97 dbb7a3 945638 724631 | d1c1b8 d3c6bc 7d6255 614e44 | c9b5aa ccbcb1 7d6255 614e44',
-    'b3cfbf bed0c2 3c755e 345c4b | 9cc4b1 abc7b6 3c755e 345c4b | bfc8c0 c7cbc2 5c6d62 49564e | b0beb4 b9c2b8 5c6d62 49564e',
-    'bec6e2 c6cada 586598 465175 | acb8de b6bed9 586598 465175 | c4c5ce cac9cc 63677a 4f525f | b5b9c7 bdbfc6 63677a 4f525f',
-    'cac9a9 ceccb2 6e6b31 56552d | bdbd93 c3c2a0 6e6b31 56552d | c7c5b7 ccc9bc 6c6953 555343 | bcbba9 c2c0b0 6c6953 555343',
-    'e6bac2 e2c1c3 974d63 75404e | e0a8b4 deb2b9 974d63 75404e | d3c0c1 d4c5c2 7f5e64 624c4f | cbb3b6 cebab9 7f5e64 624c4f',
+    'b5cadf c0ccd8 456b94 3a5572 | a0bddb aec2d6 456b94 3a5572 | c0c7cd c7cacb 5d6a78 6f757c | b1bbc5 bac0c5 5d6a78 6b727a',
+    'e9bbb6 e4c2bb 9b4e4d 77413f | e3a9a4 e1b3ad 9b4e4d 77413f | d4c0bc d5c5bf 805f5b 84706c | ccb3af cfbab5 805f5b 826c68',
+    'b7cfb5 c1d0ba 47754a 3b5c3d | a2c4a3 b0c7ab 47754a 3b5c3d | c0c8bb c8cbbf 5f6d5b 6f776a | b2beaf bbc2b4 5f6d5b 6b7467',
+    'dcc3a5 dbc7b0 8a5e28 6a4c27 | d4b38e d5bb9c 8a5e28 6a4c27 | cec3b6 d1c7bb 786450 7f7264 | c5b7a7 cabdae 786450 7c6f61',
+    'cec1dd d1c6d7 735c91 5a4a6f | c1b1d8 c6b9d4 735c91 5a4a6f | c9c3cc cec8ca 6e6377 79727c | bdb6c4 c4bdc4 6e6377 766f79',
+    'dfbccd ddc3cb 8c5275 6c445c | d7abc3 d7b4c3 8c5275 6c445c | d0c1c5 d2c6c5 7a606b 807075 | c7b4bb cbbbbe 7a606b 7d6d72',
+    'afcfcd bcd0cb 327475 2e5b5c | 97c3c3 a8c7c4 327475 2e5b5c | bec8c5 c6cbc5 596d6c 6c7774 | aebdbb b8c2be 596d6c 687471',
+    'e3bfac e0c4b4 945638 724631 | dcae97 dbb7a3 945638 724631 | d1c1b8 d3c6bc 7d6255 827167 | c9b5aa ccbcb1 7d6255 7f6e64',
+    'b3cfbf bed0c2 3c755e 345c4b | 9cc4b1 abc7b6 3c755e 345c4b | bfc8c0 c7cbc2 5c6d62 6d776f | b0beb4 b9c2b8 5c6d62 6a746c',
+    'bec6e2 c6cada 586598 465175 | acb8de b6bed9 586598 465175 | c4c5ce cac9cc 63677a 72747e | b5b9c7 bdbfc6 63677a 6f717b',
+    'cac9a9 ceccb2 6e6b31 56552d | bdbd93 c3c2a0 6e6b31 56552d | c7c5b7 ccc9bc 6c6953 777566 | bcbba9 c2c0b0 6c6953 747262',
+    'e6bac2 e2c1c3 974d63 75404e | e0a8b4 deb2b9 974d63 75404e | d3c0c1 d4c5c2 7f5e64 846f71 | cbb3b6 cebab9 7f5e64 816c6e',
 ];

@@ -1855,7 +1855,7 @@ describe('drawClip under a name in a short row', () => {
     });
 
     it.each([
-        { case: 'muted', changes: { muted: true }, variant: 'muted' as const, share: 0.17 },
+        { case: 'muted', changes: { muted: true }, variant: 'muted' as const, share: 0.13 },
         { case: 'ghost', changes: { isGhost: true }, variant: 'rest' as const, share: 0.6 },
     ])('thins a $case waveform to its own share, and paints none of it whole', ({ changes, variant, share }) => {
         const { painted, gradients } = draw(24, changes);

@@ -114,13 +114,16 @@ const CONTENT_WEIGHT = 0.52;
 /** How much of the track colour fills a chosen take, and how much of the lane veils another. */
 const CHOSEN_TAKE_TINT_ALPHA = 0.65;
 const OTHER_TAKE_VEIL_ALPHA = 0.6;
-/** A take outline is faded to this, and a ring holds it: just over the 3:1 they must keep. */
+/**
+ * A take outline and a muted clip's content are faded to this, and a ring holds it: just over the
+ * 3:1 they must keep.
+ */
 const MARK_CONTRAST = 3.05;
 /** What a ring keeps against a clip's top line, where it parts from it at all. */
 const EDGE_CONTRAST = 3;
 const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS];
-// 4.5:1 on a muted body over the light theme's lane needs 0.71.
-const MUTED_CLIP_NAME_ALPHA = 0.75;
+/** A muted name is faded to this on the bare body: over 4.5:1 with thinned content behind it. */
+const MUTED_NAME_CONTRAST = 4.85;
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const WHITE: Rgba = [1, 1, 1, 1];
@@ -234,6 +237,40 @@ function ringInk(
     return reads(tokens.lit.rgba) ? tokens.lit : inkOf(fadedTo(tokens.brightLit.rgba, tokens.lit.rgba, reads));
 }
 
+/** Both ends of a muted clip's body as drawn, over every ground a clip row is filled with. */
+function mutedBodies(
+    { bodyTop, bodyBottom }: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
+    { lane, folderRow, folderLane }: Record<TokenName, TimelineInk>
+): Rgba[] {
+    const { body } = clipFade({ muted: true, ghost: false });
+    return [lane, folderRow, folderLane].flatMap((ground) =>
+        [bodyTop, bodyBottom].map((paint) => over(paint.rgba, body, ground.rgba))
+    );
+}
+
+/**
+ * The notes and waveform of a muted clip: its content faded towards its body as far as it keeps just
+ * over 3:1 on it. The ink carries the whole fade, and the loop marks and fade lines take it too.
+ */
+function mutedContent(content: Rgba, bodies: readonly Rgba[], towards: Rgba): Rgba {
+    return fadedTo(content, towards, (ink) => bodies.every((body) => contrast(ink, body) >= MARK_CONTRAST));
+}
+
+/**
+ * The name of a muted clip: the name ink as see-through as it can be and still read on every stock
+ * colour's muted body. One ink for all colours, as the label pictures are kept by it.
+ */
+function mutedNameInk(tokens: Record<TokenName, TimelineInk>, clipInk: TimelinePalette['clipInk']): TimelineInk {
+    const bodies = STOCK_COLOURS.flatMap((color) =>
+        (['muted', 'mutedSelected'] as const).flatMap((variant) => mutedBodies(clipInk(color, variant), tokens))
+    );
+    const [red, green, blue] = tokens.clipName.rgba;
+    const reads = (alpha: number): boolean =>
+        bodies.every((body) => contrast(over(tokens.clipName.rgba, alpha, body), body) >= MUTED_NAME_CONTRAST);
+    const thinned = largestThatHolds((amount) => reads(1 - amount));
+    return inkOf([red, green, blue, 1 - thinned]);
+}
+
 type ThemeSettings = {
     liftsColour: boolean;
     maxChroma: number;
@@ -290,6 +327,10 @@ function createClipInkCache(
         let content = mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba);
         if (!liftsColour) {
             content = readableNotes(content, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
+        }
+        if (variant === 'muted' || variant === 'mutedSelected') {
+            const towards = over(bodyTop.rgba, clipFade({ muted: true, ghost: false }).body, tokens.lane.rgba);
+            content = mutedContent(content, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
         }
         const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
         const ink: ClipInk = {
@@ -509,9 +550,8 @@ function createPalette(values: readonly TokenValue[], settings: ThemeSettings): 
         TokenName,
         TimelineInk
     >;
-    const [red, green, blue] = tokens.clipName.rgba;
-    const mutedName = inkOf([red, green, blue, MUTED_CLIP_NAME_ALPHA]);
     const clipInk = createClipInkCache(tokens, settings);
+    let mutedName: TimelineInk | null = null;
     return {
         ...tokens,
         handleAlpha: settings.handleAlpha,
@@ -522,7 +562,11 @@ function createPalette(values: readonly TokenValue[], settings: ThemeSettings): 
             shownColour: (color) => clampRgba(mixedColour(color, settings)),
         }),
         clipNameInk(muted) {
-            return muted ? mutedName : tokens.clipName;
+            if (!muted) {
+                return tokens.clipName;
+            }
+            mutedName ??= mutedNameInk(tokens, clipInk);
+            return mutedName;
         },
     };
 }
