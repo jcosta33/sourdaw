@@ -10,11 +10,12 @@ export const addToRecentProjects = inject({ logger })(
         function addToRecentProjects(name: string, key: string, projectId?: string): void {
             try {
                 const entries = getRecentProjects().filter((event) => event.key !== key);
-                const entry =
-                    typeof projectId === 'string' && projectId.length > 0
-                        ? { name, key, updatedAt: Date.now(), projectId }
-                        : { name, key, updatedAt: Date.now() };
-                entries.unshift(entry);
+                const entry = { name, key, updatedAt: Date.now() };
+                if (typeof projectId === 'string' && projectId.length > 0) {
+                    entries.unshift({ ...entry, projectId });
+                } else {
+                    entries.unshift(entry);
+                }
                 recentProjectsStorage.set(entries.slice(0, MAX_RECENT));
                 recentProjectChanges.notify();
             } catch (error) {
