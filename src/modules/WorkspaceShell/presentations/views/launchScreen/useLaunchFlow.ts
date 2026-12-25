@@ -1,4 +1,4 @@
-import { type Dispatch, type DragEvent, type RefObject, type SetStateAction, useEffect, useRef, useState } from 'react';
+import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
@@ -52,8 +52,6 @@ const useQuipRotation = (view: LaunchView): number => {
 
 type LaunchProjectActionsInput = {
     templates: LaunchTemplate[];
-    openingRef: RefObject<boolean>;
-    mountedRef: RefObject<boolean>;
     setOpeningKey: Dispatch<SetStateAction<string | null>>;
     setView: Dispatch<SetStateAction<LaunchView>>;
     setLoadingName: Dispatch<SetStateAction<string>>;
@@ -71,15 +69,62 @@ const refreshRecentProjects = (setRecentProjects: Dispatch<SetStateAction<Recent
     setRecentProjects(getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT));
 };
 
-const createLaunchProjectActions = ({
+type LoadLaunchProjectInput = {
+    key: string;
+    name: string;
+    isMounted: () => boolean;
+    setRecentProjects: Dispatch<SetStateAction<RecentProject[]>>;
+    setView: Dispatch<SetStateAction<LaunchView>>;
+    onSettled: () => void;
+};
+
+async function runLaunchProjectLoad({
+    key,
+    name,
+    isMounted,
+    setRecentProjects,
+    setView,
+    onSettled,
+}: LoadLaunchProjectInput): Promise<void> {
+    try {
+        await new Promise<void>((resolve) => setTimeout(resolve, 80));
+        const outcome = await loadRecentProject(key);
+        if (outcome === 'aborted' || !isMounted()) {
+            return;
+        }
+        if (outcome !== 'committed') {
+            notifyUser(`Failed to open "${name}"`, 'error');
+            refreshRecentProjects(setRecentProjects);
+            setView('home');
+        }
+    } catch {
+        if (isMounted()) {
+            notifyUser(`Failed to open "${name}"`, 'error');
+            refreshRecentProjects(setRecentProjects);
+            setView('home');
+        }
+    } finally {
+        onSettled();
+    }
+}
+
+const useLaunchProjectActions = ({
     templates,
-    openingRef,
-    mountedRef,
     setOpeningKey,
     setView,
     setLoadingName,
     setRecentProjects,
 }: LaunchProjectActionsInput): LaunchProjectActions => {
+    const openingRef = useRef(false);
+    const mountedRef = useRef(true);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
     const handleNewProject = (): void => {
         setLoadingName('New Project');
         setView('loading');
@@ -99,31 +144,19 @@ const createLaunchProjectActions = ({
         setOpeningKey(key);
         setLoadingName(name);
         setView('loading');
-        void (async () => {
-            try {
-                await new Promise<void>((resolve) => setTimeout(resolve, 80));
-                const outcome = await loadRecentProject(key);
-                if (outcome === 'aborted' || !mountedRef.current) {
-                    return;
-                }
-                if (outcome !== 'committed') {
-                    notifyUser(`Failed to open "${name}"`, 'error');
-                    refreshRecentProjects(setRecentProjects);
-                    setView('home');
-                }
-            } catch {
-                if (mountedRef.current) {
-                    notifyUser(`Failed to open "${name}"`, 'error');
-                    refreshRecentProjects(setRecentProjects);
-                    setView('home');
-                }
-            } finally {
+        void runLaunchProjectLoad({
+            key,
+            name,
+            isMounted: () => mountedRef.current,
+            setRecentProjects,
+            setView,
+            onSettled: () => {
                 openingRef.current = false;
                 if (mountedRef.current) {
                     setOpeningKey(null);
                 }
-            }
-        })();
+            },
+        });
     };
 
     const handleRecentProjectSelect = (entry: RecentProject): void => {
@@ -321,20 +354,17 @@ const useLaunchLifecycle = (
     view: LaunchView,
     setView: Dispatch<SetStateAction<LaunchView>>,
     onOpenAllProjects: () => void
-): RefObject<boolean> => {
-    const mountedRef = useRef(true);
+): void => {
     const viewRef = useRef<LaunchView>(view);
+    const onOpenAllProjectsRef = useRef(onOpenAllProjects);
 
     useEffect(() => {
         viewRef.current = view;
     }, [view]);
 
     useEffect(() => {
-        mountedRef.current = true;
-        return () => {
-            mountedRef.current = false;
-        };
-    }, []);
+        onOpenAllProjectsRef.current = onOpenAllProjects;
+    }, [onOpenAllProjects]);
 
     useEffect(() => {
         return onDialogOpenAllProjects(() => {
@@ -342,11 +372,9 @@ const useLaunchLifecycle = (
                 return;
             }
             setView('all-projects');
-            onOpenAllProjects();
+            onOpenAllProjectsRef.current();
         });
-    }, []);
-
-    return mountedRef;
+    }, [setView]);
 };
 
 export const useLaunchFlow = (): LaunchFlow => {
@@ -359,15 +387,12 @@ export const useLaunchFlow = (): LaunchFlow => {
     const [recentProjects, setRecentProjects] = useState<RecentProject[]>(() =>
         getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT)
     );
-    const openingRef = useRef(false);
     const stored = useStoredProjectsState();
-    const mountedRef = useLaunchLifecycle(view, setView, stored.requestRefresh);
+    useLaunchLifecycle(view, setView, stored.requestRefresh);
     const templates = getTemplates();
     const quipIndex = useQuipRotation(view);
-    const projectActions = createLaunchProjectActions({
+    const projectActions = useLaunchProjectActions({
         templates,
-        openingRef,
-        mountedRef,
         setOpeningKey,
         setView,
         setLoadingName,
