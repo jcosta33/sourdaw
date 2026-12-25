@@ -1,14 +1,26 @@
 /**
- * The names beside a picture's handles. The layer covers the plot and measures itself, because where a name has
- * room depends on how far apart the dots are in pixels.
+ * The names by a picture's handles. The layer covers the plot and measures itself, because where a name has
+ * room depends on how far apart the dots are, and where the lines run, in pixels.
  */
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { handlePlace, PLOT_FOOT, PLOT_TOP, type PictureHandle } from '../renderers/drawEffectPicture';
+import {
+    handlePlace,
+    PLOT_FOOT,
+    PLOT_TOP,
+    type EffectPictureShapes,
+    type PictureHandle,
+} from '../renderers/drawEffectPicture';
 
 import { placeHandleLabels } from './placeHandleLabels';
 
-export const HandleLabels = ({ handles }: { handles: readonly PictureHandle[] }): ReactElement => {
+type HandleLabelsProps = {
+    handles: readonly PictureHandle[];
+    /** The picture's lines, which the names stand clear of. */
+    lines: EffectPictureShapes['lines'];
+};
+
+export const HandleLabels = ({ handles, lines }: HandleLabelsProps): ReactElement => {
     const layerRef = useRef<HTMLDivElement>(null);
     const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -30,7 +42,9 @@ export const HandleLabels = ({ handles }: { handles: readonly PictureHandle[] })
     if (measured) {
         places = placeHandleLabels(
             handles.map((handle) => handlePlace(handle, size.width, plot)),
-            size
+            size,
+            // The layer covers the plot, so a share of the picture is a share of the layer, counted from its foot.
+            lines.map(({ points }) => points.map(({ x, y }) => ({ x: x * size.width, y: (1 - y) * size.height })))
         );
     }
 

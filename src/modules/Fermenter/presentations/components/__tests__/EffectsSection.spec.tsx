@@ -613,6 +613,46 @@ describe('EffectsSection', () => {
             }
         });
 
+        it('lays the three bands in equal parts, a groove between two', () => {
+            renderSection();
+            fireEvent.click(chainKey('EQ'));
+            const controls = screen.getByRole('group', { name: 'EQ controls' });
+            const parts = Array.from(controls.children);
+
+            expect(parts.map((part) => part.getAttribute('aria-label') ?? part.getAttribute('aria-hidden'))).toEqual([
+                'Low',
+                'true',
+                'Mid',
+                'true',
+                'High',
+            ]);
+            expect(controls).toHaveClass(
+                'grid-cols-1',
+                'gap-x-[18px]',
+                'gap-y-3.5',
+                '@min-[40rem]/inspector:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)_2px_minmax(0,1fr)]'
+            );
+            for (const groove of [parts[1], parts[3]]) {
+                expect(groove).toHaveClass('daw-groove-x', '@min-[40rem]/inspector:daw-groove-y');
+            }
+            for (const band of ['Low', 'Mid', 'High']) {
+                expect(within(controls).getByRole('heading', { level: 3, name: band })).toBeInTheDocument();
+            }
+        });
+
+        it('hands the curve to the names, which stand over flat bands and under a band at the top', () => {
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(180);
+            renderSection({ eqLowGain: 24, eqLowQ: 0.1 });
+            fireEvent.click(chainKey('EQ'));
+            const display = document.querySelector<HTMLElement>('[data-effect-display]')!;
+            const top = (band: string): number => Number.parseFloat(within(display).getByText(band).style.top);
+
+            // Of a 180px plot the flat dots stand at 90, the raised one at 0. A name is 14px high.
+            expect(top('Low')).toBeGreaterThanOrEqual(4);
+            expect(top('High')).toBeLessThanOrEqual(90 - 4 - 14);
+        });
+
         it('moves the handles’ names when the picture changes size', () => {
             const callbacks: ResizeObserverCallback[] = [];
             // As in a browser, an observer hears of a resize only once it observes something.
@@ -636,10 +676,10 @@ describe('EffectsSection', () => {
                 Number.parseFloat(
                     within(document.querySelector<HTMLElement>('[data-effect-display]')!).getByText('Mid').style.left
                 );
-            // The name stands 6px right of the 1 kHz dot, a share of the width along the 20 Hz to 20 kHz axis.
-            // The DOM keeps a length to six figures.
+            // The 28px name stands centred over the 1 kHz dot, a share of the width along the 20 Hz to 20 kHz
+            // axis. The DOM keeps a length to six figures.
             const placed = (pixels: number): number =>
-                Number(((Math.log(1000 / 20) / Math.log(20_000 / 20)) * pixels + 6).toPrecision(6));
+                Number(((Math.log(1000 / 20) / Math.log(20_000 / 20)) * pixels - 14).toPrecision(6));
             expect(midName()).toBe(placed(400));
 
             width.mockReturnValue(800);
