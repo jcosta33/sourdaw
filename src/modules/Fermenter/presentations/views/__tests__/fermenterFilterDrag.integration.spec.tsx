@@ -33,7 +33,8 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
-import { readFermenterPatchFromProjectDevice } from '../../../models/FermenterPatchState';
+import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { readFermenterPatchFromProjectDevice, toFermenterDeviceState } from '../../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
@@ -118,13 +119,17 @@ describe('Fermenter filter picture drag', () => {
         fermenterDependenciesHolder.current = null;
     });
 
-    function startDrag(): HTMLElement {
+    function renderPanel(): void {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(
             <QueryClientProvider client={client}>
                 <FermenterPanel deviceId={DEVICE} />
             </QueryClientProvider>
         );
+    }
+
+    function startDrag(): HTMLElement {
+        renderPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Filter' }));
         const picture = screen.getByRole('img', { name: /^Filter response/u });
         picture.getBoundingClientRect = () => new DOMRect(0, 0, 500, 200);
@@ -248,7 +253,10 @@ describe('Fermenter filter picture drag', () => {
     });
 
     /** Loads another project that has a device under the same id, holding its own values. */
-    async function loadOtherProject(parameterValues: Record<string, number>): Promise<() => void> {
+    async function loadOtherProject(
+        parameterValues: Record<string, number>,
+        deviceState?: Track['devices'][number]['deviceState']
+    ): Promise<() => void> {
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
 
@@ -264,7 +272,8 @@ describe('Fermenter filter picture drag', () => {
             removeCrdtDoc('root');
             createCrdtDoc('root');
             registerCrdtStorageRuntime();
-            trackStore.set({ ...tracks, tracks: [{ ...track, devices: [{ ...device, parameterValues }] }] });
+            const other = { ...device, parameterValues, deviceState: deviceState ?? device.deviceState };
+            trackStore.set({ ...tracks, tracks: [{ ...track, devices: [other] }] });
             flushAutomergeStorageWrites();
         };
     }
@@ -295,6 +304,74 @@ describe('Fermenter filter picture drag', () => {
         expect.soft(queued).not.toHaveBeenCalled();
         expect.soft(trackStore.value?.tracks[0]?.devices[0]).toEqual(before);
         expect.soft(getFermenterState(DEVICE).patch).toEqual(readFermenterPatchFromProjectDevice(before));
+    });
+
+    const nextFrame = () =>
+        act(async () => {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        });
+
+    // The Source row's Level comes first; Noise has a Level too.
+    it.each([
+        ['Source knob', 'Level'],
+        ['macro knob', 'Brightness'],
+    ])('writes nothing into another project while a %s is held', async (_kind, name) => {
+        renderPanel();
+        const knob = screen.getAllByRole('slider', { name })[0]!;
+        const held = getFermenterState(DEVICE).patch;
+        fireEvent.pointerDown(knob, { button: 0, clientY: 100, pointerId: 2 });
+        fireEvent.pointerMove(knob, { clientY: 85, pointerId: 2 });
+        expect(getFermenterState(DEVICE).patch).not.toEqual(held);
+        await nextFrame();
+        const install = await loadOtherProject(
+            { filterCutoff: 300, reverbMix: 0.1 },
+            toFermenterDeviceState({ ...DEFAULT_PATCH, name: 'Other' })
+        );
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+
+        // The panel renders the new project only when this returns, so this is the device before the knob goes.
+        let before: Track['devices'][number] | undefined;
+        act(() => {
+            install();
+            before = structuredClone(trackStore.value?.tracks[0]?.devices[0]);
+        });
+        fireEvent.pointerMove(knob, { clientY: 55, pointerId: 2 });
+        fireEvent.pointerUp(knob, { clientY: 55, pointerId: 2 });
+        await nextFrame();
+
+        if (!before) {
+            throw new Error('Expected the other project’s device');
+        }
+        expect.soft(queued).not.toHaveBeenCalled();
+        expect.soft(trackStore.value?.tracks[0]?.devices[0]).toEqual(before);
+        expect.soft(getFermenterState(DEVICE).patch).toEqual(readFermenterPatchFromProjectDevice(before));
+    });
+
+    /** The first macro as the saved project holds it. */
+    const savedMacro = () => readFermenterPatchFromProjectDevice(trackStore.value!.tracks[0]!.devices[0]!).macros[0];
+
+    it('writes every value of a held macro knob while the project stays, and its last one on release', async () => {
+        renderPanel();
+        const knob = screen.getByRole('slider', { name: 'Brightness' });
+        fireEvent.pointerDown(knob, { button: 0, clientY: 100, pointerId: 2 });
+
+        for (const [clientY, macro] of [
+            [85, 0.6],
+            [70, 0.7],
+            [55, 0.8],
+        ] as const) {
+            fireEvent.pointerMove(knob, { clientY, pointerId: 2 });
+            expect(getFermenterState(DEVICE).patch.macros[0]).toBeCloseTo(macro);
+            await waitFor(() => expect(savedMacro()).toBeCloseTo(macro));
+        }
+        // Released before the frame that would commit the last move.
+        fireEvent.pointerMove(knob, { clientY: 40, pointerId: 2 });
+        fireEvent.pointerUp(knob, { clientY: 40, pointerId: 2 });
+
+        await waitFor(() => expect(savedMacro()).toBeCloseTo(0.9));
+        expect(getFermenterState(DEVICE).patch.macros[0]).toBeCloseTo(0.9);
+        expect(knob.isConnected).toBe(true);
     });
 
     it('leaves what a drag sent when the tab is left, and stops watching Escape', async () => {

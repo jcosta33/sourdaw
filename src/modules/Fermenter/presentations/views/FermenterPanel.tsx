@@ -115,7 +115,7 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
                     onLayerChange={(value) => onParam('activeLayer', value)}
                     onEngineChange={(value) => onParam('oscEngine', value)}
                 />
-                <OscillatorDisplay key={deviceId} deviceId={deviceId} patch={patch} onParam={onParam} />
+                <OscillatorDisplay deviceId={deviceId} patch={patch} onParam={onParam} />
             </div>
             <SourceRow rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />
             <div aria-hidden="true" className="daw-groove-x h-0.5" />
@@ -134,14 +134,12 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
 function SectionContent({
     section,
     deviceId,
-    patchOwner,
     patch,
     onParam,
     flow,
 }: {
     section: FermenterSection;
     deviceId: string;
-    patchOwner: string | null;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
     flow: ReturnType<typeof useSignalFlowJump>;
@@ -197,7 +195,6 @@ function SectionContent({
     if (section === 'filter') {
         return (
             <FilterSection
-                key={`${deviceId}:${patchOwner}`}
                 rotaryKnob={MacroReachKnob}
                 model={patch.filterModel}
                 cutoff={patch.filterCutoff}
@@ -220,7 +217,7 @@ function SectionContent({
 
     if (section === 'env') {
         return (
-            <div key={`${deviceId}:${patchOwner}`} className="flex min-w-0 flex-1 flex-col gap-3.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <EnvelopeSection
                     rotaryKnob={MacroReachKnob}
                     ampA={patch.ampAttack}
@@ -257,7 +254,6 @@ function SectionContent({
 
     return (
         <EffectsSection
-            key={`${deviceId}:${patchOwner}`}
             initialEffect={flow.initialEffect}
             rotaryKnob={MacroReachKnob}
             {...patch}
@@ -438,9 +434,16 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         setLeftView('section');
     }
 
+    /**
+     * Whether the device is still the one this render drew. A held knob that goes away settles its last value
+     * after another project has taken the device's place.
+     */
+    function ownsDevice(): boolean {
+        return readFermenterPatchOwner(deviceId) === patchOwner;
+    }
+
     function onParam(key: string, value: number): void {
-        // A held knob that goes away settles its last value after another project has taken the device's place.
-        if (readFermenterPatchOwner(deviceId) !== patchOwner) {
+        if (!ownsDevice()) {
             return;
         }
         if (key === 'oscEngine') {
@@ -479,10 +482,16 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function setMacro(index: number, value: number): void {
+        if (!ownsDevice()) {
+            return;
+        }
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
     }
 
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
+        if (!ownsDevice()) {
+            return;
+        }
         const value = patch.macros[index] ?? 0.5;
         loadFermenterPatchWithAudio(
             deviceId,
@@ -662,10 +671,11 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     tabIndex={0}
                                 >
                                     <MacroReachContext value={fermenterMacroReach(patch, chosenMacro)}>
+                                        {/* A held knob goes away with its project. */}
                                         <SectionContent
+                                            key={ownerKey}
                                             section={section}
                                             deviceId={deviceId}
-                                            patchOwner={patchOwner}
                                             patch={patch}
                                             onParam={onParam}
                                             flow={flow}
@@ -731,6 +741,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 />
                             </div>
                             <MacroRig
+                                key={ownerKey}
                                 macros={macroGesture.macros}
                                 draggedMacros={macroGesture.draggedMacros}
                                 mappings={patch.macroMappings}
