@@ -74,6 +74,29 @@ describe('ModulationSection', () => {
         expect(knob(name)).toHaveAttribute('aria-valuemax', String(max));
     });
 
+    it.each([
+        ['MSEG to filter', 'msegToFilter', 0],
+        ['Step sequencer rate', 'seqRate', 4],
+        ['Step sequencer to pitch', 'seqToPitch', 0],
+        ['Chaos amount', 'chaosAmount', 0],
+        ['Chaos speed', 'chaosSpeed', 1],
+        ['Oscillator drift', 'oscDrift', 0],
+        ['Portamento time', 'portamentoTime', 0],
+    ])('resets %s on a double click to the definition of %s', (name, key, value) => {
+        const onParam = renderSection({
+            msegToFilter: 0.5,
+            seqRate: 8,
+            seqToPitch: -0.5,
+            chaosAmount: 0.4,
+            chaosSpeed: 3,
+            oscDrift: 0.2,
+            portamentoTime: 0.5,
+        });
+        fireEvent.doubleClick(knob(name));
+
+        expect(onParam.mock.calls).toEqual([[key, value]]);
+    });
+
     it('prints and says each value with its unit', () => {
         renderSection({
             msegToFilter: 0.25,

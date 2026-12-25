@@ -15,6 +15,7 @@ import { engineSelector } from '../../models/FermenterEngineSelector';
 import { isAboveEngineFloor } from '../../models/FermenterModulation';
 import { type FermenterPatch } from '../../models/FermenterPatch';
 
+import { fermenterParamDefault } from './fermenterParamDefault';
 import {
     formatGlide,
     formatPercent,
@@ -79,7 +80,7 @@ const ContourGroup = ({ patch, onParam }: GroupProps): ReactElement => (
             min={-1}
             max={1}
             step={0.01}
-            defaultValue={0}
+            defaultValue={fermenterParamDefault('msegToFilter')}
             bipolar
         />
     </div>
@@ -99,7 +100,7 @@ const StepsGroup = ({ patch, onParam }: GroupProps): ReactElement => (
             min={0.5}
             max={20}
             step={0.1}
-            defaultValue={4}
+            defaultValue={fermenterParamDefault('seqRate')}
             scale="log"
         />
         <DeviceKnob
@@ -115,7 +116,7 @@ const StepsGroup = ({ patch, onParam }: GroupProps): ReactElement => (
             min={-1}
             max={1}
             step={0.01}
-            defaultValue={0}
+            defaultValue={fermenterParamDefault('seqToPitch')}
             bipolar
         />
     </div>
@@ -136,7 +137,7 @@ const ChaosGroup = ({ patch, onParam }: GroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0}
+            defaultValue={fermenterParamDefault('chaosAmount')}
         />
         <ReasonKnob
             reason={chaosSpeedReason(patch.chaosAmount)}
@@ -150,7 +151,7 @@ const ChaosGroup = ({ patch, onParam }: GroupProps): ReactElement => (
             min={0.01}
             max={10}
             step={0.01}
-            defaultValue={1}
+            defaultValue={fermenterParamDefault('chaosSpeed')}
         />
         <DeviceKnob
             size="panel-sm"
@@ -165,7 +166,7 @@ const ChaosGroup = ({ patch, onParam }: GroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0}
+            defaultValue={fermenterParamDefault('oscDrift')}
         />
     </div>
 );
@@ -223,7 +224,7 @@ const GlideGroup = ({ patch, onParam }: GroupProps): ReactElement => {
                     min={0}
                     max={2}
                     step={0.01}
-                    defaultValue={0}
+                    defaultValue={fermenterParamDefault('portamentoTime')}
                 />
             </div>
             {/* A block box, so that the reason's wrapper inside takes the column's width rather than the keys'. */}

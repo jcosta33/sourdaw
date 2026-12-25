@@ -1208,7 +1208,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Fermenter/presentations/components/LayerStack.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/MacroStrip.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', declared: 7, readable: 7 },
+    { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/SourceRow.tsx', declared: 8, readable: 8 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 25, readable: 22 },

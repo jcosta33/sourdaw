@@ -185,14 +185,25 @@ test.describe('Fermenter Modulation tab', () => {
 
     test('keeps the curves, the grooves and the pictures under forced colours', async ({ page }) => {
         await openModulationTab(page);
-        await page.emulateMedia({ forcedColors: 'active' });
         await openAt(page, 1200, 656);
+        const stroke = (title: 'Contour' | 'Steps') =>
+            picture(page, title)
+                .locator('[data-curve]')
+                .evaluate((element) => getComputedStyle(element).stroke);
+        const ownColours = { Contour: await stroke('Contour'), Steps: await stroke('Steps') };
+        await page.emulateMedia({ forcedColors: 'active' });
         for (const title of ['Contour', 'Steps'] as const) {
             await expect(picture(page, title)).toHaveCSS('outline-style', 'solid');
-            await expect(picture(page, title).locator('[data-curve]')).not.toHaveCSS('stroke', 'none');
+            // The curve takes a system colour in place of its token.
+            await expect.poll(() => stroke(title)).not.toBe(ownColours[title]);
         }
         const grooves = fermenter(page).locator('[role="tabpanel"] div[aria-hidden="true"].h-0\\.5');
         await expect(grooves).toHaveCount(3);
+        for (const groove of await grooves.all()) {
+            // Its gradient gives way to one solid system colour.
+            await expect(groove).toHaveCSS('background-image', 'none');
+            await expect(groove).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        }
         await expectAllReachable(page);
     });
 });
