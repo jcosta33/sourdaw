@@ -12,9 +12,9 @@
        Font-weight utilities are removed, so no class or state changes weight; each size token carries its weight
        below. The three weights are the only ones the app draws. */
     --font-weight-*: initial;
-    --text-weight-small: 500;
-    --text-weight-medium: 400;
-    --text-weight-large: 300;
+    --weight-small: 500;
+    --weight-medium: 400;
+    --weight-large: 300;
 
     /* == Layer 1: Core Surface Hierarchy (Warm Graphite Skeuomorphic) == */
     /* Canonical tokens */
@@ -379,28 +379,28 @@
 
     /* Each size carries the weight for its on-screen size (`--text-<name>--font-weight`), so a utility
        of that size sets it. The default Tailwind steps are listed too, since a size's weight is set here. */
-    --text-nano--font-weight: var(--text-weight-small);
-    --text-micro--font-weight: var(--text-weight-small);
-    --text-caption--font-weight: var(--text-weight-small);
-    --text-metadata--font-weight: var(--text-weight-small);
-    --text-dense--font-weight: var(--text-weight-small);
-    --text-compact--font-weight: var(--text-weight-small);
-    --text-label--font-weight: var(--text-weight-small);
-    --text-value--font-weight: var(--text-weight-small);
-    --text-body--font-weight: var(--text-weight-small);
-    --text-xs--font-weight: var(--text-weight-small);
-    --text-sm--font-weight: var(--text-weight-medium);
-    --text-base--font-weight: var(--text-weight-medium);
-    --text-lg--font-weight: var(--text-weight-large);
-    --text-xl--font-weight: var(--text-weight-large);
-    --text-2xl--font-weight: var(--text-weight-large);
-    --text-3xl--font-weight: var(--text-weight-large);
-    --text-4xl--font-weight: var(--text-weight-large);
-    --text-5xl--font-weight: var(--text-weight-large);
-    --text-6xl--font-weight: var(--text-weight-large);
-    --text-7xl--font-weight: var(--text-weight-large);
-    --text-8xl--font-weight: var(--text-weight-large);
-    --text-9xl--font-weight: var(--text-weight-large);
+    --text-nano--font-weight: var(--weight-small);
+    --text-micro--font-weight: var(--weight-small);
+    --text-caption--font-weight: var(--weight-small);
+    --text-metadata--font-weight: var(--weight-small);
+    --text-dense--font-weight: var(--weight-small);
+    --text-compact--font-weight: var(--weight-small);
+    --text-label--font-weight: var(--weight-small);
+    --text-value--font-weight: var(--weight-small);
+    --text-body--font-weight: var(--weight-small);
+    --text-xs--font-weight: var(--weight-small);
+    --text-sm--font-weight: var(--weight-medium);
+    --text-base--font-weight: var(--weight-medium);
+    --text-lg--font-weight: var(--weight-large);
+    --text-xl--font-weight: var(--weight-large);
+    --text-2xl--font-weight: var(--weight-large);
+    --text-3xl--font-weight: var(--weight-large);
+    --text-4xl--font-weight: var(--weight-large);
+    --text-5xl--font-weight: var(--weight-large);
+    --text-6xl--font-weight: var(--weight-large);
+    --text-7xl--font-weight: var(--weight-large);
+    --text-8xl--font-weight: var(--weight-large);
+    --text-9xl--font-weight: var(--weight-large);
 }
 
 :root {

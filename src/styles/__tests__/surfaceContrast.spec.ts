@@ -95,15 +95,13 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
 });
 
 describe('text weights', () => {
-    const weightTokens = [...darkDeclarations, ...lightDeclarations].filter(([name]) =>
-        name.startsWith('--text-weight-')
-    );
+    const weightTokens = [...darkDeclarations, ...lightDeclarations].filter(([name]) => name.startsWith('--weight-'));
 
     it('declares the three weights by on-screen size: 500 small, 400 medium, 300 large', () => {
         expect(weightTokens).toEqual([
-            ['--text-weight-small', '500'],
-            ['--text-weight-medium', '400'],
-            ['--text-weight-large', '300'],
+            ['--weight-small', '500'],
+            ['--weight-medium', '400'],
+            ['--weight-large', '300'],
         ]);
     });
 
@@ -115,7 +113,7 @@ describe('text weights', () => {
     });
 
     it('sets body text from the small weight and lets bold elements inherit', () => {
-        expect(declarationsFor('body').get('font-weight')).toBe('var(--text-weight-small)');
+        expect(declarationsFor('body').get('font-weight')).toBe('var(--weight-small)');
         for (const element of ['b', 'strong', 'th', 'optgroup']) {
             expect(declarationsFor(element).get('font-weight'), element).toBe('inherit');
         }

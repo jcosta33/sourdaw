@@ -241,7 +241,7 @@ function SignalFlowEdges({
                                     y={labelY}
                                     fill={SECONDARY}
                                     fontSize="10"
-                                    style={{ fontWeight: 'var(--text-weight-small)' }}
+                                    style={{ fontWeight: 'var(--weight-small)' }}
                                     textAnchor={textAnchor}
                                 >
                                     {label}
@@ -269,7 +269,7 @@ function SignalFlowEdges({
                                 y={(y1 + y2) / 2 - 6}
                                 fill={SECONDARY}
                                 fontSize="10"
-                                style={{ fontWeight: 'var(--text-weight-small)' }}
+                                style={{ fontWeight: 'var(--weight-small)' }}
                                 textAnchor="middle"
                             >
                                 {label}
@@ -341,7 +341,7 @@ export const SignalFlowDiagram = ({
                             y={node.y + 0.5}
                             fill={node.active ? node.color : SECONDARY}
                             fontSize="11.5"
-                            style={{ fontWeight: 'var(--text-weight-small)' }}
+                            style={{ fontWeight: 'var(--weight-small)' }}
                             textAnchor="middle"
                             dominantBaseline="middle"
                         >

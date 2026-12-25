@@ -159,7 +159,7 @@ export const CrustMeteringStrip = ({
                             className="font-mono tabular-nums"
                             style={{
                                 fontSize: 20,
-                                fontWeight: 'var(--text-weight-large)',
+                                fontWeight: 'var(--weight-large)',
                                 color: intColor,
                                 letterSpacing: '-0.02em',
                             }}

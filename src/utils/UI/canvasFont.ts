@@ -17,7 +17,7 @@ const FAMILY_TOKENS = {
 
 /**
  * The text weight for an on-screen size, the same rule the stylesheet applies through
- * `--text-weight-*` in tokens.css: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
+ * `--weight-*` in tokens.css: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
  */
 export function textWeightForSizePx(sizePx: number): 300 | 400 | 500 {
     if (sizePx < 14) {

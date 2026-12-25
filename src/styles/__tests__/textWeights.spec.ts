@@ -77,15 +77,15 @@ describe('text weight utilities', () => {
     });
 
     it('gives the three weights their values', () => {
-        expect(declaredValue('--text-weight-small')).toBe('500');
-        expect(declaredValue('--text-weight-medium')).toBe('400');
-        expect(declaredValue('--text-weight-large')).toBe('300');
+        expect(declaredValue('--weight-small')).toBe('500');
+        expect(declaredValue('--weight-medium')).toBe('400');
+        expect(declaredValue('--weight-large')).toBe('300');
     });
 });
 
 describe('arbitrary pixel sizes', () => {
     // The selector list holds parentheses of its own (`var(--text-nano)`), so it is read up to the `) {` that closes it.
-    const sizeRuleSelector = /:where\(([\s\S]*?)\)\s*\{\s*font-weight:\s*var\(--text-weight-small\)/u.exec(css)?.[1];
+    const sizeRuleSelector = /:where\(([\s\S]*?)\)\s*\{\s*font-weight:\s*var\(--weight-small\)/u.exec(css)?.[1];
 
     it('sets the small weight on each size up to 13px through a zero-specificity :where rule', () => {
         expect(sizeRuleSelector, 'no :where rule sets the small weight').toBeDefined();

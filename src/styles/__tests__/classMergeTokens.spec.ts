@@ -29,18 +29,16 @@ const prefixesWithoutMerging = [
     'double',
     'key',
     'lamp',
+    // Tailwind reads `--default-*` as its fallback for a family, not as a utility.
+    'default',
+    // The size weights are read by the stylesheet's size rules; no utility is built from `--weight-*`.
+    'weight',
 ];
-
-// The text weights are read by the stylesheet's size rules and never written as classes, so no merge
-// applies to them: tailwind-merge would take `text-weight-*` for a colour.
-const isTextWeightToken = (name: string): boolean => name.startsWith('--text-weight-');
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;
     return Array.from(darkDeclarations.keys())
-        .filter(
-            (name) => name.startsWith(prefix) && !name.slice(prefix.length).includes('--') && !isTextWeightToken(name)
-        )
+        .filter((name) => name.startsWith(prefix) && !name.slice(prefix.length).includes('--'))
         .map((name) => ({ tokenClass: `${utility}-${name.slice(prefix.length)}`, namespace, stockPeer, beside }));
 });
 

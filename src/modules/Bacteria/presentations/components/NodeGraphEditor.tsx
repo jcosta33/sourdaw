@@ -225,7 +225,7 @@ export const NodeGraphEditor = ({
                             dominantBaseline="middle"
                             fill={node.color}
                             fontSize={8}
-                            style={{ fontWeight: 'var(--text-weight-small)' }}
+                            style={{ fontWeight: 'var(--weight-small)' }}
                         >
                             {node.label}
                         </text>
@@ -239,7 +239,7 @@ export const NodeGraphEditor = ({
                                 dominantBaseline="middle"
                                 fill="rgba(255,255,255,0.4)"
                                 fontSize={6}
-                                style={{ fontWeight: 'var(--text-weight-small)' }}
+                                style={{ fontWeight: 'var(--weight-small)' }}
                             >
                                 {effect}
                             </text>
@@ -255,7 +255,7 @@ export const NodeGraphEditor = ({
                 textAnchor="end"
                 fill="rgba(255,255,255,0.2)"
                 fontSize={8}
-                style={{ fontWeight: 'var(--text-weight-small)' }}
+                style={{ fontWeight: 'var(--weight-small)' }}
                 className="font-mono"
             >
                 {globalRouting}
