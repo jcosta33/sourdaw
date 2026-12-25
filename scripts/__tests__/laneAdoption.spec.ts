@@ -56,7 +56,6 @@ const PR: AdoptedPullRequest = {
     authorId: AUTHOR_BOT_NODE_ID,
     branch: 'feat/12/example',
     base: 'main',
-    baseHead: BASE,
     head: HEAD,
 };
 const roots: string[] = [];
@@ -278,6 +277,82 @@ describe('public PR and immutable local evidence', () => {
         expect(observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, f.read)).toEqual(PR);
         expect(f.calls[1]?.slice(0, 3)).toEqual(['api', '--paginate', '--slurp']);
         expect(f.calls[0]).toEqual(f.calls.at(-1));
+        expect(f.calls.some((args) => args.at(-1)?.endsWith(`/git/ref/heads/${PR.base}`))).toBe(true);
+    });
+    it('returns identical custody when the base ref tip moves between observations and still refuses invalid base refs', () => {
+        const MOVED_BASE = 'e'.repeat(40);
+        const f = publicReader();
+        let baseSha = BASE;
+        const read = (args: string[]) => {
+            const raw = f.read(args);
+            const route = args.at(-1) ?? '';
+            if (route.endsWith(`/git/ref/heads/${PR.base}`)) {
+                return raw.replace(BASE, baseSha);
+            }
+            return raw;
+        };
+        const first = observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, read);
+        baseSha = MOVED_BASE;
+        const second = observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, read);
+        expect(first).toEqual(PR);
+        expect(second).toEqual(PR);
+        expect('baseHead' in second).toBe(false);
+        const invalidRef = (args: string[]) => {
+            const raw = f.read(args);
+            if (args.at(-1)?.endsWith(`/git/ref/heads/${PR.base}`)) {
+                return JSON.stringify({ ref: `refs/heads/${PR.base}`, object: { type: 'tag', sha: BASE } });
+            }
+            return raw;
+        };
+        expect(() => observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, invalidRef)).toThrow(
+            'adopted live ref identity mismatch'
+        );
+    });
+    it('replays adoption after main moves, including against a legacy receipt carrying baseHead', () => {
+        const MOVED_BASE = 'e'.repeat(40);
+        const f = fakeAdoption();
+        const path = adoptPresentPullRequest(12, HEAD, MODEL, f.port);
+        const legacyReceipt = JSON.parse(
+            JSON.stringify({
+                ...f.receipt()!,
+                pullRequest: { ...PR, baseHead: BASE },
+            })
+        );
+        const normalized = parseLaneAdoption(JSON.stringify(legacyReceipt));
+        expect(normalized.pullRequest).toEqual(PR);
+        expect('baseHead' in normalized.pullRequest).toBe(false);
+        f.port.receipt = () => normalized;
+        f.port.observe = () =>
+            observeAdoptedPullRequest(12, REQUIRED_REPOSITORY, AUTHOR_BOT_NODE_ID, (args) => {
+                const route = args.at(-1) ?? '';
+                const core = {
+                    number: PR.number,
+                    node_id: PR.id,
+                    state: 'open',
+                    merged_at: null,
+                    user: { node_id: AUTHOR_BOT_NODE_ID, type: 'Bot' },
+                    head: { ref: PR.branch, sha: HEAD, repo: { full_name: REQUIRED_REPOSITORY } },
+                    base: { ref: PR.base, repo: { full_name: REQUIRED_REPOSITORY } },
+                };
+                if (route.includes('?state=all')) {
+                    return JSON.stringify([[core]]);
+                }
+                if (route.includes('/git/ref/heads/')) {
+                    const branch = route.split('/git/ref/heads/')[1];
+                    return JSON.stringify({
+                        ref: `refs/heads/${branch}`,
+                        object: { type: 'commit', sha: branch === PR.branch ? HEAD : MOVED_BASE },
+                    });
+                }
+                return JSON.stringify(core);
+            });
+        expect(adoptPresentPullRequest(12, HEAD, MODEL, f.port)).toBe(path);
+        f.port.observe = () => ({ ...PR, base: 'feat/99/retargeted' });
+        expect(() => adoptPresentPullRequest(12, HEAD, MODEL, f.port)).toThrow('changed');
+        f.port.observe = () => ({ ...PR, head: NEXT });
+        expect(() => adoptPresentPullRequest(12, HEAD, MODEL, f.port)).toThrow(
+            'adoption expected head differs from the live pull request'
+        );
     });
     it.each([
         { state: 'closed' },
@@ -357,6 +432,18 @@ describe('public PR and immutable local evidence', () => {
         saveLaneAdoptionRecord(root, PR.branch, receipt);
         expect(readLaneAdoptionRecord(root, PR.branch)).toEqual(receipt);
         expect(() => saveLaneAdoptionRecord(root, PR.branch, receipt)).toThrow();
+        const legacy = parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, baseHead: BASE } }));
+        expect(legacy.pullRequest).toEqual(PR);
+        expect('baseHead' in legacy.pullRequest).toBe(false);
+        expect(() =>
+            parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, baseHead: 'not-a-sha' } }))
+        ).toThrow('invalid present adoption value');
+        expect(() => parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, baseHead: null } }))).toThrow(
+            'invalid present adoption value'
+        );
+        expect(() => parseLaneAdoption(JSON.stringify({ ...receipt, pullRequest: { ...PR, forkHead: BASE } }))).toThrow(
+            'fields'
+        );
         expect(() => parseLaneAdoption(JSON.stringify({ ...receipt, forkHead: BASE }))).toThrow('fields');
         const second = temporary();
         mkdirSync(join(second, '.agents', 'lane-adoptions'), { recursive: true });
@@ -632,6 +719,7 @@ describe('real pinned publisher package with a stale physical primary', () => {
         expect(existsSync(join(f.primary, '.agents', 'lane-stacks'))).toBe(false);
         expectNoRemoteOrAdoptedExecution(f);
         const receipt = readFileSync(laneAdoptionPath(f.primary, PR.branch), 'utf8');
+        writeFileSync(f.data, JSON.stringify({ ...PR, head: f.head, baseHead: f.nextPin }));
         const second = f.run();
         expect(second.status, second.stderr).toBe(0);
         expect(readFileSync(laneAdoptionPath(f.primary, PR.branch), 'utf8')).toBe(receipt);
