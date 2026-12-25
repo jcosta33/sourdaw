@@ -307,9 +307,10 @@ export function groundMoveClipsPlacements(
     }
 
     const destinationTrack = context.tracks.find((track) => track.id === resolvedTrack.id);
-    const matchedPrefixLength = destinationTrack
-        ? matchDirectTrackPrefixLength(scope.destText, destinationTrack)
-        : null;
+    if (!destinationTrack) {
+        return { status: 'rejected', reason: invalidTargetReason };
+    }
+    const matchedPrefixLength = matchDirectTrackPrefixLength(scope.destText, destinationTrack);
     if (matchedPrefixLength === null) {
         return { status: 'rejected', reason: invalidTargetReason };
     }
