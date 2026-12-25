@@ -512,6 +512,13 @@ describe('Toaster footer tools', () => {
         expect(copyButton()).toHaveAttribute('title', 'Make a copy of the chosen pattern and set it as B');
     });
 
+    it('stands as high as the dropdown beside it', () => {
+        renderPanel();
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).toHaveClass('h-7');
+        expect(copyButton()).toHaveClass('h-7');
+    });
+
     it('never copies from the morph target list, however it is stepped through', () => {
         renderPanel();
         const target = screen.getByRole('combobox', { name: 'Morph B target' });

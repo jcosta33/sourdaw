@@ -139,7 +139,7 @@ function SequenceBox({ panel }: PanelSectionProps): ReactElement {
             <RecessFrame>
                 <div
                     data-pad-mixer=""
-                    className="h-full overflow-auto rounded-sm bg-(--color-recess-floor) pt-3 pb-2.5"
+                    className="h-full overflow-auto rounded-sm bg-(--color-bg-well) pt-3 pb-2.5"
                 >
                     <PadMixer
                         pads={panel.state.kit.pads}
