@@ -2,7 +2,8 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 
 import { CLAUSE_COORDINATOR } from './chordResidue';
 import { isExplicitCommandClause } from './isExplicitCommandClause';
-import { isNegatedUnplannedCommand, isReferencedPercentLevelClause } from './isOwnedByOtherCommand';
+import { isNegatedUnplannedCommand } from './isNegatedUnplannedCommand';
+import { isReferencedPercentLevelClause } from './isReferencedPercentLevelClause';
 
 const NEXT_CLAUSE_COORDINATOR = new RegExp(CLAUSE_COORDINATOR.source, 'iu');
 

@@ -1,8 +1,7 @@
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
-import { WORD } from './chordReaderParts';
 import { REFERENCE_PLACEHOLDER } from './findReferencedIntentPhrase';
-import { normalizePromptText } from './normalizePromptText';
+import { readOpeningRawIndex } from './readOpeningRawIndex';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 
 const LEADING_CONNECTIVE = /^(?:(?:and then|then|and|also|now|next|ok|okay)\s+)+/iu;
@@ -20,17 +19,6 @@ export type PlannedCommandOpening = {
     /** Where the project reference a referenced level phrase acts on sits in `text`. */
     referenceSlot?: { start: number; end: number };
 };
-
-/**
- * The intent index counts into the normalized text, which collapses runs of marks and spaces and drops the
- * name mask, so it falls before the phrase in the raw text. Normalization keeps word boundaries one to one:
- * the raw offset is the start of the raw word whose ordinal equals the number of words the normalized text
- * holds before the index. Null when the raw text has no such word.
- */
-export function readOpeningRawIndex(text: string, normalizedIndex: number): number | null {
-    const wordsBefore = Array.from(normalizePromptText(text).slice(0, normalizedIndex).matchAll(WORD)).length;
-    return Array.from(text.matchAll(WORD))[wordsBefore]?.index ?? null;
-}
 
 /**
  * The opening of a segment that is the words of a command other than a chord add, when the batch holds

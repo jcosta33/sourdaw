@@ -10,7 +10,7 @@ import { hasUnreadMark } from './hasUnreadMark';
 import { isOwnedByOtherCommand, type PlannedCallSummary } from './isOwnedByOtherCommand';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { readChordSegmentSeparators } from './readChordSegmentSeparators';
-import { splitChordSegmentPairs } from './splitChordSegments';
+import { splitChordSegmentPairs } from './splitChordSegmentPairs';
 
 export const CHORD_OUTSIDE_REASON = 'The request mentions a chord outside the part read for this call';
 export const CHORD_WITHDRAWN_REASON = 'The request withdraws or negates the chord';
