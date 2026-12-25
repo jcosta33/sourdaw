@@ -97,6 +97,7 @@ vi.mock('../../../stores/timelineViewStore', () => ({
 
 vi.mock('#/modules/AiRuntime/useCases', () => ({
     injectPromptDraft: vi.fn(),
+    submitAdmittedPromptRequest: vi.fn(),
 }));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
@@ -136,8 +137,8 @@ const renderWithTooltip = (ui: ReactElement) => {
 };
 
 // Radix DropdownMenu triggers open on pointerdown.
-const openTrackOptions = (): void => {
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Track options' }), { pointerId: 1, button: 0 });
+const openTrackOptions = (name = 'Track options'): void => {
+    fireEvent.pointerDown(screen.getByRole('button', { name }), { pointerId: 1, button: 0 });
 };
 
 describe('TrackListView', () => {
@@ -261,18 +262,18 @@ describe('TrackListView', () => {
             expect(screen.getByTestId('track-t1')).toBeInTheDocument();
 
             const readToggle = () => screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' });
-            openTrackOptions();
+            openTrackOptions('Track options, 1 hidden track');
             expect(readToggle()).toHaveAttribute('aria-checked', 'false');
             fireEvent.click(readToggle());
 
             expect(screen.getByTestId('track-t2')).toBeInTheDocument();
 
-            openTrackOptions();
+            openTrackOptions('Track options');
             expect(readToggle()).toHaveAttribute('aria-checked', 'true');
             fireEvent.click(readToggle());
 
             expect(screen.queryByTestId('track-t2')).toBeNull();
-            openTrackOptions();
+            openTrackOptions('Track options, 1 hidden track');
             expect(readToggle()).toHaveAttribute('aria-checked', 'false');
             expect(executeUserAppAction).not.toHaveBeenCalled();
         } finally {
@@ -1120,11 +1121,16 @@ describe('TrackListView', () => {
     });
 
     it('seeds the canonical prompt draft without submitting the request', async () => {
-        const { injectPromptDraft } = await import('#/modules/AiRuntime/useCases');
+        const { injectPromptDraft, submitAdmittedPromptRequest } = await import('#/modules/AiRuntime/useCases');
         renderWithTooltip(<TrackListView />);
         openTrackOptions();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
-        expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
+        await waitFor(() => {
+            expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
+        });
+        expect(injectPromptDraft).toHaveBeenCalledTimes(1);
+        expect(submitAdmittedPromptRequest).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('hides children of a collapsed folder from the visible list', () => {

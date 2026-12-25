@@ -53,11 +53,9 @@ test.describe('Track list header — test-id targeted', () => {
         await openTrackOptions(page);
         const folder = page.getByTestId('add-folder-button');
         await folder.click();
-        await page.waitForTimeout(500);
         await expect(trackList.getByRole('button', { name: 'Collapse folder Folder 1' })).toBeVisible();
 
-        const afterRows = await trackList.getByRole('row').count();
-        expect(afterRows).toBeGreaterThan(initialRows);
+        await expect(trackList.getByRole('row')).toHaveCount(initialRows + 1);
     });
 
     test('add track button is present alongside the height and folder items', async ({ page }) => {

@@ -317,15 +317,14 @@ describe('TimelineMinimap', () => {
         expect(container.firstChild).toHaveClass('cursor-pointer');
     });
 
-    it('should handle mouse down for viewport dragging', () => {
+    it('should handle pointer down for viewport dragging', () => {
         const { container } = renderWithTooltip(<TimelineMinimap />);
         const minimap = container.firstChild as HTMLElement;
-        fireEvent.mouseDown(minimap, { button: 0, clientX: 50 });
-        expect(minimap).toBeInTheDocument();
 
         // A press inside the frame holds it, so the move that follows is what scrolls.
         vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
         press(minimap, 10);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
         dragTo(minimap, 100);
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledOnce();
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.lastCall?.[0]).toBeCloseTo(1382.4, 6);
@@ -336,7 +335,7 @@ describe('TimelineMinimap', () => {
         const slider = screen.getByRole('slider');
         vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
 
-        fireEvent.mouseDown(slider, { button: 0, clientX: 100 });
+        press(slider, 100);
 
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledTimes(1);
         const firstScrollCall = timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.calls[0];
@@ -353,8 +352,8 @@ describe('TimelineMinimap', () => {
         const slider = screen.getByRole('slider');
         vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
 
-        fireEvent.mouseDown(slider, { button: 0, clientX: 10 });
-        fireEvent.mouseMove(document, { clientX: 100 });
+        press(slider, 10);
+        dragTo(slider, 100);
 
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledTimes(1);
         const firstScrollCall = timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.calls[0];
@@ -421,31 +420,33 @@ describe('TimelineMinimap', () => {
 
     describe('a click near an end, then a drag', () => {
         // A 400px strip over 256 beats at 12px/beat with 20 beats in view: the frame is 31.25px wide.
-        const press = (scrollX: number, clientX: number) => {
+        const pressStrip = (scrollX: number, clientX: number) => {
             const view = { scrollX, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true, viewportWidth: 240 };
             storeOverrides.values.set(timelineViewStoreMock, view);
+            timelineViewStoreMock.value = view;
             renderWithTooltip(<TimelineMinimap />);
             const slider = screen.getByRole('slider');
             vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 18));
-            fireEvent.mouseDown(slider, { button: 0, clientX });
+            press(slider, clientX);
+            return slider;
         };
         const lastScrollX = () => timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.calls.at(-1)?.[0];
 
         it('starts the drag from the clamped place at the start', () => {
-            press(1200, 2);
+            const slider = pressStrip(1200, 2);
             expect(lastScrollX()).toBe(0);
 
-            fireEvent.mouseMove(document, { clientX: 102 });
+            dragTo(slider, 102);
 
             // 100px of a 400px strip is 64 beats at 12px.
             expect(lastScrollX()).toBeCloseTo(768, 6);
         });
 
         it('starts the drag from the clamped place at the end', () => {
-            press(0, 398);
+            const slider = pressStrip(0, 398);
             expect(lastScrollX()).toBeCloseTo(2832, 6);
 
-            fireEvent.mouseMove(document, { clientX: 298 });
+            dragTo(slider, 298);
 
             expect(lastScrollX()).toBeCloseTo(2064, 6);
         });
@@ -499,12 +500,11 @@ describe('TimelineMinimap', () => {
             setTimelineView(240);
             const slider = renderMeasured();
 
-            fireEvent.mouseDown(slider, { button: 0, clientX: 30 });
+            press(slider, 30);
 
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
 
             // Grabbed 30px in and dragged 100px on: 100 of the 368.75px of travel over 2832px of scroll.
-            press(slider, 30);
             dragTo(slider, 130);
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledOnce();
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.lastCall?.[0]).toBeCloseTo(768, 6);
@@ -514,7 +514,7 @@ describe('TimelineMinimap', () => {
             setTimelineView(240);
             const slider = renderMeasured();
 
-            fireEvent.mouseDown(slider, { button: 0, clientX: 40 });
+            press(slider, 40);
 
             // Centred on beat 25.6 with a 20-beat span: (25.6 - 10) beats at 12 px/beat.
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledTimes(1);
@@ -526,10 +526,10 @@ describe('TimelineMinimap', () => {
             const slider = renderMeasured();
 
             // 16 beats * 1.5625 = 25 px: 24 is inside, 30 is a jump.
-            fireEvent.mouseDown(slider, { button: 0, clientX: 24 });
+            press(slider, 24);
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
-            fireEvent.mouseUp(document);
-            fireEvent.mouseDown(slider, { button: 0, clientX: 30 });
+            fireEvent.pointerUp(slider, { ...POINTER, buttons: 0 });
+            press(slider, 30);
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledTimes(1);
         });
     });
@@ -682,33 +682,34 @@ describe('TimelineMinimap', () => {
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapAutoScroll).toHaveBeenCalledWith(false);
     });
 
-    it('should route mouse playback auto-scroll disabling through the minimap auto-scroll use case', () => {
+    it('should route pointer playback auto-scroll disabling through the minimap auto-scroll use case', () => {
         transportStoreMock.value = { isPlaying: true };
         renderWithTooltip(<TimelineMinimap />);
         const slider = screen.getByRole('slider');
         vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
 
-        fireEvent.mouseDown(slider, { button: 0, clientX: 10 });
+        press(slider, 10);
 
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapAutoScroll).toHaveBeenCalledTimes(1);
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapAutoScroll).toHaveBeenCalledWith(false);
     });
 
     it('detaches global drag listeners when unmounted mid-drag (no leak)', () => {
-        const { container, unmount } = renderWithTooltip(<TimelineMinimap />);
-        const minimap = container.querySelector('[role="slider"]') as HTMLElement;
+        const { unmount } = renderWithTooltip(<TimelineMinimap />);
+        const slider = screen.getByRole('slider');
+        vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
+        press(slider, 10);
+        dragTo(slider, 60);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledOnce();
+        timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mockClear();
 
-        const removeSpy = vi.spyOn(document, 'removeEventListener');
-        // Begin a drag — this attaches document-level mousemove/mouseup listeners.
-        fireEvent.mouseDown(minimap, { button: 0, clientX: 50 });
-
-        // Unmount before mouseup fires.
         unmount();
 
-        const removedEvents = removeSpy.mock.calls.map((call) => call[0]);
-        expect(removedEvents).toContain('mousemove');
-        expect(removedEvents).toContain('mouseup');
-        removeSpy.mockRestore();
+        // The drag was live until the strip left, so a later move must not scroll, wherever it is heard.
+        dragTo(slider, 100);
+        fireEvent.pointerMove(document, { ...POINTER, clientX: 100 });
+        fireEvent.pointerMove(window, { ...POINTER, clientX: 100 });
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
     });
 
     describe('a pointer on the strip', () => {
