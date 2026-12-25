@@ -529,6 +529,32 @@ function loadWorkflow(fileName: string): { document: ReturnType<typeof parseDocu
     return { document, parsed: asRecord(document.toJS(), fileName) };
 }
 
+function loadCompositeActions(rootDir: string): Record<string, UnknownRecord> {
+    const actionsDir = join(rootDir, '.github/actions');
+    const actions: Record<string, UnknownRecord> = {};
+    for (const entry of readdirSync(actionsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!entry.isDirectory()) {
+            continue;
+        }
+        const actionPath = join(actionsDir, entry.name, 'action.yml');
+        if (!existsSync(actionPath)) {
+            continue;
+        }
+        const label = `.github/actions/${entry.name}/action.yml`;
+        const document = parseDocument(readFileSync(actionPath, 'utf8'));
+        if (document.errors.length > 0) {
+            throw new Error(`${label} is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`);
+        }
+        actions[entry.name] = asRecord(document.toJS(), label);
+    }
+    if (!Object.hasOwn(actions, 'setup-pnpm')) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must exist');
+    }
+    return actions;
+}
+
+const compositeActions = loadCompositeActions(repositoryRoot);
+
 const isolationScriptSource = readFileSync(join(repositoryRoot, DEPLOY_WEB_ISOLATION_SCRIPT), 'utf8');
 
 const { document: workflowDocument, parsed: workflow } = loadWorkflow('health-gates.yml');
@@ -2443,6 +2469,7 @@ type WorkflowSet = {
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
     ledgerMeasurement: UnknownRecord;
+    compositeActions: Record<string, UnknownRecord>;
 };
 
 function workflowSet(): WorkflowSet {
@@ -2457,6 +2484,7 @@ function workflowSet(): WorkflowSet {
         hostedWasm,
         desktopPackageSmoke,
         ledgerMeasurement,
+        compositeActions,
     };
 }
 
@@ -2473,6 +2501,12 @@ function cloneWorkflows(label: string): WorkflowSet {
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
         ledgerMeasurement: asRecord(clone.ledgerMeasurement, `${label} ledger measurement`),
+        compositeActions: Object.fromEntries(
+            Object.entries(clone.compositeActions).map(([name, action]) => [
+                name,
+                asRecord(action, `${label} composite action ${name}`),
+            ])
+        ),
     };
 }
 
@@ -2575,6 +2609,43 @@ function assertNoContinueOnError(set: WorkflowSet): void {
                     throw new Error(`${label} must not continue on error`);
                 }
             }
+        }
+    }
+    if (!Object.hasOwn(set.compositeActions, 'setup-pnpm')) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must exist in compositeActions');
+    }
+    const setupPnpmAction = set.compositeActions['setup-pnpm'];
+    const setupPnpmRuns = asRecord(setupPnpmAction.runs, '.github/actions/setup-pnpm/action.yml runs');
+    if (
+        setupPnpmRuns.using !== 'composite' ||
+        !Array.isArray(setupPnpmRuns.steps) ||
+        setupPnpmRuns.steps.length === 0
+    ) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps');
+    }
+    for (const [name, candidate] of Object.entries(set.compositeActions)) {
+        const actionLabel = `.github/actions/${name}/action.yml`;
+        const runs = asRecord(candidate.runs, `${actionLabel} runs`);
+        if (name !== 'setup-pnpm' && runs.using !== 'composite' && runs.steps === undefined) {
+            continue;
+        }
+        if (!Array.isArray(runs.steps)) {
+            throw new Error(`${actionLabel} must define a steps array`);
+        }
+        for (const [index, stepValue] of runs.steps.entries()) {
+            const step = asRecord(stepValue, `${actionLabel} step ${index}`);
+            if (step['continue-on-error'] === undefined) {
+                continue;
+            }
+            let stepName = '<unnamed>';
+            if (typeof step.name === 'string') {
+                stepName = step.name;
+            } else if (typeof step.id === 'string') {
+                stepName = step.id;
+            } else if (typeof step.uses === 'string') {
+                stepName = step.uses;
+            }
+            throw new Error(`${actionLabel} step ${index} (${stepName}) must not continue on error`);
         }
     }
 }
@@ -7320,6 +7391,63 @@ describe('health gates workflow contract', () => {
         jobAt(widenedValidation.health, 'validation').permissions = { contents: 'read' };
         expect(() => assertNoHealthGateJobPermissions(widenedValidation.health)).toThrow(
             'the validation job must inherit read-only workflow permissions'
+        );
+    });
+
+    it('sweeps every local composite action step for continue-on-error', () => {
+        expect(() => assertNoContinueOnError(workflowSet())).not.toThrow();
+
+        const setupPnpmSteps = (set: WorkflowSet): UnknownRecord[] =>
+            arrayAt(asRecord(set.compositeActions['setup-pnpm'].runs, 'setup-pnpm runs'), 'steps').map((step, index) =>
+                asRecord(step, `setup-pnpm step ${index}`)
+            );
+
+        for (const [index, expectedName] of [
+            [0, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'],
+            [1, '<unnamed>'],
+            [2, 'install'],
+        ] as const) {
+            const softened = cloneWorkflows(`softened setup-pnpm step ${index}`);
+            setupPnpmSteps(softened)[index]['continue-on-error'] = true;
+            expect(() => assertNoContinueOnError(softened)).toThrow(
+                `.github/actions/setup-pnpm/action.yml step ${index} (${expectedName}) must not continue on error`
+            );
+        }
+
+        const explicitFalse = cloneWorkflows('setup-pnpm step with continue-on-error: false');
+        setupPnpmSteps(explicitFalse)[2]['continue-on-error'] = false;
+        expect(() => assertNoContinueOnError(explicitFalse)).toThrow(
+            '.github/actions/setup-pnpm/action.yml step 2 (install) must not continue on error'
+        );
+
+        const cachedSetupNode = cloneWorkflows('setup-pnpm setup-node with cache and continue-on-error');
+        const setupNodeStep = setupPnpmSteps(cachedSetupNode)[0];
+        recordAt(setupNodeStep, 'with').cache = 'pnpm';
+        setupNodeStep['continue-on-error'] = true;
+        expect(() => assertNoContinueOnError(cachedSetupNode)).toThrow(
+            '.github/actions/setup-pnpm/action.yml step 0 (actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1) must not continue on error'
+        );
+
+        const softenedGuestArchive = cloneWorkflows('softened guest-kernel-archives step');
+        const guestSteps = arrayAt(
+            asRecord(softenedGuestArchive.compositeActions['guest-kernel-archives'].runs, 'guest-kernel-archives runs'),
+            'steps'
+        );
+        asRecord(guestSteps[0], 'guest-kernel-archives step 0')['continue-on-error'] = true;
+        expect(() => assertNoContinueOnError(softenedGuestArchive)).toThrow(
+            '.github/actions/guest-kernel-archives/action.yml step 0 (Resolve the guest archive identity) must not continue on error'
+        );
+
+        const missingSetupPnpm = cloneWorkflows('missing setup-pnpm composite action');
+        delete missingSetupPnpm.compositeActions['setup-pnpm'];
+        expect(() => assertNoContinueOnError(missingSetupPnpm)).toThrow(
+            '.github/actions/setup-pnpm/action.yml must exist in compositeActions'
+        );
+
+        const nonCompositeSetupPnpm = cloneWorkflows('non-composite setup-pnpm action');
+        asRecord(nonCompositeSetupPnpm.compositeActions['setup-pnpm'].runs, 'setup-pnpm runs').using = 'node20';
+        expect(() => assertNoContinueOnError(nonCompositeSetupPnpm)).toThrow(
+            '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
         );
     });
 
