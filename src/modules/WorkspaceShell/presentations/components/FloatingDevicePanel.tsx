@@ -33,8 +33,12 @@ import { DeviceTitleRow, type TitleMovement } from './DeviceTitleRow';
 
 type Size = { width: number; height: number };
 export type DevicePanelGeometry = Size & { left: number; top: number };
+/** The room a window is fitted into, and the size it takes there until the user sets one. */
+type Area = Size & { openingSize: Size };
 
 const DEFAULT_SIZE: Size = { width: 1200, height: 760 };
+// Device window panels are drawn for this height. A taller window shows an empty strip above its foot.
+const DEVICE_WINDOW_SIZE: Size = { width: 1200, height: 656 };
 const MIN_SIZE: Size = { width: 320, height: 160 };
 // The device window's row takes two lines below 640px, which its window's two 1px borders make 642.
 const TWO_LINE_ROW_BELOW_WINDOW_PX = 642;
@@ -45,9 +49,9 @@ const NARROW_EDGE_BELOW_WINDOW_PX = 384;
 const WIDE_EDGE_CLASS_NAME = '[--device-window-inset:15px]';
 const NARROW_EDGE_CLASS_NAME = '[--device-window-inset:7px]';
 
-function fitGeometry(preferred: DevicePanelGeometry | null, area: Size): DevicePanelGeometry {
-    const width = Math.min((preferred ?? DEFAULT_SIZE).width, area.width);
-    const height = Math.min((preferred ?? DEFAULT_SIZE).height, area.height);
+function fitGeometry(preferred: DevicePanelGeometry | null, area: Area): DevicePanelGeometry {
+    const width = Math.min((preferred ?? area.openingSize).width, area.width);
+    const height = Math.min((preferred ?? area.openingSize).height, area.height);
     const slackX = area.width - width;
     const slackY = area.height - height;
     return {
@@ -195,7 +199,7 @@ type TitleDrag = {
 
 function useDragProjection(
     bounds: DevicePanelGeometry,
-    area: Size,
+    area: Area,
     panelRef: RefObject<HTMLDivElement | null>,
     dragRef: RefObject<TitleDrag | null>
 ) {
@@ -259,7 +263,7 @@ function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: Float
 
 function movePanelByKey(
     event: ReactKeyboardEvent<HTMLButtonElement>,
-    area: Size,
+    area: Area,
     setGeometry: FloatingDevicePanelProps['setGeometry'],
     flushMovement: () => void
 ): void {
@@ -283,7 +287,7 @@ function movePanelByKey(
 
 function useTitleMovement(
     bounds: DevicePanelGeometry,
-    area: Size,
+    area: Area,
     setGeometry: FloatingDevicePanelProps['setGeometry'],
     panelRef: RefObject<HTMLDivElement | null>
 ) {
@@ -433,7 +437,7 @@ function DevicePanelResizeHandles({
  */
 function usePanelGestures(
     bounds: DevicePanelGeometry,
-    area: Size,
+    area: Area,
     setGeometry: FloatingDevicePanelProps['setGeometry'],
     panelRef: RefObject<HTMLDivElement | null>
 ) {
@@ -575,7 +579,8 @@ export function FloatingDevicePanel({
 }: FloatingDevicePanelProps): ReactElement {
     const titleId = useId();
     const workspaceRef = useRef<HTMLDivElement>(null);
-    const area = useWorkspaceArea(workspaceRef);
+    const workspaceSize = useWorkspaceArea(workspaceRef);
+    const area: Area = { ...workspaceSize, openingSize: deviceColor === undefined ? DEFAULT_SIZE : DEVICE_WINDOW_SIZE };
     // State rather than refs: the slots can only portal once their hosts exist, and a ref callback's
     // update is applied before the first paint.
     const [presetHost, setPresetHost] = useState<HTMLDivElement | null>(null);

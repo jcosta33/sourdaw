@@ -8,10 +8,11 @@ import { beginDragGesture, isDragGestureActive } from '#/utils/UI/activeDragGest
 
 import { FloatingDevicePanel, type DevicePanelGeometry } from '../FloatingDevicePanel';
 
-// The frame's behaviour cases run with the plain title row and again with the device window's row.
-const FRAMES: { frame: string; deviceColor?: string }[] = [
-    { frame: 'with its title row' },
-    { frame: 'with a device colour', deviceColor: 'var(--color-device-gluten)' },
+// The frame's behaviour cases run with the plain title row and again with the device window's row. `opens` is the
+// height an untouched window opens at, and its top when centred in an 868px workspace.
+const FRAMES: { frame: string; deviceColor?: string; opens: { height: number; top: number } }[] = [
+    { frame: 'with its title row', opens: { height: 760, top: 54 } },
+    { frame: 'with a device colour', deviceColor: 'var(--color-device-gluten)', opens: { height: 656, top: 106 } },
 ];
 let frameColor: string | undefined;
 
@@ -65,7 +66,7 @@ function mockPointerCapture(element: HTMLElement): void {
     Object.defineProperty(element, 'hasPointerCapture', { value: (id: number) => captured.has(id) });
 }
 
-describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
+describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor, opens }) => {
     beforeEach(() => {
         frameColor = deviceColor;
     });
@@ -118,7 +119,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         fireEvent.keyDown(title, { key: 'Escape', code: 'Escape', repeat: true });
         fireEvent.blur(title, { bubbles: true });
         fireEvent.pointerMove(title, { ...pointer, clientX: 220, clientY: 120 });
-        expect(panel).toHaveStyle({ left: '184px', top: '54px', translate: '20px 20px' });
+        expect(panel).toHaveStyle({ left: '184px', top: `${opens.top}px`, translate: '20px 20px' });
         const nextOwner = vi.fn();
         window.addEventListener('keydown', nextOwner, true);
         try {
@@ -127,11 +128,11 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
             window.removeEventListener('keydown', nextOwner, true);
         }
         expect(panel).toBeInTheDocument();
-        expect(panel).toHaveStyle({ left: '204px', top: '74px' });
+        expect(panel).toHaveStyle({ left: '204px', top: `${opens.top + 20}px` });
         expect(panel.style.translate).toBe('');
         expect(nextOwner).not.toHaveBeenCalled();
         fireEvent.pointerMove(title, { ...pointer, clientX: 290, clientY: 190 });
-        expect(panel).toHaveStyle({ left: '204px', top: '74px' });
+        expect(panel).toHaveStyle({ left: '204px', top: `${opens.top + 20}px` });
         expect(isDragGestureActive()).toBe(false);
         fireEvent.keyDown(title, { key: 'Escape', code: 'Escape' });
         expect(panel).not.toBeInTheDocument();
@@ -139,7 +140,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
 
     it.each([
         { axis: 'width', initial: 1200, clientX: 100, clientY: 0, movedX: 130, movedY: 0 },
-        { axis: 'height', initial: 760, clientX: 0, clientY: 100, movedX: 0, movedY: 130 },
+        { axis: 'height', initial: opens.height, clientX: 0, clientY: 100, movedX: 0, movedY: 130 },
     ])(
         'ends a captured $axis resize on the first plain Escape and closes on the next',
         ({ axis, initial, clientX, clientY, movedX, movedY }) => {
@@ -257,7 +258,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
             try {
                 fireEvent.pointerDown(title, { pointerId: 8, button: 0, clientX: 200, clientY: 100 });
                 fireEvent.pointerMove(title, { pointerId: 8, clientX: 220, clientY: 120 });
-                expect(panel).toHaveStyle({ left: '184px', top: '54px', translate: '20px 20px' });
+                expect(panel).toHaveStyle({ left: '184px', top: `${opens.top}px`, translate: '20px 20px' });
                 fireEvent.pointerCancel(title, { pointerId: 9 });
                 expect(title.hasPointerCapture(8)).toBe(true);
                 expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '2');
@@ -271,7 +272,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
                     }
                     fireEvent[finish](title, { pointerId: 8 });
                 }
-                expect(panel).toHaveStyle({ left: '204px', top: '74px' });
+                expect(panel).toHaveStyle({ left: '204px', top: `${opens.top + 20}px` });
                 expect(panel.style.translate).toBe('');
                 expect(title.hasPointerCapture(8)).toBe(false);
                 expect(isDragGestureActive()).toBe(true);
@@ -292,7 +293,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         try {
             fireEvent.pointerDown(title, { pointerId: 8, button: 0, clientX: 200, clientY: 100 });
             fireEvent.pointerMove(title, { pointerId: 8, clientX: 220, clientY: 120 });
-            expect(panel).toHaveStyle({ left: '184px', top: '54px', translate: '20px 20px' });
+            expect(panel).toHaveStyle({ left: '184px', top: `${opens.top}px`, translate: '20px 20px' });
             fireEvent.pointerCancel(title, { pointerId: 9 });
             expect(title.hasPointerCapture(8)).toBe(true);
             expect(document.documentElement).toHaveAttribute('data-drag-gesture-active', '2');
@@ -315,7 +316,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
         fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 120 });
         fireEvent.keyDown(title, { key: 'ArrowRight' });
-        expect(panel).toHaveStyle({ left: '214px', top: '74px', translate: '0px 0px' });
+        expect(panel).toHaveStyle({ left: '214px', top: `${opens.top + 20}px`, translate: '0px 0px' });
         expect(title.hasPointerCapture(1)).toBe(true);
         const width = screen.getByRole('separator', { name: 'Resize Sampler width' });
         fireEvent.keyDown(width, { key: 'Home' });
@@ -324,7 +325,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         fireEvent.pointerMove(title, { pointerId: 1, clientX: 230, clientY: 130 });
         expect(panel).toHaveStyle({ width: '1200px' });
         fireEvent.pointerUp(title, { pointerId: 1 });
-        expect(panel).toHaveStyle({ left: '214px', top: '84px', width: '1200px' });
+        expect(panel).toHaveStyle({ left: '214px', top: `${opens.top + 30}px`, width: '1200px' });
         expect(panel.style.translate).toBe('');
     });
 
@@ -378,13 +379,13 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         expect(panel).toHaveStyle({ left: '125px', translate: '125px 20px' });
         fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
         const reopened = openEditor();
-        expect(reopened).toHaveStyle({ left: '250px', top: '74px' });
+        expect(reopened).toHaveStyle({ left: '250px', top: `${opens.top + 20}px` });
         expect(reopened.style.translate).toBe('');
     });
 
     it.each([
-        ['before release', { left: '184px', top: '54px', translate: '150px 40px' }],
-        ['after reopen', { left: '334px', top: '94px', translate: 'none' }],
+        ['before release', { left: '184px', top: `${opens.top}px`, translate: '150px 40px' }],
+        ['after reopen', { left: '334px', top: `${opens.top + 40}px`, translate: 'none' }],
     ] as const)('restores the last sampled drag position and size when the workspace grows %s', (grow, expected) => {
         let availableWidth = 1568;
         let availableHeight = 868;
@@ -426,15 +427,71 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         availableWidth = 1568;
         availableHeight = 868;
         act(measure);
-        expect(panel).toHaveStyle({ width: '1200px', height: '760px', ...expected });
+        expect(panel).toHaveStyle({ width: '1200px', height: `${opens.height}px`, ...expected });
         if (grow === 'before release') {
             fireEvent.pointerUp(title, { pointerId: 1 });
         }
-        expect(panel).toHaveStyle({ width: '1200px', height: '760px', left: '334px', top: '94px' });
+        expect(panel).toHaveStyle({
+            width: '1200px',
+            height: `${opens.height}px`,
+            left: '334px',
+            top: `${opens.top + 40}px`,
+        });
         expect(panel.style.translate).toBe('');
         fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
         panel = openEditor();
-        expect(panel).toHaveStyle({ width: '1200px', height: '760px', left: '334px', top: '94px' });
+        expect(panel).toHaveStyle({
+            width: '1200px',
+            height: `${opens.height}px`,
+            left: '334px',
+            top: `${opens.top + 40}px`,
+        });
+    });
+
+    it.each([
+        {
+            first: 'keyboard move',
+            left: 194,
+            width: 1200,
+            act: () => {
+                fireEvent.keyDown(screen.getByRole('button', { name: 'Move Sampler panel' }), { key: 'ArrowRight' });
+            },
+        },
+        {
+            first: 'title drag',
+            left: 204,
+            width: 1200,
+            act: () => {
+                const title = getTitleWithPointerCapture();
+                fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+                fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 100 });
+                fireEvent.pointerUp(title, { pointerId: 1 });
+            },
+        },
+        {
+            first: 'width resize',
+            left: 184,
+            width: 1190,
+            act: () => {
+                fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Sampler width' }), {
+                    key: 'ArrowLeft',
+                });
+            },
+        },
+    ])('keeps an untouched window at its opening height through a first $first', ({ left, width, act: firstAct }) => {
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        render(<Workspace />);
+        const panel = openEditor();
+
+        firstAct();
+
+        expect(panel).toHaveStyle({
+            left: `${left}px`,
+            top: `${opens.top}px`,
+            width: `${width}px`,
+            height: `${opens.height}px`,
+        });
     });
 
     it('does not write geometry or leave translation for an untouched capture', () => {
@@ -513,7 +570,12 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         );
         render(<Workspace />);
         const panel = openEditor();
-        expect(panel).toHaveStyle({ width: '1200px', height: '760px', left: '184px', top: '54px' });
+        expect(panel).toHaveStyle({
+            width: '1200px',
+            height: `${opens.height}px`,
+            left: '184px',
+            top: `${opens.top}px`,
+        });
         const title = getTitleWithPointerCapture();
         fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
         fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 120 });
@@ -524,12 +586,22 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         fireEvent.pointerDown(height, { button: 0, pointerId: 2, clientX: 0, clientY: 800 });
         fireEvent.pointerMove(document, { pointerId: 2, clientX: 0, clientY: 750 });
         fireEvent.pointerUp(document, { pointerId: 2 });
-        expect(panel).toHaveStyle({ width: '320px', height: '710px', left: '204px', top: '74px' });
+        expect(panel).toHaveStyle({
+            width: '320px',
+            height: `${opens.height - 50}px`,
+            left: '204px',
+            top: `${opens.top + 20}px`,
+        });
         fireEvent.keyDown(width, { key: 'ArrowRight' });
         fireEvent.keyDown(height, { key: 'ArrowUp' });
         fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
         const reopened = openEditor();
-        expect(reopened).toHaveStyle({ width: '330px', height: '700px', left: '204px', top: '74px' });
+        expect(reopened).toHaveStyle({
+            width: '330px',
+            height: `${opens.height - 60}px`,
+            left: '204px',
+            top: `${opens.top + 20}px`,
+        });
         availableWidth = 280;
         availableHeight = 140;
         act(measure);
