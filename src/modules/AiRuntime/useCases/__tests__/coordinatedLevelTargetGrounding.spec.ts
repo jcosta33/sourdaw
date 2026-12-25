@@ -3535,6 +3535,8 @@ describe('compiled command list cross-track level grounding (#8599)', () => {
         ['set Vocals volume to 75%, Drums 75% louder', [vocals, drums], 0.75],
         ["set Vocals volume to 75%, don't touch Keys, Drums 60% louder", [vocals, drums], 0.75],
         ['set Vocals volume to 75%. Gate thresholds: Vocals -40 dB, Drums -30 dB', [vocals, drums], 0.75],
+        ['60% on Drums, set Vocals volume to 75%', [vocals, drums], 0.75],
+        ['set Vocals volume to 75%, Drums and Bass, Drums 60% louder', [vocals, drums], 0.75],
     ])('refuses the borrowed figure for the later track in "%s"', (prompt, tracks, borrowedGain) => {
         const valueFor = () => ({ gain: borrowedGain });
         const bridged = bridgeCompiledGainList(prompt, tracks, projectContext, valueFor);
@@ -3621,6 +3623,21 @@ describe('compiled command list cross-track level grounding (#8599)', () => {
 
         expect(bridged.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
         expect(bridged.rejections).toEqual([gainRejection(1)]);
+        expect(
+            groundCompiledCommandBatch({
+                toolCalls: compilerEvidence.commands,
+                compilerEvidence,
+                context: bulkAudioContext,
+                prompt,
+                projectRevision: 'revision-coordinated-level',
+                workflowCapabilityId: undefined,
+                selectedCompilations: [],
+                transformCommands: [],
+                transformTargetIds: [],
+                creativeAuthority: undefined,
+                providerProposal: null,
+            }).status
+        ).toBe('rejected');
     });
 
     it.each([

@@ -33,6 +33,9 @@ const drums = createTrack('track-drums', 'Drums');
 const bass = createTrack('track-bass', 'Bass');
 const keys = createTrack('track-keys', 'Keys');
 
+const reverb = { ...createTrack('bus-reverb', 'Reverb'), kind: 'bus' as const };
+const delay = { ...createTrack('bus-delay', 'Delay'), kind: 'bus' as const };
+
 const context: ProjectContext = {
     tempo: 120,
     timeSignature: [4, 4],
@@ -47,7 +50,7 @@ const context: ProjectContext = {
     metronomeEnabled: false,
     metronomeVolume: 0.5,
     masterGain: 0.8,
-    tracks: [vocals, drums, bass, keys],
+    tracks: [vocals, drums, bass, keys, reverb, delay],
     selectedTrackId: null,
     selectedClipId: null,
     selectedClipIds: [],
@@ -56,12 +59,16 @@ const context: ProjectContext = {
 };
 
 const targetRules = [{ argument: 'trackId' }] as const;
-const decibelLevelForms = ['absolute', 'relative'] as const;
+const decibelLevelForms = ['absolute-decibel', 'relative-decibel'] as const;
 
 function check(
     prompt: string,
     assertedArguments: Readonly<Record<string, unknown>>,
-    options?: { decibelLevelForms?: readonly string[]; scopeIndex?: number }
+    options?: {
+        decibelLevelForms?: readonly ('absolute-decibel' | 'relative-decibel')[];
+        scopeIndex?: number;
+        targetRules?: readonly { argument: string }[];
+    }
 ) {
     const maskedPrompt = maskProjectReferences(prompt, context);
     const clauses = getPromptClauses(prompt, maskedPrompt);
@@ -76,7 +83,7 @@ function check(
         decibelLevelForms: options?.decibelLevelForms ?? decibelLevelForms,
         prompt,
         scope,
-        targetRules,
+        targetRules: options?.targetRules ?? targetRules,
     });
 }
 
@@ -177,7 +184,7 @@ describe('refusesExpandedLevelCall', () => {
         );
     });
 
-    it('ignores text before a trailing cause opener only after leading content', () => {
+    it('ignores text before a trailing cause opener only after a number', () => {
         expect(check('set Vocals volume to 75%, because Drums 60% louder', { trackId: drums.id, gain: 0.75 })).toBe(
             true
         );
@@ -186,6 +193,90 @@ describe('refusesExpandedLevelCall', () => {
                 trackId: drums.id,
                 gain: 0.75,
             })
+        ).toBe(true);
+        expect(check('set Vocals volume to 75%, Drums since 60%', { trackId: drums.id, gain: 0.75 })).toBe(true);
+        expect(check('set Vocals volume to 75%, Drums because 60%', { trackId: drums.id, gain: 0.75 })).toBe(true);
+        expect(check('set Vocals volume to 75%, Drums since 60% louder', { trackId: drums.id, gain: 0.75 })).toBe(true);
+    });
+
+    it('inspects pre-scope clauses symmetrically', () => {
+        expect(
+            check('Drums 60% louder, set Vocals volume to 75%', { trackId: drums.id, gain: 0.75 }, { scopeIndex: 1 })
+        ).toBe(true);
+        expect(
+            check('60% on Drums, set Vocals volume to 75%', { trackId: drums.id, gain: 0.75 }, { scopeIndex: 1 })
+        ).toBe(true);
+        expect(
+            check(
+                'Gate thresholds: Vocals -40 dB, Drums -30 dB. lower all tracks by 3 dB',
+                { trackId: drums.id, deltaDb: -3 },
+                { scopeIndex: 2 }
+            )
+        ).toBe(false);
+    });
+
+    it('walks multiple clauses naming the same track and respects cause and sentence boundaries', () => {
+        expect(
+            check('set Vocals volume to 75%, Drums and Bass, Drums 60% louder', { trackId: drums.id, gain: 0.75 })
+        ).toBe(true);
+        expect(check('set Vocals volume to 75%, Drums, then Drums 60% louder', { trackId: drums.id, gain: 0.75 })).toBe(
+            true
+        );
+        expect(
+            check('set Vocals volume to 75%, plus Drums to 75% because Vocals peak at 90%, Drums 60% louder', {
+                trackId: drums.id,
+                gain: 0.75,
+            })
+        ).toBe(true);
+        expect(
+            check('set Vocals volume to 75%, plus Drums to 75% because Vocals peak at 90% and Drums at 80%', {
+                trackId: drums.id,
+                gain: 0.75,
+            })
+        ).toBe(false);
+        expect(
+            check('set Vocals volume to 75%, plus Drums to 75%. Before this: Vocals 90%, Drums 80%', {
+                trackId: drums.id,
+                gain: 0.75,
+            })
+        ).toBe(false);
+        expect(
+            check('set Vocals volume to 75%, plus Drums to 75%, Drums 60% louder', {
+                trackId: drums.id,
+                gain: 0.75,
+            })
+        ).toBe(true);
+    });
+
+    it('rejects absolute and source decibel connectors for deltaDb calls', () => {
+        expect(check('turn Vocals down 3 dB, Drums to -3 dB', { trackId: drums.id, deltaDb: -3 })).toBe(true);
+        expect(check('turn Vocals down 3 dB, Drums at -3 dB', { trackId: drums.id, deltaDb: -3 })).toBe(true);
+        expect(check('turn Vocals up 3 dB, set Drums to +3 dB', { trackId: drums.id, deltaDb: 3 })).toBe(true);
+        expect(check('turn Vocals down 3 dB, Drums from -3 dB', { trackId: drums.id, deltaDb: -3 })).toBe(true);
+        expect(check('turn Vocals down 3 dB, Drums 3 dB lower', { trackId: drums.id, deltaDb: -3 })).toBe(false);
+        expect(check('turn Vocals down 3 dB, Drums -3 dB', { trackId: drums.id, deltaDb: -3 })).toBe(false);
+    });
+
+    it('rejects multiple figures in the target clause and zero deltaDb', () => {
+        expect(check('set Vocals volume to 75%, Drums 75% or 60%', { trackId: drums.id, gain: 0.75 })).toBe(true);
+        expect(check('turn Vocals down 3 dB, Drums 0 dB lower', { trackId: drums.id, deltaDb: 0 })).toBe(true);
+    });
+
+    it('checks every target rule and send level argument name', () => {
+        const sendRules = [{ argument: 'trackId' }, { argument: 'busId' }] as const;
+        expect(
+            check(
+                'set send from Vocals to Reverb to -6 dB, Delay to -6 dB',
+                { trackId: vocals.id, busId: delay.id, levelDb: -6 },
+                { targetRules: sendRules }
+            )
+        ).toBe(false);
+        expect(
+            check(
+                'set send from Vocals to Reverb to -6 dB, Drums to -12 dB',
+                { trackId: drums.id, busId: reverb.id, levelDb: -6 },
+                { targetRules: sendRules }
+            )
         ).toBe(true);
     });
 });

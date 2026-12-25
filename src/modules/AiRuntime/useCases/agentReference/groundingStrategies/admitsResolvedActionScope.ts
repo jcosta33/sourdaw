@@ -12,7 +12,7 @@ type ClauseSpan = PromptClause & {
 /**
  * Whether the selected action scope may ground the current call: coordinated target lists must
  * answer exactly their members, and a single scope expanded onto a compiled command list cannot
- * borrow its figure for a track whose own later clause states another change.
+ * borrow its figure for a track whose own clause states another change.
  */
 export function admitsResolvedActionScope(input: {
     appliesOneScopeToExpansion: boolean;
@@ -20,7 +20,7 @@ export function admitsResolvedActionScope(input: {
     calls: readonly Readonly<Record<string, unknown>>[];
     clauses: readonly ClauseSpan[];
     context: ProjectContext;
-    decibelLevelForms: readonly string[];
+    decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
     prompt: string;
     scopes: readonly ActionPromptScope[];
     selectedScope: ActionPromptScope & { start: number; end: number };
