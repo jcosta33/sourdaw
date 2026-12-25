@@ -628,7 +628,6 @@
                 "src/modules/DawInterchange/useCases/parseProjectXml.ts",
                 "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx",
                 "src/modules/Fermenter/presentations/components/EffectsSection.tsx",
-                "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
                 "src/modules/Fermenter/presentations/components/SignalFlowView.tsx",
                 "src/modules/Fermenter/presentations/components/XYPad.tsx",
                 "src/modules/Fermenter/presentations/views/FermenterPanel.tsx",
