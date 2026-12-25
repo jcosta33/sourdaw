@@ -20,12 +20,10 @@ import {
     type AudioWaveformProgrammePart,
 } from '../models/TimelineRenderModel';
 import { getTimelineTrackHeight, getVariationLaneCount } from '../models/TimelineTrackExtent';
-import { type Track } from '../models/Track';
 import { getAlternativeClips } from '../models/TrackAlternativeClips';
 import { activeRecordingRef } from '../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../stores/clipDragPreviewRef';
 import { clipSelectionStore } from '../stores/clipSelectionStore';
-import { soloModeStore, type SoloModeState } from '../stores/soloModeStore';
 import { takeLaneStore } from '../stores/takeLaneStore';
 import { getTimelineTrackHeightMode, getTimelineTrackHeightScale } from '../stores/timelineTrackHeightPreference';
 import { timelineViewStore } from '../stores/timelineViewStore';
@@ -41,7 +39,7 @@ import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
 import { readInlineAutomationSnapshot } from './readInlineAutomationSnapshot';
-import { readLiveAudibility } from './readLiveAudibility';
+import { readSilentTrackIds } from './readSilentTrackIds';
 import { readShowHiddenTracks } from './timelineEditing/readShowHiddenTracks';
 
 function defaultViewportWidth(): number {
@@ -134,33 +132,6 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
     return { ...cachedModel, tracks: recordingOverlayCache.tracks, dataDirty: true };
 }
 
-// The solo derivation is quadratic in tracks, and a scroll step rebuilds the
-// model over the same track array, so its last result is kept.
-const soloGateCache: {
-    tracks: readonly Track[] | null;
-    soloMode: SoloModeState['soloMode'] | null;
-    gatedByTrackId: ReadonlyMap<string, boolean>;
-} = {
-    tracks: null,
-    soloMode: null,
-    gatedByTrackId: new Map(),
-};
-
-function readSoloGatedByTrackId(tracks: Track[], soloMode: SoloModeState['soloMode']): ReadonlyMap<string, boolean> {
-    if (tracks === soloGateCache.tracks && soloMode === soloGateCache.soloMode) {
-        return soloGateCache.gatedByTrackId;
-    }
-
-    soloGateCache.tracks = tracks;
-    soloGateCache.soloMode = soloMode;
-    if (tracks.some((track) => track.soloed)) {
-        soloGateCache.gatedByTrackId = readLiveAudibility(tracks).soloGatedByTrackId;
-    } else {
-        soloGateCache.gatedByTrackId = new Map();
-    }
-    return soloGateCache.gatedByTrackId;
-}
-
 // §74.1 — Coalesce stores into memoization holder.
 const renderCache: {
     model: TimelineRenderModel | null;
@@ -177,7 +148,7 @@ const renderCache: {
     automation: unknown;
     automationSubLanes: unknown;
     showHiddenTracks: boolean | null;
-    soloMode: SoloModeState['soloMode'] | null;
+    silentTrackIds: ReadonlySet<string> | null;
 } = {
     model: null,
     track: null,
@@ -193,7 +164,7 @@ const renderCache: {
     automation: null,
     automationSubLanes: null,
     showHiddenTracks: null,
-    soloMode: null,
+    silentTrackIds: null,
 };
 
 // The cached render model consumes one render-affecting transport field
@@ -210,11 +181,12 @@ function renderAffectingTransport(transport: { tempo: number } | null | undefine
 
 type InlineAutomationSnapshot = ReturnType<typeof readInlineAutomationSnapshot>;
 
-function updateRenderGeometryCache(
+function updateRenderInputCache(
     takeLaneState: typeof takeLaneStore.value,
     { editing, lanes }: InlineAutomationSnapshot,
     trackHeightMode: Preferences['trackHeight'],
-    showHiddenTracks: boolean
+    showHiddenTracks: boolean,
+    silentTrackIds: ReadonlySet<string>
 ): boolean {
     const warpStatesState = warpStateStore.value;
     const automationSubLanes = editing?.automationSubLanes ?? null;
@@ -224,13 +196,15 @@ function updateRenderGeometryCache(
         lanes !== renderCache.automation ||
         automationSubLanes !== renderCache.automationSubLanes ||
         trackHeightMode !== renderCache.trackHeightMode ||
-        showHiddenTracks !== renderCache.showHiddenTracks;
+        showHiddenTracks !== renderCache.showHiddenTracks ||
+        silentTrackIds !== renderCache.silentTrackIds;
     renderCache.takeLane = takeLaneState;
     renderCache.warpStates = warpStatesState;
     renderCache.automation = lanes;
     renderCache.automationSubLanes = automationSubLanes;
     renderCache.trackHeightMode = trackHeightMode;
     renderCache.showHiddenTracks = showHiddenTracks;
+    renderCache.silentTrackIds = silentTrackIds;
     return changed;
 }
 
@@ -249,9 +223,15 @@ export function buildTimelineRenderModel(
     const warpStatesState = warpStateStore.value;
     const automation = readInlineAutomationSnapshot(inlineAutomation);
     const showHiddenTracks = readShowHiddenTracks();
-    const geometryChanged = updateRenderGeometryCache(takeLaneState, automation, trackHeightMode, showHiddenTracks);
+    const silentTrackIds = readSilentTrackIds(trackState);
+    const inputsChanged = updateRenderInputCache(
+        takeLaneState,
+        automation,
+        trackHeightMode,
+        showHiddenTracks,
+        silentTrackIds
+    );
     const transportTempo = renderAffectingTransport(transportState);
-    const soloMode = soloModeStore.value?.soloMode ?? 'sip';
 
     const dataChanged =
         !renderCache.model ||
@@ -262,8 +242,7 @@ export function buildTimelineRenderModel(
         transportTempo !== renderCache.transport ||
         timeSigState !== renderCache.timeSig ||
         tempoMapState !== renderCache.tempoMap ||
-        soloMode !== renderCache.soloMode ||
-        geometryChanged;
+        inputsChanged;
 
     if (dataChanged) {
         renderCache.track = trackState;
@@ -273,7 +252,6 @@ export function buildTimelineRenderModel(
         renderCache.transport = transportTempo;
         renderCache.timeSig = timeSigState;
         renderCache.tempoMap = tempoMapState;
-        renderCache.soloMode = soloMode;
 
         const timeline = captureWaveformTimeline(
             transportState?.tempo ?? DEFAULT_TEMPO_BPM,
@@ -288,7 +266,6 @@ export function buildTimelineRenderModel(
         const trackHeightScale = getTimelineTrackHeightScale(trackHeightMode);
         const automationRows = projectInlineAutomationLanes(visibleTracks, automation);
         const trackHeightPreview = viewState?.trackHeightPreview;
-        const soloGatedByTrackId = readSoloGatedByTrackId(trackState?.tracks ?? [], soloMode);
 
         const mappedTracks: TrackRenderModel[] = visibleTracks.map((track, index) => {
             const baseHeight = getTimelineTrackHeight(track, trackHeightScale, trackHeightPreview);
@@ -397,7 +374,7 @@ export function buildTimelineRenderModel(
                 index,
                 kind: track.kind,
                 color: track.color,
-                muted: track.muted || soloGatedByTrackId.get(track.id) === true,
+                muted: silentTrackIds.has(track.id),
                 soloed: track.soloed,
                 height: baseHeight,
                 automationMode: track.automationMode,
