@@ -618,15 +618,23 @@ function splitSubjectItems(rawSubject: string): string[] {
     return items.length > 1 ? items : [rawSubject.trim()];
 }
 
+function stripCategory1ObjectTails(text: string): string {
+    return text
+        .replace(/[.!?]+$/u, '')
+        .replace(/\s*\([^)]*\)\s*$/u, '')
+        .replace(/\s+[\u2013\u2014-]\s.*$/u, '')
+        .replace(OBJECT_TAIL_STOP_PATTERN, '')
+        .replace(/\s+(?:as\s+is|as\s+it\s+is|as\s+they\s+are|at\s+all)\s*$/iu, '')
+        .replace(/[.!?]+$/u, '')
+        .trim();
+}
+
 function category1ObjectForbidsTarget(
     rawObject: string,
     target: TargetDevice | null,
     context: ProjectContext
 ): boolean {
-    const trimmed = rawObject
-        .replace(OBJECT_TAIL_STOP_PATTERN, '')
-        .replace(/[.!?]+$/u, '')
-        .trim();
+    const trimmed = stripCategory1ObjectTails(rawObject);
     if (trimmed.length === 0) {
         return true;
     }
@@ -709,13 +717,7 @@ function matchesNegatedBypassCategory(input: {
     const canMergeNext = (next: { end: number; masked: string; start: number; text: string }): boolean => {
         const rawStart = mapSearchToRaw(next.start, overlaid.map, input.prompt.length, false);
         const rawEnd = mapSearchToRaw(next.end, overlaid.map, input.prompt.length, true);
-        const stripped = input.prompt
-            .slice(rawStart, rawEnd)
-            .replace(/\s*\([^)]*\)\s*$/u, '')
-            .replace(/\s+[\u2013\u2014-]\s.*$/u, '')
-            .replace(OBJECT_TAIL_STOP_PATTERN, '')
-            .replace(/\s+(?:as\s+is|as\s+it\s+is|as\s+they\s+are|at\s+all)\s*$/iu, '')
-            .replace(/[.!?]+$/u, '')
+        const stripped = stripCategory1ObjectTails(input.prompt.slice(rawStart, rawEnd))
             .replace(/\s+off$/iu, '')
             .trim();
         if (stripped.length === 0) {
