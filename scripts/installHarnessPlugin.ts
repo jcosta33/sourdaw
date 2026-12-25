@@ -79,6 +79,63 @@ function manifestPathsMatch(actual: string, expected: string, platform: NodeJS.P
     return resolve(actual) === resolve(expected);
 }
 
+function parseCargoJsonLine(line: string, lineNumber: number): Record<string, unknown> {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(line);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`cargo JSON line ${lineNumber} is not valid JSON: ${message}`, { cause: error });
+    }
+
+    if (!isRecord(parsed)) {
+        throw new Error(`cargo JSON line ${lineNumber} is not a JSON object`);
+    }
+    return parsed;
+}
+
+function collectMatchingCdylibFilenames(
+    record: Record<string, unknown>,
+    expectedFileName: string,
+    expectedManifestPath: string | undefined,
+    platform: NodeJS.Platform
+): string[] {
+    const { profile, target, filenames } = record;
+    if (!isRecord(profile) || profile.test !== false) {
+        return [];
+    }
+    if (
+        !isRecord(target) ||
+        !stringArrayContains(target.crate_types, 'cdylib') ||
+        !stringArrayContains(target.kind, 'cdylib')
+    ) {
+        return [];
+    }
+
+    if (expectedManifestPath !== undefined) {
+        if (typeof record.manifest_path !== 'string') {
+            return [];
+        }
+        if (!manifestPathsMatch(record.manifest_path, expectedManifestPath, platform)) {
+            return [];
+        }
+    } else if (target.name !== 'sourdaw_harness_tone') {
+        return [];
+    }
+
+    if (!Array.isArray(filenames)) {
+        return [];
+    }
+
+    const found: string[] = [];
+    for (const filename of filenames) {
+        if (typeof filename === 'string' && fileNameAnySeparator(filename) === expectedFileName) {
+            found.push(filename);
+        }
+    }
+    return found;
+}
+
 export function extractHarnessCdylibArtifact(
     stdout: string,
     expectedFileName: string,
@@ -95,18 +152,7 @@ export function extractHarnessCdylibArtifact(
             continue;
         }
 
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(trimmed);
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            throw new Error(`cargo JSON line ${index + 1} is not valid JSON: ${message}`, { cause: error });
-        }
-
-        if (!isRecord(parsed)) {
-            throw new Error(`cargo JSON line ${index + 1} is not a JSON object`);
-        }
-
+        const parsed = parseCargoJsonLine(trimmed, index + 1);
         const { reason } = parsed;
         if (reason === 'build-finished') {
             if (typeof parsed.success !== 'boolean') {
@@ -116,41 +162,8 @@ export function extractHarnessCdylibArtifact(
             continue;
         }
 
-        if (reason !== 'compiler-artifact') {
-            continue;
-        }
-
-        const { profile, target, filenames } = parsed;
-        if (!isRecord(profile) || profile.test !== false) {
-            continue;
-        }
-        if (
-            !isRecord(target) ||
-            !stringArrayContains(target.crate_types, 'cdylib') ||
-            !stringArrayContains(target.kind, 'cdylib')
-        ) {
-            continue;
-        }
-
-        if (expectedManifestPath !== undefined) {
-            if (typeof parsed.manifest_path !== 'string') {
-                continue;
-            }
-            if (!manifestPathsMatch(parsed.manifest_path, expectedManifestPath, platform)) {
-                continue;
-            }
-        } else if (target.name !== 'sourdaw_harness_tone') {
-            continue;
-        }
-
-        if (!Array.isArray(filenames)) {
-            continue;
-        }
-
-        for (const filename of filenames) {
-            if (typeof filename === 'string' && fileNameAnySeparator(filename) === expectedFileName) {
-                matches.push(filename);
-            }
+        if (reason === 'compiler-artifact') {
+            matches.push(...collectMatchingCdylibFilenames(parsed, expectedFileName, expectedManifestPath, platform));
         }
     }
 
