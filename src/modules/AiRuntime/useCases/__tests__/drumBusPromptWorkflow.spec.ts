@@ -10,7 +10,6 @@ import {
     configureAutomergeStoragePort,
     countPendingAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import * as getProjectContextModule from '../getProjectContext';
 import { markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, runtimeGraphTopology, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
@@ -72,6 +71,7 @@ import { confirmationAdmission } from '../agentRequestOrchestration/resolveConfi
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
+import * as getProjectContextModule from '../getProjectContext';
 import { getProjectContext } from '../getProjectContext';
 import * as inference from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';

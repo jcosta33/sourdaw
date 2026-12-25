@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type CommandBatchAuthority } from '../../models/VersionedCommandBatchEnvelope';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import {
     registerInMemoryCommandBatchIdempotency,
     resetUnwiredProjectCommandBatchLedger,

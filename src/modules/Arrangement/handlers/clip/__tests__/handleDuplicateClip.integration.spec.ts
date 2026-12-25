@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '../../../stores/trackStore';
-import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -30,7 +28,9 @@ import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { seedStretchMode } from '../../../__tests__/warpStateSeed';
 import { getEnvelope, setAllEnvelopes, setEnvelope } from '../../../stores/gainEnvelopeStore';
+import { trackStore } from '../../../stores/trackStore';
 import { getWarpState, setWarpState, warpStates } from '../../../stores/warpStates';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

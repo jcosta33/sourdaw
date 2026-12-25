@@ -29,8 +29,8 @@ import {
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { transportStore } from '../../../stores/transportStore';
 
+import { transportStore } from '../../../stores/transportStore';
 import { createNativeRecordingPassClock } from '../../playheadScheduler/createNativeRecordingPassClock';
 import { createRecordingCaptureClocks } from '../createRecordingCaptureClocks';
 import { recordingLifecycle } from '../recordingLifecycle';

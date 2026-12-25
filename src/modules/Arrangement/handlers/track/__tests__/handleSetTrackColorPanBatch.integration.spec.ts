@@ -6,10 +6,6 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import * as automergeStorage from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, trackStore } from '../../../stores/trackStore';
-import { createTrack } from '../../../useCases/createTrack';
-import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
-import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -27,6 +23,11 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { createTrack } from '../../../useCases/createTrack';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

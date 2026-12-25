@@ -39,9 +39,9 @@ import {
     resetCrdtProjectAuthority,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultTransportState, transportStore } from '../../../stores/transportStore';
-import { tempoMapStore } from '../../../stores/tempoMapStore';
 
+import { tempoMapStore } from '../../../stores/tempoMapStore';
+import { defaultTransportState, transportStore } from '../../../stores/transportStore';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
 

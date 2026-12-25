@@ -42,7 +42,6 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -75,6 +74,7 @@ import { playheadClockRef, playheadWrapCountRef, transportStore } from '#/module
 import { projectPpqEndpoints } from '#/modules/Transport/useCases';
 
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { schedulePendingSuspends } from '../schedulePendingSuspends';
 import { scheduleTrackClips } from '../scheduleTrackClips';

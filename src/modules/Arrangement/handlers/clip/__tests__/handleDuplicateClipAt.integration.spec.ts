@@ -6,7 +6,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '../../../stores/trackStore';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -31,6 +30,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { getEnvelope, setAllEnvelopes, setEnvelope } from '../../../stores/gainEnvelopeStore';
+import { trackStore } from '../../../stores/trackStore';
 import { warpStates } from '../../../stores/warpStates';
 
 beforeEach(() => {

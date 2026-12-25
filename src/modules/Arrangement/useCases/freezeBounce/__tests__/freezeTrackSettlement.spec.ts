@@ -30,15 +30,16 @@ import {
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { trackStore } from '../../../stores/trackStore';
-import type { Track } from '../../../stores/trackStore';
-import { createTrack } from '../../createTrack';
-import { addClip } from '../../clip/addClip';
-import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
+import { createTrack } from '../../createTrack';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { cancelFreezeTrack } from '../cancelFreezeTrack';
 import { renderTrackOffline } from '../renderOffline';
 import { unfreezeTrack } from '../unfreezeTrack';
+
+import type { Track } from '../../../stores/trackStore';
 
 registerSupportingServicePorts();
 

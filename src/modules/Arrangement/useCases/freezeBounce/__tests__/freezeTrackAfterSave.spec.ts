@@ -23,9 +23,9 @@ import {
 import { buildProjectData } from '#/modules/Project/useCases';
 
 import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
-import { setArrangementEventBus } from '../../arrangementEventBus';
 import { renderTrackOffline } from '../renderOffline';
 
 registerSupportingServicePorts();

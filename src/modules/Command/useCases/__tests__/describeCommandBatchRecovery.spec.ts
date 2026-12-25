@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
-import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
 import { describeCommandBatchRecovery } from '../describeCommandBatchRecovery';

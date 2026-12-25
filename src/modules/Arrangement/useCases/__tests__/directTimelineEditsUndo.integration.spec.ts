@@ -6,13 +6,6 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, trackStore } from '../../stores/trackStore';
-import { gainEnvelopeStore } from '../../stores/gainEnvelopeStore';
-import { markerStore } from '../../stores/markerStore';
-import { createTrack } from '../createTrack';
-import { setArrangementEventBus } from '../arrangementEventBus';
-import { setTrackStoreState } from '../setTrackStoreState';
-import { setVcaRuntimeProjectionDependencies } from '../vca/vcaRuntimeProjectionDependencies';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {
@@ -36,6 +29,14 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+import { gainEnvelopeStore } from '../../stores/gainEnvelopeStore';
+import { markerStore } from '../../stores/markerStore';
+import { defaultTrackState, trackStore } from '../../stores/trackStore';
+import { setArrangementEventBus } from '../arrangementEventBus';
+import { createTrack } from '../createTrack';
+import { setTrackStoreState } from '../setTrackStoreState';
+import { setVcaRuntimeProjectionDependencies } from '../vca/vcaRuntimeProjectionDependencies';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

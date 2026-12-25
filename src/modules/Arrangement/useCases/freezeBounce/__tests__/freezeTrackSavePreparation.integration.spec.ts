@@ -14,11 +14,6 @@ import { Container } from '#/infra/di/Container';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { addClip } from '../../clip/addClip';
-import { addTrack } from '../../addTrack';
-import { getArrangementHandlers } from '../../getArrangementHandlers';
-import { renameTrack } from '../../renameTrack';
-import { setArrangementEventBus } from '../../arrangementEventBus';
 import {
     cacheAudioBuffer,
     configureDurableAudioBufferOwnership,
@@ -43,6 +38,11 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { trackStore } from '../../../stores/trackStore';
+import { addTrack } from '../../addTrack';
+import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { renameTrack } from '../../renameTrack';
 import { renderTrackOffline } from '../renderOffline';
 
 vi.mock('../renderOffline', () => ({ renderTrackOffline: vi.fn() }));

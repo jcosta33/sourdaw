@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerKernelPorts } from '#/app/registerKernelPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import type { Clip, Track } from '../../../stores/trackStore';
-import { defaultTrackState, trackStore } from '../../../stores/trackStore';
-import { trimClipStart } from '../trimClipStart';
 import {
     clearHandlerRegistry,
     registerHandlerMap,
@@ -30,7 +27,11 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type TrackClipStateSnapshot } from '../../../events/arrangementTrackSnapshots';
 import { handleRestoreTrackClipStates } from '../../../handlers/clip/handleRestoreTrackClipStates';
 import { handleTrimClipStart } from '../../../handlers/clip/handleTrimClipStart';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { setClipLoop } from '../../clipLoop/setClipLoop';
+import { trimClipStart } from '../trimClipStart';
+
+import type { Clip, Track } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

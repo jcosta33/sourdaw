@@ -9,8 +9,8 @@ import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioE
 import { automationStore } from '#/modules/Automation/stores';
 import { AUTOMATION_SLEW_ALPHA } from '#/utils/automationSlew';
 
-import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { tempoMapStore } from '../../../../stores/tempoMapStore';
+import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { applyAutomation } from '../applyAutomation';
 
 registerDeviceEnginePorts();

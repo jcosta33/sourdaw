@@ -41,11 +41,10 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
-import type { Track } from '../../../stores/trackStore';
-import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { addClip } from '../../../useCases/clip/addClip';
 import { bounceTrack } from '../../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../../useCases/freezeBounce/cancelFreezeTrack';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { getTrackStoreState } from '../../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../../useCases/importMidiFile';
@@ -57,6 +56,7 @@ import { useTracks } from '../../hooks/useTracks';
 import { TrackContextMenu } from '../TrackContextMenu';
 
 import type { actionHistoryStore } from '#/modules/CrdtDocument/stores';
+import type { Track } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

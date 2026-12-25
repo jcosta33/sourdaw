@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { getNotesForClip, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { createTrack } from '../../../models/Track';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { planStartTrim } from '../planStartTrim';
 import { trimClipStart } from '../trimClipStart';
 import { trimmedLoopOriginBeat } from '../trimmedLoopOriginBeat';

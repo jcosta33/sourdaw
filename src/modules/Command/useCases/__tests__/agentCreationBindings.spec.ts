@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandTrackDefaultsPort } from '../commandTrackDefaultsPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';

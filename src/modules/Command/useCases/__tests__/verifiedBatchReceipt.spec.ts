@@ -5,10 +5,6 @@ import {
     createAutomergeStorage,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
-import { undoStore as undoHistoryStore } from '../../stores/undoStore';
-import { undoStore } from '../../stores/undo-store-facade';
-import { undoTreeStore } from '../../stores/undoTree';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import {
@@ -19,6 +15,10 @@ import {
     fillUndoReplayPreparationPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { createEmptyTree } from '../../models/UndoTree';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { undoStore } from '../../stores/undo-store-facade';
+import { undoStore as undoHistoryStore } from '../../stores/undoStore';
+import { undoTreeStore } from '../../stores/undoTree';
 import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';

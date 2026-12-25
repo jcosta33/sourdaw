@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { defaultTrackState, trackStore } from '../../stores/trackStore';
-
 import { addClip } from '../clip/addClip';
 import { createTrack } from '../createTrack';
 import { getLastClipEndBeat } from '../getLastClipEndBeat';

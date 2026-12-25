@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { Clip } from '../../../stores/trackStore';
-import { defaultTrackState, trackStore } from '../../../stores/trackStore';
-import { splitClip } from '../splitClip';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents } from '#/modules/MIDI/useCases';
 import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore } from '#/modules/Transport/stores';
@@ -11,6 +8,10 @@ import { resolveClipLoopOriginAdvance, resolveLoopAnchoredStartBeat } from '#/ut
 
 import { loopPhaseControllers, loopPhaseNotes, scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { createTrack } from '../../../models/Track';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { splitClip } from '../splitClip';
+
+import type { Clip } from '../../../stores/trackStore';
 
 /**
  * #4988 — the split write law: the right fragment's loop anchor follows its

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore } from '../../../stores/trackStore';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { handleSetClipLoopLength } from '../handleSetClipLoopLength';
 
 const mocks = vi.hoisted(() => ({

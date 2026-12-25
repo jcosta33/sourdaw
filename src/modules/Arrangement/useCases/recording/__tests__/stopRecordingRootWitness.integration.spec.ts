@@ -8,11 +8,6 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { activeRecordingRef } from '../../../stores/activeRecordingRef';
-import { takeLaneStore } from '../../../stores/takeLaneStore';
-import { trackStore } from '../../../stores/trackStore';
-import type { Track } from '../../../stores/trackStore';
-import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
 import {
@@ -27,8 +22,14 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { getTrackState } from '../../../repositories/track/getTrackState';
+import { activeRecordingRef } from '../../../stores/activeRecordingRef';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { startRecording } from '../startRecording';
 import { stopRecording } from '../stopRecording';
+
+import type { Track } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

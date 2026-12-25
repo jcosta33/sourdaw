@@ -27,6 +27,12 @@ describe('module contract barrels', () => {
         });
     });
 
+    describe('Arrangement useCases barrel', () => {
+        it('exposes getMixRecipeCatalog as a function', () => {
+            expect(arrangementUseCases.getMixRecipeCatalog).toBeTypeOf('function');
+        });
+    });
+
     describe('Arrangement stores barrel', () => {
         it('exposes trackStore with the reactive store interface', () => {
             expect(arrangementStores.trackStore).toBeDefined();

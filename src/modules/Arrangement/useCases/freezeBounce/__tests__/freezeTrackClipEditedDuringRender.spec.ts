@@ -31,11 +31,11 @@ import {
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { trackStore } from '../../../stores/trackStore';
-import { createTrack } from '../../createTrack';
-import { addClip } from '../../clip/addClip';
-import { getArrangementHandlers } from '../../getArrangementHandlers';
-import { removeClip } from '../../clip/removeClip';
 import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
+import { removeClip } from '../../clip/removeClip';
+import { createTrack } from '../../createTrack';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { renderTrackOffline } from '../renderOffline';
 

@@ -40,9 +40,6 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
-import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
-import { setMidiInputTrack } from '../setMidiInputTrack';
 import {
     playheadClockRef,
     playheadPositionRef,
@@ -58,7 +55,10 @@ import { recordedControllerTakeState } from '../../../repositories/webMidi/recor
 import { resetInputDeviceControllerState } from '../../../repositories/webMidi/resetInputDeviceControllerState';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes, channelToNote } from '../../../repositories/webMidi/state';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
+import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
+import { setMidiInputTrack } from '../setMidiInputTrack';
 import { subscribeToRecordedControllerTake } from '../subscribeToRecordedControllerTake';
 import { webMidiSubscriptionState } from '../webMidiSubscriptionState';
 

@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { Clip } from '../../../stores/trackStore';
-import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { getNotesForClip, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
 import { createTrack } from '../../../models/Track';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { planMidiSlip } from '../planMidiSlip';
 import { slipClipContent } from '../slipClipContent';
 import { trimClipStart } from '../trimClipStart';
+
+import type { Clip } from '../../../stores/trackStore';
 
 type MidiNote = ReturnType<typeof getNotesForClip>[number];
 

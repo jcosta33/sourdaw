@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { Clip } from '../../../stores/trackStore';
-import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { slipClipContent } from '#/modules/Arrangement/useCases/clipEditing/slipClipContent';
 import { normalizeLegacyLoopAnchorInverse } from '#/modules/Command/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
@@ -11,6 +9,9 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { handleSlipClipContent } from '../../../handlers/clip/handleSlipClipContent';
 import { createTrack } from '../../../models/Track';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+
+import type { Clip } from '../../../stores/trackStore';
 
 /**
  * A looped MIDI clip stores its content offset's phase inside

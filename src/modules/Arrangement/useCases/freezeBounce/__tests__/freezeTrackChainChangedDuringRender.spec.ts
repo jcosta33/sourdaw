@@ -30,9 +30,9 @@ import {
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../arrangementEventBus';
 import { createTrack } from '../../createTrack';
 import { getArrangementHandlers } from '../../getArrangementHandlers';
-import { setArrangementEventBus } from '../../arrangementEventBus';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { cancelFreezeTrack } from '../cancelFreezeTrack';
 import { renderTrackOffline } from '../renderOffline';

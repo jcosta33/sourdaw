@@ -7,8 +7,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '../../../stores/trackStore';
-import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -35,7 +33,9 @@ import {
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { trimClipEnd } from '../../../useCases/clipEditing/trimClipEnd';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 const noActionHistoryMetadataPort = {
     record: () => [],
