@@ -1,7 +1,11 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { captureGestureBeat } from '#/modules/Transport/stores';
-import { positiveLoopModulo, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
-import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import {
+    LOOP_MODULO_NOISE_TOLERANCE,
+    positiveLoopModulo,
+    resolveClipLoopAnchorGeometry,
+    resolveClipLoopOriginAdvance,
+} from '#/utils/clipLoopOrigin';
 
 import { type ClipPlacement, resolveAudibleNoteWindow } from './audibleNoteWindow';
 
@@ -28,39 +32,75 @@ function resolveClipPlacement(clipId: string): ClipPlacement | undefined {
 }
 
 /**
+ * Snap modulo float noise (`0.3 - 0.3` modulo `0.3` landing at `loopLength - 1e-16`)
+ * back to the pass seam using `LOOP_MODULO_NOISE_TOLERANCE`.
+ */
+function snapPhaseToLoopSeam(phase: number, loopLengthBeats: number): number {
+    if (phase <= LOOP_MODULO_NOISE_TOLERANCE || loopLengthBeats - phase <= LOOP_MODULO_NOISE_TOLERANCE) {
+        return 0;
+    }
+    return phase;
+}
+
+/**
  * Convert an arrangement playhead beat into the clip-relative beat the MIDI
  * note transforms expect — MIDI note starts are stored clip-relative, not as
  * arrangement beats. Scheduling projects a stored note onto the loop anchor's
- * pass grid (`resolveClipLoopPassGrid`) with each pass opening at
+ * geometry (`resolveClipLoopAnchorGeometry`) with each pass opening at
  * `firstPassStartBeat + iteration * loopLengthBeats` and rendering stored beats
- * starting at `window.startBeat = midiOffsetBeats - advanceBeats`
- * (`resolveAudibleNoteWindow`); this is that projection's inverse: the
- * playhead's positive phase inside the pass it falls in, restored to stored
- * note coordinates by adding `window.startBeat`.
+ * inside `window = resolveAudibleNoteWindow(placement)`; this is that
+ * projection's inverse, snapping float-modulo seam noise within
+ * `LOOP_MODULO_NOISE_TOLERANCE` and handling sub-tolerance `headOnSeam` trims
+ * via `entryOffsetBeat` so the returned beat matches playback exactly.
  *
- * Returns `undefined` when the playhead sits outside the clip's visible span —
+ * Returns `undefined` when the playhead sits outside the clip's visible span,
+ * any input beat is non-finite, or a looped clip has no finite positive window —
  * a cursor that is not over the clip must not split anything.
  */
 function arrangementPlayheadToClipBeat(playheadBeat: number, placement: ClipPlacement): number | undefined {
+    if (
+        !Number.isFinite(playheadBeat) ||
+        !Number.isFinite(placement.startBeat) ||
+        !Number.isFinite(placement.endBeat)
+    ) {
+        return undefined;
+    }
     if (playheadBeat < placement.startBeat || playheadBeat >= placement.endBeat) {
         return undefined;
     }
     const window = resolveAudibleNoteWindow(placement);
-    if (placement.loopEnabled && window !== undefined) {
-        const expansion = projectClipLoopExpansion({
-            clipDurationBeats: placement.endBeat - placement.startBeat,
-            configuredLoopLengthBeats: placement.configuredLoopLengthBeats,
-            loopEnabled: placement.loopEnabled,
-        });
-        const { firstPassStartBeat } = resolveClipLoopPassGrid({
+    if (placement.loopEnabled) {
+        if (window === undefined) {
+            return undefined;
+        }
+        const loopLengthBeats = window.windowLengthBeats;
+        const advanceBeats = resolveClipLoopOriginAdvance({
             startBeat: placement.startBeat,
-            endBeat: placement.endBeat,
             loopOriginBeat: placement.loopOriginBeat,
-            loopEnabled: placement.loopEnabled,
-            loopLengthBeats: window.windowLengthBeats,
-            iterationCount: expansion.iterationCount,
+            loopEnabled: true,
         });
-        return positiveLoopModulo(playheadBeat - firstPassStartBeat, window.windowLengthBeats) + window.startBeat;
+        if (advanceBeats === 0) {
+            const phase = snapPhaseToLoopSeam(
+                positiveLoopModulo(playheadBeat - placement.startBeat, loopLengthBeats),
+                loopLengthBeats
+            );
+            return phase + placement.midiOffsetBeats;
+        }
+        const anchorGeometry = resolveClipLoopAnchorGeometry({
+            clipStartBeat: placement.startBeat,
+            midiOffsetBeats: placement.midiOffsetBeats,
+            loopLengthBeats,
+            loopAdvanceBeats: advanceBeats,
+        });
+        const phase = snapPhaseToLoopSeam(
+            positiveLoopModulo(playheadBeat - anchorGeometry.firstPassStartBeat, loopLengthBeats),
+            loopLengthBeats
+        );
+        if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
+            const candidate = anchorGeometry.entryOffsetBeat + phase;
+            return candidate >= window.endBeat ? candidate - loopLengthBeats : candidate;
+        }
+        return phase + window.startBeat;
     }
     return playheadBeat - placement.startBeat + placement.midiOffsetBeats;
 }

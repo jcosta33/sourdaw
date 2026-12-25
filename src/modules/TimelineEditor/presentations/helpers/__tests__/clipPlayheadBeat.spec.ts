@@ -7,10 +7,11 @@ import {
     trackStore,
     type TrackStoreState,
 } from '#/modules/Arrangement/stores';
-import { type MidiNote } from '#/modules/MIDI/models/MidiNote';
 import { projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
 import { readClipPlayheadBeat } from '../clipPlayheadBeat';
+
+type MidiNote = Parameters<typeof projectMidiClipPlayback>[0]['notes'][number];
 
 const transportMocks = vi.hoisted(() => ({
     captureGestureBeat: vi.fn<() => number>(() => 0),
@@ -108,9 +109,12 @@ function assertRoundTripPlayback(clip: Clip, playheadBeat: number, clipBeat: num
             loopOriginBeat: clip.loopOriginBeat,
         },
     });
-    const matching = projected.notes.filter((note) => Math.abs(note.startBeat - playheadBeat) < 1e-10);
+    const matching = projected.notes.filter(
+        (note) => note.beatsIntoNote === undefined && Math.abs(note.startBeat - playheadBeat) < 1e-10
+    );
     expect(matching).toHaveLength(1);
     expect(matching[0]?.startBeat).toBeCloseTo(playheadBeat, 10);
+    expect(matching[0]?.beatsIntoNote).toBeUndefined();
 }
 
 describe('readClipPlayheadBeat', () => {
@@ -281,20 +285,26 @@ describe('readClipPlayheadBeat', () => {
         }
     );
 
-    it('decimal float-noise whole-loop trim snaps on seam and matches playback', () => {
-        const clip = seedClip({
-            startBeat: 0.9,
-            endBeat: 2.1,
-            loopEnabled: true,
-            loopLength: 0.3,
-            midiOffsetBeats: 0,
-            loopOriginBeat: 0.3,
-        });
-        transportMocks.captureGestureBeat.mockReturnValue(0.95);
-        const actual = readClipPlayheadBeat(CLIP_ID);
-        expect(actual).toBeCloseTo(-0.55, 10);
-        assertRoundTripPlayback(clip, 0.95, actual!);
-    });
+    it.each([
+        { playheadBeat: 0.95, expected: -0.55 },
+        { playheadBeat: 1.2, expected: -0.6 },
+    ])(
+        'decimal float-noise whole-loop trim snaps on seam: playhead $playheadBeat -> $expected',
+        ({ playheadBeat, expected }) => {
+            const clip = seedClip({
+                startBeat: 0.9,
+                endBeat: 2.1,
+                loopEnabled: true,
+                loopLength: 0.3,
+                midiOffsetBeats: 0,
+                loopOriginBeat: 0.3,
+            });
+            transportMocks.captureGestureBeat.mockReturnValue(playheadBeat);
+            const actual = readClipPlayheadBeat(CLIP_ID);
+            expect(actual).toBeCloseTo(expected, 10);
+            assertRoundTripPlayback(clip, playheadBeat, actual!);
+        }
+    );
 
     it.each([Number.POSITIVE_INFINITY, Number.NaN])(
         'non-finite loopOriginBeat (%s) degrades to unanchored behavior',
@@ -315,9 +325,11 @@ describe('readClipPlayheadBeat', () => {
     );
 
     it.each([
-        { label: 'positive sub-tolerance advance', advanceBeats: 1e-10, playheadBeat: 4.5 },
-        { label: 'negative sub-tolerance advance', advanceBeats: -1e-10, playheadBeat: 4.5 },
-    ])('$label agrees with playback within tolerance', ({ advanceBeats, playheadBeat }) => {
+        { label: 'positive sub-tolerance advance at head', advanceBeats: 1e-10, playheadBeat: 1.0 },
+        { label: 'positive sub-tolerance advance mid-pass', advanceBeats: 1e-10, playheadBeat: 4.5 },
+        { label: 'positive sub-tolerance advance wrapped sliver', advanceBeats: 1e-10, playheadBeat: 4.99999999995 },
+        { label: 'negative sub-tolerance advance mid-pass', advanceBeats: -1e-10, playheadBeat: 4.5 },
+    ])('$label matches playback exactly', ({ advanceBeats, playheadBeat }) => {
         const clip = seedClip({
             startBeat: 1,
             endBeat: 12,
@@ -329,21 +341,44 @@ describe('readClipPlayheadBeat', () => {
         transportMocks.captureGestureBeat.mockReturnValue(playheadBeat);
         const actual = readClipPlayheadBeat(CLIP_ID);
         expect(actual).toBeDefined();
-        const projected = projectMidiClipPlayback({
-            notes: [makeNote(actual!)],
-            controlChanges: [],
-            clip: {
-                id: clip.id,
-                startBeat: clip.startBeat,
-                endBeat: clip.endBeat,
-                midiOffsetBeats: clip.midiOffsetBeats,
-                loopEnabled: clip.loopEnabled,
-                loopLength: clip.loopLength,
-                loopOriginBeat: clip.loopOriginBeat,
-            },
-        });
-        const matching = projected.notes.filter((note) => Math.abs(note.startBeat - playheadBeat) < 1e-9);
-        expect(matching).toHaveLength(1);
-        expect(matching[0]?.startBeat).toBeCloseTo(playheadBeat, 9);
+        assertRoundTripPlayback(clip, playheadBeat, actual!);
     });
+
+    it.each([
+        { label: 'NaN playhead (looped)', loopEnabled: true, endBeat: 12, playheadBeat: Number.NaN },
+        { label: 'NaN playhead (unlooped)', loopEnabled: false, endBeat: 12, playheadBeat: Number.NaN },
+        { label: 'Infinity end (looped)', loopEnabled: true, endBeat: Number.POSITIVE_INFINITY, playheadBeat: 4.5 },
+        { label: 'Infinity end (unlooped)', loopEnabled: false, endBeat: Number.POSITIVE_INFINITY, playheadBeat: 4.5 },
+        { label: 'NaN end (looped)', loopEnabled: true, endBeat: Number.NaN, playheadBeat: 4.5 },
+        { label: 'NaN end (unlooped)', loopEnabled: false, endBeat: Number.NaN, playheadBeat: 4.5 },
+    ])('returns undefined for $label', ({ loopEnabled, endBeat, playheadBeat }) => {
+        seedClip({
+            startBeat: 1,
+            endBeat,
+            loopEnabled,
+            loopLength: 4,
+            midiOffsetBeats: 0,
+            loopOriginBeat: 0,
+        });
+        transportMocks.captureGestureBeat.mockReturnValue(playheadBeat);
+        expect(readClipPlayheadBeat(CLIP_ID)).toBeUndefined();
+    });
+
+    it.each([0, -4, Number.NaN])(
+        'degenerate configured loopLength (%s) falls back to clip duration and round-trips',
+        (loopLength) => {
+            const clip = seedClip({
+                startBeat: 1,
+                endBeat: 12,
+                loopEnabled: true,
+                loopLength,
+                midiOffsetBeats: 1,
+                loopOriginBeat: 0,
+            });
+            transportMocks.captureGestureBeat.mockReturnValue(11.5);
+            const actual = readClipPlayheadBeat(CLIP_ID);
+            expect(actual).toBeCloseTo(0.5, 10);
+            assertRoundTripPlayback(clip, 11.5, actual!);
+        }
+    );
 });
