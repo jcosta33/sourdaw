@@ -1,6 +1,7 @@
 /**
  * The Scene Morph tab: a pad between four sounds. The pad's place is not stored in the patch, so until it is
- * first moved it says nothing about what is heard: the dot is a ring and no shares are shown.
+ * first moved, and once the sound is changed some other way, it says nothing about what is heard: the dot is a
+ * ring and no shares are shown.
  */
 import { type ReactElement, useId, useState } from 'react';
 
@@ -104,7 +105,7 @@ function cornerWeights({ x, y }: MorphPosition): [number, number, number, number
 type CornerProps = {
     className: string;
     name: string;
-    /** Null until the pad has been moved. */
+    /** Null while the pad's place is not in the sound. */
     share: string | null;
     strongest: boolean;
 };
@@ -138,14 +139,14 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
     const descriptionId = useId();
     const [corners] = useState(cornerPatches);
     const morph = useSceneMorph(deviceId, corners);
-    const { position, at } = morph;
+    const { applied, at } = morph;
 
     const names = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
     const weights = cornerWeights(at);
-    const shares = position === null ? null : weights.map(formatPercent);
+    const shares = applied ? weights.map(formatPercent) : null;
     const strongest = Math.max(...weights);
     const sentence = releasedSentence(names, morph.released);
-    const cornerList = position === null ? names.join(', ') : namedShares(names, position);
+    const cornerList = applied ? namedShares(names, at) : names.join(', ');
 
     const pointer = usePadDrag({
         xValue: at.x,
@@ -179,7 +180,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                 style={{ cursor: 'crosshair', touchAction: 'none' }}
                 {...pointer.handlers}
             >
-                <PadArtwork x={at.x} y={at.y} hollow={position === null}>
+                <PadArtwork x={at.x} y={at.y} hollow={!applied}>
                     {names.map((name, index) => (
                         <Corner
                             key={name}
@@ -190,7 +191,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                         />
                     ))}
                 </PadArtwork>
-                <MorphSliders at={at} applied={position !== null} onSet={setByKey} />
+                <MorphSliders at={at} applied={applied} onSet={setByKey} />
                 <span id={descriptionId} hidden>
                     {`From the top left, the corners are ${cornerList}.`}
                 </span>
