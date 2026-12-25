@@ -168,6 +168,12 @@ describe('a relative percent level request', () => {
         ['lower his Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['lower her Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['lower their Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% down', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% up', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% cut', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% boost', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% off', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals so that it is 5% down', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -200,6 +206,27 @@ describe('a relative percent level request', () => {
             { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
             { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
         ]);
+    });
+
+    it.each([
+        ['set master volume 5% down', { name: 'setMasterGain', arguments: { gain: 0.05 } }, 'gain', '5%'],
+        [
+            'send Vocals to Reverb with 10% extra level',
+            { name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.1 } },
+            'level',
+            '10%',
+        ],
+        [
+            'send Vocals to Reverb with 10% additional level',
+            { name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.1 } },
+            'level',
+            '10%',
+        ],
+    ])('refuses "%s" when the change word follows the unit', (prompt, call, argument, raw) => {
+        const result = bridge([call], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: call.name, reason: refusalReason(argument, raw) }]);
     });
 
     it('refuses a send level stated as a percent change', () => {
@@ -461,6 +488,8 @@ describe('an absolute percent level request', () => {
         ['lower Vocals from 80% down to 60%', 0.6],
         ['set Vocals volume from 80% down to 60%', 0.6],
         ['set Vocals volume 80% down to 60%', 0.6],
+        ['set Vocals volume 60% up front', 0.6],
+        ['set Vocals volume 60% cut through the mix', 0.6],
     ])('grounds "%s" as the level it names (%s)', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 

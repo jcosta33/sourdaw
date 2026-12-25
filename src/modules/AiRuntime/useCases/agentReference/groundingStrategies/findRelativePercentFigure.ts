@@ -2,6 +2,7 @@ import { findConnectorBoundNumber } from './findConnectorBoundNumber';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getPercentUnitEnd } from './getPercentUnitEnd';
 import {
+    ABSOLUTE_CONNECTORS,
     LEVEL_LANDING_PHRASES,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
@@ -16,6 +17,7 @@ import {
     REACH_HEDGE_WORDS,
     REACH_OBJECT_WORDS,
     RELATIVE_CONNECTORS,
+    SOURCE_CONNECTORS,
     type PromptNumber,
 } from './levelFigureWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
@@ -50,6 +52,39 @@ const FOLLOWING_WORD_PATTERN = /^\s+([\p{L}]+)/u;
 const MORE_OR_LESS_PATTERN = /^\s+or\s+(?:less|more)\b/iu;
 
 const COMPARATIVE_SUFFIXES: ReadonlySet<string> = new Set([...QUIETER_SUFFIXES, ...LOUDER_SUFFIXES]);
+
+/**
+ * Non-comparative words right after the unit that mark the figure as a change ("5% down",
+ * "10% extra level", "5% cut").
+ */
+const AFTER_UNIT_CHANGE_WORDS: ReadonlySet<string> = new Set([
+    'down',
+    'up',
+    'extra',
+    'additional',
+    'further',
+    'off',
+    'cut',
+    'boost',
+    'drop',
+    'reduction',
+    'decrease',
+    'increase',
+    'attenuation',
+    'dip',
+    'lift',
+]);
+
+/** Connectors that bind the figure as a landing or starting level rather than a change. */
+const LANDING_GOVERNORS: ReadonlySet<string> = new Set([
+    ...ABSOLUTE_CONNECTORS,
+    ...SOURCE_CONNECTORS,
+    'toward',
+    'towards',
+    'near',
+    'nearer',
+    'approaching',
+]);
 
 /** Words that sign the figure that follows them: "minus 5%" lowers by 5. */
 const SIGN_WORDS: ReadonlySet<string> = new Set(['minus', 'plus']);
@@ -91,6 +126,56 @@ function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean 
     }
     const afterWord = rest.slice((match?.[0] ?? '').length);
     return !((word === 'more' || word === 'less') && MORE_OR_LESS_PATTERN.test(afterWord));
+}
+
+/**
+ * Whether a landing or source connector ("to", "at", "from", "toward", "end up") governs the
+ * figure across hedge words only.
+ */
+function isGovernedByLanding(maskedScope: string, number: PromptNumber): boolean {
+    const tokens = readTokensBefore(maskedScope, number);
+    for (let index = tokens.length - 1; index >= 0; index -= 1) {
+        if (endsOnLandingPhrase(tokens, index)) {
+            return true;
+        }
+        const token = tokens[index] ?? '';
+        if (LANDING_GOVERNORS.has(token)) {
+            return true;
+        }
+        if (!REACH_HEDGE_WORDS.has(token)) {
+            return false;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a non-comparative change word follows the unit directly ("5% down", "10% extra").
+ * Figures governed by a landing or source connector are excluded so trailing descriptive phrases
+ * ("to roughly 60% cut through the mix", "to about 60% up in the mix") stay landings, as are
+ * non-delta phrasal continuations ("down to", "up to", "up front", "cut through").
+ */
+function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
+    if (isGovernedByLanding(maskedScope, number)) {
+        return false;
+    }
+    const rest = maskedScope.slice(unitEnd);
+    const match = FOLLOWING_WORD_PATTERN.exec(rest);
+    const word = match?.[1]?.toLowerCase() ?? '';
+    if (!AFTER_UNIT_CHANGE_WORDS.has(word)) {
+        return false;
+    }
+    const afterWord = rest.slice((match?.[0] ?? '').length);
+    if ((word === 'down' || word === 'up') && /^\s+to\b/iu.test(afterWord)) {
+        return false;
+    }
+    if (word === 'up' && /^\s+front\b/iu.test(afterWord)) {
+        return false;
+    }
+    if (word === 'cut' && /^\s+through\b/iu.test(afterWord)) {
+        return false;
+    }
+    return true;
 }
 
 /** A typographic apostrophe reads as the straight one. */
@@ -207,6 +292,7 @@ function isRangeEnd(maskedScope: string, number: PromptNumber): boolean {
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     return (
         isFollowedByComparative(maskedScope, unitEnd) ||
+        isFollowedByChangeWord(maskedScope, number, unitEnd) ||
         number.raw.startsWith('+') ||
         isGovernedByChangeWord(maskedScope, number) ||
         isRangeEnd(maskedScope, number)
@@ -284,10 +370,11 @@ function statesLevelChange(maskedScope: string, number: PromptNumber, unitEnd: n
  * "minus"/"plus" across hedge words only. Any other word or any punctuation mark ends the reach,
  * and so does a landing phrase ("end up", "set up"). A figure outside the reach falls back to the
  * plain reading, which treats it as the level. A quieter or louder word right after the unit
- * ("5% quieter"), or a leading `+`, states a change on its own, and a pan figure sharing the
- * scope is not a level and never counts. A scope that already states a percent landing ("lower
- * Vocals 80% to 60%", "set Vocals to 60% (20% lower)") yields `null`, since the landing is the
- * level the request asks for.
+ * ("5% quieter"), a non-comparative change word right after the unit when no landing or source
+ * connector governs the figure ("5% down", "10% extra"), or a leading `+`, states a change on its
+ * own, and a pan figure sharing the scope is not a level and never counts. A scope that already
+ * states a percent landing ("lower Vocals 80% to 60%", "set Vocals to 60% (20% lower)") yields
+ * `null`, since the landing is the level the request asks for.
  */
 export function findRelativePercentFigure(
     maskedScope: string,
