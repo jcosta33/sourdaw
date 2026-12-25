@@ -16,6 +16,7 @@ import { evaluateMetricGoalAdmission } from './evaluateMetricGoalAdmission';
 import { getProviderRouteView } from './getProviderRouteView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { OBJECTIVE_METRIC_LABELS, OBJECTIVE_METRIC_UNITS } from './objectiveMetricProjection';
+import { readConfirmationAdoptedRecipes } from './readConfirmationAdoptedRecipes';
 import { readVibeBatchSkipAvailability } from './readVibeBatchSkipAvailability';
 import { readVibeBriefReadingAvailability } from './readVibeBriefReadingAvailability';
 import { validateAgentRiskApproval } from './validateAgentRiskApproval';
@@ -525,14 +526,10 @@ export function getAgentApprovalView(input: GetAgentApprovalViewInput): AgentApp
     if (!confirmation) {
         return null;
     }
-    const { adoptedRecipes, agentApproval, batchPosition, commandBatch, measuredPreview, semanticDiff } =
-        confirmation.approvalSnapshot;
+    const { agentApproval, batchPosition, commandBatch, measuredPreview, semanticDiff } = confirmation.approvalSnapshot;
     const freshness = getFreshness(confirmation);
     const routeView = getProviderRouteView({ runId: confirmation.runId });
-    const recipes = Array.from(adoptedRecipes ?? []);
-    if (measuredPreview?.revision === confirmation.projectRevision && measuredPreview.recipeSource !== undefined) {
-        recipes.push(measuredPreview.recipeSource);
-    }
+    const recipes = readConfirmationAdoptedRecipes(confirmation);
     let metricEvaluation: MetricGoalEvaluation = {
         status: 'blocked',
         failure: 'missing',
