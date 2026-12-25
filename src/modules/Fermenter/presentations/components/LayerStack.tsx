@@ -93,8 +93,11 @@ const LayerRow = ({
                     <span className="sr-only">, not in use</span>
                 </span>
             )}
+            {/* Keyed, so that a row whose button changes gets a new one: a reused element would keep the focus
+                and hand the pressed key to the other action. */}
             {action === null ? null : (
                 <ActionButton
+                    key={action}
                     action={action}
                     number={number}
                     buttonRef={focus.actionRef(action)}
