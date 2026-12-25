@@ -1,4 +1,4 @@
-import { FERMENTER_PARAMS } from '../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../models/FermenterParams';
 
 /** Where a knob returns to on a reset, from the parameter's one definition. */
 export function fermenterParamDefault(paramId: string): number {

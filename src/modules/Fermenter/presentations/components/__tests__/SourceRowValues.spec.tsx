@@ -5,7 +5,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_PATCH, FERMENTER_PARAMS, type FermenterPatch } from '../../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
+import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPatch';
 import { SourceRow } from '../SourceRow';
 
 const NOT_SQUARE = "Only the Analog engine's square wave uses Width.";

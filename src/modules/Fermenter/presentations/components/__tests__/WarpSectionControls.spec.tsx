@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-import { AUDIO_MOD_TARGET_NAMES, FERMENTER_PARAMS, WARP_MODE_NAMES } from '../../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
+import { AUDIO_MOD_TARGET_NAMES, WARP_MODE_NAMES } from '../../../models/FermenterPatch';
 import { WarpSection } from '../WarpSection';
 
 // The suite's tooltip stub prints every reason at rest; these cases are about when it shows.

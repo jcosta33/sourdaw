@@ -2,9 +2,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentProps, type ReactElement } from 'react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
 import {
     DEFAULT_PATCH,
-    FERMENTER_PARAMS,
     MACRO_LABELS,
     type FermenterMacroMapping,
     type FermenterMacroTarget,

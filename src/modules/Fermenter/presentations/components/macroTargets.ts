@@ -2,9 +2,9 @@
  * The macro target list: which parameters can be targets, what a new target starts as, and every macro's
  * targets.
  */
+import { FERMENTER_PARAMS } from '../../models/FermenterParams';
 import {
     DEFAULT_MACRO_MAPPINGS,
-    FERMENTER_PARAMS,
     MACRO_LABELS,
     type FermenterMacroMapping,
     type FermenterMacroTarget,
