@@ -130,10 +130,14 @@ const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceCol
     // never extrapolate from DC bin 0 on coarser FFTs.
     const lowBin = Math.floor(MIN_DISPLAY_HZ / hzPerBin);
     if (lowBin >= 1 && lowBin + 1 < binCount && lowBin * hzPerBin < MIN_DISPLAY_HZ) {
-        const lowDb = clampDb(spectrum.bins[lowBin]!);
-        const highDb = clampDb(spectrum.bins[lowBin + 1]!);
-        const fraction = (MIN_DISPLAY_HZ - lowBin * hzPerBin) / hzPerBin;
-        plotPoint(MIN_DISPLAY_HZ, lowDb + fraction * (highDb - lowDb));
+        const low = spectrum.bins[lowBin];
+        const high = spectrum.bins[lowBin + 1];
+        if (low !== undefined && high !== undefined) {
+            const lowDb = clampDb(low);
+            const highDb = clampDb(high);
+            const fraction = (MIN_DISPLAY_HZ - lowBin * hzPerBin) / hzPerBin;
+            plotPoint(MIN_DISPLAY_HZ, lowDb + fraction * (highDb - lowDb));
+        }
     }
 
     for (let index = 1; index < binCount; index++) {
@@ -141,7 +145,11 @@ const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceCol
         if (freq < MIN_DISPLAY_HZ || freq > MAX_DISPLAY_HZ) {
             continue;
         }
-        plotPoint(freq, spectrum.bins[index]!);
+        const value = spectrum.bins[index];
+        if (value === undefined) {
+            continue;
+        }
+        plotPoint(freq, value);
     }
 
     ctx.strokeStyle = traceColor;
@@ -180,9 +188,10 @@ export const SpectrumAnalyzer = ({
         let rafId = 0;
 
         const draw = (): void => {
-            const analyser = trackId
-                ? (getTrackSpectrumAnalyser(trackId) ?? getMasterSpectrumAnalyser())
-                : getMasterSpectrumAnalyser();
+            let analyser = getMasterSpectrumAnalyser();
+            if (trackId) {
+                analyser = getTrackSpectrumAnalyser(trackId) ?? analyser;
+            }
 
             const fftSize = analyser.frequencyBinCount;
             if (spectrum.bins.length !== fftSize) {

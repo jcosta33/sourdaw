@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 import { createSpectrumAnalyser } from './createSpectrumAnalyser';
 
 import type { TrackChannelStrip } from '../../models/AudioEngineState';
@@ -20,6 +22,36 @@ export type TrackSpectrumTapsPorts = Readonly<{
     getTrackStrip: (trackId: string) => TrackChannelStrip | undefined;
 }>;
 
+function disconnectTap(source: AnalyserNode, analyser: AnalyserNode): void {
+    try {
+        source.disconnect(analyser);
+    } catch (error) {
+        logger.warn(`Could not disconnect track spectrum tap: ${String(error)}`);
+    }
+    try {
+        analyser.disconnect();
+    } catch (error) {
+        logger.warn(`Could not disconnect track spectrum tap: ${String(error)}`);
+    }
+}
+
+function connectTap(source: AnalyserNode, analyser: AnalyserNode, sink: GainNode): void {
+    try {
+        source.connect(analyser);
+        analyser.connect(sink);
+    } catch (error) {
+        disconnectTap(source, analyser);
+        throw error;
+    }
+}
+
+function contextsMatch(context: AudioContext, source: AnalyserNode, sink: GainNode | null): boolean {
+    if (sink === null) {
+        return true;
+    }
+    return source.context === context && sink.context === context;
+}
+
 /**
  * Lazily attaches one high-resolution spectrum analyser per viewed track,
  * keeping each track's own 256-point meter analyser untouched.
@@ -33,16 +65,7 @@ export function createTrackSpectrumTaps({ lifecycle, getTrackStrip }: TrackSpect
             return;
         }
         taps.delete(trackId);
-        try {
-            entry.source.disconnect(entry.analyser);
-        } catch {
-            // already disconnected
-        }
-        try {
-            entry.analyser.disconnect();
-        } catch {
-            // already disconnected
-        }
+        disconnectTap(entry.source, entry.analyser);
     }
 
     function get(trackId: string): AnalyserNode | null {
@@ -53,39 +76,23 @@ export function createTrackSpectrumTaps({ lifecycle, getTrackStrip }: TrackSpect
         }
 
         const context = lifecycle.context();
-        const fallback = lifecycle.isFallback();
-        const sink = fallback ? null : lifecycle.master().stereoTapSink;
-        if (!fallback && (strip.analyserNode.context !== context || sink?.context !== context)) {
+        const sink = lifecycle.isFallback() ? null : lifecycle.master().stereoTapSink;
+        if (!contextsMatch(context, strip.analyserNode, sink)) {
             remove(trackId);
             return null;
         }
 
         const existing = taps.get(trackId);
-        if (existing && existing.source === strip.analyserNode && existing.context === context) {
-            return existing.analyser;
-        }
         if (existing) {
+            if (existing.source === strip.analyserNode && existing.context === context) {
+                return existing.analyser;
+            }
             remove(trackId);
         }
 
         const analyser = createSpectrumAnalyser(context);
         if (sink) {
-            try {
-                strip.analyserNode.connect(analyser);
-                analyser.connect(sink);
-            } catch (error) {
-                try {
-                    strip.analyserNode.disconnect(analyser);
-                } catch {
-                    // never connected or already disconnected
-                }
-                try {
-                    analyser.disconnect();
-                } catch {
-                    // never connected or already disconnected
-                }
-                throw error;
-            }
+            connectTap(strip.analyserNode, analyser, sink);
         }
         taps.set(trackId, { source: strip.analyserNode, context, analyser });
         return analyser;

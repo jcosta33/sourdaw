@@ -163,9 +163,10 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
         ctx.fillRect(0, 0, width, height);
 
         const draw = (): void => {
-            const analyser = trackId
-                ? (getTrackSpectrumAnalyser(trackId) ?? getMasterSpectrumAnalyser())
-                : getMasterSpectrumAnalyser();
+            let analyser = getMasterSpectrumAnalyser();
+            if (trackId) {
+                analyser = getTrackSpectrumAnalyser(trackId) ?? analyser;
+            }
 
             const binCount = analyser.frequencyBinCount;
             const sampleRate = analyser.context.sampleRate;

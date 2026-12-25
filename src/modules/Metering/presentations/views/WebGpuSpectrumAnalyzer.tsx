@@ -32,9 +32,10 @@ export const WebGpuSpectrumAnalyzer = ({
         }
 
         let disposed = false;
-        const analyser = trackId
-            ? (getTrackSpectrumAnalyser(trackId) ?? getMasterSpectrumAnalyser())
-            : getMasterSpectrumAnalyser();
+        let analyser = getMasterSpectrumAnalyser();
+        if (trackId) {
+            analyser = getTrackSpectrumAnalyser(trackId) ?? analyser;
+        }
         const numBins = analyser.frequencyBinCount;
         const sampleRate = getAudioSampleRate();
 
