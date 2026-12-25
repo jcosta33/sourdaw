@@ -104,10 +104,13 @@ describe('GlutenLevelHistory', () => {
         render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
 
         // jsdom lays nothing out: the classes that place and clip the drawing's two parts are what can be read.
-        const drawing = screen.getByRole('img', { name: NAME });
+        const picture = screen.getByRole('img', { name: NAME });
+        expect(picture).toHaveClass('inset-0');
+        expect(picture).not.toHaveClass('inset-px');
+        const drawing = picture.firstElementChild;
         expect(drawing).toHaveClass('inset-px', 'overflow-hidden');
-        expect(drawing.querySelectorAll('svg')).toHaveLength(2);
-        expect(drawing.parentElement?.querySelectorAll('svg')).toHaveLength(2);
+        expect(drawing?.querySelectorAll('svg')).toHaveLength(2);
+        expect(picture.parentElement?.querySelectorAll('svg')).toHaveLength(2);
     });
 
     it('gives the "Reduction" label a ground of its own, except under forced colours', () => {

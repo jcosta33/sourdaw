@@ -29,58 +29,56 @@ const LevelDrawing = ({
     reductionFillRef,
     reductionLineRef,
 }: ReturnType<typeof useLevelHistory>): ReactElement => (
-    <div
-        role="img"
-        aria-label="Level before and after, with reduction below"
-        // The box's edge is an inset shadow, which anything drawn over it hides. The paths begin left of the drawing.
-        className="absolute inset-px overflow-hidden"
-    >
-        <svg
-            viewBox={`0 ${-WAVE_MARGIN} ${HISTORY_WIDTH} ${DIVIDER_Y + 2 * WAVE_MARGIN}`}
-            preserveAspectRatio="none"
-            className="absolute inset-x-0 top-6 block h-[calc(69%-24px)] w-full"
-        >
-            <path
-                ref={beforeRef}
-                data-slot="history-before"
-                className="fill-screen-before forced-colors:fill-[CanvasText] forced-colors:[fill-opacity:0.3]"
-            />
-            <path
-                ref={afterRef}
-                data-slot="history-after"
-                fillOpacity={0.3}
-                strokeWidth={1.1}
-                vectorEffect="non-scaling-stroke"
-                className="fill-device-gluten stroke-device-gluten forced-colors:fill-none forced-colors:stroke-[CanvasText]"
-            />
-        </svg>
-        {/* The divider lies on the top edge, so its stroke may reach above it. */}
-        <svg
-            viewBox={`0 ${DIVIDER_Y} ${HISTORY_WIDTH} ${HISTORY_HEIGHT - DIVIDER_Y}`}
-            preserveAspectRatio="none"
-            className="absolute inset-x-0 top-[69%] block h-[31%] w-full overflow-visible"
-        >
-            <path
-                d={`M0 ${DIVIDER_Y}H${HISTORY_WIDTH}`}
-                fill="none"
-                vectorEffect="non-scaling-stroke"
-                className="stroke-screen-grid forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]"
-            />
-            <path
-                ref={reductionFillRef}
-                data-slot="history-reduction-fill"
-                fillOpacity={0.13}
-                className="fill-screen-reduction forced-colors:fill-none"
-            />
-            <path
-                ref={reductionLineRef}
-                data-slot="history-reduction-line"
-                fill="none"
-                strokeWidth={1.5}
-                vectorEffect="non-scaling-stroke"
-                className="stroke-screen-reduction forced-colors:stroke-[CanvasText]"
-            />
-        </svg>
+    <div role="img" aria-label="Level before and after, with reduction below" className="absolute inset-0">
+        {/* The box's edge is an inset shadow, which anything drawn over it hides. The paths begin left of the drawing. */}
+        <div className="absolute inset-px overflow-hidden">
+            <svg
+                viewBox={`0 ${-WAVE_MARGIN} ${HISTORY_WIDTH} ${DIVIDER_Y + 2 * WAVE_MARGIN}`}
+                preserveAspectRatio="none"
+                className="absolute inset-x-0 top-6 block h-[calc(69%-24px)] w-full"
+            >
+                <path
+                    ref={beforeRef}
+                    data-slot="history-before"
+                    className="fill-screen-before forced-colors:fill-[CanvasText] forced-colors:[fill-opacity:0.3]"
+                />
+                <path
+                    ref={afterRef}
+                    data-slot="history-after"
+                    fillOpacity={0.3}
+                    strokeWidth={1.1}
+                    vectorEffect="non-scaling-stroke"
+                    className="fill-device-gluten stroke-device-gluten forced-colors:fill-none forced-colors:stroke-[CanvasText]"
+                />
+            </svg>
+            {/* The divider lies on the top edge, so its stroke may reach above it. */}
+            <svg
+                viewBox={`0 ${DIVIDER_Y} ${HISTORY_WIDTH} ${HISTORY_HEIGHT - DIVIDER_Y}`}
+                preserveAspectRatio="none"
+                className="absolute inset-x-0 top-[69%] block h-[31%] w-full overflow-visible"
+            >
+                <path
+                    d={`M0 ${DIVIDER_Y}H${HISTORY_WIDTH}`}
+                    fill="none"
+                    vectorEffect="non-scaling-stroke"
+                    className="stroke-screen-grid forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]"
+                />
+                <path
+                    ref={reductionFillRef}
+                    data-slot="history-reduction-fill"
+                    fillOpacity={0.13}
+                    className="fill-screen-reduction forced-colors:fill-none"
+                />
+                <path
+                    ref={reductionLineRef}
+                    data-slot="history-reduction-line"
+                    fill="none"
+                    strokeWidth={1.5}
+                    vectorEffect="non-scaling-stroke"
+                    className="stroke-screen-reduction forced-colors:stroke-[CanvasText]"
+                />
+            </svg>
+        </div>
     </div>
 );
 
