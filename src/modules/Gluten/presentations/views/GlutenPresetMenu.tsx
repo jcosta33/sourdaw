@@ -267,11 +267,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                         role="group"
                         aria-label="Factory presets"
                         data-preset-list
-                        // Under a heading, the list also takes back the key row's own bottom padding.
-                        className={cn(
-                            'relative -mr-2 min-h-0 overflow-y-auto [scrollbar-gutter:stable]',
-                            category === 'all' && '-mt-0.5'
-                        )}
+                        className="relative -mr-2 min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
                     >
                         <div className="flex w-[min(100%,100cqi)] flex-col">
                             {groups.map((group) =>

@@ -322,11 +322,6 @@ describe('the Gluten preset list', () => {
 
         expect(firstGroup).toHaveClass('group/preset-group');
         expect(within(factoryPresets(list)).getByText('bus')).toHaveClass('group-first/preset-group:pt-0');
-        expect(factoryPresets(list)).toHaveClass('-mt-0.5');
-
-        fireEvent.click(category(list, 'vocal'));
-
-        expect(factoryPresets(list)).not.toHaveClass('-mt-0.5');
     });
 
     it('drops the heading of a group the search leaves empty', () => {
