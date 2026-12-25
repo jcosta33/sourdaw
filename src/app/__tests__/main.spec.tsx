@@ -657,6 +657,23 @@ describe('app main composition', () => {
         );
     });
 
+    it('imports the application modules while the application fonts are still loading', async () => {
+        Reflect.set(window, 'sourdaw', {});
+        mocks.resolveAppComposition.mockReturnValue('application');
+        const fontGate = deferredGate();
+        mocks.loadAppFonts.mockReturnValueOnce(fontGate.promise);
+
+        const mainImport = import('../main');
+
+        await vi.waitFor(() => expect(mocks.loadApp).toHaveBeenCalledOnce());
+        expect(mocks.render).not.toHaveBeenCalled();
+
+        fontGate.release();
+        await mainImport;
+        await vi.waitFor(() => expect(mocks.render).toHaveBeenCalled());
+        expectFirstPaintRendered();
+    });
+
     it('still renders the first paint and logs when the application fonts fail to load', async () => {
         Reflect.set(window, 'sourdaw', {});
         mocks.resolveAppComposition.mockReturnValue('application');

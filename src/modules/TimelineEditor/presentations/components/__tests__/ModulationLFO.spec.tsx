@@ -68,6 +68,8 @@ describe('ModulationLFO', () => {
         const roundRectSpy = vi.spyOn(ctx, 'roundRect');
         const fillTextSpy = vi.spyOn(ctx, 'fillText');
         const strokeSpy = vi.spyOn(ctx, 'stroke');
+        // Each glyph measures 2px wide, so the right-aligned run is placed glyph by glyph from x=16.
+        const measureSpy = vi.spyOn(ctx, 'measureText').mockImplementation(() => ({ width: 2 }) as TextMetrics);
 
         const draw = callbacks.at(0);
         if (!draw) {
@@ -80,13 +82,11 @@ describe('ModulationLFO', () => {
         // The rate is drawn glyph by glyph so its digits are tabular; the glyphs spell the same label.
         expect(fillTextSpy.mock.calls.map(([text]) => text)).toEqual(['2', '.', '5', ' ', 'H', 'z']);
         expect(fillTextSpy.mock.calls.every(([, , y]) => y === 17)).toBe(true);
-        // The run is right-aligned to end 4px inside the 20px width, so it starts at 16 minus its measured width.
-        // The canvas stub measures every glyph at width 0, so each glyph lands at x=16.
-        const labelWidth = [...'2.5 Hz'].reduce((sum, glyph) => sum + ctx.measureText(glyph).width, 0);
-        const labelStartX = 20 - 4 - labelWidth;
-        expect(fillTextSpy.mock.calls.every(([, x]) => x === labelStartX)).toBe(true);
+        // Right-aligned at x=16 (20px width less the 4px inset); six 2px glyphs step left from there.
+        expect(fillTextSpy.mock.calls.map(([, x]) => x)).toEqual([4, 6, 8, 10, 12, 14]);
         // Background fill, center line, waveform stroke, waveform fill: the path is stroked at least twice.
         expect(strokeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+        measureSpy.mockRestore();
     });
 
     it('draws its rate label in the app mono font at its size weight', () => {

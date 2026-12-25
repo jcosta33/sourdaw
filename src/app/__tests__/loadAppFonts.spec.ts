@@ -127,6 +127,29 @@ describe('loadAppFonts', () => {
         }
     });
 
+    it('keeps the other faces and the warm-up when one font load throws synchronously', async () => {
+        vi.useFakeTimers();
+        const throwingFont = "400 13px 'Made Up Mono Variable'";
+        const load = vi.fn<FontLoad>((font) => {
+            if (font === throwingFont) {
+                throw new TypeError('invalid font');
+            }
+            return Promise.resolve([]);
+        });
+        stubFontsLoad(load);
+
+        await expect(loadAppFonts()).resolves.toBeUndefined();
+        await vi.advanceTimersByTimeAsync(0);
+
+        const requested = load.mock.calls.map(([font]) => font);
+        expect(requested).toEqual(expect.arrayContaining(FIRST_SCREEN_LOADS));
+        expect(loggerError).toHaveBeenCalledTimes(1);
+        const warmUp = load.mock.calls.filter(([, sample]) => sample !== undefined);
+        expect(warmUp.map(([font, sample]) => [font, sample])).toEqual(
+            WARM_UP_LOADS.map((font) => [font, WARM_UP_SAMPLE])
+        );
+    });
+
     it('requests the sans warm-up faces with the sample text after the first screen', async () => {
         vi.useFakeTimers();
         const load = vi.fn<FontLoad>(() => Promise.resolve([]));

@@ -27,13 +27,13 @@ const firstScreenFamilies = (): string[] => {
 const firstScreenFontLoads = (): string[] =>
     firstScreenFamilies().flatMap((family) => FIRST_SCREEN_WEIGHTS.map((weight) => `${weight} 13px ${family}`));
 
-const settleFontLoad = (font: string, sample?: string): Promise<void> =>
-    document.fonts.load(font, sample).then(
-        () => undefined,
-        (error: unknown) => {
-            logger.error(new Error(`Application font failed to load: ${font}`, { cause: error }));
-        }
-    );
+const settleFontLoad = async (font: string, sample?: string): Promise<void> => {
+    try {
+        await document.fonts.load(font, sample);
+    } catch (error: unknown) {
+        logger.error(new Error(`Application font failed to load: ${font}`, { cause: error }));
+    }
+};
 
 /**
  * Fetches the other-alphabet and musical-sign faces in the background, never awaited. It runs as a
