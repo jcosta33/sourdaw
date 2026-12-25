@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { SECTION_COLORS } from '../../../models/ColorPalette';
@@ -902,7 +902,7 @@ describe('ArrangementBar', () => {
             renderSections([intro]);
 
             expect(screen.getByRole('button', { name: /^Intro/ })).toHaveClass(
-                ...FORCED_EDGE_CLASS_NAME.split(' '),
+                ...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '),
                 'forced-colors:-outline-offset-1'
             );
         });

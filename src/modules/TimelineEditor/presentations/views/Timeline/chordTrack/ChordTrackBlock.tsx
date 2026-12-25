@@ -6,7 +6,7 @@ import { Button } from '#/components/ui/button';
 import { useFontRevision } from '#/components/useFontRevision';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 
 import { fitChordLabel, getChordEventName, measureChordLabel } from './chordLabel';
@@ -90,7 +90,7 @@ const ChordTrackBlock = ({
             // reaches past it.
             className={cn(
                 'absolute top-px bottom-px flex items-start justify-center overflow-hidden rounded-[2px] bg-timeline-chord-chip p-0 text-center text-text-secondary cursor-grab hover:brightness-110 active:cursor-grabbing outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring forced-colors:-outline-offset-1',
-                FORCED_EDGE_CLASS_NAME
+                FILLED_SHAPE_EDGE_CLASS_NAME
             )}
             style={{ left: x, width: chipWidth }}
             aria-disabled={pending}

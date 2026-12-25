@@ -24,7 +24,7 @@ import { useStore } from '#/infra/store/useStore';
 import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
@@ -223,7 +223,7 @@ export const ScratchPadView = ({
                                             'min-w-[64px] px-2 py-1',
                                             SIGNAL_TINT_CLASS,
                                             SIGNAL_TOP_LINE_CLASS,
-                                            FORCED_EDGE_CLASS_NAME
+                                            FILLED_SHAPE_EDGE_CLASS_NAME
                                         )}
                                         style={{
                                             ...signalColorStyle(color),

@@ -20,7 +20,7 @@ import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 import {
     SIGNAL_TEXT_CLASS,
@@ -648,7 +648,7 @@ const AdjustmentLayerRow = ({
                             data-full-range=""
                             className={cn(
                                 'pointer-events-none absolute top-px bottom-px rounded-sm forced-colors:-outline-offset-1',
-                                FORCED_EDGE_CLASS_NAME,
+                                FILLED_SHAPE_EDGE_CLASS_NAME,
                                 SIGNAL_TINT_CLASS,
                                 SIGNAL_TOP_LINE_CLASS
                             )}

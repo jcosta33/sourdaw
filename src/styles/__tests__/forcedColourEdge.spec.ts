@@ -10,7 +10,7 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
@@ -24,7 +24,11 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
 });
 
 // The kit button drops its outline at rest and hides it on focus, and the edge and the box have to beat both.
-const css = compiler.build(['outline-none', 'focus-visible:outline-hidden', ...FORCED_EDGE_CLASS_NAME.split(' ')]);
+const css = compiler.build([
+    'outline-none',
+    'focus-visible:outline-hidden',
+    ...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '),
+]);
 
 /** Where the rule for an escaped selector stands, and what it declares before anything nested in it. */
 function ruleOf(selector: string): { position: number; body: string } {
