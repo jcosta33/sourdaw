@@ -687,7 +687,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                             flow={flow}
                                         />
                                     </MacroReachContext>
-                                    <TransformPad key={remountKey} deviceId={deviceId} hidden={section !== 'scene'} />
+                                    <TransformPad key={`${deviceId}:${patchOwner}`} deviceId={deviceId} hidden={section !== 'scene'} />
                                 </div>
                             </section>
 

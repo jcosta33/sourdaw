@@ -958,10 +958,13 @@ Each other selected specification runs in exactly one shard.
 
 No hosted Linux route runs those three files as the runner account. That account holds same-UID
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
-there and each cleanup case reports a leak. The nightly unit shards are the only hosted unit route
-and use this fresh-account helper. The review tooling script suite excludes the three files: guard
-sources are not review tooling, so a head that changes them takes the broad profile; Nightly then
-runs its isolated unit shards.
+there and each cleanup case reports a leak. The nightly unit shards are the only hosted Linux unit
+route and use this fresh-account helper. To exercise the Darwin-only `lsof` and file-use census
+cases directly, `guard-storage-macos` runs the whole `scripts/__tests__/resourceGuardStorage.spec.ts`
+on `macos-latest` with `VITEST_MAX_WORKERS: 1` in pull-request validation when its closure, test
+configuration or workflow definitions change, and unconditionally in Nightly. The review tooling
+script suite excludes the three files: guard sources are not review tooling, so a head that changes
+them takes the broad profile; Nightly then runs its isolated unit shards and `guard-storage-macos`.
 
 Before install or Vitest concurrency, mandatory native verification starts a nondumpable same-UID
 Python consumer with cwd and an open file in owned storage. It requires denied cwd inspection and
@@ -1199,8 +1202,8 @@ loops, loudness normalisation on the written file, and headers, channel layout a
 ### Nightly parity with PR validation
 
 Nightly carries the non-diff-specific proofs that pull-request validation also runs, with the
-same commands: the complete `native-linux` and `native-windows-crate` jobs, the macOS
-native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
+same commands: the complete `native-linux` and `native-windows-crate` jobs, `guard-storage-macos`,
+the macOS native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
 Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts`. A scheduled checkout's
 `origin/main` equals `HEAD`, so an `origin/main` merge base would compare `HEAD` with itself.
 Nightly static's `Resolve the Nightly size baseline base` step keeps the `origin/main` merge base
@@ -1209,9 +1212,9 @@ against `origin/main`; only when that merge base equals `HEAD` does it fall back
 immediately prior main revision (the first parent, `HEAD^1`). It verifies the chosen base is a
 strict ancestor of `HEAD` and passes it as `SOURDAW_SIZE_BASELINE_BASE`. The size-baseline,
 quality-budget and native-exception comparisons all use that explicit base. Pull-request
-validation keeps the default per-PR `origin/main` merge-base comparison. The two new native legs
-join `nightly-report` needs but never `deploy-web` needs, because they validate the desktop shell
-rather than the web artifact.
+validation keeps the default per-PR `origin/main` merge-base comparison. The two new native legs and `guard-storage-macos` join `nightly-report` needs but never
+`deploy-web` needs, because they validate the desktop shell and guard tooling rather than the web
+artifact.
 
 The pull-request-only checks stay PR-only because they judge the pull request's base, head or
 payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), native transport mutation

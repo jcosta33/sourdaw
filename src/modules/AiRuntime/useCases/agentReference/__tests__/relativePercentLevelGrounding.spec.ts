@@ -137,8 +137,7 @@ describe('a relative percent level request', () => {
         ['lower the Vocals level 5% at about 60% width', 'track-vocals', 0.05, '5%'],
         ['lower the Vocals level 5% at around 60% wet', 'track-vocals', 0.05, '5%'],
         ['lower Vocals level 5% at about 60% of the song', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals level 5% to about 60%', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals volume 80% to about 60%', 'track-vocals', 0.6, '80%'],
+        ['lower Vocals by 5% to about 60%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by 3 to 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by 5% to 10%', 'track-vocals', 0.1, '5%'],
         ['lower Vocals by 5% at 60% width', 'track-vocals', 0.6, '5%'],
@@ -168,6 +167,18 @@ describe('a relative percent level request', () => {
         ['lower his Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['lower her Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['lower their Vocals 5%', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% down', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% down to make room', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% up', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% cut', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% boost', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% off', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals so that it is 5% down', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals to 5% down', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals to about 5% down', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume should end up 5% down', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume to 10% extra', 'track-vocals', 0.1, '10%'],
+        ['set Vocals volume to an additional 5% cut', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -200,6 +211,27 @@ describe('a relative percent level request', () => {
             { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
             { index: 1, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
         ]);
+    });
+
+    it.each([
+        ['set master volume 5% down', { name: 'setMasterGain', arguments: { gain: 0.05 } }, 'gain', '5%'],
+        [
+            'send Vocals to Reverb with 10% extra level',
+            { name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.1 } },
+            'level',
+            '10%',
+        ],
+        [
+            'send Vocals to Reverb with 10% additional level',
+            { name: 'addSend', arguments: { trackId: 'track-vocals', busId: 'bus-reverb', level: 0.1 } },
+            'level',
+            '10%',
+        ],
+    ])('refuses "%s" when the change word follows the unit', (prompt, call, argument, raw) => {
+        const result = bridge([call], prompt);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: call.name, reason: refusalReason(argument, raw) }]);
     });
 
     it('refuses a send level stated as a percent change', () => {
@@ -250,7 +282,11 @@ describe('a percent request whose scope states a landing', () => {
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
     });
 
-    it.each([['lower Vocals 80% to 60%', 0.8]])('rejects "%s" with %s as main does', (prompt, gain) => {
+    it.each([
+        ['lower Vocals 80% to 60%', 0.8],
+        ['lower Vocals volume 80% to about 60%', 0.8],
+        ['lower Vocals level 5% to about 60%', 0.05],
+    ])('rejects "%s" with %s as main does', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
         expect(result.actions).toEqual([]);
@@ -316,17 +352,17 @@ describe('a percent pan request', () => {
         expect(result.actions).toEqual([{ type: 'setTrackPan', payload: { trackId: 'track-vocals', pan } }]);
     });
 
-    // Main's binder takes the last connector-bound figure (30%) as the level, the known class tracked
-    // on #8580. The rejection is main's own mismatch, never the relative-percent refusal, which shows
-    // the pan range is not read as a change.
-    it('rejects a level beside a pan range with main mismatch, not the relative percent refusal', () => {
-        const result = bridge(setTrackGain('track-vocals', 0.6), 'set Vocals volume to 60% panned 20 to 30% right');
+    it('grounds a level beside a pan range and refuses the pan figure as a level', () => {
+        const accepted = bridge(setTrackGain('track-vocals', 0.6), 'set Vocals volume to 60% panned 20 to 30% right');
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
 
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
+        const refused = bridge(setTrackGain('track-vocals', 0.3), 'set Vocals volume to 60% panned 20 to 30% right');
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toEqual([
             { index: 0, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
         ]);
-        expect(result.rejections[0]?.reason).not.toContain('percent change names no single level');
+        expect(refused.rejections[0]?.reason).not.toContain('percent change names no single level');
     });
 
     it('leaves a pan call without a pan verb ungrounded, as it was', () => {
@@ -461,6 +497,11 @@ describe('an absolute percent level request', () => {
         ['lower Vocals from 80% down to 60%', 0.6],
         ['set Vocals volume from 80% down to 60%', 0.6],
         ['set Vocals volume 80% down to 60%', 0.6],
+        ['set Vocals volume 60% up front', 0.6],
+        ['set Vocals volume 60% up-front', 0.6],
+        ['set Vocals volume 60% up in the mix', 0.6],
+        ['set Vocals volume 60% cut through the mix', 0.6],
+        ['set Vocals volume 60% cut-through', 0.6],
     ])('grounds "%s" as the level it names (%s)', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
@@ -469,6 +510,7 @@ describe('an absolute percent level request', () => {
     });
 
     it.each([
+        ['lower Vocals volume 80% to about 60%', 'track-vocals', 0.6],
         ['lower Vocals to about 60%', 'track-vocals', 0.6],
         ['lower Vocals to exactly 60%', 'track-vocals', 0.6],
         ['lower Vocals to roughly 60%', 'track-vocals', 0.6],
