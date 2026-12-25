@@ -11,7 +11,6 @@ import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { filterPresets, type PresetFilter, type SoundPreset } from '../hooks/usePresetFilter';
 
@@ -94,7 +93,7 @@ function SearchRow({
                     value={search}
                     onChange={(event) => onSearch(event.target.value)}
                     placeholder="Search presets"
-                    className={cn('h-7 py-0 pr-2 pl-7 text-xs', FORCED_EDGE_CLASS_NAME)}
+                    className="h-7 py-0 pr-2 pl-7 text-xs"
                 />
             </div>
             <p className="shrink-0 text-xs text-text-tertiary tabular-nums">
