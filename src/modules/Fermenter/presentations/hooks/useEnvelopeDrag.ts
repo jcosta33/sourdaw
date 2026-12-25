@@ -2,6 +2,8 @@
  * Dragging a handle of the chosen envelope: across moves the stage's time exactly as turning its knob does,
  * and up or down on the handle between decay and sustain sets the sustain.
  */
+import { type PointerEvent } from 'react';
+
 import { knobFraction } from '#/components/daw/knobArc';
 
 import { ENVELOPE_TIME_RANGES, type EnvelopeSettings, type EnvelopeStage } from '../../models/FermenterEnvelopeShape';
@@ -19,11 +21,15 @@ import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from '.
 const STAGES: readonly EnvelopeStage[] = ['attack', 'decay', 'sustain', 'release'];
 
 type EnvelopeDragOptions = {
+    /** Which envelope is chosen: the one `settings`, `onChange` and `readStage` are of. */
+    envelope: string;
     settings: EnvelopeSettings;
     onChange: (stage: EnvelopeStage, value: number) => void;
     /** A stage of the same envelope as the store holds it. */
     readStage: (stage: EnvelopeStage) => number;
 };
+
+type EnvelopeWriter = Pick<EnvelopeDragOptions, 'envelope' | 'onChange'>;
 
 const clampShare = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -56,8 +62,8 @@ function draggedSettings(
     return { ...held, [handle]: time, sustain };
 }
 
-export function useEnvelopeDrag({ settings, onChange, readStage }: EnvelopeDragOptions): PictureDragHandlers {
-    return usePictureDrag((event, bounds): PictureGesture<EnvelopeSettings> | null => {
+export function useEnvelopeDrag({ envelope, settings, onChange, readStage }: EnvelopeDragOptions): PictureDragHandlers {
+    const begin = (event: PointerEvent, bounds: DOMRect): PictureGesture<EnvelopeSettings, EnvelopeWriter> | null => {
         const plot = envelopePlot(bounds.width, bounds.height);
         const geometry = envelopeGeometry(settings, plot);
         const handle = envelopeHandleAt(geometry, plot, event.clientX - bounds.left, event.clientY - bounds.top);
@@ -74,13 +80,17 @@ export function useEnvelopeDrag({ settings, onChange, readStage }: EnvelopeDragO
                 sustain: readStage('sustain'),
                 release: readStage('release'),
             }),
-            send: (next, sent) => {
+            send: (next, sent, latest) => {
+                // The latest writer is of the envelope chosen now; the drag stays with the pressed one.
+                const write = latest.envelope === envelope ? latest.onChange : onChange;
                 for (const stage of STAGES) {
                     if (next[stage] !== sent[stage]) {
-                        onChange(stage, next[stage]);
+                        write(stage, next[stage]);
                     }
                 }
             },
         };
-    });
+    };
+
+    return usePictureDrag(begin, { envelope, onChange });
 }
