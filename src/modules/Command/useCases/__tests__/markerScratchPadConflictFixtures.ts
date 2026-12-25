@@ -172,7 +172,7 @@ export const MARKER_SCRATCH_PAD_CONFLICT_FIXTURES: readonly Slice1DivergedFixtur
         { sections: [SECTION_A, SECTION_C, SECTION_B] },
         {
             type: 'reorderSection',
-            payload: { sectionId: SECTION_A.id, direction: 'right', expectedNeighborId: SECTION_B.id },
+            payload: { sectionId: SECTION_A.id, direction: 'right', expectedNeighborId: SECTION_C.id },
         }
     ),
     createMarkerScratchPadFixture(
