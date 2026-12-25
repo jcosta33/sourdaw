@@ -63,15 +63,12 @@ function fileNameAnySeparator(path: string): string | undefined {
 
 function manifestPathsMatch(actual: string, expected: string, platform: NodeJS.Platform): boolean {
     if (existsSync(actual) && existsSync(expected)) {
-        try {
-            const actualCanonical = realpathSync.native(actual);
-            const expectedCanonical = realpathSync.native(expected);
-            return platform === 'win32'
-                ? actualCanonical.toLowerCase() === expectedCanonical.toLowerCase()
-                : actualCanonical === expectedCanonical;
-        } catch {
-            // Fall through to lexical resolution when realpath fails.
+        const actualCanonical = realpathSync.native(actual);
+        const expectedCanonical = realpathSync.native(expected);
+        if (platform === 'win32') {
+            return actualCanonical.toLowerCase() === expectedCanonical.toLowerCase();
         }
+        return actualCanonical === expectedCanonical;
     }
     if (platform === 'win32') {
         return win32.resolve(actual).toLowerCase() === win32.resolve(expected).toLowerCase();
