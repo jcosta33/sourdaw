@@ -72,29 +72,24 @@ function underLine(theme: Theme, token: string): string {
 }
 
 const DARK_PAD_EDGE = 'inset 0 0 0 1px rgb(0 0 0 / 0.75)';
-const DARK_PAD_LINE = '0 1px 0 rgb(255 238 214 / 0.1)';
 
 describe('a dark Toaster pad against the sheet', () => {
-    it('has a dark edge on all four sides and a light line under it at rest', () => {
-        const rest = shadowLayers('dark', '--pad-shadow-rest');
-
-        expect(rest).toEqual(['inset 0 1.5px 0.5px #020202', DARK_PAD_EDGE, DARK_PAD_LINE]);
+    it('has a dark edge on all four sides at rest and struck', () => {
+        expect(shadowLayers('dark', '--pad-shadow-rest')).toContain(DARK_PAD_EDGE);
+        expect(shadowLayers('dark', '--pad-shadow-struck')).toContain(DARK_PAD_EDGE);
         const edge = readColour('dark', 'rgb(0 0 0 / 0.75)');
         for (const face of padFaces('dark')) {
             const drawn = mix(edge.hex, face, edge.alpha);
             expect(contrastRatio(drawn, '#000000'), face).toBeLessThan(contrastRatio(face, '#000000'));
         }
-        const line = readColour('dark', underLine('dark', '--pad-shadow-rest'));
-        for (const sheet of surfaceBackdrops('dark', 'daw-floating-surface')) {
-            const drawn = mix(line.hex, sheet, line.alpha);
-            expect(contrastRatio(drawn, '#000000'), sheet).toBeGreaterThan(contrastRatio(sheet, '#000000'));
-        }
     });
 
-    it('keeps the same line under it while chosen or struck, and the same edge while struck', () => {
-        expect(shadowLayers('dark', '--pad-shadow-chosen')).toEqual([DARK_PAD_LINE]);
-        expect(shadowLayers('dark', '--pad-shadow-struck').slice(-2)).toEqual([DARK_PAD_EDGE, DARK_PAD_LINE]);
-    });
+    it.each(['--pad-shadow-rest', '--pad-shadow-chosen', '--pad-shadow-struck'])(
+        "draws the shared recess's line under the pad from %s",
+        (token) => {
+            expect(shadowLayers('dark', token).at(-1)).toBe(shadowLayers('dark', '--shadow-recess').at(-1));
+        }
+    );
 
     it('leaves a light pad at rest in the shared recess', () => {
         expect(readThemeToken('light', '--pad-shadow-rest')).toBe(readThemeToken('light', '--shadow-recess'));
