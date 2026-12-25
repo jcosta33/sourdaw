@@ -14,6 +14,7 @@ const appFontsFile = resolve(process.cwd(), APP_FONTS_PATH);
 
 const WOFF2_SIGNATURE = 'wOF2';
 const LATIN_UPRIGHT_FILE = /-latin-\d+-normal\.woff2$/u;
+const BARLOW_FILE = /\/@fontsource\/barlow\/files\//u;
 const UPRIGHT_WEIGHTS = [300, 400, 500] as const;
 const LATIN_CODEPOINTS = [0x41, 0x30] as const;
 const COVERED_CODEPOINTS = [0x391, 0x411, 0x266d] as const;
@@ -81,6 +82,8 @@ const appFamily = tokenFirstFamily('--font-sans');
 const uprightFacesOf = (family: string): readonly FontFace[] =>
     faces.filter((face) => face.family === family && face.style === 'normal');
 
+const isBarlowFile = (face: FontFace): boolean => face.sources.some((source) => BARLOW_FILE.test(source));
+
 describe('app fonts', () => {
     it('loads appFonts.css from main.css', () => {
         expect(mainStylesheet).toMatch(/@import\s+'\.\/appFonts\.css';/u);
@@ -126,7 +129,10 @@ describe('app fonts', () => {
 
     it('covers the upright weights 300, 400 and 500 of the app family', () => {
         for (const weight of UPRIGHT_WEIGHTS) {
-            const covered = uprightFacesOf(appFamily).some((face) => includesWeight(face, weight));
+            // Inter's variable faces also carry the Barlow family name, so only Barlow files count as Barlow weights.
+            const covered = uprightFacesOf(appFamily).some(
+                (face) => isBarlowFile(face) && includesWeight(face, weight)
+            );
             expect(covered, `no upright ${weight} face`).toBe(true);
         }
     });
