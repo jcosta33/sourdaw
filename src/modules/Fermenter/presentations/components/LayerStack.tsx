@@ -38,13 +38,7 @@ type ActionButtonProps = {
 };
 
 const ActionButton = ({ action, number, buttonRef, onClick }: ActionButtonProps): ReactElement => (
-    <Button
-        ref={buttonRef}
-        type="button"
-        size="panel-sm"
-        className="self-center"
-        onClick={onClick}
-    >
+    <Button ref={buttonRef} type="button" size="panel-sm" className="self-center" onClick={onClick}>
         {action === 'add' ? 'Add layer' : `Remove layer ${number}`}
     </Button>
 );
@@ -60,16 +54,7 @@ type LayerRowProps = {
     onAction: (action: LayerAction) => void;
 };
 
-const LayerRow = ({
-    index,
-    inUse,
-    chosen,
-    engine,
-    action,
-    focus,
-    onChoose,
-    onAction,
-}: LayerRowProps): ReactElement => {
+const LayerRow = ({ index, inUse, chosen, engine, action, focus, onChoose, onAction }: LayerRowProps): ReactElement => {
     const number = index + 1;
 
     return (
