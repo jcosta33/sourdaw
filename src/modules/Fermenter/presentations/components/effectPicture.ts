@@ -19,18 +19,28 @@ import {
 import { type EffectPictureShapes, type PicturePoint } from '../renderers/drawEffectPicture';
 import { filterAxisFrequency, filterAxisShare } from '../renderers/drawFilterCurve';
 
-import { formatCompression, formatDuration, formatPercent, formatRate, formatTenth } from './knobValueText';
+import {
+    formatCompression,
+    formatDecibels,
+    formatDuration,
+    formatPercent,
+    formatRate,
+    formatTenth,
+    formatThreshold,
+} from './knobValueText';
 
 export type PicturedEffect = 'voice' | 'distortion' | 'compressor' | 'delay' | 'chorus' | 'phaser';
 
 export type AxisLabel = { text: string; share: number };
 
+/** A word at the top right: in the device colour where it names the line drawn in it. */
+export type PictureWord = { text: string; accent: boolean };
+
 export type EffectPicture = {
     shapes: EffectPictureShapes;
     /** The canvas's accessible name. */
     name: string;
-    /** The words at the top right of the picture. */
-    summary: string;
+    words: readonly PictureWord[];
     labels: readonly AxisLabel[];
 };
 
@@ -42,7 +52,7 @@ export function isPicturedEffect(effect: FermenterEffect): effect is PicturedEff
 const CURVE_HEIGHT = 1.5;
 /** The compressor's picture spans this many dB below full scale, both ways. */
 export const COMPRESSOR_RANGE_DB = 60;
-/** The delay's and the chorus's pictures span this long. */
+/** The delay's picture spans this long. */
 export const DELAY_SPAN_MS = 2000;
 const CHORUS_SPAN_SECONDS = 2;
 const CHORUS_TOP_MS = 16;
@@ -51,16 +61,21 @@ const PHASER_FOOT_DB = -36;
 
 const span = (count: number): number[] => Array.from({ length: count + 1 }, (_, at) => at / count);
 
+const plainWords = (text: string): PictureWord[] => [{ text, accent: false }];
+
 const curvePoint = (input: number, output: number): PicturePoint => ({
     x: (input + 1) / 2,
     y: (output + CURVE_HEIGHT) / (2 * CURVE_HEIGHT),
 });
 
+/** The effect's curve over the straight line of the untouched signal. */
 function curveShapes(law: (input: number) => number): EffectPictureShapes {
     return {
         grid: { across: [0.5], up: [0.5] },
-        reference: [curvePoint(-1, -1), curvePoint(1, 1)],
-        lines: [{ points: span(96).map((share) => curvePoint(share * 2 - 1, law(share * 2 - 1))), quiet: false }],
+        lines: [
+            { points: [curvePoint(-1, -1), curvePoint(1, 1)], reference: true },
+            { points: span(96).map((share) => curvePoint(share * 2 - 1, law(share * 2 - 1))), reference: false },
+        ],
         pulses: [],
         dot: null,
     };
@@ -75,7 +90,7 @@ function voicePicture(values: FermenterEffectValues): EffectPicture {
     return {
         shapes: curveShapes((input) => voiceDriveOutput(input, values)),
         name: `Voice drive curve, ${on ? drive : 'off'}`,
-        summary: on ? drive : 'Off',
+        words: plainWords(on ? drive : 'Off'),
         labels: CURVE_LABELS,
     };
 }
@@ -87,7 +102,7 @@ function distortionPicture(values: FermenterEffectValues): EffectPicture {
     return {
         shapes: curveShapes((input) => distortionOutput(input, values)),
         name: `Distortion curve, ${on ? settings : 'off'}`,
-        summary: on ? settings : 'Off',
+        words: plainWords(on ? settings : 'Off'),
         labels: CURVE_LABELS,
     };
 }
@@ -100,8 +115,8 @@ function compressorPicture(values: FermenterEffectValues): EffectPicture {
         x: compressorShare(db),
         y: compressorShare(compressorLevelDb(db, values)),
     });
-    const settings = `threshold ${values.compThreshold} dB, ratio ${formatCompression(values.compRatio)}`;
-    const makeup = `makeup +${compressorMakeupDb(values).toFixed(1)} dB`;
+    const settings = `threshold ${formatThreshold(values.compThreshold)}, ratio ${formatCompression(values.compRatio)}`;
+    const makeup = `makeup ${formatDecibels(compressorMakeupDb(values))}`;
     // The knee stands on a column of its own, so the corner is drawn sharp.
     const inputs = [...span(60).map((share) => (share - 1) * COMPRESSOR_RANGE_DB), values.compThreshold].sort(
         (left, right) => left - right
@@ -110,18 +125,23 @@ function compressorPicture(values: FermenterEffectValues): EffectPicture {
     return {
         shapes: {
             grid: { across: [1 / 3, 2 / 3], up: [1 / 3, 2 / 3] },
-            reference: [
-                { x: 0, y: 0 },
-                { x: 1, y: 1 },
+            lines: [
+                {
+                    points: [
+                        { x: 0, y: 0 },
+                        { x: 1, y: 1 },
+                    ],
+                    reference: true,
+                },
+                { points: inputs.map(point), reference: false },
             ],
-            lines: [{ points: inputs.map(point), quiet: false }],
             pulses: [],
             dot: point(values.compThreshold),
         },
         name: on
             ? `Compressor curve, ${settings}, mix ${formatPercent(values.compMix)}, ${makeup}`
             : 'Compressor curve, off',
-        summary: on ? `${settings}, ${makeup}` : 'Off',
+        words: plainWords(on ? `${settings}, ${makeup}` : 'Off'),
         labels: [{ text: 'Input, -60 to 0 dB', share: 0.5 }],
     };
 }
@@ -133,13 +153,12 @@ function delayPicture(values: FermenterEffectValues): EffectPicture {
     return {
         shapes: {
             grid: { across: [0.25, 0.5, 0.75], up: [0.5] },
-            reference: null,
             lines: [],
             pulses: delayPulses(values, DELAY_SPAN_MS).map(({ ms, level }) => ({ x: ms / DELAY_SPAN_MS, y: level })),
             dot: null,
         },
         name: on ? `Delay repeats, ${settings}, mix ${formatPercent(values.delayMix)}` : 'Delay repeats, off',
-        summary: on ? settings : 'Off',
+        words: plainWords(on ? settings : 'Off'),
         labels: [
             { text: '500 ms', share: 0.25 },
             { text: '1 s', share: 0.5 },
@@ -156,21 +175,25 @@ function chorusPicture(values: FermenterEffectValues): EffectPicture {
             y: chorusDelayMs(share * CHORUS_SPAN_SECONDS, side, values) / CHORUS_TOP_MS,
         }));
     const settings = `rate ${formatRate(values.chorusRate)}, depth ${formatPercent(values.chorusDepth)}`;
+    const sides: PictureWord[] = [
+        { text: 'Left', accent: true },
+        { text: 'Right', accent: false },
+    ];
 
     return {
         shapes: {
             grid: { across: [0.5], up: [5 / CHORUS_TOP_MS, 10 / CHORUS_TOP_MS, 15 / CHORUS_TOP_MS] },
-            reference: null,
             lines: [
-                { points: sweep('right'), quiet: true },
-                { points: sweep('left'), quiet: false },
+                { points: sweep('right'), reference: true },
+                { points: sweep('left'), reference: false },
             ],
             pulses: [],
             dot: null,
         },
-        name: on ? `Chorus sweep, ${settings}, mix ${formatPercent(values.chorusMix)}` : 'Chorus sweep, off',
-        // The two sides differ by colour, so the words say which is which.
-        summary: on ? 'Delay, right side in grey' : 'Off',
+        name: on
+            ? `Chorus sweep of the left and right delay, ${settings}, mix ${formatPercent(values.chorusMix)}`
+            : 'Chorus sweep, off',
+        words: on ? sides : plainWords('Off'),
         labels: [{ text: '1 s', share: 0.5 }],
     };
 }
@@ -188,13 +211,12 @@ function phaserPicture(values: FermenterEffectValues): EffectPicture {
     return {
         shapes: {
             grid: { across: [100, 1000, 10_000].map(filterAxisShare), up: [phaserShare(0)] },
-            reference: null,
-            lines: [{ points, quiet: false }],
+            lines: [{ points, reference: false }],
             pulses: [],
             dot: null,
         },
         name: on ? `Phaser response at mid-sweep, ${settings}` : 'Phaser response at mid-sweep, off',
-        summary: on ? 'At mid-sweep' : 'Off',
+        words: plainWords(on ? 'At mid-sweep' : 'Off'),
         labels: [
             { text: '100 Hz', share: filterAxisShare(100) },
             { text: '1 kHz', share: filterAxisShare(1000) },

@@ -1,19 +1,33 @@
 /**
- * The life of a drag on one of the panel's pictures: capture, moves, release, and putting things back on Escape
- * or a lost pointer. What a drag changes is the caller's.
+ * The life of a drag on a tab's picture: it starts from the values held at the press, so a press alone moves
+ * nothing, and Escape, a cancelled or lost pointer and the picture going away end it. What a press takes and
+ * what a movement means are the picture's own.
  */
 import { type PointerEvent, useLayoutEffect, useRef } from 'react';
 
 import { watchDragEscape } from './watchDragEscape';
 
-export type PicturePointer = { clientX: number; clientY: number };
+export type PictureGesture<Values> = {
+    held: Values;
+    /** The values with the pointer this far from the press, in CSS pixels; `up` counts upwards. */
+    valuesAt: (across: number, up: number) => Values;
+    /** Writes what differs between the two. It keeps to the device the drag started on. */
+    send: (next: Values, sent: Values) => void;
+};
 
-export type PicturePress = PicturePointer & { left: number; top: number; width: number; height: number };
+/** Takes a press, or answers `null` where the press is on nothing that can be dragged. */
+export type BeginPictureGesture<Values> = (
+    event: PointerEvent<HTMLElement>,
+    bounds: DOMRect
+) => PictureGesture<Values> | null;
 
-export type PictureDragMoves = {
-    moveTo: (pointer: PicturePointer) => void;
-    /** Puts back what the drag started from. */
-    cancel: () => void;
+type Drag<Values> = {
+    pointerId: number;
+    pointerX: number;
+    pointerY: number;
+    gesture: PictureGesture<Values>;
+    sent: Values;
+    stopWatching: () => void;
 };
 
 export type PictureDragHandlers = {
@@ -24,36 +38,56 @@ export type PictureDragHandlers = {
     onLostPointerCapture: (event: PointerEvent<HTMLElement>) => void;
 };
 
-type Drag = {
-    pointerId: number;
-    press: PicturePointer;
-    /** A press alone changes nothing. */
-    moved: boolean;
-    moves: PictureDragMoves;
-    stopWatching: () => void;
-};
-
-function follow(drag: Drag, { clientX, clientY }: PicturePointer): void {
-    drag.moved ||= clientX !== drag.press.clientX || clientY !== drag.press.clientY;
-    if (drag.moved) {
-        drag.moves.moveTo({ clientX, clientY });
-    }
+function send<Values>(drag: Drag<Values>, next: Values): void {
+    drag.gesture.send(next, drag.sent);
+    drag.sent = next;
 }
 
-/** `begin` is asked at each press, so a drag keeps the values and writers it started with. */
-export function usePictureDrag(begin: (press: PicturePress) => PictureDragMoves | null): PictureDragHandlers {
-    const dragRef = useRef<Drag | null>(null);
+function follow<Values>(drag: Drag<Values>, event: PointerEvent<HTMLElement>): void {
+    send(drag, drag.gesture.valuesAt(event.clientX - drag.pointerX, drag.pointerY - event.clientY));
+}
+
+/** Captures the pointer on the picture and notes where the drag starts from. */
+function beginDrag<Values>(
+    event: PointerEvent<HTMLElement>,
+    gesture: PictureGesture<Values>,
+    onEscape: () => void
+): Drag<Values> {
+    const target = event.currentTarget;
+    const pointerId = event.pointerId;
+    target.setPointerCapture(pointerId);
+    const stopWatching = watchDragEscape(() => {
+        onEscape();
+        target.releasePointerCapture(pointerId);
+    });
+
+    return {
+        pointerId,
+        pointerX: event.clientX,
+        pointerY: event.clientY,
+        gesture,
+        sent: gesture.held,
+        stopWatching,
+    };
+}
+
+export function usePictureDrag<Values>(begin: BeginPictureGesture<Values>): PictureDragHandlers {
+    const dragRef = useRef<Drag<Values> | null>(null);
 
     /** Ends the drag, and gives it back to the caller. */
-    function release(): Drag | null {
+    function release(): Drag<Values> | null {
         const drag = dragRef.current;
         dragRef.current = null;
         drag?.stopWatching();
         return drag;
     }
 
+    /** Ends the drag and puts back the values it started from. */
     function cancel(): void {
-        release()?.moves.cancel();
+        const drag = release();
+        if (drag) {
+            send(drag, drag.gesture.held);
+        }
     }
 
     // A drag still live when the picture goes away ends without writing, since the device may by then belong to
@@ -68,25 +102,18 @@ export function usePictureDrag(begin: (press: PicturePress) => PictureDragMoves 
     );
 
     function onPointerDown(event: PointerEvent<HTMLElement>): void {
-        const target = event.currentTarget;
-        const { left, top, width, height } = target.getBoundingClientRect();
-        if (event.button !== 0 || dragRef.current !== null || !(width > 0) || !(height > 0)) {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.button !== 0 || dragRef.current !== null || !(bounds.width > 0) || !(bounds.height > 0)) {
             return;
         }
-        const { pointerId, clientX, clientY } = event;
-        const moves = begin({ clientX, clientY, left, top, width, height });
-        if (!moves) {
+        const gesture = begin(event, bounds);
+        if (!gesture) {
             return;
         }
         // Focus stays where it is, and no text is selected while the pointer moves.
         event.preventDefault();
 
-        target.setPointerCapture(pointerId);
-        const stopWatching = watchDragEscape(() => {
-            cancel();
-            target.releasePointerCapture(pointerId);
-        });
-        dragRef.current = { pointerId, press: { clientX, clientY }, moved: false, moves, stopWatching };
+        dragRef.current = beginDrag(event, gesture, cancel);
     }
 
     function onPointerMove(event: PointerEvent<HTMLElement>): void {

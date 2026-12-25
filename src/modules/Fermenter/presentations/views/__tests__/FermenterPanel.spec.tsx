@@ -287,7 +287,7 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'AMP' })
+                within(screen.getByRole('tabpanel', { name: 'Envelopes' })).getByRole('button', { name: 'Amp' })
             ).toBeInTheDocument();
         });
 
@@ -623,8 +623,8 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ lfoShape: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /envelopes/i }));
-            // LFO_SHAPE_NAMES sliced to 3 chars: 'Sin','Tri','Saw','Squ'. Click 'Tri' (index 1).
-            fireEvent.click(screen.getByText('Tri'));
+            // LFO_SHAPE_NAMES[1] = 'Triangle'.
+            fireEvent.click(screen.getByRole('button', { name: 'Triangle' }));
             expectRouted('lfoShape', 1);
         });
     });

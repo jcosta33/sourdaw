@@ -1,42 +1,56 @@
 /**
- * Keeps an effect picture's canvas current. It draws at most once a frame, only while the picture can be seen,
- * and only when its shapes, the size or the theme have changed.
+ * Keeps a tab picture's canvas current. It draws at most once a frame, only while the picture can be seen, and
+ * only when what it shows, its size or the theme has changed.
  */
 import { type RefObject, useEffect, useRef } from 'react';
 
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import {
-    drawEffectPicture,
-    effectPlot,
-    type EffectPictureColors,
-    type EffectPictureShapes,
-} from '../renderers/drawEffectPicture';
-
 import { FORCED_COLORS_QUERY, watchCanvasSurroundings } from './watchCanvasSurroundings';
 
-type EffectPictureOptions = {
-    canvasRef: RefObject<HTMLCanvasElement | null>;
-    /** The labels across the top of the picture, which the plot starts below. */
-    headerRef: RefObject<HTMLElement | null>;
-    shapes: EffectPictureShapes;
-    visible: boolean;
+export type PictureFrame = {
+    /** The picture's size in CSS pixels. */
+    width: number;
+    height: number;
+    pixelRatio: number;
+    accent: string;
+    reference: string;
+    grid: string;
+    fill: boolean;
+    /** How far down the labels over the picture end, where the caller names them. */
+    headerFoot?: number;
 };
 
-function readColors(): EffectPictureColors {
+type CanvasPictureOptions<Scene> = {
+    canvasRef: RefObject<HTMLCanvasElement | null>;
+    /** Labels across the top that can take a second line, which the drawing has to stay below. */
+    headerRef?: RefObject<HTMLElement | null>;
+    visible: boolean;
+    /** What the picture shows. It has to survive `JSON.stringify`, which tells whether it changed. */
+    scene: Scene;
+    draw: (context: CanvasRenderingContext2D, scene: Scene, frame: PictureFrame) => void;
+};
+
+function readColors(): Pick<PictureFrame, 'accent' | 'reference' | 'grid' | 'fill'> {
     if (window.matchMedia(FORCED_COLORS_QUERY).matches) {
-        return { stroke: 'CanvasText', quiet: 'GrayText', reference: 'GrayText', grid: 'GrayText' };
+        return { accent: 'CanvasText', reference: 'GrayText', grid: 'GrayText', fill: false };
     }
     return {
-        stroke: resolveToken('--color-device-fermenter', 'CanvasText'),
-        quiet: resolveToken('--color-screen-label', 'GrayText'),
+        accent: resolveToken('--color-device-fermenter', 'CanvasText'),
         reference: resolveToken('--color-screen-reference', 'GrayText'),
         grid: resolveToken('--color-screen-grid', 'GrayText'),
+        fill: true,
     };
 }
 
-export function useEffectPicture({ canvasRef, headerRef, shapes, visible }: EffectPictureOptions): void {
-    const shapesRef = useRef(shapes);
+export function useCanvasPicture<Scene>({
+    canvasRef,
+    headerRef,
+    visible,
+    scene,
+    draw,
+}: CanvasPictureOptions<Scene>): void {
+    const sceneRef = useRef(scene);
     const requestRef = useRef<(() => void) | null>(null);
 
     useEffect(() => {
@@ -57,12 +71,12 @@ export function useEffectPicture({ canvasRef, headerRef, shapes, visible }: Effe
                 return;
             }
 
-            const header = headerRef.current;
-            const plot = effectPlot(height, header ? header.offsetTop + header.offsetHeight : 0);
             const pixelRatio = window.devicePixelRatio || 1;
-            const colors = readColors();
-            const current = shapesRef.current;
-            const picture = JSON.stringify([width, height, plot.top, pixelRatio, colors, current]);
+            const header = headerRef?.current;
+            const headerFoot = header ? header.offsetTop + header.offsetHeight : undefined;
+            const surroundings = { width, height, pixelRatio, headerFoot, ...readColors() };
+            const current = sceneRef.current;
+            const picture = JSON.stringify([surroundings, current]);
             if (picture === drawn) {
                 return;
             }
@@ -76,7 +90,7 @@ export function useEffectPicture({ canvasRef, headerRef, shapes, visible }: Effe
                 target.height = pixelHeight;
             }
 
-            drawEffectPicture(surface, { width, height, pixelRatio, plot, shapes: current, colors });
+            draw(surface, current, surroundings);
         }
 
         const request = (): void => {
@@ -93,10 +107,10 @@ export function useEffectPicture({ canvasRef, headerRef, shapes, visible }: Effe
                 cancelAnimationFrame(frame);
             }
         };
-    }, [canvasRef, headerRef, visible]);
+    }, [canvasRef, headerRef, visible, draw]);
 
     useEffect(() => {
-        shapesRef.current = shapes;
+        sceneRef.current = scene;
         requestRef.current?.();
-    }, [shapes]);
+    });
 }

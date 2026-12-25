@@ -1,0 +1,224 @@
+/**
+ * A drag on the envelope picture through the panel: it writes what the knobs write, like them adds nothing to
+ * the undo history, and ends when the tab is left or another device takes the dragged one's place.
+ */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
+import {
+    clampDeviceParameterValue,
+    createTrack,
+    getArrangementHandlers,
+    persistDevicePatch,
+} from '#/modules/Arrangement/useCases';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearUndoHistory } from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    mutateCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
+
+import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
+import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
+import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
+import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
+import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
+import { FermenterPanel } from '../FermenterPanel';
+
+const DEVICE = 'fermenter-envelope-drag';
+
+const projectValues = () => trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
+
+// The default amp envelope's decay handle on a 500 by 200 picture, and a move a tenth of its sweep to the
+// right and a tenth of the level up.
+const PRESS = { clientX: 131, clientY: 74, pointerId: 1 };
+const MOVE = { clientX: 144.328, clientY: 58.8, pointerId: 1 };
+const DRAGGED = { ampDecay: 0.469, ampSustain: 0.8 };
+
+describe('Fermenter envelope picture drag', () => {
+    let originalScrollIntoView: PropertyDescriptor | undefined;
+
+    beforeEach(async () => {
+        originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('Fermenter envelope drag');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getFermenterHandlers());
+        clearUndoHistory();
+        projectStore.set({ ...defaultProjectStoreState, loading: false });
+        trackStore.set({
+            tracks: [
+                {
+                    ...createTrack({ id: 'track', name: 'Track', kind: 'midi' }),
+                    devices: [
+                        {
+                            id: DEVICE,
+                            type: 'fermenter',
+                            name: 'Fermenter',
+                            bypassed: false,
+                            parameterValues: { ampDecay: 0.2 },
+                        },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track',
+            ghostClips: [],
+        });
+        fermenterStore.set({});
+        setFermenterDependencies({
+            clampDeviceParameterValue,
+            persistDevicePatch,
+            resolveEligibleDeviceWriteTarget,
+            updateDeviceParam: vi.fn(),
+            getAllTracks: () => trackStore.value?.tracks ?? [],
+        });
+        flushAutomergeStorageWrites();
+    });
+
+    afterEach(() => {
+        cleanup();
+        if (originalScrollIntoView) {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+        } else {
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        }
+        fermenterPatchBatcher.cancel(DEVICE);
+        clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        removeCrdtDoc('root');
+        configureAutomergeStoragePort(null);
+        fermenterStore.set({});
+        fermenterDependenciesHolder.current = null;
+    });
+
+    function startDrag(): HTMLElement {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <FermenterPanel deviceId={DEVICE} />
+            </QueryClientProvider>
+        );
+        fireEvent.click(screen.getByRole('tab', { name: 'Envelopes' }));
+        const picture = screen.getByRole('img', { name: /^Envelopes,/u });
+        picture.getBoundingClientRect = () => new DOMRect(0, 0, 500, 200);
+        fireEvent.pointerDown(picture, PRESS);
+        fireEvent.pointerMove(picture, MOVE);
+        return picture;
+    }
+
+    async function expectValues({ ampDecay, ampSustain }: typeof DRAGGED): Promise<void> {
+        await waitFor(() => {
+            expect(projectValues()?.ampDecay).toBe(ampDecay);
+            expect(projectValues()?.ampSustain).toBe(ampSustain);
+            expect(getFermenterState(DEVICE).patch).toMatchObject({ ampDecay, ampSustain });
+        });
+    }
+
+    it('writes decay and sustain to the project without an undo entry', async () => {
+        const historyDepth = undoStore.value?.past.length ?? 0;
+        const picture = startDrag();
+        await expectValues(DRAGGED);
+
+        fireEvent.pointerUp(picture, MOVE);
+
+        await expectValues(DRAGGED);
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+    });
+
+    /** Puts a device of another making under the same id, holding its own envelope values. */
+    function replaceDevice(parameterValues: Record<string, number>): void {
+        const raw = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks[0]?.devices[0];
+        if (!raw) {
+            throw new Error('Expected the device in the project');
+        }
+        const replacement = { ...structuredClone(raw), parameterValues };
+        mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+            id: 'root',
+            changeFn: (doc) => {
+                const track = doc.tracks.tracks[0];
+                if (!track) {
+                    throw new Error('Expected the track in the project');
+                }
+                track.devices[0] = replacement;
+            },
+        });
+        trackStore.hydrate();
+    }
+
+    it('writes nothing into a device that took the dragged one’s id', async () => {
+        const picture = startDrag();
+        await expectValues(DRAGGED);
+        const owner = readFermenterPatchOwner(DEVICE);
+        expect(owner).not.toBeNull();
+
+        const other = { ampDecay: 1, ampSustain: 0.3 };
+        act(() => replaceDevice(other));
+        expect(readFermenterPatchOwner(DEVICE)).not.toBe(owner);
+        await expectValues(other);
+
+        const shown = screen.getByRole('img', { name: /^Envelopes,/u });
+        const further = { clientX: 300, clientY: 40, pointerId: 1 };
+        for (const target of [picture, shown]) {
+            fireEvent.pointerMove(target, further);
+            fireEvent.pointerUp(target, further);
+        }
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        // A write reaches the panel's store at once, ahead of the frame that commits it.
+        expect(getFermenterState(DEVICE).patch).toMatchObject(other);
+        expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('leaves what a drag sent when the tab is left, and stops watching Escape', async () => {
+        startDrag();
+        await expectValues(DRAGGED);
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Filter' }));
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        expect(isDragGestureActive()).toBe(false);
+        expect(getFermenterState(DEVICE).patch).toMatchObject(DRAGGED);
+    });
+
+    it('puts both back on Escape, still without an undo entry', async () => {
+        const historyDepth = undoStore.value?.past.length ?? 0;
+        startDrag();
+        await expectValues(DRAGGED);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        await expectValues({ ampDecay: 0.2, ampSustain: 0.7 });
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+    });
+});

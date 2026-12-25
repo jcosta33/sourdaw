@@ -8,9 +8,10 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { FERMENTER_EFFECT_NAMES, type FermenterEffectValues } from '../../models/FermenterEffectChain';
+import { useCanvasPicture } from '../hooks/useCanvasPicture';
 import { useEffectDrag } from '../hooks/useEffectDrag';
-import { useEffectPicture } from '../hooks/useEffectPicture';
 import { useElementVisible } from '../hooks/useElementVisible';
+import { drawEffectPicture } from '../renderers/drawEffectPicture';
 
 import { effectPicture, type PicturedEffect } from './effectPicture';
 
@@ -37,9 +38,9 @@ export const EffectDisplay = ({ effect, values, onParam }: EffectDisplayProps): 
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const headerRef = useRef<HTMLDivElement>(null);
     const visible = useElementVisible(wellRef);
-    const { shapes, name, summary, labels } = effectPicture(effect, values);
+    const { shapes, name, words, labels } = effectPicture(effect, values);
 
-    useEffectPicture({ canvasRef, headerRef, shapes, visible });
+    useCanvasPicture({ canvasRef, headerRef, visible, scene: shapes, draw: drawEffectPicture });
     const drag = useEffectDrag({ effect, values, onParam, headerRef });
 
     return (
@@ -63,7 +64,13 @@ export const EffectDisplay = ({ effect, values, onParam }: EffectDisplayProps): 
                 className="pointer-events-none absolute inset-x-3 top-[9px] flex flex-wrap justify-between gap-x-3 text-[11px] leading-[14px] whitespace-nowrap"
             >
                 <span className="text-device-fermenter">{FERMENTER_EFFECT_NAMES[effect]}</span>
-                <span className="text-screen-label">{summary}</span>
+                <div className="flex gap-2">
+                    {words.map(({ text, accent }) => (
+                        <span key={text} className={accent ? 'text-device-fermenter' : 'text-screen-label'}>
+                            {text}
+                        </span>
+                    ))}
+                </div>
             </div>
             {labels.map(({ text, share }) => (
                 <span

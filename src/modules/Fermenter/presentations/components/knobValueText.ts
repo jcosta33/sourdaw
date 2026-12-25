@@ -66,6 +66,19 @@ export const speakDensity = (value: number): string => `${exact(value)} /s`;
 export const formatMilliseconds = (value: number): string => `${Math.round(value)} ms`;
 export const speakMilliseconds = (value: number): string => `${exact(value)} ms`;
 
+/** A length of time in ms: printed in whole ms, and in s from a thousand ms up. */
+export function formatDuration(value: number): string {
+    return Math.round(value) >= 1000 ? `${(value / 1000).toFixed(2)} s` : formatMilliseconds(value);
+}
+
+/** A time held in seconds, printed as a length of time and always said in ms. */
+export const formatSeconds = (value: number): string => formatDuration(value * 1000);
+export const speakSeconds = (value: number): string => speakMilliseconds(value * 1000);
+
+/** For a time in ms short enough that its tenths are read. */
+export const formatFineMilliseconds = (value: number): string => `${exact(value)} ms`;
+export const speakFineMilliseconds = (value: number): string => `${twoDecimals(value)} ms`;
+
 /** How far either side, in semitones. */
 export const formatSpan = (value: number): string => `±${formatTenth(value)} st`;
 export const speakSpan = (value: number): string => `±${speakTenth(value)} st`;
@@ -79,12 +92,6 @@ export function speakDecibels(value: number): string {
     const digits = speakTenth(value);
     return `${signed(Number(digits), digits)} dB`;
 }
-
-/** A length of time, in seconds from a thousand milliseconds up. */
-export function formatDuration(value: number): string {
-    return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${exact(value)} ms`;
-}
-export const speakDuration = (value: number): string => `${twoDecimals(value)} ms`;
 
 export const formatRate = (value: number): string => `${formatTenth(value)} Hz`;
 export const speakRate = (value: number): string => `${speakTenth(value)} Hz`;

@@ -265,6 +265,66 @@ describe('EffectsSection', () => {
         });
     });
 
+    describe('knob reset', () => {
+        const changed = {
+            voiceDrive: 3,
+            distDrive: 3,
+            distTone: 0.9,
+            distMix: 0.7,
+            compThreshold: -5,
+            compRatio: 9,
+            compAttack: 50,
+            compRelease: 500,
+            compMix: 0.7,
+            reverbDecay: 0.9,
+            reverbMix: 0.7,
+            delayTime: 900,
+            delayFeedback: 0.7,
+            delayMix: 0.7,
+            chorusRate: 3,
+            chorusDepth: 0.9,
+            chorusMix: 0.7,
+            phaserRate: 3,
+            phaserDepth: 0.9,
+            phaserMix: 0.7,
+            stereoWidth: 1.5,
+            masterGain: 0.4,
+        };
+
+        it.each([
+            ['Voice', 'Voice drive', 'voiceDrive', 0],
+            ['Distortion', 'Distortion drive', 'distDrive', 0],
+            ['Distortion', 'Distortion tone', 'distTone', 0.5],
+            ['Distortion', 'Distortion mix', 'distMix', 0],
+            ['Compressor', 'Compressor threshold', 'compThreshold', -20],
+            ['Compressor', 'Compressor ratio', 'compRatio', 4],
+            ['Compressor', 'Compressor attack', 'compAttack', 10],
+            ['Compressor', 'Compressor release', 'compRelease', 100],
+            ['Compressor', 'Compressor mix', 'compMix', 0],
+            ['Reverb', 'Reverb decay', 'reverbDecay', 0.5],
+            ['Reverb', 'Reverb mix', 'reverbMix', 0.2],
+            ['Delay', 'Delay time', 'delayTime', 375],
+            ['Delay', 'Delay feedback', 'delayFeedback', 0.35],
+            ['Delay', 'Delay mix', 'delayMix', 0],
+            ['Chorus', 'Chorus rate', 'chorusRate', 1.2],
+            ['Chorus', 'Chorus depth', 'chorusDepth', 0.4],
+            ['Chorus', 'Chorus mix', 'chorusMix', 0],
+            ['Phaser', 'Phaser rate', 'phaserRate', 0.5],
+            ['Phaser', 'Phaser depth', 'phaserDepth', 0.5],
+            ['Phaser', 'Phaser mix', 'phaserMix', 0],
+            ['Output', 'Output width', 'stereoWidth', 1],
+            ['Output', 'Output master', 'masterGain', 1],
+        ])('resets %s’s %s on a double click to the definition of %s', (effect, name, key, value) => {
+            const onParam = vi.fn();
+            renderSection({ ...changed, onParam, rotaryKnob: undefined });
+            fireEvent.click(chainKey(effect));
+
+            fireEvent.doubleClick(screen.getByRole('slider', { name }));
+
+            expect(onParam.mock.calls).toEqual([[key, value]]);
+        });
+    });
+
     describe('effect pictures', () => {
         const picture = (): HTMLElement => screen.getByRole('img');
 
@@ -288,7 +348,8 @@ describe('EffectsSection', () => {
             const onParam = vi.fn();
             renderSection({ onParam, distDrive: 2 });
 
-            drag([100, 100], [100, 90]);
+            // Half the plot's height is half the drive's range.
+            drag([100, 100], [100, 10]);
 
             expect(onParam.mock.calls).toEqual([['distDrive', 7]]);
         });
@@ -303,22 +364,23 @@ describe('EffectsSection', () => {
             expect(onParam).not.toHaveBeenCalled();
         });
 
-        it('drags the compressor threshold to the height of the pointer', () => {
+        it('drags the compressor threshold from the value held at the press, wherever the press is', () => {
             const onParam = vi.fn();
             renderSection({ onParam });
             fireEvent.click(chainKey('Compressor'));
 
+            // A tenth of the plot's height down is 6 dB of its 60.
             drag([100, 100], [100, 118]);
 
-            expect(onParam.mock.calls).toEqual([['compThreshold', -30]]);
+            expect(onParam.mock.calls).toEqual([['compThreshold', -26]]);
         });
 
-        it('drags the delay time from a press on the first repeat', () => {
+        it('drags the delay time from a press near the first repeat, without a jump', () => {
             const onParam = vi.fn();
             renderSection({ onParam, delayTime: 500, delayMix: 0.5 });
             fireEvent.click(chainKey('Delay'));
 
-            drag([100, 200], [200, 200]);
+            drag([108, 200], [208, 200]);
 
             expect(onParam.mock.calls).toEqual([['delayTime', 1000]]);
         });
@@ -328,7 +390,7 @@ describe('EffectsSection', () => {
             renderSection({ onParam, delayTime: 500, delayMix: 0.5 });
             fireEvent.click(chainKey('Delay'));
 
-            drag([300, 118], [300, 163]);
+            drag([300, 118], [300, 136]);
 
             expect(onParam.mock.calls).toEqual([['delayFeedback', 0.25]]);
         });
@@ -353,7 +415,7 @@ describe('EffectsSection', () => {
         it.each([
             [-20, 4, '+7.5 dB'],
             [-60, 20, '+28.5 dB'],
-            [-20, 1, '+0.0 dB'],
+            [-20, 1, '0.0 dB'],
         ])('names the engine’s makeup at %i dB and %i:1', (compThreshold, compRatio, makeup) => {
             renderSection({ compThreshold, compRatio, compMix: 1 });
             fireEvent.click(chainKey('Compressor'));

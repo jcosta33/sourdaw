@@ -12701,11 +12701,6 @@
             "count": 8
         }
     },
-    "src/modules/Fermenter/presentations/components/EnvelopeSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/LayerStack.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1

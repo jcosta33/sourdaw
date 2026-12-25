@@ -10,15 +10,18 @@ import { Button } from '#/components/ui/button';
 
 import { type FermenterEffect, type FermenterEffectValues } from '../../models/FermenterEffectChain';
 
+import { fermenterParamDefault } from './fermenterParamDefault';
 import {
     formatCompression,
     formatDuration,
+    formatFineMilliseconds,
     formatPercent,
     formatRate,
     formatTenth,
     formatThreshold,
     formatWidth,
-    speakDuration,
+    speakFineMilliseconds,
+    speakMilliseconds,
     speakPercent,
     speakRate,
     speakTenth,
@@ -67,12 +70,12 @@ type EffectKnobProps = KnobGroupProps & {
     min: number;
     max: number;
     step: number;
-    defaultValue: number;
 };
 
 const EffectKnob = ({ paramId, name, format, speak, values, onParam, ...travel }: EffectKnobProps): ReactElement => (
     <DeviceKnob
         {...travel}
+        defaultValue={fermenterParamDefault(paramId)}
         size="panel-sm"
         tone="fermenter"
         rotaryKnob={NAMED_KNOBS[paramId]}
@@ -107,7 +110,6 @@ const VoiceKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={10}
             step={0.1}
-            defaultValue={0}
         />
     </KnobRow>
 );
@@ -123,7 +125,6 @@ const DistortionKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={10}
             step={0.1}
-            defaultValue={0}
         />
         <EffectKnob
             {...props}
@@ -134,7 +135,6 @@ const DistortionKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0.5}
         />
         <EffectKnob
             {...props}
@@ -145,7 +145,6 @@ const DistortionKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0}
         />
     </KnobRow>
 );
@@ -161,7 +160,6 @@ const CompressorKnobs = (props: KnobGroupProps): ReactElement => (
             min={-60}
             max={0}
             step={1}
-            defaultValue={-20}
         />
         <EffectKnob
             {...props}
@@ -172,29 +170,26 @@ const CompressorKnobs = (props: KnobGroupProps): ReactElement => (
             min={1}
             max={20}
             step={0.5}
-            defaultValue={4}
         />
         <EffectKnob
             {...props}
             paramId="compAttack"
             name="Attack"
-            format={formatDuration}
-            speak={speakDuration}
+            format={formatFineMilliseconds}
+            speak={speakFineMilliseconds}
             min={0.1}
             max={100}
             step={0.1}
-            defaultValue={10}
         />
         <EffectKnob
             {...props}
             paramId="compRelease"
             name="Release"
             format={formatDuration}
-            speak={speakDuration}
+            speak={speakMilliseconds}
             min={10}
             max={1000}
             step={1}
-            defaultValue={100}
         />
         <EffectKnob
             {...props}
@@ -205,7 +200,6 @@ const CompressorKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0}
         />
     </KnobRow>
 );
@@ -224,7 +218,6 @@ const ReverbControls = (props: KnobGroupProps): ReactElement => (
                 min={0}
                 max={0.99}
                 step={0.01}
-                defaultValue={0.5}
             />
             <EffectKnob
                 {...props}
@@ -235,7 +228,6 @@ const ReverbControls = (props: KnobGroupProps): ReactElement => (
                 min={0}
                 max={1}
                 step={0.01}
-                defaultValue={0.2}
             />
         </KnobRow>
         <div className="w-[140px]">
@@ -264,11 +256,10 @@ const DelayKnobs = (props: KnobGroupProps): ReactElement => (
             paramId="delayTime"
             name="Time"
             format={formatDuration}
-            speak={speakDuration}
+            speak={speakMilliseconds}
             min={10}
             max={2000}
             step={1}
-            defaultValue={375}
         />
         <EffectKnob
             {...props}
@@ -279,7 +270,6 @@ const DelayKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={0.95}
             step={0.01}
-            defaultValue={0.35}
         />
         <EffectKnob
             {...props}
@@ -290,7 +280,6 @@ const DelayKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0}
         />
     </KnobRow>
 );
@@ -306,7 +295,6 @@ const ChorusKnobs = (props: KnobGroupProps): ReactElement => (
             min={0.1}
             max={5}
             step={0.1}
-            defaultValue={1.2}
         />
         <EffectKnob
             {...props}
@@ -317,7 +305,6 @@ const ChorusKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0.4}
         />
         <EffectKnob
             {...props}
@@ -328,7 +315,6 @@ const ChorusKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0}
         />
     </KnobRow>
 );
@@ -344,7 +330,6 @@ const PhaserKnobs = (props: KnobGroupProps): ReactElement => (
             min={0.1}
             max={5}
             step={0.1}
-            defaultValue={0.5}
         />
         <EffectKnob
             {...props}
@@ -355,7 +340,6 @@ const PhaserKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0.5}
         />
         <EffectKnob
             {...props}
@@ -366,7 +350,6 @@ const PhaserKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0}
         />
     </KnobRow>
 );
@@ -382,7 +365,6 @@ const OutputKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={2}
             step={0.01}
-            defaultValue={1}
         />
         <EffectKnob
             {...props}
@@ -393,7 +375,6 @@ const OutputKnobs = (props: KnobGroupProps): ReactElement => (
             min={0}
             max={2}
             step={0.01}
-            defaultValue={1}
         />
     </KnobRow>
 );

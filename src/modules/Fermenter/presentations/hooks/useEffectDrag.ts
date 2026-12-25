@@ -1,7 +1,8 @@
 /**
- * What a drag on an effect's picture sets. Distortion: up and down is the drive, counted from the press.
- * Compressor: the threshold follows the pointer's height. Delay: the press picks the time or the feedback.
- * Every one of them also has a knob, which is the keyboard's way.
+ * What a drag on an effect's picture sets, always counted from the value held at the press. Distortion: up and
+ * down is the drive, its whole range over the plot's height. Compressor: up and down is the threshold, on the
+ * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down. Every one
+ * of them also has a knob, which is the keyboard's way.
  */
 import { type RefObject } from 'react';
 
@@ -9,69 +10,79 @@ import { type FermenterEffectValues } from '../../models/FermenterEffectChain';
 import { COMPRESSOR_RANGE_DB, DELAY_SPAN_MS, type PicturedEffect } from '../components/effectPicture';
 import { effectPlot, type EffectPlot } from '../renderers/drawEffectPicture';
 
-import { usePictureDrag, type PictureDragHandlers, type PicturePointer, type PicturePress } from './usePictureDrag';
+import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
 
-const DRIVE_PER_PIXEL = 0.5;
+const MAX_DRIVE = 10;
 /** A press this near the first repeat takes the time, and this near its height the feedback. */
 const GRAB_PIXELS = 20;
 
+type DraggedKey = 'distDrive' | 'compThreshold' | 'delayTime' | 'delayFeedback';
+
 type DragTarget = {
-    key: 'distDrive' | 'compThreshold' | 'delayTime' | 'delayFeedback';
-    valueAt: (pointer: PicturePointer) => number;
+    key: DraggedKey;
+    /** The value with the pointer this far from the press; `up` counts upwards. */
+    valueAt: (across: number, up: number) => number;
 };
+
+/** Where the press stands, from the picture's left and top. */
+type Press = { x: number; y: number; width: number; plot: EffectPlot };
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
-/** A pointer's height as a share of the plot, counted up from its foot. */
-function heightShare(pointer: PicturePointer, press: PicturePress, plot: EffectPlot): number {
-    return (press.top + plot.bottom - pointer.clientY) / (plot.bottom - plot.top);
+/** A value moved from the held one, which no movement leaves exactly as it was. */
+function moved(
+    held: number,
+    by: number,
+    { min, max, perUnit }: { min: number; max: number; perUnit: number }
+): number {
+    return by === 0 ? held : Math.round(clamp(held + by, min, max) * perUnit) / perUnit;
 }
 
-function delayTarget(values: FermenterEffectValues, press: PicturePress, plot: EffectPlot): DragTarget {
-    const echoX = press.left + (values.delayTime / DELAY_SPAN_MS) * press.width;
-    const echoY = press.top + plot.bottom - values.delayMix * (plot.bottom - plot.top);
-    const across = Math.abs(press.clientX - echoX);
-    const down = Math.abs(press.clientY - echoY);
+function delayTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): DragTarget {
+    const height = plot.bottom - plot.top;
+    const across = Math.abs(x - (values.delayTime / DELAY_SPAN_MS) * width);
+    const down = Math.abs(y - (plot.bottom - values.delayMix * height));
     const takesTime = across <= GRAB_PIXELS || (down > GRAB_PIXELS && across < down);
 
     if (takesTime) {
         return {
             key: 'delayTime',
-            valueAt: ({ clientX }) =>
-                Math.round(clamp(((clientX - press.left) / press.width) * DELAY_SPAN_MS, 10, DELAY_SPAN_MS)),
+            valueAt: (moveAcross) =>
+                moved(values.delayTime, (moveAcross / width) * DELAY_SPAN_MS, {
+                    min: 10,
+                    max: DELAY_SPAN_MS,
+                    perUnit: 1,
+                }),
         };
     }
     return {
         key: 'delayFeedback',
-        valueAt: (pointer) => Math.round(clamp(heightShare(pointer, press, plot), 0, 0.95) * 100) / 100,
+        valueAt: (_across, up) => moved(values.delayFeedback, up / height, { min: 0, max: 0.95, perUnit: 100 }),
     };
 }
 
-function dragTarget(
-    effect: PicturedEffect,
-    values: FermenterEffectValues,
-    press: PicturePress,
-    plot: EffectPlot
-): DragTarget | null {
+function dragTarget(effect: PicturedEffect, values: FermenterEffectValues, press: Press): DragTarget | null {
+    const height = press.plot.bottom - press.plot.top;
+
     switch (effect) {
         case 'distortion':
             return {
                 key: 'distDrive',
-                valueAt: ({ clientY }) => {
-                    const drive = values.distDrive + (press.clientY - clientY) * DRIVE_PER_PIXEL;
-                    return Math.round(clamp(drive, 0, 10) * 10) / 10;
-                },
+                valueAt: (_across, up) =>
+                    moved(values.distDrive, (up / height) * MAX_DRIVE, { min: 0, max: MAX_DRIVE, perUnit: 10 }),
             };
         case 'compressor':
             return {
                 key: 'compThreshold',
-                valueAt: (pointer) => {
-                    const share = heightShare(pointer, press, plot);
-                    return Math.round(clamp((share - 1) * COMPRESSOR_RANGE_DB, -COMPRESSOR_RANGE_DB, 0));
-                },
+                valueAt: (_across, up) =>
+                    moved(values.compThreshold, (up / height) * COMPRESSOR_RANGE_DB, {
+                        min: -COMPRESSOR_RANGE_DB,
+                        max: 0,
+                        perUnit: 1,
+                    }),
             };
         case 'delay':
-            return delayTarget(values, press, plot);
+            return delayTarget(values, press);
         case 'voice':
         case 'chorus':
         case 'phaser':
@@ -88,26 +99,27 @@ type EffectDragOptions = {
 };
 
 export function useEffectDrag({ effect, values, onParam, headerRef }: EffectDragOptions): PictureDragHandlers {
-    return usePictureDrag((press) => {
+    return usePictureDrag((event, bounds): PictureGesture<number> | null => {
         const header = headerRef.current;
         const headerFoot = header ? header.offsetTop + header.offsetHeight : 0;
-        const target = dragTarget(effect, values, press, effectPlot(press.height, headerFoot));
+        const target = dragTarget(effect, values, {
+            x: event.clientX - bounds.left,
+            y: event.clientY - bounds.top,
+            width: bounds.width,
+            plot: effectPlot(bounds.height, headerFoot),
+        });
         if (!target) {
             return null;
         }
-        const held = values[target.key];
-        let sent = held;
-
-        function send(key: DragTarget['key'], next: number): void {
-            if (next !== sent) {
-                onParam(key, next);
-                sent = next;
-            }
-        }
 
         return {
-            moveTo: (pointer) => send(target.key, target.valueAt(pointer)),
-            cancel: () => send(target.key, held),
+            held: values[target.key],
+            valuesAt: target.valueAt,
+            send: (next, sent) => {
+                if (next !== sent) {
+                    onParam(target.key, next);
+                }
+            },
         };
     });
 }

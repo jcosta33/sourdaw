@@ -1,7 +1,7 @@
 /**
- * Draws an effect's picture: a faint grid, the untouched signal as a reference, the effect's lines or pulses
- * over it, and a dot where a picture has a point to mark. All positions are shares of the plot, counted up
- * from its foot.
+ * Draws an effect's picture: a faint grid, the untouched signal or the second side as a reference line, the
+ * effect's line or pulses over it, and a dot where a picture has a point to mark. All positions are shares of
+ * the plot, counted up from its foot.
  */
 
 /** The band left above the plot for one line of labels, and below it for the axis. */
@@ -17,15 +17,23 @@ export type PicturePoint = { x: number; y: number };
 
 export type EffectPictureShapes = {
     grid: { across: readonly number[]; up: readonly number[] };
-    reference: readonly PicturePoint[] | null;
-    lines: readonly { points: readonly PicturePoint[]; quiet: boolean }[];
+    lines: readonly { points: readonly PicturePoint[]; reference: boolean }[];
     pulses: readonly PicturePoint[];
     dot: PicturePoint | null;
 };
 
-export type EffectPictureColors = { stroke: string; quiet: string; reference: string; grid: string };
-
 export type EffectPlot = { top: number; bottom: number };
+
+export type EffectFrame = {
+    /** The picture's size in CSS pixels. */
+    width: number;
+    height: number;
+    pixelRatio: number;
+    accent: string;
+    reference: string;
+    grid: string;
+    headerFoot?: number;
+};
 
 export type EffectPictureContext = Pick<
     CanvasRenderingContext2D,
@@ -47,28 +55,20 @@ export type EffectPictureContext = Pick<
     | 'lineJoin'
 >;
 
-export type EffectDrawing = {
-    /** The picture's size in CSS pixels. */
-    width: number;
-    height: number;
-    pixelRatio: number;
-    plot: EffectPlot;
-    shapes: EffectPictureShapes;
-    colors: EffectPictureColors;
-};
-
 /** The band the picture is drawn in, below labels that end `headerFoot` pixels down. */
 export function effectPlot(height: number, headerFoot: number): EffectPlot {
     return { top: Math.max(PLOT_TOP, headerFoot + LABEL_GAP), bottom: height - PLOT_FOOT };
 }
 
-function placed(point: PicturePoint, { width, plot }: EffectDrawing): PicturePoint {
+type Surface = { width: number; plot: EffectPlot };
+
+function placed(point: PicturePoint, { width, plot }: Surface): PicturePoint {
     return { x: point.x * width, y: plot.bottom - point.y * (plot.bottom - plot.top) };
 }
 
-function trace(context: EffectPictureContext, points: readonly PicturePoint[], drawing: EffectDrawing): void {
+function trace(context: EffectPictureContext, points: readonly PicturePoint[], surface: Surface): void {
     for (const [index, point] of points.entries()) {
-        const { x, y } = placed(point, drawing);
+        const { x, y } = placed(point, surface);
         if (index === 0) {
             context.moveTo(x, y);
         } else {
@@ -77,77 +77,100 @@ function trace(context: EffectPictureContext, points: readonly PicturePoint[], d
     }
 }
 
-function strokeLine(
+function drawGrid(
     context: EffectPictureContext,
-    points: readonly PicturePoint[],
+    grid: EffectPictureShapes['grid'],
     color: string,
-    drawing: EffectDrawing
+    surface: Surface
 ): void {
     context.beginPath();
-    trace(context, points, drawing);
-    context.strokeStyle = color;
-    context.lineWidth = LINE_WIDTH;
-    context.lineJoin = 'round';
-    context.stroke();
-}
-
-function drawGrid(context: EffectPictureContext, drawing: EffectDrawing): void {
-    const { grid } = drawing.shapes;
-
-    context.beginPath();
     for (const x of grid.across) {
-        trace(context, [{ x, y: 0 }, { x, y: 1 }], drawing);
+        trace(
+            context,
+            [
+                { x, y: 0 },
+                { x, y: 1 },
+            ],
+            surface
+        );
     }
     for (const y of grid.up) {
-        trace(context, [{ x: 0, y }, { x: 1, y }], drawing);
+        trace(
+            context,
+            [
+                { x: 0, y },
+                { x: 1, y },
+            ],
+            surface
+        );
     }
-    context.strokeStyle = drawing.colors.grid;
+    context.strokeStyle = color;
     context.lineWidth = 1;
     context.stroke();
 }
 
-/** A pulse at either edge stays whole on the picture. */
-function drawPulses(context: EffectPictureContext, drawing: EffectDrawing): void {
-    const { width, plot, shapes, colors } = drawing;
+function drawLines(
+    context: EffectPictureContext,
+    lines: EffectPictureShapes['lines'],
+    frame: EffectFrame,
+    surface: Surface
+): void {
+    for (const line of lines) {
+        context.beginPath();
+        trace(context, line.points, surface);
+        context.strokeStyle = line.reference ? frame.reference : frame.accent;
+        context.lineWidth = LINE_WIDTH;
+        context.lineJoin = 'round';
+        context.stroke();
+    }
+}
 
+/** A pulse at either edge stays whole on the picture. */
+function drawPulses(
+    context: EffectPictureContext,
+    pulses: readonly PicturePoint[],
+    color: string,
+    surface: Surface
+): void {
     context.beginPath();
-    for (const pulse of shapes.pulses) {
-        const { x, y } = placed(pulse, drawing);
-        const kept = Math.min(width - PULSE_WIDTH / 2, Math.max(PULSE_WIDTH / 2, x));
-        context.moveTo(kept, plot.bottom);
+    for (const pulse of pulses) {
+        const { x, y } = placed(pulse, surface);
+        const kept = Math.min(surface.width - PULSE_WIDTH / 2, Math.max(PULSE_WIDTH / 2, x));
+        context.moveTo(kept, surface.plot.bottom);
         context.lineTo(kept, y);
     }
-    context.strokeStyle = colors.stroke;
+    context.strokeStyle = color;
     context.lineWidth = PULSE_WIDTH;
     context.stroke();
 }
 
-export function drawEffectPicture(context: EffectPictureContext, drawing: EffectDrawing): void {
-    const { width, height, pixelRatio, plot, shapes, colors } = drawing;
+export function drawEffectPicture(
+    context: EffectPictureContext,
+    shapes: EffectPictureShapes,
+    frame: EffectFrame
+): void {
+    const { width, height, pixelRatio } = frame;
+    const plot = effectPlot(height, frame.headerFoot ?? 0);
+    const surface = { width, plot };
 
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     context.clearRect(0, 0, width, height);
-    drawGrid(context, drawing);
+    drawGrid(context, shapes.grid, frame.grid, surface);
 
     // A value beyond the range leaves the picture, rather than running flat along its edge.
     context.save();
     context.beginPath();
     context.rect(0, plot.top, width, plot.bottom - plot.top);
     context.clip();
-    if (shapes.reference) {
-        strokeLine(context, shapes.reference, colors.reference, drawing);
-    }
-    for (const line of shapes.lines) {
-        strokeLine(context, line.points, line.quiet ? colors.quiet : colors.stroke, drawing);
-    }
-    drawPulses(context, drawing);
+    drawLines(context, shapes.lines, frame, surface);
+    drawPulses(context, shapes.pulses, frame.accent, surface);
     context.restore();
 
     if (shapes.dot) {
-        const { x, y } = placed(shapes.dot, drawing);
+        const { x, y } = placed(shapes.dot, surface);
         context.beginPath();
         context.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
-        context.fillStyle = colors.stroke;
+        context.fillStyle = frame.accent;
         context.fill();
     }
 }

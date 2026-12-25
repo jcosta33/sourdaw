@@ -1,10 +1,10 @@
 /**
  * Dragging on the filter picture: across is the cutoff, up and down the resonance, both counted from the values
- * held at the press.
+ * held at the press, so a press alone moves nothing.
  */
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
-import { usePictureDrag, type PictureDragHandlers, type PicturePointer, type PicturePress } from './usePictureDrag';
+import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
 
 const MIN_RESONANCE = 0.5;
 const MAX_RESONANCE = 20;
@@ -21,9 +21,7 @@ type FilterDragOptions = Values & {
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 /** An axis the pointer has not moved along keeps the held value exactly. */
-function draggedValues(held: Values, press: PicturePress, pointer: PicturePointer): Values {
-    const across = (pointer.clientX - press.clientX) / press.width;
-    const up = (press.clientY - pointer.clientY) / press.height;
+function draggedValues(held: Values, across: number, up: number): Values {
     let { cutoff, resonance } = held;
 
     if (across !== 0) {
@@ -44,23 +42,20 @@ export function useFilterDrag({
     onCutoffChange,
     onResonanceChange,
 }: FilterDragOptions): PictureDragHandlers {
-    return usePictureDrag((press) => {
+    return usePictureDrag((_event, { width, height }): PictureGesture<Values> => {
         const held = { cutoff, resonance };
-        let sent = held;
-
-        function send(next: Values): void {
-            if (next.cutoff !== sent.cutoff) {
-                onCutoffChange(next.cutoff);
-            }
-            if (next.resonance !== sent.resonance) {
-                onResonanceChange(next.resonance);
-            }
-            sent = next;
-        }
 
         return {
-            moveTo: (pointer) => send(draggedValues(held, press, pointer)),
-            cancel: () => send(held),
+            held,
+            valuesAt: (across, up) => draggedValues(held, across / width, up / height),
+            send: (next, sent) => {
+                if (next.cutoff !== sent.cutoff) {
+                    onCutoffChange(next.cutoff);
+                }
+                if (next.resonance !== sent.resonance) {
+                    onResonanceChange(next.resonance);
+                }
+            },
         };
     });
 }
