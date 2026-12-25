@@ -710,10 +710,8 @@ export function samplesToBeat(
         return targetSeconds;
     }
     const sortedChanges = sortTempoChanges(changes);
-    if (sortedChanges.length === 0) {
-        return isPositiveFinite(defaultTempo)
-            ? targetSeconds / (60 / defaultTempo)
-            : bisectSamplesToBeat(sortedChanges, targetSeconds, defaultTempo);
+    if (sortedChanges.length === 0 && isPositiveFinite(defaultTempo)) {
+        return targetSeconds / (60 / defaultTempo);
     }
     return (
         tryInvertSortedChanges(sortedChanges, targetSeconds) ??
