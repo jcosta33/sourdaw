@@ -565,6 +565,12 @@
     background-repeat: no-repeat;
 }
 
+/* The lamp of a key that can't be used: the unavailable colour, whatever the latch means. Its lamp is the
+ * one `--lamp` draws, so this replaces it where the key is disabled. */
+@utility unavailable-lamp {
+    --lamp: var(--color-label-unavailable);
+}
+
 /* The lamp of a key or chip with a colour of its own (`--key-light`). Light's accents are dark inks, so the
  * theme keeps their hue and sets how light and how strong the lamp is, to be read lit on its dark socket. */
 @utility daw-lamp-tone {
