@@ -4,6 +4,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { reorderTrack } from '../../useCases/toggleTrackState/reorderTrack';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
+
 type ReorderTrackAction = Extract<AppAction, { type: 'reorderTrack' }>;
 
 function resolveReorderPosition(action: ReorderTrackAction): { currentIndex: number; targetIndex: number } | null {
@@ -26,11 +28,19 @@ function resolveReorderPosition(action: ReorderTrackAction): { currentIndex: num
     return { currentIndex, targetIndex };
 }
 
+const isReorderTrackSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'reorderTrack' ? action.payload : null),
+    readValue: (payload) => payload.newIndex,
+    readExpected: (payload) => payload.expectedIndex,
+    forbidForwardGuard: false,
+});
+
 export const handleReorderTrack = createHandler<'reorderTrack'>({
     canReportConflict: true,
     batchExecution: 'singleton',
     canReapplyAfterDivergence: (action) => action.payload.expectedIndex !== undefined,
     validate: (action) => resolveReorderPosition(action) !== null,
+    validateSessionEntry: isReorderTrackSessionEntry,
     execute: (action) => {
         if (resolveReorderPosition(action) === null) {
             return { status: 'conflict' };

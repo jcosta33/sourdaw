@@ -4,6 +4,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { foldTrack } from '../../useCases/toggleTrackState/foldTrack';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
 import { describeMissingTrack, readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 type FoldTrackAction = Extract<AppAction, { type: 'foldTrack' }>;
@@ -27,12 +28,24 @@ function readLiveFolded(trackId: string): boolean | undefined {
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId)?.collapsed;
 }
 
+const isFoldTrackSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'foldTrack' ? action.payload : null),
+    readValue: (payload) => payload.folded,
+    readExpected: (payload) => payload.expectedFolded,
+    forbidForwardGuard: true,
+    isForwardAllowed: (payload) => {
+        const track = readPlannedDisplayTrack(payload.trackId);
+        return track === null || track.kind === 'folder';
+    },
+});
+
 export const handleFoldTrack = createHandler<'foldTrack'>({
     canReportConflict: true,
     // Only a restore guarded by the state it expects can be replayed after divergence.
     canReapplyAfterDivergence: (action) => action.payload.expectedFolded !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,
     validationRefusalReason: findRefusal,
+    validateSessionEntry: isFoldTrackSessionEntry,
     isNoop: (action) => {
         const folded = readLiveFolded(action.payload.trackId);
         return folded === action.payload.folded && (action.payload.expectedFolded ?? folded) === folded;

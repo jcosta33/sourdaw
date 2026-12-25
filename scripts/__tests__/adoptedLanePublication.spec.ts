@@ -14,6 +14,7 @@ import {
 } from '../githubAppIdentity.ts';
 import {
     composePublishBody,
+    laneAdoptionPath,
     observeAdoptedPullRequest,
     readLaneAdoptionRecord,
     saveLaneAdoptionRecord,
@@ -513,6 +514,88 @@ describe('one successor of the exact adopted PR', () => {
             expect(f.effects).toEqual([]);
         }
     );
+    it('refuses publication when the custody record changes after intent is saved', () => {
+        const f = fixture();
+        const save = f.port.saveAdoptionIntent!;
+        f.port.saveAdoptionIntent = (branch, intent) => {
+            save(branch, intent);
+            writeFileSync(laneAdoptionPath(f.root, branch), JSON.stringify({ ...f.adoption, model: 'other-model' }));
+        };
+        expect(() => publishLane(12, f.port)).toThrow('adoption custody or publication intent changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it('refuses publication when the intent record changes after intent is saved', () => {
+        const f = fixture();
+        const save = f.port.saveAdoptionIntent!;
+        f.port.saveAdoptionIntent = (branch, intent) => {
+            save(branch, intent);
+            writeFileSync(laneAdoptionPath(f.root, branch, true), JSON.stringify({ ...intent, head: FOREIGN }));
+        };
+        expect(() => publishLane(12, f.port)).toThrow('adoption custody or publication intent changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it('refuses publication when the custody record authorId does not match the author bot', () => {
+        const f = fixture();
+        writeFileSync(
+            laneAdoptionPath(f.root, f.pr.branch),
+            JSON.stringify({ ...f.adoption, pullRequest: { ...f.pr, authorId: 'BOT_foreign' } })
+        );
+        expect(() => publishLane(12, f.port)).toThrow(
+            'adopted publication requires its exact owned lane and a successor head'
+        );
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses publication when the custody record repository does not match the required repository', () => {
+        const f = fixture();
+        writeFileSync(
+            laneAdoptionPath(f.root, f.pr.branch),
+            JSON.stringify({ ...f.adoption, pullRequest: { ...f.pr, repository: 'foreign/repo' } })
+        );
+        expect(() => publishLane(12, f.port)).toThrow(
+            'adopted publication requires its exact owned lane and a successor head'
+        );
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses publication when the worktree becomes dirty after intent is saved', () => {
+        const f = fixture();
+        let dirty = false;
+        f.port.dirty = () => dirty;
+        const save = f.port.saveAdoptionIntent!;
+        f.port.saveAdoptionIntent = (branch, intent) => {
+            save(branch, intent);
+            dirty = true;
+        };
+        expect(() => publishLane(12, f.port)).toThrow('adopted publication checkout ownership or head changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it.each([
+        { label: 'path', path: 'other-lane', branch: 'feat/12/example', target: HEAD },
+        { label: 'branch', path: 'lane', branch: 'feat/12/other', target: HEAD },
+        { label: 'target', path: 'lane', branch: 'feat/12/example', target: FOREIGN },
+    ])('refuses bound push when $label changes', ({ path, branch, target }) => {
+        const f = fixture();
+        const bound = prepareAdoptedPublication({ path: f.lane, branch: f.pr.branch }, HEAD, f.port)!.bind();
+        expect(() => bound.push(join(f.root, path), branch, target)).toThrow('adopted publication target changed');
+        expect(f.effects).toEqual(['intent']);
+    });
+    it('refuses bound updatePullRequest when the PR number changes', () => {
+        const f = fixture();
+        const bound = prepareAdoptedPublication({ path: f.lane, branch: f.pr.branch }, HEAD, f.port)!.bind();
+        bound.push(f.lane, f.pr.branch, HEAD);
+        f.effects.length = 0;
+        expect(() => bound.updatePullRequest(88, { body: 'other' })).toThrow('adopted publication PR number changed');
+        expect(f.effects).toEqual([]);
+    });
+    it('refuses bound applyPullRequestMetadata when the PR number changes', () => {
+        const f = fixture();
+        const bound = prepareAdoptedPublication({ path: f.lane, branch: f.pr.branch }, HEAD, f.port)!.bind();
+        bound.push(f.lane, f.pr.branch, HEAD);
+        f.effects.length = 0;
+        expect(() =>
+            bound.applyPullRequestMetadata(88, { addLabels: [], removeLabels: [], addProjectTitles: [] })
+        ).toThrow('adopted metadata PR number changed');
+        expect(f.effects).toEqual([]);
+    });
 });
 
 describe('immutable ancestry from actual additive history', () => {

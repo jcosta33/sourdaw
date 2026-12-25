@@ -94,6 +94,12 @@ export type ArrangementDeviceAppAction =
               expectedTrackFrozen?: boolean;
               /** Internal replay flag: restore the parameter map to an absent property. */
               deleteParameter?: boolean;
+              /**
+               * Internal replay values for the parameters set along with this one (Gluten's
+               * Amount sets Threshold and Ratio): what to write and what must be there now.
+               * `null` is an absent property.
+               */
+              linkedValues?: Readonly<Record<string, Readonly<{ value: number | null; expectedValue: number | null }>>>;
               automationRecordingPolicy?: AutomationRecordingPolicy;
           };
       }

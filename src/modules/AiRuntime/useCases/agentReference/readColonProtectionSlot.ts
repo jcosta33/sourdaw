@@ -16,6 +16,7 @@ type SlotLike = Span & {
     otherwise: boolean;
     skipped?: Span | null;
     letOpened?: boolean;
+    headlessVerbless?: boolean;
 };
 
 type ColonSlotResult = {

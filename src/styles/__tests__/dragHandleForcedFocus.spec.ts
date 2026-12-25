@@ -35,23 +35,27 @@ const frame = readFileSync(
     resolve(process.cwd(), 'src/modules/WorkspaceShell/presentations/components/FloatingDevicePanel.tsx'),
     'utf8'
 );
-const frameForced = frame.match(/forced-colors:[\w:-]*border-\[\w+\]/gu) ?? [];
+const frameForced = frame.match(/forced-colors:[\w:-]*border-(?:\[\w+\]|none|solid)/gu) ?? [];
 const frameCss = compiler.build([...frameForced, 'border-transparent']);
 
 describe("a device window's resize handle under forced colours", () => {
-    it('takes the background for its border at rest, and a line when pointed at or dragged', () => {
+    it('has no border at rest, and a solid line when pointed at or dragged', () => {
         expect(frameForced).toEqual([
-            'forced-colors:border-[Canvas]',
+            'forced-colors:border-none',
+            'forced-colors:hover:border-solid',
+            'forced-colors:active:border-solid',
             'forced-colors:hover:border-[CanvasText]',
             'forced-colors:active:border-[CanvasText]',
         ]);
     });
 
-    it('emits the lines after the resting border, so they show', () => {
+    it('emits the style and colour of the lines after the resting rule, so they show', () => {
         const at = (selector: string): number => frameCss.indexOf(selector);
-        const rest = at('.forced-colors\\:border-\\[Canvas\\]');
+        const rest = at('.forced-colors\\:border-none');
 
         expect(rest).toBeGreaterThan(-1);
+        expect(at('.forced-colors\\:hover\\:border-solid')).toBeGreaterThan(rest);
+        expect(at('.forced-colors\\:active\\:border-solid')).toBeGreaterThan(rest);
         expect(at('.forced-colors\\:hover\\:border-\\[CanvasText\\]')).toBeGreaterThan(rest);
         expect(at('.forced-colors\\:active\\:border-\\[CanvasText\\]')).toBeGreaterThan(rest);
     });

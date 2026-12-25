@@ -311,6 +311,60 @@ describe('DeviceControlReason', () => {
         expect(onChange).toHaveBeenCalledWith(6.5, false);
     });
 
+    const hover = async (target: Element) => {
+        fireEvent.pointerMove(target, { pointerType: 'mouse' });
+        await act(() => vi.advanceTimersByTimeAsync(500));
+    };
+    const moveAway = (target: Element) => fireEvent.pointerLeave(target, { pointerType: 'mouse' });
+
+    it('shows no reason for a hover that ended while the knob was live', async () => {
+        const { rerender } = renderKnob(null);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        await hover(knee);
+        moveAway(knee);
+
+        rerender(REASON);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+
+        expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('stays closed after its reason went away while it was shown', async () => {
+        const { rerender } = renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        await hover(knee);
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+        rerender(null);
+        moveAway(knee);
+
+        rerender(REASON);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+
+        expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('shows the reason when a knob is dimmed under a resting pointer', async () => {
+        const { rerender } = renderKnob(null);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        await hover(knee);
+
+        rerender(REASON);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    it('shows the reason when a knob is dimmed while it has the focus', async () => {
+        const { rerender } = renderKnob(null);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        fireEvent.focus(knee);
+
+        rerender(REASON);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
     it('describes a knob that is dimmed but can still be set', () => {
         const onChange = vi.fn();
         render(
