@@ -408,7 +408,7 @@ function forEachPlayheadColumn(
     column(x, thickness, null);
 }
 
-/** The line and its glow only: the ruler above draws the head. */
+/** The line and its glow in screen space. */
 function drawPlayhead(batch: QuadBatch, model: TimelineRenderModel, palette: TimelinePalette, size: FrameSize): void {
     forEachPlayheadColumn(model, size, (left, columnWidth, glowShare) => {
         const ink = glowShare === null ? palette.playhead : palette.playheadGlow;
