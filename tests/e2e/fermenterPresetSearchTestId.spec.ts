@@ -11,7 +11,7 @@ test.describe('Fermenter preset search', () => {
 
     test('reese keeps Rye Reese, hides Blank Dough, and clear restores both', async ({ page }) => {
         const panel = page.locator('.fermenter-faceplate');
-        const search = panel.getByPlaceholder('Search presets…');
+        const search = panel.getByPlaceholder('Search presets');
         const ryeReese = panel.getByRole('button', { name: 'Rye Reese', exact: true });
         const blankDough = panel.getByRole('button', { name: 'Blank Dough', exact: true });
 
@@ -24,7 +24,7 @@ test.describe('Fermenter preset search', () => {
         await expect(ryeReese).toBeVisible();
 
         await search.fill('reese');
-        await expect(panel.getByText('1 presets', { exact: true })).toBeVisible();
+        await expect(panel.getByText('1 preset', { exact: true })).toBeVisible();
         await expect(ryeReese).toBeVisible();
         await expect(blankDough).toHaveCount(0);
 
@@ -36,7 +36,7 @@ test.describe('Fermenter preset search', () => {
     test('an Escape during a text composition leaves the list open, and the next one closes it', async ({ page }) => {
         const dialog = page.getByRole('dialog', { name: 'Fermenter', exact: true });
         const presetsKey = dialog.getByRole('button', { name: 'Presets', exact: true });
-        const search = dialog.getByPlaceholder('Search presets…');
+        const search = dialog.getByPlaceholder('Search presets');
         await presetsKey.click();
         await search.focus();
         await search.evaluate((input) => {

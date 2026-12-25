@@ -256,7 +256,7 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         ]);
         expect(await bounds(macros)).toEqual(desktopRight);
 
-        await presets.getByPlaceholder('Search presets…').fill('no matching preset');
+        await presets.getByPlaceholder('Search presets').fill('no matching preset');
         await expect(presets.getByText('No presets found', { exact: true })).toBeVisible();
         const emptyRight = await bounds(macros);
         expect([emptyRight.top, emptyRight.left, emptyRight.width]).toEqual([

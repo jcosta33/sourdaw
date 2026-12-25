@@ -704,7 +704,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
                     {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
                     <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
-                        <div className={cn('min-w-0', tabFillsHeight && 'flex flex-col')}>
+                        <div className={cn('min-w-0', (tabFillsHeight || presetsOpen) && 'flex flex-col')}>
                             <section
                                 aria-label="Fermenter inspector"
                                 hidden={presetsOpen}
@@ -746,11 +746,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 tabIndex={-1}
                                 hidden={!presetsOpen}
                                 onKeyDown={handlePresetsKeyDown}
-                                className="relative min-w-0 scroll-my-2"
+                                className={cn('relative min-w-0 scroll-my-2', presetsOpen && 'flex flex-1 flex-col')}
                             >
-                                <Row align="center" className="h-6">
-                                    <h3 className="text-xs font-semibold text-foreground">Preset bench</h3>
-                                </Row>
                                 <PresetBrowser
                                     currentPresetId={currentPresetId}
                                     userPatches={userPatches}
@@ -758,13 +755,13 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     filter={presetList.filter}
                                     onLoadPreset={loadPreset}
                                 />
-                                {/* Sits in the heading row, but follows the browser so the first Tab reaches search. */}
+                                {/* Sits in the search row, but follows the browser so the first Tab reaches search. */}
                                 <Button
                                     type="button"
                                     variant="ghost"
-                                    size="icon-xs"
+                                    size="icon-panel"
                                     aria-label="Close presets"
-                                    className="absolute top-0.5 right-0"
+                                    className="absolute top-0 right-0"
                                     onClick={closePresets}
                                 >
                                     <X aria-hidden="true" className="size-3" />

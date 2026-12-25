@@ -80,7 +80,7 @@ describe('PresetBrowser', () => {
             fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'acid' } });
             expect(screen.getByText('Bass Acid')).toBeTruthy();
             expect(screen.queryByText('Lead One')).toBeNull();
-            expect(screen.getByText('1 presets')).toBeTruthy();
+            expect(screen.getByText('1 preset')).toBeTruthy();
         });
 
         it('filters by tag content, not just name', () => {
@@ -106,8 +106,8 @@ describe('PresetBrowser', () => {
         it('narrows to a category when its pill is clicked and resets the selected tag', () => {
             render(<PresetBrowser {...defaultProps()} />);
             // first select a tag to prove it gets reset on category change
-            fireEvent.click(screen.getByText('#fm'));
-            expect(screen.getByText('1 presets')).toBeTruthy();
+            fireEvent.click(screen.getByRole('button', { name: 'fm' }));
+            expect(screen.getByText('1 preset')).toBeTruthy();
             // now switch to the lead category
             fireEvent.click(screen.getByText('Lead', { selector: 'button' }));
             // tag reset → both leads show (Lead One + Lead FM)
@@ -117,30 +117,30 @@ describe('PresetBrowser', () => {
             expect(screen.getByText('2 presets')).toBeTruthy();
         });
 
-        it('marks the active category pill with the rendered surface foreground', () => {
+        it('marks the active category pill with the choice label', () => {
             render(<PresetBrowser {...defaultProps()} />);
             const bassPill = screen.getByText('Bass', { selector: 'button' });
-            expect(bassPill).not.toHaveClass('text-surface-panel');
-            expect(bassPill.style.color).toBe('');
+            expect(bassPill).toHaveClass('text-choice-idle');
             fireEvent.click(bassPill);
-            expect(bassPill).toHaveClass('text-surface-panel');
-            expect(bassPill.style.color).toBe('var(--color-surface-panel)');
+            expect(bassPill).toHaveClass('text-choice');
+            expect(bassPill).not.toHaveClass('text-choice-idle');
         });
 
-        it('sets the active pill inline background to the category color token', () => {
+        it('gives the chosen pill the quiet choice fill and no colour of its own', () => {
             render(<PresetBrowser {...defaultProps()} />);
             const bassPill = screen.getByText('Bass', { selector: 'button' });
+            expect(bassPill).not.toHaveClass('bg-choice-fill');
+            fireEvent.click(bassPill);
+            expect(bassPill).toHaveClass('bg-choice-fill', 'daw-forced-on');
             expect(bassPill.getAttribute('style')).toBeNull();
-            fireEvent.click(bassPill);
-            // Bass category maps to the danger color token
-            expect(bassPill.style.backgroundColor).toBe('var(--color-state-danger)');
         });
 
-        it('falls back to the lavender token for the "All" pill which has no own color', () => {
+        it('gives the chosen "All" pill the same quiet fill, with no colour and no star', () => {
             render(<PresetBrowser {...defaultProps()} />);
-            // "All" is the default-active category; its color is null → lavender fallback
             const allPill = screen.getByText('All', { selector: 'button' });
-            expect(allPill.style.backgroundColor).toBe('var(--color-accent-lavender)');
+            expect(allPill).toHaveClass('bg-choice-fill', 'daw-forced-on');
+            expect(allPill.getAttribute('style')).toBeNull();
+            expect(screen.getByRole('button', { name: 'My Patches' }).querySelector('svg')).toBeNull();
         });
 
         it('sets aria-pressed to true on the active category pill', () => {
@@ -162,39 +162,39 @@ describe('PresetBrowser', () => {
             expect(screen.getByText('My Patch')).toBeTruthy();
             // preset-derived entries must be gone
             expect(screen.queryByText('Lead One')).toBeNull();
-            expect(screen.getByText('1 presets')).toBeTruthy();
+            expect(screen.getByText('1 preset')).toBeTruthy();
         });
 
         it('hides the tag filter bar in the user category', () => {
             render(<PresetBrowser {...defaultProps()} />);
             // tag bar present in default (all) category
-            expect(screen.getByText('#analog')).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'analog' })).toBeTruthy();
             fireEvent.click(screen.getByText('My Patches'));
-            expect(screen.queryByText('#analog')).toBeNull();
+            expect(screen.queryByRole('button', { name: 'analog' })).toBeNull();
         });
     });
 
     describe('tag filtering', () => {
         it('toggles a tag filter on then off', () => {
             render(<PresetBrowser {...defaultProps()} />);
-            const acidTag = screen.getByText('#acid');
+            const acidTag = screen.getByRole('button', { name: 'acid' });
             fireEvent.click(acidTag);
             expect(screen.getByText('Bass Acid')).toBeTruthy();
             expect(screen.queryByText('Lead One')).toBeNull();
-            expect(screen.getByText('1 presets')).toBeTruthy();
+            expect(screen.getByText('1 preset')).toBeTruthy();
             // toggling off restores the full list
             fireEvent.click(acidTag);
             expect(screen.getByText('Lead One')).toBeTruthy();
             expect(screen.getByText('4 presets')).toBeTruthy();
         });
 
-        it('highlights the selected tag with the muted background class', () => {
+        it('highlights the selected tag with the quiet choice fill', () => {
             render(<PresetBrowser {...defaultProps()} />);
-            const fmTag = screen.getByText('#fm');
-            expect(fmTag.className).not.toContain('bg-muted');
+            const fmTag = screen.getByRole('button', { name: 'fm' });
+            expect(fmTag).not.toHaveClass('bg-choice-fill');
             expect(fmTag).toHaveAttribute('aria-pressed', 'false');
             fireEvent.click(fmTag);
-            expect(fmTag.className).toContain('bg-muted');
+            expect(fmTag).toHaveClass('bg-choice-fill', 'daw-forced-on');
             expect(fmTag).toHaveAttribute('aria-pressed', 'true');
         });
     });
@@ -202,12 +202,8 @@ describe('PresetBrowser', () => {
     describe('current-preset highlight', () => {
         it('highlights the same preset identity that filtered stepping uses', () => {
             render(<PresetBrowser {...defaultProps({ currentPresetId: 'p2' })} />);
-            expect(screen.getByRole('button', { name: 'Bass Acid' }).className).toContain(
-                'bg-[var(--color-accent-lavender)]/15'
-            );
-            expect(screen.getByRole('button', { name: 'Lead One' }).className).not.toContain(
-                'bg-[var(--color-accent-lavender)]/15'
-            );
+            expect(screen.getByRole('button', { name: 'Bass Acid' })).toHaveClass('bg-choice-fill', 'daw-forced-on');
+            expect(screen.getByRole('button', { name: 'Lead One' })).not.toHaveClass('bg-choice-fill');
         });
 
         it('does not highlight a same-name successor with a different preset identity', () => {
@@ -217,17 +213,15 @@ describe('PresetBrowser', () => {
             ];
             render(<PresetBrowser {...defaultProps({ presets })} />);
             const matches = screen.getAllByRole('button', { name: 'Lead One' });
-            expect(matches[0]!.className).toContain('bg-[var(--color-accent-lavender)]/15');
+            expect(matches[0]).toHaveClass('bg-choice-fill');
             expect(matches[0]).toHaveAttribute('aria-current', 'true');
-            expect(matches[1]!.className).not.toContain('bg-[var(--color-accent-lavender)]/15');
+            expect(matches[1]).not.toHaveClass('bg-choice-fill');
             expect(matches[1]).not.toHaveAttribute('aria-current');
         });
 
         it('leaves every preset unhighlighted when the actual patch has no registry identity', () => {
             render(<PresetBrowser {...defaultProps({ currentPresetId: null })} />);
-            expect(screen.getByRole('button', { name: 'Lead One' }).className).not.toContain(
-                'bg-[var(--color-accent-lavender)]/15'
-            );
+            expect(screen.getByRole('button', { name: 'Lead One' })).not.toHaveClass('bg-choice-fill');
         });
     });
 
@@ -295,13 +289,76 @@ describe('PresetBrowser', () => {
     it('gives filtering and preset controls minimum targets with legible semantic labels', () => {
         render(<PresetBrowser {...defaultProps()} />);
 
-        expect(screen.getByPlaceholderText('Search presets…')).toHaveClass('h-6', 'text-[length:var(--text-nano)]');
-        for (const control of [
+        expect(screen.getByPlaceholderText('Search presets')).toHaveClass('h-7', 'text-xs');
+        for (const chip of [
             screen.getByRole('button', { name: 'Lead', pressed: false }),
-            screen.getByRole('button', { name: '#warm' }),
-            screen.getByRole('button', { name: 'Lead One' }),
+            screen.getByRole('button', { name: 'warm' }),
         ]) {
-            expect(control).toHaveClass('min-h-6', 'text-[length:var(--text-nano)]');
+            expect(chip).toHaveClass('h-6', 'text-xs');
         }
+        expect(screen.getByRole('button', { name: 'Lead One' })).toHaveClass('min-h-7', 'text-xs', 'py-[5px]');
+    });
+
+    describe('a row', () => {
+        it('prints its category in "All" and in searches, as a description and not as part of its name', () => {
+            render(<PresetBrowser {...defaultProps()} />);
+            const row = (): HTMLElement => screen.getByRole('button', { name: 'Bass Acid' });
+
+            expect(row()).toHaveTextContent('Bass AcidBass');
+            expect(row()).toHaveAccessibleDescription('Bass');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Bass', pressed: false }));
+            expect(row()).toHaveTextContent(/^Bass Acid$/u);
+            expect(row()).not.toHaveAccessibleDescription();
+
+            fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'acid' } });
+            expect(row()).toHaveAccessibleDescription('Bass');
+        });
+
+        it('prints no category beside a saved patch', () => {
+            render(<PresetBrowser {...defaultProps()} />);
+            fireEvent.click(screen.getByRole('button', { name: 'My Patches' }));
+            fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'patch' } });
+
+            const row = screen.getByRole('button', { name: 'My Patch' });
+            expect(row).toHaveTextContent(/^My Patch$/u);
+            expect(row).not.toHaveAccessibleDescription();
+        });
+
+        it('keeps a markup-like, right-to-left or very long name as plain text that may break anywhere', () => {
+            const name = `<img src=x> \u05E9\u05DC\u05D5\u05DD ${'x'.repeat(200)}`;
+            const { container } = render(<PresetBrowser {...defaultProps({ userPatches: [{ id: 'u1', name }] })} />);
+            fireEvent.click(screen.getByRole('button', { name: 'My Patches' }));
+
+            const printed = screen.getByText(name);
+            expect(printed).toHaveAttribute('dir', 'auto');
+            expect(printed).toHaveClass('min-w-0', 'wrap-anywhere');
+            expect(container.querySelector('img')).toBeNull();
+        });
+    });
+
+    describe('the offered tags', () => {
+        it('keeps the chosen tag when the search leaves no preset, so that it can be taken off', () => {
+            render(<PresetBrowser {...defaultProps()} />);
+            fireEvent.click(screen.getByRole('button', { name: 'acid' }));
+            fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'zzzz' } });
+
+            const chosen = screen.getByRole('button', { name: 'acid' });
+            expect(chosen).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.queryByRole('button', { name: 'warm' })).not.toBeInTheDocument();
+
+            fireEvent.click(chosen);
+            expect(screen.queryByRole('button', { name: 'acid' })).not.toBeInTheDocument();
+        });
+
+        it('draws no tag row when no result has a tag', () => {
+            const { container } = render(<PresetBrowser {...defaultProps()} />);
+            const slots = (): number => container.querySelectorAll('[data-slot="key-slot"]').length;
+            expect(slots()).toBe(2);
+
+            fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'zzzz' } });
+
+            expect(slots()).toBe(1);
+        });
     });
 });

@@ -207,18 +207,14 @@ describe('the Fermenter patch row', () => {
         renderInWindow();
         fireEvent.click(button('Presets'));
         fireEvent.click(button('Bass'));
-        const tag = screen.getAllByRole('button', { name: /^#/u })[0];
-        if (!tag) {
-            throw new Error('Expected the bass presets to offer a tag');
-        }
-        fireEvent.click(tag);
-        const tagName = tag.textContent;
+        // Every factory preset carries this tag, so the bass presets offer it.
+        fireEvent.click(button('fermenter'));
         fireEvent.click(button('Close presets'));
 
         fireEvent.click(button('Presets'));
 
         expect(button('Bass')).toHaveAttribute('aria-pressed', 'true');
-        expect(button(tagName)).toHaveAttribute('aria-pressed', 'true');
+        expect(button('fermenter')).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('says which of A and B is on', () => {
