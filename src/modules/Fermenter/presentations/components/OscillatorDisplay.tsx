@@ -8,6 +8,7 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { oscillatorEngine } from '../../models/FermenterEngineSelector';
+import { getEditedLayerIndex } from '../../models/FermenterLayerCount';
 import { playsRealOutput } from '../../models/FermenterOscillatorShape';
 import { ENGINE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
 import { effectiveUnisonVoices } from '../../models/FermenterUnisonVoices';
@@ -83,7 +84,7 @@ export const OscillatorDisplay = ({ deviceId, patch, onParam }: OscillatorDispla
             {/* The lines start below these at the lowest height the picture takes. */}
             <div className="pointer-events-none absolute inset-x-3 top-[9px] flex justify-between gap-3 text-[11px] leading-[14px] whitespace-nowrap">
                 <div className="flex min-w-0 gap-2">
-                    <span className="text-device-fermenter">Layer {patch.activeLayer + 1}</span>
+                    <span className="text-device-fermenter">Layer {getEditedLayerIndex(patch.activeLayer) + 1}</span>
                     <span className="truncate text-screen-label">
                         {ENGINE_NAMES[oscillatorEngine(patch.oscEngine)]}
                     </span>

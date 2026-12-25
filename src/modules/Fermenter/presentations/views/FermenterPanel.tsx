@@ -20,6 +20,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { cn } from '#/utils/Styles/cn';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
+import { getEditedLayerIndex } from '../../models/FermenterLayerCount';
 import { DEFAULT_PATCH, type FermenterPatch } from '../../models/FermenterPatch';
 import {
     cloneFermenterPatch,
@@ -108,7 +109,7 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
             <div className="flex min-w-0 flex-1 flex-col gap-2.5">
                 <EngineRow
-                    activeLayer={patch.activeLayer}
+                    activeLayer={getEditedLayerIndex(patch.activeLayer)}
                     numLayers={patch.numLayers}
                     engine={patch.oscEngine}
                     onLayerChange={(value) => onParam('activeLayer', value)}
@@ -150,7 +151,7 @@ function SectionContent({
             <LayerStack
                 rotaryKnob={MacroReachKnob}
                 numLayers={patch.numLayers}
-                activeLayer={patch.activeLayer}
+                activeLayer={getEditedLayerIndex(patch.activeLayer)}
                 layerLevel={patch.layerLevel}
                 layerPan={patch.layerPan}
                 currentEngine={patch.oscEngine}
