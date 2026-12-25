@@ -105,7 +105,7 @@ function DropdownMenuItem({ className, ref, ...props }: DropdownMenuItemProps) {
             ref={ref}
             className={cn(
                 'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color,box-shadow]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 // Icons take the margin slot, so they never push the label.
                 '[&>svg]:absolute [&>svg]:left-[7px] [&>svg]:top-1/2 [&>svg]:size-3 [&>svg]:-translate-y-1/2 [&>svg]:shrink-0',
                 MENU_ENTRY_CLASS_NAME,
@@ -127,7 +127,7 @@ function DropdownMenuCheckboxItem({ className, children, checked, ref, ...props 
             ref={ref}
             className={cn(
                 'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}
@@ -155,7 +155,7 @@ function DropdownMenuRadioItem({ className, children, ref, ...props }: DropdownM
             ref={ref}
             className={cn(
                 'flex cursor-default select-none items-center text-text-primary outline-none transition-[background,color]',
-                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                'focus:bg-accent focus:text-text-primary data-[disabled]:pointer-events-none data-[disabled]:text-label-unavailable',
                 MENU_ENTRY_CLASS_NAME,
                 className
             )}

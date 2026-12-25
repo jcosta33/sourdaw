@@ -229,7 +229,7 @@ export function PianoRollContextMenuStrumSection({ handlers, disabled }: Disable
                         size="bare"
                         type="button"
                         key={direction}
-                        className={`${pillBtnClass} disabled:opacity-40`}
+                        className={`${pillBtnClass} disabled:text-label-unavailable disabled:opacity-100`}
                         disabled={disabled}
                         onClick={() => handlers.strum(direction)}
                     >

@@ -56,10 +56,10 @@ export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabled
         gap={2}
         aria-disabled="true"
         {...props}
-        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 opacity-50"
+        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 text-label-unavailable"
     >
         {icon ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{icon}</span> : null}
-        <span className="text-caption text-text-tertiary">{children}</span>
+        <span className="text-caption">{children}</span>
     </Row>
 );
 
@@ -87,7 +87,7 @@ export const DawMenuButton = ({
         type={type}
         gap={2}
         className={cn(
-            'w-full text-left transition-colors disabled:pointer-events-none disabled:opacity-30',
+            'w-full text-left transition-colors disabled:pointer-events-none disabled:text-label-unavailable',
             MENU_ENTRY_CLASS_NAME,
             tone === 'danger'
                 ? 'text-destructive hover:bg-destructive/10'

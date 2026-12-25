@@ -30,7 +30,7 @@ Pressing in is for few things. `daw-recess` is kept for holes (fields, dropdowns
 
 Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` only groups them.
 
-A key, choice or row that can't be used gives its label and icons `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1.
+An entry that can't be used (a key, choice, row, menu item or menu row) turns quiet by colour only, never by opacity. Its label and icons take `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1 and takes no label colour (a disabled input or select takes `text-text-secondary`; a chosen option takes `daw-quiet-chosen`).
 
 A checkbox or radio (`DawCompactCheckbox`, drawn by `daw-choice-box`) is a 14px `daw-recess` with a flat line all round in `--color-choice-edge`, which holds 3:1 against its sheet so an empty one can be found; only these two parts use that colour. The tick, dot and mixed bar are `--color-choice`. Under the pointer the line takes `--color-choice-idle`, and under forced colours the system's own control takes over.
 

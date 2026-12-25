@@ -44,10 +44,18 @@ describe('DawMenuParts', () => {
         expect(screen.getByText('⌘S')).toBeInTheDocument();
     });
 
-    it('fades a disabled DawMenuButton to 30 percent opacity', () => {
+    it('turns a disabled DawMenuButton quiet by its label colour, never by opacity', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
-        expect(screen.getByRole('button', { name: /Save/ })).toHaveClass('disabled:opacity-30');
-        expect(screen.getByRole('button', { name: /Save/ })).not.toHaveClass('disabled:opacity-45');
+        const button = screen.getByRole('button', { name: /Save/ });
+        expect(button).toHaveClass('disabled:text-label-unavailable');
+        expect(button.className).not.toMatch(/opacity-/u);
+    });
+
+    it('turns a disabled menu row quiet by its label colour, never by opacity', () => {
+        render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
+        const row = screen.getByText('No').closest('[aria-disabled="true"]');
+        expect(row).toHaveClass('text-label-unavailable');
+        expect(row?.className ?? '').not.toMatch(/opacity-/u);
     });
 });
 
@@ -88,7 +96,12 @@ describe('DawMenuParts menu shape', () => {
 
     it('renders a disabled row 26px high with its icon in the margin slot', () => {
         render(<DawMenuDisabledRow icon={<span data-testid="i">!</span>}>No</DawMenuDisabledRow>);
-        expect(screen.getByText('No').parentElement).toHaveClass('min-h-[26px]', 'py-[5px]', 'pl-[26px]', 'opacity-50');
+        expect(screen.getByText('No').parentElement).toHaveClass(
+            'min-h-[26px]',
+            'py-[5px]',
+            'pl-[26px]',
+            'text-label-unavailable'
+        );
         expect(screen.getByTestId('i').parentElement).toHaveClass('absolute', 'left-[7px]', 'size-3');
     });
 
