@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -16,7 +16,9 @@ test.describe('Transport Advanced Controls', () => {
         await metronome.click();
         await expect(metronome).toHaveAttribute('aria-pressed', 'true');
 
+        const settings = await open_transport_settings(page);
         await expect(page.getByRole('slider', { name: /Metronome volume/ })).toBeVisible();
+        await settings.close();
 
         await metronome.click();
         await expect(metronome).toHaveAttribute('aria-pressed', 'false');
@@ -51,6 +53,7 @@ test.describe('Transport Advanced Controls', () => {
         await count_in.click();
         await expect(count_in).toHaveAttribute('aria-pressed', 'true');
 
+        await open_transport_settings(page);
         const bars = page.getByRole('button', { name: /Count-in bars/ });
         await expect(bars).toBeVisible();
         await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
@@ -77,6 +80,7 @@ test.describe('Transport Advanced Controls', () => {
     });
 
     test('Can switch solo mode between SIP and PFL', async ({ page }) => {
+        await open_transport_settings(page);
         const solo_group = page.getByRole('radiogroup', { name: 'Solo mode' });
 
         await expect(solo_group.getByRole('radio', { name: 'SIP' })).toBeChecked();
@@ -107,6 +111,7 @@ test.describe('Transport Advanced Controls', () => {
     });
 
     test('Can toggle background capture', async ({ page }) => {
+        await open_transport_settings(page);
         const capture = page.getByRole('button', { name: 'Enable background capture' });
         await expect(capture).toHaveAttribute('aria-pressed', 'false');
 

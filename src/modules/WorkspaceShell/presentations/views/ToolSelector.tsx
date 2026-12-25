@@ -10,7 +10,7 @@ import {
     SlidersHorizontal,
 } from 'lucide-react';
 
-import { DawControlStrip } from '#/components/daw/DawControlStrip';
+import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
@@ -20,12 +20,12 @@ import { setEditingTool } from '../../useCases/setEditingTool';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
 const TOOL_ICONS: Record<EditingTool, ReactElement> = {
-    select: <MousePointer2 className="size-3.5" aria-hidden="true" />,
-    cut: <Scissors className="size-3.5" aria-hidden="true" />,
-    draw: <Pencil className="size-3.5" aria-hidden="true" />,
-    automation: <TrendingUp className="size-3.5" aria-hidden="true" />,
-    stretch: <MoveHorizontal className="size-3.5" aria-hidden="true" />,
-    marquee: <SquareDashed className="size-3.5" aria-hidden="true" />,
+    select: <MousePointer2 className="size-4" aria-hidden="true" />,
+    cut: <Scissors className="size-4" aria-hidden="true" />,
+    draw: <Pencil className="size-4" aria-hidden="true" />,
+    automation: <TrendingUp className="size-4" aria-hidden="true" />,
+    stretch: <MoveHorizontal className="size-4" aria-hidden="true" />,
+    marquee: <SquareDashed className="size-4" aria-hidden="true" />,
 };
 
 const TOOLS: EditingTool[] = ['select', 'cut', 'draw', 'automation', 'stretch', 'marquee'];
@@ -52,6 +52,23 @@ const moveToolRadio = (event: KeyboardEvent<HTMLButtonElement>, tool: EditingToo
     const nextRadio = radios?.[(index + direction + TOOLS.length) % TOOLS.length];
     nextRadio?.focus();
 };
+
+const RippleKey = ({ pressed, onToggle }: { pressed: boolean; onToggle: () => void }): ReactElement => (
+    <Tooltip>
+        <TooltipTrigger asChild>
+            <Button
+                size="bar"
+                onClick={onToggle}
+                data-testid="tool-ripple"
+                aria-pressed={pressed}
+                aria-label="Toggle ripple editing"
+            >
+                Ripple
+            </Button>
+        </TooltipTrigger>
+        <TooltipContent>Ripple Editing (auto-shift clips on delete)</TooltipContent>
+    </Tooltip>
+);
 
 type ToolSelectorProps = {
     rippleEditing?: boolean;
@@ -118,48 +135,32 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
     }
 
     return (
-        <DawControlStrip className="gap-0.5 rounded-sm px-1 py-0.5" role="radiogroup" aria-label="Editing tools">
-            {TOOLS.map((tool) => (
-                <Tooltip key={tool}>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant={activeTool === tool ? 'default' : 'ghost'}
-                            size="icon-sm"
-                            role="radio"
-                            aria-checked={activeTool === tool}
-                            tabIndex={activeTool === tool ? 0 : -1}
-                            aria-label={TOOL_LABELS[tool]}
-                            data-testid={`tool-${tool}`}
-                            onClick={() => setEditingTool(tool)}
-                            onKeyDown={(event) => moveToolRadio(event, tool, false)}
-                        >
-                            {TOOL_ICONS[tool]}
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{TOOL_LABELS[tool]}</TooltipContent>
-                </Tooltip>
-            ))}
-            {onToggleRipple !== null && onToggleRipple !== undefined ? (
-                <>
-                    <div className="mx-0.5 h-4 w-px daw-seam" />
-                    <Tooltip>
+        <Row gap={2.5} shrink={false}>
+            <Row gap={0.5} role="radiogroup" aria-label="Editing tools">
+                {TOOLS.map((tool) => (
+                    <Tooltip key={tool}>
                         <TooltipTrigger asChild>
                             <Button
-                                variant={rippleEditing ? 'default' : 'ghost'}
-                                size="xs"
-                                onClick={onToggleRipple}
-                                data-testid="tool-ripple"
-                                className={rippleEditing ? 'text-[var(--color-accent-peach)] px-1.5' : 'px-1.5'}
-                                aria-pressed={rippleEditing}
-                                aria-label="Toggle ripple editing"
+                                variant={activeTool === tool ? 'default' : 'ghost'}
+                                size="icon"
+                                role="radio"
+                                aria-checked={activeTool === tool}
+                                tabIndex={activeTool === tool ? 0 : -1}
+                                aria-label={TOOL_LABELS[tool]}
+                                data-testid={`tool-${tool}`}
+                                onClick={() => setEditingTool(tool)}
+                                onKeyDown={(event) => moveToolRadio(event, tool, false)}
                             >
-                                <span className="text-[10px] font-bold">R</span>
+                                {TOOL_ICONS[tool]}
                             </Button>
                         </TooltipTrigger>
-                        <TooltipContent>Ripple Editing (auto-shift clips on delete)</TooltipContent>
+                        <TooltipContent>{TOOL_LABELS[tool]}</TooltipContent>
                     </Tooltip>
-                </>
+                ))}
+            </Row>
+            {onToggleRipple !== null && onToggleRipple !== undefined ? (
+                <RippleKey pressed={rippleEditing === true} onToggle={onToggleRipple} />
             ) : null}
-        </DawControlStrip>
+        </Row>
     );
 };

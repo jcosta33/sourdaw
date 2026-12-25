@@ -93,11 +93,17 @@
 .transport-bar__action-row {
     display: grid;
     align-items: center;
-    column-gap: 0.5rem;
     min-width: 0;
 }
 
+.transport-bar__project-plate {
+    flex: none;
+    height: 38px;
+}
+
 .transport-bar__title-row {
+    height: 100%;
+    column-gap: 0.5rem;
     grid-template-columns: minmax(0, 1fr) minmax(300px, 40vw) minmax(0, 1fr);
 }
 
@@ -114,15 +120,42 @@
 }
 
 .transport-bar__action-row {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    flex: 1;
+    flex: none;
+    height: 58px;
+    /* With the plate's 1px border, the drawn 12px from its edge. */
+    padding-inline: 11px;
+    column-gap: 18px;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
 }
 
-.transport-bar__action-detail {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
+.transport-bar__keys {
+    column-gap: 18px;
+}
+
+.transport-bar__toggles {
+    position: relative;
+}
+
+/* Outside the flow, so the centre group stays centred on the plate without it. */
+.transport-bar__settings-key {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 8px);
+    width: 20px;
+    height: 36px;
+}
+
+/* The settings key reaches this far past the column gap. */
+.transport-bar__action-right {
+    padding-inline-start: 10px;
+}
+
+.transport-bar--compact .transport-bar__settings-key {
+    position: static;
+}
+
+.transport-bar--compact .transport-bar__action-right {
+    padding-inline-start: 0;
 }
 
 .transport-bar__action-more {
@@ -132,10 +165,6 @@
 @container (max-width: 1199px) {
     .transport-bar__title-row {
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
-    }
-
-    .transport-bar__action-row {
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     }
 
     .transport-bar__project-menu-control {
@@ -157,10 +186,6 @@
 }
 
 @container (max-width: 739px) {
-    .transport-bar__action-row {
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    }
-
     .transport-bar__project-menu-control {
         max-width: 7.5rem;
     }
@@ -183,6 +208,40 @@
 
     .transport-bar__title-prompt {
         display: none;
+    }
+}
+
+/* Where the drawn transport sizes do not fit: smaller gaps, then padding, then narrower keys. */
+@container (max-width: 519px) {
+    .transport-bar__action-row,
+    .transport-bar__keys {
+        column-gap: 6px;
+    }
+
+    .transport-bar__primary,
+    .transport-bar__toggles,
+    .transport-bar__action-right {
+        column-gap: 4px;
+    }
+}
+
+@container (max-width: 299px) {
+    .transport-bar__action-row {
+        padding-inline: 3px;
+    }
+}
+
+@container (max-width: 279px) {
+    .transport-bar__primary > button {
+        width: 30px;
+    }
+
+    .transport-bar__primary > [data-testid='transport-play'] {
+        width: 44px;
+    }
+
+    .transport-bar__toggles > [data-testid='transport-loop'] {
+        width: 28px;
     }
 }
 

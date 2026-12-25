@@ -198,6 +198,7 @@ const DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
 const TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'env(titlebar-area-x, 0px)');
 const VIEWPORT_FULL_WIDTH = 1440;
 const VIEWPORT_COMPACT_WIDTH = 1024;
+const VIEWPORT_NARROW_WIDTH = 819;
 
 const setViewportWidth = (width: number): void => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
@@ -277,6 +278,8 @@ describe('TransportBar', () => {
         // Reset the hoisted hook return-values to defaults after clearAllMocks.
         transportState.isRecording = false;
         transportState.isPlaying = false;
+        transportState.metronomeEnabled = false;
+        transportState.countInEnabled = false;
         undoState.canUndo = false;
         undoState.canRedo = false;
         projectState.name = 'Test';
@@ -662,24 +665,52 @@ describe('TransportBar', () => {
         expect(voiceRuntimeMocks.toggleVoiceInput).toHaveBeenCalledWith(expect.any(Event));
     });
 
-    it('applies the recording background styling when transport is recording', () => {
+    it.each([false, true])('paints the header and both plates from the shared sheet alone (recording: %s)', (on) => {
+        transportState.isRecording = on;
+        renderTransportBar();
+
+        const header = screen.getByRole('toolbar', { name: 'Transport controls' });
+        const plates = Array.from(header.children);
+        expect(plates).toHaveLength(2);
+        for (const plate of plates) {
+            expect(plate).toHaveClass('daw-panel-surface', 'rounded-lg');
+        }
+        for (const surface of [header, ...plates]) {
+            expect(surface).not.toHaveAttribute('style');
+            expect(surface.className).not.toMatch(/black|bg-|shadow/u);
+        }
+        expect(header.outerHTML).not.toContain('rgba(10');
+    });
+
+    it('marks recording with the pressed Record key, its bright disc and the status text', () => {
         transportState.isRecording = true;
         renderTransportBar();
 
-        const header = screen.getByRole('toolbar', { name: 'Transport controls' });
-        // Recording header uses a red-tinted gradient (the load-bearing styling branch).
-        expect(header.style.background).toContain('255, 64, 50');
-        expect(header.style.borderTop).toContain('255, 64, 50');
+        const record = screen.getByRole('button', { name: 'Stop recording', pressed: true });
+        expect(record).toHaveClass('daw-key-on');
+        expect(record.querySelector('svg')).toHaveClass('fill-lamp-record');
+        expect(screen.getByText('Recording')).toHaveAttribute('role', 'status');
     });
 
-    it('applies the neutral background styling when not recording', () => {
-        transportState.isRecording = false;
+    it('puts undo and redo in the project row', () => {
         renderTransportBar();
 
-        const header = screen.getByRole('toolbar', { name: 'Transport controls' });
-        // Non-recording header uses a neutral white-tinted gradient.
-        expect(header.style.background).toContain('255, 255, 255');
-        expect(header.style.borderTop).toContain('255, 255, 255');
+        const row = within(screen.getByTestId('window-titlebar-region'));
+        expect(row.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+        expect(row.getByRole('button', { name: 'Redo' })).toBeInTheDocument();
+    });
+
+    it.each([
+        { width: 1000, shown: true },
+        { width: 999, shown: false },
+    ])('keeps the four toggles in the row from 1000px up (width: $width)', ({ width, shown }) => {
+        setViewportWidth(width);
+        renderTransportBar();
+
+        expect(screen.getByTestId('transport-loop')).toBeInTheDocument();
+        for (const testId of ['transport-metronome', 'transport-punch', 'transport-countin']) {
+            expect(screen.queryAllByTestId(testId)).toHaveLength(shown ? 1 : 0);
+        }
     });
 
     it('derives showOverdub from armed midi tracks and surfaces the overdub control', () => {
@@ -695,6 +726,7 @@ describe('TransportBar', () => {
         });
 
         renderTransportBar();
+        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
 
         expect(screen.getByRole('button', { name: /overdub/i })).toBeInTheDocument();
     });
@@ -788,12 +820,29 @@ describe('TransportBar', () => {
         expect(screen.getByRole('button', { name: 'Project controls' })).toBeInTheDocument();
     });
 
-    it('restores focus when the focused transport control unmounts during a mode change', () => {
+    it.each([
+        { testId: 'transport-metronome', width: VIEWPORT_NARROW_WIDTH },
+        { testId: 'transport-undo', width: VIEWPORT_COMPACT_WIDTH },
+    ])('restores focus when the focused $testId unmounts at width $width', ({ testId, width }) => {
+        undoState.canUndo = true;
         renderTransportBar();
         screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+        screen.getByTestId(testId).focus();
+
+        setViewportWidth(width);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+    });
+
+    it('restores focus when a toggle unmounts between the two compact widths', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        renderTransportBar();
         screen.getByTestId('transport-metronome').focus();
 
-        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        setViewportWidth(VIEWPORT_NARROW_WIDTH);
         act(() => {
             window.dispatchEvent(new Event('resize'));
         });
@@ -847,11 +896,31 @@ describe('TransportBar', () => {
         expect(screen.getByRole('button', { name: 'Stop' })).not.toHaveFocus();
     });
 
-    it('mounts punch as a compact cluster on the expanded action row', () => {
+    it('holds overdub, volume, bars, punch and solo in the wide transport settings', () => {
+        const originalTracks = trackStore.value;
+        if (originalTracks === null) {
+            throw new Error('Arrangement trackStore must be initialized');
+        }
+        restoreTracks = () => setTrackState(originalTracks);
+        setTrackState({
+            tracks: [{ ...makeBrowseTrack('t1', 'T1', 'c1', 'C1'), armed: true, kind: 'midi' }],
+            selectedTrackId: null,
+        });
+        transportState.metronomeEnabled = true;
+        transportState.countInEnabled = true;
         renderTransportBar();
 
         expect(screen.queryByRole('button', { name: 'More transport controls' })).not.toBeInTheDocument();
-        expect(screen.getByTestId('punch-recording')).toHaveAttribute('data-compact', 'true');
+        expect(screen.queryByTestId('punch-recording')).not.toBeInTheDocument();
+        expect(screen.queryByRole('radiogroup', { name: 'Solo mode' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
+        const settings = within(screen.getByRole('dialog', { name: 'Transport settings' }));
+        expect(settings.getByRole('button', { name: 'Overdub' })).toBeInTheDocument();
+        expect(settings.getByLabelText('Metronome volume: 50%')).toBeInTheDocument();
+        expect(settings.getByRole('button', { name: 'Count-in bars: 1. Click to cycle.' })).toBeInTheDocument();
+        expect(settings.getByTestId('punch-recording')).toHaveAttribute('data-compact', 'true');
+        expect(settings.getByRole('radiogroup', { name: 'Solo mode' })).toBeInTheDocument();
     });
 
     it('closes nested punch settings on the first Escape and More on the second', async () => {

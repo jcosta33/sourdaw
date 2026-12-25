@@ -1,16 +1,10 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
-import { SlidersHorizontal } from 'lucide-react';
-
-import { DawTransportCluster } from '#/components/daw/DawTransportCluster';
-import { Button } from '#/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+import { Row } from '#/components/layout';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { toggleOverdub, toggleMetronome, setMetronomeVolume } from '#/modules/Transport/useCases';
 
 import { TransportPrimaryKeys } from './TransportPrimaryKeys';
-import { TransportSettingsContent } from './TransportSettings';
+import { TransportSettings } from './TransportSettings';
 import { TransportToggleKeys } from './TransportToggleKeys';
 
 type TransportControlsProps = {
@@ -26,7 +20,35 @@ type TransportControlsProps = {
     punchInEnabled: boolean;
     countInEnabled: boolean;
     countInBars: number;
-    compact?: boolean;
+    /** Leaves Loop as the only toggle in the row; the settings popover keeps them all. */
+    loopOnly?: boolean;
+    /** The readouts that sit between the transport keys and the toggles. */
+    readouts?: ReactNode;
+    /** Controls the shell adds below the transport settings. */
+    settingsExtras?: ReactNode;
+};
+
+const getStatusAnnouncement = (isPlaying: boolean, isRecording: boolean): string => {
+    if (isRecording) {
+        return 'Recording';
+    }
+    if (isPlaying) {
+        return 'Playing';
+    }
+    return 'Stopped';
+};
+
+const getNextCountInBars = (bars: number): number => {
+    if (bars >= 4) {
+        return 1;
+    }
+    if (bars >= 2) {
+        return 4;
+    }
+    if (bars >= 1) {
+        return 2;
+    }
+    return 1;
 };
 
 export const TransportControls = ({
@@ -42,7 +64,9 @@ export const TransportControls = ({
     punchInEnabled,
     countInEnabled,
     countInBars,
-    compact = false,
+    loopOnly = false,
+    readouts,
+    settingsExtras,
 }: TransportControlsProps): ReactElement => {
     const dispatchTransportAction = (action: Parameters<typeof executeUserAppAction>[0]): void => {
         void executeUserAppAction(action).catch(() => undefined);
@@ -57,52 +81,14 @@ export const TransportControls = ({
         dispatchTransportAction({ type: 'toggleCountIn', payload: { enabled: !countInEnabled } });
     };
     const cycleCountInBars = (): void => {
-        let next: number;
-        if (countInBars >= 4) {
-            next = 1;
-        } else if (countInBars >= 2) {
-            next = 4;
-        } else if (countInBars >= 1) {
-            next = 2;
-        } else {
-            next = 1;
-        }
-        dispatchTransportAction({ type: 'setCountInBars', payload: { bars: next } });
+        dispatchTransportAction({ type: 'setCountInBars', payload: { bars: getNextCountInBars(countInBars) } });
     };
-    const statusAnnouncement = (): string => {
-        if (isRecording) {
-            return 'Recording';
-        }
-        if (isPlaying) {
-            return 'Playing';
-        }
-        return 'Stopped';
-    };
-    const renderSettingsContent = (includeSecondaryActions: boolean): ReactElement => (
-        <TransportSettingsContent
-            includeSecondaryActions={includeSecondaryActions}
-            overdubEnabled={overdubEnabled}
-            showOverdub={showOverdub}
-            metronomeEnabled={metronomeEnabled}
-            metronomeVolume={metronomeVolume}
-            punchInEnabled={punchInEnabled}
-            countInEnabled={countInEnabled}
-            countInBars={countInBars}
-            isPlaying={isPlaying}
-            isRecording={isRecording}
-            onToggleOverdub={toggleOverdub}
-            onToggleMetronome={toggleMetronome}
-            onSetMetronomeVolume={setMetronomeVolume}
-            onTogglePunch={setPunchEnabled}
-            onToggleCountIn={toggleCountIn}
-            onCycleCountInBars={cycleCountInBars}
-        />
-    );
+    const punchLocked = isPlaying || isRecording;
 
     return (
-        <DawTransportCluster tone="well" role="group" aria-label="Playback controls">
+        <Row shrink={false} className="transport-bar__keys" role="group" aria-label="Playback controls">
             <span className="sr-only" aria-live="polite" role="status">
-                {statusAnnouncement()}
+                {getStatusAnnouncement(isPlaying, isRecording)}
             </span>
             <TransportPrimaryKeys
                 isPlaying={isPlaying}
@@ -110,43 +96,35 @@ export const TransportControls = ({
                 isAudioRecording={isAudioRecording}
                 anyTrackArmed={anyTrackArmed}
             />
-            <TransportToggleKeys
-                isPlaying={isPlaying}
-                isRecording={isRecording}
-                isLooping={isLooping}
-                overdubEnabled={overdubEnabled}
-                showOverdub={showOverdub}
-                metronomeEnabled={metronomeEnabled}
-                metronomeVolume={metronomeVolume}
-                punchInEnabled={punchInEnabled}
-                countInEnabled={countInEnabled}
-                countInBars={countInBars}
-                compact={compact}
-                toggleLoop={toggleLoop}
-                setPunchEnabled={setPunchEnabled}
-                toggleCountIn={toggleCountIn}
-                cycleCountInBars={cycleCountInBars}
-            />
-            <Popover key="transport-settings">
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <PopoverTrigger asChild>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                aria-label="Transport settings"
-                                data-testid="transport-settings"
-                            >
-                                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-                            </Button>
-                        </PopoverTrigger>
-                    </TooltipTrigger>
-                    <TooltipContent>Transport settings</TooltipContent>
-                </Tooltip>
-                <PopoverContent align="center" aria-label="Transport settings">
-                    {renderSettingsContent(true)}
-                </PopoverContent>
-            </Popover>
-        </DawTransportCluster>
+            {readouts}
+            <Row gap={2} shrink={false} className="transport-bar__toggles">
+                <TransportToggleKeys
+                    isLooping={isLooping}
+                    metronomeEnabled={metronomeEnabled}
+                    punchInEnabled={punchInEnabled}
+                    countInEnabled={countInEnabled}
+                    punchLocked={punchLocked}
+                    loopOnly={loopOnly}
+                    onToggleLoop={toggleLoop}
+                    onTogglePunch={setPunchEnabled}
+                    onToggleCountIn={toggleCountIn}
+                />
+                <TransportSettings
+                    overdubEnabled={overdubEnabled}
+                    showOverdub={showOverdub}
+                    metronomeEnabled={metronomeEnabled}
+                    metronomeVolume={metronomeVolume}
+                    punchInEnabled={punchInEnabled}
+                    countInEnabled={countInEnabled}
+                    countInBars={countInBars}
+                    punchLocked={punchLocked}
+                    onTogglePunch={setPunchEnabled}
+                    onToggleCountIn={toggleCountIn}
+                    onCycleCountInBars={cycleCountInBars}
+                >
+                    {settingsExtras}
+                </TransportSettings>
+            </Row>
+        </Row>
     );
 };

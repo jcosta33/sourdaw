@@ -2,18 +2,18 @@ import { type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
-export const PLAY_GLYPH = 'M8 4.8v14.4L19.5 12z';
-export const PAUSE_GLYPH = 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z';
+const PLAY_GLYPH = 'M8 4.8v14.4L19.5 12z';
+const PAUSE_GLYPH = 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z';
 
-export const TransportGlyph = ({ path }: { path: string }): ReactElement => (
-    <svg className="size-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d={path} />
+export const PlayGlyph = ({ playing }: { playing: boolean }): ReactElement => (
+    <svg className="size-[17px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d={playing ? PAUSE_GLYPH : PLAY_GLYPH} />
     </svg>
 );
 
 export const StopGlyph = (): ReactElement => (
     <svg
-        className="size-[11.3px] forced-colors:text-[ButtonText]"
+        className="size-4 forced-colors:text-[ButtonText]"
         viewBox="0 0 24 24"
         fill="currentColor"
         stroke="currentColor"
@@ -29,7 +29,7 @@ export const StopGlyph = (): ReactElement => (
 export const RecordGlyph = ({ recording }: { recording: boolean }): ReactElement => (
     <svg
         className={cn(
-            'size-[11.3px] stroke-record-outline forced-colors:stroke-[ButtonText]',
+            'size-4 stroke-record-outline forced-colors:stroke-[ButtonText]',
             recording
                 ? 'fill-lamp-record forced-colors:fill-[ButtonText]'
                 : 'fill-record-rest forced-colors:fill-transparent'

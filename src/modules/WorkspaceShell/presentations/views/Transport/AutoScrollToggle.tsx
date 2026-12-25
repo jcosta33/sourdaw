@@ -1,7 +1,5 @@
 import { type ReactElement } from 'react';
 
-import { ChevronsRight } from 'lucide-react';
-
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
@@ -21,8 +19,7 @@ export const AutoScrollToggle = (): ReactElement => {
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
-                    variant={autoScrollEnabled ? 'default' : 'ghost'}
-                    size="icon-sm"
+                    size="bar"
                     aria-label="Auto-scroll follows playhead"
                     aria-pressed={autoScrollEnabled ? 'true' : 'false'}
                     onClick={() => {
@@ -30,7 +27,7 @@ export const AutoScrollToggle = (): ReactElement => {
                     }}
                     data-testid="transport-auto-scroll"
                 >
-                    <ChevronsRight className="size-3.5" aria-hidden="true" />
+                    Follow
                 </Button>
             </TooltipTrigger>
             <TooltipContent>Auto-scroll {autoScrollEnabled ? 'on' : 'off'}</TooltipContent>

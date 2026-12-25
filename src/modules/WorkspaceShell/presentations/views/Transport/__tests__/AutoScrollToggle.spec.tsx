@@ -63,6 +63,16 @@ describe('AutoScrollToggle', () => {
         );
     });
 
+    it.each([true, false])('shows the word Follow beside a lamp that follows the state (on: %s)', (on) => {
+        vi.mocked(useStore).mockReturnValue({ scrollX: 0, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: on });
+        renderWithTooltip(<AutoScrollToggle />);
+        const follow = screen.getByRole('button', { name: /follow/i, pressed: on });
+
+        expect(follow).toHaveTextContent('Follow');
+        expect(follow).toHaveClass('daw-lamp');
+        expect(follow).toHaveAttribute('data-size', 'bar');
+    });
+
     it('should call the Arrangement auto-scroll use case when clicked', () => {
         renderWithTooltip(<AutoScrollToggle />);
 

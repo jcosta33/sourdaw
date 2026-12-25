@@ -17101,9 +17101,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/views/Transport/TransportControls.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }

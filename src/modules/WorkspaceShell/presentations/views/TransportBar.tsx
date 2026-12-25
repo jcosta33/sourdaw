@@ -28,6 +28,7 @@ import { toggleRippleEditing } from '../../useCases/rippleEditing';
 import { windowChromeControls } from '../../useCases/windowChrome';
 import { VoiceButton } from '../components/Transport/VoiceButton';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
+import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
 import { useProjectState } from '../hooks/useProjectState';
 import { useTransportState } from '../hooks/useTransportState';
@@ -44,15 +45,6 @@ import { SoloModeSelector } from './Transport/SoloModeSelector';
 import { TransportControls } from './Transport/TransportControls';
 import { UndoRedoButtons } from './Transport/UndoRedoButtons';
 import { WindowControls } from './Transport/WindowControls';
-
-const COMPACT_TRANSPORT_MAX_WIDTH = 1199;
-const isCompactLayoutViewport = (): boolean => {
-    if (typeof window === 'undefined') {
-        return false;
-    }
-    const width = window.innerWidth;
-    return width > 0 && width <= COMPACT_TRANSPORT_MAX_WIDTH;
-};
 
 /** Lit-edge separator that follows the NW light source model from the design system */
 const Sep = (): ReactElement => <div className="mx-0.5 h-5 w-px shrink-0 daw-seam" />;
@@ -72,8 +64,9 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const restoreFocusAfterModeChangeRef = useRef(false);
     const [moreOpen, setMoreOpen] = useState(false);
     const [isClipNavigatorOpen, setIsClipNavigatorOpen] = useState(false);
-    const [compactMode, setCompactMode] = useState(isCompactLayoutViewport);
-    const compactModeRef = useRef(compactMode);
+    const [layout, setLayout] = useState(readTransportLayout);
+    const layoutRef = useRef(layout);
+    const compactMode = layout !== 'wide';
     const {
         mode,
         sidebarOpen,
@@ -124,8 +117,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         void downloadWhisperModel({ downloadConsent: true });
     };
 
-    const isRecording = transport.isRecording;
-
     // Frameless chrome (Linux): the title row is the drag region, so a
     // double-click on its empty stretches toggles maximize — unless it landed
     // on something the row hands its clicks back to, which keeps its own
@@ -148,11 +139,12 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         if (typeof window === 'undefined') {
             return undefined;
         }
-        const syncCompactMode = (): void => {
-            const nextCompactMode = isCompactLayoutViewport();
-            if (nextCompactMode === compactModeRef.current) {
+        const syncLayout = (): void => {
+            const nextLayout = readTransportLayout();
+            if (nextLayout === layoutRef.current) {
                 return;
             }
+            const compactChanged = (nextLayout === 'wide') !== (layoutRef.current === 'wide');
             const activeElement = document.activeElement;
             const transportOwnsFocus =
                 activeElement instanceof Node &&
@@ -162,18 +154,18 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                         activeElement.closest(
                             '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"]'
                         ) !== null));
-            compactModeRef.current = nextCompactMode;
-            if (moreOpenRef.current) {
+            layoutRef.current = nextLayout;
+            if (compactChanged && moreOpenRef.current) {
                 moreOpenRef.current = false;
                 setMoreOpen(false);
             }
             restoreFocusAfterModeChangeRef.current = transportOwnsFocus;
-            setCompactMode(nextCompactMode);
+            setLayout(nextLayout);
         };
-        window.addEventListener('resize', syncCompactMode);
-        syncCompactMode();
+        window.addEventListener('resize', syncLayout);
+        syncLayout();
         return () => {
-            window.removeEventListener('resize', syncCompactMode);
+            window.removeEventListener('resize', syncLayout);
         };
     }, []);
 
@@ -186,7 +178,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             return;
         }
         moreContainerRef.current?.querySelector<HTMLElement>('[aria-label="Stop"]')?.focus();
-    }, [compactMode]);
+    }, [layout]);
 
     const setMorePopoverOpen = (open: boolean): void => {
         if (open) {
@@ -209,6 +201,14 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         setClipNavigatorOpen(false);
         browseButtonRef.current?.focus();
     };
+
+    const playheadDisplay = (
+        <PlayheadDisplay
+            tempo={transport.tempo}
+            numerator={transport.timeSignatureNumerator}
+            timeDisplayMode={timeDisplayMode}
+        />
+    );
 
     useEffect(() => {
         if (!moreOpen) {
@@ -251,123 +251,99 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             as="header"
             ref={moreContainerRef}
             shrink={false}
-            className="transport-bar h-(--spacing-transport-height) border-b border-black transition-colors duration-300 relative z-50"
-            style={{
-                background: isRecording
-                    ? 'linear-gradient(180deg, rgba(255,64,50,0.06) 0%, rgba(10,10,10,1) 40%)'
-                    : 'linear-gradient(180deg, rgba(255,255,255,0.02) 0%, rgba(10,10,10,1) 30%)',
-                boxShadow: isRecording
-                    ? 'inset 0 -1px 3px rgba(0,0,0,0.3), 0 1px 0 rgba(255,64,50,0.08), inset 0 1px 0 rgba(255,64,50,0.06)'
-                    : 'inset 0 -1px 3px rgba(0,0,0,0.3), 0 1px 0 rgba(255,255,255,0.03)',
-                borderTop: isRecording ? '1px solid rgba(255,64,50,0.12)' : '1px solid rgba(255,255,255,0.04)',
-            }}
+            className={cn(
+                'transport-bar h-(--spacing-transport-height) gap-1.5 relative z-50',
+                compactMode && 'transport-bar--compact'
+            )}
             role="toolbar"
             aria-label="Transport controls"
         >
-            {/* ── ROW 1: Meta Layer (Project, AI Copilot, Layout) ── */}
-            <div
-                className={cn(
-                    'transport-bar__title-row desktop-titlebar-region min-h-[40px] px-2',
-                    framelessChrome && 'desktop-titlebar-region--frameless',
-                    overlayChrome && 'desktop-titlebar-region--overlay'
-                )}
-                data-testid="window-titlebar-region"
-                onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}
-            >
-                <Row gap={1} className="transport-bar__title-project min-w-0">
-                    <Row
-                        gap={0}
-                        shrink={false}
-                        className="transport-bar__project-menu-control"
-                        data-testid="project-menu-control"
-                    >
-                        <ProjectName name={project.name} dirty={project.dirty} />
-                        <RecentProjectsMenu />
-                        {compactMode ? (
-                            <Popover>
-                                <PopoverTrigger asChild>
-                                    <Button variant="ghost" size="icon-sm" aria-label="Project controls">
-                                        <Ellipsis className="size-3.5" aria-hidden="true" />
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent align="start" aria-label="Project controls">
-                                    <div className="space-y-2">
-                                        <ArrangementSelector />
-                                        <MissingMediaPanel />
-                                    </div>
-                                </PopoverContent>
-                            </Popover>
+            {/* The plate keeps the full width while the overlaid window controls inset the drag region in it. */}
+            <div className="transport-bar__project-plate daw-panel-surface rounded-lg">
+                <div
+                    className={cn(
+                        'transport-bar__title-row desktop-titlebar-region px-2',
+                        framelessChrome && 'desktop-titlebar-region--frameless',
+                        overlayChrome && 'desktop-titlebar-region--overlay'
+                    )}
+                    data-testid="window-titlebar-region"
+                    onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}
+                >
+                    <Row gap={1} className="transport-bar__title-project min-w-0">
+                        <Row
+                            gap={0}
+                            shrink={false}
+                            className="transport-bar__project-menu-control"
+                            data-testid="project-menu-control"
+                        >
+                            <ProjectName name={project.name} dirty={project.dirty} />
+                            <RecentProjectsMenu />
+                            {compactMode ? (
+                                <Popover>
+                                    <PopoverTrigger asChild>
+                                        <Button variant="ghost" size="icon-sm" aria-label="Project controls">
+                                            <Ellipsis className="size-3.5" aria-hidden="true" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent align="start" aria-label="Project controls">
+                                        <div className="space-y-2">
+                                            <ArrangementSelector />
+                                            <MissingMediaPanel />
+                                        </div>
+                                    </PopoverContent>
+                                </Popover>
+                            ) : null}
+                        </Row>
+                        {!compactMode ? (
+                            <>
+                                <Sep />
+                                <ArrangementSelector />
+                                <MissingMediaPanel />
+                                <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
+                            </>
                         ) : null}
                     </Row>
-                    {!compactMode ? (
-                        <>
-                            <Sep />
-                            <ArrangementSelector />
-                            <MissingMediaPanel />
-                        </>
-                    ) : null}
-                </Row>
 
-                <Row justify="center" gap={1} className="transport-bar__title-prompt min-w-0">
-                    <PromptBar onReviewRun={onReviewRun} />
-                    <VoiceButton
-                        isAvailable={voiceInputAvailable}
-                        isListening={voice.isListening}
-                        isTranscribing={voice.transcribing}
-                        onToggle={toggleVoiceInput}
-                        setupStatus={enableVoiceSetupStatus}
-                        onEnableVoice={handleEnableVoice}
-                    />
-                </Row>
+                    <Row justify="center" gap={1} className="transport-bar__title-prompt min-w-0">
+                        <PromptBar onReviewRun={onReviewRun} />
+                        <VoiceButton
+                            isAvailable={voiceInputAvailable}
+                            isListening={voice.isListening}
+                            isTranscribing={voice.transcribing}
+                            onToggle={toggleVoiceInput}
+                            setupStatus={enableVoiceSetupStatus}
+                            onEnableVoice={handleEnableVoice}
+                        />
+                    </Row>
 
-                <Row justify="end" gap={1} className="transport-bar__title-panels">
-                    <PanelToggles
-                        sidebarOpen={sidebarOpen}
-                        inspectorOpen={inspectorOpen}
-                        mixerOpen={mixerOpen}
-                        chatPanelOpen={chatPanelOpen}
-                        trackListOpen={trackListOpen}
-                        virtualKeyboardOpen={virtualKeyboardOpen}
-                        dualViewOpen={dualViewOpen}
-                        compact={compactMode}
-                    />
-                    {framelessChrome ? (
-                        <>
-                            <Sep />
-                            <WindowControls />
-                        </>
-                    ) : null}
-                </Row>
+                    <Row justify="end" gap={1} className="transport-bar__title-panels">
+                        <PanelToggles
+                            sidebarOpen={sidebarOpen}
+                            inspectorOpen={inspectorOpen}
+                            mixerOpen={mixerOpen}
+                            chatPanelOpen={chatPanelOpen}
+                            trackListOpen={trackListOpen}
+                            virtualKeyboardOpen={virtualKeyboardOpen}
+                            dualViewOpen={dualViewOpen}
+                            compact={compactMode}
+                        />
+                        {framelessChrome ? (
+                            <>
+                                <Sep />
+                                <WindowControls />
+                            </>
+                        ) : null}
+                    </Row>
+                </div>
             </div>
 
-            {/* Visual Separator */}
-            <div className="w-full h-px bg-black/40 shadow-[0_1px_0_rgba(255,255,255,0.02)] shrink-0" />
-
-            {/* ── ROW 2: Action Layer (Transport, Tools, Chronology) ── */}
-            <div
-                className="transport-bar__action-row min-h-[46px] px-2"
-                style={{
-                    background: isRecording
-                        ? 'radial-gradient(ellipse at top, rgba(255,64,50,0.1) 0%, transparent 80%)'
-                        : 'none',
-                }}
-            >
-                <Row gap={1} className="transport-bar__action-left min-w-0">
-                    <span className="transport-bar__playhead">
-                        <PlayheadDisplay
-                            tempo={transport.tempo}
-                            numerator={transport.timeSignatureNumerator}
-                            timeDisplayMode={timeDisplayMode}
-                        />
-                    </span>
-                    {!compactMode ? (
-                        <span className="transport-bar__action-detail">
-                            <Sep />
-                            <TempoEditor />
-                            <Sep />
-                            <PunchRecordingControls compact />
-                        </span>
-                    ) : null}
+            <div className="transport-bar__action-row daw-panel-surface rounded-lg">
+                <Row className="transport-bar__action-left min-w-0">
+                    {compactMode ? (
+                        <span className="transport-bar__playhead">{playheadDisplay}</span>
+                    ) : (
+                        <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} />
+                    )}
                 </Row>
 
                 <TransportControls
@@ -383,10 +359,26 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     punchInEnabled={transport.punchInEnabled}
                     countInEnabled={transport.countInEnabled}
                     countInBars={transport.countInBars}
-                    compact={compactMode}
+                    loopOnly={layout === 'narrow'}
+                    readouts={
+                        compactMode ? null : (
+                            <Row gap={2} shrink={false}>
+                                {playheadDisplay}
+                                <TempoEditor />
+                            </Row>
+                        )
+                    }
+                    settingsExtras={
+                        compactMode ? null : (
+                            <>
+                                <PunchRecordingControls compact />
+                                <SoloModeSelector soloMode={soloMode} />
+                            </>
+                        )
+                    }
                 />
 
-                <Row justify="end" gap={1} className="transport-bar__action-right">
+                <Row justify="end" gap={3} className="transport-bar__action-right">
                     {hasTimelineSurface ? (
                         <Popover open={isClipNavigatorOpen} onOpenChange={setClipNavigatorOpen}>
                             <Tooltip>
@@ -423,15 +415,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                         </Popover>
                     ) : null}
                     {!compactMode ? (
-                        <>
-                            <AutoScrollToggle />
-                            <Sep />
-                            <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} />
-                            <Sep />
-                            <SoloModeSelector soloMode={soloMode} />
-                            <Sep />
-                            <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
-                        </>
+                        <AutoScrollToggle />
                     ) : (
                         <div className="transport-bar__action-more">
                             <Popover open={moreOpen} onOpenChange={setMorePopoverOpen}>

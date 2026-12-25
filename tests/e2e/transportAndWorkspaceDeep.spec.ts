@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { add_midi_track, hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    add_midi_track,
+    hover_track_row,
+    launch_new_project,
+    open_transport_settings,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -87,6 +93,7 @@ test.describe('Metronome Volume Slider', () => {
         await metronome.click();
         await page.waitForTimeout(300);
 
+        await open_transport_settings(page);
         const volume = page.getByRole('slider', { name: /Metronome volume/i });
         await expect(volume).toBeVisible({ timeout: 5000 });
         const value = await volume.getAttribute('aria-valuenow');
@@ -103,6 +110,7 @@ test.describe('Count-in Controls Deep', () => {
         await count_in.click();
         await expect(count_in).toHaveAttribute('aria-pressed', 'true');
 
+        await open_transport_settings(page);
         const bars = page.getByRole('button', { name: /Count-in bars/i });
         await expect(bars).toBeVisible();
         await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
@@ -128,9 +136,12 @@ test.describe('Punch Recording Controls', () => {
         await punch.click();
         await expect(punch).toHaveAttribute('aria-pressed', 'true');
 
+        const settings = await open_transport_settings(page);
         await page.getByRole('button', { name: 'Punch recording settings' }).click();
         const punch_in = page.getByTestId('punch-in-beat');
         await expect(punch_in).toBeVisible({ timeout: 5000 });
+        await punch_in.press('Escape');
+        await settings.close();
 
         await punch.click();
         await expect(punch).toHaveAttribute('aria-pressed', 'false');
@@ -142,6 +153,7 @@ test.describe('Solo Mode Cycle', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
+        await open_transport_settings(page);
         const solo_group = page.getByRole('radiogroup', { name: 'Solo mode' });
 
         await expect(solo_group.getByRole('radio', { name: 'SIP' })).toBeChecked();
@@ -192,6 +204,7 @@ test.describe('Background Capture Toggle', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
+        await open_transport_settings(page);
         const capture = page.getByRole('button', { name: 'Enable background capture' });
         await expect(capture).toHaveAttribute('aria-pressed', 'false');
         await capture.click();
