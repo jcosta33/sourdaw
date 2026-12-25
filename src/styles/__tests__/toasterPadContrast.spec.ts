@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
 import { stylesheetRules } from '../testing/mainStylesheetRules';
-import { surfaceBackdrops } from '../testing/surfaceBackdrops';
-import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 import {
     PAD_LIGHT_REST,
     PAD_TEXT_ROWS,
@@ -53,6 +53,55 @@ function worst(ratios: number[]): number {
     return Math.min(...ratios);
 }
 
+/** A shadow token's layers, the first painted on top. */
+function shadowLayers(theme: Theme, token: string): string[] {
+    return readThemeToken(theme, token)
+        .replaceAll(/\s+/gu, ' ')
+        .split(/,(?![^()]*\))/u)
+        .map((layer) => layer.trim());
+}
+
+/** The colour of the line a pad's shadow draws 1px under it. */
+function underLine(theme: Theme, token: string): string {
+    const lines = shadowLayers(theme, token).flatMap((layer) => /^0 [\d.]+px 0 (rgba?\(.+\))$/u.exec(layer)?.[1] ?? []);
+    const line = lines.at(-1);
+    if (line === undefined) {
+        throw new Error(`${token} draws no line under the pad`);
+    }
+    return line;
+}
+
+const DARK_PAD_EDGE = 'inset 0 0 0 1px rgb(0 0 0 / 0.75)';
+
+describe('a dark Toaster pad against the sheet', () => {
+    it('has a dark edge on all four sides at rest and struck', () => {
+        expect(shadowLayers('dark', '--pad-shadow-rest')).toContain(DARK_PAD_EDGE);
+        expect(shadowLayers('dark', '--pad-shadow-struck')).toContain(DARK_PAD_EDGE);
+        const edge = readColour('dark', 'rgb(0 0 0 / 0.75)');
+        for (const face of padFaces('dark')) {
+            const drawn = mix(edge.hex, face, edge.alpha);
+            expect(contrastRatio(drawn, '#000000'), face).toBeLessThan(contrastRatio(face, '#000000'));
+        }
+    });
+
+    it.each(['--pad-shadow-rest', '--pad-shadow-chosen', '--pad-shadow-struck'])(
+        "draws the shared recess's line under the pad from %s",
+        (token) => {
+            expect(shadowLayers('dark', token).at(-1)).toBe(shadowLayers('dark', '--shadow-recess').at(-1));
+        }
+    );
+
+    it('leaves a light pad at rest in the shared recess', () => {
+        expect(readThemeToken('light', '--pad-shadow-rest')).toBe(readThemeToken('light', '--shadow-recess'));
+    });
+
+    it('draws a resting pad from its own token', () => {
+        const pad = stylesheetRules().find((rule) => rule.selector === '.toaster-pad' && rule.conditional.length === 0);
+
+        expect(pad?.declarations).toContainEqual({ property: '--tw-shadow', value: 'var(--pad-shadow-rest)' });
+    });
+});
+
 describe.each(THEMES)('%s Toaster pads', (theme) => {
     it.each(['--color-text-primary', '--color-text-secondary', '--color-text-tertiary'] as const)(
         'keeps %s at 4.5:1 or better on a pad of every colour, at rest and struck',
@@ -92,6 +141,14 @@ describe.each(THEMES)('%s Toaster pads', (theme) => {
         const ring = readThemeToken(theme, '--color-ring');
         for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
             expect(contrastRatio(ring, sheet), sheet).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it("keeps a focused pad's ring at 3:1 or better on the light line under the pad above it", () => {
+        const ring = readThemeToken(theme, '--color-ring');
+        const line = readColour(theme, underLine(theme, '--pad-shadow-rest'));
+        for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            expect(contrastRatio(ring, mix(line.hex, sheet, line.alpha)), sheet).toBeGreaterThanOrEqual(3);
         }
     });
 

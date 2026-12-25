@@ -281,8 +281,14 @@
     /* The still light a pad has at rest: its lines and the middle of its glow. */
     --pad-rest-line-share: 4%;
     --pad-rest-glow-share: 4%;
-    --pad-shadow-chosen: 0 0.5px 0 rgb(255 238 214 / 0.055);
-    --pad-shadow-struck: inset 0 3px 7px #000000, inset 0 1.5px 0.5px #020202, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* A pad pressed into the sheet: its top shading, a dark edge all round and the shared recess's quiet line under
+     * it, the same in every state so that nothing moves when a pad is chosen or hit. */
+    --pad-shadow-rest:
+        inset 0 1.5px 0.5px #020202, inset 0 0 0 1px rgb(0 0 0 / 0.75), 0 0.5px 0 rgb(255 238 214 / 0.016);
+    --pad-shadow-chosen: 0 0.5px 0 rgb(255 238 214 / 0.016);
+    --pad-shadow-struck:
+        inset 0 3px 7px #000000, inset 0 1.5px 0.5px #020202, inset 0 0 0 1px rgb(0 0 0 / 0.75),
+        0 0.5px 0 rgb(255 238 214 / 0.016);
     /* The face colour furthest from a chosen edge, kept beside it while the struck shadow darkens the pad. */
     --pad-struck-ring: var(--pad-face-top);
     /* An empty step is a hole in the pattern grid. The chosen pad's row is only as far from the others as
@@ -648,6 +654,7 @@
     --pad-glow-share: 18%;
     --pad-rest-line-share: 13%;
     --pad-rest-glow-share: 4%;
+    --pad-shadow-rest: var(--shadow-recess);
     --pad-shadow-chosen: 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --pad-shadow-struck:
         inset 0 3px 7px rgba(58, 44, 30, 0.35), inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35),
