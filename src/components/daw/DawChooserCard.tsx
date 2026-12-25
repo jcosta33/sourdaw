@@ -4,7 +4,13 @@ import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { FOCUS_ROW_CLASS_NAME, hoverRowClassName, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
+import {
+    FOCUS_ROW_CLASS_NAME,
+    hoverRowClassName,
+    ROW_SELECTION_CLASS_NAMES,
+    type RowChoice,
+    type RowSelection,
+} from './rowState';
 
 // The lamp is drawn before the content, so the row lays out as a flex row. The dot's 5px top margin centres it
 // on the 11px title line, which sits 8px down the row's padding.
@@ -20,6 +26,29 @@ type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'
         dimmed?: boolean;
         compact?: boolean;
     };
+
+type ChooserCardSurface = {
+    active: boolean;
+    selection: RowSelection;
+    compact: boolean;
+    dimmed: boolean;
+    className: string | undefined;
+};
+
+const chooserCardSurfaceClassName = ({ active, selection, compact, dimmed, className }: ChooserCardSurface): string =>
+    cn(
+        'my-px w-full rounded-sm text-left transition-all disabled:pointer-events-none disabled:opacity-50',
+        FORCED_EDGE_CLASS_NAME,
+        // No border: its pixel is padding, so the inset shadow reaches the top edge and the size is unchanged.
+        compact ? 'px-[9px] py-[9px]' : 'px-[13px] py-[13px]',
+        selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
+        active
+            ? ROW_SELECTION_CLASS_NAMES[selection].selected
+            : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', hoverRowClassName(selection)),
+        FOCUS_ROW_CLASS_NAME,
+        dimmed ? 'text-text-tertiary' : '',
+        className
+    );
 
 export const DawChooserCard = ({
     title,
@@ -38,19 +67,7 @@ export const DawChooserCard = ({
 }: DawChooserCardProps): ReactElement => (
     <button
         type={type}
-        className={cn(
-            'my-px w-full rounded-sm text-left transition-all disabled:pointer-events-none disabled:opacity-50',
-            FORCED_EDGE_CLASS_NAME,
-            // No border: its pixel is padding, so the inset shadow reaches the top edge and the size is unchanged.
-            compact ? 'px-[9px] py-[9px]' : 'px-[13px] py-[13px]',
-            selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
-            active
-                ? ROW_SELECTION_CLASS_NAMES[selection].selected
-                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', hoverRowClassName(selection)),
-            FOCUS_ROW_CLASS_NAME,
-            dimmed ? 'text-text-tertiary' : '',
-            className
-        )}
+        className={chooserCardSurfaceClassName({ active, selection, compact, dimmed, className })}
         {...props}
     >
         <Row align="start" gap={2.5} className="min-w-0 flex-1">

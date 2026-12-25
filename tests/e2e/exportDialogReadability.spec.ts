@@ -162,7 +162,7 @@ async function readFormatGeometry(dialog: Locator, formats: readonly Format[]): 
             height: rectangle.height,
         });
         const toTextGeometry = (child: HTMLElement): TileTextGeometry => ({
-            text: child.textContent ?? '',
+            text: child.textContent,
             rectangle: toRectangle(child.getBoundingClientRect()),
             scrollWidth: child.scrollWidth,
             clientWidth: child.clientWidth,
