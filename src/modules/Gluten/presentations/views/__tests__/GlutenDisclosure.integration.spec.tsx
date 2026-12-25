@@ -620,10 +620,15 @@ describe('Gluten complete editor through the real project action', () => {
         await raiseStageInDeviceWindow();
         const threshold = screen.getByRole('slider', { name: 'Threshold' });
         threshold.focus();
+        // React puts the focus back on a control that outlives the change, so the end state alone would not show the
+        // window having taken it.
+        const windowTookFocus = vi.fn();
+        screen.getByRole('dialog', { name: 'Gluten' }).addEventListener('focus', windowTookFocus);
 
         await act(() => undo());
 
         expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(windowTookFocus).not.toHaveBeenCalled();
         expect(threshold).toHaveFocus();
     });
 
