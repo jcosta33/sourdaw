@@ -20,11 +20,13 @@ import {
 import { useCloseOnFocusLeave } from './useCloseOnFocusLeave';
 
 const optionClassName = (chosen: boolean): string => {
-    const state = chosen
-        ? PICK_ONE_ROW_CLASS_NAMES.selected
-        : cn(PICK_ONE_ROW_CLASS_NAMES.idle, CHOICE_HOVER_CLASS_NAME);
+    const shape = 'rounded px-1.5 py-0.5 text-[11px] transition-colors';
 
-    return cn('rounded px-1.5 py-0.5 text-[11px] transition-colors', state);
+    if (chosen) {
+        return cn(shape, PICK_ONE_ROW_CLASS_NAMES.selected);
+    }
+
+    return cn(shape, PICK_ONE_ROW_CLASS_NAMES.idle, CHOICE_HOVER_CLASS_NAME);
 };
 
 type ChordQualityOptionsProps = {
