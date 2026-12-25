@@ -103,7 +103,7 @@ export function SavePresetForm({ selectedTrack, saveForm }: SavePresetFormProps)
                     icon={Save}
                     label="Save as Preset"
                     title={`Save "${selectedTrack.name}" as preset`}
-                    ariaLabel={`Save "${selectedTrack.name}" as preset`}
+                    ariaLabel={`Save as Preset: "${selectedTrack.name}"`}
                     onClick={saveForm.open}
                 />
             ) : null}

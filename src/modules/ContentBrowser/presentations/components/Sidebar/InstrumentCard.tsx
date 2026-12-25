@@ -19,14 +19,14 @@ type InstrumentCardProps = {
 type DeviceColourStyle = CSSProperties & Record<`--${string}`, string>;
 
 // The kind word is the device colour, darkened toward black in light so it reaches 4.5:1 on the card.
-const KIND_COLOUR_CLASS_NAME = 'text-[color-mix(in_oklab,var(--d)_var(--card-kind-share),black)]';
+export const KIND_COLOUR_CLASS_NAME = 'text-[color-mix(in_oklab,var(--d)_var(--card-kind-share),black)]';
 
 // The focus ring sits 2px inside the card, so a 3px band of the card floor under it keeps the ring on a dark ground.
 export const CARD_FOCUS_BAND_CLASS_NAME =
     'focus-visible:shadow-[inset_0_0_0_3px_var(--color-card-floor),var(--shadow-recess)]';
 
 // The gradient is drawn in the device colour mixed into the card floor, in oklab, as the drawing does.
-const CARD_GRADIENT_CLASS_NAME = cn(
+export const CARD_GRADIENT_CLASS_NAME = cn(
     'bg-[radial-gradient(ellipse_62%_130%_at_82%_50%,color-mix(in_oklab,var(--d)_var(--card-tint),var(--color-card-floor)),var(--color-card-floor))]',
     'hover:bg-[radial-gradient(ellipse_75%_150%_at_80%_50%,color-mix(in_oklab,var(--d)_var(--card-tint-hover),var(--color-card-floor-hover)),var(--color-card-floor-hover))]'
 );

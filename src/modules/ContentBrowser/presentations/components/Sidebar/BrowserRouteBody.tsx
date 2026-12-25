@@ -10,7 +10,7 @@ import { Stack } from '#/components/layout';
  * every route reads the same and a new route cannot pick its own spacing.
  */
 export const BrowserRouteBody = ({ children }: { children: ReactNode }): ReactElement => (
-    <Stack gap={1.5} className="pb-4" data-testid="browser-route-body">
+    <Stack gap={1.5} data-testid="browser-route-body">
         {children}
     </Stack>
 );

@@ -13,7 +13,8 @@ describe('BrowserRouteBody', () => {
 
         const body = screen.getByTestId('browser-route-body');
         expect(body).toContainElement(screen.getByText('Card'));
-        expect(body).toHaveClass('gap-1.5', 'pb-4');
+        expect(body).toHaveClass('gap-1.5');
+        expect(body).not.toHaveClass('pb-4');
         expect(body).not.toHaveClass('px-1.5');
     });
 

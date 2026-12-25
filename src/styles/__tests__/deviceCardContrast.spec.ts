@@ -1,26 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { type DeviceArtId } from '#/modules/ContentBrowser/presentations/components/Sidebar/deviceArt';
 import { CARD_FOCUS_BAND_CLASS_NAME } from '#/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard';
 
 import { contrastRatio, mixInOklab, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
-// Every device a browser card can show, by the id its colour token is named after.
-const DEVICE_IDS = [
-    'fermenter',
-    'toaster',
-    'levain',
-    'crumbs',
-    'grand-boule',
-    'dutch-oven',
-    'gluten',
-    'grinder',
-    'bacteria',
-    'crust',
-    'proof',
-    'yeast',
-    'scoring',
-] as const;
+// Every device a browser card can show. The record must name each DeviceArtId, so a new device fails type
+// checking until it is listed here and its contrast is checked.
+const LISTED_DEVICES: Record<DeviceArtId, true> = {
+    fermenter: true,
+    toaster: true,
+    levain: true,
+    crumbs: true,
+    'grand-boule': true,
+    'dutch-oven': true,
+    gluten: true,
+    grinder: true,
+    bacteria: true,
+    crust: true,
+    proof: true,
+    yeast: true,
+    scoring: true,
+};
+
+// Its keys are the device ids, and the record above guarantees they cover DeviceArtId.
+const DEVICE_IDS = Object.keys(LISTED_DEVICES) as DeviceArtId[];
 
 /**
  * The grounds a card's name, kind and art sit on, at rest and pointed at. The card's gradient runs from the

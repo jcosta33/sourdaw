@@ -83,6 +83,20 @@ describe('effectsTabHelpers components', () => {
             );
             expect(screen.getByRole('button').className).toContain(FOCUS_ROW_CLASS_NAME);
         });
+
+        it('names the card by its label and count', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button', { name: 'Test Card 5' })).toBeInTheDocument();
+        });
+
+        it('describes the card by its description line', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button')).toHaveAccessibleDescription('Test Description');
+        });
     });
 
     describe('EffectItem', () => {

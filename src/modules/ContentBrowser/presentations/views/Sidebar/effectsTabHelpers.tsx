@@ -3,7 +3,7 @@
  *
  * Extracted to keep EffectsTab focused on routing/view logic.
  */
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import {
     Waves,
@@ -159,28 +159,45 @@ export const NavCard = ({
     description: string;
     count: number;
     onClick: () => void;
-}): ReactElement => (
-    <button
-        type="button"
-        title={description}
-        className={cn(
-            'group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors',
-            FOCUS_ROW_CLASS_NAME
-        )}
-        onClick={onClick}
-    >
-        <span className="flex size-7 shrink-0 items-center justify-center text-[var(--color-browser-row-glyph)] group-hover:text-[var(--color-browser-row-glyph-hover)]">
-            <Icon className="size-4" strokeWidth={1.2} aria-hidden="true" />
-        </span>
-        <span className="grid min-w-0 flex-1 gap-0.5">
-            <span className="flex min-w-0 items-baseline justify-between gap-2">
-                <span className="truncate text-compact text-foreground">{label}</span>
-                <span className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums">{count}</span>
+}): ReactElement => {
+    const labelId = useId();
+    const countId = useId();
+    const descriptionId = useId();
+
+    return (
+        <button
+            type="button"
+            title={description}
+            aria-labelledby={`${labelId} ${countId}`}
+            aria-describedby={descriptionId}
+            className={cn(
+                'group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors',
+                FOCUS_ROW_CLASS_NAME
+            )}
+            onClick={onClick}
+        >
+            <span className="flex size-7 shrink-0 items-center justify-center text-[var(--color-browser-row-glyph)] group-hover:text-[var(--color-browser-row-glyph-hover)]">
+                <Icon className="size-4" strokeWidth={1.2} aria-hidden="true" />
             </span>
-            <span className="truncate text-[11px] text-[var(--color-browser-row-meta)]">{description}</span>
-        </span>
-    </button>
-);
+            <span className="grid min-w-0 flex-1 gap-0.5">
+                <span className="flex min-w-0 items-baseline justify-between gap-2">
+                    <span id={labelId} className="truncate text-[13px] text-foreground">
+                        {label}
+                    </span>
+                    <span
+                        id={countId}
+                        className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums"
+                    >
+                        {count}
+                    </span>
+                </span>
+                <span id={descriptionId} className="truncate text-[11px] text-[var(--color-browser-row-meta)]">
+                    {description}
+                </span>
+            </span>
+        </button>
+    );
+};
 
 // ── EffectItem ───────────────────────────────────────────────────────────────
 

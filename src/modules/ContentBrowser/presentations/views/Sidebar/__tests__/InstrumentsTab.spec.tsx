@@ -569,7 +569,7 @@ describe('InstrumentsTab', () => {
             />
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Save "Track 1" as preset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save as Preset: "Track 1"' }));
         const input = screen.getByPlaceholderText('Preset name…');
         fireEvent.change(input, { target: { value: 'New preset' } });
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
@@ -602,7 +602,7 @@ describe('InstrumentsTab', () => {
             />
         );
 
-        fireEvent.click(screen.getByRole('button', { name: 'Save "Track 1" as preset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save as Preset: "Track 1"' }));
         fireEvent.change(screen.getByPlaceholderText('Preset name…'), { target: { value: 'Withheld preset' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -644,7 +644,7 @@ describe('InstrumentsTab', () => {
         );
         expect(screen.getByText('0 saved')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Save "Track 1" as preset' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save as Preset: "Track 1"' }));
         fireEvent.change(screen.getByPlaceholderText('Preset name…'), { target: { value: 'Saved Synth' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
