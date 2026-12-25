@@ -755,6 +755,24 @@ describe('Inspector continuous parameter gestures through real history', () => {
         expect(values(GLUTEN_ID)).toEqual({ amount: 50, threshold: -22.5, ratio: 5 });
     });
 
+    it.each<{ name: string; saved: Record<string, number>; playing: number }>([
+        { name: 'what its Amount sets', saved: { amount: 90 }, playing: -36.5 },
+        { name: 'its own saved value', saved: { amount: 90, threshold: -10 }, playing: -10 },
+        { name: 'the default', saved: {}, playing: -18 },
+    ])('puts a cancelled Threshold drag back to $name', ({ saved, playing }) => {
+        placeGluten(saved);
+        const view = render(<Control deviceId={GLUTEN_ID} paramId="threshold" />);
+        const root = sliderTrack();
+
+        fireEvent.pointerDown(root, { button: 0, pointerId: 2, clientX: 40, clientY: 10 });
+        fireEvent.pointerMove(root, { pointerId: 2, clientX: 20, clientY: 10 });
+        view.unmount();
+
+        expect(writes(GLUTEN_ID)).toEqual([-36, -48, playing]);
+        expect(values(GLUTEN_ID)).toEqual(saved);
+        expect(depth()).toBe(0);
+    });
+
     it('still saves a parameter that sets nothing along when its drag returns to an unsaved default', async () => {
         trackStore.set({ ...trackStore.value!, tracks: [testTrack([{ ...synth, parameterValues: { gain: 0.3 } }])] });
         render(<Control />);

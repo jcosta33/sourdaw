@@ -10,7 +10,11 @@ import {
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { linkedDeviceParameterValues, setDeviceParameter } from '#/modules/Arrangement/useCases';
+import {
+    derivedDeviceParameterValue,
+    linkedDeviceParameterValues,
+    setDeviceParameter,
+} from '#/modules/Arrangement/useCases';
 import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -85,13 +89,25 @@ function readGestureDevice(gesture: ParameterGesture, requireStartingValue: bool
     return device;
 }
 
+/** What plays for the gesture's parameter: its saved value, else what a saved parameter sets, else its default. */
+function playingValue(gesture: ParameterGesture, device: NonNullable<ReturnType<typeof readGestureDevice>>): number {
+    return (
+        device.parameterValues[gesture.paramId] ??
+        derivedDeviceParameterValue(device.type, gesture.paramId, device.parameterValues) ??
+        gesture.defaultValue
+    );
+}
+
 function restoreGesturePreview(gesture: ParameterGesture): void {
     if (!gesture.runtimeAuthority.isCurrent() || !gesture.runtimeAuthority.canCommit()) {
         return;
     }
     const device = readGestureDevice(gesture, false);
-    const value = device?.parameterValues[gesture.paramId] ?? gesture.defaultValue;
-    if (device && gesture.previewValue !== undefined && gesture.previewValue !== value) {
+    if (!device || gesture.previewValue === undefined) {
+        return;
+    }
+    const value = playingValue(gesture, device);
+    if (gesture.previewValue !== value) {
         setDeviceParameter(gesture.deviceId, gesture.paramId, value, {
             transient: true,
             automationRecordingPolicy: 'suppressed',
