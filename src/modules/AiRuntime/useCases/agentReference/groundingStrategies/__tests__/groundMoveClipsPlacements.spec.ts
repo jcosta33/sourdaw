@@ -11,7 +11,7 @@ import { maskProjectReferences } from '../maskProjectReferences';
 import { maskQuotedLabels } from '../maskQuotedLabels';
 import { type ActionPromptScope } from '../promptScope';
 
-function createContext(): ProjectContext {
+function createProjectContext(): ProjectContext {
     return {
         tracks: [
             {
@@ -135,7 +135,7 @@ describe('maskMoveClipsListSeparators', () => {
 
 describe('groundMoveClipsPlacements', () => {
     it('grounds the #9057 multi-clip move with preserved relative offsets', () => {
-        const context = createContext();
+        const context = createProjectContext();
         const result = groundMoveClipsPlacements({
             actionScope: makeActionScope('move the clips Verse and Hook to Keys at beat 32', context),
             assertedMoves: [
@@ -156,7 +156,7 @@ describe('groundMoveClipsPlacements', () => {
     });
 
     it('accepts reversed mention order, three clips, non-zero min start, cross-track sources, same-track retime, `into`, and polite suffix', () => {
-        const context = createContext();
+        const context = createProjectContext();
         const reversed = groundMoveClipsPlacements({
             actionScope: makeActionScope('move the clips Hook and Verse to Keys at beat 32', context),
             assertedMoves: [
@@ -218,7 +218,7 @@ describe('groundMoveClipsPlacements', () => {
     });
 
     it('accepts fractional drift within CLIP_LOOP_WINDOW_BEAT_TOLERANCE and rejects drift just outside it', () => {
-        const context = createContext();
+        const context = createProjectContext();
         const withinTolerance = groundMoveClipsPlacements({
             actionScope: makeActionScope('move the clips Verse and Hook to Keys at beat 32', context),
             assertedMoves: [
@@ -246,7 +246,7 @@ describe('groundMoveClipsPlacements', () => {
     });
 
     it('rejects invalid placement shapes, duplicate clipIds, and non-finite or negative startBeats', () => {
-        const context = createContext();
+        const context = createProjectContext();
         const scope = makeActionScope('move the clips Verse and Hook to Keys at beat 32', context);
         const invalidPayloads: unknown[] = [
             [],
@@ -288,7 +288,7 @@ describe('groundMoveClipsPlacements', () => {
     });
 
     it('rejects missing, non-beat, multiple, suffixed, fractional, and offset-breaking beat assertions', () => {
-        const context = createContext();
+        const context = createProjectContext();
         const moves = [
             { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
             { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
@@ -359,7 +359,7 @@ describe('groundMoveClipsPlacements', () => {
     });
 
     it('rejects mixed tracks, indirect destinations, and resolver failures', () => {
-        const context = createContext();
+        const context = createProjectContext();
         const validMoves = [
             { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
             { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
@@ -459,7 +459,7 @@ describe('groundMoveClipsPlacements', () => {
             reason: 'Target moves is not grounded in the user request',
         });
 
-        const nonFiniteSourceContext = createContext();
+        const nonFiniteSourceContext = createProjectContext();
         nonFiniteSourceContext.tracks[0]!.clips[0]!.startBeat = Number.NaN;
         const nonFiniteSource = groundMoveClipsPlacements({
             actionScope: makeActionScope('move the clips Verse and Hook to Keys at beat 32', nonFiniteSourceContext),
@@ -474,7 +474,7 @@ describe('groundMoveClipsPlacements', () => {
     });
 
     it('matches destination tracks cleanly across track wrappers, IDs, prefixes, metacharacters, and quoted clips', () => {
-        const context = createContext();
+        const context = createProjectContext();
         context.tracks.push(
             {
                 id: 'track-key',

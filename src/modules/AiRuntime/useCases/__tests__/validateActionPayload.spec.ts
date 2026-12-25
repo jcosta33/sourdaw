@@ -2124,14 +2124,22 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
         ];
 
+        function admitsMoveClips(payload: unknown): boolean {
+            const guard = PAYLOAD_VALIDATORS.moveClips;
+            if (guard === 'unchecked') {
+                throw new Error('Expected moveClips to carry a payload guard');
+            }
+            return guard(payload);
+        }
+
         it('accepts exact moves with ripple: false', () => {
-            expect(PAYLOAD_VALIDATORS.moveClips({ moves, ripple: false })).toBe(true);
+            expect(admitsMoveClips({ moves, ripple: false })).toBe(true);
         });
 
         it('rejects missing ripple, ripple: true, or extra keys', () => {
-            expect(PAYLOAD_VALIDATORS.moveClips({ moves })).toBe(false);
-            expect(PAYLOAD_VALIDATORS.moveClips({ moves, ripple: true })).toBe(false);
-            expect(PAYLOAD_VALIDATORS.moveClips({ moves, ripple: false, extra: true })).toBe(false);
+            expect(admitsMoveClips({ moves })).toBe(false);
+            expect(admitsMoveClips({ moves, ripple: true })).toBe(false);
+            expect(admitsMoveClips({ moves, ripple: false, extra: true })).toBe(false);
         });
     });
 });
