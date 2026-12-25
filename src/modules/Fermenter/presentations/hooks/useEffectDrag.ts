@@ -20,6 +20,7 @@ import { fermenterParamDef } from '../components/fermenterParamDefault';
 import { effectPlot, handlePlace, type EffectPlot } from '../renderers/drawEffectPicture';
 import { filterAxisFrequency, filterAxisShare } from '../renderers/drawFilterCurve';
 
+import { type ReadPatchValue } from './readPatchValue';
 import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
 
 const MAX_DRIVE = 10;
@@ -34,10 +35,13 @@ type DraggedKey =
     | FermenterEqBand['frequencyKey']
     | FermenterEqBand['gainKey'];
 
+/** A value for each key the drag moves, under the key's name. */
+type DraggedValues = Record<string, number>;
+
 type DragTarget = {
     keys: readonly DraggedKey[];
     /** The keys' values with the pointer this far from the press; `up` counts upwards. */
-    valuesAt: (across: number, up: number) => readonly number[];
+    valuesAt: (across: number, up: number) => DraggedValues;
 };
 
 /** Where the press stands, from the picture's left and top. */
@@ -52,8 +56,11 @@ function moved(held: number, by: number, { min, max, perUnit }: { min: number; m
 
 const single = (key: DraggedKey, valueAt: (across: number, up: number) => number): DragTarget => ({
     keys: [key],
-    valuesAt: (across, up) => [valueAt(across, up)],
+    valuesAt: (across, up) => ({ [key]: valueAt(across, up) }),
 });
+
+const valuesOf = (keys: readonly DraggedKey[], valueOf: (key: DraggedKey) => number): DraggedValues =>
+    Object.fromEntries(keys.map((key) => [key, valueOf(key)]));
 
 function eqTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): DragTarget {
     const distance = (band: FermenterEqBand): number => {
@@ -81,7 +88,7 @@ function eqTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): 
                 max: gains.max,
                 perUnit: 2,
             });
-            return [movedFrequency, movedGain];
+            return { [nearest.frequencyKey]: movedFrequency, [nearest.gainKey]: movedGain };
         },
     };
 }
@@ -133,12 +140,19 @@ type EffectDragOptions = {
     effect: PicturedEffect;
     values: FermenterEffectValues;
     onParam: (key: string, value: number) => void;
+    readPatchValue: ReadPatchValue;
     /** The labels across the top of the picture, which the plot starts below. */
     headerRef: RefObject<HTMLElement | null>;
 };
 
-export function useEffectDrag({ effect, values, onParam, headerRef }: EffectDragOptions): PictureDragHandlers {
-    return usePictureDrag((event, bounds): PictureGesture<readonly number[]> | null => {
+export function useEffectDrag({
+    effect,
+    values,
+    onParam,
+    readPatchValue,
+    headerRef,
+}: EffectDragOptions): PictureDragHandlers {
+    return usePictureDrag((event, bounds): PictureGesture<DraggedValues> | null => {
         const header = headerRef.current;
         const headerFoot = header ? header.offsetTop + header.offsetHeight : 0;
         const target = dragTarget(effect, values, {
@@ -152,12 +166,13 @@ export function useEffectDrag({ effect, values, onParam, headerRef }: EffectDrag
         }
 
         return {
-            held: target.keys.map((key) => values[key]),
+            held: valuesOf(target.keys, (key) => values[key]),
             valuesAt: target.valuesAt,
+            read: () => valuesOf(target.keys, readPatchValue),
             send: (next, sent) => {
-                for (const [index, key] of target.keys.entries()) {
-                    const value = next[index];
-                    if (value !== undefined && value !== sent[index]) {
+                for (const key of target.keys) {
+                    const value = next[key];
+                    if (value !== undefined && value !== sent[key]) {
                         onParam(key, value);
                     }
                 }

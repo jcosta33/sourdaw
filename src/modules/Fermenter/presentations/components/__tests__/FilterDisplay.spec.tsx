@@ -63,10 +63,17 @@ function lastPicture(): FilterPicture {
 
 type Values = { model?: number; mode?: number; cutoff?: number; resonance?: number };
 
-const onCutoffChange = vi.fn();
-const onResonanceChange = vi.fn();
+/** What the store holds, which follows each write while the rendered props stay as they were. */
+const stored = { filterCutoff: 0, filterResonance: 0 };
+const onCutoffChange = vi.fn((cutoff: number) => {
+    stored.filterCutoff = cutoff;
+});
+const onResonanceChange = vi.fn((resonance: number) => {
+    stored.filterResonance = resonance;
+});
 
 function display({ model = 0, mode = 0, cutoff = 1000, resonance = 1 }: Values = {}) {
+    Object.assign(stored, { filterCutoff: cutoff, filterResonance: resonance });
     return (
         <FilterDisplay
             model={model}
@@ -75,6 +82,7 @@ function display({ model = 0, mode = 0, cutoff = 1000, resonance = 1 }: Values =
             resonance={resonance}
             onCutoffChange={onCutoffChange}
             onResonanceChange={onResonanceChange}
+            readPatchValue={(key) => (key === 'filterCutoff' ? stored.filterCutoff : stored.filterResonance)}
         />
     );
 }
@@ -310,6 +318,18 @@ describe('FilterDisplay drag', () => {
         expect(onCutoffChange.mock.calls).toEqual([[1995], [1000]]);
         expect(onResonanceChange.mock.calls).toEqual([[3], [1]]);
         expect(isDragGestureActive()).toBe(false);
+    });
+
+    it('puts a value back that the store bounded when it was written', () => {
+        renderDisplay();
+        onCutoffChange.mockImplementationOnce(() => {
+            stored.filterCutoff = 1500;
+        });
+        moveTo(press(), 300, 100);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        expect(onCutoffChange.mock.calls).toEqual([[1995], [1000]]);
     });
 
     it('writes nothing more when the picture goes away, and lets go of Escape', () => {

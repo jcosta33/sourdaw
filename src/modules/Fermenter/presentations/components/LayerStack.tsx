@@ -11,6 +11,7 @@ import { getRenderedLayerCount } from '../../models/FermenterLayerCount';
 import { ENGINE_NAMES } from '../../models/FermenterPatch';
 import { type LayerAction, useKeepLayerActionFocus } from '../hooks/useKeepLayerActionFocus';
 
+import { claimRepeatedEnter } from './claimRepeatedEnter';
 import { formatPercent, speakPercent } from './knobValueText';
 import { namedKnob, NamedKnobBase } from './namedKnob';
 import { PartGroup } from './PartGroup';
@@ -38,7 +39,14 @@ type ActionButtonProps = {
 };
 
 const ActionButton = ({ action, number, buttonRef, onClick }: ActionButtonProps): ReactElement => (
-    <Button ref={buttonRef} type="button" size="panel-sm" className="self-center" onClick={onClick}>
+    <Button
+        ref={buttonRef}
+        type="button"
+        size="panel-sm"
+        className="self-center"
+        onClick={onClick}
+        onKeyDown={claimRepeatedEnter}
+    >
         {action === 'add' ? 'Add layer' : `Remove layer ${number}`}
     </Button>
 );

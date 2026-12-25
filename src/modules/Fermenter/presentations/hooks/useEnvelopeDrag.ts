@@ -21,6 +21,8 @@ const STAGES: readonly EnvelopeStage[] = ['attack', 'decay', 'sustain', 'release
 type EnvelopeDragOptions = {
     settings: EnvelopeSettings;
     onChange: (stage: EnvelopeStage, value: number) => void;
+    /** A stage of the same envelope as the store holds it. */
+    readStage: (stage: EnvelopeStage) => number;
 };
 
 const clampShare = (value: number): number => Math.min(1, Math.max(0, value));
@@ -54,7 +56,7 @@ function draggedSettings(
     return { ...held, [handle]: time, sustain };
 }
 
-export function useEnvelopeDrag({ settings, onChange }: EnvelopeDragOptions): PictureDragHandlers {
+export function useEnvelopeDrag({ settings, onChange, readStage }: EnvelopeDragOptions): PictureDragHandlers {
     return usePictureDrag((event, bounds): PictureGesture<EnvelopeSettings> | null => {
         const plot = envelopePlot(bounds.width, bounds.height);
         const geometry = envelopeGeometry(settings, plot);
@@ -66,6 +68,12 @@ export function useEnvelopeDrag({ settings, onChange }: EnvelopeDragOptions): Pi
         return {
             held: settings,
             valuesAt: (across, up) => draggedSettings(handle, settings, plot, { across, up }),
+            read: () => ({
+                attack: readStage('attack'),
+                decay: readStage('decay'),
+                sustain: readStage('sustain'),
+                release: readStage('release'),
+            }),
             send: (next, sent) => {
                 for (const stage of STAGES) {
                     if (next[stage] !== sent[stage]) {

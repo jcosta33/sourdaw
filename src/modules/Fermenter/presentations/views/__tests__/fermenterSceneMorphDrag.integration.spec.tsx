@@ -39,8 +39,10 @@ import {
     readFermenterPatchFromProjectDevice,
 } from '../../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
+import { beginFermenterMorphGesture } from '../../../useCases/beginFermenterMorphGesture';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
+import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
 import { FermenterPanel } from '../FermenterPanel';
 
@@ -206,6 +208,46 @@ describe('Fermenter scene morph drag', () => {
 
         await waitFor(() => expect(holdersOf(held)).toEqual(BOTH));
         expect(isDragGestureActive()).toBe(false);
+    });
+
+    /** A change from outside the drag, such as a mapped hardware knob, once the project holds it. */
+    async function changeElsewhere(key: 'layerPan' | 'reverbMix' | 'filterCutoff', value: number): Promise<void> {
+        act(() => setFermenterParamWithAudio(DEVICE, key, value));
+        await waitFor(() => expect(projectPatch()[key]).toBe(value));
+    }
+
+    it('keeps a parameter the drag left alone and another source changed, on Escape', async () => {
+        const { held } = await dragToCorner();
+        expect(projectPatch().layerPan).toBe(held.layerPan);
+        await changeElsewhere('layerPan', 0.5);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        await waitFor(() => expect(holdersOf({ ...held, layerPan: 0.5 })).toEqual(BOTH));
+    });
+
+    it.each([
+        ['filterCutoff', 4321],
+        ['reverbMix', 0.9],
+    ] as const)('keeps %s, which the drag moved and another source then changed, on Escape', async (key, value) => {
+        const { held } = await dragToCorner();
+        expect(projectPatch()[key]).not.toBe(held[key]);
+        await changeElsewhere(key, value);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        await waitFor(() => expect(holdersOf({ ...held, [key]: value })).toEqual(BOTH));
+    });
+
+    it('writes nothing on cancel when no field would change', () => {
+        openPad();
+        const morph = beginFermenterMorphGesture(DEVICE);
+        morph.apply(cloneFermenterPatch(getFermenterState(DEVICE).patch));
+        const schedule = vi.spyOn(fermenterPatchBatcher, 'schedule');
+
+        morph.revert();
+
+        expect(schedule).not.toHaveBeenCalled();
     });
 
     it('puts the held patch back when the pointer capture is lost', async () => {

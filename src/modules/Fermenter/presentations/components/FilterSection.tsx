@@ -5,6 +5,7 @@
 import { type ReactElement } from 'react';
 
 import { readableFilterValue } from '../../models/FermenterFilterResponse';
+import { type ReadPatchValue } from '../hooks/readPatchValue';
 
 import { FilterControlRow, type FilterControlRowProps } from './FilterControlRow';
 import { FilterDisplay } from './FilterDisplay';
@@ -13,9 +14,15 @@ import { FilterModelRow } from './FilterModelRow';
 type FilterSectionProps = Omit<FilterControlRowProps, 'rotaryKnob'> & {
     rotaryKnob?: FilterControlRowProps['rotaryKnob'];
     onModelChange: (model: number) => void;
+    readPatchValue: ReadPatchValue;
 };
 
-export const FilterSection = ({ rotaryKnob, onModelChange, ...props }: FilterSectionProps): ReactElement => {
+export const FilterSection = ({
+    rotaryKnob,
+    onModelChange,
+    readPatchValue,
+    ...props
+}: FilterSectionProps): ReactElement => {
     const model = readableFilterValue('filterModel', props.model);
     const mode = readableFilterValue('filterMode', props.mode);
     const cutoff = readableFilterValue('filterCutoff', props.cutoff);
@@ -32,6 +39,7 @@ export const FilterSection = ({ rotaryKnob, onModelChange, ...props }: FilterSec
                     resonance={resonance}
                     onCutoffChange={props.onCutoffChange}
                     onResonanceChange={props.onResonanceChange}
+                    readPatchValue={readPatchValue}
                 />
             </div>
             <FilterControlRow
