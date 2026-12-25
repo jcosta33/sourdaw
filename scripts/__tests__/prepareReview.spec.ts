@@ -1333,11 +1333,16 @@ describe('live base ref validation and merge-base resolution', () => {
     });
 
     it.each([
-        ['GraphQL errors present', { errors: [{ message: 'boom' }] }],
-        ['wrong repository', { repositoryNameWithOwner: 'other/repo' }],
-        ['number mismatch', { number: 99 }],
-        ['null baseRef', { baseRef: null }],
-        ['missing baseRef', { baseRef: undefined }],
+        ['GraphQL errors present', { errors: [{ message: 'boom' }] }, 'invalid GraphQL pull request response'],
+        ['empty GraphQL errors array', { errors: [] }, 'invalid GraphQL pull request response'],
+        ['wrong repository', { repositoryNameWithOwner: 'other/repo' }, 'repository mismatch'],
+        ['number mismatch', { number: 99 }, 'pull request number mismatch'],
+        ['empty state', { state: '' }, 'missing pull request state'],
+        ['invalid headRefOid (45-char hex)', { headRefOid: 'a'.repeat(45) }, 'invalid pull request headRefOid'],
+        ['whitespace headRefName', { headRefName: ' agent/12 ' }, 'invalid pull request headRefName'],
+        ['invalid baseRefOid (45-char hex)', { baseRefOid: 'b'.repeat(45) }, 'invalid pull request baseRefOid'],
+        ['null baseRef', { baseRef: null }, 'baseRef is unavailable'],
+        ['missing baseRef', { baseRef: undefined }, 'baseRef is unavailable'],
         [
             'mismatched baseRef name',
             {
@@ -1348,6 +1353,7 @@ describe('live base ref validation and merge-base resolution', () => {
                     target: { __typename: 'Commit', oid: shaA },
                 },
             },
+            'baseRef name mismatch',
         ],
         [
             'non-branch baseRef prefix',
@@ -1359,6 +1365,7 @@ describe('live base ref validation and merge-base resolution', () => {
                     target: { __typename: 'Commit', oid: shaA },
                 },
             },
+            'baseRef is not a branch ref',
         ],
         [
             'wrong baseRef repository',
@@ -1370,6 +1377,7 @@ describe('live base ref validation and merge-base resolution', () => {
                     target: { __typename: 'Commit', oid: shaA },
                 },
             },
+            'baseRef repository mismatch',
         ],
         [
             'non-Commit baseRef target',
@@ -1381,6 +1389,7 @@ describe('live base ref validation and merge-base resolution', () => {
                     target: { __typename: 'Tag', oid: shaA },
                 },
             },
+            'baseRef target is not a valid commit',
         ],
         [
             'invalid baseRef target oid',
@@ -1392,11 +1401,24 @@ describe('live base ref validation and merge-base resolution', () => {
                     target: { __typename: 'Commit', oid: 'not-a-sha' },
                 },
             },
+            'baseRef target is not a valid commit',
         ],
-        ['invalid baseRefName', { baseRefName: 'main:refs/remotes/origin/main' }],
-        ['parent-traversal baseRefName', { baseRefName: '../main' }],
-        ['dash-prefixed baseRefName', { baseRefName: '-main' }],
-    ])('fails closed for %s', (_label, overrides) => {
+        [
+            '45-char baseRef target oid',
+            {
+                baseRef: {
+                    name: 'main',
+                    prefix: 'refs/heads/',
+                    repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                    target: { __typename: 'Commit', oid: 'c'.repeat(45) },
+                },
+            },
+            'baseRef target is not a valid commit',
+        ],
+        ['invalid baseRefName', { baseRefName: 'main:refs/remotes/origin/main' }, 'invalid pull request baseRefName'],
+        ['parent-traversal baseRefName', { baseRefName: '../main' }, 'invalid pull request baseRefName'],
+        ['dash-prefixed baseRefName', { baseRefName: '-main' }, 'invalid pull request baseRefName'],
+    ])('fails closed for %s', (_label, overrides, expected) => {
         const gh = () =>
             livePullRequestGraphQlResponse({
                 baseRefOid: shaR,
@@ -1404,7 +1426,170 @@ describe('live base ref validation and merge-base resolution', () => {
                 headRefOid: shaH,
                 ...overrides,
             });
-        expect(() => readLivePullRequestBase(gh, 42, 'test')).toThrow();
+        expect(() => readLivePullRequestBase(gh, 42, 'test')).toThrow(expected);
+    });
+
+    it('fails closed in readReviewPullRequest for missing or invalid title and body', () => {
+        const missingTitle = () =>
+            livePullRequestGraphQlResponse({
+                baseRefOid: shaR,
+                baseRefTargetOid: shaA,
+                headRefOid: shaH,
+                body: 'ok',
+            });
+        expect(() => readReviewPullRequest(missingTitle, 42)).toThrow('missing pull request title');
+
+        const nonStringTitle = () =>
+            JSON.stringify({
+                data: {
+                    repository: {
+                        nameWithOwner: 'jcosta33/sourdaw',
+                        pullRequest: {
+                            number: 42,
+                            title: 123,
+                            body: 'ok',
+                            state: 'OPEN',
+                            headRefName: 'agent/12/work',
+                            headRefOid: shaH,
+                            baseRefName: 'main',
+                            baseRefOid: shaR,
+                            baseRef: {
+                                name: 'main',
+                                prefix: 'refs/heads/',
+                                repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                target: { __typename: 'Commit', oid: shaA },
+                            },
+                        },
+                    },
+                },
+            });
+        expect(() => readReviewPullRequest(nonStringTitle, 42)).toThrow('missing pull request title');
+
+        const invalidBody = () =>
+            JSON.stringify({
+                data: {
+                    repository: {
+                        nameWithOwner: 'jcosta33/sourdaw',
+                        pullRequest: {
+                            number: 42,
+                            title: 'child',
+                            body: 456,
+                            state: 'OPEN',
+                            headRefName: 'agent/12/work',
+                            headRefOid: shaH,
+                            baseRefName: 'main',
+                            baseRefOid: shaR,
+                            baseRef: {
+                                name: 'main',
+                                prefix: 'refs/heads/',
+                                repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                target: { __typename: 'Commit', oid: shaA },
+                            },
+                        },
+                    },
+                },
+            });
+        expect(() => readReviewPullRequest(invalidBody, 42)).toThrow('invalid pull request body');
+    });
+
+    it('fails closed in fetchLiveBaseAndHead for invalid ref name, invalid SHAs, and non-SHA rev-parse output', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-fetch-base-validate-'));
+        const objectsDir = join(root, 'objects');
+        mkdirSync(objectsDir, { recursive: true });
+        try {
+            const makeRepo = (revParseResult: string) => ({
+                capture: (args: string[]) => {
+                    if (args.includes('--git-path')) {
+                        return objectsDir;
+                    }
+                    if (args.includes('--show-object-format')) {
+                        return 'sha1';
+                    }
+                    if (args.includes('for-each-ref')) {
+                        return '';
+                    }
+                    if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                        return revParseResult;
+                    }
+                    throw new Error(`unexpected capture: ${args.join(' ')}`);
+                },
+                run: () => undefined,
+            });
+            const credential = { token: ['ghs', 'fixture'].join('_'), helperDir: root };
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo(shaA), credential, {
+                    baseRefName: '../main',
+                    baseRefTargetOid: shaA,
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('invalid base branch name');
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo(shaA), credential, {
+                    baseRefName: 'main',
+                    baseRefTargetOid: 'a'.repeat(45),
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('invalid commit SHA for live base and head fetch');
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo('not-a-sha'), credential, {
+                    baseRefName: 'main',
+                    baseRefTargetOid: shaA,
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('did not resolve to a commit SHA');
+
+            expect(() =>
+                fetchLiveBaseAndHead(makeRepo('f'.repeat(45)), credential, {
+                    baseRefName: 'main',
+                    baseRefTargetOid: shaA,
+                    baseRefOid: shaR,
+                    headRefOid: shaH,
+                })
+            ).toThrow('did not resolve to a commit SHA');
+        } finally {
+            removeTempRoot(root);
+        }
+    });
+
+    it('fails closed in resolveActualBaseMergeBase for invalid ref name, empty SHA, and empty merge-base', () => {
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: '-main',
+                reportedBaseOid: shaR,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => shaM,
+            })
+        ).toThrow('invalid base branch name');
+
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: '',
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => shaM,
+            })
+        ).toThrow('missing commit SHA while resolving actual base merge-base');
+
+        expect(() =>
+            resolveActualBaseMergeBase({
+                baseRefName: 'main',
+                reportedBaseOid: shaA,
+                actualBaseOid: shaA,
+                fetchedBaseOid: shaA,
+                headOid: shaH,
+                mergeBase: () => '',
+            })
+        ).toThrow('could not resolve merge-base');
     });
 
     it('resolves merge-base from actual base and allows unrelated fast-forward advancement', () => {
@@ -1572,26 +1757,13 @@ describe('live base ref validation and merge-base resolution', () => {
 
                 git(remote, 'update-ref', '-d', 'refs/heads/main');
                 expect(() =>
-                    fetchLiveBaseAndHead(
-                        {
-                            capture: (args) =>
-                                realSpawnCapture(
-                                    'git',
-                                    args.map((a) => (a === GITHUB_HTTPS_REMOTE ? remote : a)),
-                                    { cwd: local, env: session.env }
-                                ),
-                            run: (args) => {
-                                realSpawnCapture(
-                                    'git',
-                                    args.map((a) => (a === GITHUB_HTTPS_REMOTE ? remote : a)),
-                                    { cwd: local, env: session.env }
-                                );
-                            },
-                        },
-                        { token: session.env.GH_TOKEN ?? '', helperDir: gitDir },
-                        { baseRefName: 'main', baseRefTargetOid: baseF, baseRefOid: baseR, headRefOid: headH }
-                    )
-                ).toThrow();
+                    actualShell.fetchBaseAndHead({
+                        baseRefName: 'main',
+                        baseRefTargetOid: baseF,
+                        baseRefOid: baseR,
+                        headRefOid: headH,
+                    })
+                ).toThrow(/refs\/heads\/main|couldn't find remote ref/i);
             } finally {
                 captureSpy.mockRestore();
             }

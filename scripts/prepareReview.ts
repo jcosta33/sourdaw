@@ -30,7 +30,7 @@ import {
     reviewRoundFreezeFlag,
 } from './reviewRoundEscalation.ts';
 
-export const SHA_PATTERN = /^[0-9a-f]{40,64}$/u;
+export const SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
 export function isValidBranchRefName(name: string): boolean {
     if (name === '' || name !== name.trim() || name === '@') {

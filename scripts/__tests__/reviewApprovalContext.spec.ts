@@ -437,10 +437,11 @@ describe('real shell approval context', () => {
             expect(comparison?.patch.toString()).not.toContain('parent.txt');
             expect(port.assertApprovalContext?.(42, childH, childBundle)).toEqual(expectedContext);
 
-            // Parent not in baseRef.target.oid must still fail closed.
-            const unlanded = commitOn('agent/parent', 'unlanded.txt', 'unlanded\n', 'unlanded parent');
-            f.parent.merge_commit_sha = unlanded;
-            expect(() => port.assertApprovalContext?.(42, childH, childBundle)).toThrow();
+            // Every other ancestry check holds for childH; only mainHead containing merge_commit_sha fails.
+            f.parent.merge_commit_sha = childH;
+            expect(() => port.assertApprovalContext?.(42, childH, childBundle)).toThrow(
+                'stack child requires landed parent reconciliation before approval'
+            );
         } finally {
             removeFixture(f.root);
         }
@@ -511,6 +512,11 @@ describe('real shell approval context', () => {
             f.live.baseRefTargetOid = f.base;
             f.live.fetchedBaseOid = mergedMain;
             expect(() => port.liveReviewMergeBase?.(42, f.head)).toThrow('changed merge-base');
+
+            // readLiveReviewBaseRefName refuses head mismatch when baseRef is valid
+            expect(() => port.liveReviewBaseRefName?.(42, f.base)).toThrow(
+                'fresh review requires the current head and a readable base branch'
+            );
 
             // readLiveReviewBaseRefName refuses deleted/null baseRef
             f.live.hasCustomBaseRef = true;
