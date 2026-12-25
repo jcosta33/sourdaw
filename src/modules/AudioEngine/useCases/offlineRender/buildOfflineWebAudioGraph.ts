@@ -225,6 +225,7 @@ function scheduleMovingAdjustmentCurves({
     allTrackIds,
     latency,
     scheduleGrainMs,
+    sampleRate,
 }: {
     plan: ReturnType<typeof resolveOfflineMixPlan>;
     compositionsByTrackId: ReadonlyMap<string, ReturnType<typeof resolveTrackAdjustmentComposition>>;
@@ -233,9 +234,11 @@ function scheduleMovingAdjustmentCurves({
     allTrackIds: readonly string[];
     latency: LatencyCompensationInput;
     scheduleGrainMs: number;
+    sampleRate: number;
 }): void {
-    const { allRenderableTracks, renderContext } = plan;
+    const { allRenderableTracks, renderContext, dynamicsWarmupFrameCount } = plan;
     const { durationSeconds, defaultTempo, changes, beatAtSecondsFromAnchor } = renderContext;
+    const warmupDelaySeconds = dynamicsWarmupFrameCount / sampleRate;
     const tickSeconds = automationSlewTickSecondsForGrain(scheduleGrainMs);
     let projectSecondsToBeat: ((elapsedSeconds: number) => number) | undefined;
     if (beatAtSecondsFromAnchor) {
@@ -261,7 +264,7 @@ function scheduleMovingAdjustmentCurves({
             regionStartBeat: 0,
             tickSeconds,
             projectSecondsToBeat,
-            compensationDelaySec: getCompensationDelay(track.id, undefined, undefined, latency),
+            compensationDelaySec: getCompensationDelay(track.id, undefined, undefined, latency) + warmupDelaySeconds,
         });
     }
 }
@@ -532,6 +535,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
         allTrackIds,
         latency: input.scheduling.latency,
         scheduleGrainMs: input.scheduling.scheduleGrainMs,
+        sampleRate: offlineCtx.sampleRate,
     });
 
     return { trackStripsById, sendAutomationParamsByTrack, deviceEntriesByTrack };

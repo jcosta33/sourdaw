@@ -196,6 +196,8 @@ export type ScheduleTrackClipsInput = {
     tally?: OfflineScheduleTally;
     /** Render-time boundary after which scheduled sources belong to the returned buffer. */
     tallyStartSeconds?: number;
+    /** Pre-roll seconds added to allow built-in dynamics compressors to settle before beat 0. */
+    warmupDelaySeconds?: number;
     /**
      * The only cancellation this scheduler observes. The process-wide export
      * flag belongs to the callers that began an export scope: a freeze or
@@ -252,6 +254,7 @@ export async function scheduleTrackClips({
     includeMixerAutomation = true,
     tally,
     tallyStartSeconds = 0,
+    warmupDelaySeconds = 0,
     abortSignal,
     scheduleFrame,
 }: ScheduleTrackClipsInput): Promise<void> {
@@ -293,7 +296,8 @@ export async function scheduleTrackClips({
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
-    const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
+    const compensationDelay =
+        getCompensationDelay(track.id, undefined, undefined, compensationInput) + warmupDelaySeconds;
     const regionBoundSeconds = resolveRegionBoundSeconds(regionEndSeconds);
     // Where the region ends for this strip's delayed material.
     const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
@@ -319,6 +323,7 @@ export async function scheduleTrackClips({
                 defaultTempo,
                 changes,
                 projectPpqEndpoints,
+                warmupDelaySeconds,
                 tally,
                 tallyStartSeconds,
             });
