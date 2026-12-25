@@ -63,7 +63,7 @@ describe('nativeBuiltinAutomation decay_eq_2 admission', () => {
                 deviceId: 'dutch-oven-1',
                 parameterId: 'decay_eq_2',
             },
-            points: [],
+            writes: [],
         });
         expect(addressed.target).toMatchObject({ parameterId: 'decay_eq_2' });
     });

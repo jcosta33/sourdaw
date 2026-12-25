@@ -864,6 +864,7 @@ describe('DeviceParameterControl', () => {
             unit: 'x',
             scaling: 'linear',
             automatable: true,
+            hasAutomation: false,
         };
         trackStore.set({
             tracks: [{ ...createTrack({ id: 'track-1', name: 'Space Bus', kind: 'bus' }), devices: [dutchOvenDevice] }],

@@ -40,8 +40,8 @@ describe('built-in automation with initialized base value', () => {
         fillAudioEngineToken();
         Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
-        tempoMapStore.set({ changes: [{ beat: 0, tempo: 120, timeSignature: [4, 4] }] });
-        transportStore.set({ ...defaultTransportState, isPlaying: true, currentBeat: 0, tempo: 120 });
+        tempoMapStore.set({ changes: [{ id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' }] });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120 });
         automationStore.set({
             lanes: [
                 {
