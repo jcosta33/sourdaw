@@ -70,10 +70,25 @@ const AFTER_UNIT_CHANGE_WORDS: ReadonlySet<string> = new Set([
     'reduction',
     'decrease',
     'increase',
-    'attenuation',
-    'dip',
-    'lift',
 ]);
+
+/**
+ * After-unit change words that can also open a landing description ("to 60% up front",
+ * "to roughly 60% cut through the mix"). Unambiguous change words ("down", "extra", "cut" after
+ * a relative hedge) stay changes even after a landing connector.
+ */
+const LANDING_SENSITIVE_AFTER_UNIT_WORDS: ReadonlySet<string> = new Set(['up', 'cut']);
+
+/** Relative hedges that must not let a preceding landing connector suppress an after-unit change. */
+const RELATIVE_HEDGE_WORDS: ReadonlySet<string> = new Set(['additional', 'another', 'further', 'extra']);
+
+/** Approximation hedges that may stand between a landing connector or "to" and its figure. */
+const LANDING_HEDGE_WORDS: ReadonlySet<string> = new Set(
+    [...REACH_HEDGE_WORDS].filter((word) => !RELATIVE_HEDGE_WORDS.has(word))
+);
+
+/** "to" followed by optional approximation hedges and a numeric target ("to 60%", "to about 60%"). */
+const TO_FIGURE_PATTERN = /^\s+to\s+((?:[\p{L}]+\s+)*)[+-]?(?:\d|\.\d)/iu;
 
 /** Connectors that bind the figure as a landing or starting level rather than a change. */
 const LANDING_GOVERNORS: ReadonlySet<string> = new Set([
@@ -130,7 +145,7 @@ function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean 
 
 /**
  * Whether a landing or source connector ("to", "at", "from", "toward", "end up") governs the
- * figure across hedge words only.
+ * figure across approximation hedge words only.
  */
 function isGovernedByLanding(maskedScope: string, number: PromptNumber): boolean {
     const tokens = readTokensBefore(maskedScope, number);
@@ -142,7 +157,7 @@ function isGovernedByLanding(maskedScope: string, number: PromptNumber): boolean
         if (LANDING_GOVERNORS.has(token)) {
             return true;
         }
-        if (!REACH_HEDGE_WORDS.has(token)) {
+        if (!LANDING_HEDGE_WORDS.has(token)) {
             return false;
         }
     }
@@ -150,29 +165,49 @@ function isGovernedByLanding(maskedScope: string, number: PromptNumber): boolean
 }
 
 /**
- * Whether a non-comparative change word follows the unit directly ("5% down", "10% extra").
- * Figures governed by a landing or source connector are excluded so trailing descriptive phrases
- * ("to roughly 60% cut through the mix", "to about 60% up in the mix") stay landings, as are
- * non-delta phrasal continuations ("down to", "up to", "up front", "cut through").
+ * Whether the text after "down" or "up" introduces a numeric destination ("80% down to 60%",
+ * "30% up to about 60%") rather than a purpose clause ("5% down to make room").
  */
-function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
-    if (isGovernedByLanding(maskedScope, number)) {
+function isFollowedByToFigure(afterWord: string): boolean {
+    const match = TO_FIGURE_PATTERN.exec(afterWord);
+    if (match === null) {
         return false;
     }
+    const gap = (match[1] ?? '').trim();
+    if (gap === '') {
+        return true;
+    }
+    return gap
+        .toLowerCase()
+        .split(/\s+/u)
+        .every((token) => LANDING_HEDGE_WORDS.has(token));
+}
+
+/**
+ * Whether a non-comparative change word follows the unit directly ("5% down", "10% extra").
+ * Landing-sensitive words ("up", "cut") yield when governed by a landing or source connector
+ * across approximation hedges only ("to roughly 60% cut through the mix", "to about 60% up in
+ * the mix"), and non-delta phrasal continuations ("down to <figure>", "up to <figure>",
+ * "up front"/"up-front", "up in the mix", "cut through"/"cut-through") are excluded.
+ */
+function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     const rest = maskedScope.slice(unitEnd);
     const match = FOLLOWING_WORD_PATTERN.exec(rest);
     const word = match?.[1]?.toLowerCase() ?? '';
     if (!AFTER_UNIT_CHANGE_WORDS.has(word)) {
         return false;
     }
+    if (LANDING_SENSITIVE_AFTER_UNIT_WORDS.has(word) && isGovernedByLanding(maskedScope, number)) {
+        return false;
+    }
     const afterWord = rest.slice((match?.[0] ?? '').length);
-    if ((word === 'down' || word === 'up') && /^\s+to\b/iu.test(afterWord)) {
+    if ((word === 'down' || word === 'up') && isFollowedByToFigure(afterWord)) {
         return false;
     }
-    if (word === 'up' && /^\s+front\b/iu.test(afterWord)) {
+    if (word === 'up' && /^(?:[\s-]+front|\s+in\s+the\s+mix)\b/iu.test(afterWord)) {
         return false;
     }
-    if (word === 'cut' && /^\s+through\b/iu.test(afterWord)) {
+    if (word === 'cut' && /^[\s-]+through\b/iu.test(afterWord)) {
         return false;
     }
     return true;
@@ -370,11 +405,12 @@ function statesLevelChange(maskedScope: string, number: PromptNumber, unitEnd: n
  * "minus"/"plus" across hedge words only. Any other word or any punctuation mark ends the reach,
  * and so does a landing phrase ("end up", "set up"). A figure outside the reach falls back to the
  * plain reading, which treats it as the level. A quieter or louder word right after the unit
- * ("5% quieter"), a non-comparative change word right after the unit when no landing or source
- * connector governs the figure ("5% down", "10% extra"), or a leading `+`, states a change on its
- * own, and a pan figure sharing the scope is not a level and never counts. A scope that already
- * states a percent landing ("lower Vocals 80% to 60%", "set Vocals to 60% (20% lower)") yields
- * `null`, since the landing is the level the request asks for.
+ * ("5% quieter"), a non-comparative change word right after the unit ("5% down", "10% extra",
+ * with "up" and "cut" yielding when a landing or source connector governs the figure across
+ * approximation hedges), or a leading `+`, states a change on its own, and a pan figure sharing
+ * the scope is not a level and never counts. A scope that already states a percent landing ("lower
+ * Vocals 80% to 60%", "set Vocals to 60% (20% lower)") yields `null`, since the landing is the
+ * level the request asks for.
  */
 export function findRelativePercentFigure(
     maskedScope: string,

@@ -169,11 +169,17 @@ describe('a relative percent level request', () => {
         ['lower her Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['lower their Vocals 5%', 'track-vocals', 0.05, '5%'],
         ['set Vocals volume 5% down', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume 5% down to make room', 'track-vocals', 0.05, '5%'],
         ['set Vocals volume 5% up', 'track-vocals', 0.05, '5%'],
         ['set Vocals volume 5% cut', 'track-vocals', 0.05, '5%'],
         ['set Vocals volume 5% boost', 'track-vocals', 0.05, '5%'],
         ['set Vocals volume 5% off', 'track-vocals', 0.05, '5%'],
         ['lower Vocals so that it is 5% down', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals to 5% down', 'track-vocals', 0.05, '5%'],
+        ['lower Vocals to about 5% down', 'track-vocals', 0.05, '5%'],
+        ['Vocals volume should end up 5% down', 'track-vocals', 0.05, '5%'],
+        ['set Vocals volume to 10% extra', 'track-vocals', 0.1, '10%'],
+        ['set Vocals volume to an additional 5% cut', 'track-vocals', 0.05, '5%'],
     ])('refuses "%s" grounded as the absolute level the figure names', (prompt, trackId, gain, raw) => {
         const result = bridge(setTrackGain(trackId, gain), prompt);
 
@@ -489,12 +495,27 @@ describe('an absolute percent level request', () => {
         ['set Vocals volume from 80% down to 60%', 0.6],
         ['set Vocals volume 80% down to 60%', 0.6],
         ['set Vocals volume 60% up front', 0.6],
+        ['set Vocals volume 60% up-front', 0.6],
+        ['set Vocals volume 60% up in the mix', 0.6],
         ['set Vocals volume 60% cut through the mix', 0.6],
+        ['set Vocals volume 60% cut-through', 0.6],
     ])('grounds "%s" as the level it names (%s)', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain } }]);
+    });
+
+    // `setTrackGain.intentPhrases` omits "level", so the bridge rejects this as ungrounded before
+    // grounding accepts it; assert it is not rejected as a relative percent change.
+    it('does not refuse "set Vocals level 60% up in the mix" as a relative percent change', () => {
+        const result = bridge(setTrackGain('track-vocals', 0.6), 'set Vocals level 60% up in the mix');
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
+        ]);
+        expect(result.rejections[0]?.reason).not.toContain('percent change names no single level');
     });
 
     it.each([
