@@ -198,7 +198,7 @@ export const GLUTEN_TOPOLOGY_GAPS: readonly GlutenTopologyGap[] = [
                 kind: 'structural',
                 layer: 'set-param',
                 // `tau_attack`: the electroluminescent panel's rise time, with no component a knob could set.
-                note: (label) => `${label} is fixed at about 10 ms on Opto.`,
+                note: (label) => `${label} is always about 10 ms on Opto and can't be changed.`,
             },
             {
                 paramKey: 'release',
@@ -262,7 +262,7 @@ export const GLUTEN_TOPOLOGY_GAPS: readonly GlutenTopologyGap[] = [
                 layer: 'set-param',
                 // `update_coeffs` recomputes the release from the Recovery position on every change and overwrites
                 // what Release last stored: 50, 100, 400, 800 or 1500 ms, as on the 33609's recovery switch.
-                note: (label) => `${label} comes from Recovery on Diode.`,
+                note: (label) => `${label} comes from Recovery on Diode, in five fixed steps.`,
             },
             {
                 paramKey: 'autoRelease',

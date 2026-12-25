@@ -129,7 +129,7 @@ describe('Gluten topology control gating', () => {
             const release = knobFor('Release');
             expect(release.getAttribute('aria-disabled')).toBe('true');
             expect(release).toHaveAccessibleDescription(
-                'Release comes from Recovery on Diode. Choose VCA or FET to use it.'
+                'Release comes from Recovery on Diode, in five fixed steps. Choose VCA or FET to use it.'
             );
             // A title as well would say the reason twice.
             expect(release).not.toHaveAttribute('title');
@@ -232,7 +232,7 @@ const REFUSAL_REASONS: Record<GlutenTopology, Partial<Record<string, string>>> =
     opto: {
         oversampling: 'Oversampling has no use on Opto, which has no saturation stage. Choose FET or Diode to use it.',
         ratio: 'Opto sets its own ratio, about 3:1 to 6:1, or up to 10:1 in Limit. Choose VCA, FET or Diode to set it yourself.',
-        attack: 'Attack is fixed at about 10 ms on Opto. Choose VCA, FET or Diode to use it.',
+        attack: "Attack is always about 10 ms on Opto and can't be changed. Choose VCA, FET or Diode to use it.",
         release: 'Release follows the signal on Opto, about 60 ms to 5 s. Choose VCA or FET to use it.',
         autoRelease:
             "Auto release has nothing to do, as Opto's release already follows the signal. Choose VCA to use it.",
@@ -245,7 +245,7 @@ const REFUSAL_REASONS: Record<GlutenTopology, Partial<Record<string, string>>> =
         autoRelease: "Auto release isn't built for FET yet. Choose VCA to use it.",
     },
     diode: {
-        release: 'Release comes from Recovery on Diode. Choose VCA or FET to use it.',
+        release: 'Release comes from Recovery on Diode, in five fixed steps. Choose VCA or FET to use it.',
         autoRelease: "Auto release has nothing to do, as Recovery sets Diode's release. Choose VCA to use it.",
         knee: "Knee isn't built for Diode yet. Choose VCA to use it.",
         range: "Range isn't built for Diode yet. Choose VCA to use it.",
