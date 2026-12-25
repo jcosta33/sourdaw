@@ -139,7 +139,7 @@ function view(value: 'Kits' | 'Pattern' | 'Mixer'): void {
     fireEvent.click(screen.getByRole(value === 'Kits' ? 'button' : 'tab', { name: value }));
 }
 async function choosePattern(name: string): Promise<void> {
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Choose pattern' }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /, choose pattern$/ }), { key: 'Enter' });
     await act(async () => {
         fireEvent.click(screen.getByRole('menuitemradio', { name }));
     });

@@ -182,7 +182,7 @@ describe('Toaster views', () => {
     it('opens the patterns from the name and selects the one chosen', async () => {
         renderPanel();
         addPatternB();
-        const trigger = screen.getByRole('button', { name: 'Choose pattern' });
+        const trigger = screen.getByRole('button', { name: 'Pattern A1, choose pattern' });
 
         fireEvent.keyDown(trigger, { key: 'Enter' });
         await act(async () => {
@@ -203,7 +203,8 @@ describe('Toaster views', () => {
         act(() => updateKit(DEVICE_ID, { patterns: [{ ...first, name: longName }] }));
 
         const picker = screen.getByRole('group', { name: 'Active pattern' });
-        expect(within(picker).getByText(longName)).toHaveAttribute('aria-live', 'polite');
+        expect(picker.querySelector('[aria-live="polite"]')).toHaveTextContent(longName);
+        expect(within(picker).getByRole('button', { name: `${longName}, choose pattern` })).toBeInTheDocument();
         const target = screen.getByRole('combobox', { name: 'Morph B target' });
         expect(within(target).getByRole('option', { name: `${longName} (selected for editing)` })).toBeDisabled();
     });
