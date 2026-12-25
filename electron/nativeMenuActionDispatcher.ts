@@ -17,6 +17,7 @@ type CreateNativeMenuActionDispatcherInput = {
 export const canQueueForWindowlessRenderer = (intent: NativeMenuIntent): boolean =>
     intent.action === 'project:new' ||
     intent.action === 'project:import-project' ||
+    intent.action === 'project:open-all' ||
     intent.action === 'view:preferences' ||
     (intent.action === 'project:open-recent' && intent.recentKey !== undefined) ||
     ((intent.action === 'project:save' || intent.action === 'project:discard') &&

@@ -1,3 +1,4 @@
+import { hasTimelineRow } from '../models/TimelineRowKinds';
 import { type Track } from '../models/Track';
 
 import { filterTracksShownInViews } from './filterTracksShownInViews';
@@ -31,7 +32,7 @@ export function getVisibleTimelineTracks<TTrack extends VisibleTimelineTrack>(
     const tracksById = new Map<string, VisibleTimelineTrack>(tracks.map((track) => [track.id, track]));
 
     return filterTracksShownInViews(tracks, showHiddenTracks).filter((track) => {
-        if (track.kind === 'master' || track.kind === 'vca') {
+        if (!hasTimelineRow(track.kind)) {
             return false;
         }
         return !hasCollapsedAncestor(track, tracksById);
