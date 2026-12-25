@@ -16,6 +16,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { MENU_MARGIN_SLOT_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { CLIP_COLOR_OPTIONS } from '../../models/ColorPalette';
@@ -168,9 +169,11 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Detect Key
             </DawMenuButton>
-            <DawMenuSeparator className="border-border/50" />
+            <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
+                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
+                </span>
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -295,9 +298,11 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Export as MIDI…
             </DawMenuButton>
-            <DawMenuSeparator className="border-border/50" />
+            <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
-                <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
+                <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
+                    <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
+                </span>
                 AI
             </DawMenuMutedRow>
             <DawMenuButton
@@ -457,7 +462,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                         </DawMenuButton>
                     ) : null}
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     <DawMenuButton
                         role="menuitem"
@@ -489,7 +494,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                         Paste
                     </DawMenuButton>
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     {isAudio ? renderAudioActions() : null}
                     {isMidi ? renderMidiActions() : null}
@@ -517,14 +522,14 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                         {isLocked ? 'Unlock Clip' : 'Lock Clip'}
                     </DawMenuButton>
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     <DawMenuMutedRow>Color</DawMenuMutedRow>
-                    <div className="px-3 pt-1 pb-1.5">
+                    <div className="pl-[26px] pr-2 pt-1 pb-1.5">
                         <DawSwatchRow colors={CLIP_SWATCHES} value={readClipColor(clip)} onChange={setClipColor} />
                     </div>
 
-                    <DawMenuSeparator className="border-border/50" />
+                    <DawMenuSeparator />
 
                     <DawMenuButton role="menuitem" tone="danger" shortcut="⌫" onClick={act(deleteSelected)}>
                         Delete{multiSelected ? ` (${selectedIds.length})` : ''}

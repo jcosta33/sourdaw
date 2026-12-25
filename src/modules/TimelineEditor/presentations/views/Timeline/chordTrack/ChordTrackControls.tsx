@@ -74,7 +74,6 @@ const ChordOptionsContent = ({
                 Add chord
             </DropdownMenuItem>
             <DropdownMenuItem
-                inset
                 disabled={pending || eventCount === 0}
                 // A key press reaches the item as a click that counts no presses.
                 onClick={(event) => onClear(event.detail === 0)}

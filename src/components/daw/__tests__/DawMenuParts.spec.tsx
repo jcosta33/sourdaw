@@ -88,7 +88,7 @@ describe('DawMenuParts menu shape', () => {
 
     it('renders a disabled row 26px high with its icon in the margin slot', () => {
         render(<DawMenuDisabledRow icon={<span data-testid="i">!</span>}>No</DawMenuDisabledRow>);
-        expect(screen.getByText('No').parentElement).toHaveClass('h-[26px]', 'pl-[26px]', 'opacity-50');
+        expect(screen.getByText('No').parentElement).toHaveClass('min-h-[26px]', 'py-[5px]', 'pl-[26px]', 'opacity-50');
         expect(screen.getByTestId('i').parentElement).toHaveClass('absolute', 'left-[7px]', 'size-3');
     });
 

@@ -1,4 +1,4 @@
-import { type ButtonHTMLAttributes, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { type ComponentPropsWithRef, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
@@ -39,7 +39,10 @@ export const DawMenuMutedRow = ({
     children,
     ...props
 }: DawMenuMutedRowProps): ReactElement => (
-    <div className={cn('py-1 pl-[26px] pr-2 text-caption', MUTED_ROW_TONE_CLASS_NAMES[tone], className)} {...props}>
+    <div
+        className={cn('relative py-1 pl-[26px] pr-2 text-caption', MUTED_ROW_TONE_CLASS_NAMES[tone], className)}
+        {...props}
+    >
         {children}
     </div>
 );
@@ -53,14 +56,14 @@ export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabled
         gap={2}
         aria-disabled="true"
         {...props}
-        className="relative h-[26px] cursor-not-allowed pl-[26px] pr-2 opacity-50"
+        className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 opacity-50"
     >
         {icon ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{icon}</span> : null}
         <span className="text-caption text-text-tertiary">{children}</span>
     </Row>
 );
 
-type DawMenuButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type DawMenuButtonProps = ComponentPropsWithRef<'button'> & {
     tone?: 'default' | 'danger';
     active?: boolean;
     leadingContent?: ReactNode;

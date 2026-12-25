@@ -150,7 +150,6 @@ export const TrackListOptionsMenu = ({
                     Show hidden tracks ({hiddenTrackCount})
                 </DropdownMenuCheckboxItem>
                 <DropdownMenuItem
-                    inset
                     onClick={() => setTrackHeight(NEXT_HEIGHT[currentHeight])}
                     data-testid="track-height-cycle"
                 >

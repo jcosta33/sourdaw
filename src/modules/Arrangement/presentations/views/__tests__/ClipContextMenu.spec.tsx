@@ -990,7 +990,7 @@ describe('ClipContextMenu', () => {
 
         const swatchRow = screen.getByRole('button', { name: 'Default color' }).parentElement;
 
-        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+        expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });
 
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {

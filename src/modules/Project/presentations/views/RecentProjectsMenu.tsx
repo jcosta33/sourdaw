@@ -259,7 +259,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     {entries.length > 0 ? <DropdownMenuSeparator /> : null}
 
                     {entries.length > 0 ? (
-                        <DropdownMenuLabel className="text-[9px] font-semibold text-muted-foreground/60 uppercase tracking-wider">
+                        <DropdownMenuLabel className="font-semibold text-muted-foreground/60 uppercase tracking-wider">
                             Recent
                         </DropdownMenuLabel>
                     ) : null}

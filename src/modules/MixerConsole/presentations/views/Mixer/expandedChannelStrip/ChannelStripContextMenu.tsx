@@ -47,7 +47,7 @@ function StripColorOptions({ track, actions, act }: MenuOptionsProps): ReactElem
         <>
             <MixerPopupSeparator />
             <MixerPopupLabel>Color</MixerPopupLabel>
-            <div className="px-3 pt-1 pb-1.5">
+            <div className="pl-[26px] pr-2 pt-1 pb-1.5">
                 <DawSwatchRow
                     colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
                     value={track.color}

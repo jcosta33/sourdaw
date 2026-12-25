@@ -8,8 +8,7 @@ import { type listApplicableGrooveTemplates } from '#/modules/MIDI/useCases';
 import { type PianoRollContextMenuHandlers } from './pianoRollContextMenuActions';
 
 const pillBtnClass = 'rounded bg-accent/50 px-1.5 py-0.5 text-[9px] hover:bg-accent';
-const sectionLabelClass = 'text-[10px] font-normal normal-case tracking-normal';
-const separatorClass = 'border-border/50';
+const sectionLabelClass = 'font-normal normal-case tracking-normal';
 
 type ClipboardSectionProps = {
     handlers: PianoRollContextMenuHandlers;
@@ -28,7 +27,7 @@ export function PianoRollContextMenuClipboardSection({
             <DawMenuButton role="menuitem" shortcut="⌘A" onClick={handlers.selectAll}>
                 Select All
             </DawMenuButton>
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuButton role="menuitem" shortcut="⌘C" disabled={selectedNoteIds.size === 0} onClick={handlers.copy}>
                 Copy
             </DawMenuButton>
@@ -61,11 +60,11 @@ export function PianoRollContextMenuQuantizeSection({ handlers }: HandlersSectio
     return (
         <>
             {/* Quantize */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             {/* gridSize is beats while labels are note values in 4/4: the
                 1-beat grid is the 1/4 note, matching the clip menu (#4801). */}
             <DawMenuSectionLabel className={sectionLabelClass}>Quantize</DawMenuSectionLabel>
-            <Row align="stretch" gap={1} className="px-3 py-0.5">
+            <Row align="stretch" gap={1} className="pl-[26px] pr-2 py-0.5">
                 {QUANTIZE_GRIDS.map((gridSize) => (
                     <Button
                         variant="bare"
@@ -80,7 +79,7 @@ export function PianoRollContextMenuQuantizeSection({ handlers }: HandlersSectio
                 ))}
             </Row>
             <DawMenuSectionLabel className={sectionLabelClass}>Quantize Length</DawMenuSectionLabel>
-            <Row align="stretch" gap={1} className="px-3 py-0.5">
+            <Row align="stretch" gap={1} className="pl-[26px] pr-2 py-0.5">
                 {QUANTIZE_GRIDS.map((gridSize) => (
                     <Button
                         variant="bare"
@@ -110,9 +109,9 @@ export function PianoRollContextMenuTransposeSection({ handlers }: HandlersSecti
     return (
         <>
             {/* Transpose */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuSectionLabel className={sectionLabelClass}>Transpose</DawMenuSectionLabel>
-            <Row align="stretch" gap={1} className="px-3 py-0.5">
+            <Row align="stretch" gap={1} className="pl-[26px] pr-2 py-0.5">
                 {TRANSPOSE_SEMITONES.map((semitones) => (
                     <Button
                         variant="bare"
@@ -134,7 +133,7 @@ export function PianoRollContextMenuScaleSection({ handlers }: HandlersSectionPr
     return (
         <>
             {/* Scale */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuSectionLabel className={sectionLabelClass}>Scale</DawMenuSectionLabel>
             <DawMenuButton role="menuitem" onClick={handlers.snapToScale}>
                 Snap to Scale
@@ -152,7 +151,7 @@ export function PianoRollContextMenuTransformSection({ handlers, disabled }: Dis
     return (
         <>
             {/* Transform */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuSectionLabel className={sectionLabelClass}>Transform</DawMenuSectionLabel>
             <DawMenuButton role="menuitem" disabled={disabled} onClick={handlers.invert}>
                 Invert Pitch
@@ -175,9 +174,9 @@ export function PianoRollContextMenuVelocitySection({ handlers, disabled }: Disa
     return (
         <>
             {/* Velocity */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuSectionLabel className={sectionLabelClass}>Velocity</DawMenuSectionLabel>
-            <Row align="stretch" gap={1} className="px-3 py-0.5">
+            <Row align="stretch" gap={1} className="pl-[26px] pr-2 py-0.5">
                 {VELOCITY_ACTIONS.map((action) => (
                     <Button
                         variant="bare"
@@ -205,7 +204,7 @@ export function PianoRollContextMenuHumanizeSection({ handlers }: HandlersSectio
     return (
         <>
             {/* Humanize */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             {HUMANIZE_ACTIONS.map(({ amount, label }) => (
                 <DawMenuButton key={label} role="menuitem" onClick={() => handlers.humanize(amount, label)}>
                     Humanize ({label})
@@ -221,9 +220,9 @@ export function PianoRollContextMenuStrumSection({ handlers, disabled }: Disable
     return (
         <>
             {/* Strum */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuSectionLabel className={sectionLabelClass}>Strum</DawMenuSectionLabel>
-            <Row align="stretch" gap={1} className="px-3 py-0.5">
+            <Row align="stretch" gap={1} className="pl-[26px] pr-2 py-0.5">
                 {STRUM_DIRECTIONS.map((direction) => (
                     <Button
                         variant="bare"
@@ -258,7 +257,7 @@ export function PianoRollContextMenuGrooveSection({
     return (
         <>
             {/* AI */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuButton
                 role="menuitem"
                 className="font-medium text-[var(--color-accent-lavender)]"
@@ -267,7 +266,7 @@ export function PianoRollContextMenuGrooveSection({
                 AI Auto-Complete
             </DawMenuButton>
             {/* Groove */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuSectionLabel className={sectionLabelClass}>Groove</DawMenuSectionLabel>
             <DawMenuButton role="menuitem" onClick={handlers.extractGroove}>
                 Extract Groove
@@ -287,7 +286,7 @@ export function PianoRollContextMenuGrooveSection({
                 ))}
             </div>
             {/* Delete */}
-            <DawMenuSeparator className={separatorClass} />
+            <DawMenuSeparator />
             <DawMenuButton
                 role="menuitem"
                 tone="danger"

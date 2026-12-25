@@ -17,8 +17,10 @@ describe('menuShape', () => {
         expect(MENU_ENTRY_CLASS_NAME).toBe('relative min-h-[26px] rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs');
     });
 
-    it('places the tick or icon slot in the left margin, vertically centred, 12px wide', () => {
-        expect(MENU_MARGIN_SLOT_CLASS_NAME).toBe('absolute left-[7px] top-1/2 size-3 -translate-y-1/2');
+    it('places the tick or icon slot in the left margin, centred on both axes, 12px square', () => {
+        expect(MENU_MARGIN_SLOT_CLASS_NAME).toBe(
+            'absolute left-[7px] top-1/2 flex size-3 -translate-y-1/2 items-center justify-center'
+        );
     });
 
     it('draws separators as one hairline with no shadow bevel', () => {

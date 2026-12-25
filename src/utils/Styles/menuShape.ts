@@ -7,7 +7,8 @@ export const MENU_PANEL_CLASS_NAME = 'rounded-[5px] p-1';
 
 export const MENU_ENTRY_CLASS_NAME = 'relative min-h-[26px] rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs';
 
-export const MENU_MARGIN_SLOT_CLASS_NAME = 'absolute left-[7px] top-1/2 size-3 -translate-y-1/2';
+export const MENU_MARGIN_SLOT_CLASS_NAME =
+    'absolute left-[7px] top-1/2 flex size-3 -translate-y-1/2 items-center justify-center';
 
 export const MENU_SEPARATOR_CLASS_NAME = '-mx-1 my-[5px] h-px bg-border-soft';
 
