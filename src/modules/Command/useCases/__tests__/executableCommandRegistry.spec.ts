@@ -2451,7 +2451,7 @@ const EXPECTED_GROUNDING = [
     },
     {
         actionType: 'setTempo',
-        intentPhrases: ['set tempo', 'change tempo', 'tempo'],
+        intentPhrases: ['set tempo', 'set the tempo', 'change tempo', 'change the tempo', 'tempo'],
         targetRules: [],
         valueRules: [{ argument: 'bpm', kind: 'number-if-present' }],
     },

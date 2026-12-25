@@ -375,7 +375,7 @@
     --color-pad-step-now-edge: rgb(244 196 124 / 0.32);
     --color-pad-step-now-top: #ffe3b8;
     --color-pad-step-now-bottom: #ffb871;
-    --pad-step-shadow-now: 0 0 9px rgb(255 140 60 / 0.55);
+    --pad-step-shadow-now: var(--pad-step-shadow-hit);
 
     /* Radii */
     --radius-micro: 2px;

@@ -202,6 +202,23 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
         }
     });
 
+    it.each([
+        ['a hit', HIT],
+        ['the playing step', PLAYING_HIT],
+    ])('spreads no light outside %s', (_name, selector) => {
+        const token = /^var\((--[\w-]+)\)$/u.exec(declared(selector, 'box-shadow'))?.[1] ?? '';
+        const lengths = readThemeToken(theme, token)
+            // Without the colours, whose own commas and numbers are no lengths.
+            .replaceAll(/rgba?\([^)]*\)|#[\da-f]+/giu, '')
+            .split(',')
+            .map((layer) => layer.trim().split(/\s+/u))
+            .filter((layer) => !layer.includes('inset'));
+
+        for (const [, , blur = '0', spread = '0'] of lengths) {
+            expect([Number.parseFloat(blur), Number.parseFloat(spread)]).toEqual([0, 0]);
+        }
+    });
+
     it("keeps a focused step's ring at 3:1 or better on every empty step and on the gap inside a hit", () => {
         const ring = readThemeToken(theme, '--color-ring');
         expect(declared(`${HIT}:focus-visible`, 'box-shadow')).toBe('inset 0 0 0 2px var(--color-pad-step-focus-gap)');

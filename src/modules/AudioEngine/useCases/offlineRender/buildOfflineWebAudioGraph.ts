@@ -158,6 +158,7 @@ function resolveAdjustmentTargetNode(input: {
 function insertAdjustmentBusChains({
     offlineCtx,
     plan,
+    backend,
     compositionsByTrackId,
     trackStripsById,
     busStripsById,
@@ -166,6 +167,7 @@ function insertAdjustmentBusChains({
 }: {
     offlineCtx: OfflineAudioContext;
     plan: ReturnType<typeof resolveOfflineMixPlan>;
+    backend: WebAudioOfflineBackend;
     compositionsByTrackId: ReadonlyMap<string, ReturnType<typeof resolveTrackAdjustmentComposition>>;
     trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
     busStripsById: ReadonlyMap<string, OfflineBusStrip>;
@@ -194,14 +196,21 @@ function insertAdjustmentBusChains({
         if (steadyDsp.length === 0) {
             continue;
         }
-        const targetNode = resolveAdjustmentTargetNode({
-            outputId: track.outputId,
-            busStripsById,
-            trackStripsById,
-            masterNode,
-        });
+        const outputDelayNode = backend.getOutputDelayNode(track.id);
+        const targetNode =
+            outputDelayNode ??
+            resolveAdjustmentTargetNode({
+                outputId: track.outputId,
+                busStripsById,
+                trackStripsById,
+                masterNode,
+            });
         try {
-            sum.disconnect(strip.outputNode, targetNode);
+            if (outputDelayNode) {
+                strip.outputNode.disconnect(outputDelayNode);
+            } else {
+                sum.disconnect(strip.outputNode, targetNode);
+            }
         } catch {
             // The edge `set-track-output` wired is the one being replaced; if
             // it was already gone there is nothing to unwind.
@@ -520,6 +529,7 @@ export async function buildOfflineWebAudioGraph(args: GraphInput) {
     insertAdjustmentBusChains({
         offlineCtx,
         plan,
+        backend,
         compositionsByTrackId,
         trackStripsById,
         busStripsById,
