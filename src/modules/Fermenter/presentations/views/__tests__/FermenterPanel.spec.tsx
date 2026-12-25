@@ -256,6 +256,18 @@ describe('FermenterPanel', () => {
             expect(stack.getByRole('button', { name: /^Layer 2/u })).toHaveAttribute('aria-pressed', 'true');
         });
 
+        it('fills the Layers tab with the chosen layer’s picture, which has no keys', () => {
+            storeState.value = makeState({ numLayers: 2, activeLayer: 1 });
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
+            const panel = screen.getByRole('tabpanel', { name: 'Layers' });
+            const display = panel.querySelector<HTMLElement>('[data-oscillator-display]');
+
+            expect(within(display!).getByText('Layer 2')).toBeInTheDocument();
+            expect(within(display!).queryByRole('button')).not.toBeInTheDocument();
+            expect(panel).toHaveClass('flex', 'flex-1', 'flex-col');
+        });
+
         it('shows the filter controls when the Filter tab is clicked', () => {
             renderPanel();
             // The SectionNav "Filter" tab — use getAllByRole since "filter" may match chips too.

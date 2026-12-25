@@ -52,6 +52,7 @@ import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
 import { fermenterMacroReach } from '../components/fermenterMacroReach';
 import { FilterSection } from '../components/FilterSection';
+import { LayerDisplay } from '../components/LayerDisplay';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
 import { MacroReachContext } from '../components/MacroReachContext';
@@ -157,6 +158,7 @@ function SectionContent({
                 onNumLayersChange={(value) => onParam('numLayers', value)}
                 onLevelChange={(value) => onParam('layerLevel', value)}
                 onPanChange={(value) => onParam('layerPan', value)}
+                display={<LayerDisplay deviceId={deviceId} patch={patch} />}
             />
         );
     }
@@ -400,7 +402,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
     // The tabs with a picture fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight = ['osc', 'filter', 'env', 'mod', 'scene', 'flow', 'fx'].includes(section) && !presetsOpen;
+    const tabFillsHeight =
+        ['osc', 'layers', 'filter', 'env', 'mod', 'scene', 'flow', 'fx'].includes(section) && !presetsOpen;
     const ownerKey = `${deviceId}:${patchOwner}`;
 
     function closePresets(): void {

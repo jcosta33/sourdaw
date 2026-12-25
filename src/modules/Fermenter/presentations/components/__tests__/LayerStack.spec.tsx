@@ -235,5 +235,14 @@ describe('LayerStack', () => {
                 ['layerPan', 'Layer 1 pan'],
             ]);
         });
+
+        it('stands the picture it is given between the rows and the knobs, and fills the tab', () => {
+            const { container } = render(<LayerStack {...defaultProps()} display={<p>Picture</p>} />);
+
+            const picture = screen.getByText('Picture');
+            expect(picture.previousElementSibling).toBe(screen.getByRole('group', { name: 'Layers' }));
+            expect(picture.nextElementSibling).toBe(screen.getByRole('group', { name: 'Layer 1' }));
+            expect(container.firstElementChild).toHaveClass('flex-1', 'flex-col', 'gap-3.5');
+        });
     });
 });

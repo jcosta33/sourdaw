@@ -1,7 +1,7 @@
 /**
- * The Layers tab: the four layer rows, then the chosen layer's level and pan.
+ * The Layers tab: the four layer rows, the chosen layer's picture, then its level and pan at the tab's foot.
  */
-import { type ReactElement, type RefCallback, use } from 'react';
+import { type ReactElement, type ReactNode, type RefCallback, use } from 'react';
 
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
@@ -167,6 +167,8 @@ type LayerStackProps = MixGroupProps & {
     currentEngine: number;
     onActiveLayerChange: (layer: number) => void;
     onNumLayersChange: (n: number) => void;
+    /** The chosen layer's picture, which takes the height between the rows and the knobs. */
+    display?: ReactNode;
 };
 
 export const LayerStack = ({
@@ -175,6 +177,7 @@ export const LayerStack = ({
     currentEngine,
     onActiveLayerChange,
     onNumLayersChange,
+    display,
     ...mix
 }: LayerStackProps): ReactElement => {
     const layerCount = getRenderedLayerCount(numLayers);
@@ -186,7 +189,7 @@ export const LayerStack = ({
 
     return (
         <NamedKnobBase value={rotaryKnob}>
-            <div className="flex min-w-0 flex-col gap-3.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <div role="group" aria-label="Layers" className="flex min-w-0 flex-col gap-1.5">
                     {LAYER_INDEXES.map((index) => (
                         <LayerRow
@@ -202,6 +205,7 @@ export const LayerStack = ({
                         />
                     ))}
                 </div>
+                {display}
                 <MixGroup {...mix} />
             </div>
         </NamedKnobBase>
