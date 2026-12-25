@@ -549,6 +549,20 @@ function pushKeepPart(
     }
 }
 
+function unmeasuredOpeningOf(part: KeepPart): string | null {
+    return part.kind === 'move' ? part.part.unmeasured : null;
+}
+
+function isStandaloneUnmeasuredMove(opening: KeepPart, partCount: number): boolean {
+    return (
+        opening.kind === 'move' &&
+        opening.part.unmeasured !== null &&
+        opening.part.constraintIds.length === 0 &&
+        opening.part.skipped === null &&
+        partCount === 1
+    );
+}
+
 /**
  * Kept qualities and kept moves, each keep with every part it chains into ("keep the vocal bright and
  * the mix from getting wider", "keep the mix from getting wider and the drums from getting louder").
@@ -569,13 +583,7 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
             continue;
         }
         const { parts, end } = readKeepParts(opening, text);
-        if (
-            opening.part.kind === 'move' &&
-            opening.part.part.unmeasured !== null &&
-            opening.part.part.constraintIds.length === 0 &&
-            opening.part.part.skipped === null &&
-            parts.length === 1
-        ) {
+        if (isStandaloneUnmeasuredMove(opening.part, parts.length)) {
             continue;
         }
         spans.push({ start, end });
@@ -584,12 +592,9 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
         for (const part of parts) {
             pushKeepPart(reader, clause, part, descriptorOf);
         }
-        if (
-            reader.unsupported.length === before &&
-            opening.part.kind === 'move' &&
-            opening.part.part.unmeasured !== null
-        ) {
-            pushUnsupported(reader, clause, describeUnmeasuredTerms([opening.part.part.unmeasured]));
+        const unmeasured = unmeasuredOpeningOf(opening.part);
+        if (reader.unsupported.length === before && unmeasured !== null) {
+            pushUnsupported(reader, clause, describeUnmeasuredTerms([unmeasured]));
         }
     }
     return spans;
