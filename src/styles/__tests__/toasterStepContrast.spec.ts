@@ -228,7 +228,7 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
         }
     });
 
-    it('tells the weakest hit of every pad from the well round it at 3:1 or better', () => {
+    it('tells the upper edge of the weakest hit of every pad from the well round it at 3:1 or better', () => {
         const well = readThemeToken(theme, '--color-bg-well');
         const ratios = PAD_COLORS.map((pad) => contrastRatio(fill(theme, pad, 'top', 0.05), well));
 
