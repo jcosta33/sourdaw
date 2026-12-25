@@ -8,17 +8,17 @@ export type ExpectedGalleryToken = {
 export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     {
         name: '--font-sans',
-        darkValue: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
+        darkValue: "'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
         lightValue: null,
     },
     {
         name: '--font-display',
-        darkValue: "'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
+        darkValue: "'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
         lightValue: null,
     },
     {
         name: '--font-mono',
-        darkValue: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace",
+        darkValue: "'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace",
         lightValue: null,
     },
     { name: '--font-weight-normal', darkValue: '400', lightValue: null },

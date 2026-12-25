@@ -169,6 +169,15 @@ authors' MIT and Apache-2.0 texts but no notice from the interface authors, so t
 interfaces require are reproduced in
 [PLUGIN-INTERFACE-NOTICES.txt](./PLUGIN-INTERFACE-NOTICES.txt).
 
+## Fonts
+
+The app bundles [Inter](https://github.com/rsms/inter) and
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) through the `@fontsource-variable` packages.
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono).
+Both are licensed under the SIL Open Font License, Version 1.1. The license text is in
+[DEPENDENCY-LICENSES.txt](./DEPENDENCY-LICENSES.txt).
+
 ## Trademarks
 
 See [TRADEMARKS.md](./TRADEMARKS.md).

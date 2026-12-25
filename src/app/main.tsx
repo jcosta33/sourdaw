@@ -92,6 +92,7 @@ async function renderApplication(): Promise<void> {
         import('react-dom/client'),
         import('./ApplicationFirstPaint'),
         import('./registerNotificationEventBus'),
+        import('./loadAppFonts'),
     ]).catch((error: unknown) => {
         window.dispatchEvent(new Event('sourdaw:initial-render-failed'));
         reportError(error);
@@ -99,9 +100,11 @@ async function renderApplication(): Promise<void> {
     if (renderingModules === undefined) {
         return;
     }
-    const [, { createRoot }, { ApplicationFirstPaint }, { registerNotificationEventBus }] = renderingModules;
+    const [, { createRoot }, { ApplicationFirstPaint }, { registerNotificationEventBus }, { loadAppFonts }] =
+        renderingModules;
     registerNotificationEventBus();
     const reactRoot = createRoot(root);
+    await loadAppFonts();
     reactRoot.render(<ApplicationFirstPaint />);
     // The identical specifiers preserve evaluated module identities; retry only
     // this graph's failed fetch, without replaying any startup work above.

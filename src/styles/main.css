@@ -2,6 +2,10 @@
    also scan scripts, docs, and tool configuration that never reach the browser. */
 @import 'tailwindcss' source('../');
 @import './tokens.css';
+@import '@fontsource-variable/inter/wght.css';
+@import '@fontsource-variable/inter/wght-italic.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght-italic.css';
 
 @source '../../index.html';
 
