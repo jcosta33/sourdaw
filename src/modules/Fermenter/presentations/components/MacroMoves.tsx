@@ -8,6 +8,8 @@ import { Trash2 } from 'lucide-react';
 
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type FermenterMacroTarget } from '../../models/FermenterPatch';
 
@@ -123,7 +125,12 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                 onAdd={addTarget}
             />
             {/* The 1px keeps a chosen row's fill off the line round the display, and its focus ring whole. */}
-            <div className="daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px] p-px">
+            <div
+                className={cn(
+                    'daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px] p-px',
+                    FORCED_EDGE_CLASS_NAME
+                )}
+            >
                 {chosen ? (
                     <>
                         <ul aria-label={`${macroName} targets`}>

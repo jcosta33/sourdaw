@@ -166,6 +166,20 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
         }
     });
 
+    it('paints the chosen tile’s fill apart from the faceplate an unchosen tile stands on', () => {
+        renderRig();
+        const tile = (name: string) => screen.getByRole('button', { name }).closest('[data-macro-unit]');
+
+        expect(tile('Brightness')).toHaveClass('bg-choice-fill');
+        expect(tile('Motion')?.className).not.toMatch(/(^|\s)bg-/u);
+        // Deliberately far below 3:1: the name's strength and `aria-pressed` carry the state, and the fill only
+        // has to stay visible. The floor is just under the lowest figure of any theme, 1.127.
+        for (const end of PLATE_ENDS) {
+            const plate = readThemeToken(theme, end);
+            expect(contrastRatio(over(theme, '--color-choice-fill', plate), plate), end).toBeGreaterThanOrEqual(1.12);
+        }
+    });
+
     it('keeps the lavender dash and knob arcs at 3:1 and marks the chosen tile with its fill alone', () => {
         renderRig();
         const lavender = readThemeToken(theme, '--color-accent-lavender');
