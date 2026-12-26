@@ -404,6 +404,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.9');
         expect(depth()).toBe(1);
         expect(screen.getByText('Modified')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled', 'true');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
     });
 
@@ -571,6 +572,35 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expectShown(pad, 0.11, 0.22);
         expectHeard(initialPatch);
         expect(handOffs).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends a held drag when its track is moved, and gives the engine the project patch', async () => {
+        // Two neighbours, so that the moved track is the one the document rewrites.
+        const neighbours = ['first', 'second'].map((id) => createTrack({ id, name: id, kind: 'midi' }));
+        trackStore.set({ tracks: [projectedTrack(), ...neighbours], selectedTrackId: TRACK_ID, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        const runFrames = holdFrames();
+        const handOffs = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        fireEvent.pointerDown(pad, at(60, 40, 1));
+        await runFrames();
+        expectHeard(withPair(initialPatch, 0.6, 0.6));
+
+        await act(() => executeUserAppAction({ type: 'reorderTrack', payload: { trackId: TRACK_ID, newIndex: 2 } }));
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(['first', 'second', TRACK_ID]);
+        // The panel may draw the pad anew after the move, so the pointer goes on over the one on screen.
+        const shown = macroPad();
+        fireEvent.pointerMove(shown, at(80, 10, 1));
+        fireEvent.pointerUp(shown, at(80, 10, 1));
+        await runFrames();
+
+        expect(committedPatch()).toEqual(initialPatch);
+        expectShown(shown, 0.11, 0.22);
+        expectHeard(initialPatch);
+        expect(handOffs).not.toHaveBeenCalled();
+        expect(notices).toEqual([]);
     });
 
     it('ends the held drag and reports once when the last write is refused', async () => {

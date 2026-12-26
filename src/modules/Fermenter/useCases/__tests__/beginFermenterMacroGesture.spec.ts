@@ -124,7 +124,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         expect(undoHistoryStore.value).toEqual(history);
     });
 
-    it('refuses a delivered preview after an equal-value raw device replacement in the same project', async () => {
+    it('gives an equal-value replacement device its own project patch, not the preview', async () => {
         const identity = captureProjectIdentity();
         const owner = readFermenterPatchOwner('d1');
         expect(owner).not.toBeNull();
@@ -154,7 +154,11 @@ describe('Fermenter atomic macro pointer gesture', () => {
         expect(session?.commit()).toBe(false);
         session?.cancel();
         await harness.frame();
-        expect(harness.updateDevicePatch).not.toHaveBeenCalled();
+        expect(harness.updateDevicePatch).toHaveBeenCalledExactlyOnceWith(
+            't1',
+            'd1',
+            mapFermenterPatchToDspPatch({ patch: original })
+        );
         expect(harness.patch()).toEqual(original);
         expect(undoHistoryStore.value).toEqual(history);
     });

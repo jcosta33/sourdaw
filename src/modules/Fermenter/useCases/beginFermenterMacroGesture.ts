@@ -1,4 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { createRafBatcher } from '#/utils/DOM/createRafBatcher';
 
@@ -17,6 +18,11 @@ import { readFermenterPatchOwner } from './readFermenterPatchOwner';
 
 function captureFermenterMacroGestureSource(deviceId: string) {
     const authority = captureProjectTransitionAuthority();
+    const project = captureProjectIdentity();
+    function isSameProject(): boolean {
+        return authority.isCurrent() && captureProjectIdentity() === project;
+    }
+
     const owner = readFermenterPatchOwner(deviceId);
     const dependencies = getFermenterDependencies();
     const target = dependencies.resolveEligibleDeviceWriteTarget(deviceId);
@@ -52,35 +58,35 @@ function captureFermenterMacroGestureSource(deviceId: string) {
         if (currentDevice?.type !== 'fermenter' || !fermenterPatchesEqual(getFermenterState(deviceId).patch, base)) {
             return false;
         }
-        const project = readFermenterPatchFromProjectDevice(currentDevice);
+        const held = readFermenterPatchFromProjectDevice(currentDevice);
         // A release made just before this drag may still be on its way to the project. Its
         // arrival is expected; from then on those are the only project values that count.
-        if (fermenterPatchesEqual(project, base)) {
+        if (fermenterPatchesEqual(held, base)) {
             durable = base;
         }
-        return fermenterPatchesEqual(project, durable);
+        return fermenterPatchesEqual(held, durable);
     }
 
     function projectPatch() {
         return durable;
     }
 
-    return { base, projectPatch, dependencies, target, ownsDevice, isCurrent };
+    return { base, projectPatch, dependencies, target, isSameProject, isCurrent };
 }
 
 type MacroGestureSource = NonNullable<ReturnType<typeof captureFermenterMacroGestureSource>>;
 
 /** Sends a held drag to the runtime alone, and takes it back when the drag ends unwritten. */
 function createFermenterMacroGestureAudition(deviceId: string, source: MacroGestureSource) {
-    const { base, dependencies, target, ownsDevice, isCurrent } = source;
+    const { base, dependencies, target, isSameProject, isCurrent } = source;
     let latest = base;
     let closed = false;
     let delivered: typeof base | null = null;
     const frames = createRafBatcher<typeof base>();
 
-    function writeRuntime(patch: typeof base): void {
+    function writeRuntime(patch: typeof base, trackId = target.trackId): void {
         if (dependencies.updateDevicePatch) {
-            dependencies.updateDevicePatch(target.trackId, deviceId, mapFermenterPatchToDspPatch({ patch }));
+            dependencies.updateDevicePatch(trackId, deviceId, mapFermenterPatchToDspPatch({ patch }));
             delivered = patch;
         }
     }
@@ -117,8 +123,7 @@ function createFermenterMacroGestureAudition(deviceId: string, source: MacroGest
             return;
         }
         close();
-        if (!delivered || !ownsDevice()) {
-            // Never send a restore to a replacement or frozen owner.
+        if (!delivered || !isSameProject()) {
             return;
         }
         // With nothing competing the engine returns to what the panel shows, which an
@@ -127,11 +132,16 @@ function createFermenterMacroGestureAudition(deviceId: string, source: MacroGest
             writeRuntime(base);
             return;
         }
-        const currentDevice = trackStore.value?.tracks
-            .find((candidate) => candidate.id === target.trackId)
-            ?.devices.find((candidate) => candidate.id === deviceId);
-        if (currentDevice?.type === 'fermenter') {
-            writeRuntime(readFermenterPatchFromProjectDevice(currentDevice));
+        // The preview must not outlast the drag, so whoever holds the device now gets the
+        // patch the project holds for it: a moved track counts as a new holder.
+        const current = dependencies.resolveEligibleDeviceWriteTarget(deviceId);
+        if (current.status !== 'eligible') {
+            return;
+        }
+        const track = trackStore.value?.tracks.find((candidate) => candidate.id === current.trackId);
+        const device = track?.devices.find((candidate) => candidate.id === deviceId);
+        if (!track?.frozen && device?.type === 'fermenter') {
+            writeRuntime(readFermenterPatchFromProjectDevice(device), current.trackId);
         }
     }
 
