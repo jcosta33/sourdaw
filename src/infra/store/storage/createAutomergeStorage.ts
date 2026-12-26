@@ -303,7 +303,6 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
         localValue: TData;
         previousLocalValue?: TData;
     }) => TData;
-    /** Re-decode the committed document on abort for view-dependent decodes (e.g. the viewed device's rack). */
     reprojectCommittedOnAbort?: boolean;
     /** Classify a same-authority update whose changes belong only to the adapter's local read projection. */
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
@@ -637,7 +636,6 @@ export function findAutomergeStorageRawProjectionLosses(input: {
     return losses.toSorted();
 }
 
-/** Installs one adapter's preview decoder state for a preview scope and returns its restore function. */
 type DecoderStateSwap = (context: AutomergeStoragePreviewContext) => () => void;
 
 const decoderStateSwaps = new Set<DecoderStateSwap>();
@@ -2073,12 +2071,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         recomputeAndNotify(visibleBefore);
     };
 
-    /**
-     * Issue #4109 — a deferred write becomes the effective committed baseline. It is fallback only: never written
-     * through the port (only a later genuine store write persists it), and never a write's base (a derived write
-     * flushes with an unknown base, every field its delta; #5268). A commit, hydrate or projection reset replaces it
-     * wholesale; pending writes outrank it by revision; a pending older than the baseline is inert when released.
-     */
+    // #4109: the deferred fallback baseline is never written or a base (#5268); a newer write or projection reset replaces it.
     const retainDeferredBaseline = (pending: AdapterPendingWrite): void => {
         if (pending.revision <= committedCacheRevision) {
             return;
