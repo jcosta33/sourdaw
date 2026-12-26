@@ -231,7 +231,7 @@ describe('shipped ScoringProcessor reset configuration', () => {
         const detached = makeChannels(2, FRAMES);
         processor.process([[]], [detached]);
         expect(detached.every((channel) => channel.every((sample) => sample === 0))).toBe(true);
-        const distinct = makeChannels(2, FRAMES, (channel) => channel === 0 ? 0.7 : -0.4);
+        const distinct = makeChannels(2, FRAMES, (channel) => (channel === 0 ? 0.7 : -0.4));
         processor.process([distinct], [output]);
         expect(output[0]!.some((sample) => sample !== 0)).toBe(true);
         expect(output[0]).toEqual(output[1]);
