@@ -5,7 +5,7 @@ import { type RefObject, useEffect, useId, useRef } from 'react';
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
-import { getMasterBars } from './masterBars';
+import { getMasterBars, getMasterBarsKeyLeft, type MasterKeyBox } from './masterBars';
 import { createMasterDisplayCanvas, type MasterDisplayCanvas } from './masterDisplayCanvas';
 import { createMasterDisplayFrames, type MasterDisplayFrames } from './masterDisplayFrames';
 import { createMasterDisplaySource } from './masterDisplaySource';
@@ -14,24 +14,53 @@ type MasterDisplayDrawing = {
     /** The box whose size the bars follow. */
     boxRef: RefObject<HTMLElement | null>;
     canvasRef: RefObject<HTMLCanvasElement | null>;
-    /** The first of the keys the bars stay clear of. */
+    /** The automation key, which the bars always stay clear of. */
     keyRef: RefObject<HTMLElement | null>;
+    optionsKeyRef: RefObject<HTMLElement | null>;
+    isOptionsKeyInSight: boolean;
     /** How high the bars may be; `null` draws none. */
     room: number | null;
     isSelected: boolean;
 };
 
-type Running = { canvas: MasterDisplayCanvas; frames: MasterDisplayFrames };
+type Running = { canvas: MasterDisplayCanvas; frames: MasterDisplayFrames; shape: () => void };
 
 function getDevicePixelRatio(): number {
     return window.devicePixelRatio || 1;
 }
 
-export function useMasterDisplayDrawing({ boxRef, canvasRef, keyRef, room, isSelected }: MasterDisplayDrawing): void {
+/** Calls `onChange` for every change of the screen's pixel ratio, until the returned function is called. */
+function followDevicePixelRatio(onChange: () => void): () => void {
+    let density: MediaQueryList;
+
+    const follow = (): void => {
+        density = window.matchMedia(`(resolution: ${String(getDevicePixelRatio())}dppx)`);
+        density.addEventListener('change', handleChange);
+    };
+    function handleChange(): void {
+        onChange();
+        density.removeEventListener('change', handleChange);
+        follow();
+    }
+
+    follow();
+    return () => density.removeEventListener('change', handleChange);
+}
+
+function readKeyBox(key: HTMLElement | null): MasterKeyBox | null {
+    if (!key) {
+        return null;
+    }
+    return { left: key.offsetLeft, top: key.offsetTop, height: key.offsetHeight };
+}
+
+export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
+    const { boxRef, canvasRef, keyRef, optionsKeyRef, isOptionsKeyInSight, room, isSelected } = drawing;
     const schedulerId = useId();
     const themeRevision = useThemeRevision();
     const runningRef = useRef<Running | null>(null);
     const isSelectedRef = useRef(isSelected);
+    const isOptionsKeyInSightRef = useRef(isOptionsKeyInSight);
 
     useEffect(() => {
         const box = boxRef.current;
@@ -49,35 +78,28 @@ export function useMasterDisplayDrawing({ boxRef, canvasRef, keyRef, room, isSel
             paint: canvas.paint,
             clear: canvas.clear,
         });
-        runningRef.current = { canvas, frames };
-
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         const forcedColors = window.matchMedia('(forced-colors: active)');
-        let density: MediaQueryList | null = null;
 
         const look = (): void => {
             canvas.look({ isSelected: isSelectedRef.current, isForcedColors: forcedColors.matches });
             frames.redraw();
         };
         const shape = (): void => {
-            const bars = getMasterBars(keyRef.current?.offsetLeft ?? 0);
-            canvas.shape({ bars, room, devicePixelRatio: getDevicePixelRatio() });
+            const keyLeft = getMasterBarsKeyLeft({
+                automationKeyLeft: keyRef.current?.offsetLeft ?? 0,
+                optionsKey: readKeyBox(isOptionsKeyInSightRef.current ? optionsKeyRef.current : null),
+                barsTop: box.clientHeight - room,
+            });
+            canvas.shape({ bars: getMasterBars(keyLeft), room, devicePixelRatio: getDevicePixelRatio() });
             frames.redraw();
         };
-        const followDensity = (): void => {
-            density?.removeEventListener('change', handleDensityChange);
-            density = window.matchMedia(`(resolution: ${String(getDevicePixelRatio())}dppx)`);
-            density.addEventListener('change', handleDensityChange);
-        };
-        function handleDensityChange(): void {
-            shape();
-            followDensity();
-        }
+        runningRef.current = { canvas, frames, shape };
 
         const observer = new ResizeObserver(shape);
         observer.observe(box);
         forcedColors.addEventListener('change', look);
-        followDensity();
+        const stopFollowingDensity = followDevicePixelRatio(shape);
         look();
         shape();
 
@@ -94,10 +116,18 @@ export function useMasterDisplayDrawing({ boxRef, canvasRef, keyRef, room, isSel
             animationScheduler.unregister(id);
             observer.disconnect();
             forcedColors.removeEventListener('change', look);
-            density?.removeEventListener('change', handleDensityChange);
+            stopFollowingDensity();
             runningRef.current = null;
         };
-    }, [boxRef, canvasRef, keyRef, room, schedulerId]);
+    }, [boxRef, canvasRef, keyRef, optionsKeyRef, room, schedulerId]);
+
+    useEffect(() => {
+        if (isOptionsKeyInSightRef.current === isOptionsKeyInSight) {
+            return;
+        }
+        isOptionsKeyInSightRef.current = isOptionsKeyInSight;
+        runningRef.current?.shape();
+    }, [isOptionsKeyInSight]);
 
     useEffect(() => {
         isSelectedRef.current = isSelected;

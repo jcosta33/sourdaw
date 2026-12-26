@@ -1,7 +1,7 @@
 /**
  * The band over the track column: the master's display, or "Tracks" where there is no master, and two
- * keys, with the rarer controls behind a third key that shows on hover or focus, and on a right-click
- * of the band.
+ * keys, with the rarer controls behind a third key that shows under the pointer or the keyboard's
+ * focus, and on a right-click of the band.
  */
 
 import { type MouseEvent, type ReactElement, useRef, useState } from 'react';
@@ -11,6 +11,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { useTracks } from '../hooks/useTracks';
 
+import { getMasterBarRoom } from './masterBars';
 import { MasterDisplay } from './MasterDisplay';
 import { TrackListAddMenu } from './TrackListAddMenu';
 import { TrackListAutomationKey } from './TrackListAutomationKey';
@@ -29,10 +30,12 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
     const [optionsAlignOffset, setOptionsAlignOffset] = useState(0);
     const optionsTriggerRef = useRef<HTMLButtonElement>(null);
     const automationKeyRef = useRef<HTMLButtonElement>(null);
-    const optionsReveal = useTrackOptionsReveal(isOptionsOpen);
+    const bandRef = useRef<HTMLDivElement>(null);
+    const optionsReveal = useTrackOptionsReveal(isOptionsOpen, bandRef);
     const { tracks, selectedTrackId } = useTracks();
     const masterTrack = tracks.find((track) => track.kind === 'master');
     const isMasterSelected = masterTrack !== undefined && masterTrack.id === selectedTrackId;
+    const hasMasterBars = masterTrack !== undefined && getMasterBarRoom(height) !== null;
 
     const handleOptionsOpenChange = (open: boolean): void => {
         if (open) {
@@ -52,6 +55,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
 
     return (
         <Row
+            ref={bandRef}
             shrink={false}
             // The band is the container its contents measure; a container cannot restyle itself.
             className="group/band @container/track-band relative z-20 bg-[linear-gradient(90deg,var(--surface-default),var(--surface-base))] shadow-[inset_0_1px_var(--color-timeline-band-line),var(--shadow-timeline-header)]"
@@ -64,6 +68,8 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
                     isSelected={isMasterSelected}
                     height={height}
                     keyRef={automationKeyRef}
+                    optionsKeyRef={optionsTriggerRef}
+                    isOptionsKeyInSight={optionsReveal.isInSight}
                 />
             ) : null}
             {/* 8px on the right and the column's 1px edge keep the keys 9px in from the column. */}
@@ -88,6 +94,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
                     alignOffset={optionsAlignOffset}
                     triggerRef={optionsTriggerRef}
                     revealClassName={optionsReveal.keyClassName}
+                    isOverBars={hasMasterBars}
                 />
                 <TrackListAutomationKey ref={automationKeyRef} />
                 <TrackListAddMenu onAddChord={onAddChord} />

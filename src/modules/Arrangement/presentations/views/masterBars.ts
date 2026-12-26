@@ -28,6 +28,26 @@ export function getMasterBarRoom(bandHeight: number): number | null {
     return room < LEAST_ROOM ? null : room;
 }
 
+/** Where a key stands in the band. */
+export type MasterKeyBox = { left: number; top: number; height: number };
+
+type BarKeys = {
+    /** The bars always end before the automation key. */
+    automationKeyLeft: number;
+    /** The options key while it is in sight, else `null`. */
+    optionsKey: MasterKeyBox | null;
+    /** Where the room of the bars starts, from the top of the band. */
+    barsTop: number;
+};
+
+/** The left edge the bars stay clear of. The options key moves it only where it reaches into their room. */
+export function getMasterBarsKeyLeft({ automationKeyLeft, optionsKey, barsTop }: BarKeys): number {
+    if (optionsKey === null || optionsKey.top + optionsKey.height <= barsTop) {
+        return automationKeyLeft;
+    }
+    return Math.min(automationKeyLeft, optionsKey.left);
+}
+
 /** As many bars as end clear of the key at `keyLeft`; with fewer than the most they still span the range. */
 export function getMasterBars(keyLeft: number): readonly MasterBar[] {
     const lastLeft = keyLeft - KEY_CLEARANCE - MASTER_BAR_WIDTH;

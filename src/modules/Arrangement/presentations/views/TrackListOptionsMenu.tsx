@@ -46,6 +46,8 @@ type TrackListOptionsMenuProps = {
     triggerRef: Ref<HTMLButtonElement>;
     /** Whether the key is in sight; the band decides, for the key and for the title under it. */
     revealClassName: string;
+    /** Narrow, the key then stands at the top of the band, over the master's bars and clear of them. */
+    isOverBars: boolean;
 };
 
 const organizeWithAi = (): void => {
@@ -95,6 +97,7 @@ export const TrackListOptionsMenu = ({
     alignOffset,
     triggerRef,
     revealClassName,
+    isOverBars,
 }: TrackListOptionsMenuProps): ReactElement => {
     const { tracks } = useTracks();
     const currentHeight = useStore(preferencesStore, defaultPreferences).trackHeight;
@@ -125,6 +128,7 @@ export const TrackListOptionsMenu = ({
                         'data-[hidden-tracks=shown]:daw-key-on',
                         // Narrow, the key takes no width and lies over the title.
                         '@max-[188px]/track-band:absolute @max-[188px]/track-band:left-1',
+                        isOverBars && '@max-[188px]/track-band:top-0',
                         showHiddenTracks && 'daw-lamp-line'
                     )}
                     data-hidden-tracks={showHiddenTracks ? 'shown' : undefined}

@@ -1,6 +1,6 @@
 /** The track column's widths and edges, which only a real layout can measure. */
 
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
@@ -93,6 +93,36 @@ async function readClipStartBeat(page: Page, trackId: string): Promise<number> {
         },
         { entry: HYDRATION_ENTRY, id: trackId }
     );
+}
+
+/** A section row raises the band far enough for the master's bars. */
+async function addSection(page: Page): Promise<void> {
+    await page.evaluate(async (entry) => {
+        const { command }: typeof import('./persistedHydrationEntry') = await import(entry);
+        await command.executeAppAction({ type: 'addSection', payload: { startBeat: 0, endBeat: 16, name: 'Verse' } });
+    }, HYDRATION_ENTRY);
+}
+
+async function hideFirstTrack(page: Page): Promise<void> {
+    await page.evaluate(async (entry) => {
+        const { arrangement, command }: typeof import('./persistedHydrationEntry') = await import(entry);
+        const first = arrangement.trackStore.value?.tracks.find((track) => track.kind !== 'master');
+        if (!first) {
+            throw new Error('expected a track besides the master');
+        }
+        await command.executeAppAction({ type: 'hideTrack', payload: { trackId: first.id, hidden: true } });
+    }, HYDRATION_ENTRY);
+}
+
+/** The space between the last of the master's drawn bars and the left edge of a key. */
+async function roomAfterBars(page: Page, key: Locator): Promise<number> {
+    const bars = await boxOf(page.locator('[data-master-display] canvas'));
+    const keyBox = await boxOf(key);
+    return keyBox.x - (bars.x + bars.width);
+}
+
+async function barsLieUnder(page: Page, key: Locator): Promise<boolean> {
+    return overlap(await boxOf(page.locator('[data-master-display] canvas')), await boxOf(key));
 }
 
 /** Where the track list ends and the timeline starts: the handle lies wholly left of it. */
@@ -245,6 +275,49 @@ test.describe('the track column', () => {
             await expectRowsFillColumn(page);
 
             await expectHandleClearOfControls(page);
+        });
+    }
+
+    for (const width of [NARROWEST_COLUMN, 246]) {
+        test(`keeps the master’s bars clear of the options key at ${width}px`, async ({ page }) => {
+            await addSection(page);
+            if (width !== 246) {
+                await setColumnWidth(page, width);
+            }
+            const master = page.getByRole('button', { name: 'Master', exact: true });
+            const options = page.getByRole('button', { name: /^Track options/ });
+            const inline = page.getByRole('button', { name: 'Inline automation' });
+            const expectClearOfOptions = async (): Promise<void> => {
+                await expect(options).toHaveCSS('opacity', '1');
+                if (width === 246) {
+                    await expect.poll(() => roomAfterBars(page, options)).toBeGreaterThanOrEqual(8);
+                    return;
+                }
+                await expect.poll(() => barsLieUnder(page, options)).toBe(false);
+                await expect.poll(() => roomAfterBars(page, inline)).toBeGreaterThanOrEqual(8);
+            };
+            // At rest the bars reach on to the automation key, past where the options key would stand.
+            const expectBarsAtRest = async (): Promise<void> => {
+                await expect(options).toHaveCSS('opacity', '0');
+                await expect.poll(() => roomAfterBars(page, inline)).toBeGreaterThanOrEqual(8);
+                await expect.poll(() => roomAfterBars(page, inline)).toBeLessThan(11);
+            };
+            const band = await boxOf(master);
+            await page.mouse.move(0, 0);
+            await expectBarsAtRest();
+
+            await page.mouse.move(band.x + 2, band.y + band.height - 2);
+            await expectClearOfOptions();
+
+            // A press leaves the focus on the master, which keeps no key in sight.
+            await page.mouse.down();
+            await page.mouse.up();
+            await page.mouse.move(0, 0);
+            await expectBarsAtRest();
+
+            await hideFirstTrack(page);
+            await expect(options).toHaveAccessibleName('Track options, 1 hidden track');
+            await expectClearOfOptions();
         });
     }
 

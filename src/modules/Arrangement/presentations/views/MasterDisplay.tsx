@@ -14,17 +14,28 @@ type MasterDisplayProps = {
     height: number;
     /** The first of the keys that always show, which the bars stay clear of. */
     keyRef: RefObject<HTMLButtonElement | null>;
+    optionsKeyRef: RefObject<HTMLButtonElement | null>;
+    isOptionsKeyInSight: boolean;
 };
 
 /**
  * The master's own key, filling the band under the track list's keys: it selects the master and shows
  * the spectrum of its output. The band writes the name over it.
  */
-export const MasterDisplay = ({ masterTrackId, isSelected, height, keyRef }: MasterDisplayProps): ReactElement => {
+export const MasterDisplay = (props: MasterDisplayProps): ReactElement => {
+    const { masterTrackId, isSelected, height, keyRef, optionsKeyRef, isOptionsKeyInSight } = props;
     const buttonRef = useRef<HTMLButtonElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const room = getMasterBarRoom(height);
-    useMasterDisplayDrawing({ boxRef: buttonRef, canvasRef, keyRef, room, isSelected });
+    useMasterDisplayDrawing({
+        boxRef: buttonRef,
+        canvasRef,
+        keyRef,
+        optionsKeyRef,
+        isOptionsKeyInSight,
+        room,
+        isSelected,
+    });
 
     return (
         <button

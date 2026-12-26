@@ -5,6 +5,7 @@ import {
     getMasterBarPixelHeight,
     getMasterBarRoom,
     getMasterBars,
+    getMasterBarsKeyLeft,
     type MasterBar,
 } from '../masterBars';
 
@@ -61,6 +62,18 @@ describe('getMasterBars', () => {
             expect(bar.highHz / bar.lowHz).toBeCloseTo(ratio, 6);
             expect(bar.lowHz).toBeCloseTo(30 * ratio ** index, 6);
         }
+    });
+});
+
+describe('getMasterBarsKeyLeft', () => {
+    // A band of 43px, whose bars' room starts 28px down.
+    it.each([
+        { key: 'centred in the band', optionsKey: { left: 120, top: 9, height: 26 }, keyLeft: 120 },
+        { key: 'at the top, over the bars', optionsKey: { left: 4, top: 0, height: 26 }, keyLeft: 162 },
+        { key: 'ending where the room starts', optionsKey: { left: 120, top: 2, height: 26 }, keyLeft: 162 },
+        { key: 'out of sight', optionsKey: null, keyLeft: 162 },
+    ])('gives $keyLeft with the options key $key', ({ optionsKey, keyLeft }) => {
+        expect(getMasterBarsKeyLeft({ automationKeyLeft: 162, optionsKey, barsTop: 28 })).toBe(keyLeft);
     });
 });
 
