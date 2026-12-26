@@ -106,6 +106,25 @@ describe('dated native recording capture through the real parser and feed', () =
         }
     );
 
+    it.each(['estimated', 'degraded'] as const)(
+        'preserves measured %s local uncertainty separately from renderer calibration',
+        async (quality) => {
+            const reading = payload();
+            await poll(
+                { ...reading, captureClock: { ...reading.captureClock, quality, uncertaintySeconds: 0.00025 } },
+                100,
+                100.004
+            );
+            const read = createNativeRecordingCaptureClock(root).read(context);
+            if (read.carrier !== 'native' || read.status !== 'available') {
+                throw new Error('Missing measured clock');
+            }
+            expect(read.snapshot.localUncertaintySeconds).toBe(0.00025);
+            expect(read.snapshot.uncertaintySeconds).toBeCloseTo(0.001, 10);
+            expect(read.snapshot.quality).toBe(quality);
+        }
+    );
+
     it('reports broad initial calibration uncertainty without asserting its midpoint as truth', async () => {
         await poll(payload(), 100, 100.154);
         const read = createNativeRecordingCaptureClock(root).read(context);
