@@ -573,7 +573,7 @@ describe('TrackListHeader', () => {
             expect(options()).toHaveClass('opacity-0');
         });
 
-        it('comes into sight when a key is pressed on the focus a press left, until that focus leaves', () => {
+        it('stays out of sight when Space is pressed on the focus a press left on the master', () => {
             const master = renderWithMaster();
             const matches = master.matches.bind(master);
             vi.spyOn(master, 'matches').mockImplementation(
@@ -582,14 +582,28 @@ describe('TrackListHeader', () => {
             fireEvent.pointerEnter(band());
             act(() => master.focus());
             fireEvent.pointerLeave(band());
-            fireEvent.keyDown(master, { key: 'Shift' });
-            expect(options()).toHaveClass('opacity-0');
 
-            fireEvent.keyDown(master, { key: 'ArrowRight' });
-            expect(options()).toHaveClass('opacity-100');
+            fireEvent.keyDown(master, { key: ' ' });
 
-            act(() => master.blur());
+            expect(master).toHaveFocus();
             expect(options()).toHaveClass('opacity-0');
+        });
+
+        it('stays while it has the focus itself, visible or not, until that focus leaves', () => {
+            renderWithMaster();
+            const key = options();
+            const matches = key.matches.bind(key);
+            vi.spyOn(key, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+
+            act(() => key.focus());
+            fireEvent.pointerEnter(band());
+            fireEvent.pointerLeave(band());
+            expect(key).toHaveClass('opacity-100');
+
+            act(() => key.blur());
+            expect(key).toHaveClass('opacity-0');
         });
 
         it('stays while the focus came by the keyboard, and goes when that focus leaves', () => {

@@ -31,7 +31,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
     const optionsTriggerRef = useRef<HTMLButtonElement>(null);
     const automationKeyRef = useRef<HTMLButtonElement>(null);
     const bandRef = useRef<HTMLDivElement>(null);
-    const optionsReveal = useTrackOptionsReveal(isOptionsOpen, bandRef);
+    const optionsReveal = useTrackOptionsReveal(isOptionsOpen, bandRef, optionsTriggerRef);
     const { tracks, selectedTrackId } = useTracks();
     const masterTrack = tracks.find((track) => track.kind === 'master');
     const isMasterSelected = masterTrack !== undefined && masterTrack.id === selectedTrackId;
