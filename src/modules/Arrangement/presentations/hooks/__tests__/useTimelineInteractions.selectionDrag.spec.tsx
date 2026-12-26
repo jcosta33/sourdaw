@@ -2154,4 +2154,236 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(range()).toBeNull();
         });
     });
+
+    describe('a non-primary button during any active gesture', () => {
+        const buttonEvent = (button: number, x: number, y: number) =>
+            ({ button, clientX: x, clientY: y, preventDefault: vi.fn() }) as any;
+
+        const rightClickAndContextMenu = (
+            result: ReturnType<typeof renderInteractions>['result'],
+            x: number,
+            y: number
+        ) => {
+            const contextEvent = buttonEvent(2, x, y);
+            act(() => {
+                result.current.handleMouseDown(buttonEvent(2, x, y));
+                result.current.handleMouseUp(buttonEvent(2, x, y));
+                result.current.handleContextMenu(contextEvent);
+            });
+            return contextEvent;
+        };
+
+        const setupSingleClip = (mode: 'move' | 'trim-start' | 'stretch', clipType: 'audio' | 'midi' = 'audio') => {
+            const clip = makeClip({ id: 'c1', trackId: 't1', startBeat: 2, endBeat: 6, type: clipType });
+            const tracks = [makeTrack('t1', clipType, [clip])];
+            trackStore.set({ ...defaultTrackState, tracks });
+            clipSelectionStore.set({ selectedClipId: 'c1', selectedClipIds: ['c1'], marqueeSelection: null });
+            mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+            mocks.hitTestClipEdge.mockReturnValue(
+                mode === 'trim-start'
+                    ? { clipId: 'c1', edge: 'left' }
+                    : mode === 'stretch'
+                      ? { clipId: 'c1', edge: 'right' }
+                      : { clipId: 'c1', edge: 'body' }
+            );
+            mocks.beginClipDrag.mockReturnValue({
+                clipId: 'c1',
+                sourceTrackId: 't1',
+                startBeat: 2,
+                endBeat: 6,
+                offsetBeat: 0,
+                mode,
+            });
+            mocks.buildTimelineRenderModel.mockReturnValue({ tracks: modelTracks(tracks), tempo: 120 });
+            mocks.getTrackAtY.mockReturnValue({ id: 't1', index: 0 });
+            mocks.workspaceStoreValue.value = { activeTool: 'select', automationVisibility: 'hidden' };
+            return clip;
+        };
+
+        beforeEach(() => {
+            midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+        });
+
+        it('keeps a clip move alive on right-click and commits at the final beat on left-button release', () => {
+            setupSingleClip('move');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 400, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 400, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 600, 20);
+            mouseUp(result, 600, 20);
+
+            expect(dispatchedActions()).toEqual([
+                { type: 'moveClip', payload: { clipId: 'c1', trackId: 't1', startBeat: 6 } },
+            ]);
+        });
+
+        it('keeps a clip trim-start alive on right-click and commits at the final beat on left-button release', () => {
+            setupSingleClip('trim-start');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 300, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 300, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 400, 20);
+            mouseUp(result, 400, 20);
+
+            expect(dispatchedActions()).toEqual([
+                { type: 'trimClipStart', payload: { clipId: 'c1', newStartBeat: 4 } },
+            ]);
+        });
+
+        it('keeps a clip stretch (trim-end) alive on right-click and commits at the final beat on left-button release', () => {
+            setupSingleClip('stretch');
+            const { result } = renderInteractions();
+            mouseDown(result, 600, 20);
+            mouseMove(result, 700, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 700, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 800, 20);
+            mouseUp(result, 800, 20);
+
+            expect(dispatchedActions()).toEqual([{ type: 'trimClipEnd', payload: { clipId: 'c1', newEndBeat: 8 } }]);
+        });
+
+        it('keeps a slip drag alive on right-click and commits at the final offset on left-button release', () => {
+            setupSingleClip('move', 'midi');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20, { ctrlKey: true, shiftKey: true });
+            mouseMove(result, 300, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 300, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 500, 20);
+            mouseUp(result, 500, 20);
+
+            expect(dispatchedActions()).toEqual([
+                { type: 'slipClipContent', payload: { clipId: 'c1', clipType: 'midi', offset: 3 } },
+            ]);
+        });
+
+        it('keeps an inline note drag alive on right-click and commits at the final beat and pitch on left-button release', () => {
+            setupSingleClip('move', 'midi');
+            mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1', noteId: 'n1', noteHeight: 20 });
+            const previous = midiStore.value;
+            midiStore.set({
+                notesByClipId: { c1: [{ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 }] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+
+            try {
+                const { result } = renderInteractions();
+                mouseDown(result, 100, 40);
+                mouseMove(result, 200, 20);
+
+                const contextEvent = rightClickAndContextMenu(result, 200, 20);
+
+                expect(contextEvent.preventDefault).toHaveBeenCalled();
+                expect(result.current.contextMenu).toBeNull();
+                expect(mocks.commitInlineMidiNoteMove).not.toHaveBeenCalled();
+
+                mouseMove(result, 300, 0);
+                mouseUp(result, 300, 0);
+
+                expect(mocks.commitInlineMidiNoteMove).toHaveBeenCalledWith({
+                    clipId: 'c1',
+                    noteId: 'n1',
+                    pitch: 62,
+                    startBeat: 3,
+                });
+            } finally {
+                midiStore.set(previous);
+            }
+        });
+
+        it('keeps an automation drag alive on right-click and commits on left-button release', () => {
+            mocks.workspaceStoreValue.value = { activeTool: 'automation', automationVisibility: 'panel' };
+            mocks.handleAutomationTool.mockImplementation((_y, _beat, _scrollY, autoDragRef) => {
+                autoDragRef.current = { laneId: 'lane-1', points: [{ beat: 1, value: 0.5 }] };
+            });
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 200, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(mocks.commitInlineAutomationPaint).not.toHaveBeenCalled();
+
+            mouseUp(result, 300, 20);
+
+            expect(mocks.commitInlineAutomationPaint).toHaveBeenCalledWith({
+                laneId: 'lane-1',
+                points: [{ beat: 1, value: 0.5 }],
+            });
+        });
+
+        it('keeps a draw drag alive on right-click and commits at the final beat on left-button release', () => {
+            mocks.workspaceStoreValue.value = { activeTool: 'draw', automationVisibility: 'hidden' };
+            mocks.handleDrawTool.mockImplementation((_x, _y, _beat, drawDragRef) => {
+                drawDragRef.current = { trackId: 't1', startBeat: 1, clipType: 'midi' };
+            });
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 20);
+
+            const contextEvent = rightClickAndContextMenu(result, 300, 20);
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            expect(dispatchedActions()).toEqual([]);
+
+            mouseMove(result, 500, 20);
+            mouseUp(result, 500, 20);
+
+            expect(dispatchedActions()).toEqual([
+                {
+                    type: 'drawClip',
+                    payload: {
+                        trackId: 't1',
+                        startBeat: 1,
+                        endBeat: 5,
+                        name: 'Clip 1',
+                        type: 'midi',
+                        ripple: false,
+                    },
+                },
+            ]);
+        });
+
+        it('opens the clip context menu for a macOS Ctrl+click press raised with button 0', () => {
+            setupSingleClip('move');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20, { ctrlKey: true });
+
+            const contextEvent = buttonEvent(0, 200, 20);
+            act(() => {
+                result.current.handleContextMenu(contextEvent);
+            });
+
+            expect(contextEvent.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toMatchObject({ kind: 'clip', clipId: 'c1', trackId: 't1' });
+        });
+    });
 });
