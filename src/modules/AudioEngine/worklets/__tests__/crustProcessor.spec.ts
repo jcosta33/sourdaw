@@ -10,7 +10,11 @@ type CrustProcessorLike = {
 
 const { registry } = installWorkletGlobals<CrustProcessorLike>();
 const memory: GrowableMemory = createGrowableMemory(64 * 1024);
-const rawAutomationExports: Record<string, unknown> = {
+const rawAutomationExportNames = [
+    'crustinstance_get_sat_mix_automation_ptr',
+    'crustinstance_process_with_sat_mix_automation',
+] as const;
+const rawAutomationExports: Record<(typeof rawAutomationExportNames)[number], (() => number) | undefined> = {
     crustinstance_get_sat_mix_automation_ptr: () => 0,
     crustinstance_process_with_sat_mix_automation: () => 0,
 };
@@ -342,7 +346,7 @@ describe('Crust offline Sat Mix automation', () => {
         expect(log).toHaveBeenCalledWith('CrustProcessor error:', expect.any(TypeError));
     });
 
-    it.each(['crustinstance_get_sat_mix_automation_ptr', 'crustinstance_process_with_sat_mix_automation'])(
+    it.each(rawAutomationExportNames)(
         'refuses admission before rendering when raw export %s is missing',
         async (missingExport) => {
             vi.spyOn(console, 'error').mockImplementation(() => undefined);
