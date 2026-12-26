@@ -426,9 +426,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Grand Boule's state; the three Mix knobs now persist through
         // `grandBouleParamBridge/helpers.ts`, and calibration remains the
         // exception rather than the rule.
-        // The runtime projection owns the one direct engine parameter write;
-        // settled edits route through the undoable command instead.
-        'src/modules/GrandBoule/useCases/applyGrandBouleMorphState.ts': 1,
+        // Morph projection delegates its batch to the resolver's Web sink.
+        // 'src/modules/GrandBoule/useCases/applyGrandBouleMorphState.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `CrumbsNode.setParam` naming the worklet the commit now reaches
         // through `setDeviceParameter`. The Crumbs bridge calls
@@ -456,7 +455,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // scopes on `candidateNode.deviceId === input.deviceId`; the
         // handle-member prose that used to add a third match sits in a doc
         // comment and no longer counts.
-        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 4,
+        // Morph and saved preset batches each add one Web scalar sink: 6 executable matches.
+        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 6,
         'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': 1,
         // Count provenance: 0 in code, was 1 lexical — the file delegates to
         // the command/runtime split, and its remaining match was the
@@ -466,12 +466,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/setGrandBoulePerNoteParam.ts': 1,
         'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': 1,
         'src/modules/GrandBoule/useCases/setGrandBouleVelocityCurve.ts': 1,
-        // Count provenance: new file entry, measured 4 — the four preset
-        // parameters the load-replay sync pushes through the engine handle
-        // (#4727), so a reloaded piano is voiced like the saved project. The
-        // temperament rides `setTemperament`, which this family does not
-        // count, and the calibration sync beside it stays in its own row.
-        'src/modules/GrandBoule/useCases/syncGrandBouleVoicingToEngine.ts': 4,
+        // Saved preset replay now delegates to the resolver's two-carrier batch: 0 matches.
         // Count provenance: measured 2 in code, was 8 — the `LevainDevice`
         // handle's own `setParam` field and the one call through it. The six
         // retired matches were the macro fan-out's direct `device.setParam`
@@ -523,7 +518,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // omit them. A row moving *down* here is a copy retiring; measured with
         // the census pattern, not estimated.
         'src/modules/Toaster/useCases/loadToasterKit.ts': 2,
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
         // Count provenance: 0 in code, was 3 lexical — all three matches were
         // doc-comment mentions (`setPadParam` 2, `setParam` 1). The file holds
         // no write; it is the readiness gate for the three pad-param paths, and
@@ -776,6 +770,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // engine, which is not the worklet that renders. The commit reaches the
         // worklet, and project truth, through `setDeviceParameter`.
         'src/modules/Crumbs/useCases/setCrumbsParamWithAudio.ts': 3,
+        // Two import tokens and four native writes apply detected loop points to the current sample; no project-state writes.
+        'src/modules/Crumbs/useCases/smartLoopPoints.ts': 6,
         'src/modules/Fermenter/useCases/fermenterParamBridge/loadFermenterPatchWithAudio.ts': 1,
         // Count provenance: measured 3 each — loader identifier import,
         // module-specifier string and call. These adapters delegate the actual
@@ -817,13 +813,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts': 1,
         // The committed selection applies its decoded patch through the runtime bridge.
         'src/modules/Proof/useCases/proofParamBridge/syncProofPatchSelection.ts': 3,
-        // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
-        // `setPadParamImmediate` naming one of the two pad-param entry points
-        // that call this transform. `toPadStoreUpdate` is a pure function from
-        // (key, numeric value) to the `Partial<PadState>` its callers write: it
-        // holds no store write, no engine write, and no import beyond the
-        // `PadState` type.
-        // 'src/modules/Toaster/models/PadStoreUpdate.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — `audioDevice.loaded` in
         // the doc comment on the pending-kit-update queue, naming the event
         // whose handler creates the store record the queued writes wait for.
@@ -841,15 +830,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // never fires offline, so the live subscriber never runs. No load or
         // hydration sink in the file.
         // 'src/modules/Toaster/useCases/prepareOfflineToaster.ts': removed (0),
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterSubscriber.ts': 2,
-        'src/modules/Toaster/useCases/trigger16Level.ts': 5,
-        // Count provenance (#3471, #3476): 5 from `setPadParamImmediate`
-        // (2 lexical from import identifier and module path, 3 runtime immediate
-        // parameter writes for 16-levels note repeat auditioning on tune, decay,
-        // and filterCutoff), moved from ToasterPanel.tsx by #8902.
-        'src/modules/Toaster/presentations/views/toaster/useToasterPanel.ts': 5,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
         // `compileAutomationEvents` from the AU-1 shared curve kernel (#747) —
@@ -1584,7 +1566,6 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts',
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
-    'src/modules/Toaster/useCases/setPadParamImmediate.ts',
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',

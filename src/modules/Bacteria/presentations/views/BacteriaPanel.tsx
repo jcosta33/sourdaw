@@ -40,6 +40,7 @@ import { WaveshaperEditor } from '../components/WaveshaperEditor';
 import { XYMorphPad } from '../components/XYMorphPad';
 
 import { BacteriaInputGainKnob } from './BacteriaInputGainKnob';
+import { BacteriaMixKnob } from './BacteriaMixKnob';
 
 const TASKS = ['Morph', 'Bands', 'Split', 'Route', 'Mod'] as const;
 type Task = (typeof TASKS)[number];
@@ -1916,16 +1917,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                         def={0}
                         unit="dB"
                     />
-                    <K
-                        deviceId={deviceId}
-                        v={state.patch.mix}
-                        k="mix"
-                        label="Mix"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        def={1}
-                    />
+                    <BacteriaMixKnob key={`${deviceId}:mix`} deviceId={deviceId} committedValue={state.patch.mix} />
                 </Row>
             </Stack>
             {pickerOpen ? (

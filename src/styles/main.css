@@ -165,6 +165,15 @@
     display: inline-flex;
 }
 
+/* At the narrow end of the full layout, tighten only the detail gaps so the
+ * transport cluster keeps its three columns without meeting the action-left group. */
+@container (min-width: 1200px) and (max-width: 1319px) {
+    .transport-bar__action-left,
+    .transport-bar__action-detail {
+        gap: 0.125rem;
+    }
+}
+
 @container (max-width: 1199px) {
     .transport-bar__title-row {
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
@@ -1134,6 +1143,25 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     /* The drop mark is a border, which would take the colour of the lines between rows. */
     [role='row'][data-drop-target] {
         border-top-color: Highlight;
+    }
+
+    /* The master's key over the track list shows selection and focus as a row does. */
+    [data-master-display][aria-pressed='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [data-master-display]:focus-visible::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    [data-master-display][aria-pressed='true']:focus-visible::before {
+        inset: 2px;
     }
 }
 

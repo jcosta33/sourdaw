@@ -154,6 +154,8 @@ vi.mock('../../../stores/timelineViewStore', () => {
         timelineViewStore: store,
         setAutoScroll: vi.fn(),
         setTimelineViewportSize: vi.fn(),
+        // This fixture holds no viewport height and no rows, so there is nothing for the vertical bar to show.
+        getTimelineMaxScrollY: vi.fn(() => 0),
         setScrollX: vi.fn(setScrollX),
         setTimelineZoom: vi.fn(setTimelineZoom),
     };

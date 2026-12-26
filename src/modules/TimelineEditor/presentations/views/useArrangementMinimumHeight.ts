@@ -14,6 +14,7 @@ import { getTimelineMinimapDisplayHeight } from '#/utils/TimelineMinimap/timelin
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
 import { getArrangementMinimumHeight } from './arrangementLayout';
+import { showsChordRow } from './Timeline/chordTrack/chordTrackModel';
 import { getScratchPadRenderedHeight } from './Timeline/scratchPadHeight';
 
 /** A live resize preview wins over the stored minimap height while it lasts. */
@@ -58,7 +59,7 @@ export const useArrangementMinimumHeight = (): number => {
             timelineMinimapPreviewHeight,
             preferences.timelineMinimapHeight
         ),
-        hasChords: chordState.events.length > 0 || chordState.enabled,
+        hasChords: showsChordRow(chordState),
         surfaceMinimumHeight: getTimelineSurfaceMinimumHeight(
             tracks,
             selectedTrackId,

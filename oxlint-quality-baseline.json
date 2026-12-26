@@ -226,17 +226,6 @@
             "count": 1
         }
     },
-    "scripts/__tests__/healthGatesWorkflow.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
-        }
-    },
     "scripts/__tests__/historicalStackAdmission.spec.ts": {
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
@@ -401,28 +390,9 @@
             "count": 2
         }
     },
-    "scripts/__tests__/resourceGuard.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 7
-        },
-        "vitest/no-conditional-expect": {
-            "count": 12
-        }
-    },
     "scripts/__tests__/resourceGuardShowOutput.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 10
-        }
-    },
-    "scripts/__tests__/resourceGuardStorage.spec.ts": {
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 2
-        },
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 110
         }
     },
     "scripts/__tests__/restampDependencyBump.spec.ts": {
@@ -903,11 +873,8 @@
         "eslint/no-else-return": {
             "count": 1
         },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 9
-        },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 13
+            "count": 8
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 4
@@ -916,7 +883,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 14
+            "count": 12
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 4
@@ -934,7 +901,7 @@
     },
     "scripts/resourceGuardStorage.ts": {
         "sourdaw-craft/no-silent-catch": {
-            "count": 2
+            "count": 1
         }
     },
     "scripts/restampDependencyBump.ts": {
@@ -998,17 +965,12 @@
             "count": 2
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 20
+            "count": 3
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "scripts/uiRestatementCensus.ts": {
-        "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
     },
@@ -8486,7 +8448,7 @@
     },
     "src/modules/AudioEngine/worklets/proofChamberProcessor.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1
@@ -13619,7 +13581,7 @@
     },
     "src/modules/Project/presentations/views/__tests__/RecentProjectsMenu.spec.tsx": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Project/presentations/views/__tests__/TemplateChooser.spec.tsx": {
@@ -13734,9 +13696,6 @@
         }
     },
     "src/modules/Project/useCases/arrangement/switchArrangement.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
@@ -17051,11 +17010,6 @@
     "tests/e2e/countInCycleTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 4
-        }
-    },
-    "tests/e2e/crdtPersistence.native.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
         }
     },
     "tests/e2e/crustPresetSelectTestId.spec.ts": {

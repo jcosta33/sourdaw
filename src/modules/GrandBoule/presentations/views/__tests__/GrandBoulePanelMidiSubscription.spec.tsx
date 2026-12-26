@@ -32,6 +32,7 @@ vi.mock('../../../useCases/resolveGrandBouleEngine', () => ({
         noteOnMidi2: () => {},
         noteOff: () => {},
         setParam: () => {},
+        setMorphParameters: () => {},
         setCalibration: () => {},
         setSustain: pedalWrites.setSustain,
         setUnaCorda: pedalWrites.setUnaCorda,

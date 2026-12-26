@@ -196,7 +196,6 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
         onRuntimeRecovery: requestRuntimeRecovery,
     }) {
         const pendingParams: Array<[string, number | number[]]> = [];
-        let pendingPatch: Record<string, unknown> | null = null;
         const placeholder = loadingBypassNode(context, deviceId, deviceType);
         let runtimeFailureMessage: string | null = null;
         let publishedNode: BuiltinDeviceNode | null = null;
@@ -213,10 +212,8 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                 publishedNode.fermenterControls.ready = false;
             }
             pendingParams.length = 0;
-            pendingPatch = null;
             if (placeholder.fermenterControls) {
                 placeholder.fermenterControls.setParam = () => {};
-                placeholder.fermenterControls.setPatch = () => {};
             }
             const replaced = replaceRuntimeFailure?.(publishedNode, placeholder) === true;
             try {
@@ -245,9 +242,6 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
             setParam: (name, value) => {
                 pendingParams.push([name, value]);
             },
-            setPatch: (patch) => {
-                pendingPatch = patch;
-            },
             setBypass: () => {},
             destroy: () => {},
         };
@@ -262,9 +256,6 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                 }
                 for (const [name, value] of pendingParams) {
                     result.setParam(name, value);
-                }
-                if (pendingPatch) {
-                    result.setPatch(pendingPatch);
                 }
                 let releaseTelemetry = () => {};
                 let destroyed = false;
