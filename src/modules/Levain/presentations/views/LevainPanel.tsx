@@ -12,6 +12,7 @@ import { useStore } from '#/infra/store/useStore';
 
 import {
     MIC_POSITION_DISPLAY_NAMES,
+    type ArticulationType,
     type InstrumentId,
     type LevainPatch,
     type MicPositionState,
@@ -23,7 +24,7 @@ import { setLevainParamWithAudio } from '../../useCases/levainParamBridge/setLev
 import { setMacroWithAudio } from '../../useCases/levainParamBridge/setMacroWithAudio';
 import { loadInstrument } from '../../useCases/loadPreset';
 import { selectLevainArticulation } from '../../useCases/selectLevainArticulation';
-import { ArticulationList } from '../components/ArticulationList';
+import { ArticulationList, ArticulationSelector } from '../components/ArticulationList';
 import { ExpressionPanel } from '../components/ExpressionPanel';
 import { HumanizePanel } from '../components/HumanizePanel';
 import { LegatoTuning } from '../components/LegatoTuning';
@@ -174,7 +175,13 @@ const LevainSampleStatus = ({ state }: { state: LevainState }): ReactElement => 
     );
 };
 
-const LevainHeader = ({ state }: { state: LevainState }): ReactElement => {
+const LevainHeader = ({
+    state,
+    onSelectArticulation,
+}: {
+    state: LevainState;
+    onSelectArticulation: (type: ArticulationType) => void;
+}): ReactElement => {
     const { patch, currentArticulationDisplay: currentArt, engineReady } = state;
     const instrument = INSTRUMENTS.find(({ id }) => id === patch.instrumentId);
     return (
@@ -183,7 +190,7 @@ const LevainHeader = ({ state }: { state: LevainState }): ReactElement => {
             gap={2}
             as="section"
             aria-label="Selection detail"
-            className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+            className="shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @max-[28rem]/levain:grid-cols-[minmax(0,1fr)_auto]"
         >
             <Stack className="min-w-0">
                 <span className="text-caption text-muted-foreground">
@@ -191,11 +198,16 @@ const LevainHeader = ({ state }: { state: LevainState }): ReactElement => {
                 </span>
                 <strong className="text-compact wrap-anywhere">{instrument?.label ?? patch.instrumentId}</strong>
             </Stack>
-            <Stack className="min-w-0">
+            <Stack className="min-w-0 @max-[28rem]/levain:col-span-2 @max-[28rem]/levain:row-start-2">
                 <span className="text-caption text-muted-foreground">Selected patch articulation</span>
-                <strong className="text-compact wrap-anywhere">{currentArt || 'Unavailable'}</strong>
+                <ArticulationSelector
+                    articulations={patch.articulations}
+                    current={patch.currentArticulation}
+                    fallback={currentArt}
+                    onSelect={onSelectArticulation}
+                />
             </Stack>
-            <Stack align="end" className="min-w-0">
+            <Stack align="end" className="min-w-0 @max-[28rem]/levain:col-start-2 @max-[28rem]/levain:row-start-1">
                 <DawPluginLed
                     tone="amber"
                     role="status"
@@ -258,11 +270,11 @@ const LevainSectionPicker = ({
 };
 
 const LevainArticulations = ({
-    deviceId,
+    onSelectArticulation,
     patch,
     loading,
 }: {
-    deviceId: string;
+    onSelectArticulation: (type: ArticulationType) => void;
     patch: LevainPatch;
     loading: boolean;
 }): ReactElement => {
@@ -271,9 +283,7 @@ const LevainArticulations = ({
             articulations={patch.articulations}
             current={patch.currentArticulation}
             grid
-            onSelect={(type) => {
-                void selectLevainArticulation(deviceId, type);
-            }}
+            onSelect={onSelectArticulation}
         />
     ) : (
         <p className="text-compact text-muted-foreground" role="status">
@@ -425,9 +435,18 @@ type LevainSectionProps = {
     browser: Pick<InstrumentBrowserProps, 'search' | 'family' | 'onSearch' | 'onFamily'>;
     mics: ReturnType<typeof useLevainMicSelection>;
     master: ReturnType<typeof useLevainMasterGesture>;
+    onSelectArticulation: (type: ArticulationType) => void;
 };
 
-const LevainSectionView = ({ section, state, deviceId, browser, mics, master }: LevainSectionProps): ReactElement => {
+const LevainSectionView = ({
+    section,
+    state,
+    deviceId,
+    browser,
+    mics,
+    master,
+    onSelectArticulation,
+}: LevainSectionProps): ReactElement => {
     const { patch } = state;
     const loading = state.sampleLoadProgress !== null;
     switch (section) {
@@ -445,7 +464,7 @@ const LevainSectionView = ({ section, state, deviceId, browser, mics, master }: 
                 />
             );
         case 'Articulations':
-            return <LevainArticulations deviceId={deviceId} patch={patch} loading={loading} />;
+            return <LevainArticulations onSelectArticulation={onSelectArticulation} patch={patch} loading={loading} />;
         case 'Humanize':
             return (
                 <HumanizePanel
@@ -492,6 +511,9 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const { patch, loadedMicPositions } = state;
     const master = useLevainMasterGesture(deviceId, section === 'Output', patch.masterGain, loadedMicPositions);
     const mics = useLevainMicSelection(deviceId, patch, loadedMicPositions);
+    const onSelectArticulation = (type: ArticulationType) => {
+        void selectLevainArticulation(deviceId, type);
+    };
 
     return (
         <div className="levain-editor-size h-full min-h-0 min-w-0">
@@ -502,7 +524,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 gap={1.5}
                 className="levain-faceplate levain-editor-viewport h-full min-w-0 rounded-[18px] p-2"
             >
-                <LevainHeader state={state} />
+                <LevainHeader state={state} onSelectArticulation={onSelectArticulation} />
                 <LevainMacroStrip
                     macros={patch.macros}
                     labels={patch.macroLabels}
@@ -525,6 +547,7 @@ export const LevainPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         browser={{ search, family, onSearch: setSearch, onFamily: setFamily }}
                         mics={mics}
                         master={master}
+                        onSelectArticulation={onSelectArticulation}
                     />
                 </section>
             </Stack>

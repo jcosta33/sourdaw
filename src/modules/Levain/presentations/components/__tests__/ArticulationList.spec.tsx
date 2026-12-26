@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDefaultPatch, type ArticulationEntry } from '../../../models/LevainPatch';
-import { ArticulationList } from '../ArticulationList';
+import { ArticulationList, ArticulationSelector } from '../ArticulationList';
 
 const entries: ArticulationEntry[] = [
     { type: 'sustain', keyswitch: 60, name: 'Long', enabled: true },
@@ -109,4 +109,27 @@ describe('ArticulationList — active state routing', () => {
         fireEvent.click(screen.getByRole('button', { name: /short/i }));
         expect(onSelect).toHaveBeenCalledWith('staccato');
     });
+});
+
+it('shares enabled options and keyswitch labels with the articulation grid', () => {
+    const onSelect = vi.fn();
+    const { rerender } = render(
+        <ArticulationSelector articulations={entries} current="sustain" fallback="Long" onSelect={onSelect} />
+    );
+    const selector = screen.getByRole('combobox', { name: 'Selected patch articulation' });
+    expect(selector).toHaveValue('sustain');
+    expect(screen.getByRole('option', { name: 'Long C4' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Trem/ })).not.toBeInTheDocument();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.change(selector, { target: { value: 'staccato' } });
+    expect(onSelect).toHaveBeenCalledWith('staccato');
+    rerender(<ArticulationList articulations={entries} current="staccato" grid onSelect={onSelect} />);
+    expect(screen.getByRole('button', { name: /Short/ })).toHaveAttribute('aria-pressed', 'true');
+    rerender(<ArticulationSelector articulations={entries} current="tremolo" fallback="Trem" onSelect={onSelect} />);
+    expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Trem (unavailable)' })).toBeDisabled();
+    rerender(<ArticulationSelector articulations={[]} current="tremolo" fallback="" onSelect={onSelect} />);
+    expect(screen.getByRole('combobox', { name: 'Selected patch articulation' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Unavailable' })).toBeDisabled();
+    expect(onSelect).toHaveBeenCalledTimes(1);
 });

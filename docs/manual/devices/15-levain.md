@@ -1,46 +1,46 @@
 # Levain — Orchestra
 
-Levain is a sampled orchestra instrument. It sits on a MIDI track, plays a chosen section from
-disk, and mixes close, tree, and room mics.
+Levain is a sampled orchestra instrument. It sits on a MIDI track, plays a chosen instrument from
+disk, and mixes the microphone positions available in the loaded bank.
 
 **Type** Instrument · **Category** Orchestra · **Load from** Sidebar → Instruments → Levain
 
 The Instruments card reads **Sample playback · Legato · Expression · Multi-mic**.
 
-The left rail heading is **Lineup**. The centre heading is **Phrase stage**. The right rail heading
-is **Quick read**.
+The header shows the instrument, selected patch articulation, engine status, and sample status.
+The section picker opens **Expression**, **Articulations**, **Humanize**, **Legato**, **Mics**,
+**Output**, and **Instruments**. The articulation selector shows the patch selection. It does not
+indicate which articulation is currently sounding.
 
-Each Levain on a track keeps its own section, knobs, and sound. A second Levain is not a second
+Each Levain on a track keeps its own instrument, knobs, and sound. A second Levain is not a second
 view of the first.
 
 <!-- ac: SPEC-levain-multi-instance/AC-005, SPEC-levain-multi-instance/AC-011, SPEC-orchestra-daw-integration/AC-001 -->
 
 ## At a glance
 
-- Pick a section in **Lineup**, a technique in **Articulation rail**, then play MIDI on that track.
-- **Phrase** is dynamics, vibrato, and legato. **Lift** is transition timing. **Spread** is
-  humanize. **Stage** is the three mics. **Handles** are eight performance knobs. **Desk** is
-  **Master** plus two tail chips.
+- Choose an instrument in **Instruments**, then select a technique in the header or **Articulations**.
+- The eight performance knobs remain visible while switching sections.
 - MIDI **CC1** is dynamics, **CC11** is expression, **CC2** is vibrato. The **Dynamics**,
   **Expression**, and **Vibrato** handles send those.
-- **Find a section** and the family chips (**All**, **Strings**, **Brass**, **Woodwinds**,
+- **Find an instrument** and the family chips (**All**, **Strings**, **Brass**, **Woodwinds**,
   **Percussion**) stay with this session.
 
 ## First moves
 
 1. Add Levain from the Instruments sidebar. It opens on **Solo Violin**.
-2. Wait until the amber LED reads **Ready** and **Load** reads **Ready**.
+2. Wait until the amber LED reads **Ready** and **Samples** reads **Ready**.
 3. Play MIDI on that track.
-4. Click **Cellos** (or another section) if you want a different line, then play again.
+4. Open **Instruments** and choose **Cellos** (or another instrument), then play again.
 
 <!-- ac: SPEC-levain-multi-instance/AC-004, SPEC-levain-multi-instance/AC-009 -->
 
-## Lineup
+## Instruments
 
-Heading **Lineup**, title **Levain**. The LED is **Ready** or **Loading**.
+The LED is **Ready** or **Loading**.
 
-Search placeholder **Find a section**. Family chips: **All**, **Strings**, **Brass**, **Woodwinds**,
-**Percussion**. Only sections with samples appear.
+Search placeholder **Find an instrument**. Family chips are **All**, **Strings**, **Brass**, **Woodwinds**,
+**Percussion**. Only instruments with samples appear.
 
 | Family         | Sections                                                            |
 | -------------- | ------------------------------------------------------------------- |
@@ -49,20 +49,17 @@ Search placeholder **Find a section**. Family chips: **All**, **Strings**, **Bra
 | **Woodwinds**  | **Flutes**, **Piccolo**, **Oboes**, **Clarinets**, **Bassoons**     |
 | **Percussion** | **Timpani**, **Glockenspiel**, **Marimba**                          |
 
-Default section is **Solo Violin**. A fresh Levain has not loaded samples yet; **Load** stays
-**Ready** until a load is in flight, then shows a percentage, or **Error** and the failure text.
+The default instrument is **Solo Violin**, and the editor opens on **Expression**. A fresh Levain has not loaded samples yet. **Samples** shows **No bank** before loading, a percentage while loading, **Ready** when loaded, or **Error** and the failure text.
 
-## Articulation rail
+## Articulations
 
-Heading **Articulation rail**, list heading **Articulations**. Click a row to choose the technique.
-The right-hand note is the keyswitch, when the family has one.
-
-**Phrase stage** tiles **Artic** (technique name) and **Legato** (**On** / **Off**) follow the rail
-and the **Legato On** / **Legato Off** toggle on **Phrase**.
+Choose a technique with **Selected patch articulation** in the header or in the **Articulations**
+section. Both show enabled patch choices. Playable recordings depend on the loaded bank.
+The note beside a technique is its keyswitch when one is assigned.
 
 <!-- ac: SPEC-orchestra-progressive-disclosure-ux/AC-005 -->
 
-Strings (including **Solo Violin**) start on **Long**, keyswitch **C1**:
+Strings (including **Solo Violin**) start on **Long**, keyswitch **C1**.
 
 | Name             | Keyswitch |
 | ---------------- | --------- |
@@ -83,9 +80,9 @@ Brass starts **Long**, **Long (nv)**, **Staccato**, **Marcato**, **Sforzando**, 
 **Flutter**, **Muted** from **C1**. Woodwinds start **Long**, **Staccato**, **Legato**,
 **Trill (half)**, **Flutter** from **C1**. Percussion is a single **Hit** with no keyswitch.
 
-## Phrase
+## Expression
 
-Section **Phrase**. Inner heading **Expression**. Curve chips **Linear**, **S-Curve**,
+Section **Expression**. Curve chips **Linear**, **S-Curve**,
 **Logarithmic**. Default **S-Curve**. Toggle **Legato On** / **Legato Off**, default **On**.
 
 The picture is labelled **CC1 → Dynamics**, with **pp** **p** **mp** **mf** **f** **ff**, and the
@@ -104,9 +101,9 @@ crossfade time as `Nms xfade`.
 > on **S-Curve**. The chips stay with this session.
 > [#2418](https://github.com/jcosta33/sourdaw/issues/2418)
 
-## Lift
+## Legato
 
-Section **Lift**. Inner heading **Legato**. Toggle **Adaptive On** / **Adaptive Off**, default
+Section **Legato**. Inner heading **Legato**. Toggle **Adaptive On** / **Adaptive Off**, default
 **On**. The picture marks **Fast**, **Medium**, and **Slow**.
 
 | Control       | Range         | Default | What it does                                        |
@@ -120,9 +117,9 @@ Section **Lift**. Inner heading **Legato**. Toggle **Adaptive On** / **Adaptive 
 > adaptive engine whenever **Legato** is **On**.
 > [#2419](https://github.com/jcosta33/sourdaw/issues/2419)
 
-## Spread
+## Humanize
 
-Section **Spread**. Inner heading **Humanization**.
+Section **Humanize**. Inner heading **Humanization**.
 
 | Control      | Range        | Default | What it does                    |
 | ------------ | ------------ | ------- | ------------------------------- |
@@ -132,18 +129,12 @@ Section **Spread**. Inner heading **Humanization**.
 | **Dynamic**  | ±0 to ±15%   | ±8%     | Level scatter                   |
 | **Vib Var**  | ±0 to ±30%   | ±15%    | Vibrato scatter                 |
 
-## Stage
+## Mics
 
-Section **Stage**. Inner heading **Mic Positions**. Three columns: **Close**, **Decca Tree**,
-**Room**. Each column has **ON** / **OFF**, a level fader, a pan knob, and the mic name.
-
-| Control    | Range           | Default                                                               | What it does     |
-| ---------- | --------------- | --------------------------------------------------------------------- | ---------------- |
-| **ON/OFF** | **ON**, **OFF** | Close **ON**, Decca Tree **ON**, Room **OFF**                         | Include that mic |
-| Level      | −70 to +6 dB    | Close about −9 dB, Decca Tree about −24 dB, Room −70 dB while **OFF** | Mic level        |
-| Pan        | −1.00 to +1.00  | 0.00                                                                  | Left / right     |
-
-**Quick read** **Space** is `3 mics` on a fresh patch.
+The **Mics** section shows only positions present in the loaded bank. The shipped banks provide
+**Close**. Each visible position has an on/off control, level from silence to unity (0 dB), and pan
+from −1 to +1. Selecting a position updates the selected-name readout. **Space** is unavailable
+when the loaded bank has no Room position.
 
 ## Handles
 
@@ -164,13 +155,13 @@ Eight knobs, 0 to 1. Every handle double-clicks to 0.50. A fresh patch is **Dyna
 | **Attack**     | 0.50    | Envelope attack scale                    |
 | **Release**    | 0.50    | Envelope release scale                   |
 
-The handle position stays with this session. It does not rewrite **Spread** or **Stage**, so those
+The handle position stays with this session. It does not rewrite **Humanize** or **Mics**, so those
 faders can disagree with the last **Tightness** or **Space** move until you turn the granular
 control again.
 
 <!-- ac: SPEC-orchestra-progressive-disclosure-ux/AC-004 -->
 
-## Desk
+## Output
 
 | Control           | Range     | Default | What it does              |
 | ----------------- | --------- | ------- | ------------------------- |
@@ -183,25 +174,17 @@ control again.
 > not follow them.
 > [#2420](https://github.com/jcosta33/sourdaw/issues/2420)
 
-## Quick read
+## Selection detail
 
-| Label          | What it shows                           |
-| -------------- | --------------------------------------- |
-| **Instrument** | Section name, e.g. **Solo Violin**      |
-| **Family**     | Family id, e.g. `strings`               |
-| **Phrase**     | Articulation name, e.g. **Long**        |
-| **Humanize**   | **Spread** **Humanize** as a percentage |
-| **Space**      | Mic count, `3 mics` on a fresh patch    |
-
-**Phrase stage** also shows **Artic**, **Legato** (**On** / **Off**), and **Load** (**Ready**, a
-percentage, or **Error**).
+The header reports the instrument and selected patch articulation alongside engine and sample
+loading status.
 
 ## Presets
 
-Levain has no factory-preset drawer on this panel. Section, current articulation, Phrase knobs,
-Lift knobs, Spread knobs, Stage mics, and Desk **Master** save with the project, per Levain.
+Levain has no factory-preset drawer on this panel. Instrument, current articulation, Expression knobs,
+Legato knobs, Humanize knobs, Mics, and Output **Master** save with the project, per Levain.
 
-**Handles**, **Find a section**, the family chips, and the **Linear** / **S-Curve** / **Logarithmic**
+**Handles**, **Find an instrument**, the family chips, and the **Linear** / **S-Curve** / **Logarithmic**
 chips stay with this session.
 
 <!-- ac: SPEC-levain-multi-instance/AC-010 -->
@@ -210,11 +193,11 @@ chips stay with this session.
 
 **Master**, **Humanize**, **Vibrato**, and **Legato** appear as automation lanes.
 
-**Master**, **Humanize**, and **Legato** follow the **Desk** **Master** knob, the **Spread**
+**Master**, **Humanize**, and **Legato** follow the **Output** **Master** knob, the **Humanize**
 **Humanize** knob, and **Legato On** / **Off**.
 
 **Vibrato** is 0 to 1 and drives vibrato depth as a CC-style amount. It is not the **Vib Depth**
-cents knob on **Phrase**.
+cents knob on **Expression**.
 
 ## See also
 
