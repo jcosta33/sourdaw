@@ -9,18 +9,19 @@ import { type Store } from '#/infra/store/types';
  * need extra presence.
  */
 
-import { type GrandBouleEngineHandle } from '../repositories/grandBouleEngineHandle';
 import { type GrandBouleState } from '../stores/grandBouleStore';
 
+import { type ResolvedGrandBouleEngine } from './resolveGrandBouleEngine';
+
 type SetGrandBouleAttackBiteInput = {
-    engine: GrandBouleEngineHandle;
+    engine: Pick<ResolvedGrandBouleEngine, 'setSessionVoicingParameter'>;
     amount: number;
     store: Store<GrandBouleState>;
 };
 
 export function setGrandBouleAttackBite(input: SetGrandBouleAttackBiteInput): void {
     const state = input.store.value;
-    if (state === null) {
+    if (state === null || Number.isNaN(input.amount)) {
         return;
     }
     const clamped = Math.max(0, Math.min(2, input.amount));
@@ -28,5 +29,5 @@ export function setGrandBouleAttackBite(input: SetGrandBouleAttackBiteInput): vo
         ...state,
         config: { ...state.config, attackBite: clamped },
     });
-    input.engine.setParam({ name: 'attack_bite', value: clamped });
+    input.engine.setSessionVoicingParameter({ name: 'attack_bite', value: clamped });
 }

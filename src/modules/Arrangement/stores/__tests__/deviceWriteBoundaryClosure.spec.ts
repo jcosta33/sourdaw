@@ -455,16 +455,17 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // scopes on `candidateNode.deviceId === input.deviceId`; the
         // handle-member prose that used to add a third match sits in a doc
         // comment and no longer counts.
-        // Morph and saved preset batches each add one Web scalar sink: 6 executable matches.
-        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 6,
-        'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': 1,
+        // Morph, preset and session voicing each add one Web scalar sink.
+        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 7,
+        // Session voicing setters delegate to the dual-carrier writer.
+        // 'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — the file delegates to
         // the command/runtime split, and its remaining match was the
         // explanatory `setParam` doc comment.
         // 'src/modules/GrandBoule/useCases/setGrandBouleMorphPosition.ts': removed (0),
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/resetGrandBoulePerNoteParams.ts': 1,
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/setGrandBoulePerNoteParam.ts': 1,
-        'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': 1,
+        // 'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': removed (0),
         'src/modules/GrandBoule/useCases/setGrandBouleVelocityCurve.ts': 1,
         // Saved preset replay now delegates to the resolver's two-carrier batch: 0 matches.
         // Count provenance: measured 2 in code, was 8 — the `LevainDevice`

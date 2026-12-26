@@ -1,9 +1,5 @@
 import { type DeviceStateChunk } from '#/modules/Arrangement/stores';
-import {
-    captureOfflineGrandBoule,
-    projectGrandBouleCalibrationToNativePatch,
-    projectGrandBouleMorphToNativePatch,
-} from '#/modules/GrandBoule/useCases';
+import { captureOfflineGrandBoule, projectGrandBouleMorphToNativePatch } from '#/modules/GrandBoule/useCases';
 import { projectLevainDeviceStateToNativePatch } from '#/modules/Levain/useCases';
 import { projectToasterKitToNativePatch } from '#/modules/Toaster/useCases';
 import { type NativeDspDeviceType, resolveNativeDspDeviceType } from '#/utils/nativeDspDeviceTypes';
@@ -110,24 +106,24 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // rewrote; its calibration, never project state, is the live store's or a
     // fresh store's.
     'grand-boule': ({ deviceId, deviceState, projectOnly, calibration: capturedCalibration }) => {
-        if (deviceState === undefined) {
-            if (capturedCalibration !== undefined) {
-                return captureOfflineGrandBoule({
-                    deviceId,
-                    deviceState,
-                    projectOnly,
-                    calibration: capturedCalibration,
-                }).calibration;
-            }
-            return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
-        }
-        const { morph, calibration, voicing } = captureOfflineGrandBoule({
+        const { morph, calibration, voicing, sessionVoicing } = captureOfflineGrandBoule({
             deviceId,
             deviceState,
             projectOnly,
             calibration: capturedCalibration,
         });
+        let sessionPatch: { stretch_amount: number; attack_bite: number } | null = null;
+        if (sessionVoicing !== null) {
+            sessionPatch = { stretch_amount: sessionVoicing.stretchAmount, attack_bite: sessionVoicing.attackBite };
+        }
+        if (deviceState === undefined) {
+            if (sessionPatch === null) {
+                return calibration;
+            }
+            return { ...sessionPatch, ...calibration };
+        }
         const patch: Record<string, number> = {
+            ...sessionPatch,
             ...projectGrandBouleMorphToNativePatch(morph),
             temperament: voicing.temperament,
             hammer_hardness: voicing.parameters.hammerHardness,

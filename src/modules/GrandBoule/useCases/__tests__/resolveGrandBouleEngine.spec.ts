@@ -54,6 +54,8 @@ import { createDefaultMidiCalibration } from '../../models/GrandBouleMidiCalibra
 import { createDefaultGrandBouleState, createGrandBouleStore } from '../../stores/grandBouleStore';
 import { applyGrandBouleMorphState } from '../applyGrandBouleMorphState';
 import { resolveGrandBouleEngine } from '../resolveGrandBouleEngine';
+import { setGrandBouleAttackBite } from '../setGrandBouleAttackBite';
+import { setGrandBouleStretchAmount } from '../setGrandBouleStretchAmount';
 import { startGrandBoulePreviewNote } from '../startGrandBoulePreviewNote';
 
 describe('resolveGrandBouleEngine', () => {
@@ -78,6 +80,59 @@ describe('resolveGrandBouleEngine', () => {
 
         engine.setParam({ name: 'tone_color', value: 0.2 });
         expect(mocks.controls.setParam).toHaveBeenCalledWith('tone_color', 0.2);
+    });
+
+    it.each(['ready controls', 'absent strip', 'unready controls'] as const)(
+        'sends clamped session voicing to the addressed native piano with %s',
+        (condition) => {
+            mocks.stripAvailable = condition !== 'absent strip';
+            mocks.controls.ready = condition !== 'unready controls';
+            const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
+            const store = createGrandBouleStore('grand-1');
+
+            setGrandBouleStretchAmount({ engine, store, amount: 3 });
+            setGrandBouleAttackBite({ engine, store, amount: 0.4 });
+            setGrandBouleStretchAmount({ engine, store, amount: -1 });
+            setGrandBouleAttackBite({ engine, store, amount: 0 });
+
+            const writes = [
+                ['track-1', 'grand-1', { stretch_amount: 2 }],
+                ['track-1', 'grand-1', { attack_bite: 0.4 }],
+                ['track-1', 'grand-1', { stretch_amount: 0 }],
+                ['track-1', 'grand-1', { attack_bite: 0 }],
+            ];
+            expect(mocks.writeNativeBuiltinParameters.mock.calls).toEqual(writes);
+            expect(mocks.otherSetParam).not.toHaveBeenCalled();
+            const expectedWebCalls = {
+                'ready controls': [
+                    ['stretch_amount', 2],
+                    ['attack_bite', 0.4],
+                    ['stretch_amount', 0],
+                    ['attack_bite', 0],
+                ],
+                'absent strip': [],
+                'unready controls': [],
+            };
+            expect(mocks.controls.setParam.mock.calls).toEqual(expectedWebCalls[condition]);
+        }
+    );
+
+    it('does not send session voicing for an unknown device or accept NaN', () => {
+        const unknown = resolveGrandBouleEngine({ deviceId: 'no-such-device' });
+        const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
+        const store = createGrandBouleStore('grand-1');
+        const before = store.value;
+
+        setGrandBouleStretchAmount({ engine: unknown, store, amount: 0.5 });
+        expect(mocks.writeNativeBuiltinParameters).not.toHaveBeenCalled();
+        const afterUnknown = store.value;
+        setGrandBouleStretchAmount({ engine, store, amount: NaN });
+        setGrandBouleAttackBite({ engine, store, amount: NaN });
+
+        expect(before).not.toBe(afterUnknown);
+        expect(store.value).toBe(afterUnknown);
+        expect(mocks.controls.setParam).not.toHaveBeenCalled();
+        expect(mocks.writeNativeBuiltinParameters).not.toHaveBeenCalled();
     });
 
     it('projects a morph onto the addressed web and native piano', () => {

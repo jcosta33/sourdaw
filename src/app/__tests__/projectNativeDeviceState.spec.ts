@@ -129,6 +129,8 @@ describe('projectNativeDeviceState', () => {
             tone_tilt: 0,
             stereo_width: 0.6,
             velocity_curve: 1,
+            stretch_amount: 1,
+            attack_bite: 1,
             sustain_threshold: 0.6,
             cc_smoothing_ms: 40,
         });
@@ -221,6 +223,8 @@ describe('projectNativeDeviceState', () => {
             tone_tilt: 0.2,
             stereo_width: 0.7,
             velocity_curve: 1.4,
+            stretch_amount: 1,
+            attack_bite: 1,
             sustain_threshold: 0.15,
             cc_smoothing_ms: 5,
         });
@@ -264,6 +268,8 @@ describe('projectNativeDeviceState', () => {
                 tone_tilt: 0.25,
                 stereo_width: 0.9,
                 velocity_curve: 1.1,
+                stretch_amount: 1,
+                attack_bite: 1,
                 sustain_threshold: 0.15,
                 cc_smoothing_ms: 5,
             });
@@ -308,6 +314,32 @@ describe('projectNativeDeviceState', () => {
         });
     });
 
+    it.each(['chunk-backed', 'chunkless'])('projects live session voicing when %s', (condition) => {
+        const deviceId = 'grand-boule-session-voicing';
+        const state = createDefaultGrandBouleState();
+        createGrandBouleStore(deviceId).set({
+            ...state,
+            config: { ...state.config, stretchAmount: 1.7, attackBite: 0 },
+            midiCalibration: { ...state.midiCalibration, sustainThreshold: 0.6, ccSmoothingMs: 40 },
+        });
+        const deviceState = condition === 'chunk-backed' ? { version: 1, data: {} } : undefined;
+        const input = { deviceId, deviceType: 'grand-boule', deviceState };
+
+        expect(projectNativeDeviceState(input)).toMatchObject({
+            stretch_amount: 1.7,
+            attack_bite: 0,
+            sustain_threshold: 0.6,
+            cc_smoothing_ms: 40,
+        });
+
+        const supplied = projectNativeDeviceState({ ...input, projectOnly: true, calibration: null });
+        expect(supplied).toEqual(condition === 'chunkless' ? null : expect.objectContaining(BALANCED_MODEL_PATCH));
+        expect(Object.keys(supplied ?? {})).not.toContain('stretch_amount');
+        expect(Object.keys(supplied ?? {})).not.toContain('attack_bite');
+        expect(Object.keys(supplied ?? {})).not.toContain('sustain_threshold');
+        expect(Object.keys(supplied ?? {})).not.toContain('cc_smoothing_ms');
+    });
+
     it('answers null for a grand-boule device with no calibrated store', () => {
         const projected = projectNativeDeviceState({
             deviceId: 'grand-boule-untouched',
@@ -336,11 +368,7 @@ describe('projectNativeDeviceState', () => {
         ).toEqual({ sustain_threshold: 0.61, cc_smoothing_ms: 41 });
     });
 
-    it('projects exactly the calibration keys for a calibrated store with no chunk', () => {
-        // The chunkless branch must carry the calibration alone. Folding the
-        // five default voicing keys into it stays green across every chunked
-        // case, so this pins the branch's exact shape — the two calibration
-        // keys and nothing else.
+    it('projects calibration and session voicing for a live store with no chunk', () => {
         const deviceId = 'grand-boule-chunkless';
         const store = createGrandBouleStore(deviceId);
         const state = createDefaultGrandBouleState();
@@ -356,6 +384,8 @@ describe('projectNativeDeviceState', () => {
         });
 
         expect(projected).toEqual({
+            stretch_amount: 1,
+            attack_bite: 1,
             sustain_threshold: 0.6,
             cc_smoothing_ms: 40,
         });
