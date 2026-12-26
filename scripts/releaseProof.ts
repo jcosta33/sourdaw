@@ -30,7 +30,7 @@ import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve,
 import { fileURLToPath } from 'node:url';
 
 import { extractFile, listPackage, statFile } from '@electron/asar';
-import { FuseV1Options, type FuseState } from '@electron/fuses';
+import { FuseV1Options } from '@electron/fuses';
 import { Unzip, UnzipInflate } from 'fflate';
 
 import { checkReleaseInventory, readReleaseInventory, type ReleaseInventory } from './checkReleaseInventory.ts';
@@ -40,11 +40,24 @@ import {
     MACOS_ELECTRON_FRAMEWORK_VERSION_PATH,
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
-import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
+import { REQUIRED_FUSES } from './flipElectronFuses.ts';
 import { desktopFfmpegDigests } from './macosFfmpegProvenance.ts';
+import {
+    DesktopDmgCleanupError,
+    assertDesktopPairTree,
+    snapshotDesktopPair,
+    mountDesktopDmg,
+    readDesktopAppTree,
+    readDesktopDmgTree,
+    type DesktopTreeEntry,
+    type ReleaseProofDmgMount,
+} from './releaseProofDesktopPair.ts';
+import { validateMachO, validatePackagedFuses } from './releaseProofMacPayload.ts';
 import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
+
+export type { ReleaseProofDmgMount } from './releaseProofDesktopPair.ts';
 
 const SCHEMA_VERSION = 2;
 const PROOF_FILE = 'release-proof.json';
@@ -57,9 +70,6 @@ const DESKTOP_NATIVE_ADDON = `${DESKTOP_RESOURCE_ROOT}/sourdaw-native.node`;
 const DESKTOP_SCAN_HELPER = `${DESKTOP_RESOURCE_ROOT}/sourdaw-plugin-scan-helper`;
 const DESKTOP_ASAR = `${DESKTOP_RESOURCE_ROOT}/app.asar`;
 const ELECTRON_RUNTIME_FFMPEG = `node_modules/electron/dist/Electron.app/${MACOS_ELECTRON_FFMPEG_PATH}`;
-const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
-const MACH_HEADER_64_SIZE = 32;
-const CPU_TYPE_ARM64 = 0x0100000c;
 const MH_EXECUTE = 0x2;
 const MH_DYLIB = 0x6;
 const MH_BUNDLE = 0x8;
@@ -130,7 +140,15 @@ class FileReadLimitError extends Error {
     }
 }
 
+const macPayloadInput = {
+    readBuffer: readZipBuffer,
+    machLoadCommandBytes: RELEASE_PROOF_TYPE_LIMITS.machLoadCommandBytes,
+    fuseWireBytes: RELEASE_PROOF_TYPE_LIMITS.fuseWireBytes,
+    hashChunkBytes: HASH_CHUNK_BYTES,
+};
+
 export type ReleaseProofOptions = {
+    dmgMount?: ReleaseProofDmgMount;
     root: string;
     candidate: string;
     expectedRevision: string;
@@ -2955,122 +2973,6 @@ function validateWebManifest(
     return files;
 }
 
-function machOError(path: string, expectedFileType: number): string | undefined {
-    if (!existsSync(path) || !lstatSync(path).isFile()) {
-        return 'file is missing';
-    }
-    const descriptor = openSync(path, 'r');
-    let bytes: Buffer;
-    try {
-        const header = readZipBuffer(descriptor, MACH_HEADER_64_SIZE, 0);
-        if (header === undefined || header.readUInt32LE(0) !== 0xfeedfacf) {
-            return 'header is not a thin 64-bit little-endian Mach-O';
-        }
-        const commandBytes = header.readUInt32LE(20);
-        if (commandBytes > RELEASE_PROOF_TYPE_LIMITS.machLoadCommandBytes) {
-            return 'load-command table exceeds the read limit';
-        }
-        bytes = readZipBuffer(descriptor, MACH_HEADER_64_SIZE + commandBytes, 0) ?? Buffer.alloc(0);
-    } finally {
-        closeSync(descriptor);
-    }
-    if (bytes.length < MACH_HEADER_64_SIZE || bytes.readUInt32LE(0) !== 0xfeedfacf) {
-        return 'header is not a thin 64-bit little-endian Mach-O';
-    }
-    if (bytes.readUInt32LE(4) !== CPU_TYPE_ARM64) {
-        return 'CPU type is not arm64';
-    }
-    if (bytes.readUInt32LE(12) !== expectedFileType) {
-        return `file type is not ${String(expectedFileType)}`;
-    }
-    const commandCount = bytes.readUInt32LE(16);
-    const commandBytes = bytes.readUInt32LE(20);
-    const commandEnd = MACH_HEADER_64_SIZE + commandBytes;
-    if (commandCount === 0 || commandBytes === 0 || commandEnd > bytes.length) {
-        return 'load-command table is empty or truncated';
-    }
-    let offset = MACH_HEADER_64_SIZE;
-    for (let index = 0; index < commandCount; index += 1) {
-        if (offset + 8 > commandEnd) {
-            return 'load-command header is truncated';
-        }
-        const command = bytes.readUInt32LE(offset);
-        const commandSize = bytes.readUInt32LE(offset + 4);
-        if (command === 0 || commandSize < 8 || commandSize % 8 !== 0 || offset + commandSize > commandEnd) {
-            return 'load-command table is malformed';
-        }
-        offset += commandSize;
-    }
-    return offset === commandEnd ? undefined : 'load-command byte count does not match the header';
-}
-
-function validateMachO(path: string, expectedFileType: number, label: string, errors: string[]): void {
-    const error = machOError(path, expectedFileType);
-    if (error !== undefined) {
-        errors.push(`${label} is not a valid thin arm64 Mach-O ${String(expectedFileType)}: ${error}`);
-    }
-}
-
-function validatePackagedFuses(path: string, errors: string[]): void {
-    if (!existsSync(path) || !lstatSync(path).isFile()) {
-        errors.push('desktop Electron framework fuse wire is missing');
-        return;
-    }
-    const descriptor = openSync(path, 'r');
-    const sentinels: number[] = [];
-    try {
-        const size = statSync(path).size;
-        let position = 0;
-        let carry = Buffer.alloc(0);
-        while (position < size && sentinels.length < 2) {
-            const chunk = Buffer.allocUnsafe(Math.min(HASH_CHUNK_BYTES, size - position));
-            const bytesRead = readSync(descriptor, chunk, 0, chunk.length, position);
-            if (bytesRead === 0) {
-                break;
-            }
-            const data = Buffer.concat([carry, chunk.subarray(0, bytesRead)]);
-            let offset = data.indexOf(FUSE_SENTINEL);
-            while (offset !== -1) {
-                sentinels.push(position - carry.length + offset);
-                offset = data.indexOf(FUSE_SENTINEL, offset + 1);
-            }
-            carry = data.subarray(Math.max(0, data.length - FUSE_SENTINEL.length + 1));
-            position += bytesRead;
-        }
-        const [sentinel] = sentinels;
-        if (sentinel === undefined || sentinels.length !== 1) {
-            errors.push('desktop Electron framework must contain exactly one fuse wire');
-            return;
-        }
-        const header = sentinel + FUSE_SENTINEL.length;
-        const prefix = readZipBuffer(descriptor, 2, header);
-        if (prefix === undefined || prefix[0] !== 1) {
-            errors.push('desktop Electron framework fuse wire version is invalid');
-            return;
-        }
-        const length = prefix[1] ?? 0;
-        if (length === 0 || length > RELEASE_PROOF_TYPE_LIMITS.fuseWireBytes) {
-            errors.push('desktop Electron framework fuse wire is truncated');
-            return;
-        }
-        const states = readZipBuffer(descriptor, length, header + 2);
-        if (states === undefined) {
-            errors.push('desktop Electron framework fuse wire is truncated');
-            return;
-        }
-        const wire: Partial<Record<FuseV1Options, FuseState>> = {};
-        for (let index = 0; index < states.length; index += 1) {
-            wire[index as FuseV1Options] = states[index];
-        }
-        const mismatches = findFuseMismatches(wire);
-        if (mismatches.length > 0) {
-            errors.push(`desktop Electron REQUIRED_FUSES mismatch: ${mismatches.join('; ')}`);
-        }
-    } finally {
-        closeSync(descriptor);
-    }
-}
-
 function validateAsarHeader(path: string): void {
     if (!existsSync(path) || !lstatSync(path).isFile()) {
         throw new Error('ASAR file is missing');
@@ -3136,7 +3038,34 @@ function asarRendererFiles(path: string, errors: string[]): Record<string, strin
     return Object.fromEntries(Object.entries(files).sort(([left], [right]) => left.localeCompare(right)));
 }
 
+function desktopAppTree(root: string): DesktopTreeEntry[] {
+    const budget = candidateSnapshotBudget(releaseProofFileReader);
+    return readDesktopAppTree(
+        root,
+        (path) =>
+            withContainedRegularFile(root, path, RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes, (descriptor) =>
+                digestCandidateDescriptor(
+                    descriptor,
+                    RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+                    budget,
+                    releaseProofFileReader
+                )
+            ),
+        RELEASE_PROOF_ARCHIVE_LIMITS
+    );
+}
+function desktopDmgTree(archive: string, mount: ReleaseProofDmgMount): DesktopTreeEntry[] {
+    return readDesktopDmgTree(
+        archive,
+        mount,
+        desktopAppTree,
+        sha256File,
+        RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes
+    );
+}
+
 type DesktopSnapshot = {
+    appTree: DesktopTreeEntry[];
     files: Record<string, string>;
     archiveSha256: string;
     rendererFiles: Record<string, string>;
@@ -3193,12 +3122,12 @@ function desktopSnapshot(archive: string, root: string, contract: ElectronRuntim
         const nativeAddon = join(temporary, DESKTOP_NATIVE_ADDON);
         const scanHelper = join(temporary, DESKTOP_SCAN_HELPER);
         const ffmpeg = join(temporary, DESKTOP_FFMPEG);
-        validateMachO(executable, MH_EXECUTE, 'desktop application executable', errors);
-        validateMachO(framework, MH_DYLIB, 'desktop Electron framework', errors);
-        validateMachO(nativeAddon, MH_BUNDLE, 'desktop native addon', errors);
-        validateMachO(scanHelper, MH_EXECUTE, 'desktop plugin scan helper', errors);
-        validateMachO(ffmpeg, MH_DYLIB, 'desktop packaged libffmpeg.dylib', errors);
-        validatePackagedFuses(framework, errors);
+        validateMachO(executable, MH_EXECUTE, 'desktop application executable', errors, macPayloadInput);
+        validateMachO(framework, MH_DYLIB, 'desktop Electron framework', errors, macPayloadInput);
+        validateMachO(nativeAddon, MH_BUNDLE, 'desktop native addon', errors, macPayloadInput);
+        validateMachO(scanHelper, MH_EXECUTE, 'desktop plugin scan helper', errors, macPayloadInput);
+        validateMachO(ffmpeg, MH_DYLIB, 'desktop packaged libffmpeg.dylib', errors, macPayloadInput);
+        validatePackagedFuses(framework, errors, macPayloadInput);
         const rendererFiles = asarRendererFiles(join(temporary, DESKTOP_ASAR), errors);
         if (
             !Object.hasOwn(rendererFiles, 'index.html') ||
@@ -3218,6 +3147,7 @@ function desktopSnapshot(archive: string, root: string, contract: ElectronRuntim
             readBoundedFile
         );
         return {
+            appTree: desktopAppTree(appRoot),
             files: fileMap(resources),
             archiveSha256: sha256File(archive),
             rendererFiles,
@@ -3263,20 +3193,13 @@ function expectedDesktopMaterial(runtimeContract: ElectronRuntimeContract): Json
 
 function validateDesktopArchiveContents(
     root: string,
-    artifact: string,
     artifactSha256: unknown,
     manifest: JsonRecord,
     runtimeContract: ElectronRuntimeContract,
     errors: string[],
-    releaseInventory: ReleaseInventory
+    releaseInventory: ReleaseInventory,
+    snapshot: DesktopSnapshot
 ): void {
-    let snapshot: DesktopSnapshot | undefined;
-    try {
-        snapshot = desktopSnapshot(artifact, root, runtimeContract);
-    } catch (error) {
-        errors.push(error instanceof Error ? error.message : String(error));
-        return;
-    }
     if (
         manifest.schemaVersion !== SCHEMA_VERSION ||
         manifest.artifact !== 'desktop-contents' ||
@@ -3480,7 +3403,8 @@ async function validateDesktop(
     releaseInventory: ReleaseInventory,
     snapshotRoot: string,
     snapshotBudget: CandidateSnapshotBudget,
-    fileReader: ReleaseProofFileReader
+    fileReader: ReleaseProofFileReader,
+    dmgMount: ReleaseProofDmgMount
 ): Promise<Record<string, string> | undefined> {
     const desktop = requiredRecord(proof, 'desktop', 'release proof', errors);
     if (desktop === undefined) {
@@ -3495,7 +3419,9 @@ async function validateDesktop(
     } catch (error) {
         errors.push(error instanceof Error ? error.message : String(error));
     }
+    const expectedDmg = expectedArtifactName?.replace('-arm64-mac.zip', '-arm64.dmg');
     const canonicalPaths = [
+        [desktop.dmgPath, expectedDmg === undefined ? undefined : `desktop/${expectedDmg}`],
         [desktop.artifactPath, expectedArtifactName === undefined ? undefined : `desktop/${expectedArtifactName}`],
         [desktop.contentsManifestPath, 'desktop/desktop-contents-manifest.json'],
         [desktop.runtimeManifestPath, 'desktop/ELECTRON-SOURCES.json'],
@@ -3530,6 +3456,17 @@ async function validateDesktop(
     if (artifactPath !== undefined && basename(artifactPath.candidatePath) !== expectedArtifactName) {
         errors.push('desktop artifact must preserve the exact Sourdaw version-arm64-mac ZIP filename');
     }
+    const dmgPath = verifyFileHash(
+        candidate,
+        desktop.dmgPath,
+        desktop.dmgSha256,
+        'desktop DMG',
+        RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+        errors,
+        snapshotRoot,
+        snapshotBudget,
+        fileReader
+    );
     const contentsManifestPath = verifyFileHash(
         candidate,
         desktop.contentsManifestPath,
@@ -3621,15 +3558,43 @@ async function validateDesktop(
         if (manifest.sourceRevision !== expectedRevision) {
             errors.push('desktop contents manifest revision does not match candidate revision');
         }
+        let snapshot: DesktopSnapshot | undefined;
         if (artifactPath !== undefined) {
+            try {
+                snapshot = desktopSnapshot(artifactPath.snapshotPath, root, runtimeContract);
+            } catch (error) {
+                errors.push(error instanceof Error ? error.message : String(error));
+            }
+        }
+        if (dmgPath !== undefined && snapshot !== undefined) {
+            try {
+                if (manifest.dmgSha256 !== desktop.dmgSha256) {
+                    errors.push('DMG stored container identity does not match');
+                }
+                if (!Array.isArray(manifest.appTree)) {
+                    throw new TypeError('desktop pair appTree census is missing');
+                }
+                assertDesktopPairTree(
+                    snapshot.appTree,
+                    desktopDmgTree(dmgPath.snapshotPath, dmgMount),
+                    manifest.appTree
+                );
+            } catch (error) {
+                if (error instanceof DesktopDmgCleanupError) {
+                    throw error;
+                }
+                errors.push(error instanceof Error ? error.message : String(error));
+            }
+        }
+        if (artifactPath !== undefined && snapshot !== undefined) {
             validateDesktopArchiveContents(
                 root,
-                artifactPath.snapshotPath,
                 desktop.artifactSha256,
                 manifest,
                 runtimeContract,
                 errors,
-                releaseInventory
+                releaseInventory,
+                snapshot
             );
         }
     }
@@ -3694,6 +3659,7 @@ function validateCandidateCensus(
         [web?.archivePath, 'web.archivePath'],
         [web?.manifestPath, 'web.manifestPath'],
         [desktop?.artifactPath, 'desktop.artifactPath'],
+        [desktop?.dmgPath, 'desktop.dmgPath'],
         [desktop?.contentsManifestPath, 'desktop.contentsManifestPath'],
         [desktop?.runtimeManifestPath, 'desktop.runtimeManifestPath'],
         [desktop?.electronSourcePath, 'desktop.electronSourcePath'],
@@ -3782,6 +3748,7 @@ export async function validateReleaseProof(options: ReleaseProofOptions): Promis
         isRecord(proof.web) ? proof.web.contentsPath : undefined,
         isRecord(proof.web) ? proof.web.manifestPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.artifactPath : undefined,
+        isRecord(proof.desktop) ? proof.desktop.dmgPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.contentsManifestPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.runtimeManifestPath : undefined,
         isRecord(proof.desktop) ? proof.desktop.electronSourcePath : undefined,
@@ -3799,6 +3766,7 @@ export async function validateReleaseProof(options: ReleaseProofOptions): Promis
     }
     const snapshotRoot = mkdtempSync(join(tmpdir(), 'sourdaw-release-proof-snapshot-'));
     const snapshotRootIdentity = directoryIdentity(snapshotRoot);
+    let preserveSnapshot = false;
     try {
         await validateSourceManifest(
             options.candidate,
@@ -3833,15 +3801,25 @@ export async function validateReleaseProof(options: ReleaseProofOptions): Promis
                 releaseInventory,
                 snapshotRoot,
                 snapshotBudget,
-                fileReader
+                fileReader,
+                options.dmgMount ?? mountDesktopDmg
             );
         }
         validateCandidateCensus(options.candidate, proof, { buildInputs, webFiles }, errors);
         return errors;
+    } catch (error) {
+        if (!(error instanceof DesktopDmgCleanupError)) {
+            throw error;
+        }
+        preserveSnapshot = true;
+        errors.push(error.message);
+        return errors;
     } finally {
-        const cleanup = removeOwnedPath(snapshotRoot, snapshotRootIdentity);
-        if (cleanup.state === 'preserved') {
-            errors.push(`release proof validation snapshot replacement preserved at ${cleanup.path}`);
+        if (!preserveSnapshot) {
+            const cleanup = removeOwnedPath(snapshotRoot, snapshotRootIdentity);
+            if (cleanup.state === 'preserved') {
+                errors.push(`release proof validation snapshot replacement preserved at ${cleanup.path}`);
+            }
         }
     }
 }
@@ -4021,28 +3999,6 @@ function runProjectBuild(phase: ReleaseBuildPhase, root: string): void {
     execFileSync('pnpm', [phase === 'web' ? 'build' : 'desktop:build'], { cwd: root, stdio: 'inherit' });
 }
 
-function selectDesktopArtifact(root: string): string {
-    const directory = resolve(root, 'release/desktop');
-    if (!existsSync(directory) || !lstatSync(directory).isDirectory()) {
-        throw new Error('desktop build produced no release directory');
-    }
-    const zipFiles = readdirSync(directory, { withFileTypes: true })
-        .filter((entry) => entry.isFile() && extname(entry.name).toLowerCase() === '.zip')
-        .map((entry) => entry.name)
-        .sort();
-    if (zipFiles.length !== 1) {
-        throw new Error('desktop build must produce exactly one new ZIP artifact');
-    }
-    const artifactName = zipFiles[0];
-    if (artifactName === undefined) {
-        throw new Error('desktop build must produce exactly one new ZIP artifact');
-    }
-    if (artifactName !== expectedDesktopArtifactName(root)) {
-        throw new Error('desktop build produced a ZIP with the wrong macOS arm64 identity');
-    }
-    return join(directory, artifactName);
-}
-
 export async function assembleReleaseProof(
     root: string,
     output: string,
@@ -4055,7 +4011,8 @@ export async function assembleReleaseProof(
     inventoryReader: ReleaseInventoryReader = readReleaseInventory,
     validator: ReleaseProofValidator = validateReleaseProof,
     publicationFileReader: ReleaseProofFileReader = releaseProofFileReader,
-    publisherPreparer: ReleaseProofPublisherPreparer = prepareAtomicDirectoryPublisher
+    publisherPreparer: ReleaseProofPublisherPreparer = prepareAtomicDirectoryPublisher,
+    dmgMount: ReleaseProofDmgMount = mountDesktopDmg
 ): Promise<void> {
     assertClean(root);
     const revision = gitRevision(root);
@@ -4128,11 +4085,14 @@ export async function assembleReleaseProof(
             throw new Error('desktop build produced no renderer dist directory');
         }
         const rendererFiles = rendererFileMap(desktopDist);
-        const desktopArtifact = selectDesktopArtifact(root);
-        const artifactName = basename(desktopArtifact);
-        const desktopArtifactOut = join(desktopDir, artifactName);
-        cpSync(desktopArtifact, desktopArtifactOut);
+        const { artifactName, desktopArtifactOut, dmgName, dmgOut } = snapshotDesktopPair(
+            resolve(root, 'release/desktop'),
+            desktopDir,
+            expectedDesktopArtifactName(root),
+            sha256ContainedRegularFile
+        );
         const desktop = desktopSnapshot(desktopArtifactOut, root, runtimeContract);
+        assertDesktopPairTree(desktop.appTree, desktopDmgTree(dmgOut, dmgMount));
         if (!sameValue(desktop.rendererFiles, rendererFiles)) {
             throw new Error('packaged app.asar renderer does not match the exact desktop build dist');
         }
@@ -4145,6 +4105,8 @@ export async function assembleReleaseProof(
             artifact: 'desktop-contents',
             sourceRevision: revision,
             archiveSha256: desktop.archiveSha256,
+            dmgSha256: sha256File(dmgOut),
+            appTree: desktop.appTree,
             resourceRoot: DESKTOP_RESOURCE_ROOT,
             executablePath: DESKTOP_EXECUTABLE,
             frameworkExecutablePath: DESKTOP_FRAMEWORK_EXECUTABLE,
@@ -4248,6 +4210,8 @@ export async function assembleReleaseProof(
                 arch: 'arm64',
                 artifactPath: `desktop/${artifactName}`,
                 artifactSha256: sha256File(desktopArtifactOut),
+                dmgPath: `desktop/${dmgName}`,
+                dmgSha256: sha256File(dmgOut),
                 contentsManifestPath: 'desktop/desktop-contents-manifest.json',
                 contentsManifestSha256: sha256File(contentsManifest),
                 runtimeManifestPath: 'desktop/ELECTRON-SOURCES.json',
@@ -4267,6 +4231,7 @@ export async function assembleReleaseProof(
         };
         writeJson(join(candidate, PROOF_FILE), proof);
         const stagingOptions = {
+            dmgMount,
             root,
             candidate,
             expectedRevision: revision,
@@ -4321,6 +4286,7 @@ export async function assembleReleaseProof(
             {
                 root,
                 candidate: publicationCandidate,
+                dmgMount,
                 expectedRevision: revision,
                 runtimeContract,
                 releaseInventory,
@@ -4331,6 +4297,9 @@ export async function assembleReleaseProof(
         );
         publishValidatedDirectory(publisher, semanticCandidate, output, publicationFileReader);
     } catch (error) {
+        if (error instanceof DesktopDmgCleanupError) {
+            throw error;
+        }
         const preserved: string[] = [];
         const candidateCleanup = removeOwnedPath(candidate, candidateIdentity);
         if (candidateCleanup.state === 'preserved') {

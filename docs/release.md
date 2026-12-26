@@ -102,13 +102,19 @@ pnpm guard --profile extended --max-rss-mib 6144 --require-target -- \
 
 The assembler clears the ignored web output, runs `pnpm build`, and snapshots
 that result before clearing the ignored desktop outputs and running
-`pnpm desktop:build`. It accepts exactly one newly produced
-`Sourdaw-<version>-arm64-mac.zip` and derives its resource census,
-legal-file hashes, application layout, and arm64 executable identity by
-extracting the ZIP itself. It rechecks the Git revision and complete source
+`pnpm desktop:build`. It requires exactly one newly produced
+`Sourdaw-<version>-arm64-mac.zip` and its canonical
+`Sourdaw-<version>-arm64.dmg`, with independent container SHA-256 digests.
+The strict ZIP extraction supplies the resource census, legal-file hashes,
+application layout, and arm64 executable identity. Native macOS validation
+verifies the DMG checksum and mounts it read-only without launching the app.
+Both formats must have identical complete app trees: file bytes and executable
+modes, directory entries, and contained symlink targets. The recorded census
+must match both trees. It rechecks the Git revision and complete source
 cleanliness after each build, validates the candidate in a temporary sibling
 directory, and publishes the requested output directory only after every check
-passes.
+passes. Final signed or stapled candidate bytes require fresh container digests
+and pair verification; this proof does not establish notarization or store admission.
 
 The candidate includes revision-rooted Sourdaw, Electron, and FFmpeg source
 archives from verified Git commits. Its adjacent FFmpeg build manifest and
@@ -124,7 +130,7 @@ pnpm guard --profile extended --max-rss-mib 6144 --require-target -- \
 
 Validation fails when any manifest is malformed or stale; an artifact,
 archive, commit object, source tree, build input, notice, or legal file is
-missing or changed; material is not adjacent to the desktop ZIP; the package
+missing or changed; material is not adjacent to the desktop DMG/ZIP pair; the package
 layout or architecture is wrong; or source, web, and desktop evidence does not
 bind to the same revision. It also verifies the packaged Electron fuses,
 `libffmpeg.dylib`, and `app.asar` renderer against the exact installed runtime

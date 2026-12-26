@@ -82,6 +82,7 @@ import {
     runReleaseProofCli,
     webLlmRequiredLegalFiles,
     type ReleaseBuildRunner,
+    type ReleaseProofDmgMount,
     type ReleaseProofFileReader,
     type ReleaseProofPublisherPreparer,
     type ReleaseProofValidator,
@@ -89,6 +90,8 @@ import {
     validateReleaseProof,
     validateTrustedSystemInterpreter,
 } from '../releaseProof';
+import { mountDesktopDmg } from '../releaseProofDesktopPair';
+import { validateMachO, validatePackagedFuses } from '../releaseProofMacPayload';
 import { parseJsonWithUniqueKeys } from '../strictJson';
 
 const workspaceRoot = join(import.meta.dirname, '..', '..');
@@ -309,6 +312,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
     const packageRoot = join(fixture.base, 'desktop-package');
     rmSync(packageRoot, { recursive: true, force: true });
     const appRoot = join(packageRoot, appName);
+    mkdirSync(join(appRoot, 'Contents/empty-directory'), { recursive: true });
     write(
         join(appRoot, 'Contents/Info.plist'),
         '<plist><dict><key>CFBundleExecutable</key><string>Sourdaw</string></dict></plist>'
@@ -400,6 +404,7 @@ function createDesktopZip(fixture: Fixture, archiveDirectory: string, options: D
     mkdirSync(archiveDirectory, { recursive: true });
     const archive = join(archiveDirectory, options.artifactName ?? 'Sourdaw-1.0.0-arm64-mac.zip');
     execFileSync('zip', ['-X', '-y', '-q', '-r', archive, appName], { cwd: packageRoot });
+    cpSync(archive, join(archiveDirectory, 'Sourdaw-1.0.0-arm64.dmg'));
     return archive;
 }
 
@@ -533,6 +538,18 @@ function fixtureBuildRunner(fixture: Fixture): ReleaseBuildRunner {
     };
 }
 
+// Cross-platform fixture mount: production still inspects real extracted bytes through the same census.
+const fixtureDmgMount: ReleaseProofDmgMount = (archive, inspect) => {
+    const volume = mkdtempSync(join(tmpdir(), 'sourdaw-dmg-fixture-'));
+    try {
+        execFileSync('/usr/bin/unzip', ['-q', archive, '-d', volume]);
+        symlinkSync('/Applications', join(volume, 'Applications'));
+        return inspect(volume);
+    } finally {
+        rmSync(volume, { recursive: true, force: true });
+    }
+};
+
 function assemble(
     fixture: Fixture,
     buildRunner: ReleaseBuildRunner = fixtureBuildRunner(fixture),
@@ -553,7 +570,8 @@ function assemble(
         inventoryReader,
         validator,
         snapshotFileReader,
-        publisherPreparer
+        publisherPreparer,
+        fixtureDmgMount
     );
 }
 
@@ -730,6 +748,7 @@ async function validate(fixture: Fixture, fileReader?: ReleaseProofFileReader): 
         expectedRevision: fixture.revision,
         runtimeContract: fixture.contract,
         fileReader,
+        dmgMount: fixtureDmgMount,
     });
     return errors.join('\n');
 }
@@ -1441,6 +1460,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             webManifestPath,
             requiredFixturePath(web, 'archivePath'),
             requiredFixturePath(desktop, 'artifactPath'),
+            requiredFixturePath(desktop, 'dmgPath'),
             requiredFixturePath(desktop, 'contentsManifestPath'),
             requiredFixturePath(desktop, 'runtimeManifestPath'),
             requiredFixturePath(desktop, 'electronSourcePath'),
@@ -1490,6 +1510,30 @@ describe('release proof', { timeout: 30_000 }, () => {
         expect(await validate(fixture)).toContain('sourceRevision does not match');
     });
 
+    it.each(['missing', 'wrong-name', 'extra'] as const)(
+        'rejects a build producing a %s DMG selection',
+        async (selection) => {
+            const fixture = createFixture();
+            const build = fixtureBuildRunner(fixture);
+            const runner: ReleaseBuildRunner = (phase, root) => {
+                build(phase, root);
+                if (phase !== 'desktop') {
+                    return;
+                }
+                const dmg = join(root, 'release/desktop/Sourdaw-1.0.0-arm64.dmg');
+                if (selection === 'missing') {
+                    rmSync(dmg);
+                } else if (selection === 'wrong-name') {
+                    renameSync(dmg, join(root, 'release/desktop/Sourdaw-foreign-arm64.dmg'));
+                } else {
+                    cpSync(dmg, join(root, 'release/desktop/extra.dmg'));
+                }
+            };
+            await expect(assemble(fixture, runner)).rejects.toThrow('canonical DMG paired with its ZIP');
+            expect(existsSync(fixture.candidate)).toBe(false);
+        }
+    );
+
     it('rejects random bytes renamed as a desktop ZIP', async () => {
         const fixture = createFixture();
         const runner: ReleaseBuildRunner = (phase) => {
@@ -1499,6 +1543,7 @@ describe('release proof', { timeout: 30_000 }, () => {
             }
             writeWebBuild(fixture, 'desktop');
             write(join(fixture.root, 'release/desktop/Sourdaw-1.0.0-arm64-mac.zip'), 'not a ZIP');
+            write(join(fixture.root, 'release/desktop/Sourdaw-1.0.0-arm64.dmg'), 'paired fixture input');
         };
         await expect(assemble(fixture, runner)).rejects.toThrow(/zip archive is unreadable|desktop archive/u);
     });
@@ -3519,6 +3564,170 @@ with open(early, "r+b", buffering=0) as file:
         expect(existsSync(marker)).toBe(false);
     });
 
+    it('rejects a candidate missing the canonical DMG paired with its ZIP', async () => {
+        const fixture = cloneDefaultAssembledFixture();
+        rmSync(join(fixture.candidate, 'desktop/Sourdaw-1.0.0-arm64.dmg'));
+        expect(await validate(fixture)).toContain('DMG');
+    });
+
+    it.each(['bytes', 'directory', 'missing-directory', 'mode', 'link', 'escaped-link', 'root'] as const)(
+        'rejects a DMG-only %s change against the ZIP census',
+        async (change) => {
+            const fixture = cloneDefaultAssembledFixture();
+            const mount: ReleaseProofDmgMount = (archive, inspect) =>
+                fixtureDmgMount(archive, (volume) => {
+                    const app = join(volume, 'Sourdaw.app');
+                    const launcher = join(app, 'Contents/MacOS/Sourdaw');
+                    if (change === 'bytes') {
+                        const bytes = readFileSync(launcher);
+                        bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 1;
+                        writeFileSync(launcher, bytes);
+                    } else if (change === 'directory') {
+                        mkdirSync(join(app, 'extra-empty-directory'));
+                    } else if (change === 'missing-directory') {
+                        rmSync(join(app, 'Contents/empty-directory'), { recursive: true });
+                    } else if (change === 'mode') {
+                        chmodSync(launcher, 0o644);
+                    } else if (change === 'root') {
+                        mkdirSync(join(volume, 'Other.app'));
+                    } else {
+                        const link = join(app, 'Contents/Frameworks/Electron Framework.framework/Versions/Current');
+                        rmSync(link);
+                        symlinkSync(
+                            change === 'escaped-link' ? join(fixture.base, 'guaranteed-missing-target') : './A',
+                            link
+                        );
+                    }
+                    return inspect(volume);
+                });
+            const errors = await validateReleaseProof({
+                root: fixture.root,
+                candidate: fixture.candidate,
+                expectedRevision: fixture.revision,
+                runtimeContract: fixture.contract,
+                dmgMount: mount,
+            });
+            expect(errors.join('\n')).toMatch(/DMG|escaping link/u);
+        }
+    );
+
+    it('rejects a missing stored app-tree census even when its manifest hash is refreshed', async () => {
+        const fixture = cloneDefaultAssembledFixture();
+        const value = proof(fixture);
+        const desktop = desktopProof(value);
+        const path = join(fixture.candidate, desktop.contentsManifestPath as string);
+        const manifest = JSON.parse(readFileSync(path, 'utf8'));
+        delete manifest.appTree;
+        writeJson(path, manifest);
+        desktop.contentsManifestSha256 = hash(path);
+        writeJson(join(fixture.candidate, 'release-proof.json'), value);
+        expect(await validate(fixture)).toContain('appTree census is missing');
+    });
+
+    it('rejects a changed DMG container before mounting', async () => {
+        const fixture = cloneDefaultAssembledFixture();
+        const path = join(fixture.candidate, 'desktop/Sourdaw-1.0.0-arm64.dmg');
+        const bytes = readFileSync(path);
+        bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 1;
+        writeFileSync(path, bytes);
+        expect(await validate(fixture)).toContain('desktop DMG');
+    });
+
+    it.runIf(process.platform === 'darwin')(
+        'rejects a direct GUID ExFAT image before inspection and detaches it',
+        () => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-exfat-proof-'));
+            fixtureRoots.push(root);
+            const source = join(root, 'source');
+            write(join(source, 'fixture.txt'), 'filesystem admission fixture');
+            const image = join(root, 'exfat.dmg');
+            const volumeName = `SP${basename(root).slice(-6)}`;
+            execFileSync('/usr/bin/hdiutil', [
+                'create',
+                '-quiet',
+                '-layout',
+                'GPTSPUD',
+                '-size',
+                '64m',
+                '-fs',
+                'ExFAT',
+                '-srcfolder',
+                source,
+                '-volname',
+                volumeName,
+                '-format',
+                'UDZO',
+                image,
+            ]);
+            let inspected = false;
+            expect(() =>
+                mountDesktopDmg(image, () => {
+                    inspected = true;
+                })
+            ).toThrow('DMG filesystem must match the pinned HFS+ format');
+            expect(inspected).toBe(false);
+            const inventory = execFileSync('/usr/bin/hdiutil', ['info', '-plist'], { encoding: 'utf8' });
+            expect(inventory).not.toContain(volumeName);
+            expect(inventory).not.toContain(image);
+        }
+    );
+
+    it.runIf(process.platform === 'darwin').each([
+        { filesystem: 'HFS+', expectedError: '' },
+        { filesystem: 'APFS', expectedError: 'DMG must contain one HFS+ backing device' },
+    ])(
+        'validates a native $filesystem pair and detaches on acceptance or refusal',
+        async ({ filesystem, expectedError }) => {
+            const fixture = cloneDefaultAssembledFixture();
+            const dmg = join(fixture.candidate, 'desktop/Sourdaw-1.0.0-arm64.dmg');
+            const source = mkdtempSync(join(fixture.base, 'native-dmg-source-'));
+            fixtureDmgMount(dmg, (volume) => {
+                cpSync(join(volume, 'Sourdaw.app'), join(source, 'Sourdaw.app'), {
+                    recursive: true,
+                    verbatimSymlinks: true,
+                });
+            });
+            symlinkSync('/Applications', join(source, 'Applications'));
+            write(join(source, '.background.tiff'), 'fixture presentation');
+            write(join(source, '.DS_Store'), 'fixture presentation');
+            write(join(source, '.VolumeIcon.icns'), 'fixture presentation');
+            const volumeName = `Sourdaw-${basename(fixture.base)}`;
+            rmSync(dmg);
+            execFileSync('/usr/bin/hdiutil', [
+                'create',
+                '-quiet',
+                '-fs',
+                filesystem,
+                '-srcfolder',
+                source,
+                '-volname',
+                volumeName,
+                '-format',
+                'UDZO',
+                dmg,
+            ]);
+            const value = proof(fixture);
+            const desktop = desktopProof(value);
+            desktop.dmgSha256 = hash(dmg);
+            const manifestPath = join(fixture.candidate, desktop.contentsManifestPath as string);
+            const contents = JSON.parse(readFileSync(manifestPath, 'utf8'));
+            contents.dmgSha256 = desktop.dmgSha256;
+            writeJson(manifestPath, contents);
+            desktop.contentsManifestSha256 = hash(manifestPath);
+            writeJson(join(fixture.candidate, 'release-proof.json'), value);
+            const errors = await validateReleaseProof({
+                root: fixture.root,
+                candidate: fixture.candidate,
+                expectedRevision: fixture.revision,
+                runtimeContract: fixture.contract,
+            });
+            expect(errors.join('\n')).toBe(expectedError);
+            expect(execFileSync('/usr/bin/hdiutil', ['info', '-plist'], { encoding: 'utf8' })).not.toContain(
+                volumeName
+            );
+        }
+    );
+
     it('accepts a complete candidate assembled from the exact artifacts and Git commits', async () => {
         const fixture = cloneDefaultAssembledFixture();
         expect(await validate(fixture)).toBe('');
@@ -3526,6 +3735,47 @@ with open(early, "r+b", buffering=0) as file:
         expect(desktopProof(value).artifactPath).toBe('desktop/Sourdaw-1.0.0-arm64-mac.zip');
         expect(() => readFileSync(join(fixture.candidate, 'desktop/contents'))).toThrow();
         expect(readFileSync(join(fixture.candidate, 'release-proof.json'), 'utf8')).toContain(fixture.revision);
+    });
+});
+
+describe('Mac payload descriptor admission', () => {
+    function rejectsWithoutReading(path: string) {
+        const input = {
+            readBuffer: () => {
+                throw new Error('unsafe payload reached read');
+            },
+            machLoadCommandBytes: 1024,
+            fuseWireBytes: 1024,
+            hashChunkBytes: 1024,
+        };
+        const errors: string[] = [];
+        validateMachO(path, 2, 'fixture', errors, input);
+        validatePackagedFuses(path, errors, input);
+        expect(errors).toEqual([
+            'fixture is not a valid thin arm64 Mach-O 2: file is missing',
+            'desktop Electron framework fuse wire is missing',
+        ]);
+    }
+
+    it.each(['symlink', 'directory'] as const)('refuses a %s without reading its bytes', (kind) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-payload-admission-'));
+        fixtureRoots.push(root);
+        const path = join(root, 'payload');
+        if (kind === 'symlink') {
+            write(join(root, 'target'), 'foreign payload');
+            symlinkSync('target', path);
+        } else {
+            mkdirSync(path);
+        }
+        rejectsWithoutReading(path);
+    });
+
+    it.runIf(process.platform !== 'win32')('refuses a FIFO without blocking or reading', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-payload-fifo-'));
+        fixtureRoots.push(root);
+        const path = join(root, 'payload');
+        execFileSync('/usr/bin/mkfifo', [path]);
+        rejectsWithoutReading(path);
     });
 });
 
