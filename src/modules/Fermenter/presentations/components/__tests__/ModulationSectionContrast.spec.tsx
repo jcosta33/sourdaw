@@ -13,6 +13,8 @@ import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPat
 import { ModulationSection } from '../ModulationSection';
 
 const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
+/** Just under the faintest the grid line stands on a screen today (1.101, dark); a line lost in the screen is 1. */
+const GRID_LINE_FLOOR = 1.1;
 
 const LIVE = { msegToFilter: 0.5, seqToPitch: 0.5, chaosAmount: 0.5, portamentoTime: 0.1, portamentoMode: 1 };
 const DIMMED = { msegToFilter: 0, seqToPitch: 0, chaosAmount: 0, portamentoTime: 0, portamentoMode: 1 };
@@ -142,6 +144,7 @@ describe.each(THEMES)('Modulation tab contrast in the %s theme', (theme) => {
         const gridLine = tintOver(theme, '--color-screen-grid', screenGround);
 
         expect(document.querySelector('[data-zero]')).toHaveClass('stroke-screen-grid');
+        expect(contrastRatio(gridLine, screenGround)).toBeGreaterThanOrEqual(GRID_LINE_FLOOR);
         for (const curve of ['device-fermenter', 'screen-reference']) {
             expect(contrastRatio(gridLine, screenGround), curve).toBeLessThan(
                 contrastRatio(color(theme, curve), screenGround)
