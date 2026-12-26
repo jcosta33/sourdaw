@@ -381,7 +381,7 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
             throw new Error(`No defaults for ${type}`);
         }
         expect(defaults).not.toHaveProperty(key);
-        track.devices = [{ id: 'device-1', type, name: type, bypassed: false, parameterValues: { ...defaults } }];
+        track.devices = [{ id: 'device-1', type, name: type, bypassed: false, parameterValues: defaults }];
         installTracks([track]);
 
         expect(ensureTrackStrips().status).toBe('ready');
