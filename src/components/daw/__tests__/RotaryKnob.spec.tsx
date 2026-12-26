@@ -861,7 +861,7 @@ describe('RotaryKnob drawing', () => {
         const ring = container.querySelector('[style*="conic-gradient"]');
 
         expect(ring).toHaveStyle({ width: '56px', height: '56px' });
-        expect(container.querySelector('.bg-cap-pointer')).toHaveStyle({ width: '1.5px', height: '34%' });
+        expect(container.querySelector('.bg-cap-pointer')).toHaveStyle({ width: '2px', height: '34%' });
     });
 
     it.each([
@@ -875,7 +875,7 @@ describe('RotaryKnob drawing', () => {
         expect(container.querySelector('[style*="conic-gradient"]')).toHaveStyle({ width, height: width });
         expect(container.querySelector<HTMLElement>('.daw-knob-cap')?.style.inset).toBe(dome);
         expect(line?.parentElement?.style.inset).toBe(pointer);
-        expect(line).toHaveStyle({ width: '1.5px', height: '34%' });
+        expect(line).toHaveStyle({ width: '2px', height: '34%' });
     });
 
     it('says the value in the words it is given, beside the number', () => {
