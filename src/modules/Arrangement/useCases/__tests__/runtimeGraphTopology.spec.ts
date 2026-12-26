@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { CRUST_DESCRIPTOR } from '../../models/PluginDescriptors/CrustDescriptor';
 import { FERMENTER_DESCRIPTOR } from '../../models/PluginDescriptors/FermenterDescriptor';
 import { GRINDER_DESCRIPTOR } from '../../models/PluginDescriptors/GrinderDescriptor';
 import { runtimeGraphTopology, type RuntimeGraphTopologyNode } from '../runtimeGraphTopology';
@@ -114,7 +115,9 @@ describe('runtime graph project topology', () => {
         const project = runtimeGraphTopology.createNode(track);
         const webAudio = runtimeGraphTopology.createWebAudioNode(track);
         expect(project.devices.map((device) => device.id)).toEqual(['instrument', 'effect']);
-        expect(webAudio.devices).toEqual([{ id: 'effect', type: 'crust', parameterIds: ['ceiling'] }]);
+        expect(project.devices[1]?.parameterIds).toEqual(['ceiling']);
+        const crustIds = CRUST_DESCRIPTOR.parameters.map(({ id }) => id).sort((a, b) => a.localeCompare(b));
+        expect(webAudio.devices).toEqual([{ id: 'effect', type: 'crust', parameterIds: crustIds }]);
         expect(runtimeGraphTopology.matchesNode(track, project)).toBe(true);
         expect(runtimeGraphTopology.matchesNode(track, webAudio)).toBe(false);
         expect(runtimeGraphTopology.matchesCurrentProject([webAudio])).toBe(true);
