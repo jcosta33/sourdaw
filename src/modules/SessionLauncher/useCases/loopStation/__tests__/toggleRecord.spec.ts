@@ -77,6 +77,7 @@ vi.mock('#/modules/Transport/stores', async () => {
     };
 });
 vi.mock('#/modules/Transport/useCases', () => ({
+    createMusicalPositionProjector: vi.fn(),
     beatAtSecondsFromAnchor: (_changes: unknown, anchor: number, seconds: number) => anchor + 2 * seconds,
     secondsBetweenBeats: (_changes: unknown, from: number, to: number, tempo: number) => ((to - from) * 60) / tempo,
 }));
@@ -240,7 +241,7 @@ describe('Loop Station first-pass Record', () => {
             activeScene: 0,
             armed: true,
             syncToTransport: false,
-            fixedLoopLength: 0,
+            fixedLoopLengthBars: 0,
         });
     });
 
