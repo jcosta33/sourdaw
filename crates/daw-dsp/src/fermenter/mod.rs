@@ -429,8 +429,8 @@ mod tests {
             if block < 48_000 / FERMENTER_BLOCK_FRAMES {
                 early_energy += block_energy;
             }
-            if block >= 10 * 48_000 / FERMENTER_BLOCK_FRAMES
-                && block < 11 * 48_000 / FERMENTER_BLOCK_FRAMES
+            if (10 * 48_000 / FERMENTER_BLOCK_FRAMES..11 * 48_000 / FERMENTER_BLOCK_FRAMES)
+                .contains(&block)
             {
                 peak_energy += block_energy;
             }
