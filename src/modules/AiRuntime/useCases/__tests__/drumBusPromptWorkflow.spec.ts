@@ -66,7 +66,7 @@ import {
     type PendingAppActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
-import { getDrumRenderComparisonPromptScope } from '../agentReference/getDrumRenderComparisonPromptScope';
+import { getDrumRenderComparisonPromptScope } from '../workflowScopes/getDrumRenderComparisonPromptScope';
 import { confirmationAdmission } from '../agentRequestOrchestration/resolveConfirmationAdmission';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';

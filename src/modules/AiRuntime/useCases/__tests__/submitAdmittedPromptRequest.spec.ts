@@ -26,7 +26,6 @@ import {
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
     AGENT_RUN_COMPLETION_PERSISTENCE_WARNING,
@@ -1621,12 +1620,6 @@ describe('submitAdmittedPromptRequest', () => {
         const undoWrites = vi.spyOn(undoHistoryStore, 'set');
         const tracksBefore = structuredClone(trackStore.value);
         const undoBefore = structuredClone(undoHistoryStore.value);
-        const reading = readExplicitProtections(prompt, context);
-        expect(reading).toMatchObject({
-            unresolved: [],
-            namedTrackIds: ['track-bass'],
-            protectedControls: [{ trackId: 'track-keys', actionTypes: ['setTrackPan'] }],
-        });
         const list = compileArbitraryCommandList({
             context,
             revision: 'revision-1',
@@ -1683,12 +1676,30 @@ describe('submitAdmittedPromptRequest', () => {
             transformCommands: [],
             transformTargetIds: [],
             creativeAuthority: undefined,
-            providerProposal: null,
+            providerProposal: {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: prompt,
+                constraints: [],
+                scope: {
+                    targetIds: ['track-drums'],
+                    targetRanges: [],
+                    protectedTargetIds: ['track-bass'],
+                    protectedRanges: [],
+                },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            },
+            refinementProtections: {
+                protectedUnchanged: [{ id: 'track-bass', name: 'Bass' }],
+                protectedControls: [{ trackId: 'track-keys', operations: ['setTrackPan'] }],
+            },
         });
         if (grounded.status !== 'grounded') {
             throw new Error(`Expected a grounded protected gain list: ${JSON.stringify(grounded)}`);
         }
-        expect(grounded.groundingBasis).toBeUndefined();
         expect(grounded.protectionFacts).toEqual({
             protectedUnchanged: [{ id: 'track-bass', name: 'Bass' }],
             protectedControls: [{ trackId: 'track-keys', operations: ['setTrackPan'] }],
@@ -1732,7 +1743,6 @@ describe('submitAdmittedPromptRequest', () => {
         }
         const card = getPendingActionConfirmation(thread.pendingProposal.confirmationId);
         expect(card?.approvalSnapshot.protectionFacts).toEqual(grounded.protectionFacts);
-        expect(card?.approvalSnapshot.groundingBasis).toBeUndefined();
         expect(pendingActionConfirmationStore.value?.confirmations).toHaveLength(1);
         expect(agentRunLifecycle.get(RUN_ID)?.phase).toBe('waiting-for-approval');
         expect(mocks.executePromptActionGroup).not.toHaveBeenCalled();

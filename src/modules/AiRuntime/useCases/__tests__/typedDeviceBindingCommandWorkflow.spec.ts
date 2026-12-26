@@ -40,7 +40,7 @@ import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { createDefaultToasterDeviceState } from '#/modules/Toaster/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
@@ -284,7 +284,7 @@ const missingAnchorDeviceProviderItems = [
 
 function materializeWorkflow(
     projectRevision: string,
-    workflowPrompt: string = prompt,
+    _workflowPrompt: string = prompt,
     workflowProviderItems: WorkflowProviderItems = providerItems
 ) {
     const context = getProjectContext();
@@ -301,12 +301,11 @@ function materializeWorkflow(
     if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
         throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
     }
-    const bridged = bridgeGroundedLlmToolCalls({
+    const bridged = bridgeLlmCommandBatch({
         calls: compiled.compilerEvidence.commands,
         compilerEvidence: compiled.compilerEvidence,
         context,
         projectRevision,
-        prompt: workflowPrompt,
     });
     if (bridged.rejections.length > 0) {
         throw new Error(
@@ -711,7 +710,6 @@ describe('typed created-device binding Command workflow', () => {
         expect(oversampling?.legalValues).toEqual([1, 2, 4]);
 
         const compileValue = (value: number) => {
-            const valuePrompt = `Create a MIDI track named Lead, add Gluten, and set its Oversampling to ${String(value)}.`;
             const compiled = compileArbitraryCommandList({
                 context,
                 revision: `revision-gluten-${String(value)}`,
@@ -749,12 +747,11 @@ describe('typed created-device binding Command workflow', () => {
             if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
                 throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
             }
-            return bridgeGroundedLlmToolCalls({
+            return bridgeLlmCommandBatch({
                 calls: compiled.compilerEvidence.commands,
                 compilerEvidence: compiled.compilerEvidence,
                 context,
                 projectRevision: `revision-gluten-${String(value)}`,
-                prompt: valuePrompt,
             });
         };
 

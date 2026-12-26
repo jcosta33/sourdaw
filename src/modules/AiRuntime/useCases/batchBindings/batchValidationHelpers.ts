@@ -9,7 +9,7 @@ import {
     getSpentCreationBudgetReason,
     SPENT_CREATION_BUDGET_INFIX,
     SPENT_CREATION_BUDGET_PREFIX,
-} from '../agentReference/creativeAuthorityReasons';
+} from './creativeAuthorityReasons';
 
 type AutomationLaneValueRange = NonNullable<ProjectContext['automationLanes']>[number];
 type GroundingRules = NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>;

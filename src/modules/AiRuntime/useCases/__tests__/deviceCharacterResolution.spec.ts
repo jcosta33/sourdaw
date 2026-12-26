@@ -8,7 +8,7 @@ import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { bridgeLlmToolCalls } from '../../transformers/llmActionBridge';
-import { getBackingVocalPlatePromptScope } from '../agentReference/getBackingVocalPlatePromptScope';
+import { getBackingVocalPlatePromptScope } from '../workflowScopes/getBackingVocalPlatePromptScope';
 import { getProjectContext } from '../getProjectContext';
 
 registerDeviceEnginePorts();

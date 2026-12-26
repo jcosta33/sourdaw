@@ -52,7 +52,7 @@ import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { getDrumPreviewBranchesPromptScope } from '../agentReference/getDrumPreviewBranchesPromptScope';
+import { getDrumPreviewBranchesPromptScope } from '../workflowScopes/getDrumPreviewBranchesPromptScope';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getProjectContext } from '../getProjectContext';
 import { sendChatMessage } from '../sendChatMessage';

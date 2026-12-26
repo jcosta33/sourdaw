@@ -1,5 +1,4 @@
 import { type AnswerInterpretationCatalog } from '../models/AnswerInterpretation';
-import { scanPromptQuotedText } from '../transformers/promptParser/promptQuotedText';
 
 import { maskTrackReferences } from './maskTrackReferences';
 
@@ -34,14 +33,12 @@ export function readComparedQualityWords(
     prompt: string,
     context: AnswerInterpretationCatalog['context']
 ): ReadonlyMap<ComparedQuality, string> {
-    const quotesUnknown = !scanPromptQuotedText(prompt).complete;
     const masked = maskTrackReferences(prompt, context, ' ').toLowerCase();
-    const raw = prompt.toLowerCase();
     const named = new Map<ComparedQuality, string>();
     for (const [quality, words] of Object.entries(COMPARED_QUALITY_WORDS) as Array<
         [ComparedQuality, readonly string[]]
     >) {
-        const word = findQualityWord(masked, words) ?? (quotesUnknown ? findQualityWord(raw, words) : null);
+        const word = findQualityWord(masked, words);
         if (word !== null) {
             named.set(quality, word);
         }

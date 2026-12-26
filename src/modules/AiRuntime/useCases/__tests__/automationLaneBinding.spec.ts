@@ -67,7 +67,7 @@ import {
     getPendingActionConfirmation,
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { beginConfirmedCommandExecution } from '../agentRequestOrchestration/beginConfirmedCommandExecution';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
@@ -443,12 +443,11 @@ function compileProviderPlan(prompt: string, items: readonly unknown[]) {
     if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
         throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
     }
-    const bridged = bridgeGroundedLlmToolCalls({
+    const bridged = bridgeLlmCommandBatch({
         calls: compiled.compilerEvidence.commands,
         compilerEvidence: compiled.compilerEvidence,
         context,
         projectRevision: revision,
-        prompt,
     });
     return { bridged, context, prompt, revision };
 }

@@ -36,17 +36,13 @@ import {
     pendingActionConfirmationStore,
     updatePendingActionConfirmationStatus,
 } from '../../stores/pendingActionConfirmationStore';
-import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { pendingActionResourceSettlement } from '../agentRequestOrchestration/pendingActionResourceSettlement';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
-import { getProjectContext } from '../getProjectContext';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
-import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 import { readChatThreadContext } from '../readChatThreadContext';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
@@ -565,80 +561,6 @@ describe('refining the pending proposal', () => {
         );
         expectMixUntouched();
         expect(captureProjectRevision()).toBe(revision);
-    });
-
-    it('binds each removal to its exact track and operation in a multi-operation clause', () => {
-        const current = trackStore.value;
-        trackStore.set({
-            ...current!,
-            tracks: [
-                ...current!.tracks,
-                createTrack('track-guitar', 'Guitar'),
-                createTrack('track-room-dot', 'Room.Mic'),
-            ],
-        });
-        const context = getProjectContext();
-        const leftPan = { type: 'setTrackPan', payload: { trackId: 'track-guitar-left', pan: -20 } };
-        const guitarPan = { type: 'setTrackPan', payload: { trackId: 'track-guitar', pan: 10 } };
-        const leftGain = { type: 'setTrackGain', payload: { trackId: 'track-guitar-left', gain: 0.8 } };
-        const dottedMute = { type: 'muteTrack', payload: { trackId: 'track-room-dot', muted: true } };
-        const admission = (prompt: string, pendingAction: { type: string; payload: Record<string, unknown> }) =>
-            validateRefinedProposalActions({
-                pendingActions: [pendingAction],
-                actions: [],
-                prompt,
-                context,
-                createdObject: proposalCommandShape.createdObject,
-                readRemoval: readStoredCardRemoval,
-            }).status;
-
-        expect(admission('Drop Guitar Left pan and leave Guitar pan as proposed.', guitarPan)).toBe('refused');
-        expect(admission('Drop Room Mic mute and leave Guitar Left pan as proposed.', leftPan)).toBe('refused');
-        expect(admission('Do not drop Guitar Left pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Guitar Left pan. Leave Guitar Left pan as proposed.', leftPan)).toBe('refused');
-        expect(admission('Drop "Guitar Left and Guitar" pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Other Guitar Left pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Guitar Left alternate pan.', leftPan)).toBe('refused');
-        expect(admission('Drop Guitar Left pan but leave Guitar Left gain as proposed.', leftGain)).toBe('refused');
-        expect(admission('Drop Guitar Left pan and leave Guitar pan as proposed.', leftPan)).toBe('valid');
-        expect(admission('DROP "Guitar Left" PAN.', leftPan)).toBe('valid');
-        expect(admission('Drop "Room.Mic" mute.', dottedMute)).toBe('valid');
-    });
-
-    it('drops a track toggle on a stored card only by its own operation word, never by "track"', () => {
-        const context = getProjectContext();
-        type StoredCommand = { type: string; payload: Record<string, unknown> };
-        const leadGain = { type: 'setTrackGain', payload: { trackId: 'track-lead-vocal', gain: 0.7 } };
-        const bassGain = { type: 'setTrackGain', payload: { trackId: 'track-bass', gain: 0.5 } };
-        const bassSolo = { type: 'soloTrack', payload: { trackId: 'track-bass', soloed: true } };
-        const roomMute = { type: 'muteTrack', payload: { trackId: 'track-room-mic', muted: true } };
-        const roomArm = { type: 'armTrack', payload: { trackId: 'track-room-mic', armed: true } };
-        const rows: Array<[readonly StoredCommand[], readonly StoredCommand[], string, 'valid' | 'refused']> = [
-            [[leadGain, bassGain, bassSolo], [leadGain], 'Drop the Bass track gain.', 'refused'],
-            [[leadGain, bassGain, bassSolo], [leadGain, bassSolo], 'Drop the Bass track gain.', 'valid'],
-            [[roomMute, roomArm], [], 'Drop the Room Mic track mute.', 'refused'],
-            [[roomMute, roomArm], [roomArm], 'Drop the Room Mic track mute.', 'valid'],
-            [[roomMute, roomArm], [roomMute], 'Drop the Room Mic arm.', 'valid'],
-            // A stored card drops a command by its target and its operation, so naming the object
-            // alone, with or without a generic noun, drops no toggle on it.
-            [[roomMute, roomArm], [], 'Drop the Room Mic track.', 'refused'],
-            [[roomMute], [], 'Drop Room Mic.', 'refused'],
-            [[roomMute], [], 'Drop Room Mic mute.', 'valid'],
-        ];
-        for (const [pendingActions, actions, prompt, status] of rows) {
-            expect({
-                pending: pendingActions.map((action) => action.type),
-                prompt,
-                status: validateRefinedProposalActions({
-                    pendingActions,
-                    actions,
-                    prompt,
-                    context,
-                    createdObject: proposalCommandShape.createdObject,
-                    readRemoval: readStoredCardRemoval,
-                }).status,
-            }).toEqual({ pending: pendingActions.map((action) => action.type), prompt, status });
-        }
     });
 
     it('keeps the pending card when a reply dropping the Bass gain also drops the pending Bass solo', async () => {

@@ -48,7 +48,7 @@ import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { getBassProcessingCopyPromptScope } from '../agentReference/getBassProcessingCopyPromptScope';
+import { getBassProcessingCopyPromptScope } from '../workflowScopes/getBassProcessingCopyPromptScope';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getProjectContext } from '../getProjectContext';
 import { sendChatMessage } from '../sendChatMessage';

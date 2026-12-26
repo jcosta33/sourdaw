@@ -15,7 +15,7 @@ import {
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { SEMANTIC_COMMAND_LIST_MAX_CREATIONS } from '../../models/SemanticCommandList';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
@@ -2252,12 +2252,11 @@ describe('compileArbitraryCommandList', () => {
         if (result.status !== 'accepted' || result.compilerEvidence === undefined) {
             return;
         }
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-duplicate-closure',
-            prompt: 'Enable the metronome and set the master gain to 0.9.',
         });
         expect(bridged.rejections).toEqual([]);
         const guarded = materializeActionStateGuards(bridged.actions, context);
@@ -2455,12 +2454,11 @@ describe('compileArbitraryCommandList', () => {
                 return;
             }
             expect(
-                bridgeGroundedLlmToolCalls({
+                bridgeLlmCommandBatch({
                     calls: result.compilerEvidence.commands,
                     compilerEvidence: result.compilerEvidence,
                     context,
                     projectRevision: 'revision-specialized-workflow',
-                    prompt: 'Enable the metronome.',
                     workflowCapabilityId,
                 })
             ).toEqual({
@@ -4245,12 +4243,11 @@ describe('compileArbitraryCommandList', () => {
         if (result.status !== 'accepted' || result.compilerEvidence === undefined) {
             return;
         }
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-graph',
-            prompt: 'Create a Drum Bus, set its gain to 0.8, then pan it left.',
         });
         expect(bridged.rejections).toEqual([]);
         expect(bridged.actionCommandGraph?.dependenciesByActionIndex).toEqual([[], [0], [0, 1]]);
@@ -5521,12 +5518,11 @@ describe('compileArbitraryCommandList', () => {
             return;
         }
 
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-typed-creation',
-            prompt: intent,
         });
         expect(bridged.rejections).toEqual([]);
         expect(bridged.actionCommandGraph?.dependenciesByActionIndex).toEqual([[], [0]]);

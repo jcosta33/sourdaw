@@ -46,8 +46,7 @@ import {
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { getBulkDeviceInsertionTrackScope } from '../agentReference/getBulkDeviceInsertionTrackScope';
-import { getDrumRoutingPromptScope } from '../agentReference/getDrumRoutingPromptScope';
+import { getDrumRoutingPromptScope } from '../workflowScopes/getDrumRoutingPromptScope';
 import { proposeNextScheduledBatch } from '../agentRequestOrchestration/proposeNextScheduledBatch';
 import { rebaseBulkSetSliceEvidence } from '../agentRequestOrchestration/rebaseBulkSetSliceEvidence';
 import { revalidateApprovedMatchSelectors } from '../agentRequestOrchestration/revalidateApprovedMatchSelectors';
@@ -216,44 +215,6 @@ beforeEach(() => {
 
 afterEach(() => {
     resolverSpy.mockReset();
-});
-
-describe('bulk device insertion scope', () => {
-    const context = createContext([
-        createTrack('track-bass-di', 'Bass DI'),
-        createTrack('track-bass-frozen', 'Bass Frozen', { frozen: true }),
-        createTrack('track-guitar', 'Guitar'),
-    ]);
-
-    it('takes its unfrozen targets and its frozen exclusions from the shared selector resolver', () => {
-        const scope = getBulkDeviceInsertionTrackScope('Add EQ to every bass track', context);
-
-        expect(scope).toEqual({
-            targetIds: ['track-bass-di'],
-            anchors: [],
-            excludedFrozenTrackIds: ['track-bass-frozen'],
-        });
-        expect(
-            resolvedSelectorsMatching('track', { all: [{ nameIncludes: 'bass' }, { isFrozen: false }] })
-        ).toHaveLength(1);
-        expect(
-            resolvedSelectorsMatching('track', { all: [{ nameIncludes: 'bass' }, { isFrozen: true }] })
-        ).toHaveLength(1);
-    });
-
-    it('claims no scope when the shared resolver names no track', () => {
-        resolverSpy.mockReturnValue(resolverFoundNothing);
-
-        expect(getBulkDeviceInsertionTrackScope('Add EQ to every bass track', context)).toBeNull();
-    });
-
-    it('keeps a name that only contains the family out of the scope', () => {
-        const withBassoon = createContext([...context.tracks, createTrack('track-bassoon', 'Bassoon')]);
-
-        expect(getBulkDeviceInsertionTrackScope('Add EQ to every bass track', withBassoon)?.targetIds).toEqual([
-            'track-bass-di',
-        ]);
-    });
 });
 
 describe('drum routing scope', () => {

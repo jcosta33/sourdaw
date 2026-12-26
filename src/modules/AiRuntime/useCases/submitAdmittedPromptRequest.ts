@@ -19,7 +19,7 @@ import { describePlanningRejection } from '../transformers/describePlanningRejec
 import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
-import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
+import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
@@ -76,14 +76,12 @@ function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
 }
 
 function resolvePromptBarProtections(
-    planned: PlannedPromptActions,
-    prompt: string
+    planned: PlannedPromptActions
 ): { targetIds: string[]; names: Map<string, string> } {
     const protectedUnchanged = unionProtectedObjects(
         getApplicationProtectedObjects({
             actions: planned.result.actions,
             context: planned.context,
-            prompt,
             workflowCapabilityId: planned.result.workflowCapabilityId,
         }),
         planned.result.protectionFacts?.protectedUnchanged ?? []
@@ -465,7 +463,7 @@ export async function submitAdmittedPromptRequest(
         const actionLabels = planned.result.actions.map((action) =>
             describePlannedAction({ action, context: planned.context })
         );
-        const protections = resolvePromptBarProtections(planned, prompt);
+        const protections = resolvePromptBarProtections(planned);
         const compiled = compileAgentActionExecution({
             actions: planned.result.actions,
             metricGoalState: planned.result.metricGoalState,

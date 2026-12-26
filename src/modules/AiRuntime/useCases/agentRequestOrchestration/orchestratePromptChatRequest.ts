@@ -726,10 +726,6 @@ async function dispatchPromptPlan(input: {
             prompt: request.userText,
             refinedCardProtections,
         });
-        const groundingBasis =
-            result.groundingBasis === undefined
-                ? undefined
-                : { ...result.groundingBasis, protectedUnchanged: confirmationDescription.protectedUnchanged };
         const protectionFacts = unionProposalProtectionFacts(
             result.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
             refinement?.status === 'admitted'
@@ -821,14 +817,12 @@ async function dispatchPromptPlan(input: {
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
                 batchPosition: getBatchPosition(result.batchSchedule),
-                groundingBasis,
                 protectionFacts,
                 briefReadings:
                     result.briefReadings === undefined
                         ? undefined
                         : { ...result.briefReadings, trustCeiling: request.options?.trustCeiling ?? null },
                 plannedRunLines: result.plannedRunLines,
-                keptDirectionActionIndexes: result.keptDirectionActionIndexes,
                 workflowCapabilityId: result.workflowCapabilityId,
                 executionMode: result.executionMode,
                 group: commandGroup,

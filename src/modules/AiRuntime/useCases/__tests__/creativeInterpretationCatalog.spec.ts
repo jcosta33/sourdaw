@@ -3,10 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { projectContext } from '../../__tests__/trackRoutingDeviceFixture';
 import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../models/ProjectContext';
 import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { getExplicitClipProtection } from '../agentReference/getExplicitlyProtectedClips';
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 
 const clip = (id: string, name: string): ProjectContextClip => ({
@@ -93,15 +90,40 @@ function readOffer(prompt: string, context: ProjectContext) {
 }
 
 describe('prepareCreativeInterpretationCatalog', () => {
-    it('publishes Drums alone and retains the Bass prohibition even when Bass is selected', () => {
-        const prompt = 'Make Drums warmer; leave Bass alone';
+    it('publishes Drums and retains a structured ProductionBrief lock on Bass even when Bass is selected', () => {
+        const prompt = 'Make Drums warmer';
         const context = createContext({
             tracks: [track('drums', 'Drums'), track('bass', 'Bass')],
             selectedTrackId: 'bass',
+            productionBrief: {
+                schemaVersion: 1,
+                id: 'brief-1',
+                revision: 1,
+                vision: null,
+                references: [],
+                hardConstraints: [],
+                preferences: [],
+                sectionGoals: [],
+                locks: [
+                    {
+                        id: 'lock-bass',
+                        scope: { kind: 'track', trackId: 'bass' },
+                        statement: 'Keep Bass unchanged',
+                        createdAt: 1,
+                    },
+                ],
+                trackRoles: [],
+                decisions: [],
+                unresolvedQuestions: [],
+                sourceRunLinks: [],
+                supersedesBriefId: null,
+                supersededByBriefId: null,
+                createdAt: 1,
+                updatedAt: 1,
+            },
         });
         const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
 
-        expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual(['bass']);
         expect(catalog.targets.map((target) => target.objectIds)).toEqual([['drums']]);
         expect(catalog.constraints).toContainEqual(
             expect.objectContaining({ kind: 'protect-object', objectId: 'bass' })
@@ -135,203 +157,13 @@ describe('prepareCreativeInterpretationCatalog', () => {
         });
     });
 
-    it('keeps the bass out of the targets when the prohibition ends in please', () => {
-        const prompt = 'Make it warmer, do not touch the bass please';
-        const context: ProjectContext = {
-            ...projectContext,
-            tracks: [track('bass', 'Bass'), track('vocal', 'Vocal'), track('drums', 'Drums')],
-            selectedTrackId: 'vocal',
-        };
-        const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-
-        expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual(['bass']);
-        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['vocal']]);
-        expect(catalog.constraints).toContainEqual(
-            expect.objectContaining({ kind: 'protect-object', objectId: 'bass' })
-        );
-    });
-
     it.each([
-        { prompt: 'Make it warmer; leave Bass alone', selectedTrackId: null },
-        { prompt: 'Make Bass warmer; leave Bass alone', selectedTrackId: 'drums' },
+        { protectedControls: [], expectedActions: 1 },
+        { protectedControls: [{ trackId: 'vocal', operations: ['setTrackGain'] }], expectedActions: 0 },
     ])(
-        'does not turn a protected-only or forbidden explicit reference into a new target: $prompt',
-        ({ prompt, selectedTrackId }) => {
-            const context = createContext({
-                tracks: [track('drums', 'Drums'), track('bass', 'Bass')],
-                selectedTrackId,
-            });
-            const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-            expect(catalog.targets).toEqual([]);
-            expect(catalog.modes).not.toContain('edit');
-        }
-    );
-
-    it.each([null, 'bass'] as const)(
-        'does not recover a protected track or descendant from selected clip fallback (%s)',
-        (selectedTrackId) => {
-            const context = createContext({
-                tracks: [track('bass', 'Bass', [clip('verse', 'Verse')])],
-                selectedTrackId,
-                selectedClipId: 'verse',
-                selectedClipIds: ['verse'],
-            });
-            const catalog = prepareCreativeInterpretationCatalog({
-                prompt: 'Make this warmer; leave Bass alone',
-                context,
-                projectRevision: REVISION,
-            });
-            expect(catalog.targets).toEqual([]);
-            expect(catalog.creationSlots.some((slot) => slot.parentCandidateId?.startsWith('target-'))).toBe(false);
-        }
-    );
-
-    it.each([
-        { prompt: 'Make this warmer; leave selected clip unchanged', selectedClipIds: ['verse'] },
-        { prompt: 'Make these warmer; leave selected clips unchanged', selectedClipIds: ['verse', 'chorus'] },
-        { prompt: 'Make these warmer; leave "Verse" unchanged', selectedClipIds: ['verse', 'chorus'] },
-    ])(
-        'does not republish a protected clip, its inferred parent, or a narrowed clip set: $prompt',
-        ({ prompt, selectedClipIds }) => {
-            const context = createContext({
-                tracks: [track('keys', 'Keys', [clip('verse', 'Verse'), clip('chorus', 'Chorus')])],
-                selectedClipId: 'verse',
-                selectedClipIds,
-            });
-            const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-            expect(getExplicitClipProtection(prompt, context).clips.map((entry) => entry.id)).toContain('verse');
-            expect(catalog.targets).toEqual([]);
-            expect(catalog.constraints).toContainEqual(
-                expect.objectContaining({ kind: 'protect-object', objectId: 'verse' })
-            );
-            const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-            expect(answer.scopes).toContainEqual(expect.objectContaining({ objectIds: ['verse'] }));
-        }
-    );
-
-    it.each([
-        { prompt: 'Make Vocal warmer; keep Vocal fader unchanged', selectedTrackId: 'drums', targetId: 'vocal' },
-        { prompt: 'Make this warmer; keep Vocal fader unchanged', selectedTrackId: 'drums', targetId: 'drums' },
-        { prompt: 'Make this warmer; keep Vocal fader unchanged', selectedTrackId: 'vocal', targetId: 'vocal' },
-    ])(
-        'keeps control-only restrictions without treating their owner as a positive name or whole exclusion: $prompt/$selectedTrackId',
-        ({ prompt, selectedTrackId, targetId }) => {
-            const context = createContext({
-                tracks: [track('drums', 'Drums'), track('vocal', 'Vocal')],
-                selectedTrackId,
-            });
-            const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-            expect(catalog.targets.map((target) => target.objectIds)).toEqual([[targetId]]);
-            expect(catalog.constraints).not.toContainEqual(
-                expect.objectContaining({ kind: 'protect-object', objectId: 'vocal' })
-            );
-            expect(readExplicitProtections(prompt, context).protectedControls).toEqual([
-                { trackId: 'vocal', actionTypes: ['setTrackGain'] },
-            ]);
-        }
-    );
-
-    it.each([
-        ['Make Drums warmer; leave the Ghost track unchanged', ['Ghost']],
-        ['Make Drums warmer; leave the Ghost clip unchanged', ['Ghost']],
-        ['Make Drums warmer; leave "Ghost" unchanged', ['Ghost']],
-        ['Make Drums warmer; leave Bass alone', ['leave Bass alone']],
-        // A held-state word the explicit reader cannot read is refused, never dropped.
-        ['Make Drums warmer; keep the Overall Level locked', ['keep the Overall Level locked']],
-    ])('keeps unresolved or ambiguous protection from selecting another object: %s', (prompt, references) => {
-        const context = createContext({
-            tracks: [track('drums', 'Drums'), track('bass-a', 'Bass'), track('bass-b', 'Bass')],
-            selectedTrackId: 'drums',
-        });
-        const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-        expect(catalog.modes).toEqual(['unresolved']);
-        expect(catalog.targets).toEqual([]);
-        expect(catalog.unresolvedExplicitReferences).toEqual(references);
-    });
-
-    it('retains positive named clips and UTF16 references outside resolved protection clauses', () => {
-        const context = createContext({
-            tracks: [track('drums', '🥁 Drums', [clip('phrase', 'Lead Phrase')]), track('bass', 'Bass')],
-            selectedTrackId: 'bass',
-        });
-        const catalog = prepareCreativeInterpretationCatalog({
-            prompt: 'Make "🥁 Drums" and "Lead Phrase" warmer; leave Bass alone',
-            context,
-            projectRevision: REVISION,
-        });
-        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['drums'], ['phrase']]);
-    });
-
-    it('does not replace an ambiguous protected clip name with an unrelated selection', () => {
-        const context = createContext({
-            tracks: [
-                track('drums', 'Drums'),
-                track('keys', 'Keys', [clip('verse-a', 'Verse')]),
-                track('piano', 'Piano', [clip('verse-b', 'Verse')]),
-            ],
-            selectedTrackId: 'drums',
-        });
-        const catalog = prepareCreativeInterpretationCatalog({
-            prompt: 'Make this warmer; leave "Verse" unchanged',
-            context,
-            projectRevision: REVISION,
-        });
-        expect(catalog.targets).toEqual([]);
-        expect(catalog.modes).toEqual(['unresolved']);
-        expect(catalog.unresolvedExplicitReferences.length).toBeGreaterThan(0);
-    });
-
-    it('keeps a genuine selected clip set protected even when its clips share a name', () => {
-        const context = createContext({
-            tracks: [
-                track('drums', 'Drums'),
-                track('keys', 'Keys', [clip('verse-a', 'Verse')]),
-                track('piano', 'Piano', [clip('verse-b', 'Verse')]),
-            ],
-            selectedTrackId: 'drums',
-            selectedClipId: 'verse-a',
-            selectedClipIds: ['verse-a', 'verse-b'],
-        });
-        const catalog = prepareCreativeInterpretationCatalog({
-            prompt: 'Make Drums warmer; leave selected clips unchanged',
-            context,
-            projectRevision: REVISION,
-        });
-        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['drums']]);
-        expect(catalog.unresolvedExplicitReferences).toEqual([]);
-        expect(
-            catalog.constraints
-                .filter((constraint) => constraint.kind === 'protect-object')
-                .map((constraint) => constraint.objectId)
-        ).toEqual(['verse-a', 'verse-b']);
-    });
-
-    it('does not infer rhythm-bus mutation subjects from project shape for the original whole-project request', () => {
-        const context = createContext({
-            tracks: [
-                track('drums', 'Drum Bus'),
-                track('bass', 'Bass Bus'),
-                track('vocal', 'Lead Vocal'),
-                track('master', 'Master'),
-            ],
-        });
-        const prompt =
-            'Make the second chorus hit harder without changing any lead-vocal state, the tempo map, or the master chain.';
-        const original = structuredClone(context);
-        const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
-        expect(readExplicitProtections(prompt, context).resolvedTrackClauses).toEqual([]);
-        expect(catalog.targets.flatMap((target) => target.objectIds)).not.toContain('drums');
-        expect(catalog.targets.flatMap((target) => target.objectIds)).not.toContain('bass');
-        expect(context).toEqual(original);
-    });
-
-    it.each([
-        { protection: '', expectedActions: 1 },
-        { protection: '; keep Vocal fader unchanged', expectedActions: 0 },
-    ])(
-        'keeps processing selectable while the actual fader restriction still blocks gain: $protection',
-        ({ protection, expectedActions }) => {
-            const prompt = `Make Vocal warmer${protection}`;
+        'keeps processing selectable while a structured fader restriction still blocks gain',
+        ({ protectedControls, expectedActions }) => {
+            const prompt = 'Make Vocal warmer';
             const context = createContext({ tracks: [track('vocal', 'Vocal')] });
             const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
             const admission = admitCreativeInterpretation({
@@ -355,10 +187,10 @@ describe('prepareCreativeInterpretationCatalog', () => {
             if (admission.status !== 'admitted') {
                 throw new Error('Expected catalog-bound processing admission.');
             }
-            const result = bridgeGroundedLlmToolCalls({
-                prompt,
+            const result = bridgeLlmCommandBatch({
                 context,
                 creativeAuthority: admission.authority,
+                protectionFacts: { protectedUnchanged: [], protectedControls },
                 calls: [{ name: 'setTrackGain', arguments: { trackId: 'vocal', gain: 0.7 } }],
             });
             expect(result.actions).toHaveLength(expectedActions);

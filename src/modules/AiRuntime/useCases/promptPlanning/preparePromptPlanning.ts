@@ -7,16 +7,16 @@ import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
-import { getArticulationTransferPromptScope } from '../agentReference/getArticulationTransferPromptScope';
-import { getBackingVocalPlatePromptScope } from '../agentReference/getBackingVocalPlatePromptScope';
-import { getBassProcessingCopyPromptScope } from '../agentReference/getBassProcessingCopyPromptScope';
-import { getDrumPreviewBranchesPromptScope } from '../agentReference/getDrumPreviewBranchesPromptScope';
-import { getDrumRenderComparisonPromptScope } from '../agentReference/getDrumRenderComparisonPromptScope';
-import { getDrumRoutingPromptScope } from '../agentReference/getDrumRoutingPromptScope';
-import { getMidiOverlapTransformPromptScope } from '../agentReference/getMidiOverlapTransformPromptScope';
-import { getSharedVocalFxBusesPromptScope } from '../agentReference/getSharedVocalFxBusesPromptScope';
-import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
-import { getSyncopatedArpeggioPromptScope } from '../agentReference/getSyncopatedArpeggioPromptScope';
+import { getArticulationTransferPromptScope } from '../workflowScopes/getArticulationTransferPromptScope';
+import { getBackingVocalPlatePromptScope } from '../workflowScopes/getBackingVocalPlatePromptScope';
+import { getBassProcessingCopyPromptScope } from '../workflowScopes/getBassProcessingCopyPromptScope';
+import { getDrumPreviewBranchesPromptScope } from '../workflowScopes/getDrumPreviewBranchesPromptScope';
+import { getDrumRenderComparisonPromptScope } from '../workflowScopes/getDrumRenderComparisonPromptScope';
+import { getDrumRoutingPromptScope } from '../workflowScopes/getDrumRoutingPromptScope';
+import { getMidiOverlapTransformPromptScope } from '../workflowScopes/getMidiOverlapTransformPromptScope';
+import { getSharedVocalFxBusesPromptScope } from '../workflowScopes/getSharedVocalFxBusesPromptScope';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
+import { getSyncopatedArpeggioPromptScope } from '../workflowScopes/getSyncopatedArpeggioPromptScope';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import {
     ANALYSIS_COMPARE_REFERENCE_TOOL_NAME,
@@ -96,7 +96,7 @@ function preparePromptScopes(input: PromptPlanningInput, readonly: boolean) {
         getArticulationTransferPromptScope(input.context, input.projectRevision)
     );
     const sidechainRoutingScope = readScopeUnlessReadonly(readonly, () =>
-        getSidechainRoutingPromptScope(input.prompt, input.context, input.projectRevision)
+        getSidechainRoutingPromptScope(input.context, input.projectRevision)
     );
     const sharedVocalFxBusesScope = readScopeUnlessReadonly(readonly, () =>
         getSharedVocalFxBusesPromptScope(input.context, input.projectRevision)

@@ -8,11 +8,7 @@ import { type IntentResult } from '../models/IntentResult';
 import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type PlanningOutcome } from '../models/PlanningOutcome';
 import { type PlanningRejectionEvidence } from '../models/PlanningRejectionEvidence';
-import {
-    type BoundRequestProtections,
-    type ProposalGroundingBasis,
-    type ProposalProtectionFacts,
-} from '../models/ProposalGroundingBasis';
+import { type BoundRequestProtections, type ProposalProtectionFacts } from '../models/ProposalGroundingBasis';
 import { type RetainedCompilation } from '../models/RetainedCompilation';
 import { type SemanticCommandListMatchSelectorRecord } from '../models/SemanticCommandList';
 import { type ThreadContext } from '../models/ThreadContext';
@@ -24,12 +20,8 @@ import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
 import { captureMidiNoteEditGuard } from './actionStateGuards/captureMidiNoteEditGuard';
 import { type MaterializeActionStateGuardsOptions } from './actionStateGuards/MaterializationState';
-import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmToolCalls';
-import { composeVerifiedProviderProposalScope } from './agentReference/composeVerifiedProviderProposalScope';
-import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
-import { readExplicitProtections } from './agentReference/readExplicitProtections';
-import { readMidiToneProtectionPrompt } from './agentReference/readMidiToneProtectionPrompt';
 import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from './bridgeLlmCommandBatch';
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { deriveMatchSelectorPredicates } from './deriveMatchSelectorPredicates';
@@ -39,11 +31,12 @@ import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
 import { promptPlanningResults } from './promptPlanning/promptPlanningResults';
-import { proposalCommandShape } from './proposalShape/proposalCommandShape';
-import { proposalGroundingBasis, unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { readPlanningMarkerSignatures } from './readPlanningMarkerSignatures';
 import { validateActions } from './validateActions';
 import { withProtectedTargets } from './withProtectedTargets';
+import { composeVerifiedProviderProposalScope } from './workflowScopes/composeVerifiedProviderProposalScope';
+import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 
 const { boundedProviderFragment } = promptPlanningResults;
 
@@ -61,41 +54,26 @@ type GroundCompiledCommandBatchInput = {
     musicalReadProof?: Parameters<typeof checkMidiNoteEditAuthority>[0]['proof'];
     thread?: ThreadContext | null;
     providerProposal: AgentRunProviderProposal | null;
-    /**
-     * The grounding of the pending card this batch refines. Undefined grounds the batch exactly as
-     * any request; it is applied only to an ordinary batch, because only an ordinary card carries one.
-     */
-    refinementBasis?: ProposalGroundingBasis;
-    /** Immutable restrictions on the pending card, including cards without an ordinary grounding witness. */
+    /** Immutable structured restrictions on the pending card being refined. */
     refinementProtections?: ProposalProtectionFacts;
     /** Resolved protections of this exact request when replaying a later scheduled slice. */
     requestProtections?: BoundRequestProtections;
     /**
      * The request's perceptual constraints as they were read when its run was planned. A later batch
-     * of an application-planned run is held to exactly these, never to a reading of the request
-     * against the project as it is when that batch is proposed.
+     * of an application-planned run is held to exactly these.
      */
     recordedConstraints?: PerceptualConstraintReading;
 };
 
-/** What grounding a refinement against its pending card's basis established. */
-type GroundedRefinement = {
-    protectedUnchanged: Array<{ id: string; name: string }>;
-    keptDirectionActionIndexes: number[];
-};
-
 type GroundedFields = {
-    nativeLiteralUses: ReturnType<typeof bridgeGroundedLlmToolCalls>['nativeLiteralUses'];
+    nativeLiteralUses: ReturnType<typeof bridgeLlmCommandBatch>['nativeLiteralUses'];
     actions: IntentResult['actions'];
     actionCommandGraph: IntentResult['actionCommandGraph'];
     requiresConfirmation: boolean;
     providerKnownTargetIds: string[] | undefined;
     matchSelectorPredicates: SemanticCommandListMatchSelectorRecord[];
     providerProposal: AgentRunProviderProposal | null;
-    /** What a later refinement of this batch's card inherits; only an ordinary batch carries one. */
-    groundingBasis: ProposalGroundingBasis | undefined;
     protectionFacts: ProposalProtectionFacts;
-    refinement: GroundedRefinement | undefined;
 };
 
 type GroundCompiledCommandBatchResult =
@@ -104,10 +82,9 @@ type GroundCompiledCommandBatchResult =
     | { status: 'empty' }
     | ({ status: 'grounded' } & GroundedFields);
 
-type Bridged = ReturnType<typeof bridgeGroundedLlmToolCalls>;
+type Bridged = ReturnType<typeof bridgeLlmCommandBatch>;
 type Guarded = Extract<ReturnType<typeof materializeActionStateGuards>, { status: 'accepted' }>;
 
-/** What the adopted compilations were compiled against, which the bridge checks against this batch. */
 function buildTransformProof(input: GroundCompiledCommandBatchInput) {
     if (input.selectedCompilations.length === 0) {
         return undefined;
@@ -119,65 +96,73 @@ function buildTransformProof(input: GroundCompiledCommandBatchInput) {
     };
 }
 
-/**
- * A batch the planner proposed as plain commands: no compiled list, adopted compilation, creative
- * authority or specialized workflow decided any of it, so each command stands on the request text.
- */
-function isOrdinaryBatch(input: GroundCompiledCommandBatchInput): boolean {
-    return (
-        input.compilerEvidence === undefined &&
-        input.selectedCompilations.length === 0 &&
-        input.transformCommands.length === 0 &&
-        input.creativeAuthority === undefined &&
-        input.workflowCapabilityId === undefined
-    );
+function resolveProtectedObjectNames(
+    ids: readonly string[],
+    context: ProjectContext
+): Array<{ id: string; name: string }> {
+    const namesById = new Map<string, string>();
+    for (const track of context.tracks) {
+        namesById.set(track.id, track.name);
+        for (const clip of track.clips) {
+            namesById.set(clip.id, clip.name);
+        }
+        for (const device of track.devices) {
+            namesById.set(device.id, `${track.name} ${device.name ?? device.type}`);
+        }
+    }
+    for (const layer of context.adjustmentLayers ?? []) {
+        namesById.set(layer.id, layer.name);
+    }
+    for (const lane of context.automationLanes ?? []) {
+        namesById.set(lane.id, lane.name);
+    }
+    return ids.map((id) => ({ id, name: namesById.get(id) ?? id }));
+}
+
+function readStructuredInputProtections(input: GroundCompiledCommandBatchInput): ProposalProtectionFacts {
+    const groups: ProposalProtectionFacts[] = [];
+    if (input.requestProtections !== undefined) {
+        groups.push(input.requestProtections.facts);
+    }
+    if (input.refinementProtections !== undefined) {
+        groups.push(input.refinementProtections);
+    }
+    const proposalProtectedIds = input.providerProposal?.scope.protectedTargetIds ?? [];
+    if (proposalProtectedIds.length > 0) {
+        groups.push({
+            protectedUnchanged: resolveProtectedObjectNames(proposalProtectedIds, input.context),
+            protectedControls: [],
+        });
+    }
+    return unionProposalProtectionFacts(...groups);
 }
 
 function bridgeCompiledCalls(
     input: GroundCompiledCommandBatchInput,
-    midiNoteEdit: MaterializeActionStateGuardsOptions['midiNoteEdit']
-): Bridged | Extract<GroundCompiledCommandBatchResult, { status: 'rejected' | 'clarify' }> {
+    midiNoteEdit: MaterializeActionStateGuardsOptions['midiNoteEdit'],
+    inputProtectionFacts: ProposalProtectionFacts
+): Bridged | Extract<GroundCompiledCommandBatchResult, { status: 'rejected' }> {
     const { markerSignatures, sectionSignatures } = readPlanningMarkerSignatures();
     const transformProof = buildTransformProof(input);
-    const bridgeInput: Parameters<typeof bridgeGroundedLlmToolCalls>[0] = {
+    const bridged = bridgeLlmCommandBatch({
         calls: input.toolCalls,
         context: input.context,
         markerSignatures,
         sectionSignatures,
-        prompt: input.prompt,
         compilerEvidence: input.compilerEvidence,
         transformProof,
         projectRevision: input.projectRevision,
         workflowCapabilityId: input.workflowCapabilityId,
         creativeAuthority: input.creativeAuthority,
         midiNoteEditClipId: midiNoteEdit?.clipId,
-        midiToneProtectionPrompt: getMidiToneProtectionPrompt(input, midiNoteEdit),
-        refinementBasis: isOrdinaryBatch(input) ? input.refinementBasis : undefined,
-        protectionFacts: readPriorProtectionFacts(input),
-    };
-    if (input.requestProtections !== undefined) {
-        bridgeInput.requestProtections = input.requestProtections;
-    }
-    const bridged = bridgeGroundedLlmToolCalls(bridgeInput);
-    if (bridged.clarification !== undefined) {
-        return {
-            status: 'clarify',
-            planningOutcome: {
-                kind: 'clarify',
-                reason: bridged.clarification.reason,
-                questions: [...bridged.clarification.questions],
-            },
-        };
-    }
+        protectionFacts: inputProtectionFacts,
+    });
     for (const rejected of bridged.rejections) {
         logger.warn(`[AI] Rejected tool call ${String(rejected.index)} (${rejected.name}): ${rejected.reason}`);
     }
 
     if (bridged.rejections.length > 0) {
         const reason = bridged.rejections.map((rejection) => `${rejection.name}: ${rejection.reason}`).join('; ');
-        // The correction gets one bounded, structured diagnostic for
-        // the first failing item: which command, what the app
-        // expects, and the provider's own rejected arguments.
         const firstRejection = bridged.rejections[0]!;
         const rejectedCall = input.toolCalls[firstRejection.index];
         const rejectionEvidence: PlanningRejectionEvidence = {
@@ -193,23 +178,6 @@ function bridgeCompiledCalls(
     return bridged;
 }
 
-function getMidiToneProtectionPrompt(
-    input: GroundCompiledCommandBatchInput,
-    edit: MaterializeActionStateGuardsOptions['midiNoteEdit']
-): string | undefined {
-    if (!edit || input.creativeAuthority?.editDimensions.some((dimension) => dimension !== 'midi-content')) {
-        return undefined;
-    }
-    return readMidiToneProtectionPrompt({
-        prompt: input.prompt,
-        context: input.context,
-        clipId: edit.clipId,
-        trackId: edit.guard.trackId,
-        thread: input.thread,
-    });
-}
-
-/** Runtime validation, batch-local identities, state guards and the production brief, in that order. */
 function bindBridgedActions(
     bridged: Bridged,
     context: ProjectContext,
@@ -237,8 +205,6 @@ function bindBridgedActions(
         syncopatedArpeggioScope: bridged.syncopatedArpeggioScope,
     });
     if (guarded.status === 'rejected' && guarded.questions !== undefined) {
-        // Two sections answer the request equally: the request is
-        // answerable, it only has to say which one it means.
         return {
             status: 'clarify',
             planningOutcome: { kind: 'clarify', reason: guarded.reason, questions: [...guarded.questions] },
@@ -254,7 +220,6 @@ function bindBridgedActions(
     return guarded;
 }
 
-/** A reading that states nothing is left off, so an unconstrained card's facts read as they always did. */
 function recordPerceptualConstraints(
     facts: ProposalProtectionFacts,
     reading: PerceptualConstraintReading
@@ -265,19 +230,41 @@ function recordPerceptualConstraints(
     return { ...facts, perceptualConstraints: reading };
 }
 
+function composeProtectionFacts(
+    input: GroundCompiledCommandBatchInput,
+    guarded: Guarded,
+    inputProtectionFacts: ProposalProtectionFacts
+): ProposalProtectionFacts {
+    if (input.requestProtections !== undefined) {
+        return unionProposalProtectionFacts(input.requestProtections.facts);
+    }
+    const applicationProtections = getApplicationProtectedObjects({
+        actions: guarded.actions,
+        context: input.context,
+        workflowCapabilityId: input.workflowCapabilityId,
+    });
+    return unionProposalProtectionFacts(inputProtectionFacts, {
+        protectedUnchanged: unionProtectedObjects(applicationProtections),
+        protectedControls: [],
+    });
+}
+
 function composeGroundedFields(
     input: GroundCompiledCommandBatchInput,
     bridged: Bridged,
     guarded: Guarded,
-    constraints: PerceptualConstraintReading
+    constraints: PerceptualConstraintReading,
+    inputProtectionFacts: ProposalProtectionFacts
 ): GroundedFields {
-    const protectionFacts = recordPerceptualConstraints(composeProtectionFacts(input, bridged, guarded), constraints);
+    const protectionFacts = recordPerceptualConstraints(
+        composeProtectionFacts(input, guarded, inputProtectionFacts),
+        constraints
+    );
     const verifiedProviderProposalScope = composeVerifiedProviderProposalScope({
         actions: guarded.actions,
         compilerEvidence: input.compilerEvidence,
         appOwnedTargetIds: input.transformCommands.length === 0 ? undefined : input.transformTargetIds,
         context: input.context,
-        prompt: input.prompt,
         workflowCapabilityId: input.workflowCapabilityId,
         requestProtectionFacts: input.requestProtections?.facts,
     });
@@ -327,134 +314,10 @@ function composeGroundedFields(
         providerKnownTargetIds: getProviderKnownTargetIds(input),
         matchSelectorPredicates,
         providerProposal: effectiveProviderProposal,
-        groundingBasis: composeGroundingBasis(input, bridged, guarded, protectionFacts),
         protectionFacts,
-        refinement: toGroundedRefinement(bridged),
     };
 }
 
-function toGroundedRefinement(bridged: Bridged): GroundedRefinement | undefined {
-    if (bridged.refinement === undefined) {
-        return undefined;
-    }
-    return {
-        protectedUnchanged: bridged.refinement.protectedObjects,
-        keptDirectionActionIndexes: bridged.refinement.keptDirectionActionIndexes,
-    };
-}
-
-/**
- * The basis the card for this batch carries, so a terse refinement of it can inherit its grounding.
- * Only an ordinary batch whose commands are the provider's calls one for one carries one: anything an
- * application route expanded, compiled or bound has no single request clause behind each command.
- * Every command must also name a target, the one thing a refinement pairs a call with it by: a card
- * holding a creation, a marker or section command or the tempo refines against its stored batch instead.
- */
-function composeGroundingBasis(
-    input: GroundCompiledCommandBatchInput,
-    bridged: Bridged,
-    guarded: Guarded,
-    protectionFacts: ProposalProtectionFacts
-): ProposalGroundingBasis | undefined {
-    const alignsWithCalls =
-        guarded.actions.length === input.toolCalls.length &&
-        guarded.actions.every((action, index) => action.type === input.toolCalls[index]?.name);
-    const everyCallTargets = input.toolCalls.every(
-        (call) => proposalCommandShape.targets(call.name, call.arguments).length > 0
-    );
-    if (
-        !isOrdinaryBatch(input) ||
-        bridged.actionCommandGraph !== undefined ||
-        (bridged.batchLocalActionIdentities?.length ?? 0) > 0 ||
-        !alignsWithCalls ||
-        !everyCallTargets
-    ) {
-        return undefined;
-    }
-    let basis: ProposalGroundingBasis;
-    if (input.refinementBasis !== undefined && bridged.refinement !== undefined) {
-        basis = proposalGroundingBasis.extend({
-            previous: input.refinementBasis,
-            prompt: input.prompt,
-            calls: input.toolCalls,
-            inheritedCommandIndexes: bridged.refinement.inheritedCommandIndexes,
-            protectedUnchanged: [],
-            protectedControls: [],
-        });
-    } else {
-        basis = proposalGroundingBasis.create({
-            prompt: input.prompt,
-            calls: input.toolCalls,
-            ...protectionFacts,
-        });
-    }
-    return {
-        ...basis,
-        protectedUnchanged: protectionFacts.protectedUnchanged,
-        protectedControls: protectionFacts.protectedControls,
-    };
-}
-
-function readControlFacts(
-    reading: ReturnType<typeof readExplicitProtections>
-): ProposalProtectionFacts['protectedControls'] {
-    return reading.protectedControls.map(({ trackId, actionTypes, exceptActionTypes }) => {
-        const control: ProposalProtectionFacts['protectedControls'][number] = { trackId, operations: actionTypes };
-        if (exceptActionTypes !== undefined) {
-            control.exceptOperations = exceptActionTypes;
-        }
-        return control;
-    });
-}
-
-/** Old cards may carry only a basis; its absent controls retain the established source replay fallback. */
-function readPriorProtectionFacts(input: GroundCompiledCommandBatchInput): ProposalProtectionFacts {
-    if (input.refinementProtections !== undefined) {
-        return unionProposalProtectionFacts(input.refinementProtections);
-    }
-    const basis = input.refinementBasis;
-    if (basis === undefined) {
-        return { protectedUnchanged: [], protectedControls: [] };
-    }
-    return unionProposalProtectionFacts({
-        protectedUnchanged: basis.protectedUnchanged,
-        protectedControls:
-            basis.protectedControls ??
-            basis.sources.flatMap((source) => readControlFacts(readExplicitProtections(source.text, input.context))),
-    });
-}
-
-/** Every route captures restrictions now, independently of whether its commands align to provider calls. */
-function composeProtectionFacts(
-    input: GroundCompiledCommandBatchInput,
-    bridged: Bridged,
-    guarded: Guarded
-): ProposalProtectionFacts {
-    if (input.requestProtections !== undefined) {
-        return unionProposalProtectionFacts(input.requestProtections.facts);
-    }
-    const readProtections = readExplicitProtections(input.prompt, input.context);
-    // The tracks and operations the request protects are recorded as they resolve now, so a later
-    // refinement never reads this request's selection phrases against a selection that has since moved.
-    // The application's protected objects already carry the selection and VCA tracks the reading keeps;
-    // the tracks it names are added here.
-    const promptProtections = unionProtectedObjects(
-        getApplicationProtectedObjects({
-            actions: guarded.actions,
-            context: input.context,
-            prompt: input.prompt,
-        }),
-        input.context.tracks
-            .filter((track) => readProtections.namedTrackIds.includes(track.id))
-            .map(({ id, name }) => ({ id, name }))
-    );
-    return unionProposalProtectionFacts(readPriorProtectionFacts(input), {
-        protectedUnchanged: unionProtectedObjects(promptProtections, bridged.refinement?.protectedObjects ?? []),
-        protectedControls: readControlFacts(readProtections),
-    });
-}
-
-/** The direct targets the compiled list and any adopted transform proved, or none without either. */
 function getProviderKnownTargetIds(input: GroundCompiledCommandBatchInput): string[] | undefined {
     if (input.compilerEvidence === undefined && input.transformCommands.length === 0) {
         return undefined;
@@ -472,7 +335,6 @@ function readCompiledMidiEditAuthority(input: GroundCompiledCommandBatchInput) {
         input.workflowCapabilityId !== undefined ||
         input.selectedCompilations.length > 0 ||
         input.transformCommands.length > 0 ||
-        input.refinementBasis !== undefined ||
         input.refinementProtections !== undefined
     ) {
         return null;
@@ -486,11 +348,9 @@ function readCompiledMidiEditAuthority(input: GroundCompiledCommandBatchInput) {
 }
 
 /**
- * Grounds one compiled command batch against a project snapshot: the bridge, runtime validation,
- * batch-local identities, state guards, the production brief, and the application-verified scope.
- * The planner grounds a provider's first batch through it, and a run grounds each later batch of a
- * schedule through it again at the revision that batch is proposed against, so every batch crosses
- * the same gates whichever turn produced it.
+ * Grounds one compiled command batch against a project snapshot: the deterministic command-batch
+ * bridge, runtime validation, batch-local identities, state guards, the production brief,
+ * perceptual constraints, and the application-verified scope.
  */
 export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInput): GroundCompiledCommandBatchResult {
     let midiNoteEdit: MaterializeActionStateGuardsOptions['midiNoteEdit'];
@@ -506,7 +366,8 @@ export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInpu
         }
         midiNoteEdit = { clipId: authority.clipId, guard };
     }
-    const bridged = bridgeCompiledCalls(input, midiNoteEdit);
+    const inputProtectionFacts = readStructuredInputProtections(input);
+    const bridged = bridgeCompiledCalls(input, midiNoteEdit, inputProtectionFacts);
     if ('status' in bridged) {
         return bridged;
     }
@@ -517,9 +378,6 @@ export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInpu
     if (guarded.status !== 'accepted') {
         return guarded;
     }
-    // Refused here, inside planning, so the provider can answer with a batch that leaves the
-    // excluded dimension alone; compilation refuses it again for every route that skips the loop.
-    // A refinement is held to the constraints its card recorded, whichever route grounds it.
     const constraints = unionPerceptualConstraintReadings(
         input.recordedConstraints,
         input.refinementProtections?.perceptualConstraints,
@@ -534,5 +392,5 @@ export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInpu
         logger.warn('[AI] Rejected LLM action batch because it edits a dimension the request excludes');
         return { status: 'rejected', rejectionReason: `Provider action rejected: ${excludedEdit.reason}` };
     }
-    return { status: 'grounded', ...composeGroundedFields(input, bridged, guarded, constraints) };
+    return { status: 'grounded', ...composeGroundedFields(input, bridged, guarded, constraints, inputProtectionFacts) };
 }

@@ -3,8 +3,6 @@ import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { escapeRegExp } from '../../transformers/escapeRegExp';
-import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { maskProjectObjectNames } from '../maskProjectObjectNames';
 import { maskTrackReferences } from '../maskTrackReferences';
 import { COMPARED_QUALITY_WORDS } from '../readComparedQualityWords';
@@ -286,25 +284,15 @@ function blankConstraintClauses(
     return next;
 }
 
-function blankProtectionClauses(masked: string, prompt: string, context: ProjectContext): string {
-    let next = masked;
-    for (const range of readExplicitProtections(prompt, context).resolvedTrackClauses) {
-        next = blankPreservingPolarity(next, range.start, range.end);
-    }
-    return next;
-}
-
 function maskPrompt(
     prompt: string,
     context: ProjectContext,
     perceptualConstraints: PerceptualConstraintReading | undefined
 ): string {
     const cleaned = prompt.replaceAll(CATALOG_PLACEHOLDER, ' ');
-    const quoted = scanPromptQuotedText(cleaned);
-    const tracked = quoted.complete ? maskTrackReferences(quoted.maskedText, context, ' ') : cleaned;
+    const tracked = maskTrackReferences(cleaned, context, ' ');
     const named = maskProjectObjectNames(tracked, context, CLAUSE_SEPARATOR);
-    const withoutConstraints = blankConstraintClauses(named, cleaned, perceptualConstraints);
-    return blankProtectionClauses(withoutConstraints, cleaned, context);
+    return blankConstraintClauses(named, cleaned, perceptualConstraints);
 }
 
 function splitSentenceChunks(sentence: string): Array<{ text: string; separator: string }> {

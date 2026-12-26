@@ -53,9 +53,7 @@ import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { getDeviceParameterPromptScope } from '../agentReference/getDeviceParameterPromptScope';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
-import { getProjectContext } from '../getProjectContext';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
 
 import {
@@ -590,21 +588,6 @@ describe('Bass DI compressor parameter prompt workflow', () => {
 
     it('grounds, confirms, atomically commits, receipts, undoes, and redoes only the requested parameters', async () => {
         const bassAmpBefore = structuredClone(getTrack('track-bass-amp'));
-        expect(getDeviceParameterPromptScope(PROMPT, getProjectContext())).toMatchObject({
-            assignments: [
-                { parameter: { id: 'comp-threshold', unit: 'dB', value: -24 }, value: -18 },
-                { parameter: { id: 'comp-ratio', unit: ':1', value: 2 }, value: 4 },
-            ],
-            device: { id: COMPRESSOR_ID, type: 'builtin-compressor' },
-            protectedParameters: [
-                { id: 'comp-attack', value: 12 },
-                { id: 'comp-release', value: 180 },
-                { id: 'comp-makeup', value: 3 },
-                // "makeup gain unchanged" names the Auto Makeup switch too.
-                { id: 'comp-auto-makeup', value: 0 },
-            ],
-            track: { id: 'track-bass-di', name: 'Bass DI' },
-        });
         await sendChatMessage(PROMPT);
 
         const providerRequests = vi.mocked(generateWebLlmCompletion).mock.calls.map(([, userMessage]) => userMessage);

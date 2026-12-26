@@ -44,7 +44,7 @@ import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getProjectContext } from '../getProjectContext';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
@@ -980,7 +980,7 @@ describe('bass compressor prompt workflow', () => {
             )
         ).toBe(true);
         const context = getProjectContext();
-        const unsolicited = bridgeGroundedLlmToolCalls({ calls: providerPlan, context, prompt });
+        const unsolicited = bridgeLlmCommandBatch({ calls: providerPlan, context });
         expect(unsolicited.rejections).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({ reason: expect.stringMatching(/anchor|afterDeviceId/iu) }),

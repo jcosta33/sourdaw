@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 
 const track = (id: string, name: string, kind: ProjectContextTrack['kind']): ProjectContextTrack => ({
@@ -110,10 +110,9 @@ describe('section gain lift admission on a vibe-shaped project', () => {
             throw new Error('Expected actual catalog-bound generic admission.');
         }
         const frozen = JSON.stringify(admitted.authority);
-        const result = bridgeGroundedLlmToolCalls({
+        const result = bridgeLlmCommandBatch({
             calls: liftCalls(['bus-drums', 'bus-bass']),
             context: vibeShapedContext,
-            prompt,
             creativeAuthority: admitted.authority,
             sectionSignatures: [{ name: 'Chorus Two', sectionId: 'section-chorus-two', startBeat: 56, endBeat: 72 }],
         });
@@ -126,10 +125,9 @@ describe('section gain lift admission on a vibe-shaped project', () => {
     });
 
     it('lets an ordinary device request reach grounding', () => {
-        const result = bridgeGroundedLlmToolCalls({
+        const result = bridgeLlmCommandBatch({
             calls: [{ name: 'addDevice', arguments: { trackId: 'track-lead-guitar', deviceType: 'Reverb' } }],
             context: vibeShapedContext,
-            prompt: 'add a reverb to the lead guitar',
         });
 
         expect(result.rejections).toEqual([]);
@@ -142,11 +140,10 @@ describe('section gain lift admission on a vibe-shaped project', () => {
     });
 
     it('grounds a bus gain lift whose request names both buses', () => {
-        const result = bridgeGroundedLlmToolCalls({
+        const result = bridgeLlmCommandBatch({
             calls: liftCalls(['bus-drums', 'bus-bass']),
             context: vibeShapedContext,
             sectionSignatures: [{ name: 'Chorus Two', sectionId: 'section-chorus-two', startBeat: 56, endBeat: 72 }],
-            prompt: 'Lift Drum Bus and Bass Bus by 1.5 dB in Chorus Two',
         });
 
         expect(result.rejections).toEqual([]);
@@ -155,11 +152,10 @@ describe('section gain lift admission on a vibe-shaped project', () => {
 
     // Each bus is its own call, so the provider's order is the batch's order and both still ground.
     it('grounds both lifts when the provider lists the buses in the other order', () => {
-        const result = bridgeGroundedLlmToolCalls({
+        const result = bridgeLlmCommandBatch({
             calls: liftCalls(['bus-bass', 'bus-drums']),
             context: vibeShapedContext,
             sectionSignatures: [{ name: 'Chorus Two', sectionId: 'section-chorus-two', startBeat: 56, endBeat: 72 }],
-            prompt: 'Lift Drum Bus and Bass Bus by 1.5 dB in Chorus Two',
         });
 
         expect(result.rejections).toEqual([]);
@@ -169,11 +165,10 @@ describe('section gain lift admission on a vibe-shaped project', () => {
     // The retired workflow admitted this lift from the project's shape whatever the request said;
     // a request stating the lift, its figure and its section but naming no bus now grounds no bus.
     it('refuses a bus gain lift whose request names no bus', () => {
-        const result = bridgeGroundedLlmToolCalls({
+        const result = bridgeLlmCommandBatch({
             calls: liftCalls(['bus-drums', 'bus-bass']),
             context: vibeShapedContext,
             sectionSignatures: [{ name: 'Chorus Two', sectionId: 'section-chorus-two', startBeat: 56, endBeat: 72 }],
-            prompt: 'Lift the rhythm section by 1.5 dB in Chorus Two',
         });
 
         expect(result.actions).toEqual([]);

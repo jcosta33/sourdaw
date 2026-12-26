@@ -6,7 +6,7 @@ import { type HostedProviderTurn } from '../../models/HostedTurnHistory';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { projectAnthropicStrictToolSchema } from '../../repositories/cloudLlm/cloudInference/projectAnthropicStrictToolSchema';
 import { projectOpenAiStrictToolSchema } from '../../repositories/cloudLlm/cloudInference/projectOpenAiStrictToolSchema';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { executeTransformCompile } from '../executeTransformCompile';
 import { getApplicationOwnedToolSchemas } from '../getApplicationOwnedToolSchemas';
@@ -28,8 +28,6 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 const CONTEXT: ProjectContext = {
@@ -170,8 +168,6 @@ describe('transform.compile planner tool', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(tryPresetMatch).mockReturnValue([]);
-        vi.mocked(tryParameterizedPath).mockReturnValue([]);
-        vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     });
 
     it('publishes the application-owned transform compiler to planning providers', () => {

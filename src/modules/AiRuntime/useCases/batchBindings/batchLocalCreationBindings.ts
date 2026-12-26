@@ -2,7 +2,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { type LlmActionRejection } from '../../transformers/llmActionBridge';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectName';
-import { normalizePromptText } from '../agentReference/groundingStrategies/normalizePromptText';
+import { normalizePromptText } from '../../transformers/normalizePromptText';
 
 import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
 import {

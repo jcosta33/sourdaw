@@ -17,10 +17,8 @@ export function describeChatConfirmation(input: {
         perceptualConstraints: result.protectionFacts?.perceptualConstraints,
         inheritedProtectedUnchanged: [
             refinedCardProtections,
-            result.refinementProtectedUnchanged ?? [],
-            result.groundingBasis?.protectedUnchanged ?? [],
             result.protectionFacts?.protectedUnchanged ?? [],
         ].flat(),
-        keptDirectionActionIndexes: result.keptDirectionActionIndexes ?? [],
+        keptDirectionActionIndexes: [],
     });
 }

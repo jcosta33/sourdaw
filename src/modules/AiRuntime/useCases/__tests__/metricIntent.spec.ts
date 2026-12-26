@@ -16,7 +16,7 @@ import {
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
 import { admitWorkflowMetricIntake } from '../admitWorkflowMetricIntake';
-import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 import { APPLICATION_OWNED_TOOL_LOOP_LIMITS, runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { buildAgentContext } from '../buildAgentContext';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
@@ -1159,7 +1159,7 @@ describe('finite workflow metric intake', () => {
         const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
         const catalog = prepareMetricIntentCatalog({ prompt, answer });
         const scopes = prepareWorkflowMetricScopes({
-            sidechain: getSidechainRoutingPromptScope(prompt, context, revision),
+            sidechain: getSidechainRoutingPromptScope(context, revision),
         });
         const schema = projectWorkflowMetricToolSchemas({
             schemas: [createWorkflowCapabilityToolSchema(WORKFLOW_CAPABILITY_IDS)],

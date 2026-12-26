@@ -7,7 +7,7 @@ import { guardReadonlyPlanningResult, READONLY_ANSWER_TOOL_NAMES } from '../../m
 import { type ToolCallResult } from '../../models/ToolCallResult';
 import { WORKFLOW_ACTION_TOOL_NAMES } from '../../models/WorkflowCapability';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchemas';
@@ -32,8 +32,6 @@ vi.mock('../../transformers/promptParser/parsing', async (original) => {
     return {
         ...actual,
         tryPresetMatch: vi.fn(actual.tryPresetMatch),
-        tryParameterizedPath: vi.fn(actual.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(actual.tryCompoundFastPath),
     };
 });
 
@@ -164,8 +162,6 @@ describe('application-selected Explain profile', () => {
             ]);
             expect((await parse(prompt)).planningOutcome.kind).toBe('answer');
             expect(tryPresetMatch).not.toHaveBeenCalled();
-            expect(tryParameterizedPath).not.toHaveBeenCalled();
-            expect(tryCompoundFastPath).not.toHaveBeenCalled();
             expect(vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[0]).not.toContain(
                 'End with command.batch.propose only'
             );

@@ -1,0 +1,82 @@
+import { type AppAction } from '#/utils/handlerContract';
+
+import { type AgentRunScope } from '../../models/AgentRun';
+import { type ProjectContext } from '../../models/ProjectContext';
+import { type ProposalProtectionFacts } from '../../models/ProposalGroundingBasis';
+import { type WorkflowCapabilityId } from '../../models/WorkflowCapability';
+import { type ArbitraryCommandListEvidence } from '../compileArbitraryCommandList';
+import { getPlannedActionTargetRanges } from '../getPlannedActionTargetRanges';
+
+import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
+import { getApplicationWorkflowScope } from './getApplicationWorkflowScope';
+import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
+
+function uniqueIds(ids: readonly string[]): string[] {
+    return [...new Set(ids)];
+}
+
+function addProtectedTargetIds(scope: AgentRunScope, protectedTargetIds: readonly string[]): void {
+    scope.protectedTargetIds = uniqueIds([...scope.protectedTargetIds, ...protectedTargetIds]);
+}
+
+/**
+ * Builds scope only from application-resolved command and workflow evidence. Target ranges always
+ * come from the commands this batch compiles, never from a capability restating them, so this scope
+ * and the compiled batch authority cannot describe different beat spans for the same run.
+ */
+export function composeVerifiedProviderProposalScope(input: {
+    actions: readonly AppAction[];
+    compilerEvidence: ArbitraryCommandListEvidence | undefined;
+    appOwnedTargetIds?: readonly string[];
+    context: ProjectContext;
+    requestProtectionFacts?: ProposalProtectionFacts;
+    workflowCapabilityId: WorkflowCapabilityId | undefined;
+}): AgentRunScope | undefined {
+    const targetRanges = getPlannedActionTargetRanges(input.actions);
+    const workflowScope = getApplicationWorkflowScope({ ...input, targetRanges });
+    if (workflowScope !== undefined) {
+        return workflowScope;
+    }
+    const applicationProtectedObjects =
+        input.requestProtectionFacts?.protectedUnchanged ??
+        getApplicationProtectedObjects({
+            actions: input.actions,
+            context: input.context,
+            workflowCapabilityId: input.workflowCapabilityId,
+        });
+    const applicationProtectedTargetIds = applicationProtectedObjects.map((object) => object.id);
+    const resolvedTargetIds = input.compilerEvidence?.providerKnownTargetIds;
+    if (resolvedTargetIds === undefined && input.appOwnedTargetIds === undefined) {
+        return undefined;
+    }
+
+    const targetIds: string[] = [];
+    if (resolvedTargetIds !== undefined) {
+        targetIds.push(...resolvedTargetIds);
+    }
+    if (input.appOwnedTargetIds !== undefined) {
+        targetIds.push(...input.appOwnedTargetIds);
+    }
+    const scope: AgentRunScope = {
+        targetIds: uniqueIds(targetIds),
+        targetRanges,
+        protectedTargetIds: applicationProtectedTargetIds,
+        protectedRanges: [],
+    };
+    if (
+        input.workflowCapabilityId === 'sidechain-routing' ||
+        input.actions.some((action) => action.type === 'addSidechainRoute')
+    ) {
+        const sidechainScope = getSidechainRoutingPromptScope(input.context);
+        if (sidechainScope.status === 'request') {
+            scope.targetIds = uniqueIds(
+                sidechainScope.routes.flatMap((route) => [route.targetTrackId, route.sourceTrackId, route.targetDeviceId])
+            );
+            addProtectedTargetIds(
+                scope,
+                sidechainScope.protectedTargets.map((target) => target.id)
+            );
+        }
+    }
+    return scope;
+}
