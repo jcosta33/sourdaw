@@ -990,7 +990,7 @@ function BrowserRail({
                         </Row>
                     </div>
                 ) : null}
-                <Grid gap={1.5} className="max-h-64 overflow-y-auto overscroll-contain">
+                <Grid gap={1.5} className="grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
                     {filteredPresets.length > 0 ? (
                         filteredPresets.map((preset) => (
                             <Button
@@ -1011,7 +1011,7 @@ function BrowserRail({
                                     replacePatch({ ...preset.patch, uiSection: patch.uiSection });
                                 }}
                             >
-                                <Row justify="between" wrap gap={1} className="w-full">
+                                <Row justify="start" wrap gap={1} className="w-full">
                                     <span className="text-compact font-medium wrap-anywhere text-text-primary">
                                         {preset.name}
                                     </span>
@@ -1028,7 +1028,7 @@ function BrowserRail({
                             </Button>
                         ))
                     ) : (
-                        <div className="rounded-[18px] border border-dashed border-white/10 bg-black/18 px-4 py-4 text-[13px] text-text-primary">
+                        <div className="col-span-full rounded-[18px] border border-dashed border-white/10 bg-black/18 px-4 py-4 text-[13px] text-text-primary">
                             Nothing matches that search. Clear it or try another tray.
                         </div>
                     )}
@@ -1386,7 +1386,7 @@ function ControlDeck({
                         defaultValue={5}
                     />
                 </Row>
-                <Stack gap={3} className="grinder-window min-w-0 max-w-full basis-[220px] px-3 py-3">
+                <Stack gap={3} className="grinder-window min-w-0 max-w-full grow basis-[260px] px-3 py-3">
                     <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-amber)]">
                         Voice switches
                     </div>
@@ -2104,6 +2104,19 @@ function AmpLineup({
     );
 }
 
+function SectionControls({ deviceId, patch, replacePatch, section }: Parameters<typeof ControlDeck>[0]): ReactElement {
+    return (
+        <div
+            className={
+                section === 'amp' ? 'grid min-w-0 gap-3 @4xl/grinder:grid-cols-2 @4xl/grinder:items-start' : 'contents'
+            }
+        >
+            <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
+            {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
+        </div>
+    );
+}
+
 export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const allInstances = useStore(grinderStore, {});
     const neuralLibraryHydrated = useStoreSelector(grinderNeuralLibraryStore, (library) => library?.hydrated ?? false);
@@ -2180,8 +2193,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                         setCategory={setCategory}
                     />
                 </div>
-                <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
-                {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
+                <SectionControls deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
                 <HeroStage deviceId={deviceId} patch={patch} section={section} />
                 <StatusStrip deviceId={deviceId} />
             </section>
