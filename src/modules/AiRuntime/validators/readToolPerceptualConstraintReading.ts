@@ -114,6 +114,24 @@ function normalizeUnsupported(value: unknown): Record<string, unknown> | null {
     };
 }
 
+function normalizeBoundedEntries(
+    value: unknown,
+    normalize: (entry: unknown) => Record<string, unknown> | null
+): Record<string, unknown>[] | null {
+    if (!Array.isArray(value) || value.length > PERCEPTUAL_CONSTRAINT_MAX_ITEMS) {
+        return null;
+    }
+    const entries: Record<string, unknown>[] = [];
+    for (const entry of value) {
+        const normalized = normalize(entry);
+        if (normalized === null) {
+            return null;
+        }
+        entries.push(normalized);
+    }
+    return entries;
+}
+
 /**
  * Validate and normalize a structured `constraints` tool argument at the tool boundary.
  * Absent (`undefined` or `null`) reads as an empty reading; malformed payloads return `null`.
@@ -125,29 +143,10 @@ export function readToolPerceptualConstraintReading(value: unknown): PerceptualC
     if (!isRecord(value) || !hasOnlyKeys(value, READING_KEYS)) {
         return null;
     }
-    if (
-        !Array.isArray(value.constraints) ||
-        !Array.isArray(value.unsupported) ||
-        value.constraints.length > PERCEPTUAL_CONSTRAINT_MAX_ITEMS ||
-        value.unsupported.length > PERCEPTUAL_CONSTRAINT_MAX_ITEMS
-    ) {
+    const constraints = normalizeBoundedEntries(value.constraints, normalizeConstraint);
+    const unsupported = normalizeBoundedEntries(value.unsupported, normalizeUnsupported);
+    if (constraints === null || unsupported === null) {
         return null;
-    }
-    const constraints: Record<string, unknown>[] = [];
-    for (const entry of value.constraints) {
-        const normalized = normalizeConstraint(entry);
-        if (normalized === null) {
-            return null;
-        }
-        constraints.push(normalized);
-    }
-    const unsupported: Record<string, unknown>[] = [];
-    for (const entry of value.unsupported) {
-        const normalized = normalizeUnsupported(entry);
-        if (normalized === null) {
-            return null;
-        }
-        unsupported.push(normalized);
     }
     return readPerceptualConstraintReading({ constraints, unsupported });
 }

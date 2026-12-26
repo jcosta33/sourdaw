@@ -454,6 +454,24 @@ function readBriefCandidate(refinement: ResolvedRefinement): BriefCandidate | nu
     return { briefCompilation: selectedBrief, mixIntent };
 }
 
+function rejectBriefProposalConstraints(input: BriefResolutionInput): IntentResult | null {
+    const { proposedConstraints } = input.refinement;
+    if (proposedConstraints.constraints.length === 0 && proposedConstraints.unsupported.length === 0) {
+        return null;
+    }
+    return createResolutionRejection({
+        prompt: input.run.input.prompt,
+        applicationToolReceiptFields: input.run.applicationToolReceiptFields,
+        creativeAuthorityFields: input.creativeAuthorityFields,
+        reason: 'Provider action rejected: pass perceptual constraints on brief.compile rather than command.batch.propose.',
+        rejectionEvidence: {
+            kind: 'constraint',
+            argumentPath: 'constraints',
+            reason: 'pass perceptual constraints on brief.compile rather than command.batch.propose.',
+        },
+    });
+}
+
 async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentResult | null> {
     const { run, refinement, metrics } = input;
     const authorityState = run.prepared.authorities;
@@ -467,21 +485,9 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
     if (run.input.chatHandOff === true) {
         return createChatHandOffResult(prompt, 'brief');
     }
-    if (
-        refinement.proposedConstraints.constraints.length > 0 ||
-        refinement.proposedConstraints.unsupported.length > 0
-    ) {
-        return createResolutionRejection({
-            prompt,
-            applicationToolReceiptFields: run.applicationToolReceiptFields,
-            creativeAuthorityFields: input.creativeAuthorityFields,
-            reason: 'Provider action rejected: pass perceptual constraints on brief.compile rather than command.batch.propose.',
-            rejectionEvidence: {
-                kind: 'constraint',
-                argumentPath: 'constraints',
-                reason: 'pass perceptual constraints on brief.compile rather than command.batch.propose.',
-            },
-        });
+    const constraintRejection = rejectBriefProposalConstraints(input);
+    if (constraintRejection !== null) {
+        return constraintRejection;
     }
     const brief = admitBriefProposal({
         authorityMode: authorityState.creativeAuthority?.mode,

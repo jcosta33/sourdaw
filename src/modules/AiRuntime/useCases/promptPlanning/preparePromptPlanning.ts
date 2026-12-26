@@ -350,6 +350,15 @@ function measurementCallForFrozenRange(
     return call;
 }
 
+function readInheritedPreviewConstraints(planningInput: PromptPlanningInput) {
+    const pendingId = planningInput.thread?.pendingProposal?.confirmationId;
+    const pendingConfirmation = pendingId === undefined ? null : getPendingActionConfirmation(pendingId);
+    if (pendingConfirmation?.status !== 'proposed') {
+        return undefined;
+    }
+    return pendingConfirmation.approvalSnapshot.protectionFacts?.perceptualConstraints;
+}
+
 async function executePromptMeasurement(input: {
     planningInput: PromptPlanningInput;
     projectRevision: string;
@@ -393,12 +402,7 @@ async function executePromptMeasurement(input: {
             admit: planningInput.onMeasurementAttempt,
         });
     }
-    const pendingId = planningInput.thread?.pendingProposal?.confirmationId;
-    const pendingConfirmation = pendingId === undefined ? null : getPendingActionConfirmation(pendingId);
-    const recordedConstraints =
-        pendingConfirmation?.status === 'proposed'
-            ? pendingConfirmation.approvalSnapshot.protectionFacts?.perceptualConstraints
-            : undefined;
+    const recordedConstraints = readInheritedPreviewConstraints(planningInput);
     return executeAnalysisMeasure({
         call: measurementCall,
         callId: callContext.callId,
