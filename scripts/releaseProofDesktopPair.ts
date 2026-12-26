@@ -48,8 +48,11 @@ export function readDesktopAppTree(
                 visit(absolute, path);
             } else if (before.isSymbolicLink()) {
                 const target = readlinkSync(absolute);
+                if (isAbsolute(target)) {
+                    throw new Error(`desktop tree contains an escaping link: ${path}`);
+                }
                 const resolved = realpathSync(absolute);
-                if (isAbsolute(target) || (resolved !== root && !resolved.startsWith(`${root}${sep}`))) {
+                if (resolved !== root && !resolved.startsWith(`${root}${sep}`)) {
                     throw new Error(`desktop tree contains an escaping link: ${path}`);
                 }
                 entries.push({ path, kind: 'link', target });

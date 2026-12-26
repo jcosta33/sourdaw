@@ -91,6 +91,7 @@ import {
     validateTrustedSystemInterpreter,
 } from '../releaseProof';
 import { mountDesktopDmg } from '../releaseProofDesktopPair';
+import { validateMachO, validatePackagedFuses } from '../releaseProofMacPayload';
 import { parseJsonWithUniqueKeys } from '../strictJson';
 
 const workspaceRoot = join(import.meta.dirname, '..', '..');
@@ -3592,7 +3593,10 @@ with open(early, "r+b", buffering=0) as file:
                     } else {
                         const link = join(app, 'Contents/Frameworks/Electron Framework.framework/Versions/Current');
                         rmSync(link);
-                        symlinkSync(change === 'escaped-link' ? '/Applications' : './A', link);
+                        symlinkSync(
+                            change === 'escaped-link' ? join(fixture.base, 'guaranteed-missing-target') : './A',
+                            link
+                        );
                     }
                     return inspect(volume);
                 });
@@ -3731,6 +3735,47 @@ with open(early, "r+b", buffering=0) as file:
         expect(desktopProof(value).artifactPath).toBe('desktop/Sourdaw-1.0.0-arm64-mac.zip');
         expect(() => readFileSync(join(fixture.candidate, 'desktop/contents'))).toThrow();
         expect(readFileSync(join(fixture.candidate, 'release-proof.json'), 'utf8')).toContain(fixture.revision);
+    });
+});
+
+describe('Mac payload descriptor admission', () => {
+    function rejectsWithoutReading(path: string) {
+        const input = {
+            readBuffer: () => {
+                throw new Error('unsafe payload reached read');
+            },
+            machLoadCommandBytes: 1024,
+            fuseWireBytes: 1024,
+            hashChunkBytes: 1024,
+        };
+        const errors: string[] = [];
+        validateMachO(path, 2, 'fixture', errors, input);
+        validatePackagedFuses(path, errors, input);
+        expect(errors).toEqual([
+            'fixture is not a valid thin arm64 Mach-O 2: file is missing',
+            'desktop Electron framework fuse wire is missing',
+        ]);
+    }
+
+    it.each(['symlink', 'directory'] as const)('refuses a %s without reading its bytes', (kind) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-payload-admission-'));
+        fixtureRoots.push(root);
+        const path = join(root, 'payload');
+        if (kind === 'symlink') {
+            write(join(root, 'target'), 'foreign payload');
+            symlinkSync('target', path);
+        } else {
+            mkdirSync(path);
+        }
+        rejectsWithoutReading(path);
+    });
+
+    it.runIf(process.platform !== 'win32')('refuses a FIFO without blocking or reading', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-payload-fifo-'));
+        fixtureRoots.push(root);
+        const path = join(root, 'payload');
+        execFileSync('/usr/bin/mkfifo', [path]);
+        rejectsWithoutReading(path);
     });
 });
 

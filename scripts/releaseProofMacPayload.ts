@@ -1,4 +1,4 @@
-import { closeSync, existsSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 
 import { findFuseMismatches } from './flipElectronFuses.ts';
 
@@ -36,11 +36,49 @@ function loadCommandError(bytes: Buffer): string | undefined {
     return offset === commandEnd ? undefined : 'load-command byte count does not match the header';
 }
 
+function openRegularPayload(path: string): { descriptor: number; size: number } | undefined {
+    if (
+        typeof constants.O_NOFOLLOW !== 'number' ||
+        constants.O_NOFOLLOW === 0 ||
+        typeof constants.O_NONBLOCK !== 'number' ||
+        constants.O_NONBLOCK === 0
+    ) {
+        throw new Error('Mac payload verification requires no-follow nonblocking file admission');
+    }
+    let descriptor: number;
+    try {
+        descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+        if (
+            error instanceof Error &&
+            'code' in error &&
+            (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ELOOP')
+        ) {
+            return undefined;
+        }
+        throw error;
+    }
+    let admitted = false;
+    try {
+        const metadata = fstatSync(descriptor);
+        if (!metadata.isFile()) {
+            return undefined;
+        }
+        admitted = true;
+        return { descriptor, size: metadata.size };
+    } finally {
+        if (!admitted) {
+            closeSync(descriptor);
+        }
+    }
+}
+
 function machOError(path: string, expectedFileType: number, input: MacPayloadInput): string | undefined {
-    if (!existsSync(path) || !lstatSync(path).isFile()) {
+    const file = openRegularPayload(path);
+    if (file === undefined) {
         return 'file is missing';
     }
-    const descriptor = openSync(path, 'r');
+    const { descriptor } = file;
     let bytes: Buffer;
     try {
         const header = input.readBuffer(descriptor, MACH_HEADER_64_SIZE, 0);
@@ -81,14 +119,14 @@ export function validateMachO(
 }
 
 export function validatePackagedFuses(path: string, errors: string[], input: MacPayloadInput): void {
-    if (!existsSync(path) || !lstatSync(path).isFile()) {
+    const file = openRegularPayload(path);
+    if (file === undefined) {
         errors.push('desktop Electron framework fuse wire is missing');
         return;
     }
-    const descriptor = openSync(path, 'r');
+    const { descriptor, size } = file;
     const sentinels: number[] = [];
     try {
-        const size = statSync(path).size;
         let position = 0;
         let carry = Buffer.alloc(0);
         while (position < size && sentinels.length < 2) {
