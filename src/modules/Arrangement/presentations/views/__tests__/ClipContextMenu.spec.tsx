@@ -1,5 +1,6 @@
-import { act, render as renderInDom, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react';
 import { type ReactElement } from 'react';
+
+import { act, render as renderInDom, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -219,7 +220,6 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
         shortcut,
         id,
         'aria-describedby': ariaDescribedBy,
-        'aria-description': ariaDescription,
         'data-slot': dataSlot,
         'data-state': dataState,
         onFocus,
@@ -234,7 +234,6 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
             disabled={disabled}
             id={id}
             aria-describedby={ariaDescribedBy}
-            aria-description={ariaDescription}
             data-shortcut={shortcut}
             data-slot={dataSlot}
             data-state={dataState}
@@ -407,9 +406,11 @@ describe('ClipContextMenu', () => {
         expect(exportItem).toHaveAccessibleName('Export as MIDI…');
         expect(exportItem).toHaveAccessibleDescription(disclosure);
         expect(exportItem).not.toHaveTextContent(disclosure);
-        screen.queryAllByText(disclosure).forEach((copy) => {
+        for (const copy of screen.queryAllByText(disclosure)) {
             expect(copy).not.toBeVisible();
-        });
+        }
+        const describedBy = (exportItem.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+        expect(describedBy).toHaveLength(1);
 
         fireEvent.pointerMove(exportItem, { pointerType: 'mouse' });
         await waitFor(() => {
