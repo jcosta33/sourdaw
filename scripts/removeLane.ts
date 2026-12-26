@@ -28,6 +28,7 @@ import {
     credentialShaped,
     folderIsAbsent,
     isCanonicalDirectory,
+    isExpectedReviewLaneName,
     isValidLaneIdentity,
     LaneSafetyRefusal,
     runningOperation,
@@ -143,23 +144,20 @@ function matchingWorktrees(target: string, worktrees: Worktree[]): Worktree[] {
     return worktrees.filter((worktree) => canonicalPath(worktree.path) === canonicalTarget);
 }
 
-export function isExpectedReviewLaneName(name: string): boolean {
-    return /^(?:review(?:[-_].*)?|.*[-_]review)$/i.test(name);
-}
+export { isExpectedReviewLaneName };
 
 export function isExpectedReviewLanePath(target: string, primaryRoot: string): boolean {
     const canonicalPrimaryRoot = canonicalPath(primaryRoot);
     const canonicalTarget = canonicalPath(target);
     const legacyRoot = canonicalPath(join(canonicalPrimaryRoot, '.agents', 'review-worktrees'));
     if (canonicalTarget !== legacyRoot && inside(legacyRoot, canonicalTarget)) {
-        return relative(legacyRoot, canonicalTarget).split('/').length === 1;
+        return relative(legacyRoot, canonicalTarget).split(sep).filter(Boolean).length === 1;
     }
     const agentWorktreesRoot = canonicalPath(join(canonicalPrimaryRoot, '.agents', 'worktrees'));
     if (canonicalTarget === agentWorktreesRoot || !inside(agentWorktreesRoot, canonicalTarget)) {
         return false;
     }
-    const rel = relative(agentWorktreesRoot, canonicalTarget).replaceAll('\\', '/');
-    const segments = rel.split('/').filter(Boolean);
+    const segments = relative(agentWorktreesRoot, canonicalTarget).split(sep).filter(Boolean);
     if (segments.length === 1) {
         return isExpectedReviewLaneName(segments[0]!);
     }
@@ -477,6 +475,47 @@ function validateBranchPullRequestOwnership(branch: string, head: string, reposi
     return { pullRequest: pullRequest.number, landedAt, supersededBy: replacement?.number, remoteHead };
 }
 
+function validateDetachedReviewPullRequestOwnership(
+    target: string,
+    head: string,
+    repository: string,
+    port: LaneRemovalPort
+): { pullRequest: number; landedAt: string } {
+    const queryPullRequests = port.commitPullRequests ?? port.pullRequests;
+    let candidates = queryPullRequests(head).filter((pr) => pr.headRefOid === head);
+    if (candidates.length === 0) {
+        refuse('detached review lane head ownership is unproven');
+    }
+    const lanePr = parseReviewLanePrNumber(basename(target));
+    if (lanePr !== undefined) {
+        candidates = candidates.filter((pr) => pr.number === lanePr);
+        if (candidates.length === 0) {
+            refuse(`PR head ${head} does not match lane PR #${lanePr}`);
+        }
+    }
+    if (candidates.length !== 1) {
+        refuse(`detached review lane head ${head} does not identify one pull request`);
+    }
+    const [pullRequest] = candidates;
+    if (pullRequest === undefined) {
+        refuse(`detached review lane head ${head} does not identify one pull request`);
+    }
+    if (pullRequest.headRepository?.toLowerCase() !== repository.toLowerCase()) {
+        refuse(`PR #${pullRequest.number} is foreign`);
+    }
+    const mergedAt = mergedTimestamp(pullRequest.mergedAt);
+    const merged = pullRequest.state === PR_STATE.MERGED && mergedAt !== null;
+    if (!merged) {
+        refuse(
+            pullRequest.state === PR_STATE.OPEN
+                ? `PR #${pullRequest.number} is still active`
+                : `PR #${pullRequest.number} is not merged`
+        );
+    }
+    assertMainMergeBase(pullRequest.number, pullRequest.baseRefName);
+    return { pullRequest: pullRequest.number, landedAt: mergedAt };
+}
+
 function validateOwnership(
     target: string,
     expected: Worktree,
@@ -519,48 +558,11 @@ function validateOwnership(
         if (root === undefined || !isExpectedReviewLanePath(target, root.path)) {
             refuse('worktree ownership is unknown');
         }
-        const queryPullRequests = port.commitPullRequests ?? port.pullRequests;
-        let candidates = queryPullRequests(expected.head).filter((pr) => pr.headRefOid === expected.head);
-        if (candidates.length === 0) {
-            refuse('detached review lane head ownership is unproven');
-        }
-        const lanePr = parseReviewLanePrNumber(basename(target));
-        if (lanePr !== undefined) {
-            candidates = candidates.filter((pr) => pr.number === lanePr);
-            if (candidates.length === 0) {
-                refuse(`PR head ${expected.head} does not match lane PR #${lanePr}`);
-            }
-        }
-        if (candidates.length !== 1) {
-            refuse(`detached review lane head ${expected.head} does not identify one pull request`);
-        }
-        const [pullRequest] = candidates;
-        if (pullRequest === undefined) {
-            refuse(`detached review lane head ${expected.head} does not identify one pull request`);
-        }
-        if (pullRequest.headRepository?.toLowerCase() !== repository.toLowerCase()) {
-            refuse(`PR #${pullRequest.number} is foreign`);
-        }
-        const mergedAt = mergedTimestamp(pullRequest.mergedAt);
-        const merged = pullRequest.state === PR_STATE.MERGED && mergedAt !== null;
-        if (!merged) {
-            refuse(
-                pullRequest.state === PR_STATE.OPEN
-                    ? `PR #${pullRequest.number} is still active`
-                    : `PR #${pullRequest.number} is not merged`
-            );
-        }
-        assertMainMergeBase(pullRequest.number, pullRequest.baseRefName);
+        const proof = validateDetachedReviewPullRequestOwnership(target, expected.head, repository, port);
         if (port.dirty(target) || port.active(target)) {
             refuse('worktree changed during removal');
         }
-        return {
-            head: current.head,
-            branch: null,
-            ignored: [...ignored].sort(),
-            pullRequest: pullRequest.number,
-            landedAt: mergedAt,
-        };
+        return { head: current.head, branch: null, ignored: [...ignored].sort(), ...proof };
     }
 
     const branch = expected.branch;
@@ -684,6 +686,7 @@ function restoreAuthorLock(target: string, lane: LocatedLane, port: LaneRemovalP
         survivor !== undefined &&
         survivor.head === lane.head &&
         survivor.branch === lane.branch &&
+        survivor.detached === lane.detached &&
         !survivor.locked &&
         customLaneStillBound(lane, worktrees) &&
         (expected === undefined || matchesSurvivorIdentity(survivor, expected, lane, port))
@@ -746,6 +749,8 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
             expected,
             validateBranchOwnership: (branch, head, repo) =>
                 validateBranchPullRequestOwnership(branch, head, repo, port),
+            validateDetachedReviewOwnership: (path, head, repo) =>
+                validateDetachedReviewPullRequestOwnership(path, head, repo, port),
         });
         return;
     }
@@ -766,19 +771,24 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
         assertLocalRemovalState(target, lane, port);
         assertExpectedIdentity(expected, lane, port);
         let preRemoval: PreRemovalOwnership | undefined;
-        if (authorLocked && !lane.detached && lane.branch !== undefined) {
+        if (
+            (authorLocked && !lane.detached && lane.branch !== undefined) ||
+            (lane.detached && lane.branch === undefined)
+        ) {
             preRemoval = port.ownership?.capture(target, lane, repository);
         }
         port.unlock(target);
         releaseOnFailure = false;
+        let removeAttempted = false;
         try {
             // Native, deliberately without --force: Git remains the last dirt/submodule gate.
             assertLocalRemovalState(target, lane, port);
             assertExpectedIdentity(expected, lane, port);
+            removeAttempted = true;
             port.remove(target);
         } catch (error) {
             const relocked = authorLocked ? restoreAuthorLock(target, lane, port, expected) : false;
-            preserveFailedRemoval(authorLocked && !relocked ? preRemoval : undefined, error, port, target);
+            preserveFailedRemoval(removeAttempted && !relocked ? preRemoval : undefined, error, port, target);
             throw error;
         }
         port.ownership?.clear(target);
@@ -1263,7 +1273,7 @@ function main(): number {
                     '       pnpm lane:strand <worktree-path> --reason "<why this lane is being abandoned>"',
                     '',
                     'Removes a spent agent worktree (clean, idle, unlocked or author-locked, holding one PR merged or superseded into main).',
-                    'If native removal drops registration while leaving an author-locked directory, retry pnpm lane:remove <path>.',
+                    'If native removal drops registration while leaving an author-locked branch lane or owned detached review lane behind, retry pnpm lane:remove <path>.',
                     '--strand pins unlanded work at refs/sourdaw/strands/<lane>, records a receipt under .agents/lane-strands/,',
                     'removes the worktree, and deletes the branch; differing heads for an existing receipt or ref are refused.',
                 ].join('\n')

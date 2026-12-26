@@ -4058,6 +4058,36 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             args: ['cargo:test', '--package', 'daw-dsp', 'some_filter'],
             expected: 5632 * 1024 ** 2,
         },
+        {
+            profile: 'focused' as const,
+            command: '/opt/homebrew/bin/pnpm',
+            args: ['test:e2e'],
+            expected: 8 * 1024 ** 3,
+        },
+        {
+            profile: 'focused' as const,
+            command: '/usr/local/bin/pnpm',
+            args: ['--config.verify-deps-before-run=false', 'run', 'typecheck:test'],
+            expected: 10240 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pnpm.cmd',
+            args: ['--filter', 'sourdaw', 'cargo:test', '--package', 'daw-dsp'],
+            expected: 5632 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: '/tmp/not-pnpm',
+            args: ['test:e2e'],
+            expected: 4 * 1024 ** 3,
+        },
+        {
+            profile: 'focused' as const,
+            command: './pnpm',
+            args: ['test:e2e'],
+            expected: 4 * 1024 ** 3,
+        },
     ])('resolves $profile/$command/$args to $expected bytes', ({ profile, command, args, expected }) => {
         expect(resolveDefaultMaxRssBytes({ profile, command, args })).toBe(expected);
     });
@@ -4154,6 +4184,77 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         }
     });
 
+    it('preserves and reserves measured script budgets for absolute pnpm launchers only', async () => {
+        const root = fixtureRoot('absolute-pnpm-budget');
+        try {
+            const pnpmShim = join(root, 'pnpm');
+            const notPnpmShim = join(root, 'not-pnpm');
+            writeFileSync(pnpmShim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+            writeFileSync(notPnpmShim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+            const observeReservation = (admissionRoot: string) => {
+                let memorySamples = 0;
+                let reservedRssBytes: number | undefined;
+                const memorySampler = () => {
+                    memorySamples += 1;
+                    if (memorySamples === 2) {
+                        const reservationsRoot = join(admissionRoot, 'sourdaw-validation.reservations');
+                        const reservation = readdirSync(reservationsRoot).find((name) => name.endsWith('.json'));
+                        if (reservation !== undefined) {
+                            const owner: unknown = JSON.parse(
+                                readFileSync(join(reservationsRoot, reservation), 'utf8')
+                            );
+                            if (
+                                typeof owner === 'object' &&
+                                owner !== null &&
+                                'reservedRssBytes' in owner &&
+                                typeof owner.reservedRssBytes === 'number'
+                            ) {
+                                reservedRssBytes = owner.reservedRssBytes;
+                            }
+                        }
+                    }
+                    return abundantMemoryBytes;
+                };
+                return { memorySampler, getReservedRssBytes: () => reservedRssBytes };
+            };
+
+            const pnpmAdmissionRoot = join(root, 'pnpm-admission');
+            mkdirSync(pnpmAdmissionRoot, { recursive: true });
+            const pnpmObservation = observeReservation(pnpmAdmissionRoot);
+            const pnpmResult = await runGuardedCommand({
+                command: pnpmShim,
+                args: ['typecheck'],
+                profile: 'focused',
+                cwd: root,
+                admissionRoot: pnpmAdmissionRoot,
+                storageRoot: join(pnpmAdmissionRoot, 'storage'),
+                memorySampler: pnpmObservation.memorySampler,
+            });
+            expect(pnpmResult.code).toBe(0);
+            expect(pnpmResult.maxRssBytes).toBe(4864 * 1024 ** 2);
+            expect(pnpmObservation.getReservedRssBytes()).toBe(4864 * 1024 ** 2);
+
+            const notPnpmAdmissionRoot = join(root, 'not-pnpm-admission');
+            mkdirSync(notPnpmAdmissionRoot, { recursive: true });
+            const notPnpmObservation = observeReservation(notPnpmAdmissionRoot);
+            const notPnpmResult = await runGuardedCommand({
+                command: notPnpmShim,
+                args: ['typecheck'],
+                profile: 'focused',
+                cwd: root,
+                admissionRoot: notPnpmAdmissionRoot,
+                storageRoot: join(notPnpmAdmissionRoot, 'storage'),
+                memorySampler: notPnpmObservation.memorySampler,
+            });
+            expect(notPnpmResult.code).toBe(0);
+            expect(notPnpmResult.maxRssBytes).toBe(4 * 1024 ** 3);
+            expect(notPnpmObservation.getReservedRssBytes()).toBe(4 * 1024 ** 3);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('reserves the resolved exec budget during memory admission', async () => {
         const root = fixtureRoot('exec-budget-reservation');
         try {
@@ -4228,6 +4329,84 @@ describe('pnpmScriptName', () => {
         { command: 'pnpm', args: ['--filter', 'sourdaw'], expected: undefined },
         { command: 'pnpm', args: ['--'], expected: undefined },
         { command: 'node', args: ['--config.foo=bar', 'typecheck:test'], expected: undefined },
+        // POSIX absolute launchers
+        { command: '/opt/homebrew/bin/pnpm', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '/usr/local/bin/pnpm', args: ['run', 'typecheck:test'], expected: 'typecheck:test' },
+        {
+            command: '/usr/local/bin/pnpm',
+            args: ['--config.verify-deps-before-run=false', 'run', 'typecheck:test'],
+            expected: 'typecheck:test',
+        },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--filter', 'sourdaw', 'test:e2e'], expected: 'test:e2e' },
+        {
+            command: '/Volumes/Development/sourdaw/node_modules/.bin/pnpm',
+            args: ['-F', 'sourdaw', '--silent', 'cargo:test'],
+            expected: 'cargo:test',
+        },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--dir', '/tmp', 'exec', 'eslint'], expected: 'exec' },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--filter-prod=sourdaw', 'lint'], expected: 'lint' },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--silent'], expected: undefined },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--'], expected: undefined },
+        // Windows absolute launchers
+        { command: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pnpm.cmd', args: ['test:e2e'], expected: 'test:e2e' },
+        {
+            command: 'C:\\Program Files\\nodejs\\PNPM.CMD',
+            args: ['--config.verify-deps-before-run=false', 'run', 'typecheck:test'],
+            expected: 'typecheck:test',
+        },
+        { command: 'C:/tools/pnpm.exe', args: ['--filter', 'sourdaw', 'cargo:test'], expected: 'cargo:test' },
+        {
+            command: 'C:\\Users\\dev\\AppData\\Local\\pnpm\\pnpm',
+            args: ['run', 'deps:validate'],
+            expected: 'deps:validate',
+        },
+        { command: '\\\\server\\share\\tools\\pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\server\\share\\pnpm.cmd', args: ['lint'], expected: 'lint' },
+        // Negative controls
+        { command: './pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '../bin/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: 'bin/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: 'node_modules/.bin/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: 'C:pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: 'pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: 'pnpm.exe', args: ['test:e2e'], expected: undefined },
+        { command: '/opt/homebrew/bin/pnpm/', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.cmd\\', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\share', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/not-pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/my-pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/pnpm-wrapper', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/pnpm.cjs', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/pnpm.sh', args: ['test:e2e'], expected: undefined },
+        { command: '/opt/homebrew/bin/PNPM', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.sh', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.bat', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.cjs', args: ['test:e2e'], expected: undefined },
+        // Windows forward-slash UNC and extended-length paths
+        { command: '//server/share/pnpm.cmd', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '//server/share/pnpm.exe', args: ['lint'], expected: 'lint' },
+        { command: '//server/share/pnpm', args: ['deps:validate'], expected: 'deps:validate' },
+        { command: '//?/C:/tools/pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\?\\C:\\tools\\pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\?\\UNC\\server\\share\\pnpm.cmd', args: ['lint'], expected: 'lint' },
+        { command: '//?/UNC/server/share/pnpm.exe', args: ['cargo:test'], expected: 'cargo:test' },
+        // Windows device, malformed UNC, and traversal negative controls
+        { command: '\\\\.\\pipe\\pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\pipe\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//./pipe/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\pipe\\pnpm.exe', args: ['test:e2e'], expected: undefined },
+        { command: '//?/pipe/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\C:\\tools\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//./C:/tools/pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\UNC\\server\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//?/UNC/server/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\UNC\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\..\\share\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\..\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\..\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\.\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\/server/share/pnpm.cmd', args: ['test:e2e'], expected: undefined },
     ])('resolves script name for $command with $args to $expected', ({ command, args, expected }) => {
         expect(pnpmScriptName(command, args)).toBe(expected);
     });

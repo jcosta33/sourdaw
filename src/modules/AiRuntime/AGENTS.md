@@ -17,6 +17,8 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 ## Invariants & Traps
 
+- **Freeze & deprecation notice ([ADR 0076](../../../.agents/decisions/0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md))**: Hand-rolled English prose parsing (`useCases/agentReference/` prose modules, `useCases/perceptualConstraints/` regex parsers, `transformers/promptParser/` NLP helpers) and multi-phase `applicationOwnedToolLoop.ts` supervision ceremony (mandatory intake/schema blanking, `disclosedCommandSchemas`, search-before-decline, closed-statement-only `answer.respond`, `heldTerminal` forced single-preview exit) are frozen and scheduled for retirement across PRs 2–5. Do not add new regex-parser or supervision-ceremony logic. Preserve non-NLP `$binding` creation, stem-import leases, proposal-shape helpers, `protectionFacts` on confirmation snapshots, `ProductionBrief.locks`, acoustic-verification core files, persisted codecs, and the unrelated `agentReferenceStore` / `agentReferenceMeasurement` subsystem.
+
 - AI actions must always compile to versioned `Command` envelopes and execute via `executeAppActionBatch` — direct store mutations from LLM runners bypass undo history and CRDT replication.
 - Cloud API keys and authentication tokens are local configuration only and must never be serialized into project documents or synced across collaboration channels.
 - Guarded agent execution modes require explicit user approval bindings before high-risk actions (file deletion, track deletion, destructive overwrite) are committed.

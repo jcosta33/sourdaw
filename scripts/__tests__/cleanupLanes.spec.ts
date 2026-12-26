@@ -2423,3 +2423,112 @@ describe('failed removal ownership retry in cleanupLanes (#5706)', () => {
         }
     );
 });
+
+describe('detached review-probe failed-removal retry in cleanupLanes (#5186)', () => {
+    function setupReviewProbe(f: ReturnType<typeof fixture>, locked: boolean) {
+        const probe = join(f.root, '.agents/review-worktrees/5091-probe');
+        mkdirSync(join(probe, '..'), { recursive: true });
+        f.git(['worktree', 'add', '--detach', probe, f.head]);
+        if (locked) {
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, probe]);
+        }
+        const resolvedProbe = realpathSync(probe);
+        const adminPath = realpathSync(join(f.root, '.git/worktrees/5091-probe'));
+        const probePr: PullRequest = {
+            ...f.pr,
+            number: 5091,
+            headRefOid: f.head,
+        };
+        const basePort: CleanupPort = {
+            ...f.port,
+            removal: {
+                ...f.port.removal,
+                commitPullRequests: () => [probePr],
+                pullRequests: (branchOrSha) => (branchOrSha === f.head ? [probePr] : [f.pr]),
+            },
+        };
+        return { probe: resolvedProbe, adminPath, basePort };
+    }
+
+    it.each([
+        ['unlocked', false],
+        ['author-locked', true],
+    ])('records honest pending status then removes an %s detached review probe on the next pass', (_label, locked) => {
+        const f = fixture();
+        try {
+            const { probe, adminPath, basePort } = setupReviewProbe(f, locked);
+            let first = true;
+            const failingPort: CleanupPort = {
+                ...basePort,
+                removal: {
+                    ...basePort.removal,
+                    remove: (path) => {
+                        if (path === probe && first) {
+                            first = false;
+                            rmSync(adminPath, { recursive: true, force: true });
+                            throw new Error('ENOTEMPTY: directory not empty');
+                        }
+                        basePort.removal.remove(path);
+                    },
+                },
+            };
+
+            const firstOutcomes = cleanupLanes(failingPort);
+            expect(firstOutcomes.find((o) => o.lane === probe)).toMatchObject({
+                status: 'pending',
+                reason: expect.stringContaining('ENOTEMPTY'),
+            });
+            expect(existsSync(probe)).toBe(true);
+            expect(basePort.removal.ownership?.hasPreserved(probe)).toBe(true);
+
+            f.advance();
+            const secondOutcomes = cleanupLanes(basePort);
+            expect(secondOutcomes.find((o) => o.lane === probe)?.status).toBe('removed');
+            expect(existsSync(probe)).toBe(false);
+            expect(basePort.removal.ownership?.hasPreserved(probe)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each(['dirtied', 'recreated'])(
+        'protects a %s detached review-probe remainder without checkpointing removal authority or tripping backoff',
+        (kind) => {
+            const f = fixture();
+            try {
+                const { probe, adminPath, basePort } = setupReviewProbe(f, false);
+                cleanupLanes(basePort, undefined, true);
+
+                const failingManualPort = {
+                    ...basePort.removal,
+                    remove: () => {
+                        rmSync(adminPath, { recursive: true, force: true });
+                        throw new Error('ENOTEMPTY: directory not empty');
+                    },
+                };
+                expect(() => removeLane(probe, failingManualPort)).toThrow('ENOTEMPTY: directory not empty');
+                const beforeRecord = readCleanupRecords(f.root).find((record) => record.identity.path === probe);
+                expect(beforeRecord?.removal).toBeUndefined();
+
+                if (kind === 'dirtied') {
+                    writeFileSync(join(probe, 'unexpected.txt'), 'new file\n');
+                } else {
+                    const backup = join(f.root, 'backup-probe');
+                    execFileSync('cp', ['-a', probe, backup]);
+                    rmSync(probe, { recursive: true, force: true });
+                    execFileSync('mv', [backup, probe]);
+                }
+
+                const outcomes = cleanupLanes(basePort);
+                expect(outcomes.find((o) => o.lane === probe)?.status).toBe('protected');
+                const afterRecord = readCleanupRecords(f.root).find((record) => record.identity.path === probe);
+                expect(afterRecord?.removal).toBeUndefined();
+                expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+                expect(existsSync(probe)).toBe(true);
+                expect(basePort.removal.ownership?.hasPreserved(probe)).toBe(true);
+            } finally {
+                f.dispose();
+            }
+        }
+    );
+});
