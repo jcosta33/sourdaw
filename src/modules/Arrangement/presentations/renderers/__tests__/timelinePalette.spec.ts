@@ -19,7 +19,7 @@ import {
     removeTimelineTestTokens,
 } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
-import { clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
+import { clipFade, type ClipInkVariant, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette, type TakeInk, type TimelineInk, type TimelinePalette } from '../timelinePalette';
 import { COMP_REGION_ALPHA, TAKE_NAME_INK } from '../timelineRows';
@@ -133,18 +133,33 @@ describe('liftSignalColor on the stock palettes', () => {
 
 const channels = (color: Rgba) => color.slice(0, 3).map((channel) => Math.round(channel * 255));
 
+/** The least contrast of the clip name on the unfaded bodies of `colors`. */
+function leastOnBodies(palette: TimelinePalette, colors: readonly string[], variant: ClipInkVariant): number {
+    return Math.min(
+        ...colors.flatMap((color) => {
+            const ink = palette.clipInk(color, variant);
+            return [ink.bodyTop, ink.bodyBottom].map((paint) => contrast(palette.clipName.rgba, paint.rgba));
+        })
+    );
+}
+
 describe('clip ink in the dark theme', () => {
     beforeEach(() => applyTheme('dark'));
 
     // The mockup's color-mix of the stored colour, at 40% and 27% on the body, 58% on the top edge
     // and 52% on the notes, each over its own ground.
     it('mixes a colour as the mockup does, also one outside sRGB', () => {
-        const ink = readTimelinePalette().clipInk('oklch(0.62 0.16 185)', 'rest');
+        // No lighter than the stock colours, or its body would be darkened.
+        const color = 'oklch(0.36 0.12 185)';
+        const mixed = (share: number, ground: string) =>
+            channels(clampRgba(mixOklab(parseCssColor(color)!, share, parseCssColor(ground)!)));
 
-        expect(channels(ink.bodyTop.rgba)).toEqual([8, 73, 65]);
-        expect(channels(ink.bodyBottom.rgba)).toEqual([16, 50, 45]);
-        expect(channels(ink.edge.rgba)).toEqual([0, 99, 88]);
-        expect(channels(ink.content.rgba)).toEqual([123, 195, 172]);
+        const ink = readTimelinePalette().clipInk(color, 'rest');
+
+        expect(channels(ink.bodyTop.rgba)).toEqual(mixed(0.4, '#171412'));
+        expect(channels(ink.bodyBottom.rgba)).toEqual(mixed(0.27, '#110f0e'));
+        expect(channels(ink.edge.rgba)).toEqual(mixed(0.58, '#171412'));
+        expect(channels(ink.content.rgba)).toEqual(mixed(0.52, '#f3e2c8'));
     });
 
     it.each(TRACK_COLOR_PALETTE)('mixes %s unlifted and unlimited', (color) => {
@@ -161,14 +176,15 @@ describe('clip ink in the dark theme', () => {
         }
     });
 
-    it('darkens a colour the name cannot be read on only as far as 4.5:1, and only on the body', () => {
+    it('darkens a lighter colour only as far as the hardest stock body, and only on the body', () => {
         const palette = readTimelinePalette();
+        const hardestStock = leastOnBodies(palette, OFFERED_COLOURS, 'selected');
 
         const ink = palette.clipInk('#ffffff', 'selected');
 
         const onBody = contrast(palette.clipName.rgba, ink.bodyTop.rgba);
-        expect(onBody).toBeGreaterThanOrEqual(4.5);
-        expect(onBody).toBeLessThan(4.6);
+        expect(onBody).toBeGreaterThanOrEqual(hardestStock);
+        expect(onBody).toBeLessThan(hardestStock + 0.1);
         expect(channels(ink.edge.rgba)).toEqual(
             channels(clampRgba(mixOklab([1, 1, 1, 1], 0.58, parseCssColor('#171412')!)))
         );
@@ -258,7 +274,7 @@ describe('clip ink in the light theme', () => {
 });
 
 describe('the body shares of each theme', () => {
-    const COLOUR = 'oklch(0.62 0.14 28)';
+    const COLOUR = 'oklch(0.38 0.08 28)';
     const LOOKS = {
         light: {
             grounds: ['#f5f1eb', '#e9e4dc'],
@@ -385,6 +401,43 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
         for (const ground of [lane, folderRow, folderLane]) {
             expect(contrast(textSecondary.rgba, ground.rgba)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(textTertiary.rgba, ground.rgba)).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+});
+
+/** Colours a clip can carry from an import or a saved project, lighter or darker than the stock ones. */
+const ANY_COLOURS = ['#ffffff', '#000000', '#ffff00', '#00ff00', '#eab308', '#22c55e', '#06b6d4'];
+
+describe.each(['dark', 'light'] as const)('clips of any colour in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+
+    // Dark only: on light paper a grey can be moved a hair past the stock bodies to stand off the lane.
+    it.runIf(theme === 'dark').each(ANY_COLOURS)('draws a %s clip no lighter than the hardest stock one', (color) => {
+        const palette = readTimelinePalette();
+
+        for (const variant of ['rest', 'selected', 'muted', 'mutedSelected'] as const) {
+            expect(leastOnBodies(palette, [color], variant), variant).toBeGreaterThanOrEqual(
+                leastOnBodies(palette, OFFERED_COLOURS, variant)
+            );
+        }
+    });
+
+    it.each(ANY_COLOURS)('keeps the name on a %s clip at 4.5:1, also over a short row’s waveform', (color) => {
+        const palette = readTimelinePalette();
+        const [red, green, blue, alpha] = palette.clipNameInk(true).rgba;
+        const { underName } = clipFade({ muted: true, ghost: false });
+
+        for (const variant of ['rest', 'selected', 'muted', 'mutedSelected'] as const) {
+            expect(leastOnBodies(palette, [color], variant), variant).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const variant of DIMMED_VARIANTS) {
+            const { content } = palette.clipInk(color, variant);
+            const grounds = dimmedBodies(palette, color, variant).flatMap((body) => [
+                body,
+                over(content.rgba, underName, body),
+            ]);
+            const ratios = grounds.map((ground) => contrast(over([red, green, blue, 1], alpha, ground), ground));
+            expect(Math.min(...ratios), variant).toBeGreaterThanOrEqual(4.5);
         }
     });
 });
@@ -539,10 +592,11 @@ describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) 
     beforeEach(() => applyTheme(theme));
 
     // A clip can carry a colour of its own, so a take of one track colour can lie on a clip of any other.
-    it('keeps the outlines at 3:1 and the names at 4.5:1 over a clip of every other offered colour', () => {
+    it('keeps the outlines at 3:1 and the names at 4.5:1 over a clip of any other colour', () => {
         const palette = readTimelinePalette();
         const comp = (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
-        const clips = OFFERED_COLOURS.map((color) => ({ color, grounds: clipGrounds(palette, color) }));
+        const clipColours = [...new Set([...OFFERED_COLOURS, ...ANY_COLOURS])];
+        const clips = clipColours.map((color) => ({ color, grounds: clipGrounds(palette, color) }));
         const worstLine = { ratio: Number.POSITIVE_INFINITY, pair: '' };
         const worstName = { ratio: Number.POSITIVE_INFINITY, pair: '' };
         const keepWorst = (worst: typeof worstLine, ratio: number, pair: string) => {
@@ -651,14 +705,12 @@ describe.each(['dark', 'light'] as const)('muted clips in the %s theme', (theme)
         );
     }
 
-    // In the dark theme the ink is held up by the lightest clips any colour can give, which leaves the
-    // stock bodies over the 4.85 they alone would ask for; the light theme is held by the stock ones.
-    it('dims the name about as far as stock and lightest bodies allow', () => {
+    it('dims the name about as far as the stock bodies allow', () => {
         const palette = readTimelinePalette();
         const lowest = Math.min(...nameRatios(palette, OFFERED_COLOURS));
 
         expect(lowest).toBeGreaterThanOrEqual(4.5);
-        expect(lowest).toBeLessThanOrEqual({ dark: 5.2, light: 4.9 }[theme]);
+        expect(lowest).toBeLessThanOrEqual(4.9);
         expect(palette.clipNameInk(false)).toBe(palette.clipName);
     });
 
