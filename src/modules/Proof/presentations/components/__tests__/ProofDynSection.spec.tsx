@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { DEFAULT_PATCH, type ProofPatchEdit } from '../../../models/ProofPatch';
@@ -96,4 +96,73 @@ describe('ProofDynSection', () => {
             true
         );
     });
+});
+
+it('shows each dynamics setting independently of gain reduction', () => {
+    const bands = DEFAULT_PATCH.dynBands.map((band, index) =>
+        index === 0 ? { ...band, threshold: -17.5, ratio: 1.2, attack: 13, release: 245 } : band
+    );
+    const patch = { ...DEFAULT_PATCH, dynBands: bands };
+    const { rerender } = render(
+        <ProofDynSection patch={patch} dynGr={[-3, 0, 0, 0]} gestureOwner={0} onPatchChange={vi.fn()} />
+    );
+    const group = screen.getByRole('group', { name: 'Dynamics Sub band' });
+    expect(within(group).getByText('-17.5 dB')).toBeVisible();
+    expect(within(group).getByText('1.2:1')).toBeVisible();
+    expect(within(group).getByText('13 ms')).toBeVisible();
+    expect(within(group).getByText('245 ms')).toBeVisible();
+    expect(within(group).getByText('GR -3.0 dB')).toBeVisible();
+    rerender(<ProofDynSection patch={patch} dynGr={[-6, 0, 0, 0]} gestureOwner={0} onPatchChange={vi.fn()} />);
+    expect(within(group).getByText('GR -6.0 dB')).toBeVisible();
+    expect(within(group).getByText('-17.5 dB')).toBeVisible();
+});
+
+it('retains a keyboard edit after patch rerender without changing another band', () => {
+    const onPatchChange = vi.fn<(edit: ProofPatchEdit) => void>();
+    const { rerender } = render(
+        <ProofDynSection patch={DEFAULT_PATCH} dynGr={[0, 0, 0, 0]} gestureOwner={0} onPatchChange={onPatchChange} />
+    );
+    const knob = screen.getByRole('slider', { name: 'Dynamics Sub threshold' });
+    fireEvent.keyDown(knob, { key: 'ArrowUp' });
+    fireEvent.blur(knob);
+    const edit = onPatchChange.mock.calls.at(-1)?.[0];
+    if (!edit || edit.key !== 'dynBands') {
+        throw new Error('Expected dynamics band edit');
+    }
+    expect(edit.value[1]).toEqual(DEFAULT_PATCH.dynBands[1]);
+    rerender(
+        <ProofDynSection
+            patch={{ ...DEFAULT_PATCH, dynBands: edit.value }}
+            dynGr={[0, 0, 0, 0]}
+            gestureOwner={0}
+            onPatchChange={onPatchChange}
+        />
+    );
+    expect(within(screen.getByRole('group', { name: 'Dynamics Sub band' })).getByText('-19.5 dB')).toBeVisible();
+});
+
+it('shows crossover changes at normal and fine precision', () => {
+    const patch = { ...DEFAULT_PATCH, dynCrossoverFreqs: [1000, 2000, 4000] as [number, number, number] };
+    const { rerender } = render(
+        <ProofDynSection patch={patch} dynGr={[0, 0, 0, 0]} gestureOwner={0} onPatchChange={vi.fn()} />
+    );
+    expect(screen.getByText('1000 Hz')).toBeVisible();
+    rerender(
+        <ProofDynSection
+            patch={{ ...patch, dynCrossoverFreqs: [1001, 2000, 4000] }}
+            dynGr={[0, 0, 0, 0]}
+            gestureOwner={0}
+            onPatchChange={vi.fn()}
+        />
+    );
+    expect(screen.getByText('1001 Hz')).toBeVisible();
+    rerender(
+        <ProofDynSection
+            patch={{ ...patch, dynCrossoverFreqs: [1000.1, 2000, 4000] }}
+            dynGr={[0, 0, 0, 0]}
+            gestureOwner={0}
+            onPatchChange={vi.fn()}
+        />
+    );
+    expect(screen.getByText('1000.1 Hz')).toBeVisible();
 });
