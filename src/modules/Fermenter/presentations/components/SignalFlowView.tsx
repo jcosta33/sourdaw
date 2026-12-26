@@ -8,16 +8,26 @@ import { type ReactElement } from 'react';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { getEditedLayerIndex, getRenderedLayerCount } from '../../models/FermenterLayerCount';
+import { getEditedLayerIndex, getRenderedLayerCount, layersMayDiffer } from '../../models/FermenterLayerCount';
 import { type FermenterPatch } from '../../models/FermenterPatch';
 
 import { SignalFlowCell } from './SignalFlowCell';
 import { layerStages, sharedStages, type SignalFlowDestination, type SignalFlowStage } from './signalFlowStages';
 import { CellWay, WAY_COLUMNS, WayLine } from './SignalFlowWay';
 
-/** Two columns from 236px of screen, four from 456px: 260 and 480 with the screen's margins. */
-const GRID =
-    'grid auto-rows-fr grid-cols-1 gap-[18px] @min-[14.75rem]/flow:grid-cols-2 @min-[28.5rem]/flow:grid-cols-4';
+/** Two columns from 236px of screen, four from 656px: 260 and 680 with the screen's margins. */
+const GRID = 'grid auto-rows-fr grid-cols-1 gap-[18px] @min-[14.75rem]/flow:grid-cols-2 @min-[41rem]/flow:grid-cols-4';
+
+/*
+ * All rows stand equally high. The layers grow by one share and the two rows of effects by two, each from the
+ * height it takes besides its cells: the layers' names and the gaps between their own rows, which are three, one
+ * or none with one, two or four columns. The effects have twice as many rows and one gap more.
+ */
+const ROW_GAPS = '[--flow-gaps:3] @min-[14.75rem]/flow:[--flow-gaps:1] @min-[41rem]/flow:[--flow-gaps:0]';
+const LAYERS_SHARE = 'grow basis-[calc(var(--flow-head)+var(--flow-gaps)*18px)]';
+const EFFECTS_SHARE = 'grow-[2] basis-[calc((var(--flow-gaps)*2+1)*18px)]';
+/** The height of the names, a line for each layer shown. */
+const HEADS = ['[--flow-head:24px]', '[--flow-head:48px]', '[--flow-head:72px]', '[--flow-head:96px]'];
 
 /** The chosen layer's cells are the first row; the effects fill the two below it. */
 const LAST_ROW = 2;
@@ -82,7 +92,7 @@ const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
     const summed = lines.length > 1;
 
     return (
-        <ol aria-label="Layers" className="flex grow flex-col">
+        <ol aria-label="Layers" className={cn('flex flex-col', ROW_GAPS, LAYERS_SHARE, HEADS[lines.length - 1])}>
             {lines.map((index, place) => {
                 const name = `Layer ${index + 1}`;
                 const sum = summed ? (
@@ -92,7 +102,7 @@ const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
                 if (index !== chosen) {
                     return (
                         <li key={name} className="relative flex h-6 shrink-0 items-center gap-2 text-screen-label">
-                            <span className="text-[11px]">{name}</span>
+                            <span className="pl-1.5 text-[11px]">{name}</span>
                             <WayLine className="static -mr-1.5 h-px grow" />
                             {sum}
                         </li>
@@ -101,12 +111,12 @@ const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
 
                 return (
                     <li key={name} aria-current={inUse ? 'true' : undefined} className="relative flex grow flex-col">
-                        <div className="flex h-6 shrink-0 items-start justify-between gap-3 text-[11px] leading-[14px]">
-                            <span className={inUse ? 'text-text-primary' : 'text-screen-label'}>
+                        <div className="flex min-h-6 shrink-0 flex-wrap items-start justify-between gap-x-3 text-[11px] leading-[14px]">
+                            <span className={cn('pl-1.5', inUse ? 'text-text-primary' : 'text-screen-label')}>
                                 {inUse ? name : `${chosenName}, not in use`}
                             </span>
-                            {layerCount > 1 || !inUse ? (
-                                <p className="truncate text-screen-label">
+                            {layersMayDiffer(patch.numLayers, patch.activeLayer) ? (
+                                <p className="pl-1.5 text-screen-label">
                                     Patch settings may differ from individual layers
                                 </p>
                             ) : null}
@@ -141,7 +151,12 @@ export const SignalFlowView = ({ patch, onOpen }: SignalFlowViewProps): ReactEle
         )}
     >
         <LayerLines patch={patch} onOpen={onOpen} />
-        {/* The layers grow by one share and these two rows by two, so all three rows stand equally high. */}
-        <Cells label="Shared effects" stages={sharedStages(patch)} firstRow={1} className="grow-[2]" onOpen={onOpen} />
+        <Cells
+            label="Shared effects"
+            stages={sharedStages(patch)}
+            firstRow={1}
+            className={cn(ROW_GAPS, EFFECTS_SHARE)}
+            onOpen={onOpen}
+        />
     </div>
 );

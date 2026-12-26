@@ -130,6 +130,14 @@ describe('drawEffectPicture', () => {
         expect(context.rect).toHaveBeenCalledWith(0, 42, 400, 166);
     });
 
+    it('draws between the margins it is given, in place of the bands for labels and axis', () => {
+        const { context } = recordingContext();
+
+        drawEffectPicture(context, SHAPES, { ...FRAME, margins: { top: 2, foot: 4 } });
+
+        expect(context.rect).toHaveBeenCalledWith(0, 2, 400, 222);
+    });
+
     it('draws a dot for each handle, whole at either edge', () => {
         const { context } = recordingContext();
         const handles = [

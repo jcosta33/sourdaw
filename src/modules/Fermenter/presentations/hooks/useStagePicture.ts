@@ -52,6 +52,8 @@ function drawStagePicture(context: CanvasRenderingContext2D, picture: StagePictu
             pixelRatio,
             plot,
             ...curve,
+            // A dot on the curve looks like a handle. Without a curve it is all the picture has to show.
+            dot: curve.levels ? null : curve.dot,
             stroke: accent,
             grid: 'transparent',
             fill,

@@ -44,8 +44,8 @@ export type FilterPicture = {
     plot: { top: number; bottom: number };
     /** Levels in dB, evenly spaced from the left edge to the right, or null where there is no curve. */
     levels: Float32Array | null;
-    /** The cutoff as a share of the width, and the level the dot stands at. */
-    dot: { share: number; level: number };
+    /** The cutoff as a share of the width, and the level the dot stands at, or null for no dot. */
+    dot: { share: number; level: number } | null;
     stroke: string;
     grid: string;
     fill: boolean;
@@ -138,6 +138,9 @@ export function drawFilterCurve(context: FilterPictureContext, picture: FilterPi
         drawCurve(context, levels, picture);
     }
 
+    if (!dot) {
+        return;
+    }
     // The dot stays on the picture where the level at the cutoff does not.
     const dotY = Math.min(plot.bottom, Math.max(plot.top, levelY(dot.level, plot)));
     context.beginPath();

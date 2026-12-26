@@ -62,11 +62,20 @@ describe('SignalFlowView', () => {
         });
 
         it.each([
-            [0, 'SVF'],
-            [1, 'Moog'],
-        ])('shows the Filter stage with the name of model %i', (filterModel, name) => {
-            renderFlow({ filterModel });
+            [0, 0, 'SVF Low pass'],
+            [0, 3, 'SVF Notch'],
+            [1, 3, 'Moog'],
+            [5, 1, 'SEM Low notch'],
+        ])('shows the Filter stage of model %i, type %i, as %s', (filterModel, filterMode, name) => {
+            renderFlow({ filterModel, filterMode });
             expect(stagePrinting('Filter', name)).toHaveAccessibleName(`Filter, ${name}, 5.0 kHz, resonance 1.0, open`);
+        });
+
+        it('says a filter that rings by itself is self-oscillating, in place of its resonance', () => {
+            renderFlow({ filterModel: 1, filterCutoff: 1000, filterResonance: 10 });
+
+            expect(stage('Filter')).toHaveAccessibleName('Filter, Moog, 1.0 kHz, self-oscillating, open');
+            expect(within(stage('Filter')).getByText('1.0 kHz, self-oscillating')).toBeInTheDocument();
         });
 
         it.each([
@@ -273,6 +282,8 @@ describe('SignalFlowView', () => {
             expect(button.tagName).toBe('BUTTON');
             expect(button).toHaveAttribute('type', 'button');
             expect(button).not.toHaveAttribute('tabindex');
+            // The key is as large as the cell it stands in.
+            expect(button).toHaveClass('size-full');
 
             fireEvent.click(button);
 
@@ -308,7 +319,7 @@ describe('SignalFlowView', () => {
             expect(lines).toHaveLength(9 + 6 + 1 + 2);
             for (const line of lines) {
                 expect(line).toHaveAttribute('aria-hidden', 'true');
-                expect(line).toHaveClass('pointer-events-none', 'hidden', '@min-[28.5rem]/flow:block');
+                expect(line).toHaveClass('pointer-events-none', 'hidden', '@min-[41rem]/flow:block');
                 expect(line).toBeEmptyDOMElement();
             }
         });
@@ -321,7 +332,64 @@ describe('SignalFlowView', () => {
                     'grid',
                     'grid-cols-1',
                     '@min-[14.75rem]/flow:grid-cols-2',
-                    '@min-[28.5rem]/flow:grid-cols-4'
+                    '@min-[41rem]/flow:grid-cols-4'
+                );
+            }
+        });
+
+        it.each([
+            [1, '[--flow-head:24px]'],
+            [2, '[--flow-head:48px]'],
+            [4, '[--flow-head:96px]'],
+        ])('shares the height so that rows stand equal over %i layers', (numLayers, head) => {
+            renderFlow({ numLayers });
+
+            // The layers grow from their names' height and their own row gaps, the effects from theirs.
+            expect(screen.getByRole('list', { name: 'Layers' })).toHaveClass(
+                'grow',
+                head,
+                'basis-[calc(var(--flow-head)+var(--flow-gaps)*18px)]'
+            );
+            expect(screen.getByRole('list', { name: 'Shared effects' })).toHaveClass(
+                'grow-[2]',
+                'basis-[calc((var(--flow-gaps)*2+1)*18px)]'
+            );
+        });
+
+        it('cuts no words: names, states, settings and the sentence wrap', () => {
+            renderFlow({ numLayers: 2 });
+            const group = screen.getByRole('group', { name: 'Signal flow' });
+
+            expect(group.querySelectorAll('.truncate, .whitespace-nowrap, .shrink-0 > .truncate')).toHaveLength(0);
+            expect(within(stage('Oscillator')).getByText('Oscillator').parentElement).toHaveClass('flex-wrap');
+            expect(screen.getByText('Patch settings may differ from individual layers').parentElement).toHaveClass(
+                'flex-wrap',
+                'min-h-6'
+            );
+        });
+
+        it('starts the layers’ names where the stages’ words start', () => {
+            renderFlow({ numLayers: 2 });
+
+            // A stage keeps 6px clear of its words on the left, and so does each name.
+            expect(stage('Oscillator')).toHaveClass('px-1.5');
+            for (const name of ['Layer 1', 'Layer 2']) {
+                expect(screen.getByText(name)).toHaveClass('pl-1.5');
+            }
+        });
+
+        it('stands on the screen', () => {
+            renderFlow();
+            expect(screen.getByRole('group', { name: 'Signal flow' })).toHaveClass('daw-screen');
+        });
+
+        it('lays the focus ring of forced colours on the stage’s own edge', () => {
+            renderFlow();
+
+            for (const button of screen.getAllByRole('button')) {
+                expect(button).toHaveClass(
+                    'forced-colors:focus-visible:outline-2',
+                    'forced-colors:focus-visible:-outline-offset-2'
                 );
             }
         });

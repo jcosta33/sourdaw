@@ -70,9 +70,11 @@ async function openSignalFlow(page: Page, theme: (typeof THEMES)[number] = 'dark
     await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
 }
 
-/** Stage words and layer names that are cut off or reach past the tab. */
+/** Stage words, names, states and settings, and layer names, that are cut off or reach past the tab. */
 async function cutText(page: Page): Promise<string[]> {
-    const texts = flow(page).locator('button > span, li > span:not([aria-hidden]), p');
+    const texts = flow(page).locator(
+        'button > span, button > span > span, li > div > span, li > span:not([aria-hidden]), p'
+    );
     await expect(texts.first()).toBeVisible();
     return texts.evaluateAll((elements) =>
         elements.flatMap((element) => {
@@ -88,6 +90,20 @@ async function cutText(page: Page): Promise<string[]> {
             return inside && whole ? [] : [element.textContent ?? ''];
         })
     );
+}
+
+/** How many colours stand, more than faintly, on a canvas. */
+async function drawnColours(canvas: Locator): Promise<number> {
+    return canvas.evaluate((element: HTMLCanvasElement) => {
+        const { data } = element.getContext('2d')!.getImageData(0, 0, element.width, element.height);
+        const colours = new Set<string>();
+        for (let pixel = 0; pixel < data.length; pixel += 4) {
+            if (data[pixel + 3]! > 127) {
+                colours.add(`${data[pixel]},${data[pixel + 1]},${data[pixel + 2]}`);
+            }
+        }
+        return colours.size;
+    });
 }
 
 /** Presses Tab until the named stage has the focus. */
@@ -127,6 +143,23 @@ test.describe('Fermenter Signal Flow tab', () => {
         expect(await cutText(page)).toEqual([]);
     });
 
+    for (const layers of [1, 4]) {
+        test(`cuts no words at any width with ${layers} layers`, async ({ page }) => {
+            await openSignalFlow(page);
+            await openAt(page, 1200, 656);
+            await fermenter(page).getByRole('tab', { name: 'Layers', exact: true }).click();
+            for (let count = 1; count < layers; count++) {
+                await fermenter(page).getByRole('button', { name: 'Add layer', exact: true }).click();
+            }
+            await fermenter(page).getByRole('tab', { name: 'Signal Flow', exact: true }).click();
+
+            for (const width of [1200, 656, 480, 320]) {
+                await openAt(page, width, 656);
+                expect(await cutText(page), `${width} wide`).toEqual([]);
+            }
+        });
+    }
+
     test('takes two columns at 320 wide, with no way drawn and nothing cut', async ({ page }) => {
         await openSignalFlow(page);
         await openAt(page, 320, 656);
@@ -164,7 +197,9 @@ test.describe('Fermenter Signal Flow tab', () => {
 
             await expect(flow(page)).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
             for (const name of ['Oscillator', 'Filter', 'Delay', 'EQ']) {
-                await expect(stage(page, name).locator('canvas')).toBeVisible();
+                const canvas = stage(page, name).locator('canvas');
+                await expect(canvas).toBeVisible();
+                await expect.poll(() => drawnColours(canvas), { message: name }).toBeGreaterThan(0);
             }
         });
     }

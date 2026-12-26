@@ -8,7 +8,7 @@ import { cn } from '#/utils/Styles/cn';
 
 export const WAY_COLUMNS = 4;
 
-const SHOWN = 'pointer-events-none absolute hidden @min-[28.5rem]/flow:block';
+const SHOWN = 'pointer-events-none absolute hidden @min-[41rem]/flow:block';
 // The way tells the order of the signal, so it has to be seen: the reference colour, not the grid's.
 const FILL = 'bg-screen-reference forced-colors:bg-[CanvasText]';
 const EDGE = 'border-screen-reference forced-colors:border-[CanvasText]';
