@@ -60,7 +60,7 @@ async function openAt(page: Page, width: number, height: number): Promise<void> 
 }
 
 async function open(page: Page, tab: string, theme: (typeof THEMES)[number]): Promise<void> {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await setupWorkspace(page, {
         localStorage: [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme } }) }],
     });

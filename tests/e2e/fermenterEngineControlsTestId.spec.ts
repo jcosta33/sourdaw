@@ -121,7 +121,7 @@ async function offBaseline(page: Page, middle: string): Promise<number[]> {
 test.describe("Fermenter engines' own controls", () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
-        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.setViewportSize({ width: 1440, height: 1000 });
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Fermenter' });

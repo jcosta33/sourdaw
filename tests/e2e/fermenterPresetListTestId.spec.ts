@@ -84,7 +84,7 @@ async function sizeWindow(page: Page, width: number, height: number): Promise<vo
 }
 
 async function openFermenter(page: Page, theme: (typeof THEMES)[number] = 'dark'): Promise<void> {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await setupWorkspace(page, {
         localStorage: [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme } }) }],
     });

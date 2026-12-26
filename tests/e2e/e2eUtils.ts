@@ -284,7 +284,8 @@ export async function open_browser_instrument({ page, instrument }: OpenBrowserI
 
 /**
  * Moves a device window to the top of its room with the title row's arrow keys. A window opens centred, so
- * until it is moved a resize from its foot stops short of the room's full height.
+ * until it is moved a resize from its foot stops short of the room's full height. In a 900px-tall viewport
+ * that room is 756px, so a 760px window also needs a taller viewport.
  */
 export async function raise_device_window(page: Page, device: string): Promise<void> {
     const move = page
