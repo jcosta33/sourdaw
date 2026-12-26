@@ -67,7 +67,8 @@ describe('LayerDisplay', () => {
         const sentence = screen.getByText('Patch settings may differ from individual layers');
 
         expect(sentence).toHaveClass('text-[11px]', 'text-text-tertiary');
-        expect(sentence).not.toHaveClass('truncate', 'whitespace-nowrap');
+        expect(sentence).not.toHaveClass('truncate');
+        expect(sentence).not.toHaveClass('whitespace-nowrap');
         expect(sentence.nextElementSibling).toBe(well(container));
         expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
