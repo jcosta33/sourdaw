@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getAppliedGrinderSnapshotIndex } from '../getAppliedGrinderSnapshotIndex';
+import { getAppliedGrinderSnapshotIndex } from '../GrinderAppliedSnapshot';
 import { DEFAULT_PATCH, type GrinderPatch, type GrinderSnapshot } from '../GrinderPatch';
 
 const clean: GrinderSnapshot = {
@@ -51,14 +51,15 @@ describe('getAppliedGrinderSnapshotIndex', () => {
     it('refuses ties, empty criteria, invalid controls and unresolved pedals', () => {
         expect(selected(patch({ gain: 3, snapshots: [clean, { ...clean, id: 'other' }] }))).toBeNull();
         expect(selected(patch({ snapshots: [clean, { ...drive, id: 'clean' }] }))).toBeNull();
-        for (const snapshot of [
+        const invalidSnapshots: GrinderSnapshot[] = [
             { ...clean, paramOverrides: {}, bypassStates: {} },
             { ...clean, paramOverrides: { gain: NaN } },
             { ...clean, paramOverrides: { activeSnapshot: 0 } },
             { ...clean, paramOverrides: { missing: 1 } },
             { ...clean, bypassStates: { missing: false } },
             { ...clean, bypassStates: { '': false } },
-        ]) {
+        ];
+        for (const snapshot of invalidSnapshots) {
             expect(selected(patch({ gain: 3, snapshots: [snapshot] }))).toBeNull();
         }
     });

@@ -671,8 +671,8 @@ describe('GrinderPanel', () => {
         if (!section) {
             throw new Error('Missing snapshot controls');
         }
-        const clean = within(section).getByRole('button', { name: 'Clean', exact: true });
-        const drive = within(section).getByRole('button', { name: 'Drive', exact: true });
+        const clean = within(section).getByRole('button', { name: /^Clean$/ });
+        const drive = within(section).getByRole('button', { name: /^Drive$/ });
         expect(clean).toHaveAttribute('aria-pressed', 'false');
         expect(drive).toHaveAttribute('aria-pressed', 'false');
         fireEvent.click(drive);
@@ -715,8 +715,8 @@ describe('GrinderPanel', () => {
         if (!snapshotSection) {
             throw new Error('Missing snapshot controls');
         }
-        const clean = within(snapshotSection).getByRole('button', { name: 'Clean', exact: true });
-        const drive = within(snapshotSection).getByRole('button', { name: 'Drive', exact: true });
+        const clean = within(snapshotSection).getByRole('button', { name: /^Clean$/ });
+        const drive = within(snapshotSection).getByRole('button', { name: /^Drive$/ });
         expect(clean).toHaveAttribute('aria-pressed', 'false');
         expect(drive).toHaveAttribute('aria-pressed', 'false');
         fireEvent.click(drive);

@@ -15,7 +15,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
-import { getAppliedGrinderSnapshotIndex } from '../../models/getAppliedGrinderSnapshotIndex';
+import { getAppliedGrinderSnapshotIndex } from '../../models/GrinderAppliedSnapshot';
 import {
     GRINDER_CAB_LIBRARY,
     GRINDER_NEURAL_LIBRARY,
