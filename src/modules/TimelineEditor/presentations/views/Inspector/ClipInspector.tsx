@@ -18,6 +18,7 @@ import { CLIP_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { type Clip, type FollowAction, type StretchMode } from '../../../models/TrackViewTypes';
 import { ControlHeader } from '../../components/Inspector/ControlHeader';
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
+import { InspectorBody } from '../../components/Inspector/InspectorBody';
 import { InspectorDetailHeader } from '../../components/Inspector/InspectorDetailHeader';
 import { useMeterInput } from '../../hooks/useMeterInput';
 
@@ -58,10 +59,11 @@ type ClipInspectorProps = {
     clip: Clip;
     trackId: string;
     trackName: string;
+    trackColor: string;
     onBack: () => void;
 };
 
-export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspectorProps): ReactElement => {
+export const ClipInspector = ({ clip, trackId, trackName, trackColor, onBack }: ClipInspectorProps): ReactElement => {
     const duration = clip.endBeat - clip.startBeat;
     const meter = useMeterInput();
     const [editingName, setEditingName] = useState(false);
@@ -73,6 +75,11 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
             renameClip(clip.id, trimmed);
         }
         setEditingName(false);
+    };
+
+    const startRename = (): void => {
+        setNameValue(clip.name);
+        setEditingName(true);
     };
 
     // Trim edits commit one undoable action per gesture, the same contract
@@ -194,7 +201,7 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
     };
 
     return (
-        <Stack gap={4} className="p-3">
+        <InspectorBody>
             <InspectorDetailHeader
                 title={
                     editingName ? (
@@ -215,25 +222,33 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
                                 }
                             }}
                             size="micro"
-                            className="w-full"
+                            className="-my-0.5 w-full"
                             aria-label={`Rename clip ${clip.name}`}
                             autoFocus
                         />
                     ) : (
-                        <h3
-                            className="cursor-pointer truncate text-xs font-medium text-foreground hover:underline"
-                            onDoubleClick={() => {
-                                setNameValue(clip.name);
-                                setEditingName(true);
+                        <Button
+                            variant="bare"
+                            size="bare"
+                            className="-my-1 h-7 w-full justify-start rounded-micro text-base leading-5 text-text-primary"
+                            onDoubleClick={startRename}
+                            onClick={(event) => {
+                                // Enter and Space click with no pointer detail; a mouse renames on double-click.
+                                if (event.detail === 0) {
+                                    startRename();
+                                }
                             }}
                             title="Double-click to rename"
                         >
-                            {clip.name}
-                        </h3>
+                            <span className="truncate">{clip.name}</span>
+                        </Button>
                     )
                 }
                 onBack={onBack}
                 backLabel="Back to track"
+                parentName={trackName}
+                color={trackColor}
+                kind={clip.type === 'audio' ? 'Audio clip' : 'MIDI clip'}
             />
             <section>
                 <DawHeaderBand compact placement="inPanel" title="Position" />
@@ -589,6 +604,6 @@ export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspecto
                     <ClipMidiAiSection clip={clip} />
                 </>
             ) : null}
-        </Stack>
+        </InspectorBody>
     );
 };

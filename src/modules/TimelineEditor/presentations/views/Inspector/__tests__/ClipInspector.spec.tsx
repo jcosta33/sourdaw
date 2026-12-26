@@ -267,6 +267,7 @@ describe('ClipInspector', () => {
         },
         trackId: 'track-1',
         trackName: 'Lead Synth',
+        trackColor: 'oklch(0.56 0.17 350)',
         onBack: vi.fn(),
     };
 
@@ -303,6 +304,15 @@ describe('ClipInspector', () => {
         render(<ClipInspector {...defaultProps} />);
         fireEvent.click(screen.getByText('Back to track'));
         expect(defaultProps.onBack).toHaveBeenCalled();
+    });
+
+    it('opens the rename field from the title by keyboard, not by a single pointer click', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const title = screen.getByRole('button', { name: 'Test Audio' });
+        fireEvent.click(title, { detail: 1 });
+        expect(screen.queryByLabelText('Rename clip Test Audio')).not.toBeInTheDocument();
+        fireEvent.click(title, { detail: 0 });
+        expect(screen.getByLabelText('Rename clip Test Audio')).toHaveValue('Test Audio');
     });
 
     it('should render Position section', () => {

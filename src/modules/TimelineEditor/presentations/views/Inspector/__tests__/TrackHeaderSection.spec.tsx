@@ -133,10 +133,11 @@ describe('TrackHeaderSection', () => {
         vi.clearAllMocks();
     });
 
-    it('should return null for master track', () => {
-        const masterTrack = { ...mockTrack, kind: 'master' as const };
-        const { container } = render(<TrackHeaderSection track={masterTrack} />);
-        expect(container.firstChild).toBeNull();
+    it('titles the master track with no rename, freeze or colour control', () => {
+        const masterTrack = { ...mockTrack, name: 'Master', kind: 'master' as const };
+        render(<TrackHeaderSection track={masterTrack} />);
+        expect(screen.getByRole('heading', { name: 'Master' })).toBeInTheDocument();
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('should render without crashing', () => {
@@ -168,19 +169,16 @@ describe('TrackHeaderSection', () => {
         const nameInput = screen.getByRole('textbox', { name: 'Track name for Test Track' });
         expect(nameInput).toHaveAccessibleName('Track name for Test Track');
         expect(nameInput).toHaveValue('Test Track');
-        expect(screen.getByText('Name')).toBeInTheDocument();
 
         fireEvent.change(nameInput, { target: { value: 'Renamed Track' } });
         const editedInput = screen.getByRole('textbox', { name: 'Track name for Test Track' });
         expect(editedInput).toHaveAccessibleName('Track name for Test Track');
         expect(editedInput).toHaveValue('Renamed Track');
-        expect(screen.getByText('Name')).toBeInTheDocument();
     });
 
-    it('should show track kind', () => {
+    it('shows no kind beside an audio track name', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.getByText('Kind:')).toBeInTheDocument();
-        expect(screen.getByText('audio')).toBeInTheDocument();
+        expect(screen.queryByText('Audio')).not.toBeInTheDocument();
     });
 
     it('should render freeze button', () => {
@@ -198,6 +196,19 @@ describe('TrackHeaderSection', () => {
         const folderTrack = { ...mockTrack, kind: 'folder' as const };
         render(<TrackHeaderSection track={folderTrack} />);
         expect(screen.queryByText(/Freeze|Unfreeze/i)).not.toBeInTheDocument();
+    });
+
+    it('shows no kind beside a MIDI track name', () => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind: 'midi' }} />);
+        expect(screen.queryByText('MIDI')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['bus', 'Bus'],
+        ['folder', 'Folder'],
+    ] as const)('shows the kind beside a %s track name', (kind, label) => {
+        render(<TrackHeaderSection track={{ ...mockTrack, kind }} />);
+        expect(screen.getByText(label)).toBeInTheDocument();
     });
 
     it('renders uppercase VCA kind and omits freeze controls for vca tracks', () => {

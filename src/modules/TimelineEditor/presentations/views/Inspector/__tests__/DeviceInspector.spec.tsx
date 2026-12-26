@@ -139,7 +139,7 @@ describe('DeviceInspector', () => {
         render(<DeviceInspector device={makeDevice()} trackId="track-1" onBack={mockOnBack} />);
         const header = screen.getByTestId('device-inspector-header');
 
-        expect(header).toHaveClass('sticky', 'top-0', 'bg-surface-tray');
+        expect(header).toHaveClass('sticky', 'top-0', 'bg-(--surface-plate-top)');
         expect(header).toContainElement(screen.getByTestId('back-btn'));
         expect(header).toContainElement(screen.getByTestId('mechanical-switch'));
     });

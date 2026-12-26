@@ -25,11 +25,11 @@ test.describe('Overlay close & dismiss', () => {
         await launch_new_project(page);
     });
 
-    test('Inspector close button hides the inspector panel', async ({ page }) => {
+    test('Inspector toggle in the top bar hides the inspector panel', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         await expect(inspector).toBeVisible();
 
-        await inspector.getByRole('button', { name: 'Close inspector' }).click();
+        await page.getByRole('button', { name: 'Toggle inspector' }).click();
 
         await expect(inspector).toHaveCount(0);
     });
