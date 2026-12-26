@@ -630,7 +630,9 @@
         }
     },
     "scripts/desktopAgentWorkspaceDrive.ts": {
-        "sourdaw-craft/no-external-data-assertion": 3
+        "sourdaw-craft/no-external-data-assertion": {
+            "count": 3
+        }
     },
     "scripts/desktopLatencyConnect.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
@@ -2364,7 +2366,9 @@
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
-        "sourdaw-craft/no-control-flow-ternary": 1
+        "sourdaw-craft/no-control-flow-ternary": {
+            "count": 1
+        }
     },
     "src/modules/AiRuntime/useCases/__tests__/articulationTransferPromptWorkflow.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
@@ -2587,7 +2591,9 @@
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/mixPromptWorkflow.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": 2,
+        "sourdaw-craft/no-control-flow-ternary": {
+            "count": 2
+        },
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 5
         }
@@ -2637,7 +2643,9 @@
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/previewMeasurement.spec.ts": {
-        "vitest/no-conditional-expect": 18
+        "vitest/no-conditional-expect": {
+            "count": 18
+        }
     },
     "src/modules/AiRuntime/useCases/__tests__/promptStemImportRecovery.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
@@ -2771,7 +2779,9 @@
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         },
-        "vitest/no-conditional-expect": 31
+        "vitest/no-conditional-expect": {
+            "count": 31
+        }
     },
     "src/modules/AiRuntime/useCases/__tests__/validateArbitraryCommandListEvidence.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
@@ -2896,7 +2906,9 @@
         }
     },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/__tests__/explainRouteTools.spec.ts": {
-        "vitest/no-conditional-expect": 9
+        "vitest/no-conditional-expect": {
+            "count": 9
+        }
     },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/__tests__/reduceAgentRunTransition.spec.ts": {
         "vitest/expect-expect": {
@@ -3252,12 +3264,24 @@
         }
     },
     "src/modules/AiRuntime/useCases/applicationOwnedToolLoop.ts": {
-        "eslint/complexity": 3,
-        "eslint/max-lines-per-function": 2,
-        "eslint/max-params": 2,
-        "sourdaw-craft/no-conditional-empty-spread": 6,
-        "sourdaw-craft/no-control-flow-ternary": 3,
-        "typescript/no-non-null-assertion": 2
+        "eslint/complexity": {
+            "count": 3
+        },
+        "eslint/max-lines-per-function": {
+            "count": 2
+        },
+        "eslint/max-params": {
+            "count": 2
+        },
+        "sourdaw-craft/no-conditional-empty-spread": {
+            "count": 6
+        },
+        "sourdaw-craft/no-control-flow-ternary": {
+            "count": 3
+        },
+        "typescript/no-non-null-assertion": {
+            "count": 2
+        }
     },
     "src/modules/AiRuntime/useCases/bindMetricGoalsToBatch.ts": {
         "eslint/complexity": {
@@ -3850,7 +3874,9 @@
         }
     },
     "src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts": {
-        "eslint/complexity": 1
+        "eslint/complexity": {
+            "count": 1
+        }
     },
     "src/modules/AiRuntime/useCases/validateArbitraryCommandListEvidence.ts": {
         "eslint/complexity": {
@@ -16813,7 +16839,9 @@
         }
     },
     "tests/e2e/aiConfirmApplyUndo.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": 3
+        "sourdaw-craft/no-external-data-assertion": {
+            "count": 3
+        }
     },
     "tests/e2e/aiFeatures.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
