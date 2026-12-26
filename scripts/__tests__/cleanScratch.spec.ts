@@ -13,7 +13,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -138,6 +138,8 @@ function makeFile(path: string): string {
     return path;
 }
 
+const emptyCensus = (): OpenPathCensus => ({ ok: true, paths: [] });
+
 describe('planScratchCleanup eligibility', () => {
     it('plans a stale matching directory and file, and apply removes both', () => {
         const root = tempDir();
@@ -148,7 +150,12 @@ describe('planScratchCleanup eligibility', () => {
         expect(result.deletions.map((deletion) => deletion.path).sort()).toEqual([file, dir].sort());
         expect(result.deletions.find((deletion) => deletion.path === dir)?.bytes).toBeGreaterThan(0);
 
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: emptyCensus,
+        });
         expect(applied.failures).toEqual([]);
         expect(applied.deleted).toHaveLength(2);
         expect(existsSync(dir)).toBe(false);
@@ -316,7 +323,12 @@ describe('planScratchCleanup eligibility', () => {
         // A walk that followed dir-link would see the fresh outside directory and keep the entry.
         expect(result.deletions.map((deletion) => deletion.path)).toEqual([dir]);
 
-        applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+        applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: emptyCensus,
+        });
         expect(existsSync(dir)).toBe(false);
         expect(existsSync(outsideFile)).toBe(true);
         expect(existsSync(join(outsideDir, 'f.txt'))).toBe(true);
@@ -356,6 +368,38 @@ describe('planScratchCleanup eligibility', () => {
 
         const old = plan([tmpRoot(root)], [], Date.now() + 25 * HOUR);
         expect(old.deletions.map((deletion) => deletion.path)).toEqual([dir]);
+    });
+
+    it('keeps an entry changed exactly 24 hours ago and plans it 1 ms later', () => {
+        const root = tempDir();
+        const dir = makeDir(join(root, 'sourdaw-exact-24h'));
+        const file = join(dir, 'f.txt');
+        const changedAt = staleNow() - 24 * HOUR;
+        const lstat = stubLstat(
+            new Map([
+                [dir, { mtimeMs: changedAt, ctimeMs: changedAt, birthtimeMs: changedAt }],
+                [file, { mtimeMs: changedAt, ctimeMs: changedAt, birthtimeMs: changedAt }],
+            ])
+        );
+
+        const atBoundary = planScratchCleanup({
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            openPaths: [],
+            lstat,
+        });
+        expect(atBoundary.deletions).toEqual([]);
+        expect(atBoundary.skips).toEqual([{ path: dir, reason: 'modified within the last 24 hours' }]);
+
+        const pastBoundary = planScratchCleanup({
+            roots: [tmpRoot(root)],
+            now: staleNow() + 1,
+            uid: UID,
+            openPaths: [],
+            lstat,
+        });
+        expect(pastBoundary.deletions.map((deletion) => deletion.path)).toEqual([dir]);
     });
 
     it.each([
@@ -522,7 +566,7 @@ describe('applyScratchCleanup', () => {
         // The failing entry comes first, so the run must carry on past it.
         const applied = applyScratchCleanup(
             { deletions: [touchedDeletion, otherDeletion], skips: [] },
-            { roots: [tmpRoot(root)], now: staleNow(), uid: UID }
+            { roots: [tmpRoot(root)], now: staleNow(), uid: UID, readCensus: emptyCensus }
         );
 
         expect(applied.failures).toEqual([{ path: touched, reason: 'modified since planning' }]);
@@ -539,7 +583,12 @@ describe('applyScratchCleanup', () => {
         expect(result.deletions.map((deletion) => deletion.path)).toEqual([dir]);
 
         markFresh(makeFile(join(dir, 'a', 'b', 'late.txt')));
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: emptyCensus,
+        });
 
         expect(applied.failures).toEqual([{ path: dir, reason: 'modified since planning' }]);
         expect(existsSync(join(dir, 'a', 'b', 'late.txt'))).toBe(true);
@@ -552,7 +601,12 @@ describe('applyScratchCleanup', () => {
         const result = plan([tmpRoot(root)]);
 
         mkdirSync(join(dir, 'sub', '.git'));
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: emptyCensus,
+        });
 
         expect(applied.failures).toEqual([{ path: dir, reason: 'git checkout appeared since planning' }]);
         expect(existsSync(join(dir, 'sub', '.git'))).toBe(true);
@@ -567,7 +621,12 @@ describe('applyScratchCleanup', () => {
 
         rmSync(swapped, { recursive: true });
         symlinkSync(target, swapped);
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: emptyCensus,
+        });
 
         expect(applied.failures).toEqual([{ path: swapped, reason: 'type changed since planning' }]);
         expect(existsSync(join(target, 'f.txt'))).toBe(true);
@@ -583,7 +642,12 @@ describe('applyScratchCleanup', () => {
         tempDirs.push(moved);
         renameSync(root, moved);
         symlinkSync(moved, root);
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: emptyCensus,
+        });
 
         expect(applied.deleted).toEqual([]);
         expect(applied.failures).toEqual([{ path: dir, reason: 'root path changed since planning' }]);
@@ -601,7 +665,7 @@ describe('applyScratchCleanup', () => {
 
         const applied = applyScratchCleanup(
             { deletions: [{ ...planned, dev: planned.dev + 1 }], skips: [] },
-            { roots: [tmpRoot(root)], now: staleNow(), uid: UID }
+            { roots: [tmpRoot(root)], now: staleNow(), uid: UID, readCensus: emptyCensus }
         );
 
         expect(applied.failures).toEqual([{ path: dir, reason: 'filesystem changed since planning' }]);
@@ -614,7 +678,13 @@ describe('applyScratchCleanup', () => {
         const result = plan([tmpRoot(root)]);
         const lstat = stubLstat(new Map([[join(dir, 'f.txt'), { dev: lstatSync(root).dev + 1 }]]));
 
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID, lstat });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            lstat,
+            readCensus: emptyCensus,
+        });
 
         expect(applied.failures).toEqual([{ path: dir, reason: 'filesystem changed since planning' }]);
         expect(existsSync(join(dir, 'f.txt'))).toBe(true);
@@ -625,7 +695,12 @@ describe('applyScratchCleanup', () => {
         const dir = makeDir(join(root, 'sourdaw-reowned'));
         const result = plan([tmpRoot(root)]);
 
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID + 1 });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID + 1,
+            readCensus: emptyCensus,
+        });
 
         expect(applied.failures).toEqual([{ path: dir, reason: 'owner changed since planning' }]);
         expect(existsSync(dir)).toBe(true);
@@ -644,7 +719,7 @@ describe('applyScratchCleanup', () => {
 
         const applied = applyScratchCleanup(
             { deletions: [forged], skips: [] },
-            { roots: [tmpRoot(root)], now: staleNow(), uid: UID }
+            { roots: [tmpRoot(root)], now: staleNow(), uid: UID, readCensus: emptyCensus }
         );
 
         expect(applied.deleted).toEqual([]);
@@ -665,7 +740,7 @@ describe('applyScratchCleanup', () => {
 
         const applied = applyScratchCleanup(
             { deletions: [forged], skips: [] },
-            { roots: [tmpRoot(root)], now: staleNow(), uid: UID }
+            { roots: [tmpRoot(root)], now: staleNow(), uid: UID, readCensus: emptyCensus }
         );
 
         expect(applied.deleted).toEqual([]);
@@ -686,12 +761,161 @@ describe('applyScratchCleanup', () => {
 
         const applied = applyScratchCleanup(
             { deletions: [forged], skips: [] },
-            { roots: [tmpRoot(root)], now: staleNow(), uid: UID }
+            { roots: [tmpRoot(root)], now: staleNow(), uid: UID, readCensus: emptyCensus }
         );
 
         expect(applied.deleted).toEqual([]);
         expect(applied.failures).toEqual([{ path: accented, reason: 'not an eligible scratch entry' }]);
         expect(existsSync(join(accented, 'f.txt'))).toBe(true);
+    });
+
+    it.each([
+        ['trailing slash', (root: string, entry: string) => `${entry}/`],
+        ['dot segment', (root: string) => `${root}/./sourdaw-old`],
+        ['dot-dot segment', (root: string) => `${root}/sub/../sourdaw-old`],
+        ['double slash', (root: string) => `${root}//sourdaw-old`],
+    ])('refuses a non-normalized forged plan path (%s) and leaves the entry untouched', (_label, formatPath) => {
+        const root = tempDir();
+        const entry = makeDir(join(root, 'sourdaw-old'));
+        mkdirSync(join(root, 'sub'));
+        const forgedPath = formatPath(root, entry);
+        const forged = {
+            path: forgedPath,
+            isDirectory: true,
+            bytes: 4,
+            mtimeMs: lstatSync(entry).mtimeMs,
+            dev: lstatSync(entry).dev,
+        };
+
+        const applied = applyScratchCleanup(
+            { deletions: [forged], skips: [] },
+            { roots: [tmpRoot(root)], now: staleNow(), uid: UID, readCensus: emptyCensus }
+        );
+
+        expect(applied.deleted).toEqual([]);
+        expect(applied.failures).toEqual([{ path: forgedPath, reason: 'not an eligible scratch entry' }]);
+        expect(existsSync(join(entry, 'f.txt'))).toBe(true);
+    });
+
+    it('refuses an entry at exactly 24 hours on recheck and deletes it 1 ms later', () => {
+        const root = tempDir();
+        const dir = makeDir(join(root, 'sourdaw-apply-24h'));
+        const file = join(dir, 'f.txt');
+        const result = plan([tmpRoot(root)]);
+        const changedAt = staleNow() - 24 * HOUR;
+        const lstat = stubLstat(
+            new Map([
+                [dir, { mtimeMs: changedAt, ctimeMs: changedAt, birthtimeMs: changedAt }],
+                [file, { mtimeMs: changedAt, ctimeMs: changedAt, birthtimeMs: changedAt }],
+            ])
+        );
+
+        const atBoundary = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            lstat,
+            readCensus: emptyCensus,
+        });
+        expect(atBoundary.deleted).toEqual([]);
+        expect(atBoundary.failures).toEqual([{ path: dir, reason: 'modified since planning' }]);
+        expect(existsSync(dir)).toBe(true);
+
+        const pastBoundary = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow() + 1,
+            uid: UID,
+            lstat,
+            readCensus: emptyCensus,
+        });
+        expect(pastBoundary.failures).toEqual([]);
+        expect(pastBoundary.deleted.map((deletion) => deletion.path)).toEqual([dir]);
+        expect(existsSync(dir)).toBe(false);
+    });
+
+    it('refuses an entry when an open handle appears at apply time and continues with the rest', () => {
+        const root = tempDir();
+        const busy = makeDir(join(root, 'sourdaw-busy'));
+        const free = makeDir(join(root, 'sourdaw-free'));
+        const planned = plan([tmpRoot(root)]).deletions;
+        const busyDeletion = planned.find((deletion) => deletion.path === busy);
+        const freeDeletion = planned.find((deletion) => deletion.path === free);
+        if (busyDeletion === undefined || freeDeletion === undefined) {
+            throw new Error('expected both entries to be planned');
+        }
+
+        const applied = applyScratchCleanup(
+            { deletions: [busyDeletion, freeDeletion], skips: [] },
+            {
+                roots: [tmpRoot(root)],
+                now: staleNow(),
+                uid: UID,
+                readCensus: () => ({ ok: true, paths: [join(busy, 'f.txt')] }),
+            }
+        );
+
+        expect(applied.failures).toEqual([{ path: busy, reason: 'open handle appeared since planning' }]);
+        expect(applied.deleted.map((deletion) => deletion.path)).toEqual([free]);
+        expect(existsSync(busy)).toBe(true);
+        expect(existsSync(free)).toBe(false);
+    });
+
+    it('matches apply-time open handles case-insensitively only when configured', () => {
+        const root = tempDir();
+        const busy = makeDir(join(root, 'sourdaw-case-busy'));
+        const free = makeDir(join(root, 'sourdaw-case-free'));
+        const planned = plan([tmpRoot(root)]).deletions;
+        const busyDeletion = planned.find((deletion) => deletion.path === busy);
+        const freeDeletion = planned.find((deletion) => deletion.path === free);
+        if (busyDeletion === undefined || freeDeletion === undefined) {
+            throw new Error('expected both entries to be planned');
+        }
+
+        const insensitive = applyScratchCleanup(
+            { deletions: [busyDeletion, freeDeletion], skips: [] },
+            {
+                roots: [tmpRoot(root)],
+                now: staleNow(),
+                uid: UID,
+                caseInsensitivePaths: true,
+                readCensus: () => ({ ok: true, paths: [join(busy.toUpperCase(), 'F.TXT')] }),
+            }
+        );
+        expect(insensitive.failures).toEqual([{ path: busy, reason: 'open handle appeared since planning' }]);
+        expect(insensitive.deleted.map((deletion) => deletion.path)).toEqual([free]);
+        expect(existsSync(busy)).toBe(true);
+        expect(existsSync(free)).toBe(false);
+
+        const sensitive = applyScratchCleanup(
+            { deletions: [busyDeletion], skips: [] },
+            {
+                roots: [tmpRoot(root)],
+                now: staleNow(),
+                uid: UID,
+                caseInsensitivePaths: false,
+                readCensus: () => ({ ok: true, paths: [join(busy.toUpperCase(), 'F.TXT')] }),
+            }
+        );
+        expect(sensitive.failures).toEqual([]);
+        expect(sensitive.deleted.map((deletion) => deletion.path)).toEqual([busy]);
+        expect(existsSync(busy)).toBe(false);
+    });
+
+    it('fails closed when the apply-time open-handle census fails', () => {
+        const root = tempDir();
+        const dir = makeDir(join(root, 'sourdaw-census-fail'));
+        const result = plan([tmpRoot(root)]);
+
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: () => ({ ok: false, reason: 'lsof exited 1' }),
+        });
+
+        expect(applied.deleted).toEqual([]);
+        expect(applied.failures).toEqual([{ path: dir, reason: 'open-handle census failed: lsof exited 1' }]);
+        expect(existsSync(dir)).toBe(true);
     });
 
     it('reports a vanished entry as a failure', () => {
@@ -700,10 +924,50 @@ describe('applyScratchCleanup', () => {
         const result = plan([tmpRoot(root)]);
 
         rmSync(gone, { recursive: true });
-        const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+        const applied = applyScratchCleanup(result, {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            readCensus: emptyCensus,
+        });
 
         expect(applied.deleted).toEqual([]);
         expect(applied.failures).toHaveLength(1);
+    });
+
+    it('reports a removal failure from the remove seam and continues with remaining entries', () => {
+        const root = tempDir();
+        const blocked = makeDir(join(root, 'sourdaw-blocked'));
+        const ok = makeDir(join(root, 'sourdaw-ok'));
+        const planned = plan([tmpRoot(root)]).deletions;
+        const blockedDeletion = planned.find((deletion) => deletion.path === blocked);
+        const okDeletion = planned.find((deletion) => deletion.path === ok);
+        if (blockedDeletion === undefined || okDeletion === undefined) {
+            throw new Error('expected both entries to be planned');
+        }
+
+        const applied = applyScratchCleanup(
+            { deletions: [blockedDeletion, okDeletion], skips: [] },
+            {
+                roots: [tmpRoot(root)],
+                now: staleNow(),
+                uid: UID,
+                readCensus: emptyCensus,
+                remove: (path) => {
+                    if (path === blocked) {
+                        const error = new Error(`EACCES: permission denied, rm '${path}'`);
+                        throw error;
+                    }
+                    rmSync(path, { recursive: true, force: false });
+                },
+            }
+        );
+
+        expect(applied.failures).toEqual([{ path: blocked, reason: `EACCES: permission denied, rm '${blocked}'` }]);
+        expect(applied.deleted).toEqual([okDeletion]);
+        expect(applied.freedBytes).toBe(okDeletion.bytes);
+        expect(existsSync(blocked)).toBe(true);
+        expect(existsSync(ok)).toBe(false);
     });
 
     it.skipIf(process.getuid?.() === 0)('reports a real removal failure and leaves the entry in place', () => {
@@ -716,7 +980,12 @@ describe('applyScratchCleanup', () => {
             const result = plan([tmpRoot(root)]);
             expect(result.deletions.map((deletion) => deletion.path)).toEqual([entry]);
 
-            const applied = applyScratchCleanup(result, { roots: [tmpRoot(root)], now: staleNow(), uid: UID });
+            const applied = applyScratchCleanup(result, {
+                roots: [tmpRoot(root)],
+                now: staleNow(),
+                uid: UID,
+                readCensus: emptyCensus,
+            });
 
             expect(applied.deleted).toEqual([]);
             expect(applied.failures).toHaveLength(1);
@@ -804,6 +1073,28 @@ describe('runCleanScratch', () => {
         expect(existsSync(dir)).toBe(true);
     });
 
+    it('re-runs the census at apply time and exits 1 when a handle appeared after planning', () => {
+        const root = tempDir();
+        const dir = makeDir(join(root, 'sourdaw-late-handle'));
+        const output: string[] = [];
+        let calls = 0;
+        const code = runCleanScratch(['--apply'], {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            caseInsensitivePaths: false,
+            readCensus: () => {
+                calls += 1;
+                return calls === 1 ? { ok: true, paths: [] } : { ok: true, paths: [join(dir, 'f.txt')] };
+            },
+            write: (text) => output.push(text),
+        });
+        expect(calls).toBe(2);
+        expect(code).toBe(1);
+        expect(output.join('')).toContain(`failed: ${dir} (open handle appeared since planning)`);
+        expect(existsSync(dir)).toBe(true);
+    });
+
     it('passes case-insensitive matching to the planner, so an open path in another case keeps the entry', () => {
         const root = tempDir();
         const dir = makeDir(join(root, 'sourdaw-old'));
@@ -864,10 +1155,16 @@ describe('open path census parsing', () => {
 
     it('maps macOS alias prefixes to their real location only on darwin', () => {
         expect(normalizeOpenPath('/tmp/sourdaw-a/x', 'darwin')).toBe('/private/tmp/sourdaw-a/x');
+        expect(normalizeOpenPath('/TMP/sourdaw-a/x', 'darwin')).toBe('/private/tmp/sourdaw-a/x');
         expect(normalizeOpenPath('/var/folders/z', 'darwin')).toBe('/private/var/folders/z');
+        expect(normalizeOpenPath('/Var/folders/z', 'darwin')).toBe('/private/var/folders/z');
+        expect(normalizeOpenPath('/ETC/hosts', 'darwin')).toBe('/private/etc/hosts');
+        expect(normalizeOpenPath('/TMP', 'darwin')).toBe('/private/tmp');
         expect(normalizeOpenPath('/private/tmp/y', 'darwin')).toBe('/private/tmp/y');
         expect(normalizeOpenPath('/tmpfoo/y', 'darwin')).toBe('/tmpfoo/y');
+        expect(normalizeOpenPath('/TMPfoo/y', 'darwin')).toBe('/TMPfoo/y');
         expect(normalizeOpenPath('/tmp/sourdaw-a', 'linux')).toBe('/tmp/sourdaw-a');
+        expect(normalizeOpenPath('/TMP/sourdaw-a', 'linux')).toBe('/TMP/sourdaw-a');
     });
 });
 
@@ -880,6 +1177,34 @@ describe('interpretLsofResult', () => {
             paths: ['/private/tmp/sourdaw-a'],
         });
     });
+
+    it.skipIf(process.platform !== 'darwin')(
+        'skips a /private/tmp entry when darwin lsof reports an uppercase /TMP alias',
+        () => {
+            const dir = realpathSync(mkdtempSync('/private/tmp/sourdaw-lsof-case-'));
+            tempDirs.push(dir);
+            writeFileSync(join(dir, 'f.txt'), 'data');
+            const name = basename(dir);
+            const census = interpretLsofResult(
+                { signal: null, status: 0, stdout: `p100\nfcwd\nn/TMP/${name}/f.txt\n` },
+                'darwin'
+            );
+            expect(census).toEqual({ ok: true, paths: [`/private/tmp/${name}/f.txt`] });
+            if (!census.ok) {
+                throw new Error('expected successful census');
+            }
+
+            const result = planScratchCleanup({
+                roots: [{ path: '/private/tmp', matches: (candidate) => candidate === name, allowsDirectories: true }],
+                now: staleNow(),
+                uid: UID,
+                openPaths: census.paths,
+                caseInsensitivePaths: false,
+            });
+            expect(result.deletions).toEqual([]);
+            expect(result.skips).toEqual([{ path: dir, reason: 'open handle' }]);
+        }
+    );
 
     it('fails on a non-zero exit even when it produced output', () => {
         const census = interpretLsofResult({ signal: null, status: 1, stdout: fieldOutput }, 'darwin');

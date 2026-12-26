@@ -61,17 +61,18 @@ reason.
   and the walk never reads the mounted volume.
 - No `.git` file or directory exists anywhere in its tree. The name is matched in
   any letter case.
-- No process holds an open path equal to or under it, from one `lsof` census taken
-  per run. On macOS, open paths match case-insensitively. The census sees only
-  processes visible to the current user. Any non-zero `lsof` exit, a timeout or
-  unreadable output counts as a failed census: nothing is deleted, and `--apply`
-  exits 1.
-- Just before deletion the entry must still sit directly under a fixed root and match
-  that root's name rule, and the root must still resolve to itself, with no symlink
-  in its path. The whole tree is rescanned and must still pass the filesystem,
-  `.git` and age checks, with the same type and owner. A deletion that fails, or is
-  refused at this recheck, is reported as failed, the run continues, and the run
-  exits 1.
+- No process holds an open path equal to or under it, from an `lsof` census taken
+  during planning and repeated immediately before each removal. On macOS, open paths
+  match case-insensitively. The census sees only processes visible to the current
+  user. Any non-zero `lsof` exit, a timeout or unreadable output counts as a failed
+  census: nothing is deleted, and `--apply` exits 1.
+- Just before deletion the entry must have a normalized path sitting directly under
+  a fixed root and matching that root's name rule, and the root must still resolve
+  to itself, with no symlink in its path. The whole tree is rescanned and must still
+  pass the filesystem, `.git` and age checks, with the same type and owner, and the
+  open-handle census is re-run immediately before removal (failing closed on census
+  failure). A deletion that fails, or is refused at this recheck, is reported as
+  failed, the run continues, and the run exits 1.
 
 Exit codes: 0 for success or for a dry run, including a dry run whose census failed
 (it lists nothing); 1 when the census fails under `--apply` or any deletion fails;
@@ -86,10 +87,15 @@ Do not remove skipped entries by any other command. Report them instead.
 
 Residual exposure:
 
-- The census is a single snapshot at the start of the run, so a handle opened
-  afterwards is not seen.
-- A small window remains between the final rescan and the removal, in which a mount
-  or new content can appear.
+- The census sees only processes visible to the current user, so handles held by
+  another user's process are not seen.
+- A small userspace TOCTOU window remains between the final rescan plus apply-time
+  open-handle census and `rmSync`, in which a mount, new content, or a newly opened
+  handle can appear.
+- Filesystem-boundary detection (`stats.dev !== rootDev` at top and nested levels)
+  is verified with unit tests using stubbed `lstat` device IDs; mounting a real
+  disk image via `hdiutil attach` requires mount privileges unavailable in the
+  agent sandbox.
 - An idle entry older than 24 hours that another agent still wanted can be removed.
 
 The deny rules match command text. They are not a security boundary.
