@@ -1344,6 +1344,7 @@ export type AudioGraphApplyResult =
           admittedBatch?: number;
           /** Effective loop state echoed by the engine when the batch carried `set-transport-maps`. */
           loopEnabled?: boolean;
+          authoredLoopFramesMatch?: boolean;
           phaseContinuityQualified?: boolean;
           /** Same native handle as admittedBatch; absent on legacy or unavailable witnesses. */
           engineIncarnation?: string;

@@ -68,6 +68,7 @@ describe('createNativeLiveGraphBackend', () => {
             admittedBatch: 7,
             engineIncarnation: identity,
             loopEnabled: true,
+            authoredLoopFramesMatch: true,
             phaseContinuityQualified: true,
             reports: [],
         });
@@ -98,6 +99,7 @@ describe('createNativeLiveGraphBackend', () => {
         await expect(backend.apply(batch)).resolves.toMatchObject({
             application: 'applied',
             admittedBatch: 7,
+            authoredLoopFramesMatch: true,
             phaseContinuityQualified: true,
         });
         const acceptedLease = applyGraphCommands.mock.calls[0]?.[0].batch.timelineLease;
@@ -126,6 +128,7 @@ describe('createNativeLiveGraphBackend', () => {
             { acceptance: 'rejected', application: 'not-applied', engineIncarnation: identity },
             { acceptance: 'rejected', application: 'not-applied', loopEnabled: true },
             { acceptance: 'rejected', application: 'not-applied', phaseContinuityQualified: true },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'capacity', admissionUnknown: true },
             { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'other' },
         ]) {
             applyGraphCommands.mockResolvedValueOnce(reply);

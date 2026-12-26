@@ -3801,6 +3801,9 @@ async function setupDenseLoopScenario(
         | 'seek-during-material'
         | 'root-during-material'
         | 'capacity'
+        | 'capacity-stale'
+        | 'capacity-unknown'
+        | 'capacity-seek'
         | 'source-replaced'
 ) {
     const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
@@ -3927,7 +3930,18 @@ async function setupDenseLoopScenario(
         const priorSource = nativeLiveGraphSession.clipProgrammeSource;
         let locate: ReturnType<typeof repositionNativeLiveGraphSession> | undefined;
         mocks.applyGraphCommands.mockImplementationOnce(async () => {
-            if (followup === 'capacity') {
+            if (
+                followup === 'capacity' ||
+                followup === 'capacity-stale' ||
+                followup === 'capacity-unknown' ||
+                followup === 'capacity-seek'
+            ) {
+                if (followup === 'capacity-stale' || followup === 'capacity-seek') {
+                    blockMaterial = true;
+                }
+                if (followup === 'capacity-unknown') {
+                    mocks.applyGraphCommands.mockRejectedValueOnce(new Error('fallback reply lost'));
+                }
                 return {
                     acceptance: 'rejected',
                     application: 'not-applied',
@@ -4014,9 +4028,9 @@ async function setupDenseLoopScenario(
             },
             recordingOwner: { identity: 'test-root', isCurrent: () => rootCurrent },
         });
-        if (blockMaterial) {
+        if (blockMaterial || followup === 'capacity-stale' || followup === 'capacity-seek') {
             await preparing;
-            if (followup === 'seek-during-material') {
+            if (followup === 'seek-during-material' || followup === 'capacity-seek') {
                 locate = repositionNativeLiveGraphSession({ positionSeconds: 9 });
             } else {
                 rootCurrent = false;
@@ -4080,6 +4094,66 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         }
     });
 
+    it('keeps native authored proof after an ordinary undo for the next shortening', async () => {
+        const { result, oldLoop, identity, graphBefore, cleanup } = await setupDenseLoopScenario('undo');
+        try {
+            expect(result.outcome).toBe('updated');
+            mocks.applyGraphCommands.mockImplementationOnce(async () => {
+                vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                    ...rollingReading(154_414 / SAMPLE_RATE),
+                    engineIncarnation: identity,
+                    batchesApplied: 4,
+                });
+                return {
+                    ...APPLIED,
+                    admittedBatch: 4,
+                    engineIncarnation: identity,
+                    loopEnabled: true,
+                    authoredLoopFramesMatch: true,
+                };
+            });
+            const owner = { identity: 'test-root', isCurrent: () => true };
+            const undo = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: { ...FLAT_MAPS, loopRegion: oldLoop },
+                preparedAdmission: () => 'eligible',
+                recordingOwner: owner,
+            });
+            expect(undo.outcome).toBe('updated');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+            expect(nativeLiveGraphSession.loopProjection).toBe('exact');
+            transportStore.set({ ...transportStore.value!, tempo: 160 });
+            mocks.applyGraphCommands.mockImplementationOnce(async () => {
+                vi.mocked(getEngineTransportPosition).mockResolvedValue({
+                    ...rollingReading(135_000 / SAMPLE_RATE),
+                    engineIncarnation: identity,
+                    batchesApplied: 5,
+                });
+                return {
+                    ...APPLIED,
+                    admittedBatch: 5,
+                    engineIncarnation: identity,
+                    loopEnabled: true,
+                    authoredLoopFramesMatch: true,
+                    phaseContinuityQualified: true,
+                };
+            });
+            const next = await updateNativeLiveGraphSessionTransportMaps({
+                transportMaps: {
+                    ...FLAT_MAPS,
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 160 }],
+                    loopRegion: { ...oldLoop, endSeconds: 3 },
+                },
+                preparedAdmission: () => 'eligible',
+                recordingOwner: owner,
+            });
+            expect(next.outcome).toBe('updated');
+            const wire = mocks.applyGraphCommands.mock.calls[graphBefore + 2]?.[0].batch as NativeGraphWireBatch;
+            expect(wire.commands[0]).toHaveProperty('phaseContinuity');
+        } finally {
+            cleanup();
+        }
+    });
+
     it('uses the ordinary map fallback only after typed no-push capacity', async () => {
         const { result, graphBefore, cleanup } = await setupDenseLoopScenario('capacity');
         try {
@@ -4092,6 +4166,50 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             expect(fallback.commands[0]).toMatchObject({ kind: 'set-transport-maps' });
             expect(fallback.commands[0]).not.toHaveProperty('phaseContinuity');
             expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('refuses a retired project while preparing the capacity fallback', async () => {
+        const { result, graphBefore, priorSource, cleanup } = await setupDenseLoopScenario('capacity-stale');
+        try {
+            expect(result.outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 1);
+            expect(nativeLiveGraphSession.clipProgrammeSource).toBe(priorSource);
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(false);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('holds an unknown capacity fallback without another map send', async () => {
+        const { result, graphBefore, next, cleanup } = await setupDenseLoopScenario('capacity-unknown');
+        try {
+            expect(result.outcome).toBe('declined');
+            expect(nativeLiveGraphSession.loopProjection).toBe('unknown');
+            expect(nativeLiveGraphSession.preparedLoopHold).toBe(true);
+            expect(nativeLiveAutomationWriter.pass).toBeNull();
+            expect(nativeLiveMidiWriter.pass).toBeNull();
+            expect(mocks.notifyUser).toHaveBeenCalled();
+            expect((await updateNativeLiveGraphSessionTransportMaps({ transportMaps: next })).outcome).toBe('declined');
+            expect(mocks.applyGraphCommands).toHaveBeenCalledTimes(graphBefore + 2);
+        } finally {
+            cleanup();
+        }
+    });
+
+    it('orders an explicit seek after a still-current capacity fallback', async () => {
+        const { result, graphBefore, locate, cleanup } = await setupDenseLoopScenario('capacity-seek');
+        try {
+            expect(result.outcome).toBe('updated');
+            expect(await locate).toEqual({ outcome: 'repositioned' });
+            const fallback = mocks.applyGraphCommands.mock.calls[graphBefore + 1]?.[0].batch as NativeGraphWireBatch;
+            expect(fallback.commands).toHaveLength(1);
+            expect(fallback.commands[0]).not.toHaveProperty('phaseContinuity');
+            expect(appliedBatches().at(-1)?.commands).toEqual([
+                { kind: 'set-transport', playing: true, positionSeconds: 9 },
+            ]);
         } finally {
             cleanup();
         }
@@ -4288,7 +4406,13 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
                         engineIncarnation: identity,
                         batchesApplied: 4,
                     });
-                    return { ...APPLIED, engineIncarnation: identity, admittedBatch: 4, loopEnabled: true };
+                    return {
+                        ...APPLIED,
+                        engineIncarnation: identity,
+                        admittedBatch: 4,
+                        loopEnabled: true,
+                        authoredLoopFramesMatch: true,
+                    };
                 });
             }
             const second = await updateNativeLiveGraphSessionTransportMaps({

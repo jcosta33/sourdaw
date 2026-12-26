@@ -153,7 +153,9 @@
 //! counted drop.
 
 use crate::commands::crumbs::{self, CrumbsState};
-use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
+use crate::commands::engine_transport::{
+    transport_maps_commands, TransportMapsApplied, TransportMapsPayload,
+};
 use crate::commands::graph_refusals::{
     EngineNotRendering, GraphRefusal, MappingFault, QueueCapacityRefusal, ValueRefusal,
 };
@@ -1552,6 +1554,8 @@ pub struct GraphApplyResultPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loop_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub authored_loop_frames_match: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub phase_fallback: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase_continuity_qualified: Option<bool>,
@@ -1646,6 +1650,7 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
             phase_fallback: None,
             phase_continuity_qualified: None,
         }
@@ -1696,6 +1701,7 @@ impl GraphApplyResultPayload {
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
             phase_fallback: None,
             phase_continuity_qualified: None,
         }
@@ -1723,6 +1729,7 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
             phase_fallback: None,
             phase_continuity_qualified: None,
         }
@@ -1749,6 +1756,7 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            authored_loop_frames_match: None,
             phase_fallback: None,
             phase_continuity_qualified: None,
         }
@@ -2871,6 +2879,7 @@ struct MappedBatch {
     ops: Vec<GraphCommand>,
     reports: Vec<StripReportPayload>,
     loop_enabled: Option<bool>,
+    authored_loop_frames_match: Option<bool>,
 }
 
 // `GraphCommand` carries whole clips and has no `Debug`; tests only need
@@ -2882,6 +2891,10 @@ impl std::fmt::Debug for MappedBatch {
             .field("ops", &self.ops.len())
             .field("reports", &self.reports)
             .field("loop_enabled", &self.loop_enabled)
+            .field(
+                "authored_loop_frames_match",
+                &self.authored_loop_frames_match,
+            )
             .finish()
     }
 }
@@ -5267,7 +5280,7 @@ fn map_batch(
     }
 
     let mut playing = false;
-    let mut loop_enabled = None;
+    let mut transport_applied: Option<TransportMapsApplied> = None;
     let mut created_strips: Vec<CreatedStrip> = Vec::new();
     for (index, command) in batch.commands.iter().enumerate() {
         if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
@@ -5291,7 +5304,10 @@ fn map_batch(
                 ops: &mut ops,
             },
             &mut budgets,
-            &mut touched,
+            MapProgress {
+                touched: &mut touched,
+                transport_applied: &mut transport_applied,
+            },
         ) {
             refusals.push((index, reason));
         } else {
@@ -5321,15 +5337,6 @@ fn map_batch(
                         initial_muted: *honor_muted && state.muted,
                         initial_solo_gated: state.solo_gated,
                     });
-                }
-                GraphCommandPayload::SetTransportMaps { .. } => {
-                    if let Some(
-                        GraphCommand::SetLoopRegion(region)
-                        | GraphCommand::InstallTransportMaps { region, .. },
-                    ) = ops.last()
-                    {
-                        loop_enabled = Some(region.active_end().is_some());
-                    }
                 }
                 _ => {}
             }
@@ -5388,7 +5395,9 @@ fn map_batch(
     Ok(MappedBatch {
         ops,
         reports,
-        loop_enabled,
+        loop_enabled: transport_applied.as_ref().map(|maps| maps.loop_enabled),
+        authored_loop_frames_match: transport_applied
+            .and_then(|maps| maps.authored_loop_frames_match),
     })
 }
 
@@ -5580,6 +5589,11 @@ fn disconnect_detector(
     Ok(())
 }
 
+struct MapProgress<'a> {
+    touched: &'a mut Vec<String>,
+    transport_applied: &'a mut Option<TransportMapsApplied>,
+}
+
 #[allow(clippy::too_many_lines)]
 fn map_command(
     command: &GraphCommandPayload,
@@ -5588,8 +5602,12 @@ fn map_command(
     timeline_lease: Option<&str>,
     env: MapEnv<'_>,
     budgets: &mut QueueBudgets,
-    touched: &mut Vec<String>,
+    progress: MapProgress<'_>,
 ) -> Result<(), GraphRefusal> {
+    let MapProgress {
+        touched,
+        transport_applied,
+    } = progress;
     let MapEnv {
         sample_rate,
         hosted,
@@ -7100,9 +7118,10 @@ fn map_command(
         }
 
         GraphCommandPayload::SetTransportMaps { maps, .. } => {
-            let (map_ops, _) =
+            let (map_ops, applied) =
                 transport_maps_commands(maps, sample_rate).map_err(GraphRefusal::TransportMaps)?;
             ops.extend(map_ops);
+            *transport_applied = Some(applied);
             Ok(())
         }
     }
@@ -8732,6 +8751,7 @@ pub(super) async fn apply_live_batch(
     .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch));
     applied.engine_id = Some(engine_id.to_string());
     applied.loop_enabled = mapped.loop_enabled;
+    applied.authored_loop_frames_match = mapped.authored_loop_frames_match;
     applied.phase_continuity_qualified = phase_qualified;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
@@ -9730,6 +9750,7 @@ mod tests {
         assert_eq!(applied["application"], "applied", "{applied}");
         assert_eq!(applied["admittedBatch"], before + 1);
         assert_eq!(applied["loopEnabled"], true);
+        assert_eq!(applied["authoredLoopFramesMatch"], true);
         assert_eq!(applied["phaseContinuityQualified"], true);
         assert!(driver
             .render_pcm(128)
@@ -9759,6 +9780,7 @@ mod tests {
         assert_eq!(inactive["application"], "applied", "{inactive}");
         assert_eq!(inactive["phaseContinuityQualified"], false);
         assert_eq!(inactive["loopEnabled"], false);
+        assert_eq!(inactive["authoredLoopFramesMatch"], false);
         assert!(driver
             .render_pcm(1)
             .unwrap()
@@ -25271,6 +25293,49 @@ mod tests {
     }
 
     #[test]
+    fn prepared_loop_graph_receipt_reports_exact_inert_and_legacy_projections() {
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        let (engine, mut command_rx, _adoption) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        let mut exact = transport_maps_json(0.0, 4.0, true);
+        exact["maps"]["loopRegion"]["authoredBounds"] = json!({"startBeat":0,"endBeat":8});
+        let applied = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[exact]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(applied["application"], "applied");
+        assert_eq!(applied["authoredLoopFramesMatch"], true);
+        let fence = applied["admittedBatch"].as_u64().unwrap();
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let mut inert = transport_maps_json(0.0, 4.0, false);
+        inert["maps"]["loopRegion"]["authoredBounds"] = json!({"startBeat":0,"endBeat":8});
+        let inactive = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[inert]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(inactive["application"], "applied");
+        assert_eq!(inactive["authoredLoopFramesMatch"], false);
+        assert_eq!(inactive["admittedBatch"].as_u64(), Some(fence + 1));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let legacy = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[transport_maps_json(0.0, 4.0, true)]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(legacy["application"], "applied");
+        assert!(legacy.get("authoredLoopFramesMatch").is_none());
+    }
+
+    #[test]
     fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
         let state = AppState::default();
         let crumbs = CrumbsState::default();
@@ -25364,6 +25429,7 @@ mod tests {
             "combined refused: {applied}"
         );
         assert_eq!(applied["loopEnabled"], json!(true));
+        assert!(applied.get("authoredLoopFramesMatch").is_none());
         assert_eq!(applied["admittedBatch"].as_u64(), Some(setup_admitted + 1));
 
         let mut drained = Vec::new();

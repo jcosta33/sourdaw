@@ -25,6 +25,7 @@ import {
 } from '../../models/AudioGraphBackend';
 import { type EngineLoopRegion, type EngineTransportMaps } from '../../models/EngineTransportPosition';
 import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '../../models/NativeRecordingCapture';
+import { readNativeEngineIncarnation } from '../../repositories/nativeEngineIncarnation';
 
 import { isEffectiveEngineLoop } from './isEffectiveEngineLoop';
 import { disarmEmptyTempoLoopWriters } from './disarmEmptyTempoLoopWriters';
@@ -207,7 +208,8 @@ type LoopAttemptInput = Readonly<{
 function prepareLoopAttemptBatch(
     input: LoopAttemptInput,
     attempt: LoopAttempt,
-    phase: PhaseAdmission | null
+    phase: PhaseAdmission | null,
+    fallback: PhaseAdmission | null
 ): AudioGraphCommandBatch {
     let commands = attempt.commands;
     if (phase && input.mapsCommand.kind === 'set-transport-maps') {
@@ -221,7 +223,20 @@ function prepareLoopAttemptBatch(
     }
     let batch: AudioGraphCommandBatch = { schemaVersion: 1, commands };
     const admission = phase ?? input.held;
-    if (admission) {
+    if (fallback) {
+        batch = {
+            ...batch,
+            nativeLiveTempoLoopAdmission: () => {
+                if (!phaseFallbackCurrent(fallback)) {
+                    throw new Error('Native tempo loop fallback authority changed during admission');
+                }
+                if (input.held) {
+                    return input.held.beforeDispatch();
+                }
+                return 'eligible';
+            },
+        };
+    } else if (admission) {
         batch = { ...batch, nativeLiveTempoLoopAdmission: admission.beforeDispatch };
     }
     return batch;
@@ -236,6 +251,7 @@ function settleUnknownLoopAttempt(input: LoopAttemptInput, attempt: LoopAttempt,
     });
     if (phase && !phase.wasDowngraded() && phase.sameSession()) {
         nativeLiveGraphSession.loopProjection = 'unknown';
+        nativeLiveGraphSession.preparedLoopHold = true;
         phase.disarmOwnedEmptyWriters();
     }
     if (input.held?.sameSession()) {
@@ -253,7 +269,10 @@ function phaseMayFallback(input: LoopAttemptInput, phase: PhaseAdmission, result
     }
     let current = false;
     try {
-        current = phase.owns() && phase.admission() === 'eligible';
+        if (phase.owns()) {
+            phase.admission();
+            current = true;
+        }
     } catch {
         current = false;
     }
@@ -264,10 +283,19 @@ function phaseMayFallback(input: LoopAttemptInput, phase: PhaseAdmission, result
         }
         return false;
     }
-    if (!input.held && input.mapsCommand.kind === 'set-transport-maps') {
-        prepareClockForMaps(input.owner, input.mapsCommand.maps);
-    }
     return true;
+}
+
+function phaseFallbackCurrent(phase: PhaseAdmission): boolean {
+    try {
+        if (!phase.owns()) {
+            return false;
+        }
+        phase.admission();
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 function heldAuthorityCurrent(held: HeldAdmission): boolean {
@@ -303,45 +331,100 @@ function decideLoopRefusal(
     return null;
 }
 
+type LoopAttemptStep = Readonly<{
+    input: LoopAttemptInput;
+    attempt: LoopAttempt;
+    phase: PhaseAdmission | null;
+    fallback: PhaseAdmission | null;
+    clipRefusalReason: string | null;
+    midiRefusalReason: string | null;
+}>;
+
+type LoopAttemptDecision =
+    | AttemptOutcome
+    | Readonly<{
+          kind: 'retry';
+          reason: string;
+          fallback: PhaseAdmission | null;
+      }>;
+
+function appliedLoopAttempt(
+    step: LoopAttemptStep,
+    result: AppliedResult
+): Extract<AttemptOutcome, { kind: 'applied' }> {
+    const { attempt, phase, input, clipRefusalReason, midiRefusalReason } = step;
+    return {
+        kind: 'applied',
+        result,
+        withClips: attempt.withClips,
+        withMidi: attempt.withMidi,
+        clipRefusalReason,
+        midiRefusalReason,
+        phase: phase && !phase.wasDowngraded() ? phase : null,
+        held: input.held,
+    };
+}
+
+async function executeLoopAttempt(step: LoopAttemptStep): Promise<LoopAttemptDecision> {
+    const { input, attempt, phase, fallback } = step;
+    const batch = prepareLoopAttemptBatch(input, attempt, phase, fallback);
+    let result: AudioGraphApplyResult;
+    try {
+        result = await input.owner.apply(batch);
+    } catch (error) {
+        settleUnknownLoopAttempt(input, attempt, phase ?? fallback);
+        throw error;
+    }
+    if (result.application === 'applied') {
+        return appliedLoopAttempt(step, result);
+    }
+    reportAttachedPlugins(result);
+    if (fallback && !isCleanRefusal(result)) {
+        settleUnknownLoopAttempt(input, attempt, fallback);
+        return { kind: 'declined', reason: result.reason };
+    }
+    const refusal = decideLoopRefusal(input, attempt, phase, result);
+    if (refusal) {
+        return refusal;
+    }
+    if (fallback && !phaseFallbackCurrent(fallback)) {
+        nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
+        return { kind: 'declined', reason: 'native tempo loop fallback authority changed' };
+    }
+    let nextFallback = fallback;
+    if (phase && !phase.wasDowngraded()) {
+        nextFallback = phase;
+    }
+    return { kind: 'retry', reason: result.reason, fallback: nextFallback };
+}
+
 async function runLoopAttempts(input: LoopAttemptInput): Promise<AttemptOutcome> {
     const attempts = buildLoopAttempts(input.mapsCommand, input.plan);
     let lastReason = 'transport maps batch declined';
     let clipRefusalReason: string | null = null;
     let midiRefusalReason: string | null = null;
+    let fallback: PhaseAdmission | null = null;
 
     for (const [index, attempt] of attempts.entries()) {
         const phase = index === 0 && attempt.withClips && !attempt.withMidi ? input.phase : null;
-        const batch = prepareLoopAttemptBatch(input, attempt, phase);
-        let result: AudioGraphApplyResult;
-        try {
-            result = await input.owner.apply(batch);
-        } catch (error) {
-            settleUnknownLoopAttempt(input, attempt, phase);
-            throw error;
+        const decision = await executeLoopAttempt({
+            input,
+            attempt,
+            phase,
+            fallback,
+            clipRefusalReason,
+            midiRefusalReason,
+        });
+        if (decision.kind !== 'retry') {
+            return decision;
         }
-        if (result.application === 'applied') {
-            return {
-                kind: 'applied',
-                result,
-                withClips: attempt.withClips,
-                withMidi: attempt.withMidi,
-                clipRefusalReason,
-                midiRefusalReason,
-                phase: phase && !phase.wasDowngraded() ? phase : null,
-                held: input.held,
-            };
-        }
-        reportAttachedPlugins(result);
-        lastReason = result.reason;
-        const refusal = decideLoopRefusal(input, attempt, phase, result);
-        if (refusal) {
-            return refusal;
-        }
+        lastReason = decision.reason;
+        fallback = decision.fallback;
         if (attempt.withClips) {
-            clipRefusalReason = result.reason;
+            clipRefusalReason = decision.reason;
         }
         if (attempt.withMidi) {
-            midiRefusalReason = result.reason;
+            midiRefusalReason = decision.reason;
         }
     }
     invalidateFlatClock(input.owner);
@@ -398,6 +481,37 @@ function buildUpdatedResult(
     return { outcome: 'updated' };
 }
 
+function hasExactAuthoredReceipt(result: AppliedResult): boolean {
+    const incarnation = readNativeEngineIncarnation(result.engineIncarnation);
+    const current = readNativeEngineIncarnation(nativeEnginePlayheadFeed.reading?.engineIncarnation);
+    return (
+        result.authoredLoopFramesMatch === true &&
+        result.loopEnabled === true &&
+        Number.isSafeInteger(result.admittedBatch) &&
+        (result.admittedBatch ?? 0) > 0 &&
+        incarnation !== undefined &&
+        incarnation === current
+    );
+}
+
+function retainsUnchangedAuthoredProof(input: {
+    source: NativeClipProgrammeSource | null;
+    epoch: number;
+    mapsCommand: AudioGraphCommand;
+    result: AppliedResult;
+}): boolean {
+    const { source, epoch, mapsCommand, result } = input;
+    return (
+        source !== null &&
+        nativeLiveGraphSession.rearmEpoch === epoch &&
+        nativeLiveGraphSession.clipProgrammeSource === source &&
+        source.flatTempoBpm !== null &&
+        mapsCommand.kind === 'set-transport-maps' &&
+        matchesFlatClock(mapsCommand.maps, source.flatTempoBpm) &&
+        hasExactAuthoredReceipt(result)
+    );
+}
+
 async function applyUnchangedLoopMaps(input: {
     owner: AudioGraphBackend;
     mapsCommand: AudioGraphCommand;
@@ -406,6 +520,8 @@ async function applyUnchangedLoopMaps(input: {
     request: UpdateNativeLiveGraphSessionTransportMapsInput;
     captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
 }): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
+    const source = nativeLiveGraphSession.clipProgrammeSource;
+    const epoch = nativeLiveGraphSession.rearmEpoch;
     let result: AudioGraphApplyResult;
     try {
         result = await input.owner.apply({ schemaVersion: 1, commands: [input.mapsCommand] });
@@ -433,6 +549,9 @@ async function applyUnchangedLoopMaps(input: {
         recordingGeometry: input.request.recordingGeometry,
         captureMutation: input.captureMutation,
     });
+    if (retainsUnchangedAuthoredProof({ source, epoch, mapsCommand: input.mapsCommand, result })) {
+        nativeLiveGraphSession.loopProjection = 'exact';
+    }
     if (unexpectedLoopChange) {
         rearmAutomationSafely(result.admittedBatch);
     }
@@ -534,8 +653,9 @@ async function rearmHeldLoop(
     try {
         rearmNativeLiveAutomationWriterInPlace({ provenAfterBatch: fence, positionSeconds });
         automationEpoch = nativeLiveAutomationWriter.epoch;
-        await rearmNativeLiveMidiWriterInPlace({ positionSeconds });
+        const midiRearm = rearmNativeLiveMidiWriterInPlace({ positionSeconds });
         midiEpoch = nativeLiveMidiWriter.epoch;
+        await midiRearm;
         if (!phase.sameSession()) {
             return { outcome: 'declined', reason: 'the native session was replaced' };
         }
@@ -646,6 +766,8 @@ async function commitAppliedLoopOutcome(
     if (!reconcileAcceptedSource(input)) {
         return { outcome: 'declined', reason: 'the native clip programme changed while the batch was in flight' };
     }
+    const sourceCurrent =
+        plan.clipPlan.kind === 'ready' && nativeLiveGraphSession.clipProgrammeSource === plan.clipPlan.source;
     const effectiveLoopEnabled = outcome.result.loopEnabled ?? input.predictedLoopEnabled;
     commitMapsState({
         owner,
@@ -656,6 +778,9 @@ async function commitAppliedLoopOutcome(
         captureMutation: input.captureMutation,
     });
     settleCommittedClips(owner, plan.clipPlan, outcome.withClips, outcome.clipRefusalReason);
+    if (outcome.withClips && sourceCurrent && hasExactAuthoredReceipt(outcome.result)) {
+        nativeLiveGraphSession.loopProjection = 'exact';
+    }
     const heldResult = settleAcceptedPhaseOrHeld(input);
     if (heldResult) {
         return heldResult;

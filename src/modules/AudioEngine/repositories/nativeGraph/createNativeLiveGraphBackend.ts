@@ -303,7 +303,9 @@ function readPhaseRefusal(
         'engineIncarnation' in payload ||
         'engineId' in payload ||
         'loopEnabled' in payload ||
+        'authoredLoopFramesMatch' in payload ||
         'phaseContinuityQualified' in payload ||
+        'admissionUnknown' in payload ||
         (payload.phaseFallback !== undefined && payload.phaseFallback !== 'capacity')
     ) {
         throw new Error('Native phase transition returned a contradictory refusal');
@@ -360,6 +362,10 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
         if (incarnation !== undefined) {
             identity.engineIncarnation = incarnation;
         }
+        const authored: { authoredLoopFramesMatch?: boolean } = {};
+        if (typeof payload.authoredLoopFramesMatch === 'boolean') {
+            authored.authoredLoopFramesMatch = payload.authoredLoopFramesMatch;
+        }
         const result: Extract<AudioGraphApplyResult, { application: 'applied' }> = {
             acceptance: 'accepted',
             application: 'applied',
@@ -367,6 +373,7 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             runtimeRevision,
             ...admittedBatch,
             ...readOptionalLoopEnabled(payload.loopEnabled),
+            ...authored,
             ...identity,
             reports,
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
