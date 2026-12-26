@@ -5,6 +5,7 @@ import { getTrackById } from '../../repositories/track/getTrackById';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { loadTrackTemplate } from '../loadTrackTemplate';
+import { setDeviceTemplateStateAdapters } from '../device/deviceTemplateStateAdapters';
 import { saveTrackAsTemplate } from '../saveTrackAsTemplate';
 import { trackTemplateCache } from '../trackTemplate';
 
@@ -14,6 +15,7 @@ vi.mock('../../repositories/track/setTrackState', () => ({ setTrackState: vi.fn(
 
 describe('a track template of a hosted plugin', () => {
     beforeEach(() => {
+        setDeviceTemplateStateAdapters({});
         vi.clearAllMocks();
         localStorage.clear();
         trackTemplateCache.templates = null;

@@ -8,6 +8,7 @@ import { getTrackById } from '../../repositories/track/getTrackById';
 import { loadTrackTemplates } from '../../repositories/trackTemplate/loadTrackTemplates';
 import { saveTrackTemplates } from '../../repositories/trackTemplate/saveTrackTemplates';
 import { saveTrackAsTemplate } from '../saveTrackAsTemplate';
+import { setDeviceTemplateStateAdapters } from '../device/deviceTemplateStateAdapters';
 import { trackTemplateCache } from '../trackTemplate';
 
 const injectedWithheldDeviceTypes = vi.hoisted(() => new Set<string>());
@@ -35,6 +36,16 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
 });
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
+it('refuses a device save before template adapters are registered', () => {
+    vi.mocked(getTrackById).mockReturnValue(
+        TrackDummy.create({
+            devices: [{ id: 'yeast', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+        })
+    );
+    expect(() => saveTrackAsTemplate('track', 'Template')).toThrow('registerDeviceStateCopiers');
+    expect(saveTrackTemplates).not.toHaveBeenCalled();
+});
+
 describe('saveTrackAsTemplate', () => {
     function createTemplate(overrides: Partial<TrackTemplate> = {}): TrackTemplate {
         return {
@@ -53,6 +64,7 @@ describe('saveTrackAsTemplate', () => {
     }
 
     beforeEach(() => {
+        setDeviceTemplateStateAdapters({});
         vi.restoreAllMocks();
         vi.clearAllMocks();
         injectedWithheldDeviceTypes.clear();

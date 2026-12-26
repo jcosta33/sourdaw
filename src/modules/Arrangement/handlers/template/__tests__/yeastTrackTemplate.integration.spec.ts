@@ -264,12 +264,23 @@ describe('track templates with Yeast', () => {
 
         flushAutomergeStorageWrites();
         const beforeDoc = structuredClone(getCrdtDoc<{ yeast?: unknown }>('root')?.yeast);
+        const beforeRawTracks = structuredClone(getCrdtDoc<{ tracks?: unknown }>('root')?.tracks);
         const beforeTracks = structuredClone(trackStore.value?.tracks);
         const beforeRacks = structuredClone(readAllYeastRacks());
         const beforeHistory = undoHistoryStore.value?.past.length;
         const original = getArrangementHandlers().loadTrackTemplate;
-        const validate = vi.fn((document: Readonly<Record<string, unknown>>, ids: string[]) => {
+        const validate = vi.fn((document: Readonly<Record<string, unknown>>, trackId: string, ids: string[]) => {
             expect(ids).toHaveLength(2);
+            expect(document.tracks).toEqual(
+                expect.objectContaining({
+                    tracks: expect.arrayContaining([
+                        expect.objectContaining({
+                            id: trackId,
+                            devices: expect.arrayContaining(ids.map((id) => expect.objectContaining({ id }))),
+                        }),
+                    ]),
+                })
+            );
             for (const [index, id] of ids.entries()) {
                 expect(holdsKeyedYeastRack(document, id)).toBe(true);
                 const rack = readStoredYeastRack(document, id);
@@ -341,7 +352,7 @@ describe('track templates with Yeast', () => {
                                     documentId: 'root',
                                     beforeCommit: () => null,
                                     validateDocument: (document: Readonly<Record<string, unknown>>) =>
-                                        validate(document, ids),
+                                        validate(document, created.id, ids),
                                     release: () => {},
                                 },
                             };
@@ -365,6 +376,7 @@ describe('track templates with Yeast', () => {
         flushAutomergeStorageWrites();
         expect.soft(trackStore.value?.tracks).toEqual(beforeTracks);
         expect.soft(getCrdtDoc<{ yeast?: unknown }>('root')?.yeast).toEqual(beforeDoc);
+        expect.soft(getCrdtDoc<{ tracks?: unknown }>('root')?.tracks).toEqual(beforeRawTracks);
         expect.soft(readAllYeastRacks()).toEqual(beforeRacks);
         expect.soft(undoHistoryStore.value?.past.length).toBe(beforeHistory);
 
@@ -379,6 +391,79 @@ describe('track templates with Yeast', () => {
         }
         expect.soft(isAppActionConflictError(failure), diagnostic).toBe(true);
     });
+
+    it.each(['stale', 'duplicate', 'envelope'] as const)(
+        'excludes a persisted template with %s sidecar while retaining a valid neighbor',
+        async (kind) => {
+            await executeAppAction({
+                type: 'saveTrackTemplate',
+                payload: { trackId: 'source', name: 'Saved', category: 'User' },
+            });
+            const valid = getTrackTemplates().find((candidate) => candidate.name === 'Saved');
+            if (!valid?.deviceSidecarStates?.[0]) {
+                throw new Error('Expected a saved sidecar');
+            }
+            const first = valid.deviceSidecarStates[0];
+            let sidecars: unknown = [{ ...first, deviceId: 'missing' }];
+            if (kind === 'duplicate') {
+                sidecars = [first, first];
+            } else if (kind === 'envelope') {
+                sidecars = [{ deviceId: first.deviceId, state: { version: 'invalid', data: {} } }];
+            }
+            createLocalStorage<unknown>('sourdaw:track-templates').set([
+                valid,
+                { ...valid, id: 'invalid', deviceSidecarStates: sidecars },
+            ]);
+            const persisted =
+                createLocalStorage<NonNullable<ReturnType<typeof storage.get>>>('sourdaw:track-templates').get();
+            storage.set(persisted);
+            trackTemplateCache.templates = null;
+            expect(getTrackTemplates().map((template) => template.id)).toEqual([valid.id]);
+        }
+    );
+
+    it.each(['version', 'processor', 'duplicate'] as const)(
+        'refuses a later %s sidecar before changing project truth',
+        async (kind) => {
+            await executeAppAction({
+                type: 'saveTrackTemplate',
+                payload: { trackId: 'source', name: 'Saved', category: 'User' },
+            });
+            const valid = getTrackTemplates().find((candidate) => candidate.name === 'Saved');
+            if (!valid?.deviceSidecarStates || valid.deviceSidecarStates.length !== 2) {
+                throw new Error('Expected two saved sidecars');
+            }
+            const [first, second] = valid.deviceSidecarStates;
+            if (!first || !second) {
+                throw new Error('Expected both saved sidecars');
+            }
+            const processor = { id: 'duplicate', type: 'transposer', name: 'Transpose', bypassed: false, params: {} };
+            let state: { version: number; data: Record<string, unknown> } = { version: 1, data: { processors: [{}] } };
+            if (kind === 'version') {
+                state = { ...second.state, version: 999 };
+            } else if (kind === 'duplicate') {
+                state = { version: 1, data: { processors: [processor, { ...processor, id: ' duplicate ' }] } };
+            }
+            storage.set([{ ...valid, deviceSidecarStates: [first, { ...second, state }] }]);
+            const persisted =
+                createLocalStorage<NonNullable<ReturnType<typeof storage.get>>>('sourdaw:track-templates').get();
+            storage.set(persisted);
+            trackTemplateCache.templates = null;
+            flushAutomergeStorageWrites();
+            const raw = structuredClone(getCrdtDoc('root'));
+            const tracks = structuredClone(trackStore.value?.tracks);
+            const racks = structuredClone(readAllYeastRacks());
+            const history = undoHistoryStore.value?.past.length;
+            await expect(
+                executeAppAction({ type: 'loadTrackTemplate', payload: { templateId: valid.id } })
+            ).rejects.toThrow();
+            flushAutomergeStorageWrites();
+            expect(getCrdtDoc('root')).toEqual(raw);
+            expect(trackStore.value?.tracks).toEqual(tracks);
+            expect(readAllYeastRacks()).toEqual(racks);
+            expect(undoHistoryStore.value?.past.length).toBe(history);
+        }
+    );
 
     it('loads an older template without a rack snapshot', async () => {
         storage.set([
