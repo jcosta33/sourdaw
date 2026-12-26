@@ -59,7 +59,7 @@ describe('DeviceKnob', () => {
         expect(knob().querySelector('[data-modulation-halo="lfo"]')).toBeInTheDocument();
     });
 
-    it('dims the knob and both lines together, keeps the reason and refuses input', () => {
+    it('fades only the dial of a disabled knob, with quiet unfaded text, keeps the reason and refuses input', () => {
         const onChange = vi.fn();
         render(
             <DeviceKnob
@@ -76,8 +76,11 @@ describe('DeviceKnob', () => {
         expect(knob()).toHaveClass('opacity-45');
         expect(knob()).toHaveAttribute('aria-disabled', 'true');
         expect(knob()).toHaveAttribute('title', 'Fixed in this mode.');
-        expect(screen.getByText('Ratio')).toHaveClass('opacity-45');
-        expect(screen.getByText('4.0:1')).toHaveClass('opacity-45');
+        for (const text of ['Ratio', '4.0:1']) {
+            expect(screen.getByText(text)).toHaveClass('text-text-tertiary');
+            expect(screen.getByText(text)).not.toHaveClass('opacity-45');
+        }
+        expect(screen.getByText('4.0:1')).not.toHaveClass('text-text-primary');
         // The wrapper stays undimmed, so the knob is not dimmed twice.
         expect(knob().parentElement).not.toHaveClass('opacity-45');
         fireEvent.keyDown(knob(), { key: 'ArrowUp' });

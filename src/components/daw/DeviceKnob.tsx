@@ -32,21 +32,16 @@ export const DeviceKnob = ({
     rotaryKnob: Knob = RotaryKnob,
     ...knobProps
 }: DeviceKnobProps): ReactElement => {
-    // The knob fades itself. Its text fades with it only for `disabled` alone: a dimmed knob's text keeps its
-    // contrast and drops to the quieter colour.
-    const textFade = knobProps.disabled && !knobProps.dimmed && 'opacity-45';
-    const valueColor = knobProps.dimmed ? 'text-text-tertiary' : 'text-text-primary';
+    // Only the knob fades. The text of a dimmed or disabled knob keeps its contrast, with a quieter value.
+    const valueColor = knobProps.dimmed || knobProps.disabled ? 'text-text-tertiary' : 'text-text-primary';
 
     return (
         <div data-slot="device-knob" className="flex flex-col items-center">
             <Knob {...knobProps} aria-label={name} aria-valuetext={spokenText ?? valueText} />
-            <span aria-hidden="true" className={cn('mt-[7px] text-text-tertiary', LINE_CLASS_NAME, textFade)}>
+            <span aria-hidden="true" className={cn('mt-[7px] text-text-tertiary', LINE_CLASS_NAME)}>
                 {name}
             </span>
-            <span
-                aria-hidden="true"
-                className={cn('mt-0.5 font-mono tabular-nums', valueColor, LINE_CLASS_NAME, textFade)}
-            >
+            <span aria-hidden="true" className={cn('mt-0.5 font-mono tabular-nums', valueColor, LINE_CLASS_NAME)}>
                 {valueText}
             </span>
         </div>
