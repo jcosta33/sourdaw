@@ -73,6 +73,9 @@ type SubjectModules = {
 
 async function loadSubjectModules(): Promise<SubjectModules> {
     vi.resetModules();
+    const { configureUnlinkedModulationRestore } =
+        await import('../../../__tests__/configureUnlinkedModulationRestore');
+    configureUnlinkedModulationRestore();
     const { automationStore } = await import('../../../stores/automationStore');
     const { modulationStore } = await import('../../../stores/modulationStore');
     const { setModulationDependencies } = await import('../modulationDependencies');

@@ -1,5 +1,4 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import { keptLinkedDeviceParameterValues, linkedDeviceParameterValues } from '#/modules/Arrangement/useCases';
 
 import { type ModulatorMapping } from '../../models/Modulator';
 import { compoundModulationRestorePort } from '../../ports/compoundModulationRestore';
@@ -35,7 +34,12 @@ function collectProtectedTargets(mappings: readonly ModulatorMapping[]): Set<str
         const device = trackStore.value?.tracks
             .find((track) => track.id === mapping.targetTrackId)
             ?.devices.find((candidate) => candidate.id === mapping.targetDeviceId);
-        const linked = device && keptLinkedDeviceParameterValues(device, mapping.targetParamId);
+        if (!device) {
+            continue;
+        }
+        // Keep the existing modulation-port failure first when a live target is present.
+        modulationDependenciesPort.read();
+        const linked = compoundModulationRestorePort.read().kept(device, mapping.targetParamId);
         if (!linked) {
             continue;
         }
@@ -73,7 +77,7 @@ function restoreDestination(mapping: ModulatorMapping, protectedTargets: Set<str
         return;
     }
     reverted.add(key);
-    const linked = keptLinkedDeviceParameterValues(binding.device, mapping.targetParamId);
+    const linked = compoundModulationRestorePort.read().kept(binding.device, mapping.targetParamId);
     let source: number | undefined;
     if (protectedTargets.has(key)) {
         const modulation = readActiveModulationValue(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId);
@@ -99,14 +103,14 @@ function writeLinkedRestore(input: {
     mapping: ModulatorMapping;
     binding: NonNullable<ReturnType<typeof resolveModulationBinding>>;
     targetOwner: { trackId: string; deviceId: string };
-    linked: NonNullable<ReturnType<typeof keptLinkedDeviceParameterValues>>;
+    linked: NonNullable<ReturnType<ReturnType<typeof compoundModulationRestorePort.read>['kept']>>;
     source: number | undefined;
 }): void {
     const { mapping, binding, targetOwner, linked, source } = input;
     const port = compoundModulationRestorePort.read();
     let derived: Readonly<Record<string, number>> | undefined;
     if (source !== undefined) {
-        derived = linkedDeviceParameterValues(binding.device.type, mapping.targetParamId, source);
+        derived = port.derive(binding.device.type, mapping.targetParamId, source);
     }
     const values: [string, number][] = [[mapping.targetParamId, source ?? binding.baseValue]];
     for (const [paramId, entry] of Object.entries(linked)) {
