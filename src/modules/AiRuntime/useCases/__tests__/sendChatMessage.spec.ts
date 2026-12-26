@@ -21,12 +21,10 @@ import { agentRunStore, readAgentRunState } from '../../stores/agentRunStore';
 import { llmStatusStore } from '../../stores/llmStatusStore';
 import { getAgentPlanProposalIdentity } from '../../transformers/normalizeAgentPlanProposal';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { preparedStemImportCleanup } from '../agentReference/discardPreparedStemImportResources';
-import { materializeBatchLocalActionIdentities } from '../agentReference/materializeBatchLocalActionIdentities';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { recoverInterruptedAgentRuns } from '../agentRunRecovery';
 import { agentRunWorkLease } from '../agentRunWorkLease';
+import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { agentRunControls } from '../getAgentRunControlProjection';
@@ -34,6 +32,8 @@ import { materializeActionStateGuards } from '../materializeActionStateGuards';
 import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
 import { type planPromptActions } from '../planPromptActions';
 import { sendChatMessage } from '../sendChatMessage';
+import { preparedStemImportCleanup } from '../stemImport/discardPreparedStemImportResources';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 registerDeviceEnginePorts();
 
