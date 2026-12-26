@@ -99,47 +99,74 @@ function freezeCaptureClock(
     clock.frozen = true;
 }
 
+function admitCapturedRelocation(
+    clock: CaptureClock,
+    sampleZeroContextSeconds: number,
+    relocation: CaptureRelocation | null
+): void {
+    clock.admitFirst(sampleZeroContextSeconds);
+    if (clock.nativePending) {
+        return;
+    }
+    if (relocation && isRelocationEffectiveAt(relocation, sampleZeroContextSeconds, clock.latencySeconds)) {
+        clock.relocation = relocation;
+        noteDiscontinuityRelocation(clock, relocation);
+    }
+    clock.freeze(sampleZeroContextSeconds);
+}
+
+function queuePendingRelocation(clock: CaptureClock, relocation: CaptureRelocation): void {
+    // An unread frame may precede the edit even when its placement
+    // anchor is earlier. Admit the epoch only against sample zero.
+    // A torn first publication can span several sounded seams and edits.
+    // Keep every candidate until sample zero selects its own latest epoch.
+    // Equal anchors can have different effective instants; retain their observed order.
+    const latest = clock.pendingRelocations.at(-1);
+    if (!clock.nativeOwned || !latest || relocation.contextSeconds >= latest.contextSeconds) {
+        clock.pendingRelocations.push(relocation);
+    }
+}
+
+function retainPreAdmissionRelocation(clock: CaptureClock, relocation: CaptureRelocation): void {
+    if (!clock.nativeOwned) {
+        // Defer browser relocations and discontinuities until freezeCaptureClock
+        // knows the exact sampleZeroContextSeconds and latency-adjusted cutoff.
+        clock.pendingRelocations.push(relocation);
+        return;
+    }
+    // Before reader admission, as with a stable empty publication,
+    // sample zero is still ahead of this sounded occurrence.
+    clock.relocation = relocation;
+    noteDiscontinuityRelocation(clock, relocation);
+    clock.pendingRelocations.length = 0;
+}
+
 function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocation | null): void {
-    const start = clock.readStart?.();
-    if (start?.status === 'captured') {
-        clock.admitFirst(start.contextSeconds);
-        if (clock.nativePending) {
+    if (!clock.readStart) {
+        if (!relocation) {
             return;
         }
-        if (relocation && isRelocationEffectiveAt(relocation, start.contextSeconds, clock.latencySeconds)) {
-            clock.relocation = relocation;
-            noteDiscontinuityRelocation(clock, relocation);
+        if (relocation.effectiveFromContextSeconds !== undefined) {
+            queuePendingRelocation(clock, relocation);
+            return;
         }
-        clock.freeze(start.contextSeconds);
+        retainPreAdmissionRelocation(clock, relocation);
+        return;
+    }
+    const start = clock.readStart();
+    if (start.status === 'captured') {
+        admitCapturedRelocation(clock, start.contextSeconds, relocation);
         return;
     }
     if (!relocation) {
         return;
     }
-    if (start?.status === 'retry' || (!clock.readStart && relocation.effectiveFromContextSeconds !== undefined)) {
-        // An unread frame may precede the edit even when its placement
-        // anchor is earlier. Admit the epoch only against sample zero.
-        // A torn first publication can span several sounded seams and edits.
-        // Keep every candidate until sample zero selects its own latest epoch.
-        // Equal anchors can have different effective instants; retain their observed order.
-        const latest = clock.pendingRelocations.at(-1);
-        if (!clock.nativeOwned || !latest || relocation.contextSeconds >= latest.contextSeconds) {
-            clock.pendingRelocations.push(relocation);
-        }
+    if (start.status === 'retry') {
+        queuePendingRelocation(clock, relocation);
         return;
     }
-    if (!clock.readStart || start?.status === 'pending') {
-        if (!clock.nativeOwned) {
-            // Defer browser relocations and discontinuities until freezeCaptureClock
-            // knows the exact sampleZeroContextSeconds and latency-adjusted cutoff.
-            clock.pendingRelocations.push(relocation);
-            return;
-        }
-        // Before reader admission, as with a stable empty publication,
-        // sample zero is still ahead of this sounded occurrence.
-        clock.relocation = relocation;
-        noteDiscontinuityRelocation(clock, relocation);
-        clock.pendingRelocations.length = 0;
+    if (start.status === 'pending') {
+        retainPreAdmissionRelocation(clock, relocation);
     }
 }
 
