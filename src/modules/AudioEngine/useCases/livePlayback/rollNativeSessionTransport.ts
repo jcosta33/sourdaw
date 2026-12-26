@@ -348,12 +348,17 @@ export async function rollNativeSessionTransport(input: {
     // strips in the same synchronous turn as IPC.
     const modelRollAdmission = input.modelRollAdmission;
     let rollPositionSeconds = input.positionSeconds;
+    let projectionWithdrawn = false;
     const rolled = await rollNativeTransport(
         input.backend,
         input.positionSeconds,
         () => {
             if (!ownsRequest()) {
                 throw new Error('Count-in transport request was superseded');
+            }
+            if (warmAttempt && !projectionCurrent()) {
+                projectionWithdrawn = true;
+                throw new Error('Count-in projection was superseded before native admission');
             }
             modelRollAdmission?.validate();
             rollPositionSeconds = readRollPosition({ ...input, transportMaps }, loopEnabled);
@@ -368,6 +373,11 @@ export async function rollNativeSessionTransport(input: {
         receipt ? { engineIncarnation: receipt.engineIncarnation, topologyFence: receipt.topologyFence } : undefined
     );
     nativeLiveGraphSession.rolling = rolled.rolling;
+    if (projectionWithdrawn) {
+        capture.mapsFailed('rejected');
+        disarmNativeLiveMidiWriter();
+        return { kind: 'cancelled' };
+    }
     capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
     if (!rolled.rolling) {
         // The notes went out ahead of a roll that never happened. A parked

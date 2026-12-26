@@ -36,10 +36,17 @@ struct InstalledMaps {
     applied: TransportMapsApplied,
 }
 
+#[derive(Debug, Clone)]
+struct ParkedClaim {
+    token: WarmTransportToken,
+    stream_epoch: Option<u64>,
+    park_frame: u64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TransportReuse {
     installed: Option<InstalledMaps>,
-    claim: Option<(WarmTransportToken, Option<u64>)>,
+    claim: Option<ParkedClaim>,
 }
 
 impl TransportReuse {
@@ -96,14 +103,16 @@ impl TransportReuse {
         topology_fence: u64,
         applied: TransportMapsApplied,
         stream_epoch: Option<u64>,
+        park_frame: u64,
     ) -> WarmTransportReceipt {
-        self.claim = Some((
-            WarmTransportToken {
+        self.claim = Some(ParkedClaim {
+            token: WarmTransportToken {
                 engine_incarnation: incarnation.clone(),
                 topology_fence,
             },
             stream_epoch,
-        ));
+            park_frame,
+        });
         WarmTransportReceipt {
             engine_incarnation: incarnation,
             topology_fence,
@@ -114,13 +123,19 @@ impl TransportReuse {
     pub(crate) fn accepts_clock(&self, stream_epoch: Option<u64>) -> bool {
         self.claim
             .as_ref()
-            .is_some_and(|(_, admitted)| *admitted == stream_epoch)
+            .is_some_and(|claim| claim.stream_epoch == stream_epoch)
+    }
+
+    pub(crate) fn accepts_frame(&self, frame: u64) -> bool {
+        self.claim
+            .as_ref()
+            .is_some_and(|claim| claim.park_frame == frame)
     }
 
     pub(crate) fn accepts(&self, receipt: &WarmTransportToken, incarnation: Option<&str>) -> bool {
         self.claim
             .as_ref()
-            .is_some_and(|(token, _)| token == receipt)
+            .is_some_and(|claim| &claim.token == receipt)
             && Some(receipt.engine_incarnation.as_str()) == incarnation
     }
 }
@@ -248,7 +263,10 @@ mod tests {
             apply(json!({
                 "schemaVersion": 1, "timelineLease": lease, "replaceTopology": true,
                 "warmTransport": { "kind": "claim", "maps": map_wire },
-                "commands": [{ "kind": "set-transport", "playing": false, "positionSeconds": 4, "locate": true }]
+                "commands": [
+                    { "kind": "set-monitor-shadow", "shadowed": false },
+                    { "kind": "set-transport", "playing": false, "positionSeconds": 4, "locate": true }
+                ]
             }))
         };
         let token = |result: &Value| {
@@ -324,6 +342,14 @@ mod tests {
         }));
         assert_stale(mixed, before_mixed);
         assert!(!playing());
+        let before_wrong_frame = state.graph.lock().unwrap().fenced_batches();
+        let wrong_frame = apply(json!({
+            "schemaVersion": 1, "timelineLease": lease,
+            "warmTransport": { "kind": "consume", "receipt": second },
+            "commands": [{ "kind": "set-transport", "playing": true, "positionSeconds": 4.001, "locate": false }]
+        }));
+        assert_stale(wrong_frame, before_wrong_frame);
+        assert!(!playing());
         let scalar = apply(json!({
             "schemaVersion": 1, "timelineLease": lease,
             "commands": [{ "kind": "set-master-gain", "gain": 1.0 }]
@@ -331,7 +357,12 @@ mod tests {
         assert_eq!(scalar["application"], "applied", "{scalar}");
         driver.render(128).unwrap();
         let before_roll = state.graph.lock().unwrap().fenced_batches();
-        assert_eq!(roll(second.clone())["application"], "applied");
+        let same_frame = apply(json!({
+            "schemaVersion": 1, "timelineLease": lease,
+            "warmTransport": { "kind": "consume", "receipt": second },
+            "commands": [{ "kind": "set-transport", "playing": true, "positionSeconds": 4.000001, "locate": false }]
+        }));
+        assert_eq!(same_frame["application"], "applied", "{same_frame}");
         let before_duplicate = state.graph.lock().unwrap().fenced_batches();
         assert_eq!(before_duplicate, before_roll + 1);
         assert!(!playing());
@@ -345,7 +376,7 @@ mod tests {
     fn warm_receipt_uses_the_new_topology_fence_and_is_invalidated_by_a_writer() {
         let mut reuse = TransportReuse::default();
         reuse.installed(maps(), 48_000.0, Some("engine".into()), applied());
-        let receipt = reuse.grant("engine".into(), 8, applied(), Some(2));
+        let receipt = reuse.grant("engine".into(), 8, applied(), Some(2), 192000);
         assert_eq!(receipt.topology_fence, 8);
         assert_eq!(receipt.sample_rate, 48_000.0);
         let token = WarmTransportToken {
@@ -358,7 +389,7 @@ mod tests {
         assert!(!reuse.accepts_clock(None));
         reuse.invalidate();
         assert!(!reuse.accepts(&token, Some("engine")));
-        reuse.grant("engine".into(), 9, applied(), None);
+        reuse.grant("engine".into(), 9, applied(), None, 192000);
         assert!(!reuse.accepts(&token, Some("engine")));
         reuse.installed(maps(), 48_000.0, Some("engine".into()), applied());
         assert!(!reuse.accepts(&token, Some("engine")));

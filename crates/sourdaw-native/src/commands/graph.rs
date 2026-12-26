@@ -8407,9 +8407,24 @@ pub(super) async fn apply_live_batch(
             .transport_position_snapshot()
             .capture_clock
             .map(|clock| clock.stream_epoch);
-        if !registry_guard
-            .transport_reuse
-            .accepts(receipt, incarnation.as_deref())
+        let position_matches = match batch.commands.first() {
+            Some(GraphCommandPayload::SetTransport {
+                position_seconds,
+                locate: false,
+                ..
+            }) => seconds_to_frames(
+                *position_seconds,
+                engine.sample_rate(),
+                "set-transport position",
+            )
+            .is_ok_and(|frame| registry_guard.transport_reuse.accepts_frame(frame)),
+            Some(GraphCommandPayload::SetTransport { locate: true, .. }) => true,
+            _ => false,
+        };
+        if !position_matches
+            || !registry_guard
+                .transport_reuse
+                .accepts(receipt, incarnation.as_deref())
             || !registry_guard.transport_reuse.accepts_clock(stream_epoch)
         {
             return result_json(
@@ -8422,9 +8437,23 @@ pub(super) async fn apply_live_batch(
     }
 
     let sample_rate = f64::from(engine.sample_rate());
+    let park_frame = batch.commands.iter().find_map(|command| match command {
+        GraphCommandPayload::SetTransport {
+            playing: false,
+            position_seconds,
+            locate: true,
+        } => seconds_to_frames(
+            *position_seconds,
+            engine.sample_rate(),
+            "set-transport position",
+        )
+        .ok(),
+        _ => None,
+    });
     let candidate = match &batch.warm_transport {
         Some(WarmTransportRequest::Claim { maps })
-            if batch.replace_topology
+            if park_frame.is_some()
+                && batch.replace_topology
                 && registry_guard.timeline_owner.is_some()
                 && registry_guard.timeline_owner == working.timeline_owner
                 && registry_guard.input_monitor_tracks.is_empty()
@@ -8476,6 +8505,7 @@ pub(super) async fn apply_live_batch(
                         position.capture_clock.map(|clock| clock.stream_epoch),
                     )
                 })
+                .zip(park_frame)
         }
         _ => None,
     };
@@ -8512,12 +8542,15 @@ pub(super) async fn apply_live_batch(
             .installed(maps, sample_rate, incarnation.clone(), applied);
     }
     let warm_receipt = match (candidate, incarnation.clone()) {
-        (Some((applied, stream_epoch)), Some(incarnation)) => Some(working.transport_reuse.grant(
-            incarnation,
-            working.batches_sent,
-            applied,
-            stream_epoch,
-        )),
+        (Some(((applied, stream_epoch), park_frame)), Some(incarnation)) => {
+            Some(working.transport_reuse.grant(
+                incarnation,
+                working.batches_sent,
+                applied,
+                stream_epoch,
+                park_frame,
+            ))
+        }
         _ => None,
     };
 

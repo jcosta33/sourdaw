@@ -916,7 +916,7 @@ describe('desktop start first window synchronization (#9048)', () => {
         expect(clickEvents.filter((event) => event.time === expectedAnchor)).toHaveLength(1);
     });
 
-    it.each(['none', 'count-in', 'topology', 'record-off'] as const)(
+    it.each(['none', 'count-in', 'topology', 'record-off', 'late-map'] as const)(
         'checks warm stopped count-in maps with tempo edit=%s (#9506)',
         async (editWhen) => {
             vi.stubGlobal('indexedDB', indexedDB);
@@ -1059,6 +1059,10 @@ describe('desktop start first window synchronization (#9048)', () => {
                     expect(transportStoreState.value?.isPlaying).toBe(true);
                     expect(transportStoreState.value?.isRecording).toBe(false);
                 }
+                if (editWhen === 'late-map') {
+                    await vi.advanceTimersByTimeAsync(0);
+                    editMap();
+                }
                 ctxTime.now = anchor;
                 await vi.advanceTimersByTimeAsync(101);
                 const programmedClips = desktop.wireCommands
@@ -1077,7 +1081,7 @@ describe('desktop start first window synchronization (#9048)', () => {
                 // The native topology is parked in every case, including the
                 // browser fallback. Its clip must be backed by real cached PCM.
                 expect(programmedClips).toHaveLength(1);
-                if (editWhen === 'topology') {
+                if (editWhen === 'topology' || editWhen === 'late-map') {
                     // The changed projection stays on the browser carrier.
                     // Its recording admission and first programme are not repeated.
                     expect(desktop.rollCalls).toHaveLength(0);
@@ -1104,7 +1108,9 @@ describe('desktop start first window synchronization (#9048)', () => {
                 });
                 expect(startAudioRecording).toHaveBeenCalledOnce();
                 if (editWhen === 'none' || editWhen === 'record-off') {
-                    expect(carrierClaims.filter((ids) => ids.length > 0)).toHaveLength(1);
+                    expect(carrierClaims.filter((ids) => ids.length > 0)).toEqual([
+                        expect.arrayContaining(['audio-track']),
+                    ]);
                 }
                 if (editWhen === 'record-off') {
                     expect(stopAudioRecording).toHaveBeenCalledOnce();
