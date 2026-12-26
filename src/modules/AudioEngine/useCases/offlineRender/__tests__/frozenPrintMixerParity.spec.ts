@@ -316,6 +316,7 @@ type RenderedStrip = StripNodes & {
 type RunRenderInput = {
     track: Track;
     targetMixer?: 'bake' | 'keepLive';
+    includeAutomation?: boolean;
     includeSends?: boolean;
     printTrackIds?: string[];
     /** Further tracks of the same subgraph, rendered after the target. */
@@ -326,6 +327,7 @@ type RunRenderInput = {
 async function runRender({
     track,
     targetMixer,
+    includeAutomation,
     includeSends,
     printTrackIds,
     extraTracks = [],
@@ -341,6 +343,7 @@ async function runRender({
         startBeat: 0,
         endBeat: 4,
         targetMixer,
+        includeAutomation,
         includeSends,
     });
     const strip = mocks.builtStrips[0] as StripNodes | undefined;
@@ -579,4 +582,20 @@ describe('frozen print / replay mixer parity', () => {
             expect(gainToDb(printedWithBus.right * replayed.right)).toBeCloseTo(gainToDb(reference.right), 4);
         }
     );
+
+    it('prints at unity and centre when targetMixer is bake and includeAutomation is false (#9015)', async () => {
+        const track = makeTrack({ gain: 0.6, pan: -25 });
+        const print = await runRender({ track, targetMixer: 'bake', includeAutomation: false });
+        const printed = measureLevel({ from: print.preFaderTap, destination: print.destination });
+
+        const keepLive = await runRender({ track, targetMixer: 'keepLive' });
+        const expected = measureLevel({ from: keepLive.preFaderTap, destination: keepLive.destination });
+
+        // Destination track keeps gain 0.6 and pan -25 live, so the print must match
+        // unity (1.0) and centre (0) rather than neutral gain (0.8 = -1.94 dB).
+        expect(gainToDb(printed.left)).toBeCloseTo(gainToDb(expected.left), 4);
+        expect(gainToDb(printed.right)).toBeCloseTo(gainToDb(expected.right), 4);
+        expect(gainToDb(printed.right) - gainToDb(printed.left)).toBeCloseTo(0, 4);
+        expect(printed.left).toBeCloseTo(Math.SQRT1_2, 4);
+    });
 });
