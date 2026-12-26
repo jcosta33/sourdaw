@@ -1121,7 +1121,8 @@
 @container track-list (max-width: 205px) {
     .track-row-folder {
         gap: 2px;
-        padding-right: 3px;
+        /* More's press area ends 3px in, where the column's resize handle starts. */
+        padding-right: 5px;
     }
 
     /* The chevron's 24px square starts at the row's side, and the title stays where it was. */

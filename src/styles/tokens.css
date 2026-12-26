@@ -74,6 +74,35 @@
     --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
     --color-timeline-row-line: rgba(255, 240, 218, 0.045);
     --color-timeline-folder-lane: #080807;
+    /* Timeline header: the slot its rows sit in, the track list band, and the well round the arrangement. */
+    --color-timeline-header-slot: #060505;
+    /* The ground inside the overview's view frame, one step above the strip. */
+    --color-timeline-overview-view: var(--surface-raised);
+    /* The view frame's line: in dark one faint neutral, at rest and under the pointer alike. */
+    --color-timeline-overview-frame: #837e78;
+    --color-timeline-overview-frame-bright: #837e78;
+    /* A clip on the tall overview: its strength, and the share of text colour mixed into it. */
+    --timeline-overview-clip-alpha: 0.8;
+    --timeline-overview-clip-ink-share: 0%;
+    --color-timeline-band-line: var(--color-edge-sheet);
+    /* A region's grips are hidden until wanted, so they stand at 3:1 whenever they show. */
+    --color-timeline-edge-grip: #736f69;
+    --color-timeline-fade-grip: #9f9993;
+    --color-timeline-loop: #d98a45;
+    --color-timeline-loop-off: #2b2927;
+    --color-timeline-ruler-bar: rgba(255, 240, 218, 0.2);
+    --color-timeline-chord-chip: #0f0e0d;
+    --color-timeline-section-base: #0b0a0a;
+    --color-timeline-section-ink: #fff0da;
+    --color-timeline-section-line: #0b0a0a;
+    --timeline-section-line-mix: 72%;
+    /* The same line along the top of a band (`SIGNAL_TOP_LINE_CLASS`). */
+    --signal-top-line-mix: 72%;
+    /* A marker flag: its cloth keeps 3:1, and its pole falls to the bar line it stands beside. */
+    --timeline-flag-cloth-mix: 75%;
+    --timeline-flag-pole-share: 0%;
+    --color-timeline-flag-pole-ground: var(--color-timeline-ruler-bar);
+    --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
     /* What the timeline mixes a clip's body and notes with, and the colour it mixes: `raw` is the
        stored track colour, `lifted` the signal colour. */
     --color-clip-body-top-ground: #171412;
@@ -176,6 +205,8 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
+    --color-swatch-ring: #66615b;
     /* The quiet fill under a chosen row that lies flat, and half of it under a row pointed at but not chosen. */
     --color-choice-fill: rgb(255 238 214 / 0.06);
     --color-choice-fill-hover: rgb(255 238 214 / 0.03);
@@ -542,6 +573,7 @@
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
+    --color-swatch-ring: #8a8178;
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 
@@ -599,6 +631,28 @@
     --timeline-clip-source: lifted;
     --track-color-max-chroma: 0.14;
     --color-clip-edge: #3d322a;
+    --color-timeline-header-slot: var(--color-bg-well);
+    --color-timeline-overview-view: var(--surface-base);
+    --color-timeline-overview-frame: var(--color-choice-idle);
+    --color-timeline-overview-frame-bright: var(--color-text-secondary);
+    --timeline-overview-clip-alpha: 1;
+    --timeline-overview-clip-ink-share: 10%;
+    --color-timeline-band-line: rgba(255, 254, 250, 0.5);
+    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 57%, transparent);
+    --color-timeline-fade-grip: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
+    --color-timeline-loop: #a35512;
+    --color-timeline-loop-off: #9a9187;
+    --color-timeline-ruler-bar: rgba(48, 42, 36, 0.3);
+    --color-timeline-chord-chip: var(--surface-base);
+    --color-timeline-section-base: var(--color-bg-well);
+    --color-timeline-section-ink: #26221f;
+    --color-timeline-section-line: #2a1a0e;
+    --timeline-section-line-mix: 72%;
+    --signal-top-line-mix: 100%;
+    --timeline-flag-cloth-mix: var(--timeline-section-line-mix);
+    --timeline-flag-pole-share: 40%;
+    --color-timeline-flag-pole-ground: transparent;
+    --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
     --timeline-clip-edge-weight: 70%;
     --timeline-clip-body-top-weight: 36%;
     --timeline-clip-body-bottom-weight: 25%;

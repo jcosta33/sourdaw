@@ -551,7 +551,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts",
-                    "digest": "119ff2218c98d6c090f03d9c16f1c136d5967861bcff9942d71b69331dfd938f"
+                    "digest": "21885330ae5b4f211f534875f8058ff131e2dd7e45f3117edb653fa63b739361"
                 }
             ]
         },
@@ -795,7 +795,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "6cb290db4989e02e0951a9ed6ad9c1823a691f59775fd8cac5525cfc86ef9e54"
+                    "digest": "17a98ec529b3f3597899c8897e3d9f77b849e96b3918ba5b2bf87e3a9454eee5"
                 }
             ]
         },

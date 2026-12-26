@@ -1,6 +1,6 @@
 import { type ReactElement, useRef } from 'react';
 
-import { Row, Stack } from '#/components/layout';
+import { Stack } from '#/components/layout';
 import { TrackListView } from '#/modules/Arrangement/presentations/views';
 import { SessionView } from '#/modules/SessionLauncher/presentations/views';
 import { SESSION_VIEW_WIDTH_BOUNDS, TRACK_LIST_WIDTH_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
@@ -8,33 +8,42 @@ import { SESSION_VIEW_WIDTH_BOUNDS, TRACK_LIST_WIDTH_BOUNDS } from '#/utils/Layo
 import { ResizeHandle } from '../components/ResizeHandle';
 
 import { getArrangementChromeHeight } from './arrangementLayout';
+import { ArrangeFrame } from './ArrangeView/ArrangeFrame';
 import { ArrangeTimelineColumn } from './ArrangeView/ArrangeTimelineColumn';
 import { EmptyArrangeOverlay } from './ArrangeView/EmptyArrangeOverlay';
 import { readArrangeColumnWidths, useArrangeViewLayout } from './ArrangeView/useArrangeViewLayout';
 import { useArrangeViewState } from './ArrangeView/useArrangeViewState';
+import { openChordPicker, useChordTrackController } from './Timeline/chordTrack/useChordTrackController';
 
 export const ArrangeView = (): ReactElement => {
     const arrangeRowRef = useRef<HTMLDivElement>(null);
     const timelineContainerRef = useRef<HTMLDivElement>(null);
     const layout = useArrangeViewLayout({ arrangeRowRef, timelineContainerRef });
     const state = useArrangeViewState();
+    const chordPicker = useChordTrackController({
+        state: state.chordState,
+        pixelsPerBeat: state.pixelsPerBeat,
+        scrollX: state.scrollX,
+        viewportWidth: layout.viewportWidth,
+    });
+    // Only these two, so that the track list's "Add chord" stays the same while the timeline scrolls.
+    const { menuOpenerRef, setShowAddMenu } = chordPicker;
     if (!layout.hasUserTracks) {
         return (
-            <Row align="stretch" className="h-full relative">
+            <ArrangeFrame className="relative">
                 <EmptyArrangeOverlay />
-            </Row>
+            </ArrangeFrame>
         );
     }
     const { workspace } = layout;
     const { displayedSessionWidth, displayedTrackListWidth, trackListValueMin } = readArrangeColumnWidths(layout);
     const trackListChromeHeight = getArrangementChromeHeight({
+        sectionCount: state.sectionCount,
         adjustmentLayerCount: state.adjustmentLayerCount,
-        hasMarkers: state.hasMarkers,
-        minimapHeight: state.minimapHeight,
         hasChords: state.hasChords,
     });
     return (
-        <Row align="stretch" className="h-full" ref={arrangeRowRef}>
+        <ArrangeFrame ref={arrangeRowRef}>
             {workspace.dualViewOpen ? (
                 <>
                     <Stack
@@ -60,8 +69,10 @@ export const ArrangeView = (): ReactElement => {
                     <TrackListView
                         style={{ width: displayedTrackListWidth, minWidth: displayedTrackListWidth }}
                         extraHeaderHeight={trackListChromeHeight}
+                        onAddChord={(opener) => openChordPicker({ menuOpenerRef, setShowAddMenu }, opener)}
                     />
                     <ResizeHandle
+                        overlay
                         direction="vertical"
                         label="Resize track list"
                         valueNow={displayedTrackListWidth}
@@ -73,7 +84,12 @@ export const ArrangeView = (): ReactElement => {
                     />
                 </>
             ) : null}
-            <ArrangeTimelineColumn layout={layout} state={state} timelineContainerRef={timelineContainerRef} />
-        </Row>
+            <ArrangeTimelineColumn
+                layout={layout}
+                state={state}
+                timelineContainerRef={timelineContainerRef}
+                chordPicker={chordPicker}
+            />
+        </ArrangeFrame>
     );
 };

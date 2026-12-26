@@ -24,6 +24,7 @@ import { type Track } from '../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../helpers/addBuiltinAutomationLane';
 import { getAutomatableParams, LANE_HEIGHT } from '../helpers/automationViewHelpers';
 
+import { ARRANGE_FRAME_PADDING } from './arrangementLayout';
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationView/AutomationControls';
 import { AutomationLaneRow } from './AutomationView/AutomationLaneRow';
 import { AutomationSidebarCell } from './AutomationView/AutomationSidebarCell';
@@ -249,10 +250,15 @@ export const AutomationBottomPanel = (): ReactElement => {
     const renderPanelBody = (): ReactElement => {
         if (!trackListOpen) {
             return (
-                <Stack grow className="min-w-0 overflow-hidden" ref={setContainer}>
+                <Stack
+                    grow
+                    className="min-w-0 overflow-hidden"
+                    style={{ paddingLeft: ARRANGE_FRAME_PADDING }}
+                    ref={setContainer}
+                >
                     {/* Right panel — automation lanes aligned with timeline */}
                     {/* Beat ruler for alignment */}
-                    <BeatRulerBar />
+                    <BeatRulerBar showsPlayhead />
                     {/* Lanes area */}
                     <div className="min-h-0 flex-1 overflow-y-auto" onWheel={handleWheel}>
                         {renderLaneRows()}
@@ -264,7 +270,8 @@ export const AutomationBottomPanel = (): ReactElement => {
             <div
                 className="grid min-h-0 min-w-0 flex-1 overflow-hidden"
                 style={{
-                    gridTemplateColumns: `${trackListWidth}px minmax(0,1fr)`,
+                    // The arrangement above sits in a frame, so its beat 1 is that much further in.
+                    gridTemplateColumns: `${trackListWidth + ARRANGE_FRAME_PADDING}px minmax(0,1fr)`,
                     gridTemplateRows: 'auto auto minmax(0,1fr)',
                 }}
             >
@@ -290,7 +297,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                 </AutomationSidebarCell>
                 {/* Beat ruler for alignment — flex filler below matches mode row height */}
                 <Stack className="h-full min-w-0 border-b border-border/20">
-                    <BeatRulerBar />
+                    <BeatRulerBar showsPlayhead />
                     <div className="min-h-0 flex-1" aria-hidden />
                 </Stack>
                 {/* Lane labels with collapse toggle and delete */}
