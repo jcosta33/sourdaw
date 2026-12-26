@@ -346,6 +346,9 @@ export class ScoringInstance {
         const ret = wasm.scoringinstance_process(this.__wbg_ptr, frames);
         return ret >>> 0;
     }
+    reset_analysis() {
+        wasm.scoringinstance_reset_analysis(this.__wbg_ptr);
+    }
     /**
      * @returns {string}
      */
