@@ -13,8 +13,9 @@ type TimelineSpan = {
 };
 
 /** Whether any part of the span shows. */
-export const isTimelineSpanInView = ({ startBeat, endBeat, pixelsPerBeat, scrollX, viewWidth }: TimelineSpan) =>
-    endBeat * pixelsPerBeat > scrollX && startBeat * pixelsPerBeat - scrollX < viewWidth;
+export function isTimelineSpanInView({ startBeat, endBeat, pixelsPerBeat, scrollX, viewWidth }: TimelineSpan): boolean {
+    return endBeat * pixelsPerBeat > scrollX && startBeat * pixelsPerBeat - scrollX < viewWidth;
+}
 
 /** Scrolls a span of the header that is out of view into it. */
 export function revealTimelineSpan(span: TimelineSpan): void {

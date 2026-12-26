@@ -63,6 +63,16 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         focusAfterLast: () => focusAfterCollapse?.(),
     });
 
+    const removeHeldRegion = async (layerId: string, regionId: string, byKey: boolean): Promise<void> => {
+        await removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
+            executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
+        );
+        // A menu a key opened hands the focus back to the region, and the layer with it.
+        if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
+            layerFocus.releaseFocusOf(layerId);
+        }
+    };
+
     return {
         requestedRegionId,
         registerRegion: registerButton,
@@ -102,14 +112,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
             );
         },
         removeRegion: (layerId: string, regionId: string, byKey: boolean): void => {
-            void removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
-                executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
-            ).then(() => {
-                // A menu a key opened hands the focus back to the region, and the layer with it.
-                if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
-                    layerFocus.releaseFocusOf(layerId);
-                }
-            });
+            void removeHeldRegion(layerId, regionId, byKey);
         },
     };
 };
