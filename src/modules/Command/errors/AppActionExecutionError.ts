@@ -38,6 +38,17 @@ export class AppActionConflictError extends Error {
  */
 export class AppActionBlockedError extends AppActionConflictError {}
 
+export function createHandlerConflictError(
+    action_type: string,
+    result: { readonly reason?: string; readonly blocked?: boolean; readonly reported?: boolean }
+): AppActionConflictError {
+    const options = result.reported === true ? { reported: true } : undefined;
+    if (result.blocked === true) {
+        return new AppActionBlockedError(action_type, result.reason, options);
+    }
+    return new AppActionConflictError(action_type, result.reason, options);
+}
+
 /**
  * The admission gate refused the action (repair required or production brief locked),
  * either at the preflight before any handler ran or at the commit, when the gate

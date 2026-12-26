@@ -52,6 +52,41 @@ describe('formatCommandConflictForUser', () => {
         );
     });
 
+    it('sanitizes machine-code and whitespace-only details before a trailing abort suffix', () => {
+        expect(
+            formatCommandConflictForUser(
+                'Action conflicts with current project state: extractGroove: source-revision-mismatch; runtime compensation failed: could not restore'
+            )
+        ).toBe(
+            'Extract groove conflicts with the current project state; runtime compensation failed: could not restore'
+        );
+        expect(
+            formatCommandConflictForUser(
+                'Action conflicts with current project state: detectTransients:    ; runtime compensation failed: could not restore'
+            )
+        ).toBe(
+            'Detect transients conflicts with the current project state; runtime compensation failed: could not restore'
+        );
+    });
+
+    it('keeps plain refusal detail when followed by an abort suffix', () => {
+        expect(
+            formatCommandConflictForUser(
+                'Action conflicts with current project state: detectTransients: Clip is locked.; abort rollback failed: rollback boom'
+            )
+        ).toBe('Clip is locked.; abort rollback failed: rollback boom');
+    });
+
+    it('humanizes action identifiers inside compensation-failure suffixes', () => {
+        expect(
+            formatCommandConflictForUser(
+                'Action conflicts with current project state: setSnapValue; runtime compensation failed: Runtime compensation did not apply for setEditingTool'
+            )
+        ).toBe(
+            'Set snap value conflicts with the current project state; runtime compensation failed: Runtime compensation did not apply for Set tool'
+        );
+    });
+
     it('does not read prototype keys from ACTION_LABELS', () => {
         expect(formatCommandConflictForUser('Action conflicts with current project state: constructor')).toBe(
             'Constructor conflicts with the current project state.'

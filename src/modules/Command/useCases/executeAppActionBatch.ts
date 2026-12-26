@@ -364,6 +364,7 @@ async function executeRuntimeAction(
                 status: 'conflicted',
                 reason: `Action conflicts with current project state: ${prepared.action.type}`,
                 actions: [],
+                ...(result.reported === true ? { reported: true } : {}),
             };
         }
 

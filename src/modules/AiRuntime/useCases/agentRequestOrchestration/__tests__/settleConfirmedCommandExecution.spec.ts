@@ -793,6 +793,36 @@ describe('settleConfirmedCommandExecution', () => {
         await settlement.completion;
     });
 
+    it('formats internal conflict reasons for user-facing pending-effect recovery messages while returning raw reason', async () => {
+        const priorVerifiedBatchReceipt = createCommittedBatchResult().receipt;
+        const rawReason = 'Action conflicts with current project state: detectTransients: Clip is locked.';
+
+        const result = await settleConfirmedCommandExecution(
+            createInput(createCompletedFlight({ status: 'failed', reason: rawReason }), {
+                recoveringPendingEffects: true,
+                priorVerifiedBatchReceipt,
+            })
+        );
+
+        expect(mocks.status).toHaveBeenCalledWith({
+            confirmationId: 'confirmation-1',
+            status: 'failed',
+            error: 'Clip is locked.',
+        });
+        expect(mocks.message).toHaveBeenCalledWith('assistant-1', {
+            pendingActionConfirmationStatus: 'failed',
+            error: 'Clip is locked.',
+            content:
+                'The project change remains durably committed, but pending-effect reconciliation could not continue: Clip is locked.',
+        });
+        expect(result).toEqual({
+            status: 'failed',
+            durableCommit: true,
+            receipt: priorVerifiedBatchReceipt,
+            reason: rawReason,
+        });
+    });
+
     it('delegates idempotent replay to verified replay settlement', async () => {
         const batchResult = createIdempotentReplayBatchResult();
         const replayConfirmation = {

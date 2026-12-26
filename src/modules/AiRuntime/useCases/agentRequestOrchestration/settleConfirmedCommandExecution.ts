@@ -483,16 +483,17 @@ export async function settleConfirmedCommandExecution(
     }
 
     if (recoveringPendingEffects && priorVerifiedBatchReceipt) {
+        const userVisibleReason = formatCommandConflictForUser(batchResult.reason);
         await pendingActionResourceSettlement.retainCommitted(confirmation.id);
         updatePendingActionConfirmationStatus({
             confirmationId: confirmation.id,
             status: 'failed',
-            error: batchResult.reason,
+            error: userVisibleReason,
         });
         updateChatMessage(confirmation.assistantMessageId, {
             pendingActionConfirmationStatus: 'failed',
-            error: batchResult.reason,
-            content: `The project change remains durably committed, but pending-effect reconciliation could not continue: ${batchResult.reason}`,
+            error: userVisibleReason,
+            content: `The project change remains durably committed, but pending-effect reconciliation could not continue: ${userVisibleReason}`,
         });
         return confirmedBatchOutcomeSupport.createCommittedEffectFailureResult(
             priorVerifiedBatchReceipt,
