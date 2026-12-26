@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createRecordingCaptureClocks } from '../createRecordingCaptureClocks';
 import { createNativeRecordingCaptureHistory, type NativeCaptureSnapshot } from '../nativeRecordingCaptureHistory';
 import { prepareManualCapture } from '../prepareManualCapture';
+import { recordingLifecycle } from '../recordingLifecycle';
 
 const mocks = vi.hoisted(() => ({
     placeRecordingClipStart: vi.fn<(clipId: string, openingBeat: number) => number>(),
@@ -10,6 +12,22 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/Arrangement/useCases', () => ({
     admitRecordingCaptureClock: vi.fn(),
     placeRecordingClipStart: mocks.placeRecordingClipStart,
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    createNativeRecordingCaptureClock: vi.fn(() => ({
+        admission: null,
+        last: null,
+        read: () => ({ carrier: 'browser' as const }),
+    })),
+}));
+
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectRootIdentity: vi.fn(() => 'root-1'),
+}));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
 }));
 
 function createTestAudioBuffer(numberOfChannels: number, length: number, sampleRate: number): AudioBuffer {
@@ -248,5 +266,89 @@ describe('NativeRecordingCaptureHistory.hasWrappedBefore', () => {
         history.observe({ ...nativeSnapshot(6, 4, 2), clockIdentity: 'clock-2' });
 
         expect(history.hasWrappedBefore(6.02)).toBe(false);
+    });
+
+    it('returns true when two snapshots share contextSeconds with loopWraps 1 then 0', () => {
+        const history = createNativeRecordingCaptureHistory('track-1', { serial: 1 }, 0.02, () => undefined);
+        history.observe(nativeSnapshot(6, 4, 1));
+        history.observe(nativeSnapshot(6, 4, 0));
+
+        expect(history.hasWrappedBefore(6.02)).toBe(true);
+    });
+});
+
+describe('createRecordingCaptureClocks', () => {
+    const activeClocks: ReturnType<typeof createRecordingCaptureClocks>[] = [];
+
+    afterEach(() => {
+        while (activeClocks.length > 0) {
+            activeClocks.pop()?.dispose();
+        }
+    });
+
+    function createBrowserClocks(currentTime = 0) {
+        const clocks = createRecordingCaptureClocks({ currentTime }, (beat) => beat * 0.5);
+        clocks.register();
+        activeClocks.push(clocks);
+        return clocks;
+    }
+
+    it('uses subtraction for the relocation cutoff on the pending-to-freeze path', () => {
+        const rejectedClocks = createBrowserClocks(0);
+        const rejected = rejectedClocks.create('track-reject', 0.02);
+        rejected.setReader(() => ({ status: 'pending' }));
+        recordingLifecycle.observeCaptureClock(8, 0.04, true, undefined, 4);
+        rejected.freeze(0.06);
+
+        expect(0.06 - 0.02).toBeLessThan(0.04);
+        expect(rejected.relocation).toBeNull();
+        expect(rejected.discontinuityAtContextSeconds).toEqual([]);
+
+        const acceptedClocks = createBrowserClocks(0);
+        const accepted = acceptedClocks.create('track-accept', 0.02);
+        accepted.setReader(() => ({ status: 'pending' }));
+        recordingLifecycle.observeCaptureClock(8, 0.032, true, undefined, 4);
+        accepted.freeze(0.052);
+
+        expect(0.052 - 0.02).toBe(0.032);
+        expect(accepted.relocation).toEqual({ contextSeconds: 0.032, songSeconds: 4 });
+        expect(accepted.discontinuityAtContextSeconds).toEqual([0.032]);
+    });
+
+    it('uses subtraction for the relocation cutoff on the captured path', () => {
+        const rejectedClocks = createBrowserClocks(0);
+        const rejected = rejectedClocks.create('track-reject', 0.02);
+        rejected.setReader(() => ({ status: 'captured', contextSeconds: 0.06, capturedThroughContextSeconds: 0.06 }));
+        recordingLifecycle.observeCaptureClock(8, 0.04, true, undefined, 4);
+
+        expect(rejected.relocation).toBeNull();
+        expect(rejected.discontinuityAtContextSeconds).toEqual([]);
+
+        const acceptedClocks = createBrowserClocks(0);
+        const accepted = acceptedClocks.create('track-accept', 0.02);
+        accepted.setReader(() => ({ status: 'captured', contextSeconds: 0.052, capturedThroughContextSeconds: 0.052 }));
+        recordingLifecycle.observeCaptureClock(8, 0.032, true, undefined, 4);
+
+        expect(accepted.relocation).toEqual({ contextSeconds: 0.032, songSeconds: 4 });
+        expect(accepted.discontinuityAtContextSeconds).toEqual([0.032]);
+    });
+
+    it('retains an earlier-anchored browser tempo edit queued behind a discontinuity during retry', () => {
+        const clocks = createBrowserClocks(0);
+        const clock = clocks.create('track-1', 0.02);
+        clock.setReader(() => ({ status: 'retry' }));
+        const tempoSnapshot = { changes: [], defaultTempo: 140 };
+
+        recordingLifecycle.observeCaptureClock(8, 0.05, true, undefined, 4);
+        recordingLifecycle.observeCaptureClock(4, 0.03, true, 0.06, 2, false, undefined, undefined, tempoSnapshot);
+        clock.freeze(0.06);
+
+        expect(clock.relocation).toEqual({
+            contextSeconds: 0.03,
+            songSeconds: 2,
+            effectiveFromContextSeconds: 0.06,
+            tempoSnapshot,
+        });
+        expect(clock.discontinuityAtContextSeconds).toEqual([]);
     });
 });

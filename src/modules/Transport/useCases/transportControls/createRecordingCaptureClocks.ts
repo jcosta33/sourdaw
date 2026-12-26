@@ -64,8 +64,15 @@ function noteDiscontinuityRelocation(clock: CaptureClock, relocation: CaptureRel
     }
 }
 
-function relocationEffectiveAt(relocation: CaptureRelocation, latencySeconds: number): number {
-    return relocation.effectiveFromContextSeconds ?? relocation.contextSeconds + latencySeconds;
+function isRelocationEffectiveAt(
+    relocation: CaptureRelocation,
+    sampleZeroContextSeconds: number,
+    latencySeconds: number
+): boolean {
+    if (relocation.effectiveFromContextSeconds !== undefined) {
+        return relocation.effectiveFromContextSeconds <= sampleZeroContextSeconds;
+    }
+    return relocation.contextSeconds <= sampleZeroContextSeconds - latencySeconds;
 }
 
 function freezeCaptureClock(
@@ -78,7 +85,7 @@ function freezeCaptureClock(
     const discontinuityCutoff = sampleZeroContextSeconds - clock.latencySeconds;
     for (const pending of clock.pendingRelocations) {
         if (
-            relocationEffectiveAt(pending, clock.latencySeconds) <= sampleZeroContextSeconds &&
+            isRelocationEffectiveAt(pending, sampleZeroContextSeconds, clock.latencySeconds) &&
             (!clock.relocation || pending.contextSeconds >= clock.relocation.contextSeconds)
         ) {
             clock.relocation = pending;
@@ -99,7 +106,7 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
         if (clock.nativePending) {
             return;
         }
-        if (relocation && relocationEffectiveAt(relocation, clock.latencySeconds) <= start.contextSeconds) {
+        if (relocation && isRelocationEffectiveAt(relocation, start.contextSeconds, clock.latencySeconds)) {
             clock.relocation = relocation;
             noteDiscontinuityRelocation(clock, relocation);
         }
@@ -116,11 +123,7 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
         // Keep every candidate until sample zero selects its own latest epoch.
         // Equal anchors can have different effective instants; retain their observed order.
         const latest = clock.pendingRelocations.at(-1);
-        if (
-            !latest ||
-            relocation.contextSeconds >= latest.contextSeconds ||
-            (!clock.nativeOwned && relocation.effectiveFromContextSeconds === undefined)
-        ) {
+        if (!clock.nativeOwned || !latest || relocation.contextSeconds >= latest.contextSeconds) {
             clock.pendingRelocations.push(relocation);
         }
         return;
