@@ -19,7 +19,7 @@ Reference-grade chromatic tuner and pitch detection DSP engine compiling to WebA
 
 - **Zero Allocation**: Real-time pitch analysis frame processing must execute with zero heap allocations on the audio thread (`assert_no_alloc` in tests).
 - **Concert-A Calibration**: Frequency reference tuning (A4 = 415Hz to 466Hz, default 440Hz) must interpolate smoothly without triggering buffer resets.
-- **WASM Freshness**: Rust source changes require running `pnpm guard --profile broad -- pnpm wasm:scoring` and verifying with `pnpm wasm:verify`.
+- **WASM Freshness**: Rust source changes require running `pnpm guard --profile broad -- pnpm wasm:scoring`; the required PR rebuild gate proves source freshness, and `pnpm wasm:verify` checks artifact/schema/toolchain integrity only.
 
 ## Verification
 

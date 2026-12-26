@@ -19,6 +19,7 @@ on:
       - crates/scoring/**
       - package.json
       - pnpm-lock.yaml
+      - public/wasm/**
       - public/wasm/manifest.json
       - rust-toolchain.toml
       - scripts/buildWasmPackage.ts
@@ -36,6 +37,7 @@ on:
       - scripts/wasmToolchainPins.ts
       - scripts/workletPolyfills.ts
       - scripts/workspaceManifestFingerprint.ts
+      - src/modules/AudioEngine/wasm/**
 
 permissions:
   contents: read

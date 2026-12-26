@@ -24,7 +24,8 @@ import {
 import { assertCanonicalArtifactPath, hostedWasmOutputLimit, readHostedArtifactZip } from './hostedWasmZip.ts';
 import { wasmArtifacts } from './wasm-artifacts.ts';
 
-const supportedIds = ['scoring', 'proof-chamber', 'daw-dsp'] as const;
+export const hostedWasmSupportedIds = ['scoring', 'proof-chamber', 'daw-dsp'] as const;
+const supportedIds = hostedWasmSupportedIds;
 const manifestPath = 'public/wasm/manifest.json';
 const outputLimit = hostedWasmOutputLimit;
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -96,10 +97,11 @@ export type WasmRebuildSelectionInput = {
 /**
  * Select packages whose generated output must be rebuilt. Inputs changed is
  * derived from Git only: `closureChanged` is the set of packages whose input
- * closure differs between the PR merge-base and head. Shared generation inputs
- * and a package's generator file remain explicit selection triggers. A changed
- * package outside `supported` fails explicitly rather than being silently
- * skipped.
+ * closure differs between the PR merge-base and head. Shared generation inputs,
+ * a package's generator file, any changed declared output and the shared
+ * manifest remain explicit selection triggers; a manifest-only change
+ * conservatively selects every package in `supported`. A changed package
+ * outside `supported` fails explicitly rather than being silently skipped.
  */
 export function selectWasmPackagesForRebuild(input: WasmRebuildSelectionInput, supported: readonly string[]): string[] {
     const known = new Set(wasmArtifacts.packages.map((spec) => spec.id));
@@ -114,14 +116,27 @@ export function selectWasmPackagesForRebuild(input: WasmRebuildSelectionInput, s
         }
     }
     const supportedSet = new Set(supported);
+    const changedArtifacts = new Set<string>();
     for (const spec of wasmArtifacts.packages) {
-        if (input.closureChanged.has(spec.id) && !supportedSet.has(spec.id)) {
+        if (spec.artifacts.some((artifact) => input.changedPaths.includes(artifact))) {
+            changedArtifacts.add(spec.id);
+        }
+    }
+    for (const spec of wasmArtifacts.packages) {
+        const changed = input.closureChanged.has(spec.id) || changedArtifacts.has(spec.id);
+        if (changed && !supportedSet.has(spec.id)) {
             throw new Error(`Unsupported stale WASM package: ${spec.id}; this workflow cannot rebuild it`);
         }
     }
     const sharedChange = input.changedPaths.some((path) => sharedInputs.has(path));
+    const manifestChange = input.changedPaths.includes(manifestPath);
     return supported.filter(
-        (id) => sharedChange || input.changedPaths.includes(generators[id] ?? '') || input.closureChanged.has(id)
+        (id) =>
+            sharedChange ||
+            manifestChange ||
+            input.changedPaths.includes(generators[id] ?? '') ||
+            input.closureChanged.has(id) ||
+            changedArtifacts.has(id)
     );
 }
 

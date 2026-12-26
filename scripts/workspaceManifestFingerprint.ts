@@ -363,8 +363,8 @@ function classifyDependencyEntry(line: string): DependencyEntryClassification | 
  *
  * Fails closed: an entry directly under a `dependencies` table whose shape is
  * none of plain string version, inline table, or dotted key throws instead of
- * silently being skipped, so an unhandled spelling reddens `wasm:verify`
- * rather than shrinking the used-dependency set it feeds.
+ * silently being skipped, so an unhandled spelling reddens the WASM freshness
+ * selection rather than shrinking the used-dependency set it feeds.
  */
 export function workspaceDependencyNames(cargoTomlText: string): Set<string> {
     const names = new Set<string>();

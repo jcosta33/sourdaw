@@ -83,6 +83,37 @@ describe('hosted WASM package selection', () => {
         ).toEqual(['proof-chamber']);
     });
 
+    it('selects the owning supported package for every declared output path', () => {
+        for (const spec of wasmArtifacts.packages.filter((candidate) => supported.includes(candidate.id))) {
+            for (const artifact of spec.artifacts) {
+                expect(
+                    selectHostedWasmPackages({ changedPaths: [artifact], closureChanged: new Set() }),
+                    artifact
+                ).toEqual([spec.id]);
+            }
+        }
+    });
+
+    it('selects all supported packages for a manifest-only change', () => {
+        expect(
+            selectHostedWasmPackages({
+                changedPaths: ['public/wasm/manifest.json'],
+                closureChanged: new Set(),
+            })
+        ).toEqual(supported);
+    });
+
+    it('refuses every changed decoder output path', () => {
+        const decoder = wasmArtifacts.packages.find((candidate) => candidate.id === 'daw-wasm-decoder');
+        expect(decoder).toBeDefined();
+        for (const artifact of decoder!.artifacts) {
+            expect(
+                () => selectHostedWasmPackages({ changedPaths: [artifact], closureChanged: new Set() }),
+                artifact
+            ).toThrow('Unsupported stale WASM package: daw-wasm-decoder');
+        }
+    });
+
     it('selects only changed daw-dsp and never selects unchanged decoder', () => {
         expect(selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set(['daw-dsp']) })).toEqual([
             'daw-dsp',

@@ -26,8 +26,8 @@
  * by agents as part of verification; no rebuild, no network, no toolchain calls.
  */
 
-import { readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PROJECT_LICENSE_ID } from './checkProjectLicense.ts';
@@ -232,6 +232,6 @@ function run(): void {
     );
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (process.argv[1] !== undefined && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
     run();
 }

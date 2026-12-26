@@ -22,9 +22,10 @@ const EXPECTED_HOSTED_WASM_STEPS = [
 
 /**
  * Every path whose change can make the plan select or refuse a package: the shared generation
- * inputs, each generator, the committed manifest, the workspace manifest and lockfile the closure
- * hash reads, and every crate in a package's path-dependency closure. A pull request touching none
- * of them plans no work, so the workflow's `paths` filter keeps it from starting at all.
+ * inputs, each generator, the generated public/worklet output trees, the committed manifest, the
+ * workspace manifest and lockfile the closure hash reads, and every crate in a package's
+ * path-dependency closure. A pull request touching none of them plans no work, so the workflow's
+ * `paths` filter keeps it from starting at all.
  */
 export function hostedWasmTriggerPaths(): string[] {
     const crateDirs = new Set(wasmArtifacts.packages.flatMap((spec) => wasmArtifacts.pathDepClosure(spec.crateDir)));
@@ -34,17 +35,21 @@ export function hostedWasmTriggerPaths(): string[] {
         relative(wasmArtifacts.repoRoot, wasmArtifacts.manifestPath),
         'Cargo.toml',
         'Cargo.lock',
+        'public/wasm/**',
+        'src/modules/AudioEngine/wasm/**',
         ...Array.from(crateDirs, (dir) => `${dir}/**`),
     ].sort();
 }
 
 /**
  * Inputs for the required PR WASM freshness check: the same path set the hosted
- * workflow triggers on, plus the validation helper itself so a change to the
- * check always runs it.
+ * workflow triggers on, plus the validation helper and its pinned-toolchain
+ * installer so a change to the check always runs it.
  */
 export function wasmFreshnessTriggerPaths(): string[] {
-    return [...new Set([...hostedWasmTriggerPaths(), 'scripts/wasmFreshness.ts'])].sort();
+    return [
+        ...new Set([...hostedWasmTriggerPaths(), 'scripts/wasmFreshness.ts', 'scripts/ensurePinnedRustToolchain.sh']),
+    ].sort();
 }
 
 function readHostedWasmWorkflowMapping(candidate: unknown): Record<string, unknown> {

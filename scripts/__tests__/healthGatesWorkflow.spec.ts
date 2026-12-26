@@ -701,12 +701,23 @@ describe('health-gate workflow contracts', () => {
             });
 
             const decideSteps = toArray(decide.steps, 'decide steps').map((step) => toObject(step, 'decide step'));
-            const filterStep = decideSteps.find((step) => step.name === 'Filter changed paths');
-            expect(filterStep).toBeDefined();
-            const filterText = toObject(filterStep?.with, 'filter with').filters;
-            expect(typeof filterText).toBe('string');
-            const filters = toObject(parseDocument(String(filterText)).toJS(), 'filters');
-            expect(toArray(filters.wasm, 'wasm filter').map(String).sort()).toEqual(wasmFreshnessTriggerPaths().sort());
+            const filterSteps = decideSteps.filter(
+                (step) =>
+                    step.name === 'Filter changed paths' ||
+                    step.name === 'Retry changed-paths filter after a transient API failure'
+            );
+            expect(filterSteps.map((step) => step.name)).toEqual([
+                'Filter changed paths',
+                'Retry changed-paths filter after a transient API failure',
+            ]);
+            for (const filterStep of filterSteps) {
+                const filterText = toObject(filterStep.with, 'filter with').filters;
+                expect(typeof filterText).toBe('string');
+                const filters = toObject(parseDocument(String(filterText)).toJS(), 'filters');
+                expect(toArray(filters.wasm, 'wasm filter').map(String).sort()).toEqual(
+                    wasmFreshnessTriggerPaths().sort()
+                );
+            }
 
             const job = getJob(workflows, 'validation.yml', 'wasm-freshness');
             expect(job.name).toBe('WASM artifact freshness');

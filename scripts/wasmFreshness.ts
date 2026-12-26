@@ -12,11 +12,10 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { selectWasmPackagesForRebuild } from './hostedWasmArtifacts.ts';
+import { hostedWasmSupportedIds, selectWasmPackagesForRebuild } from './hostedWasmArtifacts.ts';
 import { wasmArtifacts, type WasmPackageSpec } from './wasm-artifacts.ts';
 
 const manifestPath = 'public/wasm/manifest.json';
@@ -59,13 +58,23 @@ export function formatStaleWasmArtifacts(
     selected: readonly string[],
     headSha: string
 ): string {
+    const hostedSupported = selected.every((id) => hostedWasmSupportedIds.some((supported) => supported === id));
+    const routes = hostedSupported
+        ? [
+              'The sanctioned route is the Hosted WASM artifacts workflow and its verified qualified artifact, or a',
+              'local rebuild with the matching `pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the',
+              'regenerated files and re-run `pnpm wasm:verify`.',
+          ]
+        : [
+              'The Hosted WASM artifacts workflow cannot build daw-wasm-decoder; rebuild with the matching local',
+              '`pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the regenerated files and re-run',
+              '`pnpm wasm:verify`. The hosted workflow covers only daw-dsp, proof-chamber and scoring.',
+          ];
     const lines = [
         `✗ WASM artifacts are stale after rebuilding ${selected.join(', ')} from ${headSha}:`,
         ...stale.map(({ packageId, path }) => `  • ${packageId === null ? path : `${packageId}: ${path}`}`),
         '',
-        'The sanctioned route is the Hosted WASM artifacts workflow and its verified qualified artifact, or a',
-        'local rebuild with the matching `pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the',
-        'regenerated files and re-run `pnpm wasm:verify`.',
+        ...routes,
     ];
     if (stale.some(({ path }) => path === manifestPath)) {
         lines.push('', `${manifestPath} is a shared generated file; do not edit it by hand.`);
@@ -156,6 +165,6 @@ function main(): void {
     check();
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
     main();
 }

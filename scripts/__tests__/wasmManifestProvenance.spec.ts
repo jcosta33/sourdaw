@@ -93,9 +93,12 @@ function createVerifyFixture(): string {
     return root;
 }
 
-function verify(root: string): { status: number | null; stdout: string; stderr: string } {
+function verify(
+    root: string,
+    script = join(root, 'scripts', 'verify-wasm-artifacts.ts')
+): { status: number | null; stdout: string; stderr: string } {
     try {
-        const stdout = execFileSync(process.execPath, [join(root, 'scripts', 'verify-wasm-artifacts.ts')], {
+        const stdout = execFileSync(process.execPath, [script], {
             cwd: root,
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'pipe'],
@@ -126,6 +129,7 @@ describe('WASM integrity after a pure crate-source edit', () => {
 
         const result = verify(root);
         expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain('4 packages intact');
         expect(readFileSync(join(root, 'public/wasm/manifest.json'), 'utf8')).toBe(manifestBefore);
         expect(
             Object.fromEntries(
@@ -141,6 +145,16 @@ describe('WASM integrity after a pure crate-source edit', () => {
         const result = verify(root);
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain('artifact drift');
+    }, 60_000);
+
+    it('runs verification through a symlinked invocation path', () => {
+        const root = createVerifyFixture();
+        const link = join(root, 'scripts', 'verify-wasm-artifacts-link.ts');
+        symlinkSync(join(root, 'scripts', 'verify-wasm-artifacts.ts'), link);
+
+        const result = verify(root, link);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain('4 packages intact');
     }, 60_000);
 
     it('still fails a wasm-bindgen schema mismatch', () => {

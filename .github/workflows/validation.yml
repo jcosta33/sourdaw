@@ -173,9 +173,11 @@ jobs:
               - crates/scoring/**
               - package.json
               - pnpm-lock.yaml
+              - public/wasm/**
               - public/wasm/manifest.json
               - rust-toolchain.toml
               - scripts/buildWasmPackage.ts
+              - scripts/ensurePinnedRustToolchain.sh
               - scripts/gen-daw-dsp-worklet.ts
               - scripts/gen-proof-chamber-worklet.ts
               - scripts/gen-scoring-worklet.ts
@@ -191,6 +193,7 @@ jobs:
               - scripts/wasmToolchainPins.ts
               - scripts/workletPolyfills.ts
               - scripts/workspaceManifestFingerprint.ts
+              - src/modules/AudioEngine/wasm/**
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -337,9 +340,11 @@ jobs:
               - crates/scoring/**
               - package.json
               - pnpm-lock.yaml
+              - public/wasm/**
               - public/wasm/manifest.json
               - rust-toolchain.toml
               - scripts/buildWasmPackage.ts
+              - scripts/ensurePinnedRustToolchain.sh
               - scripts/gen-daw-dsp-worklet.ts
               - scripts/gen-proof-chamber-worklet.ts
               - scripts/gen-scoring-worklet.ts
@@ -355,6 +360,7 @@ jobs:
               - scripts/wasmToolchainPins.ts
               - scripts/workletPolyfills.ts
               - scripts/workspaceManifestFingerprint.ts
+              - src/modules/AudioEngine/wasm/**
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and

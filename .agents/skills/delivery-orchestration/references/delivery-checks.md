@@ -302,7 +302,9 @@ For committed wasm artifacts, consult `scripts/wasm-artifacts.ts` for package an
 names; they cannot be derived from crate names. Any non-test edit in a package's path-dependency
 closure, including comments, puts it in scope for the required PR rebuild-and-compare freshness
 gate: rebuild the package when its generated artifacts change, rewrite the manifest, stage
-artifacts, then verify after staging. Exception: root `Cargo.toml` contributes only canonical
+artifacts, then verify after staging. A changed declared output also selects its owning package,
+and a manifest-only change conservatively selects all packages, so an output-only edit cannot
+bypass the gate. Exception: root `Cargo.toml` contributes only canonical
 profile tables, the workspace package table, patch/replace tables, the resolver line, and
 closure-resolved workspace dependencies; new members, comments, and unrelated dependencies do
 not. The manifest is a pure function of current artifacts and toolchain pins, so regenerating it

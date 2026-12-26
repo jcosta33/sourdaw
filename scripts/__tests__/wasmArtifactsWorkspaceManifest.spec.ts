@@ -392,7 +392,7 @@ describe('hashCrateClosureAtRevision (integration, real repository)', () => {
         expect(wasmArtifacts.hashCrateClosureAtRevision(crateDir, 'HEAD')).toMatch(/^sha256:[0-9a-f]{64}$/);
     }, 30_000);
 
-    it('includes the workspace manifest projection and Cargo.lock closure in the revision hash', () => {
+    it('hashes distinct crate closures differently', () => {
         const baseline = wasmArtifacts.hashCrateClosureAtRevision('crates/daw-wasm-decoder', 'HEAD');
         expect(baseline).not.toBe(wasmArtifacts.hashCrateClosureAtRevision('crates/daw-dsp', 'HEAD'));
     }, 30_000);
