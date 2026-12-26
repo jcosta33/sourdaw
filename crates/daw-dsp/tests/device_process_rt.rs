@@ -1709,6 +1709,7 @@ fn grinder_process_and_automated_process_do_not_allocate() {
     assert_all_finite(&warmup, "grinder");
 
     assert_no_alloc(|| {
+        instance.set_param("preOverdriveDrive", 4.1);
         for block in 0..GUARDED_BLOCKS {
             // SAFETY: input buffers are `MAX_GRINDER_BLOCK_SIZE` (2048) samples
             // (`GrinderInstance::new`), never resized, and `BLOCK` (128) is

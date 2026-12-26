@@ -125,7 +125,9 @@ fn driven_and_disabled_overdrive_controls_are_observable() {
     for rate in [44_100.0, 48_000.0, 96_000.0] {
         for amplitude in [0.02_f32, 0.5] {
             let mut on = pedal(rate, true);
+            let mut unchanged_tone = pedal(rate, true);
             let mut off = pedal(rate, false);
+            let mut edit_changed_output = false;
             let mut output_samples = Vec::with_capacity(rate as usize);
             let mut difference = 0.0_f32;
             for frame in 0..rate as usize {
@@ -134,7 +136,16 @@ fn driven_and_disabled_overdrive_controls_are_observable() {
                 }
                 let input = amplitude * (2.0 * PI * 196.0 * frame as f32 / rate).sin();
                 let output = on.process_sample(input);
-                assert!(output.is_finite());
+                let unchanged_output = unchanged_tone.process_sample(input);
+                assert!(output.is_finite() && unchanged_output.is_finite());
+                if frame < rate as usize / 2 {
+                    assert_eq!(
+                        output, unchanged_output,
+                        "{rate} Hz input={amplitude} frame={frame}"
+                    );
+                } else if frame < rate as usize / 2 + 128 && output != unchanged_output {
+                    edit_changed_output = true;
+                }
                 assert_eq!(off.process_sample(input), input);
                 output_samples.push(output);
                 if frame >= rate as usize / 4 {
@@ -150,6 +161,10 @@ fn driven_and_disabled_overdrive_controls_are_observable() {
             );
             let after = report_window(&output_samples, rate, 3 * rate as usize / 4, rate as usize);
             assert!(before.0 > 0.0 && after.0 > 0.0 && difference > 1.0e-5);
+            assert!(
+                edit_changed_output,
+                "tone edit produced no change at {rate} Hz input={amplitude}"
+            );
             println!("rate={rate} input={amplitude} before={before:?} edit={edit:?} after={after:?} (peak, rms, sine, cosine)");
         }
     }
