@@ -109,10 +109,12 @@ function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
     }
     if (liveNoteControls.controlsKey === 'grandBouleControls') {
         const control = deviceNode?.grandBouleControls;
-        const calibratedVelocity =
-            control?.ready && deviceNode
-                ? velocityCalibration.read('voiceYeastNoteOn').calibratedVelocity(deviceNode.deviceId, velocity)
-                : null;
+        let calibratedVelocity: number | null = null;
+        if (control?.ready && deviceNode) {
+            calibratedVelocity = velocityCalibration
+                .read('voiceYeastNoteOn')
+                .calibratedVelocity(deviceNode.deviceId, velocity);
+        }
         const scaledVelocity = calibratedVelocity ?? liveNoteControls.scaleVelocity(velocity);
         if (control) {
             capture(
