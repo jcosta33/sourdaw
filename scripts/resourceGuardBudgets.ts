@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+
 export type ResourceProfile = 'focused' | 'broad' | 'extended';
 
 export const profiles: Record<ResourceProfile, { maxRssBytes: number; timeoutMs: number }> = {
@@ -125,28 +127,23 @@ const vitestBooleanFlags = new Set([
     '--no-watch',
     '--verbose',
     '--passWithNoTests',
-    '--pass-with-no-tests',
     '--no-file-parallelism',
     '--fileParallelism',
-    '--file-parallelism',
     '--isolate',
     '--no-isolate',
     '--globals',
     '--clearCache',
-    '--clear-cache',
     '--color',
     '--no-color',
     '--hideSkippedTests',
-    '--hide-skipped-tests',
     '--allowOnly',
-    '--allow-only',
     '--expandSnapshotDiff',
     '--printConsoleTrace',
     '--disableConsoleIntercept',
     '--no-coverage',
 ]);
 
-const anchoredPathPrefixes = ['src/', 'scripts/', 'electron/', 'tests/', './', '../', '/'];
+const anchoredPathPrefixes = ['src/', 'scripts/', 'electron/', 'tests/', '/'];
 const windowsDrivePrefix = /^[a-zA-Z]:\//;
 const vitestGlobMetacharacters = /[*?[\]{}]/;
 const vitestSpecBasename = /^[^/]+\.(?:spec|test)\.[cm]?[jt]sx?$/i;
@@ -254,8 +251,7 @@ export function resolveVitestBudgetBytes(
             const flagName = token.slice(0, eqIndex);
             const flagValue = token.slice(eqIndex + 1);
             const allowedAssignment =
-                vitestValueFlags.has(flagName) ||
-                vitestOptionalValueFlags.has(flagName) ||
+                ((vitestValueFlags.has(flagName) || vitestOptionalValueFlags.has(flagName)) && flagValue.length > 0) ||
                 (vitestBooleanFlags.has(flagName) && (flagValue === 'true' || flagValue === 'false')) ||
                 (heavyVitestLongFlags.has(flagName) && flagValue === 'false');
             if (!allowedAssignment) {
@@ -278,14 +274,21 @@ export function resolveVitestBudgetBytes(
     if (target === undefined || vitestGlobMetacharacters.test(target)) {
         return heavyDefaultBudgetBytes;
     }
-    const normalizedTarget = target.replaceAll('\\', '/');
-    const isAnchored =
-        anchoredPathPrefixes.some((prefix) => normalizedTarget.startsWith(prefix)) ||
-        windowsDrivePrefix.test(normalizedTarget);
-    if (!isAnchored) {
-        return heavyDefaultBudgetBytes;
+    const slashTarget = target.replaceAll('\\', '/');
+    let normalizedPath: string;
+    if (windowsDrivePrefix.test(slashTarget)) {
+        const normalizedRest = posix.normalize(slashTarget.slice(2));
+        if (!normalizedRest.startsWith('/')) {
+            return heavyDefaultBudgetBytes;
+        }
+        normalizedPath = `${slashTarget.slice(0, 2)}${normalizedRest}`;
+    } else {
+        normalizedPath = posix.normalize(slashTarget);
+        if (!anchoredPathPrefixes.some((prefix) => normalizedPath.startsWith(prefix))) {
+            return heavyDefaultBudgetBytes;
+        }
     }
-    const basename = normalizedTarget.slice(normalizedTarget.lastIndexOf('/') + 1);
+    const basename = normalizedPath.slice(normalizedPath.lastIndexOf('/') + 1);
     if (!vitestSpecBasename.test(basename) || heavyVitestSpecBasenamesLower.has(basename.toLowerCase())) {
         return heavyDefaultBudgetBytes;
     }
