@@ -40,6 +40,7 @@ import { WaveshaperEditor } from '../components/WaveshaperEditor';
 import { XYMorphPad } from '../components/XYMorphPad';
 
 import { BacteriaInputGainKnob } from './BacteriaInputGainKnob';
+import { BacteriaMixKnob } from './BacteriaMixKnob';
 
 const TASKS = ['Morph', 'Bands', 'Split', 'Route', 'Mod'] as const;
 type Task = (typeof TASKS)[number];
@@ -362,7 +363,7 @@ const PresetRail = ({
                     const isActive = category === entry;
 
                     return (
-                        <BChip key={entry} active={isActive} onClick={() => onCategoryChange(entry)}>
+                        <BChip key={entry} choice active={isActive} onClick={() => onCategoryChange(entry)}>
                             {entry}
                         </BChip>
                     );
@@ -891,6 +892,7 @@ function renderShapeControls(deviceId: string, state: BacteriaState): ReactEleme
                                 {DISTORTION_MODES.map((mode) => (
                                     <BChip
                                         key={mode}
+                                        choice
                                         active={band.distortionMode === mode}
                                         onClick={() => setBandParam('distortionMode', mode)}
                                     >
@@ -986,6 +988,7 @@ function renderShapeControls(deviceId: string, state: BacteriaState): ReactEleme
                                 {FILTER_MODES.map((mode) => (
                                     <BChip
                                         key={mode}
+                                        choice
                                         active={band.filterMode === mode}
                                         onClick={() => setBandParam('filterMode', mode)}
                                     >
@@ -1460,6 +1463,7 @@ const BuildDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                 {[1, 2, 3, 4, 5, 6].map((count) => (
                     <BChip
                         key={count}
+                        choice
                         active={state.patch.bandCount === count}
                         onClick={() => {
                             setGlobalParam(deviceId, 'bandCount', count);
@@ -1476,6 +1480,7 @@ const BuildDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                 {['12', '24', '36', '48'].map((slope, index) => (
                     <BChip
                         key={slope}
+                        choice
                         active={state.patch.crossoverSlope === index}
                         onClick={() => setGlobalParam(deviceId, 'crossoverSlope', index)}
                     >
@@ -1487,6 +1492,7 @@ const BuildDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                 {(['lr4', 'linear-phase'] as const).map((mode) => (
                     <BChip
                         key={mode}
+                        choice
                         active={state.patch.crossoverMode === mode}
                         onClick={() => setBacteriaParamWithAudio(deviceId, 'crossoverMode', mode)}
                     >
@@ -1539,6 +1545,7 @@ const RouteDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                     return (
                         <BChip
                             key={mode}
+                            choice
                             active={state.patch.globalRouting === mode}
                             onClick={() => setBacteriaParamWithAudio(deviceId, 'globalRouting', mode)}
                         >
@@ -1563,6 +1570,7 @@ const RouteDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
                             {ROUTING_MODES.map((mode) => (
                                 <BChip
                                     key={mode}
+                                    choice
                                     active={state.patch.bands[index]?.routingMode === mode}
                                     onClick={() => setBacteriaBandParamWithAudio(deviceId, index, 'routingMode', mode)}
                                 >
@@ -1633,6 +1641,7 @@ const LabDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }
                 {['Sin', 'Tri', 'Saw', 'Sq', 'S&H'].map((shape, index) => (
                     <BChip
                         key={`lfo1-${shape}`}
+                        choice
                         active={state.patch.lfo1Shape === index}
                         onClick={() => setGlobalParam(deviceId, 'lfo1Shape', index)}
                     >
@@ -1644,6 +1653,7 @@ const LabDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }
                 {['Sin', 'Tri', 'Saw', 'Sq', 'S&H'].map((shape, index) => (
                     <BChip
                         key={`lfo2-${shape}`}
+                        choice
                         active={state.patch.lfo2Shape === index}
                         onClick={() => setGlobalParam(deviceId, 'lfo2Shape', index)}
                     >
@@ -1863,6 +1873,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                     {TASKS.map((entry) => (
                         <BChip
                             key={entry}
+                            choice
                             size="xs"
                             caps={false}
                             className="min-w-0 px-1"
@@ -1883,6 +1894,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 {Array.from({ length: state.patch.bandCount }, (_, index) => (
                     <BChip
                         key={index}
+                        choice
                         active={state.activeBand === index}
                         onClick={() => setBacteriaActiveBand(deviceId, index)}
                     >
@@ -1905,16 +1917,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                         def={0}
                         unit="dB"
                     />
-                    <K
-                        deviceId={deviceId}
-                        v={state.patch.mix}
-                        k="mix"
-                        label="Mix"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        def={1}
-                    />
+                    <BacteriaMixKnob key={`${deviceId}:mix`} deviceId={deviceId} committedValue={state.patch.mix} />
                 </Row>
             </Stack>
             {pickerOpen ? (

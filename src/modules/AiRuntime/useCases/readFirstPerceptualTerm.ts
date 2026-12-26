@@ -1,9 +1,9 @@
 import { type getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext } from '../models/ProjectContext';
+import { escapeRegExp } from '../transformers/escapeRegExp';
+import { normalizePromptText } from '../transformers/normalizePromptText';
 
-import { escapeRegExp } from './agentReference/groundingStrategies/escapeRegExp';
-import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { maskTrackReferences } from './maskTrackReferences';
 
 type MixRecipeCatalog = ReturnType<typeof getMixRecipeCatalog>;
@@ -23,7 +23,7 @@ export function readFirstPerceptualTerm(
         .toSorted((left, right) => right.length - left.length);
     let first: { term: string; start: number; end: number } | null = null;
     for (const term of terms) {
-        const words = normalizeAgentReferenceText(term).split(' ').map(escapeRegExp).join('[\\s-]+');
+        const words = normalizePromptText(term).split(' ').map(escapeRegExp).join('[\\s-]+');
         const match = new RegExp(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, 'iu').exec(masked);
         if (match !== null && (first === null || match.index < first.start)) {
             first = { term, start: match.index, end: match.index + match[0].length };

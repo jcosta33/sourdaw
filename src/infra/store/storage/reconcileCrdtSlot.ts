@@ -1,5 +1,13 @@
+import {
+    capturedRowPresence,
+    indexCapturedCollectionPresence,
+    uncapturedDocumentPresence,
+    wasRowCapturedOrUncertain,
+    type CapturedCollectionPresence,
+} from './capturedCollectionPresence';
 import { rowToReinsert } from './documentRowCopy';
 import { isCompleteCapturedSubtree } from './isCompleteCapturedCrdtSubtree';
+import { scalarValueForAutomerge, writeAssignedFloat64Leaves } from './writeAssignedFloat64Leaves';
 
 type MutableContainer = { [key: string]: unknown };
 
@@ -56,6 +64,13 @@ export type ReconcileCrdtSlotInput = {
      * describe the same moment.
      */
     documentPresence?: CrdtSlotPresence;
+    /**
+     * True when the caller guarantees both `value` and `documentPresence.slot`
+     * are fresh `JSON.parse(JSON.stringify(...))` outputs. Lets unchanged-subtree
+     * checks skip descriptor and `Reflect.ownKeys` inspection on those two trees
+     * while keeping every check on `baseValue`.
+     */
+    trustedJsonDesiredAndPresence?: boolean;
 };
 
 function isUnknownRecord(value: unknown): value is UnknownRecord {
@@ -68,13 +83,6 @@ function readField(source: unknown, field: string): unknown {
     }
     return source[field];
 }
-
-/**
- * Stands for "no base-capture snapshot was provided". It propagates through
- * the recursion so an undecided caller keeps the deletion-respecting behavior
- * at every depth, never the seed write.
- */
-const uncapturedDocumentPresence = Symbol('uncaptured document presence');
 
 /**
  * The snapshot's version of the node at `field`, or the undecided sentinel
@@ -237,56 +245,20 @@ function identityAt(rows: readonly unknown[], identify: CrdtEntityIdentity, inde
     return identify(row);
 }
 
+type ReconcileContext = {
+    readonly identityByField: CrdtEntityIdentityByField;
+    readonly trustedJsonDesiredAndPresence: boolean;
+};
+
 type ReconcileChildInput = {
     container: MutableContainer | unknown[];
     field: string | number;
     fieldName: string;
     base: unknown;
     desired: unknown;
-    identityByField: CrdtEntityIdentityByField;
-    /**
-     * The snapshot's version of this node — a real value, `undefined` for a
-     * proven absence, or the undecided sentinel when the caller provided no
-     * snapshot.
-     */
     presence: unknown;
+    context: ReconcileContext;
 };
-
-/**
- * Automerge 3.5 bulk hydration can import nextDown(1) as integer zero. Only
- * composites just accepted by reconciliation come here: re-emit their finite
- * fractional leaves through the exact scalar proxy path in this same change.
- * Integer leaves stay bulk-imported, including its signed-zero representation.
- */
-function writeAssignedFractionalLeaves(written: unknown, intended: unknown): void {
-    if (written === intended) {
-        return;
-    }
-    if (Array.isArray(written) && Array.isArray(intended)) {
-        for (const [index, value] of intended.entries()) {
-            if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
-                written[index] = value;
-            } else {
-                writeAssignedFractionalLeaves(written[index], value);
-            }
-        }
-        return;
-    }
-    if (!isUnknownRecord(written) || !isUnknownRecord(intended)) {
-        return;
-    }
-    for (const [field, value] of Object.entries(intended)) {
-        // Re-emission only owns fields installed by the accepted composite assignment.
-        if (!Object.hasOwn(written, field)) {
-            continue;
-        }
-        if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
-            written[field] = value;
-        } else {
-            writeAssignedFractionalLeaves(written[field], value);
-        }
-    }
-}
 
 /**
  * A collection is addressed by numeric index and a map by string key; the two
@@ -295,14 +267,15 @@ function writeAssignedFractionalLeaves(written: unknown, intended: unknown): voi
  * wrong shape.
  */
 function writeChild(container: MutableContainer | unknown[], field: string | number, value: unknown): void {
+    const assigned = scalarValueForAutomerge(container, value);
     if (Array.isArray(container) && typeof field === 'number') {
-        container[field] = value;
-        writeAssignedFractionalLeaves(container[field], value);
+        container[field] = assigned;
+        writeAssignedFloat64Leaves(container[field], value);
         return;
     }
     if (!Array.isArray(container) && typeof field === 'string') {
-        container[field] = value;
-        writeAssignedFractionalLeaves(container[field], value);
+        container[field] = assigned;
+        writeAssignedFloat64Leaves(container[field], value);
         return;
     }
     throw new Error('CRDT slot reconciliation addressed a container with the wrong key kind');
@@ -318,16 +291,21 @@ function readChild(container: MutableContainer | unknown[], field: string | numb
     throw new Error('CRDT slot reconciliation addressed a container with the wrong key kind');
 }
 
-function canSkipUnchangedChild(base: unknown, desired: unknown, presence: unknown): boolean {
+function canSkipUnchangedChild(
+    base: unknown,
+    desired: unknown,
+    presence: unknown,
+    trustedJsonDesiredAndPresence: boolean
+): boolean {
     if (presence === uncapturedDocumentPresence) {
         return isSameValue(base, desired);
     }
-    return isCompleteCapturedSubtree(base, desired, presence);
+    return isCompleteCapturedSubtree(base, desired, presence, trustedJsonDesiredAndPresence);
 }
 
 function reconcileChild(input: ReconcileChildInput): void {
-    const { container, field, fieldName, base, desired, identityByField, presence } = input;
-    if (canSkipUnchangedChild(base, desired, presence)) {
+    const { container, field, fieldName, base, desired, presence, context } = input;
+    if (canSkipUnchangedChild(base, desired, presence, context.trustedJsonDesiredAndPresence)) {
         return;
     }
     const current = readChild(container, field);
@@ -368,35 +346,17 @@ function reconcileChild(input: ReconcileChildInput): void {
         // like one whose changed sibling would have carried it down. Without a
         // snapshot every nested absence stays undecided and the early return
         // keeps the whole subtree untouched.
-        reconcileEqualNode({
-            container,
-            field,
-            fieldName,
-            current,
-            base,
-            desired,
-            presence,
-            identityByField,
-        });
+        reconcileEqualNode({ container, field, fieldName, current, base, desired, presence, context });
         return;
     }
 
     if (isUnknownRecord(desired) && isUnknownRecord(current)) {
-        reconcileRecord({ target: current, base, desired, presence, identityByField });
+        reconcileRecord({ target: current, base, desired, presence, context });
         return;
     }
 
     if (Array.isArray(desired) && Array.isArray(current)) {
-        reconcileCollection({
-            container,
-            field,
-            fieldName,
-            current,
-            base,
-            desired,
-            presence,
-            identityByField,
-        });
+        reconcileCollection({ container, field, fieldName, current, base, desired, presence, context });
         return;
     }
 
@@ -411,13 +371,11 @@ type ReconcileEqualNodeInput = {
     container: MutableContainer | unknown[];
     field: string | number;
     fieldName: string;
-    /** The document's live node whose children the unchanged write may still seed. */
     current: unknown;
     base: unknown;
     desired: unknown;
-    /** The snapshot's version of this node — never the undecided sentinel. */
     presence: unknown;
-    identityByField: CrdtEntityIdentityByField;
+    context: ReconcileContext;
 };
 
 /**
@@ -437,26 +395,17 @@ type ReconcileEqualNodeInput = {
  * moved past the base.
  */
 function reconcileEqualNode(input: ReconcileEqualNodeInput): void {
-    const { container, field, fieldName, current, base, desired, presence, identityByField } = input;
+    const { container, field, fieldName, current, base, desired, presence, context } = input;
     if (isUnknownRecord(desired) && isUnknownRecord(current)) {
-        reconcileRecord({ target: current, base, desired, presence, identityByField });
+        reconcileRecord({ target: current, base, desired, presence, context });
         return;
     }
     if (Array.isArray(desired) && Array.isArray(current)) {
-        const identify = identityByField[fieldName] ?? identifyById;
+        const identify = context.identityByField[fieldName] ?? identifyById;
         if (identifyRows(desired, identify) === null || identifyRows(current, identify) === null) {
             return;
         }
-        reconcileCollection({
-            container,
-            field,
-            fieldName,
-            current,
-            base,
-            desired,
-            presence,
-            identityByField,
-        });
+        reconcileCollection({ container, field, fieldName, current, base, desired, presence, context });
     }
 }
 
@@ -464,13 +413,12 @@ type ReconcileRecordInput = {
     target: UnknownRecord;
     base: unknown;
     desired: UnknownRecord;
-    /** The snapshot's version of `target`. */
     presence: unknown;
-    identityByField: CrdtEntityIdentityByField;
+    context: ReconcileContext;
 };
 
 function reconcileRecord(input: ReconcileRecordInput): void {
-    const { target, base, desired, presence, identityByField } = input;
+    const { target, base, desired, presence, context } = input;
 
     for (const [field, desiredField] of Object.entries(desired)) {
         reconcileChild({
@@ -479,22 +427,25 @@ function reconcileRecord(input: ReconcileRecordInput): void {
             fieldName: field,
             base: readField(base, field),
             desired: desiredField,
-            identityByField,
             presence: readPresenceNode(presence, field),
+            context,
         });
     }
 
-    for (const field of Object.keys(target)) {
-        if (Object.hasOwn(desired, field)) {
-            continue;
-        }
-        // Only a field this actor actually saw can have been removed by it. A
-        // field it never saw belongs to another actor's concurrent write, or
-        // to content this build's projection could not read, and dropping it
-        // here would delete it for every peer.
-        if (!isUnknownRecord(base) || !Object.hasOwn(base, field)) {
-            continue;
-        }
+    if (!isUnknownRecord(base)) {
+        return;
+    }
+
+    // Only fields the writer saw can be removed. Automerge materializes a
+    // value when its descriptor is read, so inspect enumerability only for
+    // actual removal candidates, before deleting any of them.
+    const removedFields = Object.getOwnPropertyNames(target).filter(
+        (field) =>
+            !Object.hasOwn(desired, field) &&
+            Object.hasOwn(base, field) &&
+            Object.prototype.propertyIsEnumerable.call(target, field)
+    );
+    for (const field of removedFields) {
         delete target[field];
     }
 }
@@ -506,14 +457,13 @@ type ReconcileCollectionInput = {
     current: unknown[];
     base: unknown;
     desired: readonly unknown[];
-    /** The snapshot's version of this collection. */
     presence: unknown;
-    identityByField: CrdtEntityIdentityByField;
+    context: ReconcileContext;
 };
 
 function reconcileCollection(input: ReconcileCollectionInput): void {
-    const { container, field, fieldName, current, base, desired, presence, identityByField } = input;
-    const identify = identityByField[fieldName] ?? identifyById;
+    const { container, field, fieldName, current, base, desired, presence, context } = input;
+    const identify = context.identityByField[fieldName] ?? identifyById;
 
     const desiredIdentities = identifyRows(desired, identify);
     const currentIdentities = identifyRows(current, identify);
@@ -531,15 +481,11 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
     const desiredIdentitySet = new Set(desiredIdentities);
     const baseRowByIdentity = rowsByIdentity(baseRows, baseIdentities);
 
-    // The snapshot's rows, indexed the same way. A collection is a seed
-    // witness only where the snapshot could actually be read row by row; a
-    // snapshot shaped differently from the store's own wire form reads as
-    // though it held nothing, which lands the seed.
-    const presenceRows = Array.isArray(presence) ? presence : null;
-    const snapshotRowByIdentity = rowsByIdentity(
-        presenceRows,
-        presenceRows ? identifyRows(presenceRows, identify) : null
-    );
+    // Index captured rows without discarding uniquely identifiable members when
+    // another row in the snapshot is duplicated or unidentifiable (#6883).
+    // Ambiguous, unidentifiable, or non-array snapshots stay uncertain rather
+    // than reading as proven absence, so peer-deleted rows are not resurrected.
+    const capturedPresence = indexCapturedCollectionPresence(presence, identify);
 
     // Rows this actor saw and then dropped are genuine deletions. Rows it never
     // saw are another actor's, or content its own projection rejected, and are
@@ -575,18 +521,15 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
         if (currentIndex === undefined) {
             continue;
         }
-        let rowPresence: unknown = snapshotRowByIdentity.get(identity);
-        if (presence === uncapturedDocumentPresence) {
-            rowPresence = uncapturedDocumentPresence;
-        }
+        const rowPresence = capturedRowPresence(capturedPresence, identity);
         reconcileChild({
             container: current,
             field: currentIndex,
             fieldName,
             base: baseRowByIdentity.get(identity),
             desired: desired[desiredIndex],
-            identityByField,
             presence: rowPresence,
+            context,
         });
     }
 
@@ -600,8 +543,7 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
         desiredIdentitySet,
         baseIdentitySet,
         baseRowByIdentity,
-        presence,
-        snapshotRowByIdentity,
+        capturedPresence,
     });
 }
 
@@ -678,9 +620,7 @@ type PlaceRowsInput = {
     desiredIdentitySet: ReadonlySet<string>;
     baseIdentitySet: ReadonlySet<string>;
     baseRowByIdentity: ReadonlyMap<string, unknown>;
-    /** The snapshot's version of this collection, or the undecided sentinel. */
-    presence: unknown;
-    snapshotRowByIdentity: ReadonlyMap<string, unknown>;
+    capturedPresence: CapturedCollectionPresence;
 };
 
 /**
@@ -724,8 +664,7 @@ function placeRows(input: PlaceRowsInput): void {
         desiredIdentitySet,
         baseIdentitySet,
         baseRowByIdentity,
-        presence,
-        snapshotRowByIdentity,
+        capturedPresence,
     } = input;
 
     const writerReordered = !(
@@ -811,8 +750,7 @@ function placeRows(input: PlaceRowsInput): void {
                 currentIndexByIdentity,
                 baseIdentitySet,
                 baseRowByIdentity,
-                presence,
-                snapshotRowByIdentity,
+                capturedPresence,
             })
         ) {
             continue;
@@ -820,10 +758,10 @@ function placeRows(input: PlaceRowsInput): void {
         const insertAt = Math.min(previousIndex + 1, order.length);
         // A live Automerge list refuses to re-insert a document object: place
         // a plain copy carrying the reconciled row's content. The copy keeps
-        // the source numbers exactly; re-emit its fractional leaves below.
+        // the source numbers exactly; re-emit affected float64 leaves below.
         const inserted = rowToReinsert(identity, desired[desiredIndex], reconciledRowByIdentity);
         current.splice(insertAt, 0, inserted);
-        writeAssignedFractionalLeaves(current[insertAt], inserted);
+        writeAssignedFloat64Leaves(current[insertAt], inserted);
         order.splice(insertAt, 0, identity);
         positionsStale = true;
         previousIndex = insertAt;
@@ -836,9 +774,7 @@ type PeerDeletedUnchangedRowInput = {
     currentIndexByIdentity: ReadonlyMap<string, number>;
     baseIdentitySet: ReadonlySet<string>;
     baseRowByIdentity: ReadonlyMap<string, unknown>;
-    /** The snapshot's version of this collection, or the undecided sentinel. */
-    presence: unknown;
-    snapshotRowByIdentity: ReadonlyMap<string, unknown>;
+    capturedPresence: CapturedCollectionPresence;
 };
 
 /**
@@ -848,21 +784,14 @@ type PeerDeletedUnchangedRowInput = {
  * this write never saw, and re-inserting the unchanged copy would resurrect
  * it — the row-membership form of the law that skips a field whose desired
  * value equals its base. The base-capture snapshot decides which absence this
- * is: a row the snapshot held stands, one the snapshot provably lacked is the
- * writer's own stranded seed and is inserted. A row the base lacks is this
- * writer's own add; a row whose content differs from its base carries this
- * writer's change. All three insert.
+ * is: a row the snapshot held, duplicated, or could not prove absent stands,
+ * while one the snapshot provably lacked is the writer's own stranded seed and
+ * is inserted. A row the base lacks is this writer's own add; a row whose
+ * content differs from its base carries this writer's change. All three insert.
  */
 function isPeerDeletedUnchangedRow(input: PeerDeletedUnchangedRowInput): boolean {
-    const {
-        desiredRow,
-        identity,
-        currentIndexByIdentity,
-        baseIdentitySet,
-        baseRowByIdentity,
-        presence,
-        snapshotRowByIdentity,
-    } = input;
+    const { desiredRow, identity, currentIndexByIdentity, baseIdentitySet, baseRowByIdentity, capturedPresence } =
+        input;
     if (currentIndexByIdentity.has(identity)) {
         return false;
     }
@@ -872,7 +801,7 @@ function isPeerDeletedUnchangedRow(input: PeerDeletedUnchangedRowInput): boolean
     if (!isSameValue(baseRowByIdentity.get(identity), desiredRow)) {
         return false;
     }
-    return presence === uncapturedDocumentPresence || snapshotRowByIdentity.has(identity);
+    return wasRowCapturedOrUncertain(capturedPresence, identity);
 }
 
 /**
@@ -920,14 +849,25 @@ function isPeerDeletedUnchangedRow(input: PeerDeletedUnchangedRowInput): boolean
  * neither wrote.
  */
 export function reconcileCrdtSlot(input: ReconcileCrdtSlotInput): void {
-    const { doc, key, baseValue, value, identityByField = {}, documentPresence } = input;
+    const {
+        doc,
+        key,
+        baseValue,
+        value,
+        identityByField = {},
+        documentPresence,
+        trustedJsonDesiredAndPresence = false,
+    } = input;
     reconcileChild({
         container: doc,
         field: key,
         fieldName: key,
         base: baseValue,
         desired: value,
-        identityByField,
         presence: documentPresence === undefined ? uncapturedDocumentPresence : documentPresence.slot,
+        context: {
+            identityByField,
+            trustedJsonDesiredAndPresence: trustedJsonDesiredAndPresence && documentPresence !== undefined,
+        },
     });
 }

@@ -6,7 +6,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,6 +28,9 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
+
+import type { Clip } from '../../../stores/trackStore';
 
 type MidiNote = MidiStoreState['notesByClipId'][string][number];
 

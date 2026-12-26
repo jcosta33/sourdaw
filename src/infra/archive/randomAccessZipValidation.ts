@@ -1,0 +1,204 @@
+import { strFromU8 } from 'fflate';
+
+export const MAX_GUARDED_ZIP_BYTES = 2 * 1024 * 1024 * 1024;
+export const MAX_ENTRIES = 10_000;
+export const MAX_ENTRY_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
+export const MAX_ZIP32_OFFSET = 0xfffffffe;
+export const END_BYTES = 22;
+export const LOCAL_ENTRY_BYTES = 30;
+export const END_SIGNATURE = 0x06054b50;
+export const LOCAL_ENTRY_SIGNATURE = 0x04034b50;
+export const DATA_DESCRIPTOR_FLAG = 0x0008;
+
+const MAX_PATH_BYTES = 255;
+const CENTRAL_ENTRY_SIGNATURE = 0x02014b50;
+const CENTRAL_ENTRY_BYTES = 46;
+const UNIX_CREATOR = 3;
+const UNIX_FILE_TYPE_MASK = 0xf000;
+const UNIX_SYMLINK_TYPE = 0xa000;
+const STORE_METHOD = 0;
+const UTF8_FLAG = 0x0800;
+const ENCRYPTED_FLAG = 0x0001;
+const NESTED_ARCHIVE_EXTENSION = /\.(?:7z|bz2|dawproject|gz|oudep|rar|tar|tgz|xz|zip)$/i;
+const TEXT_ENCODER = new TextEncoder();
+
+export type RandomAccessZipEntry = {
+    path: string;
+    nameBytes: Uint8Array;
+    flags: number;
+    compression: number;
+    crc32: number;
+    compressedSize: number;
+    uncompressedSize: number;
+    localHeaderOffset: number;
+};
+
+function validatePath(path: string): void {
+    const pathBytes = TEXT_ENCODER.encode(path).byteLength;
+    if (pathBytes === 0 || pathBytes > MAX_PATH_BYTES) {
+        throw new Error(`Unsafe archive path length: ${path}`);
+    }
+    if (path.includes('\\') || path.includes('\0') || path.startsWith('/') || /^[A-Za-z]:/.test(path)) {
+        throw new Error(`Unsafe archive path: ${path}`);
+    }
+    const parts = path.endsWith('/') ? path.slice(0, -1).split('/') : path.split('/');
+    if (parts.length === 0 || parts.some((part) => part === '' || part === '.' || part === '..')) {
+        throw new Error(`Unsafe archive path: ${path}`);
+    }
+}
+
+function startsWith(data: Uint8Array, signature: readonly number[]): boolean {
+    if (data.byteLength < signature.length) {
+        return false;
+    }
+    return signature.every((byte, index) => data[index] === byte);
+}
+
+export function hasPrefixNestedArchiveMagic(data: Uint8Array): boolean {
+    return (
+        startsWith(data, [0x50, 0x4b, 0x03, 0x04]) ||
+        startsWith(data, [0x50, 0x4b, 0x05, 0x06]) ||
+        startsWith(data, [0x1f, 0x8b]) ||
+        startsWith(data, [0x42, 0x5a, 0x68]) ||
+        startsWith(data, [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]) ||
+        startsWith(data, [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]) ||
+        startsWith(data, [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00]) ||
+        (data.byteLength >= 262 && startsWith(data.subarray(257), [0x75, 0x73, 0x74, 0x61, 0x72]))
+    );
+}
+
+export function findEndRecordOffset(tail: Uint8Array): number {
+    const first = tail.byteLength - END_BYTES;
+    const last = Math.max(0, first - 65_535);
+    const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+    for (let offset = first; offset >= last; offset -= 1) {
+        if (view.getUint32(offset, true) !== END_SIGNATURE) {
+            continue;
+        }
+        const commentBytes = view.getUint16(offset + 20, true);
+        if (offset + END_BYTES + commentBytes === tail.byteLength) {
+            return offset;
+        }
+    }
+    throw new Error('Input is not a supported ZIP archive');
+}
+
+function parseEntryFlagsAndCompression(view: DataView, offset: number): { flags: number; compression: number } {
+    const creator = view.getUint16(offset + 4, true) >>> 8;
+    const unixMode = view.getUint32(offset + 38, true) >>> 16;
+    if (creator === UNIX_CREATOR && (unixMode & UNIX_FILE_TYPE_MASK) === UNIX_SYMLINK_TYPE) {
+        throw new Error('ZIP symbolic links are not allowed');
+    }
+    const flags = view.getUint16(offset + 8, true);
+    if ((flags & ENCRYPTED_FLAG) !== 0) {
+        throw new Error('ZIP encrypted entries are not allowed');
+    }
+    if ((flags & DATA_DESCRIPTOR_FLAG) !== 0) {
+        throw new Error('ZIP data-descriptor entries are not supported');
+    }
+    const compression = view.getUint16(offset + 10, true);
+    if (compression !== STORE_METHOD) {
+        throw new Error(`Unsupported ZIP compression method: ${String(compression)}`);
+    }
+    return { flags, compression };
+}
+
+function parseSingleCentralDirectoryEntry(
+    centralBytes: Uint8Array,
+    view: DataView,
+    offset: number,
+    centralOffset: number
+): { entry: RandomAccessZipEntry; nextOffset: number } {
+    if (offset + CENTRAL_ENTRY_BYTES > centralBytes.byteLength) {
+        throw new Error('ZIP central directory entry extends beyond bounds');
+    }
+    if (view.getUint32(offset, true) !== CENTRAL_ENTRY_SIGNATURE) {
+        throw new Error('ZIP central directory entry signature is invalid');
+    }
+    const { flags, compression } = parseEntryFlagsAndCompression(view, offset);
+    const crc32 = view.getUint32(offset + 16, true);
+    const compressedSize = view.getUint32(offset + 20, true);
+    const uncompressedSize = view.getUint32(offset + 24, true);
+    if (compressedSize !== uncompressedSize) {
+        throw new Error('ZIP STORE entry compressed and uncompressed sizes disagree');
+    }
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const recordBytes = CENTRAL_ENTRY_BYTES + nameLength + extraLength + commentLength;
+    if (offset + recordBytes > centralBytes.byteLength) {
+        throw new Error('ZIP central directory entry extends beyond bounds');
+    }
+    const nameBytes = centralBytes.slice(offset + CENTRAL_ENTRY_BYTES, offset + CENTRAL_ENTRY_BYTES + nameLength);
+    const path = strFromU8(nameBytes, (flags & UTF8_FLAG) === 0);
+    validatePath(path);
+    if (!path.endsWith('/') && NESTED_ARCHIVE_EXTENSION.test(path)) {
+        throw new Error(`Nested archive entries are not allowed: ${path}`);
+    }
+    if (uncompressedSize > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+        throw new Error(`ZIP entry exceeds uncompressed byte limit: ${path}`);
+    }
+    const localHeaderOffset = view.getUint32(offset + 42, true);
+    if (localHeaderOffset >= centralOffset || localHeaderOffset + LOCAL_ENTRY_BYTES > centralOffset) {
+        throw new Error(`ZIP local header extends beyond central directory offset: ${path}`);
+    }
+    return {
+        entry: { path, nameBytes, flags, compression, crc32, compressedSize, uncompressedSize, localHeaderOffset },
+        nextOffset: offset + recordBytes,
+    };
+}
+
+function buildNonOverlappingBounds(
+    entries: ReadonlyMap<string, RandomAccessZipEntry>,
+    centralOffset: number
+): Map<string, number> {
+    const sorted = [...entries.values()].sort((a, b) => a.localHeaderOffset - b.localHeaderOffset);
+    const maxDataEndByPath = new Map<string, number>();
+    for (let index = 0; index < sorted.length; index += 1) {
+        const current = sorted[index];
+        if (!current) {
+            continue;
+        }
+        const nextLimit = sorted[index + 1]?.localHeaderOffset ?? centralOffset;
+        const minEnd =
+            current.localHeaderOffset + LOCAL_ENTRY_BYTES + current.nameBytes.byteLength + current.compressedSize;
+        if (minEnd > nextLimit) {
+            throw new Error(`ZIP entry ranges overlap or exceed central directory offset: ${current.path}`);
+        }
+        maxDataEndByPath.set(current.path, nextLimit);
+    }
+    return maxDataEndByPath;
+}
+
+export function parseCentralDirectory(
+    centralBytes: Uint8Array,
+    entryCount: number,
+    centralOffset: number
+): { entries: Map<string, RandomAccessZipEntry>; entryOrder: string[]; maxDataEndByPath: Map<string, number> } {
+    const view = new DataView(centralBytes.buffer, centralBytes.byteOffset, centralBytes.byteLength);
+    const entries = new Map<string, RandomAccessZipEntry>();
+    const entryOrder: string[] = [];
+    let offset = 0;
+    let totalUncompressed = 0;
+
+    for (let index = 0; index < entryCount; index += 1) {
+        const { entry, nextOffset } = parseSingleCentralDirectoryEntry(centralBytes, view, offset, centralOffset);
+        if (entries.has(entry.path)) {
+            throw new Error(`Duplicate ZIP entry path: ${entry.path}`);
+        }
+        totalUncompressed += entry.uncompressedSize;
+        if (totalUncompressed > MAX_GUARDED_ZIP_BYTES) {
+            throw new Error('ZIP total uncompressed bytes exceed the archive limit');
+        }
+        entries.set(entry.path, entry);
+        entryOrder.push(entry.path);
+        offset = nextOffset;
+    }
+
+    if (offset !== centralBytes.byteLength) {
+        throw new Error('ZIP central directory entry count is inconsistent');
+    }
+
+    const maxDataEndByPath = buildNonOverlappingBounds(entries, centralOffset);
+    return { entries, entryOrder, maxDataEndByPath };
+}

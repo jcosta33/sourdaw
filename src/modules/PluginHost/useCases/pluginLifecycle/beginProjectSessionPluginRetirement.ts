@@ -28,7 +28,7 @@ export async function beginProjectSessionPluginRetirement(): Promise<{
     externalPluginActivationEpoch.current += 1;
     const admittedActivations = new Map(externalPluginActivationTasks);
     const admittedUnloads = pendingKeyedUnloadAdmissions();
-    const lostPlugins = new Set<string>();
+    const lostPlugins = new Set<string | undefined>();
     let reopened = false;
     function endFence(): void {
         if (reopened) {

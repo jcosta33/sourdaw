@@ -1,3 +1,5 @@
+import { boundStretchRatio } from '#/utils/stretchRatioBound';
+
 import { clipEntrySeconds, isTempoConstantBetween, type TempoTimeline } from '../models/TempoTimeline';
 import { type Clip } from '../stores/trackStore';
 
@@ -23,12 +25,15 @@ export function clipMediaOffsetAt(clip: Clip, beat: number, timeline: TempoTimel
     if (displacementBeats === 0) {
         return clipOwnMediaOffset(clip);
     }
+    let sourceRate = 1;
+    if (clip.type === 'audio' && clip.stretchMode && clip.stretchMode !== 'off') {
+        sourceRate = boundStretchRatio(clip.stretchRatio ?? 1);
+    }
     if (clip.type !== 'audio' || isTempoConstantBetween(timeline, clip.startBeat, beat)) {
-        return clipOwnMediaOffset(clip) + displacementBeats;
+        return clipOwnMediaOffset(clip) + displacementBeats * sourceRate;
     }
     const mediaSeconds =
         clipEntrySeconds(timeline, clip.startBeat, clip.audioOffsetBeats ?? 0) +
-        timeline.secondsAtBeat(beat) -
-        timeline.secondsAtBeat(clip.startBeat);
+        (timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat)) * sourceRate;
     return (mediaSeconds * timeline.tempoAtBeat(beat)) / 60;
 }

@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
@@ -15,9 +15,32 @@ function transformScaleAllVelocities(action: ScaleAllVelocitiesAction, notes: re
     return scaleMidiVelocities({ notes, factor: action.payload.factor });
 }
 
-function prepareScaleAllVelocities(action: ScaleAllVelocitiesAction) {
+function findScaleAllVelocitiesNumericRefusal(action: ScaleAllVelocitiesAction): string | null {
+    return Number.isFinite(action.payload.factor)
+        ? null
+        : `factor must be finite, got ${String(action.payload.factor)}`;
+}
+
+function findScaleAllVelocitiesRefusal(
+    action: ScaleAllVelocitiesAction,
+    context?: HandlerValidationContext
+): string | null {
+    const numericRefusal = findScaleAllVelocitiesNumericRefusal(action);
+    if (numericRefusal !== null) {
+        return numericRefusal;
+    }
+    return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
+        ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
+        : null;
+}
+
+function prepareScaleAllVelocities(
+    action: ScaleAllVelocitiesAction,
+    context?: HandlerValidationContext | HandlerNoopContext
+) {
     const label = `Scale velocities ×${action.payload.factor}`;
     return prepareMidiNoteTransformUndo({
+        context,
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformScaleAllVelocities(action, notes),
@@ -26,14 +49,19 @@ function prepareScaleAllVelocities(action: ScaleAllVelocitiesAction) {
 
 export const handleScaleAllVelocities = createHandler<'scaleAllVelocities'>({
     execute: (action) => {
-        if (!getWritableMidiClipReplayGuardForBatch(action.payload.clipId)) {
+        if (
+            findScaleAllVelocitiesNumericRefusal(action) !== null ||
+            !getWritableMidiClipReplayGuardForBatch(action.payload.clipId)
+        ) {
             return { status: 'conflict' };
         }
         const written = scaleAllVelocities(action.payload.clipId, action.payload.factor);
         return { status: written ? 'written' : 'no-write' };
     },
-    describe: (action) => prepareScaleAllVelocities(action).description,
-    isNoop: (action) => prepareScaleAllVelocities(action).isNoop,
+    validate: (action, context) => findScaleAllVelocitiesRefusal(action, context) === null,
+    validationRefusalReason: findScaleAllVelocitiesRefusal,
+    describe: (action, context) => prepareScaleAllVelocities(action, context).description,
+    isNoop: (action, context) => prepareScaleAllVelocities(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'scaleAllVelocities') {
@@ -45,5 +73,6 @@ export const handleScaleAllVelocities = createHandler<'scaleAllVelocities'>({
             transform: (notes) => transformScaleAllVelocities(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

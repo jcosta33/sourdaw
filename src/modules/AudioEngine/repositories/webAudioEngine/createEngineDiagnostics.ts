@@ -282,7 +282,7 @@ export function createEngineDiagnostics(ports: EngineDiagnosticsPorts): EngineDi
             if (lifecycle.isFallback()) {
                 return;
             }
-            getChromePlaybackStats(lifecycle.context()).resetLatency();
+            getChromePlaybackStats(lifecycle.context())?.resetLatency();
         },
     };
 }

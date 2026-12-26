@@ -334,7 +334,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(screen.getByText('Y:100L–100R')).toBeInTheDocument();
     });
 
-    it('keeps the percent fallback when the resolved descriptor unit is empty', () => {
+    it('displays raw values when a non-normalized descriptor parameter has an empty unit', () => {
         const unitlessLane: AutomationLane = {
             ...cutoffLane,
             id: 'lane-filter-resonance',
@@ -350,7 +350,8 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         render(<AutomationLaneRow {...laneProps} lane={unitlessLane} />);
 
-        expect(screen.getByText('50%')).toBeInTheDocument();
+        expect(screen.getByText('0.5')).toBeInTheDocument();
+        expect(screen.queryByText('50%')).not.toBeInTheDocument();
     });
 
     it("keeps the percent fallback for a VST3 parameter whose descriptor unit is '%'", () => {
@@ -399,7 +400,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(screen.queryByText('0.5 Hz')).not.toBeInTheDocument();
     });
 
-    it('keeps tiny unitless values visible as fractions of a percent', () => {
+    it('keeps tiny non-normalized unitless values visible without multiplying by 100', () => {
         const tinyLane: AutomationLane = {
             ...cutoffLane,
             id: 'lane-filter-resonance-tiny',
@@ -415,11 +416,11 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
 
         const { container } = render(<AutomationLaneRow {...laneProps} lane={tinyLane} />);
 
-        expect(screen.getByText('0.4%')).toBeInTheDocument();
+        expect(screen.getByText('0.004')).toBeInTheDocument();
         const secondPointHitTarget = container.querySelectorAll('[data-auto-point="true"]')[1]?.querySelector('circle');
         expect(secondPointHitTarget).not.toBeNull();
         fireEvent.mouseEnter(secondPointHitTarget!);
-        expect(screen.getByText('12.6%')).toBeInTheDocument();
+        expect(screen.getByText('0.126')).toBeInTheDocument();
     });
 
     it('keeps small normalized VST3 values visible as fractions of a percent', () => {
@@ -454,15 +455,15 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         const { container } = render(
             <AutomationLaneRow {...laneProps} lane={{ ...externalLane, viewMinValue: 20, viewMaxValue: 20000 }} />
         );
-        expect(screen.getByText('44000%')).toBeInTheDocument();
-        expect(screen.getByText('Y:2000–2000000%')).toBeInTheDocument();
+        expect(screen.getByText('440')).toBeInTheDocument();
+        expect(screen.getByText('Y:20–20000')).toBeInTheDocument();
 
         const pointGroups = container.querySelectorAll('[data-auto-point="true"]');
         expect(pointGroups).toHaveLength(2);
         const secondPointHitTarget = pointGroups[1]!.querySelector('circle');
         expect(secondPointHitTarget).not.toBeNull();
         fireEvent.mouseEnter(secondPointHitTarget!);
-        expect(screen.getByText('440000%')).toBeInTheDocument();
+        expect(screen.getByText('4400')).toBeInTheDocument();
 
         act(() => {
             seedExternalSnapshot([externalParameter()]);
@@ -471,14 +472,14 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
         expect(screen.getByText('4.4 kHz')).toBeInTheDocument();
         expect(screen.getByText('Y:20 Hz–20.0 kHz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
     });
 
     it('updates the readout when the track store gains the matching device after mount', () => {
         const track = createTrack({ id: 'track-1', name: 'Track', kind: 'audio' });
         trackStore.set({ tracks: [track], selectedTrackId: 'track-1', ghostClips: [] });
         render(<AutomationLaneRow {...laneProps} />);
-        expect(screen.getByText('44000%')).toBeInTheDocument();
+        expect(screen.getByText('440')).toBeInTheDocument();
 
         act(() => {
             track.devices.push({
@@ -492,10 +493,10 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         });
 
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
     });
 
-    it('rewrites a plain-domain unit to the percent fallback when scan metadata identifies VST3', () => {
+    it('rewrites a plain-domain unit when scan metadata identifies VST3', () => {
         seedExternalPluginTrack();
         seedExternalSnapshot([externalParameter()]);
         pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('clap')] });
@@ -505,7 +506,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         act(() => {
             pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [scannedPlugin('vst3')] });
         });
-        expect(screen.getByText('44000%')).toBeInTheDocument();
+        expect(screen.getByText('440')).toBeInTheDocument();
         expect(screen.queryByText('440 Hz')).not.toBeInTheDocument();
 
         act(() => {
@@ -521,7 +522,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         playheadPositionRef.current = 0;
 
         render(<AutomationLaneRow {...laneProps} lane={externalLane} />);
-        expect(screen.getByText('44000%')).toBeInTheDocument();
+        expect(screen.getByText('440')).toBeInTheDocument();
 
         act(() => {
             seedExternalSnapshot([externalParameter()]);
@@ -529,7 +530,7 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
 
         // If parameterUnit is missing from the effect dependencies this callback is the
-        // stale loop captured at mount, and its next paint restores '44000%'.
+        // stale loop captured at mount, and its next paint restores '440'.
         const latestFrame = frameCallbacks[frameCallbacks.length - 1];
         expect(latestFrame).toBeDefined();
         act(() => {
@@ -537,6 +538,59 @@ describe('AutomationLaneRow descriptor-unit readout', () => {
         });
 
         expect(screen.getByText('440 Hz')).toBeInTheDocument();
-        expect(screen.queryByText('44000%')).not.toBeInTheDocument();
+        expect(screen.queryByText('440')).not.toBeInTheDocument();
+    });
+
+    it('displays Grinder Gain automation on the amp 0-10 scale in tooltip and playhead readout', () => {
+        const track = createTrack({ id: 'track-1', name: 'Guitar', kind: 'audio' });
+        track.devices.push({
+            id: 'device-grinder',
+            name: 'Grinder',
+            type: 'grinder',
+            bypassed: false,
+            parameterValues: { gain: 6.467 },
+        });
+        trackStore.set({ tracks: [track], selectedTrackId: 'track-1', ghostClips: [] });
+
+        const grinderGainLane: AutomationLane = {
+            ...cutoffLane,
+            id: 'lane-grinder-gain',
+            parameterId: 'device-grinder:gain',
+            parameterName: 'Grinder → Gain',
+            minValue: 0,
+            maxValue: 10,
+            viewMinValue: 2,
+            viewMaxValue: 8,
+            points: [
+                { beat: 0, value: 6.467, curve: 'linear', tension: 0 },
+                { beat: 4, value: 3.862, curve: 'linear', tension: 0 },
+            ],
+        };
+
+        mockTransportState.isPlaying = true;
+        const { container } = render(<AutomationLaneRow {...laneProps} lane={grinderGainLane} />);
+
+        expect(screen.getByText('6.467')).toBeInTheDocument();
+        expect(screen.queryByText('646.7%')).not.toBeInTheDocument();
+        expect(screen.getByText('Y:2–8')).toBeInTheDocument();
+        expect(screen.queryByText('Y:200–800%')).not.toBeInTheDocument();
+
+        const pointGroups = container.querySelectorAll('[data-auto-point="true"]');
+        expect(pointGroups).toHaveLength(2);
+        const firstPointHitTarget = pointGroups[0]!.querySelector('circle');
+        expect(firstPointHitTarget).not.toBeNull();
+        fireEvent.mouseEnter(firstPointHitTarget!);
+        expect(screen.getAllByText('6.467')).toHaveLength(2);
+        expect(screen.queryByText('646.7%')).not.toBeInTheDocument();
+
+        playheadPositionRef.current = 4;
+        const latestFrame = frameCallbacks[frameCallbacks.length - 1];
+        expect(latestFrame).toBeDefined();
+        act(() => {
+            latestFrame!(1000);
+        });
+
+        expect(screen.getByText('3.862')).toBeInTheDocument();
+        expect(screen.queryByText('386.2%')).not.toBeInTheDocument();
     });
 });

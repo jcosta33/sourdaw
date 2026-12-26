@@ -9,7 +9,7 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { getCanonicalTrackRoleOptions, querySemanticProject } from '#/modules/Project/useCases';
 
 import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { discoverMixRecipes } from '../discoverMixRecipes';
@@ -46,8 +46,6 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 type CanonicalRole = ReturnType<typeof getCanonicalTrackRoleOptions>[number];
@@ -1640,8 +1638,6 @@ describe('recipe.expand through provider planning', () => {
         registerHandlerMap(getArrangementHandlers());
         vi.clearAllMocks();
         vi.mocked(tryPresetMatch).mockReturnValue([]);
-        vi.mocked(tryParameterizedPath).mockReturnValue([]);
-        vi.mocked(tryCompoundFastPath).mockReturnValue(null);
         setTracks([createTrack({ id: 'lead-vocal-1', name: 'Lead Vocal' })]);
     });
 

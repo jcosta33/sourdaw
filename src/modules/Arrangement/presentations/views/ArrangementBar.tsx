@@ -1,89 +1,78 @@
-import { type ReactElement, type MouseEvent, useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { type MouseEvent, type ReactElement, useLayoutEffect, useRef, useState } from 'react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
-import { DawInlineHint } from '#/components/daw/DawInlineHint';
-import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
+import { StatusAnnouncement } from '#/components/daw/StatusAnnouncement';
+import { type LongPressPoint, useLongPress } from '#/components/daw/useLongPress';
 import { useStore } from '#/infra/store/useStore';
-import { executeUserAppAction } from '#/modules/Command/useCases';
-import { cn } from '#/utils/Styles/cn';
-import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
+import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import { createMusicalPositionProjector, defaultTransportState } from '#/modules/Transport/useCases';
+import { isMacPlatform } from '#/utils/platformCapabilities';
+import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
-import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
+import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 
+import { ARRANGEMENT_BAR_HEIGHT, getArrangementBarHeight } from './arrangementBarHeight';
+import { describeMarkerPosition } from './markerFlagActions';
+import { renameSection } from './sectionActions';
+import { SectionBarItem } from './SectionBarItem';
+import { SectionBarMenu } from './SectionBarMenu';
+import { getSectionBox } from './sectionBox';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
+import { useSectionDrag } from './useSectionDrag';
+import { useSectionKeyboard } from './useSectionKeyboard';
+import { useSectionMenuAndNaming } from './useSectionMenuAndNaming';
 
 type ArrangementBarProps = {
     pixelsPerBeat: number;
     scrollX: number;
+    /**
+     * Given, the row shows only while the project has a section, and this takes the focus when the
+     * last one, which held it, is gone. Left out, the row always shows.
+     */
+    focusAfterCollapse?: () => void;
 };
 
-type ContextMenuState =
-    | { kind: 'none' }
-    | { kind: 'empty'; x: number; y: number; beat: number }
-    | { kind: 'section'; x: number; y: number; section: ArrangementSection };
+const EMPTY_METER_MAP = { changes: [] };
 
-type EditingState = { sectionId: string; name: string } | null;
+/** The colour the section at a place in the list is drawn in: its own, else the place's. */
+const shownSectionColor = (sections: readonly ArrangementSection[], index: number): string | undefined =>
+    sections[index]?.color || SECTION_COLORS[index % SECTION_COLORS.length];
 
-type DragMode = 'move' | 'resize-left' | 'resize-right';
+/** The pressed section where the press names one, since boxes may overlap; else one spanning the point. */
+const findMenuSectionId = (
+    sections: readonly ArrangementSection[],
+    pressed: EventTarget | null,
+    beatSpan: { localX: number; pixelsPerBeat: number; scrollX: number }
+): string | null => {
+    const box = pressed instanceof Element ? pressed.closest('[data-section-id]') : null;
+    if (box) {
+        return box.getAttribute('data-section-id');
+    }
+    const { localX, pixelsPerBeat, scrollX } = beatSpan;
+    const spanning = sections.find((section) => {
+        const left = section.startBeat * pixelsPerBeat - scrollX;
+        const width = (section.endBeat - section.startBeat) * pixelsPerBeat;
+        return localX >= left && localX <= left + width;
+    });
+    return spanning?.id ?? null;
+};
 
-type DragState = {
-    sectionId: string;
-    mode: DragMode;
-    startClientX: number;
-    originalStart: number;
-    originalEnd: number;
-} | null;
-
-export const ARRANGEMENT_BAR_HEIGHT = 22;
-const EDGE_ZONE = 6; // px from edge to detect resize handle
-
-const defaultMarkerState: MarkerStoreState = { markers: [], sections: [] };
-
-export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps): ReactElement => {
-    const markerState = useStore(markerStore, defaultMarkerState);
-
-    const sections = markerState.sections;
-    const [contextMenu, setContextMenu] = useState<ContextMenuState>({ kind: 'none' });
-    const [editing, setEditing] = useState<EditingState>(null);
-    const [dragPreview, setDragPreview] = useState<{
-        sectionId: string;
-        startBeat: number;
-        endBeat: number;
-    } | null>(null);
-    const [hoverEdge, setHoverEdge] = useState<{
-        sectionId: string;
-        edge: 'left' | 'right';
-    } | null>(null);
-    const menuRef = useRef<HTMLDivElement>(null);
-    const inputRef = useRef<HTMLInputElement>(null);
-    const dragRef = useRef<DragState>(null);
+export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: ArrangementBarProps): ReactElement => {
+    const { sections } = useStore(markerStore, defaultMarkerStoreState);
+    const transport = useStore(transportStore, defaultTransportState);
+    const meterMap = useStore(timeSignatureMapStore, EMPTY_METER_MAP);
+    const { menu, setMenu, editing, editingId, setEditing } = useSectionMenuAndNaming(sections);
     const barRef = useRef<HTMLDivElement>(null);
-    // Holds the teardown for the in-flight drag's global listeners so an unmount
-    // mid-drag can detach them; null when no drag is active.
-    const dragCleanupRef = useRef<(() => void) | null>(null);
     const [barWidth, setBarWidth] = useState(0);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const drag = useSectionDrag(pixelsPerBeat, scrollX);
+    const longPress = useLongPress();
 
-    const editingSectionId = editing?.sectionId;
-    useEffect(() => {
-        if (editingSectionId !== undefined && inputRef.current) {
-            inputRef.current.focus();
-            inputRef.current.select();
-        }
-    }, [editingSectionId]);
+    const rowHeight = focusAfterCollapse ? getArrangementBarHeight(sections.length) : ARRANGEMENT_BAR_HEIGHT;
+    const isShown = rowHeight > 0;
 
-    // Detach any global drag listeners still attached when the bar unmounts.
-    useEffect(() => {
-        return () => {
-            dragCleanupRef.current?.();
-            dragCleanupRef.current = null;
-        };
-    }, []);
-
+    // The bar exists only while it is shown, so it is measured again each time it appears.
     useLayoutEffect(() => {
         const bar = barRef.current;
         if (!bar) {
@@ -98,389 +87,192 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
         observer.observe(bar);
         setBarWidth(bar.getBoundingClientRect().width);
         return () => observer.disconnect();
-    }, []);
+    }, [isShown]);
 
-    useContextMenuDismiss(menuRef, () => setContextMenu({ kind: 'none' }));
-
-    const detectEdge = (event: MouseEvent, section: ArrangementSection): 'left' | 'right' | null => {
-        const parentRect = (event.currentTarget.parentElement ?? event.currentTarget).getBoundingClientRect();
-        const localX = event.clientX - parentRect.left;
-        const sectionLeftPx = section.startBeat * pixelsPerBeat - scrollX;
-        const sectionRightPx = section.endBeat * pixelsPerBeat - scrollX;
-
-        if (Math.abs(localX - sectionLeftPx) <= EDGE_ZONE) {
-            return 'left';
+    const openSectionMenu = (sectionId: string, x: number, y: number, fromKeyboard = false): void => {
+        // A long press sends no mouse down, and the menu must not come back to an item.
+        if (!fromKeyboard) {
+            releaseHeaderFocus();
         }
-        if (Math.abs(localX - sectionRightPx) <= EDGE_ZONE) {
-            return 'right';
-        }
-        return null;
+        // A menu already open moves to this section without a focus event.
+        keyboard.holdFocus(sectionId);
+        setMenu({ kind: 'section', x, y, sectionId, fromKeyboard });
+    };
+    const startRename = (sectionId: string, fromKeyboard: boolean): void => {
+        setEditing({ sectionId, fromKeyboard });
     };
 
-    const handleSectionMouseDown = (event: MouseEvent, section: ArrangementSection) => {
-        if (event.button !== 0 || editing) {
-            return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
+    const viewWidth = barWidth > 0 ? barWidth : Infinity;
+    const keyboard = useSectionKeyboard({
+        sections,
+        pixelsPerBeat,
+        scrollX,
+        viewWidth,
+        barRef,
+        menuRef,
+        focusAfterCollapse,
+        onRename: (sectionId) => startRename(sectionId, true),
+        onMenu: (sectionId, x, y) => openSectionMenu(sectionId, x, y, true),
+    });
 
-        // Detect which part was clicked: edge (resize) or body (move)
-        const edge = detectEdge(event, section);
-        const mode: DragMode = (() => {
-            if (edge === 'left') {
-                return 'resize-left';
-            }
-            if (edge === 'right') {
-                return 'resize-right';
-            }
-            return 'move';
-        })();
+    const project = createMusicalPositionProjector({ transport, tempoMap: null, timeSignatureMap: meterMap });
 
-        const startX = event.clientX;
-        const origStart = section.startBeat;
-        const origEnd = section.endBeat;
-        let lastStart = origStart;
-        let lastEnd = origEnd;
+    /** The menu for a point of the bar: that of the section under it, else the one that adds there. */
+    const openMenuAt = (bar: Element, { clientX, clientY }: LongPressPoint, pressed: EventTarget | null): void => {
+        const localX = clientX - bar.getBoundingClientRect().left;
+        const sectionId = findMenuSectionId(sections, pressed, { localX, pixelsPerBeat, scrollX });
 
-        dragRef.current = {
-            sectionId: section.id,
-            mode,
-            startClientX: startX,
-            originalStart: origStart,
-            originalEnd: origEnd,
-        };
-
-        const handleMouseMove = (moveEvent: globalThis.MouseEvent) => {
-            const deltaPx = moveEvent.clientX - startX;
-            const deltaBeats = deltaPx / pixelsPerBeat;
-
-            if (mode === 'move') {
-                const newStart = Math.max(0, Math.round(origStart + deltaBeats));
-                const duration = origEnd - origStart;
-                lastStart = newStart;
-                lastEnd = newStart + duration;
-            } else if (mode === 'resize-left') {
-                lastStart = Math.max(0, Math.round(origStart + deltaBeats));
-                lastEnd = origEnd;
-                // Enforce minimum duration
-                if (lastEnd - lastStart < 4) {
-                    lastStart = lastEnd - 4;
-                }
-            } else {
-                lastStart = origStart;
-                lastEnd = Math.max(origStart + 4, Math.round(origEnd + deltaBeats));
-            }
-
-            setDragPreview({ sectionId: section.id, startBeat: lastStart, endBeat: lastEnd });
-        };
-
-        const detachListeners = () => {
-            window.removeEventListener('mousemove', handleMouseMove);
-            window.removeEventListener('mouseup', handleMouseUp);
-        };
-
-        const handleMouseUp = () => {
-            if (mode === 'move' && lastStart !== origStart) {
-                void executeUserAppAction({
-                    type: 'moveSection',
-                    payload: { sectionId: section.id, startBeat: lastStart },
-                });
-            } else if (
-                (mode === 'resize-left' || mode === 'resize-right') &&
-                (lastStart !== origStart || lastEnd !== origEnd)
-            ) {
-                void executeUserAppAction({
-                    type: 'resizeSection',
-                    payload: { sectionId: section.id, startBeat: lastStart, endBeat: lastEnd },
-                });
-            }
-            dragRef.current = null;
-            setDragPreview(null);
-            detachListeners();
-            dragCleanupRef.current = null;
-        };
-
-        dragCleanupRef.current = detachListeners;
-        window.addEventListener('mousemove', handleMouseMove);
-        window.addEventListener('mouseup', handleMouseUp);
-    };
-
-    const handleSectionMouseMove = (event: MouseEvent, section: ArrangementSection) => {
-        if (dragRef.current) {
-            return;
-        }
-        const edge = detectEdge(event, section);
-        if (edge) {
-            setHoverEdge({ sectionId: section.id, edge });
-        } else if (hoverEdge?.sectionId === section.id) {
-            setHoverEdge(null);
-        }
-    };
-
-    const handleSectionMouseLeave = (section: ArrangementSection) => {
-        if (hoverEdge?.sectionId === section.id && !dragRef.current) {
-            setHoverEdge(null);
-        }
-    };
-
-    const handleBarContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-        if (dragRef.current) {
-            return;
-        }
-        event.preventDefault();
-        const rect = event.currentTarget.getBoundingClientRect();
-        const localX = event.clientX - rect.left;
-        const beat = (localX + scrollX) / pixelsPerBeat;
-
-        const hitSection = sections.find((state) => {
-            const sx = state.startBeat * pixelsPerBeat - scrollX;
-            const sw = (state.endBeat - state.startBeat) * pixelsPerBeat;
-            return localX >= sx && localX <= sx + sw;
-        });
-
-        if (hitSection) {
-            setContextMenu({ kind: 'section', x: event.clientX, y: event.clientY, section: hitSection });
+        if (sectionId !== null) {
+            openSectionMenu(sectionId, clientX, clientY);
         } else {
-            setContextMenu({ kind: 'empty', x: event.clientX, y: event.clientY, beat });
+            setMenu({ kind: 'empty', x: clientX, y: clientY, beat: (localX + scrollX) / pixelsPerBeat });
         }
     };
 
-    const handleAddSection = () => {
-        if (contextMenu.kind !== 'empty') {
+    const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+        if (drag.isDragging()) {
             return;
         }
-        const name = 'New Section';
-        const startBeat = Math.floor(contextMenu.beat);
-        const endBeat = startBeat + 16;
-        void executeUserAppAction({ type: 'addSection', payload: { startBeat, endBeat, name } });
-        setContextMenu({ kind: 'none' });
+        event.preventDefault();
+        // The long press that already opened the menu is not asked twice.
+        if (longPress.hasFired()) {
+            return;
+        }
+        longPress.settle();
+        openMenuAt(event.currentTarget, event, event.target);
     };
 
-    const handleDeleteSection = () => {
-        if (contextMenu.kind !== 'section') {
+    const handleSectionMouseDown = (event: MouseEvent, section: ArrangementSection): void => {
+        if (longPress.swallowEmulatedPress(event)) {
             return;
         }
-        void executeUserAppAction({ type: 'removeSection', payload: { sectionId: contextMenu.section.id } });
-        setContextMenu({ kind: 'none' });
+        keepFocusOnPress(event);
+        keyboard.pressSection(section.id);
+        // Ctrl+left on macOS is a secondary click: the context menu that follows is all it asks for.
+        const isSecondary = event.button !== 0 || (event.ctrlKey && isMacPlatform());
+        if (isSecondary || editingId !== null) {
+            return;
+        }
+        event.stopPropagation();
+        drag.start(event, section);
     };
 
-    const handleRehearseSection = (loop: boolean) => {
-        if (contextMenu.kind !== 'section') {
-            return;
-        }
-        void executeUserAppAction({
-            type: 'rehearseSection',
-            payload: { sectionId: contextMenu.section.id, loop },
-        });
-        setContextMenu({ kind: 'none' });
-    };
-
-    const handleStartRename = () => {
-        if (contextMenu.kind !== 'section') {
-            return;
-        }
-        setEditing({ sectionId: contextMenu.section.id, name: contextMenu.section.name });
-        setContextMenu({ kind: 'none' });
-    };
-
-    const commitRename = () => {
-        if (!editing) {
-            return;
-        }
-        const trimmed = editing.name.trim();
-        if (trimmed) {
-            void executeUserAppAction({
-                type: 'renameSection',
-                payload: { sectionId: editing.sectionId, name: trimmed },
-            });
+    const finishRename = (section: ArrangementSection, name: string | null, focusStayed: boolean): void => {
+        if (name !== null) {
+            renameSection(section.id, name);
         }
         setEditing(null);
+        // A field a key opened hands the focus back to its section; the pointer moves it to none.
+        if (focusStayed && editing?.fromKeyboard) {
+            keyboard.focusSection(section);
+        } else {
+            keyboard.releaseFocus();
+        }
     };
 
-    const getSectionColor = (section: ArrangementSection, index: number): string => {
-        if (section.color) {
-            return section.color;
-        }
-        return SECTION_COLORS[index % SECTION_COLORS.length]!;
-    };
-
-    const getCursorForSection = (section: ArrangementSection): string => {
-        if (dragRef.current?.sectionId === section.id) {
-            const mode = dragRef.current.mode;
-            return mode === 'move' ? 'grabbing' : 'col-resize';
-        }
-        if (hoverEdge?.sectionId === section.id) {
-            return 'col-resize';
-        }
-        return 'grab';
-    };
+    const menuSectionIndex =
+        menu?.kind === 'section' ? sections.findIndex((section) => section.id === menu.sectionId) : -1;
 
     return (
-        <TimelineChromeSurface
-            ref={barRef}
-            className="select-none"
-            style={{ height: ARRANGEMENT_BAR_HEIGHT }}
-            onContextMenu={handleBarContextMenu}
-            role="region"
-            aria-label="Arrangement sections"
-        >
-            {sections.map((section, index) => {
-                const isDragging = dragPreview?.sectionId === section.id;
-                const displayStart = isDragging ? dragPreview.startBeat : section.startBeat;
-                const displayEnd = isDragging ? dragPreview.endBeat : section.endBeat;
-                const left = displayStart * pixelsPerBeat - scrollX;
-                const width = (displayEnd - displayStart) * pixelsPerBeat;
-
-                // Cull sections outside the bar's actual width; fall back to a
-                // permissive bound until the bar has been measured.
-                const rightBound = barWidth > 0 ? barWidth : Infinity;
-                if (left + width < 0 || left > rightBound) {
-                    return null;
-                }
-
-                const color = getSectionColor(section, index);
-                const isEditing = editing?.sectionId === section.id;
-
-                return (
-                    <Row
-                        key={section.id}
-                        className={cn(
-                            'absolute top-0.5 bottom-0.5 rounded-sm overflow-hidden',
-                            'border border-white/10'
-                        )}
-                        style={{
-                            left: Math.max(0, left),
-                            width: left < 0 ? width + left : width,
-                            backgroundColor: color,
-                            cursor: getCursorForSection(section),
-                            opacity: isDragging ? 0.7 : 1,
-                            transition: isDragging ? 'none' : undefined,
-                        }}
-                        title={section.name}
-                        onMouseDown={(event) => handleSectionMouseDown(event, section)}
-                        onMouseMove={(event) => handleSectionMouseMove(event, section)}
-                        onMouseLeave={() => handleSectionMouseLeave(section)}
-                        onDoubleClick={() => {
-                            if (!isEditing) {
-                                setEditing({ sectionId: section.id, name: section.name });
-                            }
-                        }}
-                    >
-                        {/* Left resize handle visual */}
-                        <div
-                            className="absolute left-0 top-0 bottom-0 w-[3px] hover:bg-white/20 transition-colors"
-                            style={{ cursor: 'col-resize' }}
-                        />
-                        {isEditing ? (
-                            <DawCompactInput
-                                ref={inputRef}
-                                size="micro"
-                                className="h-full w-full border-0 bg-transparent px-1.5 text-[10px] font-medium text-white shadow-none focus-visible:ring-0"
-                                value={editing.name}
-                                onChange={(event) => setEditing({ ...editing, name: event.target.value })}
-                                onBlur={commitRename}
-                                onMouseDown={(event) => event.stopPropagation()}
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter') {
-                                        commitRename();
-                                    }
-                                    if (event.key === 'Escape') {
-                                        setEditing(null);
-                                    }
-                                }}
-                            />
-                        ) : (
-                            <span className="text-[10px] text-white/90 font-medium px-1.5 truncate">
-                                {section.name}
-                            </span>
-                        )}
-                        {/* Right resize handle visual */}
-                        <div
-                            className="absolute right-0 top-0 bottom-0 w-[3px] hover:bg-white/20 transition-colors"
-                            style={{ cursor: 'col-resize' }}
-                        />
-                    </Row>
-                );
-            })}
-            {sections.length === 0 ? (
-                <Row justify="center" className="h-full">
-                    <DawInlineHint>Right-click to add arrangement sections</DawInlineHint>
-                </Row>
-            ) : null}
-            {contextMenu.kind !== 'none' ? (
-                <DawContextMenuSurface
-                    ref={menuRef}
-                    x={contextMenu.x}
-                    y={contextMenu.y}
-                    xClampOffset={140}
-                    yClampOffset={contextMenu.kind === 'empty' ? 40 : 240}
-                    onClose={() => setContextMenu({ kind: 'none' })}
-                    onContextMenu={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
+        <>
+            {isShown ? (
+                <TimelineChromeSurface
+                    ref={barRef}
+                    tone="slot"
+                    // Clip, not hidden: focusing a section out of view must not scroll the bar.
+                    className="select-none overflow-clip [-webkit-touch-callout:none]"
+                    style={{ height: rowHeight }}
+                    onContextMenu={handleContextMenu}
+                    onMouseDown={longPress.swallowEmulatedPress}
+                    onPointerDown={(event) => {
+                        const bar = event.currentTarget;
+                        const target = event.target instanceof Element ? event.target : null;
+                        // React bubbles a press out of the portalled menu here; that one and a press on
+                        // a section are their own.
+                        if (!target || !bar.contains(target) || target.closest('[data-section-id]')) {
+                            return;
+                        }
+                        longPress.start(event, (point) => openMenuAt(bar, point, null));
                     }}
-                    className="min-w-[140px] p-1"
-                    role="menu"
+                    role="region"
+                    aria-label="Arrangement sections"
                 >
-                    {contextMenu.kind === 'empty' ? (
-                        <DawMenuButton onClick={handleAddSection}>Add Section</DawMenuButton>
-                    ) : null}
-                    {contextMenu.kind === 'section' ? (
-                        <>
-                            <DawMenuButton onClick={() => handleRehearseSection(false)}>Play Section</DawMenuButton>
-                            <DawMenuButton onClick={() => handleRehearseSection(true)}>Loop Section</DawMenuButton>
-                            <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
-                            <DawMenuButton onClick={handleStartRename}>Rename</DawMenuButton>
-                            <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
-                            <Row align="stretch" gap={1} className="px-2 pb-1">
-                                {SECTION_COLORS.map((context) => (
-                                    <DawSwatchButton
-                                        key={context}
-                                        color={context}
-                                        onClick={() => {
-                                            void executeUserAppAction({
-                                                type: 'setSectionColor',
-                                                payload: { sectionId: contextMenu.section.id, color: context },
-                                            });
-                                            setContextMenu({ kind: 'none' });
-                                        }}
-                                        aria-label={`Set color ${context}`}
-                                    />
-                                ))}
-                            </Row>
-                            <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
-                            <DawMenuButton
-                                disabled={sections.indexOf(contextMenu.section) === 0}
-                                onClick={() => {
-                                    void executeUserAppAction({
-                                        type: 'reorderSection',
-                                        payload: { sectionId: contextMenu.section.id, direction: 'left' },
-                                    });
-                                    setContextMenu({ kind: 'none' });
+                    {/* Names the row on hover; it stands under the sections, so they keep their own tooltips. */}
+                    <div className="absolute inset-y-0 left-0 w-4" title="Sections" aria-hidden="true" />
+                    {sections.map((section, index) => {
+                        const preview = drag.preview?.sectionId === section.id ? drag.preview : null;
+
+                        // Cull sections outside the bar. The tab stop, which is also the focused
+                        // section, and the one being named stay mounted.
+                        const isKept = section.id === keyboard.tabStopId || section.id === editingId;
+                        const box = getSectionBox(preview ?? section, { pixelsPerBeat, scrollX, viewWidth }, isKept);
+                        if (!box) {
+                            return null;
+                        }
+
+                        return (
+                            <SectionBarItem
+                                key={section.id}
+                                section={section}
+                                color={shownSectionColor(sections, index)!}
+                                {...box}
+                                viewWidth={viewWidth}
+                                isDragged={preview !== null}
+                                cursor={drag.getCursor(section.id)}
+                                isNaming={editingId === section.id}
+                                boxProps={{
+                                    onPointerDown: (event) => {
+                                        longPress.start(event, ({ clientX, clientY }) => {
+                                            drag.cancel();
+                                            openSectionMenu(section.id, clientX, clientY);
+                                        });
+                                    },
+                                    onMouseDown: (event) => handleSectionMouseDown(event, section),
+                                    onMouseMove: (event) => drag.hover(event, section),
+                                    onMouseLeave: () => drag.leave(section),
+                                    onDoubleClick: () => {
+                                        if (!longPress.hasFired()) {
+                                            startRename(section.id, false);
+                                        }
+                                    },
                                 }}
-                            >
-                                Move Left
-                            </DawMenuButton>
-                            <DawMenuButton
-                                disabled={sections.indexOf(contextMenu.section) === sections.length - 1}
-                                onClick={() => {
-                                    void executeUserAppAction({
-                                        type: 'reorderSection',
-                                        payload: { sectionId: contextMenu.section.id, direction: 'right' },
-                                    });
-                                    setContextMenu({ kind: 'none' });
+                                buttonProps={{
+                                    ref: keyboard.registerButton(section.id),
+                                    tabIndex: section.id === keyboard.tabStopId ? 0 : -1,
+                                    'aria-label': `${section.name}, ${describeMarkerPosition(section.startBeat, project)}`,
+                                    onFocus: () => keyboard.handleFocus(section),
+                                    onBlur: keyboard.handleBlur,
+                                    onKeyDown: (event) => keyboard.handleKeyDown(event, section),
                                 }}
-                            >
-                                Move Right
-                            </DawMenuButton>
-                            <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
-                            <DawMenuButton tone="danger" onClick={handleDeleteSection}>
-                                Delete
-                            </DawMenuButton>
-                        </>
-                    ) : null}
-                </DawContextMenuSurface>
+                                onNameFocus={() => keyboard.holdFocus(section.id)}
+                                onNameDone={(name, focusStayed) => finishRename(section, name, focusStayed)}
+                            />
+                        );
+                    })}
+                </TimelineChromeSurface>
             ) : null}
-        </TimelineChromeSurface>
+            <StatusAnnouncement announcement={keyboard.announcement} />
+            {menu ? (
+                <SectionBarMenu
+                    menu={menu}
+                    menuRef={menuRef}
+                    shownColor={shownSectionColor(sections, menuSectionIndex)}
+                    onClose={() => {
+                        // A menu a key opened hands the focus back to its section, which a window without
+                        // the focus tells of only once it has it again. So the section stays the owner
+                        // until its own blur.
+                        const handsFocusBack = menu.kind === 'section' && menu.fromKeyboard;
+                        if (!handsFocusBack) {
+                            keyboard.releaseFocus();
+                        }
+                        setMenu(null);
+                    }}
+                    onRename={startRename}
+                    onDelete={(sectionId, fromKeyboard) => {
+                        void keyboard.deleteSection(sectionId, fromKeyboard);
+                    }}
+                />
+            ) : null}
+        </>
     );
 };

@@ -10,6 +10,7 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { clipSelectionStore } from '../../../stores/clipSelectionStore';
+import { defaultSoloModeState, soloModeStore } from '../../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { setAutoScroll, setScrollX, setTimelineViewportSize } from '../../../stores/timelineViewStore';
 import { toggleInlineAutomation } from '../../../useCases/timelineEditing/toggleInlineAutomation';
@@ -25,6 +26,7 @@ const zoomHandlers = vi.hoisted(() => ({
     selection: null as null | ((range: { startBeat: number; endBeat: number }) => void),
     playhead: null as null | (() => void),
     trackStoreRef: { current: null as null | Store<unknown> },
+    warpStateStoreRef: { current: null as null | Store<unknown> },
     timelineViewStoreRef: { current: null as null | Store<unknown> },
     transportStoreRef: { current: null as null | Store<unknown> },
 }));
@@ -237,6 +239,12 @@ vi.mock('../../../stores/trackStore', () => {
 vi.mock('../../../stores/takeLaneStore', () => ({
     takeLaneStore: createReactiveStoreFixture({ initialValue: { lanes: [] } }),
 }));
+
+vi.mock('../../../stores/warpStates', () => {
+    const store = createReactiveStoreFixture({ initialValue: { states: {} } });
+    zoomHandlers.warpStateStoreRef.current = store;
+    return { warpStateStore: store };
+});
 
 vi.mock('#/modules/Transport/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Transport/stores')>();
@@ -512,6 +520,96 @@ describe('TimelineSurface', () => {
             act(() => setTrackHeight(previousMode));
         }
     });
+
+    it('repaints a paused timeline when the document theme changes', async () => {
+        const root = document.documentElement;
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                root.classList.add('light');
+            });
+
+            await waitFor(() => {
+                act(() => scheduler.loop!());
+                expect(renderer.render).toHaveBeenCalled();
+            });
+        } finally {
+            root.classList.remove('light');
+        }
+    });
+
+    it('redraws when warpStateStore updates while transport is stopped and unsubscribes on unmount', async () => {
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderModelRef.tracks = [{ id: 'audio-1', height: 64 }];
+            const { unmount } = renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                zoomHandlers.warpStateStoreRef.current?.set({
+                    states: {
+                        'clip-1': {
+                            enabled: true,
+                            originalTempo: 120,
+                            stretchMode: 'repitch',
+                            markers: [{ id: 'm1', originalBeat: 2, warpedBeat: 3 }],
+                        },
+                    },
+                });
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).toHaveBeenCalledOnce();
+
+            vi.mocked(renderer.render).mockClear();
+            unmount();
+            act(() => {
+                zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
+            });
+            expect(renderer.render).not.toHaveBeenCalled();
+        } finally {
+            renderModelRef.tracks = [];
+            zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
+        }
+    });
+
+    it('redraws when the solo mode changes while transport is stopped', async () => {
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                soloModeStore.set({ soloMode: 'pfl' });
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).toHaveBeenCalledOnce();
+        } finally {
+            soloModeStore.set(defaultSoloModeState);
+        }
+    });
 });
 
 const makeClip = (overrides: Partial<Clip> = {}): Clip => ({
@@ -699,6 +797,30 @@ describe('TimelineSurface — marquee selection box', () => {
         } finally {
             act(toggleInlineAutomation);
         }
+    });
+
+    it.each([
+        { view: 'fully in view', scrollX: 0, frame: { left: '48px', width: '48px' } },
+        { view: 'its start scrolled off', scrollX: 72, frame: { left: '0px', width: '24px' } },
+        { view: 'scrolled away completely', scrollX: 96, frame: null },
+    ])('ends the marquee box at its last beat: $view', ({ scrollX, frame }) => {
+        renderModelRef.tracks = [{ id: 'a', height: 40 }];
+        zoomHandlers.timelineViewStoreRef.current?.set({
+            scrollX,
+            scrollY: 0,
+            pixelsPerBeat: 12,
+            autoScrollEnabled: true,
+        });
+        clipSelectionStore.set({
+            selectedClipId: null,
+            selectedClipIds: [],
+            marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['a'] },
+        });
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const marquee = container.querySelector<HTMLElement>('.border-dashed');
+
+        expect(marquee && { left: marquee.style.left, width: marquee.style.width }).toEqual(frame);
     });
 
     it('renders no marquee box when the selection trackIds match no rendered track', () => {
@@ -926,6 +1048,44 @@ describe('TimelineSurface — drag leave & presence overlay', () => {
         // must not commit the gesture at the last position (handleMouseUp).
         expect(handleMouseLeave).toHaveBeenCalledTimes(1);
         expect(handleMouseUp).not.toHaveBeenCalled();
+    });
+
+    it('keeps the drawn selection band on its starting beat and track as the view moves', () => {
+        vi.mocked(useTimelineInteractions).mockReturnValue({
+            handleMouseDown: vi.fn(),
+            handleMouseMove: vi.fn(),
+            handleMouseUp: vi.fn(),
+            handleMouseLeave: vi.fn(),
+            handleDoubleClick: vi.fn(),
+            handleContextMenu: vi.fn(),
+            handlePointerDown: vi.fn(),
+            handlePointerMove: vi.fn(),
+            handlePointerUp: vi.fn(),
+            handlePointerCancel: vi.fn(),
+            handleFileDrop: vi.fn(),
+            getCursor: vi.fn(() => 'default'),
+            setIsDragOver: vi.fn(),
+            isDragOver: false,
+            isImporting: false,
+            rubberBand: { start: { beat: 2, contentY: 100 }, end: { x: 300, y: 200 } },
+            contextMenu: null,
+            setContextMenu: vi.fn(),
+        });
+        const view = { scrollX: 0, scrollY: 0, pixelsPerBeat: 100, autoScrollEnabled: true };
+        const showView = (change: Partial<typeof view>) =>
+            act(() => {
+                zoomHandlers.timelineViewStoreRef.current?.set({ ...view, ...change });
+            });
+        showView({});
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const band = container.querySelector<HTMLElement>('[style*="left: 200px"]');
+        expect(band).toHaveStyle({ left: '200px', top: '100px', width: '100px', height: '100px' });
+
+        showView({ scrollX: 150, scrollY: 40 });
+        expect(band).toHaveStyle({ left: '50px', top: '60px', width: '250px', height: '140px' });
+
+        showView({ scrollX: 150, pixelsPerBeat: 200 });
+        expect(band).toHaveStyle({ left: '250px', top: '100px', width: '50px', height: '100px' });
     });
 
     it('clears the drag-over state on drag leave when leaving the container', () => {

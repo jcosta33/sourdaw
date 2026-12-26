@@ -29,8 +29,11 @@ function isChromeAudioPlaybackStats(value: unknown): value is ChromeAudioPlaybac
     );
 }
 
-export function getChromePlaybackStats(context: AudioContext): ChromeAudioPlaybackStats {
+export function getChromePlaybackStats(context: AudioContext): ChromeAudioPlaybackStats | null {
     const stats = 'playbackStats' in context ? context.playbackStats : undefined;
+    if (stats === undefined) {
+        return null;
+    }
     if (!isChromeAudioPlaybackStats(stats)) {
         throw new Error('Audio diagnostics require AudioContext.playbackStats from current stable Chrome.');
     }

@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, setupWorkspace, show_variation_lanes } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -299,7 +299,10 @@ test.describe('Arrangement take lane — flatten comp state', () => {
         await add_track(page, 'Audio');
         // Variation lanes toggle reveals the take-lane panel.
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list.getByRole('button', { name: 'Variation lanes for Audio 1' }).first().click();
+        await show_variation_lanes(
+            page,
+            track_list.getByRole('row').filter({ has: page.getByText('Audio 1', { exact: true }) })
+        );
     });
 
     test('Flatten comp is disabled until a take lane is initialized, then enabled', async ({ page }) => {
@@ -315,7 +318,7 @@ test.describe('Arrangement take lane — flatten comp state', () => {
 // ---------------------------------------------------------------------------
 // Master track — on a fresh project the inspector already falls back to the
 // master track, so "Analysis & Metering" is visible immediately. Selecting a
-// different track removes it; re-selecting master via the spectrum widget
+// different track removes it; re-selecting master via Track options
 // brings it back. This is the real selection-state behavior.
 // ---------------------------------------------------------------------------
 
@@ -325,7 +328,7 @@ test.describe('Master track selection', () => {
         await launch_new_project(page);
     });
 
-    test('Adding a track hides master Analysis & Metering; Master Track Spectrum restores it', async ({ page }) => {
+    test('Adding a track hides master Analysis & Metering; Select master track restores it', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
         const am = inspector.getByText('Analysis & Metering');
 
@@ -336,8 +339,9 @@ test.describe('Master track selection', () => {
         await add_track(page, 'MIDI');
         await expect(am).toHaveCount(0);
 
-        // Re-select master via the spectrum widget → section returns.
-        await page.getByRole('button', { name: 'Master Track Spectrum' }).click();
+        // Re-select master via Track options → section returns.
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Select master track' }).click();
         await expect(am).toBeVisible();
     });
 });

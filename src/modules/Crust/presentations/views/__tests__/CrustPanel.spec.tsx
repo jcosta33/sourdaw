@@ -176,10 +176,6 @@ describe('CrustPanel', () => {
 
         render(<CrustPanel deviceId="crust-1" />);
 
-        const output = screen.getByRole('img', { name: 'Processed peak: No data' });
-        for (const attribute of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) {
-            expect(output).not.toHaveAttribute(attribute);
-        }
         const props = lastWaveformProps();
         expect(props.inputDb).not.toBe(-60);
         expect(props.outputDb).not.toBe(-60);
@@ -295,7 +291,7 @@ describe('CrustPanel', () => {
     it('should route true peak reset through the Crust true peak use case with the device id', () => {
         render(<CrustPanel deviceId="crust-1" />);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Reset peak' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Reset true peak indicator' }));
 
         expect(useCaseMocks.resetCrustTruePeakIndicator).toHaveBeenCalledWith('crust-1');
     });

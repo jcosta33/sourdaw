@@ -36,54 +36,6 @@ export const HISTORY_METADATA_FIELDS = [
     'actionHistory',
 ] as const;
 
-export type KnownUndoDefect = {
-    symptom: string;
-    /** The walk that found it: seed, and the failing prefix by action type. */
-    foundBy: { seed: number; prefix: string };
-    /** The narrow handling that keeps the walks passing meanwhile. */
-    handling: string;
-};
-
-/**
- * Real product defects the walks found. Each is excluded as narrowly as possible, and has a pinned
- * reproduction in the spec that runs the shortest explicit action list and asserts the exact wrong
- * result observed today (it is not the specification). A fix, and an unrelated break, both change that
- * result and turn the case red; the fix PR replaces the pin with the correct exact-undo assertion and
- * deletes the matching handling below. Product code is out of scope for this lane, so nothing is fixed here.
- */
-export const KNOWN_UNDO_DEFECTS = {
-    'D1-move-marker-rounds-undo': {
-        symptom:
-            'moveMarker rounds to a whole beat and is its own inverse, so undoing a move off a fractional beat restores the rounded beat (markers.markers[0].beat: expected 2.5, got 3)',
-        foundBy: { seed: 1, prefix: 'addMarker {beat:2.5}, moveMarker {beat:10.5}, undo (13 steps in all)' },
-        handling: 'editUndoWalkActions.ts generates marker beats as whole numbers (markerBeat)',
-    },
-    'D2-restore-track-reorders-automation-lanes': {
-        symptom:
-            'undoing removeTrack puts the track automation lanes back at the end of automation.lanes, not at their old index (lanes[0].id: expected "lane-3n534p", got "lane-f180of")',
-        foundBy: {
-            seed: 2,
-            prefix: 'two tracks with a pan lane each, removeTrack of the first, undo (27 steps in all)',
-        },
-        handling: 'captureDurableState sorts automation.lanes by id; lane contents are still compared',
-    },
-    'D3-restore-track-writes-empty-slots': {
-        symptom:
-            'undoing removeTrack writes empty modulation {modulators:[]} and sidechainRoutes {routes:[]} slots into a document that had no such keys',
-        foundBy: {
-            seed: 1,
-            prefix: 'addTrack bus, addDevice, ..., removeTrack, undo (9 steps); pinned form: addTrack bus, removeTrack, undo',
-        },
-        handling: 'captureDurableState drops a modulation or sidechainRoutes slot that is exactly its empty default',
-    },
-} as const satisfies Record<string, KnownUndoDefect>;
-
-/** D3: slots that are semantically empty either way; only an exactly-empty slot is treated as absent. */
-const EMPTY_SLOT_DEFAULTS: Readonly<Record<string, unknown>> = {
-    modulation: { modulators: [] },
-    sidechainRoutes: { routes: [] },
-};
-
 export type WalkProperty = 'undo-all' | 'redo-all' | 'save-reopen' | 'interleaved';
 
 export type WalkStep = { kind: 'action'; family: string; action: AppAction } | { kind: 'undo' } | { kind: 'redo' };
@@ -141,30 +93,14 @@ function toPlain(value: unknown): unknown {
     return copy;
 }
 
-/**
- * The materialized root document with only the history-metadata fields removed. With `exact` false the
- * narrow KNOWN_UNDO_DEFECTS normalizations (D2, D3) also apply; the pinned reproductions pass `exact`.
- */
-export function captureDurableState(exact = false): Record<string, unknown> {
+/** The materialized root document with only the history-metadata fields removed. */
+export function captureDurableState(): Record<string, unknown> {
     const plain = toPlain(readRoot());
     if (!isRecord(plain)) {
         throw new Error('Expected the project root to be an object');
     }
     for (const field of HISTORY_METADATA_FIELDS) {
         delete plain[field];
-    }
-    if (exact) {
-        return plain;
-    }
-    for (const [slot, emptyValue] of Object.entries(EMPTY_SLOT_DEFAULTS)) {
-        if (diffPaths(emptyValue, plain[slot]).length === 0) {
-            delete plain[slot];
-        }
-    }
-    const automation = plain.automation;
-    if (isRecord(automation) && Array.isArray(automation.lanes)) {
-        const laneId = (lane: unknown): string => (isRecord(lane) ? String(lane.id) : '');
-        automation.lanes = [...automation.lanes].sort((left, right) => laneId(left).localeCompare(laneId(right)));
     }
     return plain;
 }
@@ -321,8 +257,7 @@ function createReplaySource(script: readonly WalkStep[]): StepSource {
 async function saveAndReopen(stepsRun: number): Promise<WalkFailure | null> {
     const phase = 'save-reopen';
     reprojectFromDocument();
-    // Exact: the undo-defect normalizations must not hide a persistence difference.
-    const durableBefore = captureDurableState(true);
+    const durableBefore = captureDurableState();
     const slicesBefore = captureStoreSlices();
     class UnavailableWorker {
         constructor() {
@@ -352,7 +287,7 @@ async function saveAndReopen(stepsRun: number): Promise<WalkFailure | null> {
             stepsRun,
             'Reopened document differs from the saved one',
             durableBefore,
-            captureDurableState(true)
+            captureDurableState()
         ) ??
         compareStates(
             phase,
@@ -507,19 +442,19 @@ function formatFailure(options: WalkRunOptions, minimal: WalkOutcome, original: 
 
 /**
  * Runs an explicit action list from a fresh project, then undoes it one action at a time, comparing the
- * EXACT root document (no KNOWN_UNDO_DEFECTS normalization) with the state before each action. Returns the
- * first difference, or null when every undo restored the project exactly. Used by the pinned reproductions.
+ * root document with the state before each action. Returns the first difference, or null when every undo
+ * restored the project exactly. Used by the explicit reproduction cases.
  */
 export async function runExactUndoReproduction(actions: readonly AppAction[]): Promise<WalkFailure | null> {
     bootWalkProject();
     try {
-        const states = [captureDurableState(true)];
+        const states = [captureDurableState()];
         for (const action of actions) {
             const problem = await applyStep({ kind: 'action', family: action.type, action });
             if (problem) {
                 return failure(`action ${action.type}`, states.length, problem);
             }
-            states.push(captureDurableState(true));
+            states.push(captureDurableState());
         }
         for (let index = actions.length; index > 0; index--) {
             const problem = await applyStep({ kind: 'undo' });
@@ -531,7 +466,7 @@ export async function runExactUndoReproduction(actions: readonly AppAction[]): P
                 actions.length,
                 'Undoing the action did not restore the exact document from before it',
                 states[index - 1]!,
-                captureDurableState(true)
+                captureDurableState()
             );
             if (mismatch) {
                 return mismatch;

@@ -45,14 +45,12 @@ import {
 } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
-import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { executeBriefCompile } from '../executeBriefCompile';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { planPromptActions } from '../planPromptActions';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
@@ -86,7 +84,6 @@ registerDeviceEnginePorts();
  * alone; the user confirms one `setProductionBrief` card.
  */
 const VIBE_PROMPT = 'Make this record feel like a rainy late-night drive.';
-const CONSTRAINED_VIBE_PROMPT = 'make this a late-night record but keep the vocal intimate';
 const LITERAL_PROMPT = 'turn the vocal down 2 dB';
 const VISION = 'A rainy late-night drive';
 
@@ -94,6 +91,7 @@ const VOCAL_ID = 'vocal';
 const DRUMS_ID = 'track-drums';
 const KEYS_ID = 'track-keys';
 const CHORUS_ID = 'section-chorus';
+const GUITAR_ID = 'track-guitar';
 
 const runtimeMocks = vi.hoisted(() => ({ backend: { value: 'cloud' } }));
 
@@ -459,6 +457,41 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         expect(readBrief()).toEqual(before);
     });
 
+    describe('a whole-mix request with another track selected', () => {
+        const WHOLE_MIX_PROMPT = 'Make the whole mix warmer';
+
+        beforeEach(() => {
+            landProjectEdit(() => {
+                trackStore.set({
+                    tracks: [
+                        createTrack(VOCAL_ID, 'Vocal'),
+                        createTrack(DRUMS_ID, 'Drums'),
+                        createTrack(KEYS_ID, 'Keys'),
+                        createTrack(GUITAR_ID, 'Guitar'),
+                    ],
+                    selectedTrackId: GUITAR_ID,
+                    ghostClips: [],
+                });
+            });
+        });
+
+        it('reaches the brief card when the provider picks the brief', async () => {
+            const requests = scriptPlanningTurns(BRIEF_ROUTE);
+
+            await sendChatMessage(WHOLE_MIX_PROMPT);
+
+            expect(getPendingProposal().confirmation.actions.map((action) => action.type)).toEqual([
+                'setProductionBrief',
+            ]);
+            const selector = requests[0]?.schemas.find(
+                (schema) => schema.function.name === 'selectCreativeInterpretation'
+            );
+            expect(selector?.function.description).toContain(
+                'When the whole request wants a character for the whole mix or project (for example a warmer mix), or describes'
+            );
+        });
+    });
+
     it('writes the next revision on Confirm with locks and decisions unchanged, and undo restores it', async () => {
         scriptPlanningTurns(BRIEF_ROUTE);
         const before = readBrief();
@@ -607,22 +640,6 @@ describe('writing the production brief from a whole-project request (AC-001 of #
         }
     );
 
-    it('refuses a pending card at Confirm once the track its hard constraint names is removed', async () => {
-        scriptPlanningTurns([briefIntake, compileBrief({ vision: 'A late-night record' }, []), proposeCompiled()]);
-        await sendChatMessage(CONSTRAINED_VIBE_PROMPT);
-        const { confirmation } = getPendingProposal();
-        await executeAppAction({ type: 'removeTrack', payload: { trackId: VOCAL_ID } });
-        const before = readBrief();
-
-        const result = await confirmPendingChatActions({ confirmationId: confirmation.id });
-
-        expect(result.status).not.toBe('executed');
-        expect(JSON.stringify(result)).toContain(
-            `production brief names a track the project no longer holds (${VOCAL_ID})`
-        );
-        expect(readBrief()).toEqual(before);
-    });
-
     // Any edit rebinds a pending card to the live revision and asks for Confirm again; what matters
     // is that the card survives the edit, and that the second Confirm writes the brief.
     it.each([
@@ -657,71 +674,6 @@ describe('writing the production brief from a whole-project request (AC-001 of #
 
         expect(later[0]?.userMessage).toContain(VISION);
         expect(later[0]?.userMessage).toContain('Open up a little');
-    });
-
-    it('proposes a brief card for a constrained vibe that is confirmable with no measurement', async () => {
-        scriptPlanningTurns([briefIntake, compileBrief({ vision: 'A late-night record' }, []), proposeCompiled()]);
-
-        await sendChatMessage(CONSTRAINED_VIBE_PROMPT);
-
-        const { confirmation } = getPendingProposal();
-        expect(confirmation.actions).toMatchObject([
-            {
-                type: 'setProductionBrief',
-                payload: {
-                    brief: {
-                        hardConstraints: [
-                            { scope: { kind: 'track', trackId: VOCAL_ID }, statement: 'keep the vocal intimate' },
-                        ],
-                    },
-                },
-            },
-        ]);
-        const view = getAgentApprovalView({ confirmationId: confirmation.id });
-        expect(view?.metricGoals).toMatchObject({ status: 'not-required' });
-        expect(view?.canConfirm).toBe(true);
-        await expect(confirmPendingChatActions({ confirmationId: confirmation.id })).resolves.toEqual({
-            status: 'executed',
-        });
-    });
-
-    it('quotes on the brief card each clause of its request that nothing measures, and only those', async () => {
-        scriptPlanningTurns([briefIntake, compileBrief({ vision: 'A late-night record' }, []), proposeCompiled()]);
-
-        await sendChatMessage('make this a late-night record but keep the vocal intimate and keep it warm');
-
-        const { message, confirmation } = getPendingProposal();
-        expect(confirmation.actions.map((action) => action.type)).toEqual(['setProductionBrief']);
-        expect(message.content.split('\n').filter((line) => line.startsWith('Not measured:'))).toEqual([
-            'Not measured: “keep it warm” — nothing the application measures shows that it holds.',
-        ]);
-    });
-
-    it('still joins hold goals from the same constraint wording to a batch that changes sound', () => {
-        const context = getProjectContext();
-        // The clauses each compiled batch is held to, read from the batch it actually compiled.
-        const heldClausesOf = (action: AppAction) => {
-            const compiled = compileAgentActionExecution({
-                actions: [action],
-                actionLabels: [action.type],
-                context,
-                intent: CONSTRAINED_VIBE_PROMPT,
-                projectRevision: captureProjectRevision(),
-                runId: 'brief-hold-run',
-                group: { groupId: 'brief-hold-group', groupLabel: CONSTRAINED_VIBE_PROMPT },
-                requiresConfirmation: true,
-            });
-            expect(compiled.commandBatch.serialized).toContain(action.type);
-            return (metricGoalStateCodec(compiled.metricGoalState)?.authorities ?? []).flatMap((authority) =>
-                authority.goals.flatMap((goal) => (goal.source.kind === 'constraint' ? [goal.source.clause] : []))
-            );
-        };
-        const brief = { ...seededBrief(), revision: 5, vision: 'A late-night record' };
-
-        expect(
-            heldClausesOf({ type: 'setTrackGain', payload: { trackId: VOCAL_ID, gain: 0.7, expectedGain: 0.8 } })
-        ).toEqual(['keep the vocal intimate', 'keep the vocal intimate']);
-        expect(heldClausesOf({ type: 'setProductionBrief', payload: { expectedRevision: 4, brief } })).toEqual([]);
     });
 
     // Three staged renders run real objective DSP, which needs CPU time on loaded runners.

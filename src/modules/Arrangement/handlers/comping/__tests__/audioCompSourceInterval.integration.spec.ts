@@ -305,7 +305,7 @@ describe('bounded audio comp source promotion', () => {
             return Math.round(fragment.audioOffsetSeconds * 48000);
         };
         const beforeFrame = entryFrame();
-        expect(beforeFrame).toBe((2 + 6 / 2) * 48000);
+        expect(beforeFrame).toBe((2 + (6 / 2) * 2) * 48000);
         const current = lane();
         const baseTiles = resolveClipsWithComping('audio', trackStore.value!.tracks[0]!.clips)
             .filter(
@@ -410,8 +410,8 @@ describe('bounded audio comp source promotion', () => {
         const entry = resolveClipsWithComping('audio', trackStore.value!.tracks[0]!.clips).find(
             (part) => part.startBeat === 6
         );
-        expect(entry?.audioOffsetSeconds).toBe(5);
-        expect(lane().activeCompRegions.every((region) => region.audioSource?.audioOffsetSeconds === 5)).toBe(true);
+        expect(entry?.audioOffsetSeconds).toBe(8);
+        expect(lane().activeCompRegions.every((region) => region.audioSource?.audioOffsetSeconds === 8)).toBe(true);
         flushAutomergeStorageWrites();
         expect(doc.takeLanes).toEqual(takeLaneStore.value);
         expect(doc.transport.tempo).toBe(240);

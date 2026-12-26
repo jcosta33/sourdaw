@@ -5,6 +5,7 @@ import {
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
 } from '#/modules/Arrangement/useCases';
+import { registeredParameterChase } from '#/modules/AudioEngine/ports';
 import {
     configureOfflineDeviceParameterLaw,
     configureOfflineMidiEventProjection,
@@ -16,6 +17,7 @@ import {
     createChordPitchProjector,
     createGrooveMidiEventProjector,
     projectChannelBend,
+    projectChasedRegisteredParameters,
     projectClipControllerEvents,
     resolveMidiNoteArticulationId,
     shouldPlayMidiEvent,
@@ -56,6 +58,7 @@ const createOfflineYeastProcessor: Parameters<typeof configureOfflineYeastMidiPr
  * of them. Called by `bootstrapApplication`.
  */
 export function configureOfflineRenderProjections(): void {
+    registeredParameterChase.fill(projectChasedRegisteredParameters);
     configureOfflineMidiEventProjection({
         createProjector: createGrooveMidiEventProjector,
         selectProbability: shouldPlayMidiEvent,

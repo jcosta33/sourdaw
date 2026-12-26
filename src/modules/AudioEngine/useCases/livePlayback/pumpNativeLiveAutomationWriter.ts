@@ -54,6 +54,7 @@ import {
 } from '../../models/AudioGraphBackend';
 import { automationWriteCommand } from '../offlineRender/automationWriteCommand';
 
+import { applyVcaControlsToSnapshot } from './applyVcaControlsToSnapshot';
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { changedStripControls } from './changedStripControls';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
@@ -71,10 +72,9 @@ import {
     type LiveAutomationWriterTarget,
 } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import { planNativeLiveSendTargetRefresh } from './planNativeLiveSendTargetRefresh';
 import { readNativeChain } from './readNativeChain';
+import { reconcileNativeLiveVcaTargets } from './reconcileNativeLiveVcaTargets';
 import { recordNativeChains } from './recordNativeChains';
-import { refreshNativeLiveAutomationTargets } from './refreshNativeLiveAutomationTargets';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
 
 export type PumpNativeLiveAutomationWriterInput = Readonly<{
@@ -330,6 +330,9 @@ function ledgerGroup(slot: LiveAutomationWriterTarget): string {
     }
     if (target.kind === 'track-send-level') {
         return `${target.kind}:${encodeURIComponent(target.trackId)}:${encodeURIComponent(target.busId)}`;
+    }
+    if (target.kind === 'vca-fader') {
+        return `${target.kind}:${encodeURIComponent(target.vcaId)}`;
     }
     return `${target.kind}:${encodeURIComponent(target.trackId)}`;
 }
@@ -650,6 +653,7 @@ type Refresh = Readonly<{
     manualSends: readonly AudioGraphParameterTarget[];
     controls: readonly AudioGraphCommand[];
     inheritedStripControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedStripControls']>;
+    inheritedVcaControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedVcaControls']>;
 }>;
 
 /** Read over fixed reference spans, so a moving playhead is never mistaken for an edit. */
@@ -663,6 +667,7 @@ function observeProjection(pass: LiveAutomationWriterPass): void {
         reference: inputs.readTargets(inputs.referenceSpan),
         loop: inputs.loopSpan ? inputs.readTargets(inputs.loopSpan) : null,
         strips: inputs.readStrips(),
+        vcas: inputs.readVcas?.() ?? new Map(),
         sendLevels: inputs.readSendLevels(),
     };
 }
@@ -699,6 +704,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
             manualSends: [],
             controls: [],
             inheritedStripControls: [],
+            inheritedVcaControls: [],
         };
     }
     const changed = changedCurveTargets(pass.inputs.reference, projection.reference);
@@ -708,54 +714,31 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     for (const target of pass.inputs.inheritedHolds) {
         changed.set(targetKey(target), target);
     }
-    const { controls, faders, submitted } = changedStripControls({
+    const { controls, faders, vcaFaders, submitted, submittedVcaControls } = changedStripControls({
         before: pass.inputs.strips,
         after: projection.strips,
+        beforeVcas: nativeLiveAutomationWriter.appliedVcas ?? pass.inputs.vcas,
+        afterVcas: projection.vcas,
         inherited: pass.inputs.inheritedStripControls ?? [],
+        inheritedVcaControls: pass.inputs.inheritedVcaControls ?? [],
         positionSeconds,
     });
     for (const trackId of faders) {
         const target = { kind: 'track-fader', trackId } as const;
         changed.set(targetKey(target), target);
     }
-    const { fresh, manualSends } = planNativeLiveSendTargetRefresh({ pass, projection, changed, positionSeconds });
-    for (const target of changed.values()) {
-        if (target.kind !== 'track-fader') {
-            continue;
-        }
-        const { trackId } = target;
-        const existing = fresh.find((slot) => slot.target.kind === 'track-fader' && slot.target.trackId === trackId);
-        if (!existing) {
-            // Hold retains the automated value. A removed/off lane, including
-            // an obligation inherited through re-arm, restores the stored base.
-            const strip = projection.strips.get(trackId);
-            if (strip) {
-                fresh.push({
-                    target,
-                    writes: [{ shape: 'step', time: positionSeconds, value: strip.gain }],
-                    queued: [],
-                    cursor: 0,
-                });
-            }
-        }
-    }
-    const holds = Array.from(changed.entries())
-        .filter(([key]) => !manualSends.has(key))
-        .map(([, target]) => target);
-    let loopTargets: LiveAutomationWriterTarget[] | null = null;
-    if (projection.loop) {
-        loopTargets = refreshNativeLiveAutomationTargets(pass.loopTargets ?? [], projection.loop, changed);
-    }
+    const reconciled = reconcileNativeLiveVcaTargets({ pass, projection, changed, vcaFaders, positionSeconds });
     return {
         projection,
         controls,
         inheritedStripControls: submitted,
-        holds,
-        manualSends: [...manualSends.values()],
+        inheritedVcaControls: submittedVcaControls,
+        holds: reconciled.holds,
+        manualSends: reconciled.manualSends,
         working: {
             ...pass,
-            targets: refreshNativeLiveAutomationTargets(pass.targets, fresh, changed),
-            loopTargets,
+            targets: reconciled.targets,
+            loopTargets: reconciled.loopTargets,
         },
     };
 }
@@ -769,6 +752,9 @@ function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh, admi
     pass.loopTargets = refresh.working.loopTargets;
     pass.inputs.reference = projection.reference;
     pass.inputs.strips = projection.strips;
+    if (projection.vcas) {
+        pass.inputs.vcas = projection.vcas;
+    }
     // A removed send or a changed tap does not write to the installed edge.
     // Keep its last base in case project truth restores that edge mid-roll.
     pass.inputs.sendLevels = new Map([...pass.inputs.sendLevels, ...projection.sendLevels]);
@@ -781,6 +767,7 @@ function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh, admi
     // playhead observation, even if the window, pass or project changes.
     pass.inputs.inheritedHolds = owedSends;
     pass.inputs.inheritedStripControls = [];
+    pass.inputs.inheritedVcaControls = [];
     if (pass.inputs.pending?.revision === projection.revision) {
         pass.inputs.pending = null;
     }
@@ -868,10 +855,17 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             // Controls own no curve slot. Carry their identities separately so
             // a successor restores current truth even after an edit reverts.
             pass.inputs.inheritedStripControls = refresh.inheritedStripControls;
-            return backend.apply({
+            pass.inputs.inheritedVcaControls = refresh.inheritedVcaControls;
+            const applyResult = await backend.apply({
                 schemaVersion: 1,
                 commands,
             });
+            if (applyResult.application === 'applied' && nativeLiveGraphSession.backend === backend) {
+                const applied = nativeLiveAutomationWriter.appliedVcas ?? new Map(pass.inputs.vcas);
+                applyVcaControlsToSnapshot(applied, refresh.controls);
+                nativeLiveAutomationWriter.appliedVcas = applied;
+            }
+            return applyResult;
         });
         if (
             result === null ||

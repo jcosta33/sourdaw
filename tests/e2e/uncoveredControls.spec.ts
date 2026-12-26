@@ -155,7 +155,7 @@ test.describe('Tempo editor controls', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Track list header — add/folder/organize/height controls are present.
+// Track list header — add-track key; folder/organize/height sit in Track options.
 // ---------------------------------------------------------------------------
 
 test.describe('Arrangement track controls', () => {
@@ -165,10 +165,11 @@ test.describe('Arrangement track controls', () => {
         await add_track(page, 'MIDI');
     });
 
-    test('Track list header exposes add-track, add-folder, and AI-organize buttons', async ({ page }) => {
+    test('Track list header exposes add-track, add-folder, and AI-organize controls', async ({ page }) => {
         await expect(page.getByRole('button', { name: 'Add track' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Add folder' })).toBeVisible();
-        await expect(page.getByRole('button', { name: 'Auto-organize with AI' })).toBeVisible();
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+        await expect(page.getByRole('menuitem', { name: 'Add folder' })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Auto-organize with AI' })).toBeVisible();
     });
 
     test('Creating an alternative from the inspector reveals delete buttons', async ({ page }) => {

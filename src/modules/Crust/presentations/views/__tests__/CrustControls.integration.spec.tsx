@@ -813,14 +813,14 @@ describe('Crust rendered project controls', () => {
         selectSection('Dither');
         const dither = screen.getByRole('combobox', { name: 'Dither mode' });
         expect(dither).toHaveValue('off');
-        fireEvent.change(dither, { target: { value: 'tpdf24' } });
+        fireEvent.change(dither, { target: { value: 'powr2' } });
         await waitFor(() => {
-            expect(dither).toHaveValue('tpdf24');
-            expect(getCrustState('crust-a').patch.dither).toBe('tpdf24');
+            expect(dither).toHaveValue('powr2');
+            expect(getCrustState('crust-a').patch.dither).toBe('powr2');
         });
-        await expectCrustParameter('crust-a', 'dither', 2);
+        await expectCrustParameter('crust-a', 'dither', 4);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'dither', 2)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'dither', 4)
         );
 
         const depth24 = screen.getByRole('button', { name: '24-bit' });
@@ -830,7 +830,7 @@ describe('Crust rendered project controls', () => {
         await waitFor(() => {
             expect(depth32).toHaveAttribute('aria-pressed', 'true');
             expect(depth24).not.toHaveAttribute('aria-pressed', 'true');
-            expect(getCrustState('crust-a').patch).toMatchObject({ dither: 'tpdf24', outputBitDepth: 32 });
+            expect(getCrustState('crust-a').patch).toMatchObject({ dither: 'powr2', outputBitDepth: 32 });
         });
         await expectCrustParameter('crust-a', 'outputBitDepth', 32);
         await waitFor(() =>
@@ -862,18 +862,18 @@ describe('Crust rendered project controls', () => {
         updateCrustMeters('crust-b', { outputDb: -6, lufsIntegrated: -15, truepeakMax: -2, truepeakExceeded: true });
         render(<CrustPanel deviceId="crust-a" />);
         const reset = screen.getByRole('button', { name: 'Reset' });
-        const outputMeter = screen.getByRole('meter', { name: 'Processed peak' });
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
         expect(reset).toBeEnabled();
         expect(screen.getByLabelText('Integrated LUFS: -9.0')).toHaveTextContent('-9.0');
-        expect(outputMeter).toHaveAttribute('aria-valuetext', '-10.0 dBFS');
+        expect(peakMeter).toHaveAttribute('aria-valuenow', '-10');
         const patch = getCrustState('crust-a').patch;
 
         fireEvent.click(reset);
 
         await waitFor(() => {
             expect(getCrustMeters('crust-a')).toEqual(INITIAL_METERS);
-            expect(screen.getByLabelText('Integrated LUFS: no data')).toHaveTextContent('—');
-            expect(outputMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
+            expect(screen.getByLabelText('Integrated LUFS: -100.0')).toHaveTextContent('—');
+            expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
             expect(screen.getByRole('combobox', { name: 'Crust section' })).toBeVisible();
             expect(reset).toBeEnabled();
         });
@@ -893,8 +893,8 @@ describe('Crust rendered project controls', () => {
         });
         updateCrustMeters('crust-b', { truepeakMax: -2, truepeakExceeded: true });
         render(<CrustPanel deviceId="crust-a" />);
-        const reset = screen.getByRole('button', { name: 'Reset peak' });
-        expect(screen.getByText('Ceiling exceeded', { exact: true })).toBeVisible();
+        const reset = screen.getByRole('button', { name: 'Reset true peak indicator' });
+        expect(screen.getByText('Clip', { exact: true })).toBeVisible();
         expect(reset).toBeVisible();
         audioEngine.updateDeviceParam.mockClear();
 
@@ -909,7 +909,7 @@ describe('Crust rendered project controls', () => {
                 truepeakExceeded: false,
             });
             expect(screen.getByText('Clear', { exact: true })).toBeVisible();
-            expect(screen.queryByText('Ceiling exceeded', { exact: true })).toBeNull();
+            expect(screen.queryByText('Clip', { exact: true })).toBeNull();
             expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'resetTruePeak', 1);
             expect(screen.getByRole('combobox', { name: 'Crust section' })).toBeVisible();
         });

@@ -1,15 +1,22 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
+
+import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 
 import { handleArpeggiate } from '../handleArpeggiate';
 
 const mocks = vi.hoisted(() => ({
-    arpeggiate: vi.fn(),
+    projectArpeggio: vi.fn(() => []),
     restoreMidiClipNotes: vi.fn(() => 'written' as const),
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
-    arpeggiate: mocks.arpeggiate,
+    areMidiNoteSnapshotsEqual: vi.fn(() => false),
+    getMidiClipNotesSnapshot: vi.fn(() => null),
     isValidMidiNoteSnapshot: vi.fn(() => true),
+    matchesArpeggioProjection: vi.fn(() => false),
+    projectArpeggio: mocks.projectArpeggio,
+    projectMidiNotesByClipIdThroughRestores: vi.fn(() => ({})),
+    readArpeggioSettings: vi.fn(() => null),
     projectSyncopatedArpeggio: vi.fn(() => null),
     restoreMidiClipNotes: mocks.restoreMidiClipNotes,
 }));
@@ -17,32 +24,6 @@ vi.mock('#/modules/MIDI/useCases', () => ({
 describe('handleArpeggiate', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-    });
-
-    it('executes arpeggiate with the provided payload', () => {
-        void handleArpeggiate.execute({
-            type: 'arpeggiate',
-            payload: {
-                clipId: 'c1',
-                pattern: 'down',
-                rate: 8,
-                octaves: 2,
-                gate: 50,
-            },
-        });
-
-        expect(mocks.arpeggiate).toHaveBeenCalledWith('c1', 'down', 8, 2, 50);
-    });
-
-    it('uses defaults for missing parameters', () => {
-        void handleArpeggiate.execute({
-            type: 'arpeggiate',
-            payload: {
-                clipId: 'c1',
-            },
-        });
-
-        expect(mocks.arpeggiate).toHaveBeenCalledWith('c1', 'up', 16, 1, 80);
     });
 
     it('provides a description based on pattern', () => {
@@ -91,7 +72,7 @@ describe('handleArpeggiate', () => {
                 expectedClipLocked: false,
             },
         });
-        expect(mocks.arpeggiate).not.toHaveBeenCalled();
+        expect(mocks.projectArpeggio).not.toHaveBeenCalled();
         expect(handleArpeggiate.describe(action)).toEqual({
             label: 'Track "Chords" (track-chords), clip "Chords Phrase" (clip-chords): add 1 syncopated offbeat eighth-note arpeggio notes; preserve 1 source notes, absolute voicing, velocities, expression, and harmonic boundaries',
             inverseAction: {
@@ -155,11 +136,11 @@ describe('handleArpeggiate', () => {
                 expectedClipLocked: false,
             },
         });
-        expect(mocks.arpeggiate).not.toHaveBeenCalled();
+        expect(mocks.projectArpeggio).not.toHaveBeenCalled();
         expect(handleArpeggiate.describe(action).label).toContain('Track "" (track-chords), clip "" (clip-chords)');
     });
 
-    it('rejects an incomplete app-owned guard bundle without invoking legacy arpeggiation', () => {
+    it('rejects an incomplete app-owned guard bundle without arpeggiating directly', () => {
         const result = handleArpeggiate.execute({
             type: 'arpeggiate',
             payload: {
@@ -175,7 +156,7 @@ describe('handleArpeggiate', () => {
 
         expect(result).toEqual({ status: 'conflict' });
         expect(mocks.restoreMidiClipNotes).not.toHaveBeenCalled();
-        expect(mocks.arpeggiate).not.toHaveBeenCalled();
+        expect(mocks.projectArpeggio).not.toHaveBeenCalled();
     });
 
     it('is undoable', () => {
@@ -184,41 +165,169 @@ describe('handleArpeggiate', () => {
     });
 });
 
+async function loadRealArpeggiate() {
+    const { midiStore } = await import('#/modules/MIDI/stores');
+    const { projectSyncopatedArpeggio, restoreMidiClipNotes } = await import('#/modules/MIDI/useCases');
+    // Imported by relative path, not the aggregated `useCases`/`stores`
+    // barrels: those re-export every file in the module, so importing
+    // them here would force-load Arrangement use cases that need far
+    // more of the MIDI barrel than this suite's mock provides.
+    const { defaultTrackState, trackStore } = await import('../../../stores/trackStore');
+    const { addClip } = await import('../../../useCases/clip/addClip');
+    const { createTrack } = await import('../../../useCases/createTrack');
+    const { setTrackStoreState } = await import('../../../useCases/setTrackStoreState');
+    const { handleArpeggiate: realHandleArpeggiate } = await import('../handleArpeggiate');
+
+    function prime(notes: MidiClipNoteSnapshot[], state: { frozen?: boolean; locked?: boolean } = {}): void {
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 'track-direct', kind: 'midi', name: 'Keys' })],
+        });
+        const clip = addClip({
+            id: 'clip-direct',
+            trackId: 'track-direct',
+            startBeat: 0,
+            endBeat: 8,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        if (clip === null) {
+            throw new Error('Expected a MIDI clip fixture');
+        }
+        const tracks = trackStore.value?.tracks ?? [];
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: tracks.map((track) => ({
+                ...track,
+                frozen: state.frozen === true,
+                clips: track.clips.map((candidate) => ({ ...candidate, locked: state.locked === true })),
+            })),
+        });
+        midiStore.set({ notesByClipId: { 'clip-direct': notes }, ccByClipId: {}, pitchBendByClipId: {} });
+    }
+
+    function writtenNotes(): Omit<MidiClipNoteSnapshot, 'id'>[] {
+        return (midiStore.value?.notesByClipId['clip-direct'] ?? []).map(({ id: _id, ...note }) => note);
+    }
+
+    function reset(): void {
+        setTrackStoreState(defaultTrackState);
+        midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+    }
+
+    return {
+        handle: realHandleArpeggiate,
+        midiStore,
+        prime,
+        writtenNotes,
+        reset,
+        addClip,
+        createTrack,
+        defaultTrackState,
+        setTrackStoreState,
+        projectSyncopatedArpeggio,
+        restoreMidiClipNotes,
+    };
+}
+
+const DIRECT_CHORD: MidiClipNoteSnapshot[] = [
+    { id: 'c', pitch: 60, startBeat: 0, duration: 1, velocity: 70 },
+    { id: 'e', pitch: 64, startBeat: 0, duration: 1, velocity: 90 },
+];
+
 describe('handleArpeggiate against the real MIDI store', () => {
     const CLIP_ID = 'clip-curved-chord';
 
-    beforeEach(() => {
+    let real: Awaited<ReturnType<typeof loadRealArpeggiate>>;
+
+    // Loading the real, unmocked MIDI and Arrangement barrels is module
+    // initialization, so it is paid once here rather than inside a test's budget.
+    beforeAll(async () => {
         vi.resetModules();
         vi.doUnmock('#/modules/MIDI/useCases');
+        real = await loadRealArpeggiate();
+    }, 120000);
+
+    beforeEach(() => {
+        real.reset();
     });
 
     // This describe is the file's last suite, so no later test in this file
     // reads the module registry through the mocked barrel; leaving it
     // unmocked keeps `vi.doMock`'s partial factory from having to satisfy
     // the whole barrel's coverage.
-    afterEach(() => {
+    afterAll(() => {
         vi.resetModules();
     });
 
-    // The extended timeout covers reloading the real, unmocked MIDI and
-    // Arrangement barrels below: genuine module initialization, not
-    // application work, that the default 5s budget is too tight for.
-    it('admits the syncopated arpeggio inverse and returns the clip to its curved source notes', async () => {
-        // Imported after the reset above so this test's stores, and the ones
-        // `restoreMidiClipNotes`'s noteTransformReplayGuard check reads
-        // through the freshly unmocked barrel, are the same module
-        // instances; the module registry resets between tests.
-        const { midiStore } = await import('#/modules/MIDI/stores');
-        const { projectSyncopatedArpeggio, restoreMidiClipNotes } = await import('#/modules/MIDI/useCases');
-        // Imported by relative path, not the aggregated `useCases`/`stores`
-        // barrels: those re-export every file in the module, so importing
-        // them here would force-load Arrangement use cases that need far
-        // more of the MIDI barrel than this suite's mock provides.
-        const { defaultTrackState } = await import('../../../stores/trackStore');
-        const { addClip } = await import('../../../useCases/clip/addClip');
-        const { createTrack } = await import('../../../useCases/createTrack');
-        const { setTrackStoreState } = await import('../../../useCases/setTrackStoreState');
-        const { handleArpeggiate: realHandleArpeggiate } = await import('../handleArpeggiate');
+    it('writes the arpeggio the payload settings describe', async () => {
+        const { handle, prime, writtenNotes } = real;
+        prime(DIRECT_CHORD);
+
+        expect(
+            handle.execute({
+                type: 'arpeggiate',
+                payload: { clipId: 'clip-direct', pattern: 'down', rate: 8, octaves: 2, gate: 50 },
+            })
+        ).toEqual({ status: 'written' });
+
+        expect(writtenNotes()).toEqual([
+            { pitch: 76, startBeat: 0, duration: 0.25, velocity: 70 },
+            { pitch: 72, startBeat: 0.5, duration: 0.25, velocity: 70 },
+        ]);
+    });
+
+    it('writes sixteenth notes going up over one octave when the payload names no settings', async () => {
+        const { handle, prime, writtenNotes } = real;
+        prime(DIRECT_CHORD);
+
+        void handle.execute({ type: 'arpeggiate', payload: { clipId: 'clip-direct' } });
+
+        expect(writtenNotes().map((note) => note.pitch)).toEqual([60, 64, 60, 64]);
+        expect(writtenNotes()[1]).toEqual({ pitch: 64, startBeat: 0.25, duration: 0.2, velocity: 70 });
+    });
+
+    it.each([
+        ['a locked clip', { locked: true }, {}],
+        ['a frozen track', { frozen: true }, {}],
+        ['an unknown pattern', {}, { pattern: 'sideways' }],
+        ['0 octaves', {}, { octaves: 0 }],
+        ['1.5 octaves', {}, { octaves: 1.5 }],
+        ['5 octaves', {}, { octaves: 5 }],
+        ['a hundred million octaves', {}, { octaves: 1e8 }],
+        ['a gate of 0', {}, { gate: 0 }],
+        ['a gate of 101', {}, { gate: 101 }],
+        ['a gate that is not a number', {}, { gate: Number.NaN }],
+    ])('refuses %s and keeps its notes', async (_name, state, settings) => {
+        const { handle, midiStore, prime } = real;
+        prime(DIRECT_CHORD, state);
+
+        expect(handle.execute({ type: 'arpeggiate', payload: { clipId: 'clip-direct', ...settings } })).toEqual({
+            status: 'conflict',
+        });
+        expect(midiStore.value?.notesByClipId['clip-direct']).toEqual(DIRECT_CHORD);
+    });
+
+    it('writes nothing for a clip without notes', async () => {
+        const { handle, prime } = real;
+        prime([]);
+
+        expect(handle.execute({ type: 'arpeggiate', payload: { clipId: 'clip-direct' } })).toEqual({
+            status: 'no-write',
+        });
+    });
+
+    it('admits the syncopated arpeggio inverse and returns the clip to its curved source notes', () => {
+        const {
+            handle: realHandleArpeggiate,
+            midiStore,
+            addClip,
+            createTrack,
+            defaultTrackState,
+            setTrackStoreState,
+            projectSyncopatedArpeggio,
+            restoreMidiClipNotes,
+        } = real;
 
         const TRACK_ID = 'track-chords';
         setTrackStoreState({
@@ -282,5 +391,61 @@ describe('handleArpeggiate against the real MIDI store', () => {
 
         expect(restoreMidiClipNotes(inverse.payload)).toBe('written');
         expect(midiStore.value?.notesByClipId[CLIP_ID]).toEqual(sourceNotes);
-    }, 15000);
+    });
+
+    it('reports conflicts, validates guarded payloads, and suppresses inverse on diverged context describe', () => {
+        const {
+            handle,
+            midiStore,
+            addClip,
+            createTrack,
+            defaultTrackState,
+            setTrackStoreState,
+            projectSyncopatedArpeggio,
+        } = real;
+        expect(handle.canReportConflict).toBe(true);
+        const TRACK_ID = 'track-arp-guard';
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: TRACK_ID, kind: 'midi', name: 'Chords' })],
+        });
+        addClip({
+            id: 'clip-arp-guard',
+            trackId: TRACK_ID,
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Phrase',
+            type: 'midi',
+        });
+        const sourceNotes = [
+            { id: 'c1', pitch: 60, startBeat: 0, duration: 2, velocity: 100, channel: 0 },
+            { id: 'e1', pitch: 64, startBeat: 0, duration: 2, velocity: 90, channel: 0 },
+        ];
+        const projection = projectSyncopatedArpeggio({ notes: sourceNotes });
+        if (!projection) {
+            throw new Error('Expected projection');
+        }
+        const action = {
+            type: 'arpeggiate' as const,
+            payload: {
+                clipId: 'clip-arp-guard',
+                expectedTrackId: TRACK_ID,
+                trackName: 'Chords',
+                expectedTrackFrozen: false,
+                clipName: 'Phrase',
+                expectedClipLocked: false,
+                expectedNotes: sourceNotes,
+                addedNotes: projection.addedNotes.map((note, index) => ({ id: `arp-${String(index)}`, ...note })),
+            },
+        };
+        midiStore.set({
+            notesByClipId: { 'clip-arp-guard': [{ id: 'peer', pitch: 67, startBeat: 0, duration: 1, velocity: 80 }] },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        const context = { actions: [action], actionIndex: 0 };
+        expect(handle.validate?.(action, context)).toBe(false);
+        expect(handle.compensationRefusalReason?.(action, context)).toBe('Clip "clip-arp-guard" notes have changed');
+        expect(handle.describe(action, context).inverseAction).toBeNull();
+    });
 });

@@ -7,15 +7,13 @@ import { NO_SOURCE_SPECIFIC_MODULATION } from './GuidanceProfiles';
  * Per-parameter guidance for Bacteria's global level, crossover, distortion,
  * filter and band-gain controls, taken from `crates/daw-dsp/src/bacteria`.
  *
- * Facts the entries rely on and the descriptor cannot say itself: every id
- * here is a bare name, which the engine broadcasts to all six bands, so no
- * descriptor write can voice one band differently from another; each effect
+ * Facts the entries rely on and the descriptor cannot say itself: bare
+ * band-effect controls are broadcast to all six bands, so a descriptor write
+ * cannot voice one band differently from another; each effect
  * stage (distortion, filter, chorus, phaser, granular, spectral, frequency
  * shifter, lo-fi, convolution) starts switched off per band and has no
  * descriptor enable parameter, so a module control is inaudible until the stage
- * is switched on in the Bacteria panel; and the global routing mode is not a
- * descriptor parameter either, with the engine defaulting to Parallel and the
- * panel's default patch choosing Serial. The effect-stage controls live in the
+ * is switched on in the Bacteria panel. The effect-stage controls live in the
  * companion file, and the modulation sources in a third.
  */
 
@@ -83,6 +81,17 @@ export const BACTERIA_BANDS_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePa
         [
             'Because the dry copy ignores it, changing it also changes the wet and dry balance, and a positive trim used to offset heavy drive can push the wet side above the dry.',
         ],
+        noExternalModulation
+    ),
+    globalRouting: parameterGuidance(
+        'Global routing',
+        'Chooses Serial, Parallel or Mid/Side routing for the active bands.',
+        0,
+        1,
+        [
+            'Positions 0, 1 and 2 select Serial, Parallel and Mid/Side respectively. bandCount sets the active bands for Serial and Parallel; Mid/Side uses the first two, leaving the side without band processing when bandCount is 1.',
+        ],
+        ['Changing routing can change the processing latency; timed automation is unavailable.'],
         noExternalModulation
     ),
     bandCount: parameterGuidance(

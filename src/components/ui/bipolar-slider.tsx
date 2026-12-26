@@ -1,10 +1,10 @@
 import { type ReactElement, type PointerEvent } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
 import { Slider } from '#/components/ui/slider';
-import { cn } from '#/utils/Styles/cn';
 
-type BipolarSliderProps = {
+type BipolarSliderProps = ClosedProps<{
     value: number;
     onValueChange: (val: number) => void;
     onValueCommit?: (val: number) => void;
@@ -17,8 +17,7 @@ type BipolarSliderProps = {
     showValue?: boolean;
     'aria-label'?: string;
     formatValue?: (val: number) => string;
-    className?: string;
-};
+}>;
 
 export const BipolarSlider = ({
     value,
@@ -32,7 +31,6 @@ export const BipolarSlider = ({
     showValue = true,
     'aria-label': ariaLabel,
     formatValue = (v) => v.toFixed(1),
-    className,
 }: BipolarSliderProps): ReactElement => {
     // We visually represent this as a slider from 0-100 where 50 is center (0)
     // assuming min is negative and max is positive and symmetric, or close to it.
@@ -65,19 +63,21 @@ export const BipolarSlider = ({
     };
 
     return (
-        <div className={cn('flex flex-col gap-1 w-full', className)}>
+        <div className="flex flex-col gap-1 w-full">
             {label ? (
                 <Row justify="between" className="px-1">
-                    <span className="text-[10px] text-muted-foreground">{label}</span>
+                    <span className="text-[11px] leading-[15px] text-muted-foreground">{label}</span>
                     {showValue ? (
-                        <span className="text-[10px] font-mono text-muted-foreground">{formatValue(value)}</span>
+                        <span className="text-[11px] leading-[15px] font-mono text-muted-foreground">
+                            {formatValue(value)}
+                        </span>
                     ) : null}
                 </Row>
             ) : null}
             <Row className="relative h-6 px-1 pt-2 pb-1" onPointerDownCapture={handleResetPointerDown}>
                 {/* Center tick */}
                 <div
-                    className="absolute top-1 bottom-1 w-[2px] bg-white/10 z-0 transform -translate-x-1/2 pointer-events-none"
+                    className="absolute top-1 bottom-1 w-[2px] bg-border-active z-0 transform -translate-x-1/2 pointer-events-none"
                     style={{ left: `${normalizedDefault}%` }}
                 />
 
@@ -93,7 +93,9 @@ export const BipolarSlider = ({
             </Row>
             {!label && showValue ? (
                 <Row align="stretch" justify="center">
-                    <span className="text-[9px] font-mono text-muted-foreground">{formatValue(value)}</span>
+                    <span className="text-[11px] leading-[13.5px] font-mono text-muted-foreground">
+                        {formatValue(value)}
+                    </span>
                 </Row>
             ) : null}
         </div>

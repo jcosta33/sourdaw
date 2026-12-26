@@ -153,7 +153,7 @@ frequencies.
 | **Delta** | On / Off | Off | Difference between the delayed dry input and the complete Crust output — gain, saturation, limiting, dither, and the rest, not only the limiter's reduction. Also labelled **DELTA** on **L3**. |
 | **A=B** | On / Off | Off | See Gain and ceiling. |
 | **Reset** | — | — | Clears the panel meter readouts. Live meters fill in again as soon as audio is passing. |
-| **TP max** reset | — | — | Select **Reset peak** to clear the held true-peak reading in the limiter. Use this when **Ceiling exceeded** has latched. |
+| **TP max** reset | — | — | The small button on the **TP max** heading. Clears the held true-peak reading in the limiter. Use this, not **Reset**, when **Clip** has latched. |
 
 ## Meters and readouts
 
@@ -165,9 +165,9 @@ frequencies.
 | **Penalty** | How far short-term loudness exceeds the Target, in dB |
 | Waveform | Input, output, reduction, and the Target line when there is one |
 | **ST** / **TP** (on Mission control) | Short-term LUFS and held true peak |
-| **Processed output** Peak / **GR** | Pooled processed sample peak in dBFS and gain reduction in dB; the peak is before Delta monitoring |
+| **Output** Peak / **GR** | Pooled processed sample peak in dBFS and gain reduction |
 | Loudness | Integrated LUFS against the Target, plus **ST**, **MOM**, and **LRA** |
-| **TP max** | Held true-peak maximum in dBTP, with **Clear** or **Ceiling exceeded** |
+| **TP max** | Held true-peak maximum, with **Clear** or **Clip** |
 
 **L5** repeats six readouts under the controls. **TP Max** is the held true-peak maximum. Despite
 the names, **ST Max**, **MOM Max**, and **GR Max** are the live short-term, momentary, and
