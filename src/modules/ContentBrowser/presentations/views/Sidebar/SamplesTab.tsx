@@ -1,14 +1,15 @@
 import { type ReactElement } from 'react';
 
-import { Folder, File, Star, Upload } from 'lucide-react';
+import { Folder, Star, Upload } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawPickerRow } from '#/components/daw/DawPickerRow';
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { SAMPLE_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { addBrowserSample } from '../../../useCases/addBrowserSample';
 import { PreviewButton } from '../../components/Sidebar/PreviewButton';
@@ -27,6 +28,11 @@ export const SamplesTab = ({ samples, favorites, onToggleFavorite, preview }: Sa
 
     return (
         <Stack gap={2}>
+            <Row className="h-6 px-1">
+                <span className="text-[11px] text-muted-foreground">
+                    {samples.length} {samples.length === 1 ? 'sample' : 'samples'}
+                </span>
+            </Row>
             {samples.length === 0 ? (
                 <div className="px-3 py-4">
                     <DawEmptyState
@@ -39,7 +45,7 @@ export const SamplesTab = ({ samples, favorites, onToggleFavorite, preview }: Sa
             ) : null}
             {categories.map((cat) => (
                 <div key={cat}>
-                    <Row gap={1} className="px-1 py-0.5">
+                    <Row gap={1} className="h-6 px-1">
                         <Folder className="size-3 text-muted-foreground" />
                         <span className="text-[10px] font-medium text-muted-foreground uppercase">{cat}</span>
                     </Row>
@@ -49,7 +55,7 @@ export const SamplesTab = ({ samples, favorites, onToggleFavorite, preview }: Sa
                             <div
                                 key={sample.id}
                                 draggable
-                                className="group"
+                                className={cn('group rounded-sm hover:bg-choice-fill-hover', FORCED_EDGE_CLASS_NAME)}
                                 onDragStart={(event) => {
                                     const data = {
                                         name: sample.name,
@@ -63,82 +69,78 @@ export const SamplesTab = ({ samples, favorites, onToggleFavorite, preview }: Sa
                                 }}
                                 title="Drag to timeline or click to add"
                             >
-                                <DawPickerRow
-                                    className="cursor-grab active:cursor-grabbing px-2 py-1"
-                                    startSlot={
-                                        <Row gap={1}>
-                                            <PreviewButton
-                                                isPlaying={preview.playingId === sample.id}
-                                                itemName={sample.name}
-                                                onPlay={() => {
-                                                    const buffer = sample.audioBufferId
-                                                        ? getCachedAudioBuffer({ bufferId: sample.audioBufferId })
-                                                        : undefined;
-                                                    if (buffer) {
-                                                        preview.play(sample.id, buffer);
-                                                    } else {
-                                                        preview.playTone(sample.id, 261.63, 0.5);
-                                                    }
-                                                }}
-                                                onStop={preview.stop}
-                                            />
-                                            <File className="size-3 text-muted-foreground" />
-                                        </Row>
-                                    }
-                                    heading={
-                                        <Button
-                                            variant="bare"
-                                            size="sm"
-                                            type="button"
-                                            className="w-full justify-start text-left focus-visible:ring-inset"
-                                            aria-label={`Add ${sample.name} to timeline`}
-                                            onClick={() =>
-                                                void addBrowserSample({
-                                                    id: sample.id,
-                                                    name: sample.name,
-                                                    audioBufferId: sample.audioBufferId,
-                                                    durationSeconds: sample.durationSeconds,
-                                                })
+                                <Row gap={2} className="h-7 cursor-grab px-1 active:cursor-grabbing">
+                                    <PreviewButton
+                                        isPlaying={preview.playingId === sample.id}
+                                        itemName={sample.name}
+                                        onPlay={() => {
+                                            const buffer = sample.audioBufferId
+                                                ? getCachedAudioBuffer({ bufferId: sample.audioBufferId })
+                                                : undefined;
+                                            if (buffer) {
+                                                preview.play(sample.id, buffer);
+                                            } else {
+                                                preview.playTone(sample.id, 261.63, 0.5);
                                             }
-                                        >
-                                            {sample.name}
-                                        </Button>
-                                    }
-                                    description={sample.duration}
-                                    endSlot={
-                                        <Button
-                                            variant="bare"
-                                            size="bare"
-                                            type="button"
+                                        }}
+                                        onStop={preview.stop}
+                                    />
+                                    <Button
+                                        variant="bare"
+                                        size="sm"
+                                        type="button"
+                                        className={cn(
+                                            'min-w-0 flex-1 justify-start truncate text-left text-caption focus-visible:ring-inset',
+                                            FOCUS_ROW_CLASS_NAME
+                                        )}
+                                        aria-label={`Add ${sample.name} to timeline`}
+                                        onClick={() =>
+                                            void addBrowserSample({
+                                                id: sample.id,
+                                                name: sample.name,
+                                                audioBufferId: sample.audioBufferId,
+                                                durationSeconds: sample.durationSeconds,
+                                            })
+                                        }
+                                    >
+                                        {sample.name}
+                                    </Button>
+                                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                        {sample.duration}
+                                    </span>
+                                    <Button
+                                        variant="bare"
+                                        size="bare"
+                                        type="button"
+                                        className={cn(
+                                            'size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
+                                            favorites.has(sample.id) && 'opacity-100'
+                                        )}
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            onToggleFavorite(sample.id);
+                                        }}
+                                        aria-label={
+                                            favorites.has(sample.id)
+                                                ? `Remove ${sample.name} from favorites`
+                                                : `Add ${sample.name} to favorites`
+                                        }
+                                    >
+                                        <Star
                                             className={cn(
-                                                'size-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100',
-                                                favorites.has(sample.id) && 'opacity-100'
-                                            )}
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                onToggleFavorite(sample.id);
-                                            }}
-                                            aria-label={
+                                                'size-3',
                                                 favorites.has(sample.id)
-                                                    ? `Remove ${sample.name} from favorites`
-                                                    : `Add ${sample.name} to favorites`
-                                            }
-                                        >
-                                            <Star
-                                                className={cn(
-                                                    'size-3',
-                                                    favorites.has(sample.id)
-                                                        ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
-                                                        : 'text-muted-foreground'
-                                                )}
-                                            />
-                                        </Button>
-                                    }
-                                />
+                                                    ? 'text-[var(--color-accent-peach)] fill-[var(--color-accent-peach)]'
+                                                    : 'text-muted-foreground'
+                                            )}
+                                        />
+                                    </Button>
+                                </Row>
                             </div>
                         ))}
                 </div>
             ))}
+            <p className="px-1 text-[11px] text-muted-foreground">Drop audio files here, or use Import.</p>
         </Stack>
     );
 };

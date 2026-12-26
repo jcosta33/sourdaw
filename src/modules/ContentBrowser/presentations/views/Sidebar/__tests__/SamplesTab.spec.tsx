@@ -231,6 +231,13 @@ describe('SamplesTab', () => {
         expect(onToggleFavorite).toHaveBeenCalledExactlyOnceWith('s1');
     });
 
+    it('states the sample count and the drop hint beneath the rows', () => {
+        renderSamplesTab();
+
+        expect(screen.getByText('2 samples')).toBeInTheDocument();
+        expect(screen.getByText('Drop audio files here, or use Import.')).toBeInTheDocument();
+    });
+
     it('hands a clicked sample to the shared browser placement', () => {
         renderSamplesTab();
 
