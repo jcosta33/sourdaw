@@ -699,6 +699,14 @@ describe('planReviewRisk', () => {
         }
     );
 
+    it('classifies the shared WASM builder for audio and security review', () => {
+        const result = planNumstat(['5\t5\tscripts/buildWasmPackage.ts']);
+        expect(result.riskClasses).toContain('realtime-audio');
+        expect(result.riskClasses).toContain('native-security');
+        expect(result.triggers).toContain('realtime-audio:scripts/buildWasmPackage.ts');
+        expect(result.triggers).toContain('native-security:scripts/buildWasmPackage.ts');
+    });
+
     it.each([
         ['public/audio/worklets/sidechain-compressor-processor.js', 'realtime-audio:public/audio/worklets/'],
         ['scripts/gen-daw-dsp-worklet.ts', 'realtime-audio:scripts/gen-daw-dsp-worklet.ts'],

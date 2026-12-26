@@ -31,6 +31,7 @@ const hashPattern = /^sha256:[a-f0-9]{64}$/;
 const shaPattern = /^[a-f0-9]{40}$/;
 export const sharedInputs: ReadonlySet<string> = new Set([
     '.cargo/config.toml',
+    'scripts/buildWasmPackage.ts',
     '.github/workflows/wasm-artifacts.yml',
     'scripts/hostedWasmArtifacts.ts',
     'scripts/hostedWasmSourceContext.ts',

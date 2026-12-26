@@ -77,6 +77,7 @@ const REALTIME_AUDIO_PREFIXES = [
 ] as const;
 /** The generators and polyfills that emit the audio-thread worklet sources. */
 const REALTIME_AUDIO_PATHS = [
+    'scripts/buildWasmPackage.ts',
     'scripts/gen-daw-dsp-worklet.ts',
     'scripts/gen-scoring-worklet.ts',
     'scripts/gen-proof-chamber-worklet.ts',
@@ -110,6 +111,7 @@ const CARGO_WORKSPACE_PATHS = ['Cargo.lock', 'Cargo.toml'] as const;
  * overrides the pinned toolchain.
  */
 const NATIVE_SECURITY_PATHS = [
+    'scripts/buildWasmPackage.ts',
     'src/utils/desktopBridge.ts',
     '.github/CODEOWNERS',
     '.github/dependabot.yml',
