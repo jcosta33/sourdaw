@@ -1,10 +1,9 @@
+import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { RULER_HEIGHT, getScaleIntervals } from '../../helpers/pianoRollConstants';
 
-export type PianoRollGridContext = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
-
-export function drawBackground(ctx: OffscreenCanvasRenderingContext2D, width: number, height: number): void {
+export function drawBackground(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     ctx.fillStyle = resolveToken('--color-bg-overlay', '#151515');
     ctx.fillRect(0, 0, width, height);
 }
@@ -16,7 +15,7 @@ export function drawBackground(ctx: OffscreenCanvasRenderingContext2D, width: nu
  * the window may start anywhere in the arrangement.
  */
 export type DrawBeatRulerInput = {
-    ctx: PianoRollGridContext;
+    ctx: CanvasRenderingContext2D;
     startPx: number;
     widthPx: number;
     beatWidth: number;
@@ -42,7 +41,7 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
         if (isBar) {
             const barNum = Math.floor(beat / 4) + 1;
             ctx.fillStyle = 'rgba(255,255,255,0.55)';
-            ctx.font = 'bold 9px system-ui';
+            ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
             ctx.fillText(String(barNum), x + 3, 12);
             ctx.strokeStyle = 'rgba(255,255,255,0.2)';
             ctx.beginPath();
@@ -72,7 +71,7 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
 
 /** Row shading and beat lines across `[startPx, startPx + widthPx)`. */
 export type DrawNoteGridInput = {
-    ctx: PianoRollGridContext;
+    ctx: CanvasRenderingContext2D;
     visiblePitches: readonly number[];
     startPx: number;
     widthPx: number;

@@ -1,17 +1,20 @@
 @theme {
-    --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
-    --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --font-sans: 'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+    --font-display: 'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+    --font-mono: 'Barlow', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --font-mono--font-feature-settings: 'tnum' 1;
 
-    /* Text weights: 400 body, captions and numbers, 450 labels, names and buttons, 500 titles. The heavier
-       Tailwind steps are capped here so existing `font-*` classes follow without call-site edits.
-       Never use a weight between 500 and 600: it draws as fake bold. */
-    --font-weight-normal: 400;
-    --font-weight-medium: 450;
-    --font-weight-semibold: 500;
-    --font-weight-bold: 500;
-    --font-weight-extrabold: 500;
-    --font-weight-black: 500;
+    /* Literal code, JSON and logs keep a system code font; the app font is not monospace. */
+    --font-code: ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --default-mono-font-family: var(--font-code);
+
+    /* Text weight follows the size as seen on screen: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
+       Font-weight utilities are removed, so no class or state changes weight; each size token carries its weight
+       below. The three weights are the only ones the app draws. */
+    --font-weight-*: initial;
+    --weight-small: 500;
+    --weight-medium: 400;
+    --weight-large: 300;
 
     /* == Layer 1: Core Surface Hierarchy (Warm Graphite Skeuomorphic) == */
     /* Canonical tokens */
@@ -457,6 +460,31 @@
     --text-label: 0.75rem;
     --text-value: 0.75rem;
     --text-body: 0.75rem;
+
+    /* Each size carries the weight for its on-screen size (`--text-<name>--font-weight`), so a utility
+       of that size sets it. The default Tailwind steps are listed too, since a size's weight is set here. */
+    --text-nano--font-weight: var(--weight-small);
+    --text-micro--font-weight: var(--weight-small);
+    --text-caption--font-weight: var(--weight-small);
+    --text-metadata--font-weight: var(--weight-small);
+    --text-dense--font-weight: var(--weight-small);
+    --text-compact--font-weight: var(--weight-small);
+    --text-label--font-weight: var(--weight-small);
+    --text-value--font-weight: var(--weight-small);
+    --text-body--font-weight: var(--weight-small);
+    --text-xs--font-weight: var(--weight-small);
+    --text-sm--font-weight: var(--weight-medium);
+    --text-base--font-weight: var(--weight-medium);
+    --text-lg--font-weight: var(--weight-large);
+    --text-xl--font-weight: var(--weight-large);
+    --text-2xl--font-weight: var(--weight-large);
+    --text-3xl--font-weight: var(--weight-large);
+    --text-4xl--font-weight: var(--weight-large);
+    --text-5xl--font-weight: var(--weight-large);
+    --text-6xl--font-weight: var(--weight-large);
+    --text-7xl--font-weight: var(--weight-large);
+    --text-8xl--font-weight: var(--weight-large);
+    --text-9xl--font-weight: var(--weight-large);
 
     /* Arrangement track rows: the lamp's light on the top edge; how much of the track colour the
        selected wash and the edge strip carry, and what each mixes it with. */

@@ -92,7 +92,7 @@ export const DawMenuButton = ({
             tone === 'danger'
                 ? 'text-destructive hover:bg-destructive/10'
                 : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',
-            active ? 'bg-lit/10 font-medium text-lit' : '',
+            active ? 'bg-lit/10 daw-forced-on text-lit' : '',
             className
         )}
         {...props}

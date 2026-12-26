@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactElement, useState } from 'react';
 import { Plus } from 'lucide-react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_ENTRY_CLASS_NAME, MENU_MARGIN_SLOT_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
@@ -120,7 +121,9 @@ export const AutomationModeControl = ({
                                     className={cn(
                                         MENU_ENTRY_CLASS_NAME,
                                         'flex w-full items-center text-left transition-colors hover:bg-accent/50',
-                                        automationMode === option.value ? 'font-medium' : ''
+                                        automationMode === option.value
+                                            ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected)
+                                            : ''
                                     )}
                                     onClick={(event) => {
                                         event.stopPropagation();

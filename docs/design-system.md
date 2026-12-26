@@ -58,11 +58,11 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 - Resting borders and sheet edges in the dark theme are at most `rgb(255 238 214 / .055)` (`--color-border-soft`, `--color-light-edge`). An edge that is the only sign of a control or drop target keeps 3:1 with `--color-border-focus`. `--color-border-active` (0.25 cream, about 2.1:1 on the dark surfaces) is below 3:1, so it does not outline a control.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
 
-State never rests on colour alone, nor on a change of weight. That binds new work; some older selected rows still differ by weight only.
+State never rests on colour alone, nor on a change of weight, which no class can set.
 
 ## Corners and type
 
-Corners are 4px on keys, 4px between and 6px on panels. The smallest text is 11px. Weights are 400 for body, captions and numbers, 450 for labels, names and buttons, and 500 for titles, with nothing heavier. Set them through the shared weight tokens. These corner, size and weight rules bind shared tokens and new work; older screens and device faceplates do not all follow them yet.
+Corners are 4px on keys, 4px between and 6px on panels. The smallest text is 11px. Text and numbers are set in Barlow, which the app ships; Greek and Cyrillic use the shipped Inter, and code strings (keys, ids, paths, links) stay in the system code font. Weight follows size: 500 up to 13px, 400 from 14 to 17px and 300 from 18px. The type sizes carry their weight, so no class, element or state changes it. These corner, size and weight rules bind shared tokens and new work; older screens and device faceplates do not all follow them yet.
 
 If a smooth gradient bands on a target display, add a very low-opacity monochrome noise layer above the gradient. Keep it static, clipped to the surface, and `pointer-events: none`; check contrast and rendering cost before applying it to animated or frequently repainted surfaces. There is no shared anti-banding noise utility today, so keep any authored texture local to the surface that needs it until a shared primitive is justified.
 
