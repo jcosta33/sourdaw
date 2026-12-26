@@ -158,6 +158,13 @@ describe('RecentProjectsMenu', () => {
         expect(screen.getByRole('menu')).toBeInTheDocument();
     });
 
+    it('sizes the project menu to 236px so every entry fits', () => {
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+
+        expect(screen.getByRole('menu')).toHaveClass('w-[236px]');
+    });
+
     it('keeps the project menu scrollable within the renderer height', () => {
         render(<RecentProjectsMenu />);
         openProjectMenu();

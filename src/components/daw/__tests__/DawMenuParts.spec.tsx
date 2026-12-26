@@ -7,6 +7,7 @@ import {
     DawMenuMutedRow,
     DawMenuDisabledRow,
     DawMenuButton,
+    DawMenuControlRow,
 } from '../DawMenuParts';
 
 describe('DawMenuParts', () => {
@@ -43,9 +44,79 @@ describe('DawMenuParts', () => {
         expect(screen.getByText('⌘S')).toBeInTheDocument();
     });
 
-    it('fades a disabled DawMenuButton to 30 percent opacity', () => {
+    it('turns a disabled DawMenuButton quiet by its label colour, never by opacity', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
-        expect(screen.getByRole('button', { name: /Save/ })).toHaveClass('disabled:opacity-30');
-        expect(screen.getByRole('button', { name: /Save/ })).not.toHaveClass('disabled:opacity-45');
+        const button = screen.getByRole('button', { name: /Save/ });
+        expect(button).toHaveClass('disabled:text-label-unavailable');
+        expect(button.className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('turns a disabled menu row quiet by its label colour, never by opacity', () => {
+        render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
+        const row = screen.getByText('No').closest('[aria-disabled="true"]');
+        expect(row).toHaveClass('text-label-unavailable');
+        expect(row?.className ?? '').not.toMatch(/opacity-(?!100)/u);
+    });
+});
+
+describe('DawMenuParts menu shape', () => {
+    it('gives a button the shared entry shape', () => {
+        render(<DawMenuButton>Save</DawMenuButton>);
+        expect(screen.getByRole('button', { name: /Save/ })).toHaveClass(
+            'relative',
+            'min-h-[26px]',
+            'rounded-[3px]',
+            'pl-[26px]',
+            'pr-2'
+        );
+    });
+
+    it('puts leading content in the left margin slot so it does not push the label', () => {
+        render(<DawMenuButton leadingContent={<span data-testid="tick" />}>Save</DawMenuButton>);
+        expect(screen.getByTestId('tick').parentElement).toHaveClass('absolute', 'left-[7px]', 'size-3');
+    });
+
+    it('draws a separator as the shared single hairline', () => {
+        const { container } = render(<DawMenuSeparator data-testid="sep" />);
+        const separator = container.querySelector('[data-testid="sep"]');
+        expect(separator).toHaveClass('-mx-1', 'my-[5px]', 'h-px', 'bg-border-soft');
+        expect(separator).not.toHaveClass('shadow-[0_1px_0_var(--color-light-edge)]');
+    });
+
+    it('aligns section labels and muted rows with the entry label start', () => {
+        render(
+            <>
+                <DawMenuSectionLabel>Sec</DawMenuSectionLabel>
+                <DawMenuMutedRow>Hint</DawMenuMutedRow>
+            </>
+        );
+        expect(screen.getByText('Sec')).toHaveClass('pl-[26px]');
+        expect(screen.getByText('Hint')).toHaveClass('pl-[26px]');
+    });
+
+    it('renders a disabled row 26px high with its icon in the margin slot', () => {
+        render(<DawMenuDisabledRow icon={<span data-testid="i">!</span>}>No</DawMenuDisabledRow>);
+        expect(screen.getByText('No').parentElement).toHaveClass(
+            'min-h-[26px]',
+            'py-[5px]',
+            'pl-[26px]',
+            'text-label-unavailable'
+        );
+        expect(screen.getByTestId('i').parentElement).toHaveClass('absolute', 'left-[7px]', 'size-3');
+    });
+
+    it('sets a disabled row label line box to 16px so the 26px row holds without a fraction', () => {
+        render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
+        expect(screen.getByText('No')).toHaveClass('text-caption', 'leading-[16px]');
+    });
+
+    it('renders a labelled control row whose label starts at the entry label start', () => {
+        render(
+            <DawMenuControlRow label="Mix">
+                <input aria-label="Mix amount" type="range" />
+            </DawMenuControlRow>
+        );
+        expect(screen.getByText('Mix').parentElement).toHaveClass('h-8', 'pl-[26px]', 'pr-2', 'gap-2.5');
+        expect(screen.getByRole('slider', { name: 'Mix amount' })).toBeInTheDocument();
     });
 });
