@@ -6,6 +6,8 @@ import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } fr
 
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { automationState } from './automationState';
+import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
+import { deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { readAppliedAutomationValue } from './readAppliedAutomationValue';
 
 type AutomationDevice = NonNullable<typeof trackStore.value>['tracks'][number]['devices'][number];
@@ -35,10 +37,13 @@ export function readOwnedAppliedAutomationValueFromState(
             lane.clipId !== previous.clipId ||
             lane.enabled === false ||
             (lane.points.length === 0 && !lane.linkedLaneId) ||
-            (lane.clipId && !track.clips.some((clip) => clip.id === lane.clipId)) ||
             isRecordingAutomation(trackId, lane.parameterId)
         )
             continue;
+        if (lane.clipId) {
+            const beat = deviceReadBeatByTrack.get(trackId);
+            if (beat === undefined || !clipContainsAutomationBeat(track, lane.clipId, beat)) continue;
+        }
         const index = resolveDeviceAutomationTargetIndex(lane.parameterId, track.devices, accepts);
         const device = track.devices[index];
         if (!device || device.id !== deviceId || getDeviceAutomationParameterId(lane.parameterId) !== paramId) continue;

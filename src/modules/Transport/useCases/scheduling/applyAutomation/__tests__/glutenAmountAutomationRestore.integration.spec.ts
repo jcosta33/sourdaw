@@ -29,7 +29,7 @@ import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
 import { stopPlayheadScheduler } from '../../../playheadScheduler/stopPlayheadScheduler';
 import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { applyAutomation, readOwnedAppliedAutomationValue } from '../applyAutomation';
-import { clearAppliedAutomationBases } from '../appliedAutomationBases';
+import { appliedAutomationBases, clearAppliedAutomationBases } from '../appliedAutomationBases';
 
 registerDeviceEnginePorts();
 
@@ -314,6 +314,89 @@ describe('Gluten Amount automation release', () => {
         applyModulationToEngine(1, epoch);
         updateModulator('lfo-amount', { enabled: false });
         const expected: [string, number][] = [...baseline, ['threshold', -12]];
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+    });
+    function setAmountModulator(): void {
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-amount',
+                    name: 'Amount',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK_ID, targetDeviceId: DEVICE_ID, targetParamId: 'amount', amount: 0.5 },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+    }
+
+    it('returns Amount to the still-driving flat automation after modulation releases', () => {
+        configureModulation();
+        automationStore.set({ lanes: [lane('amount', 40, 0, 100)] });
+        applyAutomation(1);
+        setAmountModulator();
+        applyModulationToEngine(1, epoch, appliedAutomationBases);
+        expect(writes.some(([name, value]) => name === 'amount' && value === 90)).toBe(true);
+        updateModulator('lfo-amount', { enabled: false });
+        const afterRelease = render(writes);
+        const count = writes.length;
+        applyAutomation(1);
+        expect(writes.slice(count).some(([name]) => name === 'amount')).toBe(false);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+        const expected: [string, number][] = [...baseline, ['amount', 40]];
+        expect(afterRelease).toBeCloseTo(render(expected), 5);
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+    });
+
+    it('does not restore a clip automation value after its clip moves outside the read beat', () => {
+        configureModulation();
+        const clip = {
+            id: 'clip',
+            trackId: TRACK_ID,
+            name: 'Clip',
+            type: 'audio' as const,
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#000000',
+            locked: false,
+            muted: false,
+        };
+        setTrackStoreState({ ...defaultTrackState, tracks: [{ ...track(), clips: [clip] }] });
+        automationStore.set({ lanes: [{ ...lane('threshold', -12, -60, 0), clipId: clip.id }] });
+        applyAutomation(1);
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBe(-12);
+        setAmountModulator();
+        applyModulationToEngine(1, epoch, appliedAutomationBases);
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [{ ...track(), clips: [{ ...clip, startBeat: 8, endBeat: 12 }] }],
+        });
+        updateModulator('lfo-amount', { enabled: false });
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+        expect(render(writes)).toBeCloseTo(render(baseline), 5);
+    });
+    it('retains independently automated Threshold when Amount modulation releases to automation', () => {
+        configureModulation();
+        automationStore.set({ lanes: [lane('amount', 40, 0, 100), lane('threshold', -12, -60, 0)] });
+        applyAutomation(1);
+        setAmountModulator();
+        applyModulationToEngine(1, epoch, appliedAutomationBases);
+        const before = writes.length;
+        updateModulator('lfo-amount', { enabled: false });
+        expect(writes.slice(before)).toEqual([
+            ['amount', 40],
+            ['threshold', -12],
+            ['ratio', 4.4],
+        ]);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+        const expected: [string, number][] = [...baseline, ['amount', 40], ['threshold', -12]];
         expect(render(writes)).toBeCloseTo(render(expected), 5);
     });
 });

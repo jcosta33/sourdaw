@@ -44,6 +44,7 @@ import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
 import { automationState } from './automationState';
 import { readOwnedAppliedAutomationValueFromState } from './readOwnedAppliedAutomationValue';
+import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
 import { clearDeviceReadBeatByTrack, deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { readAppliedAutomationValue } from './readAppliedAutomationValue';
@@ -580,8 +581,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
             continue;
         }
         const readBeat = compensatedBeatFor(lane.trackId);
-        const clip = track.clips.find((context) => context.id === lane.clipId);
-        if (!clip || readBeat < clip.startBeat || readBeat > clip.endBeat) {
+        if (!clipContainsAutomationBeat(track, lane.clipId, readBeat)) {
             continue;
         }
         if (isRecordingAutomation(lane.trackId, lane.parameterId)) {
@@ -693,8 +693,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
         }
 
         if (lane.clipId) {
-            const clip = track.clips.find((context) => context.id === lane.clipId);
-            if (!clip || readBeat < clip.startBeat || readBeat > clip.endBeat) {
+            if (!clipContainsAutomationBeat(track, lane.clipId, readBeat)) {
                 continue;
             }
         }
