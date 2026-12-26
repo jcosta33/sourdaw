@@ -15,6 +15,8 @@ use crate::predelay_transition::PredelayTransition;
 use crate::decay_eq::{one_pole_magnitude, DecayRateEq, NUM_PROBES};
 use crate::output_stage::OutputStage;
 
+const DRIP_ATTACK_SECONDS: f32 = 0.00015;
+
 // ---------------------------------------------------------------------------
 // First-order allpass filter
 // ---------------------------------------------------------------------------
@@ -94,6 +96,8 @@ pub struct SpringReverb {
     // Drip transient emphasis
     drip_envelope: f32,
     drip_decay: f32,
+    drip_level: f32,
+    drip_attack_coeff: f32,
 }
 
 impl SpringReverb {
@@ -137,6 +141,8 @@ impl SpringReverb {
             output: OutputStage::new(sample_rate),
             drip_envelope: 0.0,
             drip_decay: (-1.0 / (0.05 * sample_rate)).exp(), // 50ms drip decay
+            drip_level: 0.0,
+            drip_attack_coeff: 1.0 - (-1.0 / (DRIP_ATTACK_SECONDS * sample_rate)).exp(),
         }
     }
 
@@ -176,6 +182,8 @@ impl SpringReverb {
         self.output.reset();
         self.drip_envelope = 0.0;
         self.drip_decay = (-1.0 / (0.05 * self.sample_rate)).exp();
+        self.drip_level = 0.0;
+        self.drip_attack_coeff = 1.0 - (-1.0 / (DRIP_ATTACK_SECONDS * self.sample_rate)).exp();
     }
 
     // Param-name arms here restate the wire vocabulary daw-dsp owns in
@@ -279,6 +287,13 @@ impl SpringReverb {
                 self.drip_envelope = abs_in;
             }
             self.drip_envelope *= self.drip_decay;
+            // Retriggers can jump the target during sustained sound; smooth the
+            // emitted rise until it catches the original falling envelope.
+            if self.drip_envelope > self.drip_level {
+                self.drip_level += (self.drip_envelope - self.drip_level) * self.drip_attack_coeff;
+            } else {
+                self.drip_level = self.drip_envelope;
+            }
 
             // Modulation for self-modulation character
             let lfo = (self.mod_phase * TAU).sin();
@@ -318,7 +333,7 @@ impl SpringReverb {
             let wet_r = self.damp_state; // simpler stereo spread
 
             // Add drip emphasis on transients
-            let drip = self.drip_envelope * 0.3;
+            let drip = self.drip_level * 0.3;
 
             // Output EQ and stereo width, over the whole wet signal including
             // the drip: the drip is part of what the spring emits, and leaving

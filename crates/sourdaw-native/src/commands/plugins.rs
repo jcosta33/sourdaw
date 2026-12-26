@@ -44,7 +44,10 @@ pub(crate) use self::admission::activation_refusal_reason;
 pub(crate) use self::attach::{
     attach_command_headroom, attach_dormant_plugins, DORMANT_ATTACH_CHUNK,
 };
-pub(crate) use self::gates::{hold_plugin_runtime_gate, lock_plugin_lifecycle};
+pub(crate) use self::gates::{
+    hold_plugin_runtime_gate, lock_plugin_lifecycle, try_lock_plugin_lifecycle,
+    PluginLifecycleLease,
+};
 pub(crate) use self::host_runtime::{
     construct_runtime_on_ui_thread, create_hosted_runtime, host_backend, PreOpenChecks,
 };

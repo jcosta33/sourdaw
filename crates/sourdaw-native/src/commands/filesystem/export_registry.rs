@@ -6,7 +6,7 @@ use super::export_manifest::{
 use super::io::{
     ensure_parent_directory, sync_parent_directory_best_effort, write_bytes_atomically,
 };
-use super::paths::{create_private_state_directory, resolve_writable_file_path};
+use super::paths::{create_private_state_directory, native_stage_path, resolve_writable_file_path};
 use super::refusals::ExportFileError;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -201,12 +201,8 @@ impl ExportFileRegistry {
         {
             return Err(ExportFileError::AlreadyStaged);
         }
-        let name = target
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or(ExportFileError::InvalidTargetName)?;
         let token = uuid::Uuid::new_v4().to_string();
-        let temp = target.with_file_name(format!(".{name}.sourdaw-export-{token}.tmp"));
+        let temp = native_stage_path(&target, &token).ok_or(ExportFileError::InvalidTargetName)?;
         let record = ExportTempRecord {
             token: token.clone(),
             target,

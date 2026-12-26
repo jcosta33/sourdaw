@@ -10,7 +10,6 @@
 pub mod grant_registry;
 mod refusals;
 
-#[cfg(any(feature = "napi-addon", test))]
 mod export_manifest;
 #[cfg(any(feature = "napi-addon", test))]
 mod export_registry;
@@ -25,7 +24,10 @@ pub use self::io::{
 };
 pub use self::refusals::FileRefusal;
 
-pub(crate) use self::io::{ensure_parent_directory, replace_file_atomically, write_wav_atomically};
+pub(crate) use self::io::{
+    ensure_parent_directory, new_recording_destination, publish_new_recording,
+    replace_file_atomically, write_wav_atomically,
+};
 #[cfg(any(feature = "napi-addon", not(test)))]
 pub(crate) use self::paths::ensure_private_state_directory;
 pub(crate) use self::paths::{

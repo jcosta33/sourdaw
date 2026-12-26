@@ -31,7 +31,11 @@ import { releaseLiveHoldsReportingFailure, type LiveHoldReleaseDependencies } fr
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
-import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
+import {
+    resolveInputEventTime,
+    type AdmittedControlChange,
+    type CapturedInputEventTime,
+} from './resolveInputEventTime';
 import { routePedalToBodies } from './routePedalToBodies';
 
 const CC_CHANNEL_VOLUME = 7;
@@ -81,6 +85,43 @@ function releaseWithheldPedalLift(
     }
 }
 
+function readAdmittedControlChange(
+    timeStamp: number | CapturedInputEventTime | undefined
+): AdmittedControlChange | undefined {
+    if (typeof timeStamp === 'object') {
+        return timeStamp.admittedControlChange;
+    }
+    return undefined;
+}
+
+function readEarlierBendRange(
+    input: Readonly<{
+        admitted: AdmittedControlChange | undefined;
+        mpeEnabled: boolean;
+        channel: number;
+        cc: number;
+        hasActiveBend: boolean;
+    }>
+): number | undefined {
+    if (!input.mpeEnabled || input.channel < MPE_FIRST_MEMBER_CHANNEL || !isDataEntryCc(input.cc)) {
+        return undefined;
+    }
+    if (!input.hasActiveBend) {
+        return undefined;
+    }
+    if (input.admitted) {
+        return input.admitted.earlierBendRange;
+    }
+    return resolveBendRangeSemitones({ channel: input.channel, mpeEnabled: input.mpeEnabled });
+}
+
+function readNextBendRange(admitted: AdmittedControlChange | undefined, channel: number, mpeEnabled: boolean): number {
+    if (admitted?.bendRangeSemitones !== undefined) {
+        return admitted.bendRangeSemitones;
+    }
+    return resolveBendRangeSemitones({ channel, mpeEnabled });
+}
+
 export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
     (deps) =>
         function handleWebMidiCC(
@@ -104,28 +145,30 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             // would let a controller declaring its bend range also move
             // whatever the user mapped to controller 6.
             const mpeEnabled = getMpeEnabled();
+            const admitted = readAdmittedControlChange(timeStamp);
             const heldNoteKey = channelToNote.get(channel);
             const heldNote = heldNoteKey === undefined ? undefined : activeNotes.get(heldNoteKey);
             let pendingBend: number | undefined;
             if (pendingMemberAdmission.has(channel)) {
                 pendingBend = memberExpressionState.get(channel)?.pitchBend;
             }
-            let earlierBendRange: number | undefined;
-            if (
-                mpeEnabled &&
-                channel >= MPE_FIRST_MEMBER_CHANNEL &&
-                isDataEntryCc(cc) &&
-                (heldNote?.pitchBend !== undefined || pendingBend !== undefined)
-            ) {
-                earlierBendRange = resolveBendRangeSemitones({ channel, mpeEnabled });
-            }
+            const earlierBendRange = readEarlierBendRange({
+                admitted,
+                mpeEnabled,
+                channel,
+                cc,
+                hasActiveBend: heldNote?.pitchBend !== undefined || pendingBend !== undefined,
+            });
             // Only a message to the RPN/NRPN machine moves the registered-parameter state, and a take's
             // first row into a clip needs the state from before that row's own message.
             let registeredStateBefore: MidiCC[] | undefined;
-            if (isRegisteredParameterController(cc)) {
+            if (!admitted && isRegisteredParameterController(cc)) {
                 registeredStateBefore = readLiveRegisteredStateRows();
             }
-            const controlChange = ingestChannelControlChange({ channel, cc, value });
+            let controlChange = admitted?.controlChange;
+            if (!controlChange) {
+                controlChange = ingestChannelControlChange({ channel, cc, value });
+            }
 
             if (passesThroughToHostedSink(learnState, channel, cc, controlChange)) {
                 forwardLiveChannelMessageToHostedSink(deps, {
@@ -136,7 +179,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                 releaseWithheldPedalLift(deps, { channel, cc, value });
             }
             if (controlChange.consumed && earlierBendRange !== undefined) {
-                const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
+                const bendRangeSemitones = readNextBendRange(admitted, channel, mpeEnabled);
                 if (bendRangeSemitones !== earlierBendRange) {
                     const eventTime = resolveInputEventTime({ timeStamp });
                     if (heldNote?.pitchBend !== undefined) {
@@ -164,6 +207,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             // the decoded meaning. What the take admits is decided by the one
             // rule the take's starting pedal state is read by as well.
             if (
+                !admitted &&
                 admitsRecordedControlChange({
                     learnState,
                     mpeEnabled,

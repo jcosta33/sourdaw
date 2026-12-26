@@ -1,4 +1,5 @@
 use super::plugin_types::HostBackend;
+use super::scan_budget::MAX_SCAN_REQUEST_PATHS;
 use crate::commands::graph_refusals::GraphRefusal;
 use crate::commands::instance_id::InstanceIdRefusal;
 use crate::host::dormant_attach_wake::AttachHold;
@@ -29,6 +30,9 @@ pub(crate) enum PluginCommandError {
         cause: String,
     },
     ScanInProgress,
+    TooManyScanPaths {
+        count: usize,
+    },
     HostedDocumentChanged,
     HostedRestoreSuperseded,
     ScanTask(tokio::task::JoinError),
@@ -174,6 +178,10 @@ impl fmt::Display for PluginCommandError {
             Self::HostedDocumentChanged => f.write_str("The hosted plugin document changed. Try again from the current project."),
             Self::HostedRestoreSuperseded => f.write_str("The hosted plugin instance changed during state restore."),
             Self::ScanInProgress => f.write_str("Plugin scan already in progress"),
+            Self::TooManyScanPaths { count } => write!(
+                f,
+                "Plugin scan request names {count} paths, more than the {MAX_SCAN_REQUEST_PATHS} a single scan accepts"
+            ),
             Self::ScanTask(error) => write!(f, "Plugin scan task failed: {error}"),
             Self::RegistryLookupTask(error) => write!(f, "Plugin registry lookup failed: {error}"),
             Self::NotInRegistry { plugin_id } => write!(

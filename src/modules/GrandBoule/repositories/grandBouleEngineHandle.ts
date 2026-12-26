@@ -8,6 +8,8 @@
  * it without touching use cases.
  */
 
+import { type projectGrandBouleMorphState } from '../models/ProjectGrandBouleMorphState';
+
 export type GrandBouleEngineHandle = {
     /** Trigger a note. MIDI notes outside A0..C8 are ignored silently. */
     noteOn: (input: { midiNote: number; velocity: number }) => void;
@@ -22,6 +24,7 @@ export type GrandBouleEngineHandle = {
     noteOff: (input: { midiNote: number }) => void;
     /** Set a global parameter by name (`master_gain`, `soundboard_send`, …). */
     setParam: (input: { name: string; value: number }) => void;
+    setMorphParameters: (parameters: ReturnType<typeof projectGrandBouleMorphState>) => void;
     /**
      * Push the two engine-consumed MIDI calibration values to both bodies:
      * the Web Audio node directly, and the native session's body when this
@@ -61,6 +64,7 @@ export function createDisconnectedGrandBouleEngineHandle(): GrandBouleEngineHand
         noteOnMidi2: () => {},
         noteOff: () => {},
         setParam: () => {},
+        setMorphParameters: () => {},
         setCalibration: () => {},
         setSustain: () => {},
         setUnaCorda: () => {},

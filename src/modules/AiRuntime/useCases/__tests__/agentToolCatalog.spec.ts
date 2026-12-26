@@ -39,8 +39,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
         buildPresetContext: vi.fn(original.buildPresetContext),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -52,11 +50,11 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => {
     };
 });
 
-vi.mock('../agentReference/bridgeGroundedLlmToolCalls', async (importOriginal) => {
-    const original = await importOriginal<typeof import('../agentReference/bridgeGroundedLlmToolCalls')>();
+vi.mock('../bridgeLlmCommandBatch', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../bridgeLlmCommandBatch')>();
     return {
         ...original,
-        bridgeGroundedLlmToolCalls: mockBridgeGroundedLlmToolCalls,
+        bridgeLlmCommandBatch: mockBridgeGroundedLlmToolCalls,
     };
 });
 
@@ -872,22 +870,28 @@ describe('agent tool catalog', () => {
     });
 
     it('routes advertised render and analysis requests through proposal validation instead of execution', async () => {
-        vi.mocked(generateToolPlanningOutcome).mockResolvedValue({
-            status: 'complete',
-            proposal: null,
-            toolCalls: [
-                {
-                    id: 'render-1',
-                    name: 'render.request',
-                    arguments: { sectionIds: ['chorus-1'] },
-                },
-                {
-                    id: 'analysis-1',
-                    name: 'analysis.request',
-                    arguments: { scope: 'mix' },
-                },
-            ],
-        });
+        vi.mocked(generateToolPlanningOutcome)
+            .mockImplementationOnce(async (_system, userMessage, schemas) => ({
+                status: 'complete',
+                proposal: null,
+                toolCalls: literalMetricIntakeTurn(userMessage, schemas),
+            }))
+            .mockResolvedValue({
+                status: 'complete',
+                proposal: null,
+                toolCalls: [
+                    {
+                        id: 'render-1',
+                        name: 'render.request',
+                        arguments: { sectionIds: ['chorus-1'] },
+                    },
+                    {
+                        id: 'analysis-1',
+                        name: 'analysis.request',
+                        arguments: { scope: 'mix' },
+                    },
+                ],
+            });
         mockBridgeGroundedLlmToolCalls.mockImplementation(({ calls }: { calls: unknown }) => ({
             actions: [
                 { type: 'renderProjectSections', payload: { sectionIds: ['chorus-1'] } },

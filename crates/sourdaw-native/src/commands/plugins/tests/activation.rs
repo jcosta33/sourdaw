@@ -90,6 +90,7 @@ fn a_runtime_activated_at_another_rate_is_parked_with_both_rates_named() {
             parameters: &[],
             has_gui: false,
             chain_kind: DeviceKind::Effect,
+            latency_frames: 0,
             load_resolution: &VettedRegistryEntry::fixture(),
             reload_receipt: None,
             loading_document: None,

@@ -4,6 +4,8 @@ import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isRestoreClipLoopPayload } from './isClipLoopSessionEntry';
+
 type ClipLoopState = { present: boolean; enabled: boolean };
 
 function readClipLoopState(clip: { loopEnabled?: boolean }): ClipLoopState {
@@ -39,5 +41,6 @@ export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? statesMatch(readClipLoopState(clip), action.payload.replacement) : false;
     },
+    validateSessionActionArguments: isRestoreClipLoopPayload,
     undoable: false,
 });

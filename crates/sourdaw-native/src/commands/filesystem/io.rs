@@ -1,12 +1,14 @@
+use super::export_manifest::{live_file_identity, same_live_object, ExportFileIdentity};
 use super::paths::{
-    ensure_file_ipc_size, refuse_export_staging_path, resolve_existing_directory_path,
-    resolve_existing_file_path, resolve_writable_file_path,
+    ensure_file_ipc_size, native_stage_path, open_stage_no_follow, refuse_export_staging_path,
+    require_extension, resolve_existing_directory_path, resolve_existing_file_path,
+    resolve_writable_file_path,
 };
 use super::refusals::{AtomicWriteError, FileRefusal, WavWriteError};
 use hound::{WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AudioFileInfo {
@@ -186,6 +188,97 @@ pub(crate) fn write_wav_atomically<SampleError>(
         write_samples(&mut writer).map_err(WavWriteError::Samples)?;
         writer.finalize().map_err(WavWriteError::Finalize)
     })
+}
+
+/// Validate a new native recording destination without creating its parent.
+pub(crate) fn new_recording_destination(path: &str) -> Result<PathBuf, String> {
+    let target = require_extension(
+        resolve_writable_file_path(path).map_err(|error| error.to_string())?,
+        "wav",
+        "Recording",
+    )
+    .map_err(|error| error.to_string())?;
+    let parent = target.parent().ok_or("Recording has no parent directory")?;
+    if !parent.is_dir() {
+        return Err("Recording parent directory does not exist".into());
+    }
+    match std::fs::symlink_metadata(&target) {
+        Ok(_) => Err("Recording destination already exists".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(target),
+        Err(error) => Err(format!("Cannot inspect recording destination: {error}")),
+    }
+}
+
+fn verify_recording_stage(
+    path: &Path,
+    retained: &std::fs::File,
+    expected: &ExportFileIdentity,
+) -> Result<std::fs::File, String> {
+    let inspected = open_stage_no_follow(path)
+        .map_err(|error| format!("Cannot inspect recording stage: {error}"))?;
+    let actual = live_file_identity(&inspected).map_err(|error| error.to_string())?;
+    let held = live_file_identity(retained).map_err(|error| error.to_string())?;
+    if !same_live_object(&actual, expected) || !same_live_object(&held, expected) {
+        return Err("Recording stage identity changed".into());
+    }
+    Ok(inspected)
+}
+
+/// Stage a complete file beside its destination and publish without replacement.
+/// As with export, a same-user pathname operation can race the identity check.
+pub(crate) fn publish_new_recording(
+    path: &str,
+    target: &Path,
+    write: impl FnOnce(std::fs::File) -> Result<(), String>,
+) -> Result<(), String> {
+    if new_recording_destination(path)? != target {
+        return Err("Recording destination changed".into());
+    }
+    let token = uuid::Uuid::new_v4().to_string();
+    let temp = native_stage_path(target, &token).ok_or("Invalid recording destination name")?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|error| format!("Cannot create recording stage: {error}"))?;
+    let identity = live_file_identity(&file).map_err(|error| {
+        format!(
+            "Cannot establish recording stage identity: {error}; stage retained at {}",
+            temp.display()
+        )
+    })?;
+
+    let result = (|| {
+        let output = file.try_clone().map_err(|error| error.to_string())?;
+        write(output)?;
+        file.sync_all()
+            .map_err(|error| format!("Cannot sync recording stage: {error}"))?;
+        if new_recording_destination(path)? != target {
+            return Err("Recording destination changed".into());
+        }
+        let inspected = verify_recording_stage(&temp, &file, &identity)?;
+        std::fs::hard_link(&temp, target)
+            .map_err(|error| format!("Cannot publish recording without replacement: {error}"))?;
+        drop(inspected);
+        sync_parent_directory_best_effort(target);
+        Ok(())
+    })();
+    let cleanup = (|| {
+        let inspected = verify_recording_stage(&temp, &file, &identity)?;
+        std::fs::remove_file(&temp)
+            .map_err(|error| format!("Cannot remove recording stage: {error}"))?;
+        drop(inspected);
+        sync_parent_directory_best_effort(target);
+        Ok::<(), String>(())
+    })();
+    match (result, cleanup) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(()), Err(cleanup)) => Err(format!(
+            "Recording published, but stage cleanup failed: {cleanup}"
+        )),
+        (Err(error), Err(cleanup)) => Err(format!("{error}; cleanup failed: {cleanup}")),
+    }
 }
 
 /// Read a file's bytes, returned verbatim rather than as a JSON number array.

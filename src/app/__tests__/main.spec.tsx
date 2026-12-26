@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     mountBrowserDisplayScaleHost: vi.fn(),
     reloadApplication: vi.fn(),
     loadApp: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    loadAppFonts: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     importRejections: [] as unknown[],
     render: vi.fn<(element: unknown) => void>(),
     resetBrowserDisplayScaleForChildStartup: vi.fn(),
@@ -44,6 +45,7 @@ function deferredGate(): { promise: Promise<void>; release: () => void } {
 let pendingStartupCompletion: Promise<void> | undefined;
 let releaseDesktopReset: (() => void) | undefined;
 let releaseAppImport: (() => void) | undefined;
+let releaseAppFonts: (() => void) | undefined;
 let restoreAppRender: (() => void) | undefined;
 let appRenderObserved = false;
 let startupSettled = false;
@@ -74,6 +76,7 @@ function observeFinalAppRender(): void {
 async function settlePendingStartup(): Promise<void> {
     releaseDesktopReset?.();
     releaseAppImport?.();
+    releaseAppFonts?.();
     if (pendingStartupCompletion) {
         await pendingStartupCompletion;
         pendingStartupCompletion = undefined;
@@ -82,6 +85,7 @@ async function settlePendingStartup(): Promise<void> {
     }
     releaseDesktopReset = undefined;
     releaseAppImport = undefined;
+    releaseAppFonts = undefined;
 }
 
 function observeNextRender(): Promise<void> {
@@ -140,6 +144,8 @@ vi.mock('../clearInheritedRetrospectiveCaptureArm', () => ({
 
 vi.mock('../reloadApplication', () => ({ reloadApplication: mocks.reloadApplication }));
 
+vi.mock('../loadAppFonts', () => ({ loadAppFonts: mocks.loadAppFonts }));
+
 vi.mock('../registerDeviceEnginePorts', () => ({ registerDeviceEnginePorts: vi.fn() }));
 vi.mock('../registerSupportingServicePorts', () => ({ registerSupportingServicePorts: vi.fn() }));
 vi.mock('../registerKernelPorts', () => ({ registerKernelPorts: vi.fn() }));
@@ -171,6 +177,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     replaceFrozenMidiTakeRow: vi.fn<typeof import('#/modules/MIDI/useCases').replaceFrozenMidiTakeRow>(),
     captureEventPositionAt: vi.fn<typeof import('#/modules/MIDI/useCases').captureEventPositionAt>(),
     isExactMidiClipDataActionSnapshot: mocks.isExactMidiClipDataActionSnapshot,
+    isValidMidiClipGlueTransition: vi.fn(() => false),
     decodeMidiClipDataSnapshots: vi.fn(() => null),
     setWebMidiRuntimeEventBus: mocks.setWebMidiRuntimeEventBus,
     projectClipControllerEvents: vi.fn(),
@@ -180,7 +187,10 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     adaptGrooveTemplateForConsumer: vi.fn(),
     addChordEvent: vi.fn(),
     appendMidiNotes: vi.fn(),
-    arpeggiate: vi.fn(),
+    matchesArpeggioProjection: vi.fn(() => false),
+    areMidiNoteSnapshotsEqual: vi.fn(() => false),
+    projectArpeggio: vi.fn(() => []),
+    readArpeggioSettings: vi.fn(() => null),
     isValidMidiNoteSnapshot: vi.fn(() => true),
     projectSyncopatedArpeggio: vi.fn(() => null),
     assignGrooveTemplate: vi.fn(),
@@ -189,6 +199,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     downloadMidiFile: vi.fn(),
     commitRecordedControllers: vi.fn(),
     endRecordedControllerTake: vi.fn(() => Promise.resolve()),
+    takePendingOverdubPass: () => null,
     discardRecordedControllers: vi.fn(),
     planRecordedControllers: vi.fn(),
     isOverdubLanding: () => false,
@@ -234,6 +245,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     restoreGrooveAssignment: vi.fn(),
     restoreMidiClipData: vi.fn(),
     restoreMidiClipGlueState: vi.fn(),
+    getMidiClipNotesSnapshot: vi.fn(() => null),
     restoreMidiClipNotes: vi.fn(),
     restoreMidiClipSplitState: vi.fn(),
     serializeMidiStateForClips: vi.fn(),
@@ -347,6 +359,7 @@ describe('app main composition', () => {
     afterEach(async () => {
         releaseDesktopReset?.();
         releaseAppImport?.();
+        releaseAppFonts?.();
         await settlePendingStartup();
         expect(mocks.isExactMidiClipDataActionSnapshot).not.toHaveBeenCalled();
         vi.unstubAllEnvs();
@@ -624,6 +637,59 @@ describe('app main composition', () => {
             throw new Error('The log or the terminal render did not run');
         }
         expect(logOrder).toBeLessThan(terminalRenderOrder);
+    });
+
+    it('holds the first React render until the application fonts have loaded', async () => {
+        Reflect.set(window, 'sourdaw', {});
+        mocks.resolveAppComposition.mockReturnValue('application');
+        const fontGate = deferredGate();
+        mocks.loadAppFonts.mockReturnValueOnce(fontGate.promise);
+
+        const mainImport = import('../main');
+
+        await vi.waitFor(() => expect(mocks.loadAppFonts).toHaveBeenCalledOnce());
+        expect(mocks.render).not.toHaveBeenCalled();
+
+        fontGate.release();
+        await mainImport;
+        await vi.waitFor(() => expect(mocks.render).toHaveBeenCalled());
+        expectFirstPaintRendered();
+        await vi.waitFor(() =>
+            expect(
+                mocks.render.mock.calls.some(([element]) => isValidElement(element) && element.type === mocks.App)
+            ).toBe(true)
+        );
+    });
+
+    it('imports the application modules while the application fonts are still loading', async () => {
+        Reflect.set(window, 'sourdaw', {});
+        mocks.resolveAppComposition.mockReturnValue('application');
+        const fontGate = deferredGate();
+        releaseAppFonts = fontGate.release;
+        mocks.loadAppFonts.mockReturnValueOnce(fontGate.promise);
+
+        const mainImport = import('../main');
+
+        await vi.waitFor(() => expect(mocks.loadApp).toHaveBeenCalledOnce());
+        expect(mocks.render).not.toHaveBeenCalled();
+
+        fontGate.release();
+        await mainImport;
+        await vi.waitFor(() => expect(mocks.render).toHaveBeenCalled());
+        expectFirstPaintRendered();
+    });
+
+    it('still renders the first paint and logs when the application fonts fail to load', async () => {
+        Reflect.set(window, 'sourdaw', {});
+        mocks.resolveAppComposition.mockReturnValue('application');
+        const fontFailure = new Error('font face failed');
+        mocks.loadAppFonts.mockRejectedValueOnce(fontFailure);
+
+        await import('../main');
+
+        await vi.waitFor(() => expect(mocks.render).toHaveBeenCalled());
+        expectFirstPaintRendered();
+        expect(mocks.logError).toHaveBeenCalledWith(expect.objectContaining({ cause: fontFailure }));
     });
 
     it('renders only the fatal startup surface when a desktop document has no bridge', async () => {

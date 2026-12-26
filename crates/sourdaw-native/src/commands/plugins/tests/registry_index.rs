@@ -74,7 +74,7 @@ fn a_path_walked_under_two_roots_is_scanned_once() {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut user_candidates = Vec::new();
     let mut system_candidates = Vec::new();
-    let mut errors = Vec::new();
+    let mut errors = scanner::BoundedScanErrors::new(usize::MAX);
     let mut notices = Vec::new();
     let pinned_user = PinnedDirectory::open(&user_root).expect("user root opens");
     let pinned_system = PinnedDirectory::open(&system_root).expect("system root opens");

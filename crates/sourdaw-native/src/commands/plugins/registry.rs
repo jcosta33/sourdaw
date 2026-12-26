@@ -338,6 +338,49 @@ where
     ))
 }
 
+enum HitVetOutcome {
+    Vetted(VettedRegistryEntry),
+    NotAuthorized(ScanPathRefusal),
+    Quarantined(PluginCommandError),
+    FingerprintMismatch { authorized: PathBuf },
+}
+
+fn try_vet_registry_entry(
+    registry_store: &PluginRegistryStore,
+    scan_policy: &PluginScanPolicy,
+    entry: &PluginRegistryEntry,
+) -> HitVetOutcome {
+    let authorized = match authorize_plugin_file(scan_policy, Path::new(&entry.path), &entry.format)
+    {
+        Ok(authorized) => authorized,
+        Err(refusal) => return HitVetOutcome::NotAuthorized(refusal),
+    };
+
+    // A hit this process holds can predate the quarantine: the scan process
+    // writes it to the file after this one hydrated.
+    if let Err(quarantined) = refuse_if_quarantined(
+        registry_store,
+        &entry.name,
+        Path::new(&entry.path),
+        Some(&authorized),
+    ) {
+        return HitVetOutcome::Quarantined(quarantined);
+    }
+
+    let live = plugin_file_fingerprint(&authorized, &entry.format);
+    if let Some(fingerprint) = live.filter(|live| Some(*live) == entry.scanned_fingerprint) {
+        return HitVetOutcome::Vetted(VettedRegistryEntry {
+            entry: PluginRegistryEntry {
+                path: authorized.display().to_string(),
+                ..entry.clone()
+            },
+            fingerprint,
+        });
+    }
+
+    HitVetOutcome::FingerprintMismatch { authorized }
+}
+
 /// Vet a registry hit against the file it names before anything opens it.
 ///
 /// A registry entry is a claim a scan made about a file, possibly in another
@@ -351,7 +394,10 @@ where
 ///    refused ([`refuse_if_quarantined`]);
 /// 3. the file is fingerprinted, and a fingerprint equal to the one the entry
 ///    recorded loads with no further work;
-/// 4. anything else — a different file, a rewritten one, an entry nobody
+/// 4. when authorization or fingerprinting fails (not quarantine), the store
+///    gets one chance to adopt a newer row written by another process for the
+///    same key and re-vet that row once before giving up or rescanning;
+/// 5. anything else — a different file, a rewritten one, an entry nobody
 ///    fingerprinted — gets the same one bounded rescan a miss gets, through the
 ///    same per-key claim, so a refusal is recorded and the next load of the
 ///    same id answers from it instead of spawning again.
@@ -360,45 +406,53 @@ pub(crate) fn vet_registry_hit<Rescan>(
     registry_store: &PluginRegistryStore,
     scan_policy: &PluginScanPolicy,
     plugin_id: &str,
-    entry: PluginRegistryEntry,
+    mut entry: PluginRegistryEntry,
     rescan: Rescan,
 ) -> Resolution<Rescan>
 where
     Rescan: FnOnce(&str, &Path, &str, &str) -> Result<ScannedPlugin, RescanFailure>,
 {
-    let authorized = match authorize_plugin_file(scan_policy, Path::new(&entry.path), &entry.format)
-    {
-        Ok(authorized) => authorized,
-        Err(refusal) => {
+    let stale_path = entry.path.clone();
+    let mut adopted_in_registry = false;
+    let mut outcome = try_vet_registry_entry(registry_store, scan_policy, &entry);
+    if matches!(
+        outcome,
+        HitVetOutcome::NotAuthorized(_) | HitVetOutcome::FingerprintMismatch { .. }
+    ) {
+        registry_store.adopt_entry_written_elsewhere(plugin_registry, scan_policy, plugin_id);
+        let candidate_changed = |candidate: &PluginRegistryEntry| {
+            candidate.path != entry.path
+                || candidate.scanned_fingerprint != entry.scanned_fingerprint
+        };
+        let adopted =
+            match read_registry_entry(plugin_registry, plugin_id).filter(candidate_changed) {
+                Some(adopted) => {
+                    adopted_in_registry = true;
+                    Some(adopted)
+                }
+                None => registry_store
+                    .last_known_entry(plugin_id)
+                    .map(|last_known| last_known.as_registry_entry())
+                    .filter(candidate_changed),
+            };
+        if let Some(adopted) = adopted {
+            entry = adopted;
+            outcome = try_vet_registry_entry(registry_store, scan_policy, &entry);
+        }
+    }
+
+    let authorized = match outcome {
+        HitVetOutcome::Vetted(vetted) => return Resolution::settled(Ok(vetted)),
+        HitVetOutcome::NotAuthorized(refusal) => {
             return Resolution::settled(Err(PluginCommandError::NotAuthorized {
                 name: entry.name,
                 path: entry.path,
                 refusal,
             }));
         }
+        HitVetOutcome::Quarantined(quarantined) => return Resolution::settled(Err(quarantined)),
+        HitVetOutcome::FingerprintMismatch { authorized } => authorized,
     };
-
-    // A hit this process holds can predate the quarantine: the scan process
-    // writes it to the file after this one hydrated.
-    if let Err(quarantined) = refuse_if_quarantined(
-        registry_store,
-        &entry.name,
-        Path::new(&entry.path),
-        Some(&authorized),
-    ) {
-        return Resolution::settled(Err(quarantined));
-    }
-
-    let live = plugin_file_fingerprint(&authorized, &entry.format);
-    if let Some(fingerprint) = live.filter(|live| Some(*live) == entry.scanned_fingerprint) {
-        return Resolution::settled(Ok(VettedRegistryEntry {
-            entry: PluginRegistryEntry {
-                path: authorized.display().to_string(),
-                ..entry
-            },
-            fingerprint,
-        }));
-    }
 
     let attempt = match registry_store.claim_rescan(plugin_id) {
         RescanClaim::Granted(attempt) => attempt,
@@ -427,7 +481,11 @@ where
             format: &entry.format,
             name: &entry.name,
             last_known_descriptor_id: &entry.descriptor_id,
-            replaces_rows_at: Some(&entry.path),
+            replaces_rows_at: Some(if adopted_in_registry {
+                entry.path.as_str()
+            } else {
+                stale_path.as_str()
+            }),
         },
         |reason| PluginCommandError::ChangedSinceScanned {
             name: entry.name.clone(),

@@ -1,8 +1,8 @@
 use super::plugin_error::PluginCommandError;
 use super::scan_budget::{
     covers_a_whole_candidate, retain_first_candidate_per_path, retain_first_plugin_per_identity,
-    scanned_path_key, ScanBudget, ScanFingerprints, MAX_SCAN_CANDIDATES, MAX_SCAN_ROOTS,
-    PLUGIN_SCAN_PERMIT, PRODUCTION_SCAN_BUDGET,
+    scanned_path_key, ScanBudget, ScanFingerprints, MAX_SCAN_CANDIDATES, MAX_SCAN_REQUEST_PATHS,
+    MAX_SCAN_ROOTS, PLUGIN_SCAN_PERMIT, PRODUCTION_SCAN_BUDGET,
 };
 use super::scan_registry::{
     apply_instance_scan_result, bind_scan_candidate, hydrate_plugin_registry,
@@ -158,6 +158,9 @@ pub(crate) async fn scan_plugins_with_backend(
         + Send
         + 'static,
 ) -> Result<ScanResult, PluginCommandError> {
+    if paths.len() > MAX_SCAN_REQUEST_PATHS {
+        return Err(PluginCommandError::TooManyScanPaths { count: paths.len() });
+    }
     let permit = PLUGIN_SCAN_PERMIT
         .try_acquire()
         .map_err(|_| PluginCommandError::ScanInProgress)?;
@@ -174,11 +177,13 @@ pub(crate) async fn scan_plugins_with_backend(
     let (plugins, fingerprints, errors, notices, scanned_paths, scan_complete, authorized_paths) =
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
+            let mut reported_errors = CandidateErrors::default();
             // Authorization is filesystem work — an existence check, a symlink
             // check per path component, and `canonicalize` — on paths a caller
             // supplied, so it belongs on the blocking pool beside the walk it
             // gates rather than on the async runtime's thread.
-            let (scan_roots, mut scan_errors) = authorize_scan_roots(&scan_policy, requested_paths);
+            let (scan_roots, mut scan_errors) =
+                authorize_scan_roots(&scan_policy, requested_paths, &mut reported_errors);
             let authorized_paths: Vec<PathBuf> = scan_roots
                 .iter()
                 .map(|root| root.path().to_path_buf())
@@ -186,20 +191,15 @@ pub(crate) async fn scan_plugins_with_backend(
             let mut candidates = Vec::new();
             let mut notices = Vec::new();
             let mut scan_complete = true;
-            let mut reported_errors = CandidateErrors::default();
             for root in scan_roots {
                 let root_begins_at = candidates.len();
-                let mut walk_errors = Vec::new();
                 let root_completed = scanner::scan_directory_bounded(
                     &root,
                     &mut candidates,
-                    &mut walk_errors,
+                    reported_errors.walk_errors_mut(),
                     &mut notices,
                     (MAX_SCAN_CANDIDATES, deadline),
                 );
-                for row in walk_errors {
-                    reported_errors.record_walk_row(row);
-                }
                 // Sorted within the root and never across roots. Directory order
                 // is whatever the filesystem hands back, so a root has to be
                 // sorted to scan the same way twice; the roots themselves are
@@ -483,23 +483,28 @@ pub async fn get_default_plugin_paths() -> Result<Vec<String>, String> {
 pub(crate) fn prepare_authorized_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
+    reported_errors: &mut CandidateErrors,
 ) -> (Vec<(PathBuf, AuthorizedScanRoot)>, Vec<String>) {
     let mut ranked = Vec::new();
     let mut already_authorized = HashSet::new();
-    let mut errors = Vec::new();
+    let mut limit_errors = Vec::new();
 
-    for path in requested {
+    if requested.len() > MAX_SCAN_REQUEST_PATHS {
+        limit_errors.push(format!(
+            "Plugin scan request path limit exceeded: only the first {MAX_SCAN_REQUEST_PATHS} requested paths are considered"
+        ));
+    }
+
+    for path in requested.into_iter().take(MAX_SCAN_REQUEST_PATHS) {
         let authorized = match policy.authorize_scan_root_with_identity(&path) {
             Ok(authorized) => authorized,
             Err(ScanRootOpenError::Policy(error)) => {
-                errors.push(error.to_string());
+                reported_errors.push(|| error.to_string());
                 continue;
             }
             Err(ScanRootOpenError::Pin(refusal)) => {
-                errors.push(format!(
-                    "Cannot open plugin scan path {}: {refusal}",
-                    path.display()
-                ));
+                reported_errors
+                    .push(|| format!("Cannot open plugin scan path {}: {refusal}", path.display()));
                 continue;
             }
         };
@@ -510,18 +515,19 @@ pub(crate) fn prepare_authorized_scan_roots(
     // Ranked before the limit applies, so the folders dropped are the
     // lowest-ranked ones, never the platform's own ahead of a user's.
     ranked.sort_by_key(|(_, root)| policy.root_rank(&root.canonical).unwrap_or(usize::MAX));
-    (ranked, errors)
+    (ranked, limit_errors)
 }
 
 pub(crate) fn open_authorized_scan_roots(
     policy: &PluginScanPolicy,
     ranked: Vec<(PathBuf, AuthorizedScanRoot)>,
-    errors: &mut Vec<String>,
+    limit_errors: &mut Vec<String>,
+    reported_errors: &mut CandidateErrors,
 ) -> Vec<PinnedDirectory> {
     let mut authorized = Vec::new();
     for (path, root) in ranked {
         if authorized.len() == MAX_SCAN_ROOTS {
-            errors.push(format!(
+            limit_errors.push(format!(
                 "Plugin scan path limit exceeded: only the first {MAX_SCAN_ROOTS} folders are scanned"
             ));
             break;
@@ -541,15 +547,13 @@ pub(crate) fn open_authorized_scan_roots(
             Ok(pinned) => pinned,
             Err(PinRefusal::NotFound | PinRefusal::NotADirectory) => {
                 if !policy.is_platform_default_root(&root.canonical) {
-                    errors.push(format!("Not a directory: {}", path.display()));
+                    reported_errors.push(|| format!("Not a directory: {}", path.display()));
                 }
                 continue;
             }
             Err(refusal) => {
-                errors.push(format!(
-                    "Cannot open plugin scan path {}: {refusal}",
-                    path.display()
-                ));
+                reported_errors
+                    .push(|| format!("Cannot open plugin scan path {}: {refusal}", path.display()));
                 continue;
             }
         };
@@ -561,10 +565,12 @@ pub(crate) fn open_authorized_scan_roots(
 pub(crate) fn authorize_scan_roots(
     policy: &PluginScanPolicy,
     requested: Vec<PathBuf>,
+    reported_errors: &mut CandidateErrors,
 ) -> (Vec<PinnedDirectory>, Vec<String>) {
-    let (ranked, mut errors) = prepare_authorized_scan_roots(policy, requested);
-    let authorized = open_authorized_scan_roots(policy, ranked, &mut errors);
-    (authorized, errors)
+    let (ranked, mut limit_errors) =
+        prepare_authorized_scan_roots(policy, requested, reported_errors);
+    let authorized = open_authorized_scan_roots(policy, ranked, &mut limit_errors, reported_errors);
+    (authorized, limit_errors)
 }
 
 /// Whether the production scan policy would authorize `path` as a scan root.

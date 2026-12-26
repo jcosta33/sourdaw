@@ -3,8 +3,7 @@ import { type ReactElement, useId, useRef, useState } from 'react';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
@@ -28,6 +27,15 @@ import { copySelectedClip } from '../../useCases/clipboard/copySelectedClip';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { selectClip } from '../../useCases/clipSelection/selectClip';
 import { exportMidiClip } from '../../useCases/exportMidiClip';
+
+/** A clip with no colour of its own is stored as `''`, which paints nothing, so that chip names its paint. */
+const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
+    value: color,
+    label: color || 'Default color',
+    paint: color ? undefined : 'var(--color-muted)',
+}));
+
+const readClipColor = (clip: { color: string } | undefined): string | undefined => clip?.color;
 
 type ClipContextMenuProps = {
     x: number;
@@ -57,6 +65,11 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
 
     const act = (fn: () => void) => () => {
         fn();
+        onClose();
+    };
+
+    const setClipColor = (color: string): void => {
+        void executeUserAppAction({ type: 'setClipColor', payload: { clipId, color } });
         onClose();
     };
 
@@ -156,7 +169,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 Detect Key
             </DawMenuButton>
             <DawMenuSeparator className="border-border/50" />
-            <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
+            <DawMenuMutedRow tone="strong">
                 <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
                 AI
             </DawMenuMutedRow>
@@ -283,7 +296,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 Export as MIDI…
             </DawMenuButton>
             <DawMenuSeparator className="border-border/50" />
-            <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
+            <DawMenuMutedRow tone="strong">
                 <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
                 AI
             </DawMenuMutedRow>
@@ -507,22 +520,9 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                     <DawMenuSeparator className="border-border/50" />
 
                     <DawMenuMutedRow>Color</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-3 py-1">
-                        {CLIP_COLOR_OPTIONS.map((color) => (
-                            <DawSwatchButton
-                                key={color || 'default'}
-                                color={color || 'var(--color-muted)'}
-                                active={clip?.color === color}
-                                onClick={act(() => {
-                                    void executeUserAppAction({
-                                        type: 'setClipColor',
-                                        payload: { clipId, color },
-                                    });
-                                })}
-                                aria-label={color || 'Default color'}
-                            />
-                        ))}
-                    </Row>
+                    <div className="px-3 pt-1 pb-1.5">
+                        <DawSwatchRow colors={CLIP_SWATCHES} value={readClipColor(clip)} onChange={setClipColor} />
+                    </div>
 
                     <DawMenuSeparator className="border-border/50" />
 

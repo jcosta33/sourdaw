@@ -22,6 +22,10 @@ pub(crate) const MAX_SCAN_CANDIDATES: usize = 256;
 /// folder level, so this bounds the descriptors a request can make the scan
 /// hold at once.
 pub(crate) const MAX_SCAN_ROOTS: usize = 32;
+/// How many paths a single scan request may name. Comfortably covers the
+/// platform default roots plus `MAX_PLUGIN_FOLDER_GRANTS` (64) with headroom,
+/// while bounding per-request allocation and authorization probes.
+pub(crate) const MAX_SCAN_REQUEST_PATHS: usize = 128;
 
 /// The most bytes of one candidate's helper failure text a scan reports.
 ///

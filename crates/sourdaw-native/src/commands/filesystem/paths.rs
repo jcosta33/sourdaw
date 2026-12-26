@@ -48,7 +48,28 @@ pub(crate) fn resolve_existing_directory_path(path: &str) -> Result<PathBuf, Fil
     Ok(canonical)
 }
 
-/// Staging names belong only to the export registry, even under a recursive user grant.
+pub(crate) fn native_stage_path(target: &Path, token: &str) -> Option<PathBuf> {
+    let name = target.file_name()?.to_str()?;
+    Some(target.with_file_name(format!(".{name}.sourdaw-export-{token}.tmp")))
+}
+
+pub(crate) fn open_stage_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000);
+    }
+    options.open(path)
+}
+
+/// Staging names belong to native export and recording, even under a recursive user grant.
 /// Ordinary writers must refuse them before creation as well as after canonicalisation;
 /// otherwise a second atomic write can replace the file that a token later commits.
 pub(crate) fn refuse_export_staging_path(path: &Path) -> Result<(), FileRefusal> {

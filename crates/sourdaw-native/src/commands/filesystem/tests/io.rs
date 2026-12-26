@@ -133,6 +133,48 @@ fn a_successful_replace_can_create_a_missing_destination() {
     );
 }
 
+#[test]
+fn recording_stage_cleans_failures_and_preserves_substitution() {
+    let dir = TempExportDir::create("recording-stage");
+    let target = dir.path("recording.wav");
+    let path = target.to_str().unwrap();
+    let checked = new_recording_destination(path).unwrap();
+    let error = publish_new_recording(path, &checked, |mut file| {
+        file.write_all(b"partial").unwrap();
+        Err("injected write failure".into())
+    })
+    .unwrap_err();
+    assert_eq!(error, "injected write failure");
+    assert!(!target.exists());
+    assert!(temp_file_residue(&dir.root).is_empty());
+
+    let error = publish_new_recording(path, &checked, |mut file| {
+        file.write_all(b"staged").unwrap();
+        std::fs::write(&target, b"other").unwrap();
+        Ok(())
+    })
+    .unwrap_err();
+    assert_eq!(error, "Recording destination already exists");
+    assert_eq!(std::fs::read(&target).unwrap(), b"other");
+    assert!(temp_file_residue(&dir.root).is_empty());
+    std::fs::remove_file(&target).unwrap();
+
+    let error = publish_new_recording(path, &checked, |mut file| {
+        file.write_all(b"owned").unwrap();
+        let stage = temp_file_residue(&dir.root).pop().unwrap();
+        std::fs::remove_file(&stage).unwrap();
+        std::fs::write(stage, b"foreign").unwrap();
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(error.contains("Recording stage identity changed"));
+    assert!(error.contains("cleanup failed"));
+    assert!(!target.exists());
+    let residue = temp_file_residue(&dir.root);
+    assert_eq!(residue.len(), 1);
+    assert_eq!(std::fs::read(&residue[0]).unwrap(), b"foreign");
+}
+
 /// End to end through the command the renderer calls for every byte
 /// export: an existing destination is replaced, and one whose directory
 /// does not exist yet is still created.

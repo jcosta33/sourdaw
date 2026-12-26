@@ -15,7 +15,6 @@ const expectedByFlag = {
         'quantizeTransients',
         'stripSilence',
         'extractGroove',
-        'createVcaGroup',
         'addDevice',
         'addSend',
         'addSidechainRoute',
@@ -51,6 +50,7 @@ const expectedByFlag = {
         'addTimeSignatureChange',
         'removeTimeSignatureChange',
         'setProductionBrief',
+        'setProjectTuning',
         'insertTime',
         'deleteTime',
         'duplicateTimeRange',
@@ -73,6 +73,7 @@ const expectedByFlag = {
         'setDeviceState',
         'setExternalPluginState',
         'setProductionBrief',
+        'setProjectTuning',
     ],
     sourceMutation: ['commitPitchEdit', 'normalizeClip', 'reverseClip', 'enableWarping', 'setClipWarpState'],
     externalEffect: [

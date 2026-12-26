@@ -199,6 +199,7 @@ fn a_registration_refused_after_the_move_hands_the_runtime_back() {
             parameters: &[],
             has_gui: false,
             chain_kind: DeviceKind::Effect,
+            latency_frames: 0,
             load_resolution: &VettedRegistryEntry::fixture(),
             reload_receipt: None,
             loading_document: None,
@@ -253,6 +254,7 @@ fn registering_a_latent_plugin_publishes_its_declared_latency_with_a_dry_delay()
     let mut wrapper =
         ClapWrapper::new_engine_owned_command_fixture("Latent Fixture", Vec::new(), false);
     wrapper.set_engine_owned_command_fixture_latency_samples(512);
+    let latency_frames = wrapper.latency_samples() as usize;
     let runtime: HostedRuntime = wrapper.into();
 
     let registration = register_runtime_with_engine(
@@ -265,6 +267,7 @@ fn registering_a_latent_plugin_publishes_its_declared_latency_with_a_dry_delay()
             parameters: &[],
             has_gui: false,
             chain_kind: DeviceKind::Effect,
+            latency_frames,
             load_resolution: &VettedRegistryEntry::fixture(),
             reload_receipt: None,
             loading_document: None,

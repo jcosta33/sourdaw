@@ -1,76 +1,76 @@
 import { type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 
-type MechanicalSwitchProps = {
+type MechanicalSwitchProps = ClosedProps<{
     checked: boolean;
     onChange: (checked: boolean) => void;
-    className?: string;
     label?: string;
     size?: 'sm' | 'md' | 'lg';
-};
+}>;
+
+/** Each size's track, the cap where it is on, how far it slides down off, and the bulb it uncovers below. */
+const SIZES = {
+    sm: {
+        track: 'w-4 h-7',
+        cap: 'h-4 top-1',
+        off: 'translate-y-[5px]',
+        bulb: 'before:left-1.5 before:top-[22px]',
+    },
+    md: {
+        track: 'w-6 h-10',
+        cap: 'h-6 top-1.5',
+        off: 'translate-y-2',
+        bulb: 'before:left-2.5 before:top-[33px]',
+    },
+    lg: {
+        track: 'w-8 h-12',
+        cap: 'h-[29px] top-1.5',
+        off: 'translate-y-[11px]',
+        bulb: 'before:left-3.5 before:top-[39px]',
+    },
+} as const;
 
 /**
  * MechanicalSwitch
  *
- * A tactile rocker switch component for binary states.
- * Uses strict Layer 1 elevation tokens and gradient trickery to simulate
- * a physical switch pivoting on an axis.
+ * A copper cap lying in a recess. On, it sits up and uncovers a lit bulb below it; off, it covers the bulb.
  */
-export function MechanicalSwitch({
-    checked,
-    onChange,
-    className,
-    label,
-    size = 'md',
-}: MechanicalSwitchProps): ReactElement {
-    const sizeConfig = {
-        sm: 'w-4 h-7',
-        md: 'w-6 h-10',
-        lg: 'w-8 h-12',
-    };
+export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: MechanicalSwitchProps): ReactElement {
+    const { track, cap, off, bulb } = SIZES[size];
 
     return (
-        <div className={cn('flex flex-col items-center gap-1.5', className)}>
+        <div className="flex flex-col items-center gap-1.5">
             <button
                 type="button"
                 role="switch"
                 aria-checked={checked}
                 onClick={() => onChange(!checked)}
                 className={cn(
-                    'relative overflow-hidden rounded-[3px] border border-white/5 bg-black shadow-[inset_0_2px_4px_rgba(0,0,0,0.6)]',
-                    'focus:outline-none focus-visible:ring-1 focus-visible:ring-border-focus transition-all duration-75 group',
-                    sizeConfig[size]
+                    'relative overflow-hidden rounded-md daw-recess bg-switch-floor',
+                    // Painted before the cap, so the cap covers it until it has moved up.
+                    checked && ['before:absolute before:size-1 before:rounded-full before:daw-bulb', bulb],
+                    // Forced colours drop the recess. An outline of its own leaves the focus outline free.
+                    'forced-colors:after:absolute forced-colors:after:inset-0 forced-colors:after:rounded-[inherit] forced-colors:after:border forced-colors:after:border-[CanvasText]',
+                    'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
+                    track
                 )}
             >
                 <div
                     className={cn(
-                        'absolute inset-[1px] rounded-[2px] transition-all duration-100 ease-in-out',
-                        'border border-black/50 bg-gradient-to-b from-surface-raised to-surface-base',
-                        checked
-                            ? 'translate-y-[-1px] shadow-[inset_0_4px_4px_rgba(0,0,0,0.8),inset_0_-1px_1px_rgba(255,255,255,0.1)]'
-                            : 'translate-y-[1px] shadow-[inset_0_1px_1px_rgba(255,255,255,0.1),inset_0_-4px_4px_rgba(0,0,0,0.8)]'
+                        // The cap's line lies across the way it slides.
+                        'daw-cap daw-cap-line-lying absolute inset-x-0.5 rounded-micro',
+                        'transition-transform duration-100 motion-reduce:transition-none',
+                        // Forced colours drop the gradients, so the line is drawn again as a fill.
+                        'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-1/2 forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
+                        cap,
+                        !checked && off
                     )}
-                >
-                    <div className="absolute top-1.5 w-full flex flex-col items-center gap-[2px] opacity-20">
-                        <div className="w-[40%] h-[1px] bg-white rounded-full" />
-                        <div className="w-[40%] h-[1px] bg-white rounded-full" />
-                    </div>
-                    <div className="absolute bottom-1.5 w-full flex flex-col items-center gap-[2px] opacity-20">
-                        <div className="w-[40%] h-[1px] bg-white rounded-full" />
-                        <div className="w-[40%] h-[1px] bg-white rounded-full" />
-                    </div>
-
-                    <div
-                        className={cn(
-                            'absolute top-[3px] left-1/2 -translate-x-1/2 w-1.5 h-0.5 rounded-full transition-colors duration-200',
-                            checked ? 'bg-state-danger drop-shadow-[0_0_2px_var(--color-state-danger)]' : 'bg-black/50'
-                        )}
-                    />
-                </div>
+                />
             </button>
             {label ? (
-                <span className="text-[9px] font-medium uppercase tracking-[0.14em] text-text-secondary">{label}</span>
+                <span className="text-[11px] leading-[13.5px] font-medium uppercase text-text-secondary">{label}</span>
             ) : null}
         </div>
     );

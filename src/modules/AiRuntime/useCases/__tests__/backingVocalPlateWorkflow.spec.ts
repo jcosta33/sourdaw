@@ -972,6 +972,8 @@ describe('backing-vocal plate workflow', () => {
             )
         );
         vi.stubGlobal('fetch', runtimeMocks.fetch);
+        // generateIR() in convolution reverb helpers uses `new AudioBuffer(...)`; jsdom omits it.
+        vi.stubGlobal('AudioBuffer', MockAudioBuffer);
         // jsdom has no navigator.locks; the durable batch-receipt checkpoint the
         // render retry proof depends on is written under that lock.
         vi.stubGlobal('navigator', {
@@ -1024,7 +1026,7 @@ describe('backing-vocal plate workflow', () => {
         addDevice(backingHigh, 'device-bgv-high-eq', 'builtin-eq', 'Backing High EQ');
         addDevice(backingHigh, 'device-bgv-high-reverb', 'builtin-reverb', 'Backing High Room');
         const backingLow = createTrack('track-bgv-low', 'Backing Vocal Low');
-        addDevice(backingLow, 'device-bgv-low-reverb', 'proof-chamber', 'Backing Low Chamber');
+        addDevice(backingLow, 'device-bgv-low-reverb', 'builtin-convolution-reverb', 'Backing Low Chamber');
         addDevice(backingLow, 'device-bgv-low-delay', 'builtin-delay', 'Backing Low Delay');
         const spokenWord = createTrack('track-spoken-word', 'Spoken Word');
         addDevice(spokenWord, 'device-spoken-reverb', 'builtin-reverb', 'Spoken Room');
@@ -2026,7 +2028,7 @@ describe('backing-vocal plate workflow', () => {
         );
         expect(confirmation.actionLabels).toEqual([
             'Remove device "Backing High Room" (device-bgv-high-reverb, builtin-reverb) from "Backing Vocal High" (track-bgv-high)',
-            'Remove device "Backing Low Chamber" (device-bgv-low-reverb, proof-chamber) from "Backing Vocal Low" (track-bgv-low)',
+            'Remove device "Backing Low Chamber" (device-bgv-low-reverb, builtin-convolution-reverb) from "Backing Vocal Low" (track-bgv-low)',
             `Create bus "Backing Vocal Plate" (${busId})`,
             `Insert "Filter" (${filterDeviceId}, builtin-filter) on "Backing Vocal Plate" (${busId}) at the end of the chain`,
             `Set "Backing Vocal Plate" (${busId}) device "Filter" (${filterDeviceId}, builtin-filter) parameter "Type" (filter-type) from "Lowpass" (0) to "Highpass" (1)`,

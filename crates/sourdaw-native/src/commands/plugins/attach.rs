@@ -19,6 +19,7 @@ use crate::state::PluginInstanceData;
 use daw_engine::timeline::DeviceKind;
 use daw_engine::CommandError;
 use daw_plugin_host::signal_pending_editor_resize;
+use daw_plugin_host::HostedPluginRuntime;
 use daw_plugin_host::HostedRuntime;
 use daw_plugin_host::PluginParameter;
 use std::sync::Arc;
@@ -192,11 +193,17 @@ impl AttachPass {
         eprintln!("[Plugin] instance '{instance_id}' could not attach to the engine: {reason}");
     }
 
-    /// Settle what one attach hold did, with the engine lock free: install
-    /// each taken instance's host-request wake, park each refused one again.
-    /// Each lease ends with its own instance's settle, so the wait an install
-    /// makes on the instance stays under that instance's lease.
+    /// Settle what one attach hold did, with the engine lock free.
+    ///
+    /// Phase 1 records each taken instance, parks each refused one again, and
+    /// drops every lifecycle lease in the chunk so no lease is held across
+    /// another instance's wake wait. Phase 2 installs each taken instance's
+    /// host-request wake outside all lifecycle leases; a wake install racing a
+    /// concurrent unload is refused cleanly by `SharedHostedPlugin`'s lifecycle
+    /// gate.
     pub(crate) fn settle(&mut self, state: &AppState, attempts: Vec<AttachAttempt>) {
+        let mut wakes_to_install = Vec::with_capacity(attempts.len());
+
         for AttachAttempt {
             instance_id,
             lease,
@@ -206,7 +213,7 @@ impl AttachPass {
         {
             match outcome {
                 Ok(registration) => {
-                    install_host_request_wake(&instance_id, &registration.runtime);
+                    wakes_to_install.push((instance_id.clone(), registration.runtime));
                     self.attached.push(AttachedPlugin {
                         instance_id,
                         engine_plugin_id: registration.engine_plugin_id,
@@ -224,6 +231,10 @@ impl AttachPass {
                 }
             }
             drop(lease);
+        }
+
+        for (instance_id, runtime) in wakes_to_install {
+            install_host_request_wake(&instance_id, &runtime);
         }
     }
 
@@ -308,12 +319,13 @@ impl DormantRecord {
         }
     }
 
-    pub(crate) fn registered(&self) -> RegisteredPlugin<'_> {
+    pub(crate) fn registered(&self, latency_frames: usize) -> RegisteredPlugin<'_> {
         RegisteredPlugin {
             name: &self.name,
             parameters: &self.parameters,
             has_gui: self.has_gui,
             chain_kind: self.chain_kind,
+            latency_frames,
             load_resolution: &self.load_resolution,
             reload_receipt: self.reload_receipt.as_ref(),
             loading_document: None,
@@ -327,6 +339,7 @@ pub(crate) struct TakenDormant {
     pub(crate) instance_id: String,
     pub(crate) lease: PluginLifecycleLease,
     pub(crate) runtime: HostedRuntime,
+    pub(crate) latency_frames: usize,
     pub(crate) record: DormantRecord,
 }
 
@@ -381,8 +394,9 @@ pub(crate) fn take_dormant_chunk(
 /// lifecycle gate (every lease was taken before it), and no wait on the
 /// instance (the host-request wake is installed in [`AttachPass::settle`]).
 /// Its only work is the registration of runtimes already built and activated
-/// (`register_runtime_with_engine`: a latency read on a runtime this pass
-/// owns alone, the record insert under `engine_plugins`, two pushes).
+/// (`register_runtime_with_engine`: the record insert under `engine_plugins`
+/// and two pushes), with latency already read in [`take_dormant_for_attach`]
+/// before taking `state.engine`, leaving this hold free of plugin vendor calls.
 ///
 /// Everything else that takes this lock is control-side and pushes or reads
 /// through the handle: the graph batch (`apply_live_batch`), this pass and
@@ -429,11 +443,17 @@ pub(crate) fn attach_under_one_hold(
         instance_id,
         lease,
         runtime,
+        latency_frames,
         record,
     } in taken
     {
-        let outcome =
-            register_runtime_with_engine(engine, state, &instance_id, runtime, record.registered());
+        let outcome = register_runtime_with_engine(
+            engine,
+            state,
+            &instance_id,
+            runtime,
+            record.registered(latency_frames),
+        );
         attempts.push(AttachAttempt {
             instance_id,
             lease,
@@ -489,12 +509,18 @@ pub(crate) fn take_dormant_for_attach(
     // audio thread or an engine-side control call into the plugin beside it.
     // The instance stays dormant for the next batch instead.
     match Arc::try_unwrap(plugin) {
-        Ok(owner) => Ok(Some(TakenDormant {
-            instance_id: instance_id.to_string(),
-            lease,
-            runtime: owner.into_inner(),
-            record,
-        })),
+        Ok(owner) => {
+            let runtime = owner.into_inner();
+            let latency_frames =
+                <HostedRuntime as HostedPluginRuntime>::latency_samples(&runtime) as usize;
+            Ok(Some(TakenDormant {
+                instance_id: instance_id.to_string(),
+                lease,
+                runtime,
+                latency_frames,
+                record,
+            }))
+        }
         Err(plugin) => {
             let refused = Arc::downgrade(&plugin);
             park_dormant_plugin(state, instance_id, record.parked_as(plugin));

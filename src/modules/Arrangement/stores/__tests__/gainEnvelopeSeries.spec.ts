@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { getGainAtBeat } from '../../useCases';
+import { getGainAtBeat } from '../../useCases/clipGainEnvelope/getGainAtBeat';
 import { sampleGainEnvelopePoints } from '../../useCases/clipGainEnvelope/sampleGainEnvelopePoints';
 import {
     __resetGainEnvelopesForTest,

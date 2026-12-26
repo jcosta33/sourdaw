@@ -236,8 +236,31 @@ describe('saved audio collection race', () => {
         ] = await Promise.all([
             import('#/modules/AudioEngine/useCases'),
             import('#/modules/Arrangement/useCases'),
-            import('#/modules/Project/useCases'),
-            import('#/modules/Project/stores'),
+            Promise.all([
+                import('../collectDurableOwnedAudioBufferIds'),
+                import('../../../getDurableProjectOwnerId'),
+                import('../../getProjectSnapshotKey'),
+                import('../../newProject'),
+                import('../../saveProject/saveProject'),
+                import('../../projectIdentityTransitionDependencies'),
+            ]).then(
+                ([
+                    { collectDurableOwnedAudioBufferIds },
+                    { getDurableProjectOwnerId },
+                    { getProjectSnapshotKey },
+                    { newProject },
+                    { saveProject },
+                    { setProjectIdentityTransitionDependencies },
+                ]) => ({
+                    collectDurableOwnedAudioBufferIds,
+                    getDurableProjectOwnerId,
+                    getProjectSnapshotKey,
+                    newProject,
+                    saveProject,
+                    setProjectIdentityTransitionDependencies,
+                })
+            ),
+            import('../../../../stores/projectStore'),
             import('#/modules/Arrangement/stores'),
             import('#/modules/CrdtDocument/useCases'),
             import('../../helpers/resetModuleStoresToDefault'),

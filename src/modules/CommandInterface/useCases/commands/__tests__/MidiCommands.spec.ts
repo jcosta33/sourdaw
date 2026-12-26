@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { defaultPianoRollGridState, pianoRollGridStore } from '#/modules/MIDI/stores';
 
 import { midiCommands } from '../MidiCommands';
 
@@ -30,6 +31,7 @@ function runAction(id: string): void {
 describe('midiCommands', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
+        pianoRollGridStore.set(defaultPianoRollGridState);
         const { getSelectedClipIdOfType } = await import('../../selectionHelpers/getSelectedClipIdOfType');
         vi.mocked(getSelectedClipIdOfType).mockReturnValue('clip-1');
     });
@@ -48,12 +50,23 @@ describe('midiCommands', () => {
         ]);
     });
 
-    it('quantize-notes dispatches quantizeNotes with the selected clip and a quarter-beat grid', () => {
+    it('quantize-notes dispatches a 1/16 grid when no Snap has been chosen', () => {
         runAction('quantize-notes');
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'quantizeNotes',
-            payload: { clipId: 'clip-1', gridSize: 1 },
+            payload: { clipId: 'clip-1', gridSize: 0.25 },
+        });
+    });
+
+    it.each([0.5, 0.125])('quantize-notes dispatches the current Snap of %s beats', (gridSnap) => {
+        pianoRollGridStore.set({ gridSnap });
+
+        runAction('quantize-notes');
+
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'quantizeNotes',
+            payload: { clipId: 'clip-1', gridSize: gridSnap },
         });
     });
 

@@ -109,6 +109,9 @@ pub(crate) struct RegisteredPlugin<'a> {
     pub(crate) parameters: &'a [PluginParameter],
     pub(crate) has_gui: bool,
     pub(crate) chain_kind: DeviceKind,
+    /// Declared plugin latency read before taking `state.engine`, while the
+    /// caller still owned the runtime alone.
+    pub(crate) latency_frames: usize,
     pub(crate) load_resolution: &'a VettedRegistryEntry,
     pub(crate) reload_receipt: Option<&'a Arc<Mutex<HostedReloadReceipt>>>,
     pub(crate) loading_document: Option<&'a HostedPluginDocument>,
@@ -131,8 +134,9 @@ pub(crate) struct RegisteredPlugin<'a> {
 ///
 /// Called with the engine lock held, and takes `engine_plugins` under it, which
 /// is the load path's order and the only order any engine-then-map path here
-/// uses. Everything that has to wait on the instance itself is therefore the
-/// caller's, once that lock is gone: see [`install_host_request_wake`].
+/// uses. Everything that touches the plugin itself — including reading
+/// `latency_samples` — or has to wait on the instance is therefore the caller's
+/// responsibility with that lock free: see [`install_host_request_wake`].
 pub(crate) fn register_runtime_with_engine(
     engine: &mut daw_engine::EngineHandle,
     state: &AppState,
@@ -145,6 +149,7 @@ pub(crate) fn register_runtime_with_engine(
         parameters,
         has_gui,
         chain_kind,
+        latency_frames,
         load_resolution,
         reload_receipt,
         loading_document,
@@ -196,12 +201,6 @@ pub(crate) fn register_runtime_with_engine(
     // thread. Held on the record so the drain reaches it without the control
     // seam — see `EnginePluginInstanceData`.
     let parameter_events = AudioPlugin::parameter_event_queue(&runtime);
-
-    // Read while the runtime is still exclusively ours. Both formats define the
-    // figure only for an activated plugin, and the guard above proved that; once
-    // the runtime is shared, reaching it again waits on the control gate an open
-    // editor can hold.
-    let latency_frames = <HostedRuntime as HostedPluginRuntime>::latency_samples(&runtime) as usize;
 
     let shared_plugin = Arc::new(wrap_hosted_runtime(runtime, reload_receipt.cloned()));
     let current_document = match guard_loading_document(loading_document, state) {
@@ -265,12 +264,12 @@ pub(crate) fn register_runtime_with_engine(
     }
 
     drop(current_document);
-    // Past the registration, on the same control-thread visit that read the
-    // figure, and never before it: the command names an effect id, and the
-    // graph refuses one its table does not hold yet. A push that fails leaves
-    // the instance registered and sounding — uncompensated until the next
-    // latency change, which is a worse mix rather than a broken one, so it is
-    // reported and not unwound.
+    // Past the registration, using the figure the caller read before taking
+    // `state.engine`, and never before registration: the command names an
+    // effect id, and the graph refuses one its table does not hold yet. A push
+    // that fails leaves the instance registered and sounding — uncompensated
+    // until the next latency change, which is a worse mix rather than a broken
+    // one, so it is reported and not unwound.
     if let Err(error) = engine.set_effect_latency(id, latency_frames) {
         eprintln!("[Plugin] failed to publish latency for instance {instance_id}: {error}");
     }
@@ -302,9 +301,11 @@ pub(crate) fn register_runtime_with_engine(
 /// would park every graph batch, every transport update and the quit cascade
 /// behind a third party's editor code, so both callers install once their engine
 /// guard is out of scope — the way `unload_plugin_runtime` keeps its own control
-/// visit outside that lock. Waiting under the instance's own lifecycle gate is
-/// the point rather than a cost: what that gate holds off is another operation
-/// on this same instance.
+/// visit outside that lock. The single-instance load path installs under its
+/// own lifecycle lease; `AttachPass::settle` releases every chunk lease first
+/// so one instance's wake wait never blocks another instance's unload, and a
+/// wake install racing a concurrent unload is refused cleanly by
+/// `SharedHostedPlugin`'s lifecycle gate.
 ///
 /// A wake that could not be installed is reported and nothing else: the
 /// registration itself succeeded, and the plugin gets the answer a host with no

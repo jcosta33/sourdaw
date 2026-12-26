@@ -17,6 +17,8 @@ use daw_plugin_host::HostedRuntime;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+const TEST_ENGINE_SAMPLE_RATE: f64 = 48_000.0;
+
 /// A load the running engine refuses tears its runtime down holding nothing:
 /// not the engine lock, not the runtime gate, not the lifecycle lease.
 ///
@@ -655,5 +657,374 @@ fn the_attach_takes_no_more_instances_than_its_caller_reserved_room_for() {
         engine_plugins.len(),
         1,
         "and nothing else was handed over on the way"
+    );
+}
+
+/// Attaching a dormant plugin whose latency getter blocks must leave the
+/// engine lock free while the getter runs, yet still publish the declared
+/// latency and dry delay once the getter returns.
+#[test]
+fn an_attach_reads_plugin_latency_before_taking_the_engine_lock() {
+    let _gate_serial = serialize_against_exclusive_gate_holds();
+    let state = Arc::new(AppState::default());
+    let (engine, mut command_rx, _retired_adoption_rx) =
+        daw_engine::engine_handle_for_command_capture(64).unwrap();
+    *state.engine.lock().expect("the engine slot is free") = Some(engine);
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let block_once = Arc::new(Mutex::new(Some((entered_tx, release_rx))));
+    let engine_held_during_read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let mut wrapper =
+        ClapWrapper::new_engine_owned_command_fixture("Latent Attach", Vec::new(), false);
+    wrapper.set_engine_owned_command_fixture_latency_samples(512);
+    {
+        let observed_state = Arc::clone(&state);
+        let engine_held = Arc::clone(&engine_held_during_read);
+        let block_once = Arc::clone(&block_once);
+        wrapper.observe_engine_owned_command_fixture_latency_read(Box::new(move || {
+            if observed_state.engine.try_lock().is_err() {
+                engine_held.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            if let Some((entered_tx, release_rx)) =
+                block_once.lock().expect("block_once lock is free").take()
+            {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(std::time::Duration::from_secs(5));
+            }
+        }));
+    }
+
+    state
+        .plugins
+        .lock()
+        .expect("plugins lock should be available")
+        .insert(
+            "latent-attach".to_string(),
+            PluginInstanceData {
+                plugin: Arc::new(SharedHostedPlugin::new(HostedRuntime::from(wrapper))),
+                name: "Latent Attach".to_string(),
+                parameters: Vec::new(),
+                has_gui: false,
+                chain_kind: DeviceKind::Effect,
+                load_resolution: VettedRegistryEntry::fixture(),
+            },
+        );
+
+    let attach_state = Arc::clone(&state);
+    let attach_thread = std::thread::spawn(move || attach_dormant_plugins(&attach_state, 1));
+
+    entered_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("attach must enter latency_samples()");
+
+    {
+        let engine_guard = state
+            .engine
+            .try_lock()
+            .expect("state.engine must remain free while latency_samples() blocks");
+        let engine = engine_guard.as_ref().expect("the engine is running");
+        assert_eq!(f64::from(engine.sample_rate()), TEST_ENGINE_SAMPLE_RATE);
+    }
+
+    let _ = release_tx.send(());
+    let attached = attach_thread
+        .join()
+        .expect("attach thread must not panic")
+        .expect("the dormant instance must reach the engine");
+
+    let taken: Vec<&str> = attached
+        .iter()
+        .map(|plugin| plugin.instance_id.as_str())
+        .collect();
+    assert_eq!(taken, ["latent-attach"]);
+    assert!(
+        !engine_held_during_read.load(std::sync::atomic::Ordering::SeqCst),
+        "latency_samples() must never run while state.engine is held"
+    );
+
+    let mut published = Vec::new();
+    while let Ok(command) = command_rx.pop() {
+        if let daw_engine::scheduler::GraphCommand::SetEffectLatency {
+            effect_id,
+            latency_frames,
+            dry_delay,
+        } = command
+        {
+            published.push((effect_id, latency_frames, dry_delay.is_some()));
+        }
+    }
+    assert_eq!(
+        published.len(),
+        1,
+        "the attach must publish the plugin's declared latency once"
+    );
+    assert_eq!(published[0].1, 512);
+    assert!(
+        published[0].2,
+        "the published latency must carry a dry delay"
+    );
+}
+
+/// Loading a plugin into a running engine must read latency before taking
+/// the engine lock so no latency getter call ever runs under `state.engine`.
+#[test]
+fn a_load_into_a_running_engine_reads_plugin_latency_before_taking_the_engine_lock() {
+    let plugins = LoadFixtureRoot::create(
+        "a-load-into-a-running-engine-reads-plugin-latency-before-taking-the-engine-lock",
+    );
+    let state = Arc::new(AppState::default());
+    let (engine, mut command_rx, _retired_adoption_rx) =
+        daw_engine::engine_handle_for_command_capture(64).unwrap();
+    *state.engine.lock().expect("the engine slot is free") = Some(engine);
+    plugins.publish(&state, &[scanned("aaaa2222", "com.vendor.latent", "clap")]);
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let block_once = Arc::new(Mutex::new(Some((entered_tx, release_rx))));
+    let engine_held_during_read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let load_state = Arc::clone(&state);
+    let observed_state = Arc::clone(&state);
+    let observed_held = Arc::clone(&engine_held_during_read);
+    let observed_block = Arc::clone(&block_once);
+    let scan_policy = plugins.scan_policy();
+
+    let load_thread = std::thread::spawn(move || {
+        crate::block_on_test(load_plugin_with_backend(
+            PluginId("aaaa2222".to_string()),
+            PluginInstanceId("latent-load".to_string()),
+            &NoWindowHost,
+            &load_state,
+            scan_policy,
+            unexpected_rescan,
+            move |_backend, _path, _descriptor_id, sample_rate, _mode| {
+                let mut wrapper =
+                    ClapWrapper::new_engine_owned_command_fixture("Latent Load", Vec::new(), false);
+                wrapper.set_engine_owned_command_fixture_sample_rate(sample_rate);
+                wrapper.set_engine_owned_command_fixture_latency_samples(384);
+                let observed_state = Arc::clone(&observed_state);
+                let engine_held = Arc::clone(&observed_held);
+                let block_once = Arc::clone(&observed_block);
+                wrapper.observe_engine_owned_command_fixture_latency_read(Box::new(move || {
+                    if observed_state.engine.try_lock().is_err() {
+                        engine_held.store(true, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    if let Some((entered_tx, release_rx)) =
+                        block_once.lock().expect("block_once lock is free").take()
+                    {
+                        let _ = entered_tx.send(());
+                        let _ = release_rx.recv_timeout(std::time::Duration::from_secs(5));
+                    }
+                }));
+                Ok(HostedRuntime::from(wrapper))
+            },
+        ))
+    });
+
+    entered_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("load must enter latency_samples()");
+
+    {
+        let engine_guard = state
+            .engine
+            .try_lock()
+            .expect("state.engine must remain free while latency_samples() blocks");
+        let engine = engine_guard.as_ref().expect("the engine is running");
+        assert_eq!(f64::from(engine.sample_rate()), TEST_ENGINE_SAMPLE_RATE);
+    }
+
+    let _ = release_tx.send(());
+    let reply = load_thread
+        .join()
+        .expect("load thread must not panic")
+        .expect("the latent plugin must load into the running engine");
+
+    assert_eq!(reply.latency_samples, 384);
+    assert!(
+        !engine_held_during_read.load(std::sync::atomic::Ordering::SeqCst),
+        "latency_samples() must never run while state.engine is held"
+    );
+
+    let mut published = Vec::new();
+    while let Ok(command) = command_rx.pop() {
+        if let daw_engine::scheduler::GraphCommand::SetEffectLatency {
+            effect_id,
+            latency_frames,
+            dry_delay,
+        } = command
+        {
+            published.push((effect_id, latency_frames, dry_delay.is_some()));
+        }
+    }
+    assert_eq!(
+        published.len(),
+        1,
+        "the load must publish the plugin's declared latency once"
+    );
+    assert_eq!(published[0].1, 384);
+    assert!(
+        published[0].2,
+        "the published latency must carry a dry delay"
+    );
+}
+
+/// A chunk attach releases every instance's lifecycle lease before
+/// installing host-request wakes, so an unload of another instance in the
+/// same chunk does not wait behind an earlier instance's wake install.
+#[test]
+fn an_attach_chunk_releases_all_leases_before_installing_host_request_wakes() {
+    let _gate_serial = serialize_against_exclusive_gate_holds();
+    let state = Arc::new(AppState::default());
+    let (engine, mut command_rx, _retired_adoption_rx) =
+        daw_engine::engine_handle_for_command_capture(64).unwrap();
+    *state.engine.lock().expect("the engine slot is free") = Some(engine);
+
+    let (a_in_wake_tx, a_in_wake_rx) = std::sync::mpsc::channel();
+    let (release_a_tx, release_a_rx) = std::sync::mpsc::channel();
+    let release_a_rx = Arc::new(Mutex::new(release_a_rx));
+    let b_installs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c_installs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+    let mut wrapper_a = ClapWrapper::new_engine_owned_command_fixture("Chunk A", Vec::new(), false);
+    {
+        let a_in_wake_tx = a_in_wake_tx.clone();
+        let release_a_rx = Arc::clone(&release_a_rx);
+        wrapper_a.observe_engine_owned_command_fixture_notifier_install(Box::new(move || {
+            let _ = a_in_wake_tx.send(());
+            let _ = release_a_rx
+                .lock()
+                .expect("release_a_rx lock should not poison")
+                .recv();
+        }));
+    }
+
+    let mut wrapper_b = ClapWrapper::new_engine_owned_command_fixture("Chunk B", Vec::new(), false);
+    {
+        let b_installs = Arc::clone(&b_installs);
+        wrapper_b.observe_engine_owned_command_fixture_notifier_install(Box::new(move || {
+            b_installs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+    }
+
+    let mut wrapper_c = ClapWrapper::new_engine_owned_command_fixture("Chunk C", Vec::new(), false);
+    {
+        let c_installs = Arc::clone(&c_installs);
+        wrapper_c.observe_engine_owned_command_fixture_notifier_install(Box::new(move || {
+            c_installs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+    }
+
+    {
+        let mut plugins = state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available");
+        for (instance_id, name, wrapper) in [
+            ("chunk-a", "Chunk A", wrapper_a),
+            ("chunk-b", "Chunk B", wrapper_b),
+            ("chunk-c", "Chunk C", wrapper_c),
+        ] {
+            plugins.insert(
+                instance_id.to_string(),
+                PluginInstanceData {
+                    plugin: Arc::new(SharedHostedPlugin::new(HostedRuntime::from(wrapper))),
+                    name: name.to_string(),
+                    parameters: Vec::new(),
+                    has_gui: false,
+                    chain_kind: DeviceKind::Effect,
+                    load_resolution: VettedRegistryEntry::fixture(),
+                },
+            );
+        }
+    }
+
+    let attach_state = Arc::clone(&state);
+    let attach_thread = std::thread::spawn(move || attach_dormant_plugins(&attach_state, 3));
+
+    a_in_wake_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("chunk-a should enter install_host_request_wake");
+
+    let (unload_c_tx, unload_c_rx) = std::sync::mpsc::channel();
+    let unload_state = Arc::clone(&state);
+    let unload_thread = std::thread::spawn(move || {
+        let reply = crate::block_on_test(unload_plugin(
+            Some(PluginInstanceId("chunk-c".to_string())),
+            &NoWindowHost,
+            &unload_state,
+        ));
+        let _ = unload_c_tx.send(reply);
+    });
+
+    let unload_c = match unload_c_rx.recv_timeout(std::time::Duration::from_secs(2)) {
+        Ok(reply) => reply,
+        Err(error) => {
+            let _ = release_a_tx.send(());
+            let _ = unload_thread.join();
+            let _ = attach_thread.join();
+            panic!("chunk-c unload must not block while chunk-a installs its wake: {error}");
+        }
+    };
+
+    let _ = release_a_tx.send(());
+    unload_thread.join().expect("unload thread should finish");
+    let attached = attach_thread
+        .join()
+        .expect("attach thread should finish")
+        .expect("the dormant chunk must attach");
+
+    let reply = unload_c.expect("chunk-c unload should succeed");
+    assert_eq!(reply.unloaded_instance_ids, ["chunk-c"]);
+    assert!(
+        reply.errors.is_empty(),
+        "chunk-c unload should report no errors: {:?}",
+        reply.errors
+    );
+
+    let taken: Vec<&str> = attached
+        .iter()
+        .map(|plugin| plugin.instance_id.as_str())
+        .collect();
+    assert_eq!(taken, ["chunk-a", "chunk-b", "chunk-c"]);
+    assert_eq!(
+        b_installs.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "chunk-b should still have its host-request wake installed"
+    );
+    assert_eq!(
+        c_installs.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "chunk-c was unloaded before its wake install ran"
+    );
+
+    {
+        let engine_plugins = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock should be available");
+        assert!(engine_plugins.contains_key("chunk-a"));
+        assert!(engine_plugins.contains_key("chunk-b"));
+        assert!(!engine_plugins.contains_key("chunk-c"));
+    }
+    assert!(
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .is_empty(),
+        "no instance should remain parked in state.plugins"
+    );
+
+    // Drain the capture ring so unread `add_hosted_plugin` commands stop
+    // holding their `Arc<SharedHostedPlugin>` clones before the sweep.
+    while command_rx.pop().is_ok() {}
+    state.sweep_retired_engine_plugins(&NoWindowHost);
+    assert_eq!(
+        state.unreclaimed_retirement_count(),
+        0,
+        "settle must release its runtime clone so chunk-c is reclaimed"
     );
 }

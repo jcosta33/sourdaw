@@ -190,12 +190,19 @@ pub(crate) fn bounded_scan_error_text(text: &str) -> String {
     format!("{kept}{TRUNCATED_SCAN_ERROR_MARKER}")
 }
 
-/// The folder-walk and candidate failures one scan reports: each candidate's
-/// text bounded, the first [`MAX_REPORTED_CANDIDATE_ERRORS`] by name and the rest counted.
-#[derive(Default)]
+/// The folder-walk, authorization, and candidate failures one scan reports:
+/// each candidate's text bounded, the first [`MAX_REPORTED_CANDIDATE_ERRORS`]
+/// by name and the rest counted.
 pub(crate) struct CandidateErrors {
-    pub(crate) reported: Vec<String>,
-    pub(crate) omitted: usize,
+    pub(crate) errors: scanner::BoundedScanErrors,
+}
+
+impl Default for CandidateErrors {
+    fn default() -> Self {
+        Self {
+            errors: scanner::BoundedScanErrors::new(MAX_REPORTED_CANDIDATE_ERRORS),
+        }
+    }
 }
 
 impl CandidateErrors {
@@ -220,10 +227,10 @@ impl CandidateErrors {
         });
     }
 
-    /// A row the folder walk produced, already worded. It shares the candidate
-    /// cap so the user's one list has one limit and one closing summary.
-    pub(crate) fn record_walk_row(&mut self, row: String) {
-        self.push(|| row);
+    /// Shared walk error sink so walk rows stop allocating and formatting at
+    /// [`MAX_REPORTED_CANDIDATE_ERRORS`].
+    pub(crate) fn walk_errors_mut(&mut self) -> &mut scanner::BoundedScanErrors {
+        &mut self.errors
     }
 
     /// A candidate whose parent directory, entry identity, or bundle module
@@ -234,21 +241,18 @@ impl CandidateErrors {
 
     /// The row is built only when it will be reported.
     pub(crate) fn push(&mut self, row: impl FnOnce() -> String) {
-        if self.reported.len() >= MAX_REPORTED_CANDIDATE_ERRORS {
-            self.omitted += 1;
-            return;
-        }
-        self.reported.push(row());
+        self.errors.push(row);
     }
 
     /// The entries in report order, the omitted count last.
     pub(crate) fn into_entries(self) -> impl Iterator<Item = String> {
-        let summary = match self.omitted {
+        let (reported, omitted) = self.errors.into_parts();
+        let summary = match omitted {
             0 => None,
             1 => Some("1 more plugin scan error was not listed".to_string()),
             omitted => Some(format!("{omitted} more plugin scan errors were not listed")),
         };
-        self.reported.into_iter().chain(summary)
+        reported.into_iter().chain(summary)
     }
 }
 

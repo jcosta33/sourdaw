@@ -449,10 +449,16 @@ pub(crate) async fn build_offline_instances<'a>(
         if render.control().is_cancelled() {
             return Err(render.cancelled());
         }
-        let latency_frames = shared
+        let (latency_frames, re_read_due) = shared
             .with_control(OFFLINE_CONTROL_TIMEOUT, |plugin| {
                 Ok::<_, std::convert::Infallible>(AudioPlugin::set_state(plugin, &chunk).map(
-                    |()| <HostedRuntime as HostedPluginRuntime>::latency_samples(plugin) as usize,
+                    |()| {
+                        (
+                            <HostedRuntime as HostedPluginRuntime>::latency_samples(plugin)
+                                as usize,
+                            plugin.controller_re_read_pending(),
+                        )
+                    },
                 ))
             })
             .map_err(|reason| {
@@ -471,6 +477,38 @@ pub(crate) async fn build_offline_instances<'a>(
             })?;
         if let Some(last) = built.instances.last_mut() {
             last.latency_frames = latency_frames;
+        }
+        // A restore may change which controller drives which parameter, and
+        // nothing else visits an offline instance. The hop's deadline withdraws
+        // a call the UI thread has not started, so it never lands mid-export.
+        if re_read_due {
+            #[cfg(test)]
+            if let Some(before_re_read) = &seams.before_re_read {
+                before_re_read();
+            }
+            if render.control().is_cancelled() {
+                return Err(render.cancelled());
+            }
+            let re_read = shared
+                .control_visit()
+                .map_err(|refusal| refusal.to_string())
+                .and_then(|visit| {
+                    visit
+                        .on_ui_thread_within(
+                            ui,
+                            OFFLINE_CONTROL_TIMEOUT,
+                            OFFLINE_CONTROL_TIMEOUT,
+                            |plugin| plugin.re_read_controller(),
+                        )
+                        .map_err(|reason| reason.to_string())
+                });
+            if let Err(reason) = re_read {
+                eprintln!(
+                    "[Plugin] offline instance {} ('{}') keeps the controller answers it was \
+                     built with: {reason}",
+                    instance.instance_id, instance.plugin_name
+                );
+            }
         }
     }
     #[cfg(test)]

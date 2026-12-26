@@ -1,5 +1,9 @@
+#[cfg(any(feature = "napi-addon", test))]
+use super::paths::{native_stage_path, open_stage_no_follow};
+#[cfg(any(feature = "napi-addon", test))]
 use super::refusals::ExportFileError;
 use serde::{Deserialize, Serialize};
+#[cfg(any(feature = "napi-addon", test))]
 use std::path::{Path, PathBuf};
 
 #[cfg(any(feature = "napi-addon", test))]
@@ -20,7 +24,6 @@ pub(crate) struct ExportTempRecord {
     pub(crate) identity: Option<ExportFileIdentity>,
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "platform", deny_unknown_fields)]
 pub(crate) enum ExportFileObjectId {
@@ -28,7 +31,6 @@ pub(crate) enum ExportFileObjectId {
     Windows { volume: u64, file_id: [u8; 16] },
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportFileCreationTime {
@@ -36,7 +38,6 @@ pub(crate) struct ExportFileCreationTime {
     pub(crate) nanos: u32,
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExportFileIdentity {
@@ -44,15 +45,49 @@ pub(crate) struct ExportFileIdentity {
     pub(crate) created: Option<ExportFileCreationTime>,
 }
 
-#[cfg(any(feature = "napi-addon", test))]
-pub(crate) fn export_file_identity(
+#[derive(Debug)]
+pub(crate) enum LiveFileIdentityError {
+    FileUninspectable(std::io::Error),
+    NotARegularFile,
+    #[cfg(windows)]
+    ReparsePoint,
+    #[cfg(windows)]
+    IdentityBufferSize(std::num::TryFromIntError),
+    #[cfg(windows)]
+    Unidentifiable(std::io::Error),
+    #[cfg(not(any(unix, windows)))]
+    IdentityUnavailable,
+}
+
+impl std::fmt::Display for LiveFileIdentityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FileUninspectable(error) => write!(f, "Cannot inspect file: {error}"),
+            Self::NotARegularFile => f.write_str("File is not regular"),
+            #[cfg(windows)]
+            Self::ReparsePoint => f.write_str("File is a reparse point"),
+            #[cfg(windows)]
+            Self::IdentityBufferSize(error) => std::fmt::Display::fmt(error, f),
+            #[cfg(windows)]
+            Self::Unidentifiable(error) => write!(f, "Cannot identify file: {error}"),
+            #[cfg(not(any(unix, windows)))]
+            Self::IdentityUnavailable => f.write_str("File identity unavailable"),
+        }
+    }
+}
+
+pub(crate) fn same_live_object(actual: &ExportFileIdentity, expected: &ExportFileIdentity) -> bool {
+    actual.object == expected.object
+}
+
+pub(crate) fn live_file_identity(
     file: &std::fs::File,
-) -> Result<ExportFileIdentity, ExportFileError> {
+) -> Result<ExportFileIdentity, LiveFileIdentityError> {
     let metadata = file
         .metadata()
-        .map_err(ExportFileError::FileUninspectable)?;
+        .map_err(LiveFileIdentityError::FileUninspectable)?;
     if !metadata.is_file() {
-        return Err(ExportFileError::NotARegularFile);
+        return Err(LiveFileIdentityError::NotARegularFile);
     }
     // Creation metadata is optional for a live, retained object. After restart it is
     // required alongside the object ID, which the filesystem may otherwise reuse.
@@ -65,17 +100,16 @@ pub(crate) fn export_file_identity(
             nanos: time.subsec_nanos(),
         });
     Ok(ExportFileIdentity {
-        object: export_file_object_id(file, &metadata)?,
+        object: live_file_object_id(file, &metadata)?,
         created,
     })
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[cfg(unix)]
-pub(crate) fn export_file_object_id(
+pub(crate) fn live_file_object_id(
     _file: &std::fs::File,
     metadata: &std::fs::Metadata,
-) -> Result<ExportFileObjectId, ExportFileError> {
+) -> Result<ExportFileObjectId, LiveFileIdentityError> {
     use std::os::unix::fs::MetadataExt;
     Ok(ExportFileObjectId::Unix {
         device: metadata.dev(),
@@ -83,12 +117,11 @@ pub(crate) fn export_file_object_id(
     })
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[cfg(windows)]
-pub(crate) fn export_file_object_id(
+pub(crate) fn live_file_object_id(
     file: &std::fs::File,
     metadata: &std::fs::Metadata,
-) -> Result<ExportFileObjectId, ExportFileError> {
+) -> Result<ExportFileObjectId, LiveFileIdentityError> {
     use std::os::windows::fs::MetadataExt;
     use std::os::windows::io::AsRawHandle;
     #[repr(C)]
@@ -106,14 +139,14 @@ pub(crate) fn export_file_object_id(
         ) -> i32;
     }
     if metadata.file_attributes() & 0x400 != 0 {
-        return Err(ExportFileError::ReparsePoint);
+        return Err(LiveFileIdentityError::ReparsePoint);
     }
     let mut identity = FileIdInfo {
         volume: 0,
         file_id: [0; 16],
     };
     let size = u32::try_from(std::mem::size_of::<FileIdInfo>())
-        .map_err(ExportFileError::IdentityBufferSize)?;
+        .map_err(LiveFileIdentityError::IdentityBufferSize)?;
     // SAFETY: FILE_ID_INFO is a volume serial followed by FILE_ID_128. Class
     // 0x12 fills this exact repr(C) buffer, whose size is passed alongside it;
     // the borrowed File keeps its handle valid for the call.
@@ -126,7 +159,7 @@ pub(crate) fn export_file_object_id(
         )
     };
     if result == 0 {
-        return Err(ExportFileError::Unidentifiable(
+        return Err(LiveFileIdentityError::Unidentifiable(
             std::io::Error::last_os_error(),
         ));
     }
@@ -136,13 +169,34 @@ pub(crate) fn export_file_object_id(
     })
 }
 
-#[cfg(any(feature = "napi-addon", test))]
 #[cfg(not(any(unix, windows)))]
-pub(crate) fn export_file_object_id(
+pub(crate) fn live_file_object_id(
     _file: &std::fs::File,
     _metadata: &std::fs::Metadata,
-) -> Result<ExportFileObjectId, ExportFileError> {
-    Err(ExportFileError::IdentityUnavailable)
+) -> Result<ExportFileObjectId, LiveFileIdentityError> {
+    Err(LiveFileIdentityError::IdentityUnavailable)
+}
+
+#[cfg(any(feature = "napi-addon", test))]
+pub(crate) fn export_file_identity(
+    file: &std::fs::File,
+) -> Result<ExportFileIdentity, ExportFileError> {
+    live_file_identity(file).map_err(|error| match error {
+        LiveFileIdentityError::FileUninspectable(error) => {
+            ExportFileError::FileUninspectable(error)
+        }
+        LiveFileIdentityError::NotARegularFile => ExportFileError::NotARegularFile,
+        #[cfg(windows)]
+        LiveFileIdentityError::ReparsePoint => ExportFileError::ReparsePoint,
+        #[cfg(windows)]
+        LiveFileIdentityError::IdentityBufferSize(error) => {
+            ExportFileError::IdentityBufferSize(error)
+        }
+        #[cfg(windows)]
+        LiveFileIdentityError::Unidentifiable(error) => ExportFileError::Unidentifiable(error),
+        #[cfg(not(any(unix, windows)))]
+        LiveFileIdentityError::IdentityUnavailable => ExportFileError::IdentityUnavailable,
+    })
 }
 
 #[cfg(any(feature = "napi-addon", test))]
@@ -205,12 +259,8 @@ pub(crate) fn validate_export_temp(record: &ExportTempRecord) -> Result<(), Expo
         .target
         .parent()
         .ok_or(ExportFileError::TargetHasNoParent)?;
-    let name = record
-        .target
-        .file_name()
-        .and_then(|name| name.to_str())
+    let expected = native_stage_path(&record.target, &record.token)
         .ok_or(ExportFileError::InvalidTargetName)?;
-    let expected = parent.join(format!(".{name}.sourdaw-export-{}.tmp", record.token));
     if !record.target.is_absolute()
         || record.temp != expected
         || parent
@@ -237,19 +287,7 @@ pub(crate) fn verified_export_temp(
     retained: Option<&std::fs::File>,
 ) -> Result<Option<std::fs::File>, ExportFileError> {
     validate_export_temp(record)?;
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
-    }
-    let file = match options.open(&record.temp) {
+    let file = match open_stage_no_follow(&record.temp) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(ExportFileError::TemporaryFileUninspectable(error)),
@@ -259,11 +297,11 @@ pub(crate) fn verified_export_temp(
         .as_ref()
         .ok_or(ExportFileError::NoRecordedIdentity)?;
     let actual = export_file_identity(&file)?;
-    if actual.object != expected.object {
+    if !same_live_object(&actual, expected) {
         return Err(ExportFileError::TemporaryIdentityChanged);
     }
     if let Some(retained) = retained {
-        if export_file_identity(retained)?.object != expected.object {
+        if !same_live_object(&export_file_identity(retained)?, expected) {
             return Err(ExportFileError::RetainedIdentityChanged);
         }
     } else if expected.created.is_none() || actual.created != expected.created {

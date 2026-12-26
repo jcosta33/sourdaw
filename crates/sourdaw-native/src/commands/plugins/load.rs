@@ -439,6 +439,7 @@ pub(crate) async fn load_plugin_under_runtime_gate(
                     parameters: &params,
                     has_gui,
                     chain_kind: entry.chain_kind,
+                    latency_frames: latency_samples as usize,
                     load_resolution: &vetted,
                     reload_receipt: reload_receipt.as_ref(),
                     loading_document: scope.map(|(document, _)| document),

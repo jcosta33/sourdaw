@@ -121,8 +121,9 @@ nested references at that same revision. Use the bundle's `diff.patch` and
 
 Obtain one fresh independent general review of the complete published diff at the fixed head.
 The reviewer is independent of the author and earlier reviewers. Examine relevant code, material
-risks and tests, report concrete findings or none, and state verification and limits. A changed head
-needs a fresh review. The reviewer App verifies the public record and its bindings.
+risks and tests, report concrete findings or none, and state verification and limits. Do not start
+the review without the requirements list that the [Reviewer brief](#reviewer-brief) describes. A
+changed head needs a fresh review. The reviewer App verifies the public record and its bindings.
 Disclose material failed, skipped or incomplete verification. For a blocker found after
 approval, get a fresh independent review and use the [same-head follow-up](references/review-records.md#review-bundles-and-publication).
 Follow the governing revision when it predates this policy.
@@ -149,7 +150,7 @@ when the broader outcome was unobserved.
 ### i. Before any APPROVE publish
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
-  zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
+  zero unresolved threads. Use [repair](#k-repair) to clear eligible findings.
 - Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
@@ -284,8 +285,23 @@ After repair, follow [step k](#k-repair), including a fresh review on the new he
 
 ### Reviewer brief
 
-Provide the exact head, bundle, request and governing contract. Ask the independent reviewer to
-examine the complete published diff and report findings, observed verification and limitations.
+Provide the exact head, bundle, request, governing contract and the list of requirements the pull
+request is meant to fulfil. The request alone is not enough. State each requirement as a checkable
+result, in neutral words, with its source (issue, owner's request, approved design or contract).
+Add what must stay unchanged and what is out of scope. If a requirement changed during the work,
+give the current one. Without this list the review does not start: whoever is responsible for
+delivery writes it first from the issue, the request and the PR text.
+
+Requirements are not a verdict. To keep the review independent, leave earlier reviews, findings,
+verdicts, repairs and the author's own assessment out of the brief, including any the PR text
+repeats. The bundle and the PR can hold these too: tell the reviewer not to read earlier review
+records (`review.json`, `dossier.json`, `after-approval/`) in this or any other bundle, or the PR's
+reviews and comments, and to treat `pr.md` as the author's claims, not as proof.
+
+Ask the independent reviewer to examine the complete published diff and judge it against every
+requirement: met, not met or not verifiable, with evidence. An unmet requirement is a finding. The
+list does not narrow the review, so ask for faults outside it too. The reviewer reports findings,
+observed verification and limitations.
 
 ## Freeze
 

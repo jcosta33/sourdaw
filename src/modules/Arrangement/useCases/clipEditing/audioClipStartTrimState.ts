@@ -31,6 +31,7 @@ const audioClipStartTrimOptionalFields = [
     'audioLoopPassOriginBeat',
     'loopOriginBeat',
     'loopLength',
+    'skipMicroFadeIn',
 ] as const;
 
 const guardedFields = [

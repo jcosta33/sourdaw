@@ -52,7 +52,7 @@ use crate::state::AppState;
 #[cfg(test)]
 use daw_engine::offline::OfflineRenderControl;
 #[cfg(test)]
-use daw_plugin_host::{AudioPlugin, HostedPluginRuntime, HostedRuntime, PluginError, ProcessMode};
+use daw_plugin_host::{HostedPluginRuntime, HostedRuntime, PluginError, ProcessMode};
 #[cfg(test)]
 use std::sync::Arc;
 #[cfg(test)]

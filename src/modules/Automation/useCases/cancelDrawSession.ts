@@ -1,5 +1,6 @@
 import { automationStore } from '../stores/automationStore';
 
+import { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
 import { automationDrawModeState } from './automationDrawMode';
 
 /**
@@ -24,7 +25,7 @@ export function cancelDrawSession(): void {
 
     const { laneId, previousPoints } = activeSession;
     const state = automationStore.value;
-    if (state) {
+    if (state && findFollowerLaneRefusal(laneId) === null) {
         automationStore.set({
             lanes: state.lanes.map((lane) => (lane.id === laneId ? { ...lane, points: previousPoints } : lane)),
         });

@@ -26,16 +26,14 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title={`Clips (${track.clips.length})`} />
+            <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
             {track.clips.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {track.clips.map((clip) => (
                         <ChoiceCard
                             key={clip.id}
                             className={`flex flex-col justify-center ${
-                                clip.isGhost
-                                    ? 'border-[var(--color-accent-lavender)]/60 border-dashed'
-                                    : 'border-border/50'
+                                clip.isGhost ? 'border-choice-edge border-dashed' : 'border-border/50'
                             }`}
                             onClick={() => {
                                 onSelectClip(clip.id);
@@ -77,9 +75,9 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                             {clip.isGhost ? (
                                 <Row gap={1} className="mt-1.5 pt-1.5 border-t border-border/30">
                                     <Button
-                                        variant="secondary"
+                                        variant="default"
                                         size="xs"
-                                        className="h-5 flex-1 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
+                                        className="h-5 flex-1 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
                                         onClick={(event) => {
                                             event.stopPropagation();
                                             acceptGhostClip(clip.id);
@@ -90,7 +88,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                                     <Button
                                         variant="ghost"
                                         size="xs"
-                                        className="h-5 flex-1 text-[10px] text-muted-foreground hover:text-destructive"
+                                        className="h-5 flex-1 text-muted-foreground hover:text-destructive"
                                         onClick={(event) => {
                                             event.stopPropagation();
                                             dismissGhostClip(clip.id);
@@ -104,12 +102,13 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     ))}
                 </div>
             ) : (
-                <DawEmptyState
-                    compact
-                    className="mx-1"
-                    title="No clips on this track"
-                    description="Record, drag in, or generate a clip to start editing."
-                />
+                <div className="mx-1">
+                    <DawEmptyState
+                        compact
+                        title="No clips on this track"
+                        description="Record, drag in, or generate a clip to start editing."
+                    />
+                </div>
             )}
         </div>
     );

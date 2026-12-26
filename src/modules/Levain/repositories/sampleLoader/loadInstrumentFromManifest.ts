@@ -240,7 +240,10 @@ function createSampleBankHandshake(
     };
 }
 
-type ChunkReservation = { kind: 'sample'; sampleId: number } | { kind: 'zone' } | { kind: 'descriptor'; start: number };
+type ChunkReservation =
+    | { kind: 'sample'; sampleId: number; floatOffset: number }
+    | { kind: 'zone'; table: 'lut' | 'arena'; start: number }
+    | { kind: 'descriptor'; start: number };
 
 type ChunkPacer = {
     /** Resolve when a chunk may be posted; reject if the load was aborted, the worklet refused it or the processor ended. */
@@ -318,11 +321,9 @@ function withdrawFromChunkBudget(waiter: BudgetWaiter): boolean {
  * `beginSampleBank`, whatever its role, so the pacer hears every answer to it.
  *
  * The pacer outlives its load while it still holds credits. The worklet reads
- * its port in order, so once the load's chunks are passed it answers the
- * token's `sampleBankError` (the abort's reply), or the `retiredBankReleased`
- * the loader asks for next. A refusal of an early chunk can precede later
- * queued chunks with no acknowledgements, so only the ordered release fence
- * or processor end hands back whatever is still held.
+ * its port in order. A matching acknowledgement returns its own chunk credit;
+ * a refusal can precede later queued chunks and returns no remaining credits.
+ * The ordered retirement reply, processor end or port closure returns the rest.
  */
 function createChunkPacer(
     nodePort: MessagePort,
@@ -391,12 +392,20 @@ function createChunkPacer(
         ) {
             const index = held.findIndex((reservation) => {
                 if (message.type === 'sampleChunkWritten') {
-                    return reservation.kind === 'sample' && reservation.sampleId === message.sampleId;
+                    return (
+                        reservation.kind === 'sample' &&
+                        reservation.sampleId === message.sampleId &&
+                        reservation.floatOffset === message.floatOffset
+                    );
                 }
                 if (message.type === 'zoneDescriptorChunkWritten') {
                     return reservation.kind === 'descriptor' && reservation.start === message.start;
                 }
-                return reservation.kind === 'zone';
+                return (
+                    reservation.kind === 'zone' &&
+                    reservation.table === message.table &&
+                    reservation.start === message.start
+                );
             });
             if (index !== -1) {
                 const reservation = held.splice(index, 1)[0];
@@ -522,10 +531,12 @@ async function uploadSampleInChunks(
         sampleRate: decoded.sampleRate,
     });
     for (let offset = 0; offset < decoded.data.length; offset += LEVAIN_SAMPLE_CHUNK_FLOATS) {
-        const post = await pacer.reserve({ kind: 'sample', sampleId });
+        const post = await pacer.reserve({ kind: 'sample', sampleId, floatOffset: offset });
         post(() => {
             const data = decoded.data.slice(offset, offset + LEVAIN_SAMPLE_CHUNK_FLOATS);
-            nodePort.postMessage({ type: 'sampleChunk', loadToken, sampleId, data }, [data.buffer]);
+            nodePort.postMessage({ type: 'sampleChunk', loadToken, sampleId, floatOffset: offset, data }, [
+                data.buffer,
+            ]);
         });
     }
     nodePort.postMessage({ type: 'sealSample', loadToken, sampleId });
@@ -585,12 +596,11 @@ async function uploadZoneTableInChunks(
 ): Promise<void> {
     const chunkWords = LEVAIN_ZONE_TABLE_CHUNK_ENTRIES * wordsPerEntry;
     for (let offset = 0; offset < words.length; offset += chunkWords) {
-        const post = await pacer.reserve({ kind: 'zone' });
+        const start = offset / wordsPerEntry;
+        const post = await pacer.reserve({ kind: 'zone', table, start });
         post(() => {
             const data = words.slice(offset, offset + chunkWords);
-            nodePort.postMessage({ type: 'zoneTableChunk', loadToken, table, start: offset / wordsPerEntry, data }, [
-                data.buffer,
-            ]);
+            nodePort.postMessage({ type: 'zoneTableChunk', loadToken, table, start, data }, [data.buffer]);
         });
     }
 }

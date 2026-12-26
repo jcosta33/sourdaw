@@ -28,13 +28,20 @@ import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { createTakeLaneTransitionPlan } from '../timeOperations/createTakeLaneTransitionPlan';
+import { planMidiDeleteSplit } from '../timeOperations/planMidiDeleteSplit';
 import { prepareClipSatelliteStateRestore } from '../timeOperations/prepareClipSatelliteStateRestore';
-import { timeOperationDependencies, type TimeOperationDependencies } from '../timeOperations/timeOperationDependencies';
+import {
+    type MidiSplitOperation,
+    timeOperationDependencies,
+    type TimeOperationDependencies,
+} from '../timeOperations/timeOperationDependencies';
 import { timeOperationStateCodec } from '../timeOperations/timeOperationStateCodec';
 
 import { consumedStretchFactor } from './consumedStretchFactor';
+import { cutEdgeFadeEntry } from './cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from './prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from './splitClipSatellites';
+import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 
 type MidiPreparation = ReturnType<TimeOperationDependencies['prepareMidiGlobalTimeTransaction']>;
 type MidiReplayPlan = MidiPreparation['replayPlan'];
@@ -130,13 +137,7 @@ type PlannedLocalState = {
         type: 'delete';
         startBeat: number;
         endBeat: number;
-        splits: readonly {
-            sourceClipId: string;
-            newClipId: string;
-            splitBeat: number;
-            discardBeforeBeat?: number;
-            copiesLoopMaterial?: true;
-        }[];
+        splits: readonly MidiSplitOperation[];
         removeClipIds: readonly string[];
     };
     spanningClips: readonly SpanningClipRecord[];
@@ -676,13 +677,7 @@ function planTrack(
     operation: SelectedTimeRangeOperation,
     identities: readonly ClipReplayIdentity[],
     initialIdentityIndex: number,
-    splits: Array<{
-        sourceClipId: string;
-        newClipId: string;
-        splitBeat: number;
-        discardBeforeBeat?: number;
-        copiesLoopMaterial?: true;
-    }>,
+    splits: MidiSplitOperation[],
     removeClipIds: string[],
     spanningClips: SpanningClipRecord[]
 ): { track: Track; identityIndex: number } | null {
@@ -708,13 +703,17 @@ function planTrack(
                 return null;
             }
             identityIndex++;
-            const leftClip: Clip = {
-                ...clip,
-                endBeat: operation.startBeat,
-                name: `${clip.name} (L)`,
-                ...loopingMidiLengthEntry(clip),
-                ...leftSource,
-            };
+            const leftClip: Clip = stripCutEdgeMicroFades(
+                {
+                    ...clip,
+                    endBeat: operation.startBeat,
+                    name: `${clip.name} (L)`,
+                    ...cutEdgeFadeEntry({ start: false, end: true }),
+                    ...loopingMidiLengthEntry(clip),
+                    ...leftSource,
+                },
+                { start: false, end: true }
+            );
             // The fragment anchor follows the basis it creates (#4988). A
             // MIDI fragment takes the MIDI fragment law
             // (`midiFragmentWindowEntry`): one that does not loop re-bases
@@ -735,33 +734,33 @@ function planTrack(
             // live state, so writing the shifted key is safe.
             const timelineDelta = operation.endBeat - clip.startBeat;
             const contentDelta = contentBeatsConsumed(clip, timelineDelta);
-            const rightClip: Clip = {
-                ...clip,
-                id: identity.targetClipId,
-                startBeat: operation.endBeat,
-                name: `${clip.name} (R)`,
-                // The fragment plays on where the cut left off: the consumed
-                // span is timeline beats times the ratio, the same conversion
-                // the ordinary split and the warp cut below use.
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
-                ...selectedRangeRightContentEntry(clip, operation.endBeat),
-                ...rightSource,
-            };
+            const rightClip: Clip = stripCutEdgeMicroFades(
+                {
+                    ...clip,
+                    id: identity.targetClipId,
+                    startBeat: operation.endBeat,
+                    name: `${clip.name} (R)`,
+                    ...cutEdgeFadeEntry({ start: true, end: false }),
+                    // The fragment plays on where the cut left off: the consumed
+                    // span is timeline beats times the ratio, the same conversion
+                    // the ordinary split and the warp cut below use.
+                    audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
+                    ...selectedRangeRightContentEntry(clip, operation.endBeat),
+                    ...rightSource,
+                },
+                { start: true, end: false }
+            );
             finalClips.push(leftClip, rightClip);
-            if (continuesLoopingMidiPhase(clip)) {
-                splits.push({
-                    sourceClipId: clip.id,
-                    newClipId: identity.targetClipId,
-                    splitBeat: operation.endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                    copiesLoopMaterial: true,
-                });
-            } else if (clip.type === 'midi') {
-                splits.push({
-                    sourceClipId: clip.id,
-                    newClipId: identity.targetClipId,
-                    splitBeat: operation.endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                    discardBeforeBeat: operation.startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                });
+            const midiSplit = planMidiDeleteSplit({
+                trackId: owner.id,
+                clip,
+                newClipId: identity.targetClipId,
+                splitTimelineBeat: operation.endBeat,
+                discardBeforeTimelineBeat: operation.startBeat,
+                retainLeftPieceEndBeat: operation.startBeat,
+            });
+            if (midiSplit) {
+                splits.push(midiSplit);
             }
             spanningClips.push({
                 sourceClipId: clip.id,
@@ -783,7 +782,18 @@ function planTrack(
             if (!source) {
                 return null;
             }
-            finalClips.push({ ...clip, endBeat: operation.startBeat, ...loopingMidiLengthEntry(clip), ...source });
+            finalClips.push(
+                stripCutEdgeMicroFades(
+                    {
+                        ...clip,
+                        endBeat: operation.startBeat,
+                        ...cutEdgeFadeEntry({ start: false, end: true }),
+                        ...loopingMidiLengthEntry(clip),
+                        ...source,
+                    },
+                    { start: false, end: true }
+                )
+            );
             changed = true;
             continue;
         }
@@ -812,16 +822,22 @@ function planTrack(
             // (#5198). Unanchored audio clips keep the key absent.
             const timelineDelta = operation.endBeat - clip.startBeat;
             const contentDelta = contentBeatsConsumed(clip, timelineDelta);
-            finalClips.push({
-                ...clip,
-                startBeat: operation.endBeat,
-                // Same ratio conversion as the spanning fragment above: the
-                // head inside the deleted range is content the clip no longer
-                // plays.
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
-                ...selectedRangeHeadTrimContentEntry(clip, operation.endBeat),
-                ...source,
-            });
+            finalClips.push(
+                stripCutEdgeMicroFades(
+                    {
+                        ...clip,
+                        startBeat: operation.endBeat,
+                        ...cutEdgeFadeEntry({ start: true, end: false }),
+                        // Same ratio conversion as the spanning fragment above: the
+                        // head inside the deleted range is content the clip no longer
+                        // plays.
+                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
+                        ...selectedRangeHeadTrimContentEntry(clip, operation.endBeat),
+                        ...source,
+                    },
+                    { start: true, end: false }
+                )
+            );
             changed = true;
             continue;
         }
@@ -854,13 +870,7 @@ function prepareLocalState(
     }
 
     const tracks: Track[] = [];
-    const splits: Array<{
-        sourceClipId: string;
-        newClipId: string;
-        splitBeat: number;
-        discardBeforeBeat?: number;
-        copiesLoopMaterial?: true;
-    }> = [];
+    const splits: MidiSplitOperation[] = [];
     const removeClipIds: string[] = [];
     const spanningClips: SpanningClipRecord[] = [];
     let identityIndex = 0;

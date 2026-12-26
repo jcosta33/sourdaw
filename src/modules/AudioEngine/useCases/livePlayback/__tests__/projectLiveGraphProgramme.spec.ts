@@ -249,6 +249,36 @@ describe('projectLiveGraphProgramme', () => {
         expect(programme.webVoicedStripIds.has('audio-1')).toBe(true);
     });
 
+    it('names a partial-fade clip web-voiced rather than scheduling it with full-range fades', () => {
+        const programme = projectProgramme({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    clips: [
+                        audioClip({
+                            id: 'clip-partial',
+                            trackId: 'audio-1',
+                            audioBufferId: 'mat-1',
+                            fadeOutBeats: 2,
+                            fadeOutStartGain: 0.5,
+                        }),
+                    ],
+                }),
+            ],
+            buffers: { 'mat-1': material(10) },
+        });
+
+        expect(programme.playbacksByStripId.get('audio-1')).toBeUndefined();
+        expect(programme.exclusions).toEqual([
+            {
+                stripId: 'audio-1',
+                subjectId: 'clip-partial',
+                reason: expect.stringContaining('partial fade only the Web Audio carrier applies'),
+            },
+        ]);
+        expect(programme.webVoicedStripIds.has('audio-1')).toBe(true);
+    });
+
     it('names a frozen track whose bake is not loaded rather than playing its clips instead', () => {
         const programme = projectProgramme({
             stripTracks: [
