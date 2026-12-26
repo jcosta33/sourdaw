@@ -5,12 +5,13 @@ import {
     mkdtempSync,
     readdirSync,
     readFileSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -39,6 +40,7 @@ import {
     assertRequiredCheckNameExclusive,
     assertSecretReferences,
     assertWorkflowSecuritySurface,
+    isRepositoryLocalRef,
 } from '../workflowSecuritySurfaceContract.ts';
 
 import { hasLiveMember, killGroup, spawnBoundedSync } from './helpers/boundedProcessTree.ts';
@@ -48,7 +50,41 @@ const repositoryRoot = resolve(scriptDirectory, '../..');
 const SPAWN_CEILING_MS = 10_000;
 const PINNED_ACTION_REF = /^[^/\s]+\/[^@\s]+@[0-9a-f]{40}$/;
 
+const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    'health-gates.yml': { contents: 'read', 'pull-requests': 'read' },
+    'validation.yml': { contents: 'read', 'pull-requests': 'read' },
+    'nightly.yml': { contents: 'read' },
+    'nightly-evidence-report.yml': {},
+    'quantum-measurements.yml': { contents: 'read' },
+    'wasm-artifacts.yml': { contents: 'read' },
+    'cargo-dependency-seed.yml': { contents: 'read' },
+    'guest-kernel-cache.yml': { contents: 'read' },
+    'desktop-package-smoke.yml': { contents: 'read' },
+    'ledger-measurement.yml': { contents: 'read' },
+};
+
+const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
+    'validation.yml:decide:Filter changed paths',
+    'validation.yml:static:List surviving processes',
+    'nightly.yml:desktop-measure:Capture the Fermenter build receipt',
+    'nightly.yml:desktop-measure:Prove Fermenter in the packaged app',
+    'nightly.yml:desktop-measure:Upload the Fermenter proof record',
+    'nightly.yml:desktop-measure:Prove premium editor mounts in the packaged app',
+    'nightly.yml:desktop-measure:Upload the premium editor proof record',
+    'nightly.yml:desktop-measure:Prove premium editor workspace in the packaged app',
+    'nightly.yml:desktop-measure:Upload the premium editor workspace proof record',
+    'nightly.yml:desktop-measure:Observe Grand Boule output audition in the packaged app',
+    'nightly.yml:desktop-measure:Upload the Grand Boule output audition record',
+    'nightly.yml:desktop-measure:Compare the Grand Boule BlackHole capture buffer',
+    'nightly.yml:desktop-measure:Upload the Grand Boule buffer comparison record',
+    'nightly.yml:desktop-measure:Observe Crumbs Sampler in the packaged app',
+    'nightly.yml:desktop-measure:Upload the Crumbs Sampler record',
+    'nightly.yml:desktop-measure:Diagnose the Grand Boule reference across Core Audio',
+    'nightly.yml:desktop-measure:Upload the Grand Boule reference witness record',
+]);
+
 type JsonObject = Record<string, unknown>;
+type LocalActionEntry = { file: string; document: JsonObject };
 
 function toObject(value: unknown, label: string): JsonObject {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -68,48 +104,67 @@ function cloneWorkflows(workflows: WorkflowSnapshot): WorkflowSnapshot {
     return toObject(structuredClone(workflows), 'cloned workflows');
 }
 
-function listLocalCompositeActions(root: string): Array<{ file: string; document: JsonObject }> {
+function listLocalCompositeActions(root: string): LocalActionEntry[] {
     const actionsDir = join(root, '.github/actions');
     if (!existsSync(actionsDir)) {
         return [];
     }
-    const entries: Array<{ file: string; document: JsonObject }> = [];
-    for (const entry of readdirSync(actionsDir, { withFileTypes: true })) {
-        if (!entry.isDirectory()) {
-            continue;
-        }
-        for (const candidate of ['action.yml', 'action.yaml']) {
-            const actionPath = join(actionsDir, entry.name, candidate);
-            if (!existsSync(actionPath)) {
+    const entries: LocalActionEntry[] = [];
+    const walk = (directory: string): void => {
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+            if (entry.isDirectory()) {
+                if (entry.name === 'node_modules') {
+                    continue;
+                }
+                walk(join(directory, entry.name));
                 continue;
             }
+            if (entry.name !== 'action.yml' && entry.name !== 'action.yaml') {
+                continue;
+            }
+            const actionPath = join(directory, entry.name);
+            const relPath = relative(root, actionPath).split('\\').join('/');
             const parsed = parseDocument(readFileSync(actionPath, 'utf8'));
             if (parsed.errors.length > 0) {
                 throw new Error(
-                    `${entry.name}/${candidate} is invalid YAML: ${parsed.errors.map((error) => error.message).join('; ')}`
+                    `${relPath} is invalid YAML: ${parsed.errors.map((error) => error.message).join('; ')}`
                 );
             }
             entries.push({
-                file: `.github/actions/${entry.name}/${candidate}`,
-                document: toObject(parsed.toJS(), `${entry.name}/${candidate}`),
+                file: relPath,
+                document: toObject(parsed.toJS(), relPath),
             });
         }
-    }
+    };
+    walk(actionsDir);
     return entries.sort((left, right) => left.file.localeCompare(right.file));
 }
 
-function assertLocalCompositeActionsPinned(actions: ReadonlyArray<{ file: string; document: JsonObject }>): void {
+function compositeActionSteps(file: string, document: JsonObject): unknown[] {
+    const runs = toObject(document.runs, `${file} runs`);
+    if (runs.using === 'composite') {
+        return toArray(runs.steps, `${file} runs.steps`);
+    }
+    return Array.isArray(runs.steps) ? runs.steps : [];
+}
+
+function assertLocalCompositeActionsPinned(actions: readonly LocalActionEntry[], repoRoot: string): void {
+    const canonicalRepoRoot = realpathSync(repoRoot);
     for (const { file, document } of actions) {
-        const runs = toObject(document.runs, `${file} runs`);
-        const steps = Array.isArray(runs.steps) ? runs.steps : [];
+        const steps = compositeActionSteps(file, document);
         for (const [index, rawStep] of steps.entries()) {
             const step = toObject(rawStep, `${file} step ${String(index)}`);
             const uses = step.uses;
             if (uses === undefined) {
                 continue;
             }
-            if (typeof uses !== 'string' || (!uses.startsWith('./') && !PINNED_ACTION_REF.test(uses))) {
-                throw new Error(`${file} step ${String(index)} must pin ${JSON.stringify(uses)} to a full commit SHA`);
+            const valid =
+                typeof uses === 'string' &&
+                (isRepositoryLocalRef(uses, canonicalRepoRoot) || PINNED_ACTION_REF.test(uses));
+            if (!valid) {
+                throw new Error(
+                    `${file} step ${String(index)} must pin ${JSON.stringify(uses)} to a full commit SHA or in-repo ./ path`
+                );
             }
         }
     }
@@ -118,23 +173,26 @@ function assertLocalCompositeActionsPinned(actions: ReadonlyArray<{ file: string
 function assertExplicitLeastPrivilegePermissions(workflows: WorkflowSnapshot): void {
     for (const file of HEALTH_GATE_WORKFLOW_FILES) {
         const workflow = toObject(workflows[file], file);
-        const permissions = workflow.permissions;
-        if (permissions === null || typeof permissions !== 'object' || Array.isArray(permissions)) {
-            throw new Error(`${file} must define an explicit top-level permissions mapping`);
-        }
-        const entries = Object.entries(permissions);
-        for (const [scope, level] of entries) {
-            if (level !== 'read' && level !== 'none') {
-                throw new Error(`${file} top-level permission ${scope} must be read or none, got ${String(level)}`);
-            }
+        const expected = WORKFLOW_PERMISSION_PINS[file];
+        if (JSON.stringify(workflow.permissions) !== JSON.stringify(expected)) {
+            throw new Error(
+                `${file} top-level permissions must equal ${JSON.stringify(expected)}, got ${JSON.stringify(workflow.permissions)}`
+            );
         }
     }
 }
 
-function assertNoContinueOnError(
-    workflows: WorkflowSnapshot,
-    actions: ReadonlyArray<{ file: string; document: JsonObject }>
-): void {
+function isAllowedContinueOnErrorStep(file: string, jobId: string, step: JsonObject): boolean {
+    if (step.name === 'Set up Node') {
+        return true;
+    }
+    if (typeof step.name !== 'string') {
+        return false;
+    }
+    return CONTINUE_ON_ERROR_STEP_ALLOWLIST.has(`${file}:${jobId}:${step.name}`);
+}
+
+function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly LocalActionEntry[]): void {
     for (const file of HEALTH_GATE_WORKFLOW_FILES) {
         const workflow = toObject(workflows[file], file);
         const jobs = toObject(workflow.jobs, `${file} jobs`);
@@ -143,16 +201,13 @@ function assertNoContinueOnError(
             if (job['continue-on-error'] !== undefined && job['continue-on-error'] !== false) {
                 throw new Error(`${file} job ${jobId} must not set continue-on-error`);
             }
-            const isGateJob =
-                (file === 'health-gates.yml' && jobId === 'gate') ||
-                (file === 'validation.yml' && jobId === 'validation-gate');
-            if (!isGateJob) {
-                continue;
-            }
             const steps = Array.isArray(job.steps) ? job.steps : [];
             for (const [index, rawStep] of steps.entries()) {
                 const step = toObject(rawStep, `${file} job ${jobId} step ${String(index)}`);
                 if (step['continue-on-error'] !== undefined && step['continue-on-error'] !== false) {
+                    if (isAllowedContinueOnErrorStep(file, jobId, step)) {
+                        continue;
+                    }
                     const stepLabel = typeof step.name === 'string' ? step.name : `step ${String(index)}`;
                     throw new Error(`${file} job ${jobId} (${stepLabel}) must not set continue-on-error`);
                 }
@@ -160,8 +215,7 @@ function assertNoContinueOnError(
         }
     }
     for (const { file, document } of actions) {
-        const runs = toObject(document.runs, `${file} runs`);
-        const steps = Array.isArray(runs.steps) ? runs.steps : [];
+        const steps = compositeActionSteps(file, document);
         for (const [index, rawStep] of steps.entries()) {
             const step = toObject(rawStep, `${file} step ${String(index)}`);
             if (step['continue-on-error'] !== undefined && step['continue-on-error'] !== false) {
@@ -171,7 +225,7 @@ function assertNoContinueOnError(
     }
 }
 
-function assertValidationGateSummary(validationWorkflow: unknown): void {
+function assertValidationGateSummary(validationWorkflow: unknown): string {
     const workflow = toObject(validationWorkflow, 'validation.yml');
     const jobs = toObject(workflow.jobs, 'validation.yml jobs');
     const gate = toObject(jobs['validation-gate'], 'validation.yml validation-gate');
@@ -187,6 +241,51 @@ function assertValidationGateSummary(validationWorkflow: unknown): void {
             throw new Error(`validation.yml validation-gate must require ${jobId}`);
         }
     }
+    const steps = toArray(gate.steps, 'validation.yml validation-gate steps').map((step) =>
+        toObject(step, 'validation-gate step')
+    );
+    const gateStep = steps.find((step) => step.name === 'Require selected validation jobs to succeed');
+    if (!gateStep) {
+        throw new Error('validation.yml validation-gate must define Require selected validation jobs to succeed');
+    }
+    if (gateStep.if !== '${{ !cancelled() }}' || gateStep['continue-on-error'] !== undefined) {
+        throw new Error('validation.yml validation-gate step must be blocking and run unless cancelled');
+    }
+    const env = toObject(gateStep.env, 'validation-gate step env');
+    if (env.RESULTS !== '${{ toJSON(needs) }}' || env.PULL_REQUEST !== '${{ github.event.pull_request != null }}') {
+        throw new Error('validation.yml validation-gate step must bind RESULTS and PULL_REQUEST');
+    }
+    if (typeof gateStep.run !== 'string' || gateStep.run.trim() === '') {
+        throw new Error('validation.yml validation-gate step must define a run script');
+    }
+    return gateStep.run;
+}
+
+function assertHealthGatesWiring(healthWorkflow: unknown): string {
+    const workflow = toObject(healthWorkflow, 'health-gates.yml');
+    const jobs = toObject(workflow.jobs, 'health-gates.yml jobs');
+    const validation = toObject(jobs.validation, 'health-gates.yml validation');
+    if (validation.uses !== './.github/workflows/validation.yml') {
+        throw new Error('health-gates.yml validation job must call ./.github/workflows/validation.yml');
+    }
+    const gate = toObject(jobs.gate, 'health-gates.yml gate');
+    const needs = toArray(gate.needs, 'health-gates.yml gate needs');
+    if (JSON.stringify(needs) !== JSON.stringify(['scope', 'validation'])) {
+        throw new Error('health-gates.yml gate.needs must be exactly ["scope", "validation"]');
+    }
+    const steps = toArray(gate.steps, 'health-gates.yml gate steps').map((step) => toObject(step, 'gate step'));
+    const gateStep = steps.find((step) => step.name === 'Require selected checks to succeed');
+    if (!gateStep) {
+        throw new Error('health-gates.yml gate must define Require selected checks to succeed');
+    }
+    const env = toObject(gateStep.env, 'gate step env');
+    if (env.RESULTS !== '${{ toJSON(needs) }}') {
+        throw new Error('health-gates.yml gate step must bind RESULTS to ${{ toJSON(needs) }}');
+    }
+    if (typeof gateStep.run !== 'string' || gateStep.run.trim() === '') {
+        throw new Error('health-gates.yml gate step must define a run script');
+    }
+    return gateStep.run;
 }
 
 function getJob(workflows: WorkflowSnapshot, file: string, jobId: string): JsonObject {
@@ -201,6 +300,37 @@ function setJob(workflows: WorkflowSnapshot, file: string, jobId: string, job: J
     jobs[jobId] = job;
     workflow.jobs = jobs;
     workflows[file] = workflow;
+}
+
+function makeValidationResults(overrides: Record<string, { result: string; outputs?: Record<string, string> }> = {}) {
+    const base: Record<string, { result: string; outputs?: Record<string, string> }> = {
+        decide: {
+            result: 'success',
+            outputs: {
+                rust: 'false',
+                server: 'false',
+                e2e: 'false',
+                web: 'true',
+                code: 'true',
+                tooling: 'true',
+                guard: 'false',
+            },
+        },
+        static: { result: 'success' },
+        lint: { result: 'success' },
+        boundaries: { result: 'success' },
+        'tooling-unit': { result: 'success' },
+        build: { result: 'success' },
+        rust: { result: 'skipped' },
+        'native-macos': { result: 'skipped' },
+        'native-windows': { result: 'skipped' },
+        'native-linux': { result: 'skipped' },
+        'native-windows-crate': { result: 'skipped' },
+        'guard-storage-macos': { result: 'skipped' },
+        'dependency-review': { result: 'success' },
+        'pr-secrets': { result: 'success' },
+    };
+    return JSON.stringify({ ...base, ...overrides });
 }
 
 describe('health-gate workflow contracts', () => {
@@ -238,10 +368,10 @@ describe('health-gate workflow contracts', () => {
         it('passes on all registered workflows and local composite actions', () => {
             expect(() => assertWorkflowSecuritySurface(workflows, { repoRoot: repositoryRoot })).not.toThrow();
             expect(() => assertExplicitLeastPrivilegePermissions(workflows)).not.toThrow();
-            expect(() => assertLocalCompositeActionsPinned(localActions)).not.toThrow();
+            expect(() => assertLocalCompositeActionsPinned(localActions, repositoryRoot)).not.toThrow();
         });
 
-        it('rejects unpinned action refs, expression smuggling, and escaping local refs', () => {
+        it('rejects unpinned action refs and escaping local refs in workflows and composite actions', () => {
             const mutableTag = cloneWorkflows(workflows);
             const scopeJob = getJob(mutableTag, 'health-gates.yml', 'scope');
             const steps = toArray(scopeJob.steps, 'scope steps').map((step) => toObject(step, 'step'));
@@ -270,21 +400,53 @@ describe('health-gate workflow contracts', () => {
                 symlinkJob.steps = symlinkSteps;
                 setJob(symlinkRef, 'health-gates.yml', 'scope', symlinkJob);
                 expect(() => assertPinnedActions(symlinkRef, { repoRoot: tempRepo })).toThrow('full commit SHA');
+
+                expect(() =>
+                    assertLocalCompositeActionsPinned(
+                        [
+                            {
+                                file: '.github/actions/setup-pnpm/action.yml',
+                                document: {
+                                    runs: {
+                                        using: 'composite',
+                                        steps: [{ uses: './.github/actions/escaped' }],
+                                    },
+                                },
+                            },
+                        ],
+                        tempRepo
+                    )
+                ).toThrow('full commit SHA');
             } finally {
                 rmSync(tempRepo, { recursive: true, force: true });
                 rmSync(outsideDir, { recursive: true, force: true });
             }
 
             expect(() =>
-                assertLocalCompositeActionsPinned([
-                    {
-                        file: '.github/actions/setup-pnpm/action.yml',
-                        document: {
-                            runs: { using: 'composite', steps: [{ uses: 'pnpm/action-setup@v4' }] },
+                assertLocalCompositeActionsPinned(
+                    [
+                        {
+                            file: '.github/actions/setup-pnpm/action.yml',
+                            document: {
+                                runs: { using: 'composite', steps: [{ uses: 'pnpm/action-setup@v4' }] },
+                            },
                         },
-                    },
-                ])
+                    ],
+                    repositoryRoot
+                )
             ).toThrow('full commit SHA');
+
+            expect(() =>
+                assertLocalCompositeActionsPinned(
+                    [
+                        {
+                            file: '.github/actions/setup-pnpm/action.yml',
+                            document: { runs: { using: 'composite' } },
+                        },
+                    ],
+                    repositoryRoot
+                )
+            ).toThrow('must be an array');
         });
 
         it('rejects widened top-level or job-level permissions', () => {
@@ -292,7 +454,13 @@ describe('health-gate workflow contracts', () => {
             const health = toObject(writeAll['health-gates.yml'], 'health-gates.yml');
             health.permissions = 'write-all';
             writeAll['health-gates.yml'] = health;
-            expect(() => assertExplicitLeastPrivilegePermissions(writeAll)).toThrow('permissions mapping');
+            expect(() => assertExplicitLeastPrivilegePermissions(writeAll)).toThrow('top-level permissions');
+
+            const widenedEmpty = cloneWorkflows(workflows);
+            const evidence = toObject(widenedEmpty['nightly-evidence-report.yml'], 'nightly-evidence-report.yml');
+            evidence.permissions = { contents: 'read', actions: 'read' };
+            widenedEmpty['nightly-evidence-report.yml'] = evidence;
+            expect(() => assertExplicitLeastPrivilegePermissions(widenedEmpty)).toThrow('top-level permissions');
 
             const unpinnedJobPerm = cloneWorkflows(workflows);
             const scopeJob = getJob(unpinnedJobPerm, 'health-gates.yml', 'scope');
@@ -307,7 +475,7 @@ describe('health-gate workflow contracts', () => {
             expect(() => assertJobLevelPermissions(widenedPinnedJob)).toThrow('permissions');
         });
 
-        it('rejects checkouts that omit persist-credentials: false or set it true', () => {
+        it('rejects checkouts that omit persist-credentials: false, set it true, or append an extra checkout', () => {
             const omitted = cloneWorkflows(workflows);
             const scopeJob = getJob(omitted, 'health-gates.yml', 'scope');
             const steps = toArray(scopeJob.steps, 'scope steps').map((step) => toObject(step, 'step'));
@@ -332,14 +500,37 @@ describe('health-gate workflow contracts', () => {
             persistedJob.steps = persistedSteps;
             setJob(persisted, 'health-gates.yml', 'scope', persistedJob);
             expect(() => assertCredentiallessCheckouts(persisted)).toThrow('persist-credentials: false');
+
+            const extraCheckout = cloneWorkflows(workflows);
+            const extraJob = getJob(extraCheckout, 'health-gates.yml', 'scope');
+            const extraSteps = toArray(extraJob.steps, 'scope steps').map((step) => toObject(step, 'step'));
+            extraSteps.push({
+                name: 'Second checkout',
+                uses: 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd',
+            });
+            extraJob.steps = extraSteps;
+            setJob(extraCheckout, 'health-gates.yml', 'scope', extraJob);
+            expect(() => assertCredentiallessCheckouts(extraCheckout)).toThrow('persist-credentials: false');
         });
 
-        it('rejects unpinned secrets, github.token, whole-context secrets, and unpinned environments', () => {
+        it('rejects unpinned secrets, expression smuggling, secrets: inherit, and unpinned environments', () => {
             const unpinnedSecret = cloneWorkflows(workflows);
             const scopeJob = getJob(unpinnedSecret, 'health-gates.yml', 'scope');
             scopeJob.env = { LEAK: '${{ secrets.NPM_TOKEN }}' };
             setJob(unpinnedSecret, 'health-gates.yml', 'scope', scopeJob);
             expect(() => assertSecretReferences(unpinnedSecret)).toThrow('secret');
+
+            const smuggledSecret = cloneWorkflows(workflows);
+            const smuggledJob = getJob(smuggledSecret, 'health-gates.yml', 'scope');
+            smuggledJob.env = { LEAK: "${{ '}}' && secrets.LEAK }}" };
+            setJob(smuggledSecret, 'health-gates.yml', 'scope', smuggledJob);
+            expect(() => assertSecretReferences(smuggledSecret)).toThrow('secret');
+
+            const inheritSecrets = cloneWorkflows(workflows);
+            const validationJob = getJob(inheritSecrets, 'health-gates.yml', 'validation');
+            validationJob.secrets = 'inherit';
+            setJob(inheritSecrets, 'health-gates.yml', 'validation', validationJob);
+            expect(() => assertSecretReferences(inheritSecrets)).toThrow('secret');
 
             const githubToken = cloneWorkflows(workflows);
             const tokenJob = getJob(githubToken, 'health-gates.yml', 'scope');
@@ -358,6 +549,12 @@ describe('health-gate workflow contracts', () => {
             envJob.environment = 'Production';
             setJob(unpinnedEnv, 'health-gates.yml', 'scope', envJob);
             expect(() => assertJobEnvironments(unpinnedEnv)).toThrow('environment');
+
+            const objectEnv = cloneWorkflows(workflows);
+            const objEnvJob = getJob(objectEnv, 'health-gates.yml', 'scope');
+            objEnvJob.environment = { name: 'Production' };
+            setJob(objectEnv, 'health-gates.yml', 'scope', objEnvJob);
+            expect(() => assertJobEnvironments(objectEnv)).toThrow('environment');
         });
 
         it('keeps the required Gate check name exclusive and free of unpinned expressions', () => {
@@ -380,20 +577,22 @@ describe('health-gate workflow contracts', () => {
             expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
         });
 
-        it('rejects continue-on-error on a job, workflow step, or composite action step', () => {
+        it('rejects continue-on-error on a job, non-allowlisted workflow step, or composite action step', () => {
             const softJob = cloneWorkflows(workflows);
             const scopeJob = getJob(softJob, 'health-gates.yml', 'scope');
             scopeJob['continue-on-error'] = true;
             setJob(softJob, 'health-gates.yml', 'scope', scopeJob);
             expect(() => assertNoContinueOnError(softJob, localActions)).toThrow('continue-on-error');
 
-            const softStep = cloneWorkflows(workflows);
-            const gateJob = getJob(softStep, 'health-gates.yml', 'gate');
-            const steps = toArray(gateJob.steps, 'gate steps').map((step) => toObject(step, 'step'));
-            steps[0] = { ...steps[0], 'continue-on-error': '${{ true }}' };
-            gateJob.steps = steps;
-            setJob(softStep, 'health-gates.yml', 'gate', gateJob);
-            expect(() => assertNoContinueOnError(softStep, localActions)).toThrow('continue-on-error');
+            const softLint = cloneWorkflows(workflows);
+            const lintJob = getJob(softLint, 'validation.yml', 'lint');
+            const lintSteps = toArray(lintJob.steps, 'lint steps').map((step) => toObject(step, 'step'));
+            const lintIndex = lintSteps.findIndex((step) => step.name === 'Lint');
+            expect(lintIndex).toBeGreaterThanOrEqual(0);
+            lintSteps[lintIndex] = { ...lintSteps[lintIndex], 'continue-on-error': true };
+            lintJob.steps = lintSteps;
+            setJob(softLint, 'validation.yml', 'lint', lintJob);
+            expect(() => assertNoContinueOnError(softLint, localActions)).toThrow('continue-on-error');
 
             expect(() =>
                 assertNoContinueOnError(workflows, [
@@ -409,38 +608,104 @@ describe('health-gate workflow contracts', () => {
     });
 
     describe('required Gate and validation-gate summary jobs', () => {
-        it('passes on health-gates.yml and validation.yml', () => {
+        it('enforces Gate and validation-gate contracts and executes their verdict scripts', () => {
             expect(() => assertPullRequestGateWorkflows(workflows)).not.toThrow();
-            expect(() => assertValidationGateSummary(workflows['validation.yml'])).not.toThrow();
+            const gateRun = assertHealthGatesWiring(workflows['health-gates.yml']);
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+
+            const gatePass = spawnSync('bash', ['-c', gateRun], {
+                env: {
+                    ...process.env,
+                    DRAFT: 'false',
+                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(gatePass.status).toBe(0);
+
+            const gateDraft = spawnSync('bash', ['-c', gateRun], {
+                env: {
+                    ...process.env,
+                    DRAFT: 'true',
+                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(gateDraft.status).not.toBe(0);
+
+            const gateFailedValidation = spawnSync('bash', ['-c', gateRun], {
+                env: {
+                    ...process.env,
+                    DRAFT: 'false',
+                    RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(gateFailedValidation.status).not.toBe(0);
+
+            const gateCancelledScope = spawnSync('bash', ['-c', gateRun], {
+                env: {
+                    ...process.env,
+                    DRAFT: 'false',
+                    RESULTS: JSON.stringify({ scope: { result: 'cancelled' }, validation: { result: 'skipped' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(gateCancelledScope.status).not.toBe(0);
+
+            const validationPass = spawnSync('bash', ['-c', validationGateRun], {
+                env: { ...process.env, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
+                encoding: 'utf8',
+            });
+            expect(validationPass.status).toBe(0);
+
+            const validationFail = spawnSync('bash', ['-c', validationGateRun], {
+                env: {
+                    ...process.env,
+                    PULL_REQUEST: 'true',
+                    RESULTS: makeValidationResults({ lint: { result: 'failure' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(validationFail.status).not.toBe(0);
+
+            const validationCancelled = spawnSync('bash', ['-c', validationGateRun], {
+                env: {
+                    ...process.env,
+                    PULL_REQUEST: 'true',
+                    RESULTS: makeValidationResults({ static: { result: 'cancelled' } }),
+                },
+                encoding: 'utf8',
+            });
+            expect(validationCancelled.status).not.toBe(0);
         });
 
-        it('rejects dropping always(), adding continue-on-error, widening triggers, or duplicating Gate', () => {
+        it('rejects weakening Gate, repointing validation, or dropping validation-gate steps or needs', () => {
             const noAlways = cloneWorkflows(workflows);
             const gateJob = getJob(noAlways, 'health-gates.yml', 'gate');
             delete gateJob.if;
             setJob(noAlways, 'health-gates.yml', 'gate', gateJob);
             expect(() => assertPullRequestGateWorkflows(noAlways)).toThrow('cancellation');
 
-            const softGate = cloneWorkflows(workflows);
-            const softGateJob = getJob(softGate, 'health-gates.yml', 'gate');
-            softGateJob['continue-on-error'] = true;
-            setJob(softGate, 'health-gates.yml', 'gate', softGateJob);
-            expect(() => assertPullRequestGateWorkflows(softGate)).toThrow('cancellation');
+            const repointedValidation = cloneWorkflows(workflows);
+            const validationJob = getJob(repointedValidation, 'health-gates.yml', 'validation');
+            validationJob.uses = './.github/workflows/nightly.yml';
+            setJob(repointedValidation, 'health-gates.yml', 'validation', validationJob);
+            expect(() => assertHealthGatesWiring(repointedValidation['health-gates.yml'])).toThrow('validation.yml');
 
-            const extraTrigger = cloneWorkflows(workflows);
-            const health = toObject(extraTrigger['health-gates.yml'], 'health-gates.yml');
-            health.on = {
-                ...toObject(health.on, 'health-gates.yml on'),
-                push: { branches: ['main'] },
-            };
-            extraTrigger['health-gates.yml'] = health;
-            expect(() => assertPullRequestGateWorkflows(extraTrigger)).toThrow('pull_request');
+            const extraNeed = cloneWorkflows(workflows);
+            const extraNeedGate = getJob(extraNeed, 'health-gates.yml', 'gate');
+            extraNeedGate.needs = ['scope', 'validation', 'extra'];
+            setJob(extraNeed, 'health-gates.yml', 'gate', extraNeedGate);
+            expect(() => assertHealthGatesWiring(extraNeed['health-gates.yml'])).toThrow('gate.needs');
 
-            const secondGate = cloneWorkflows(workflows);
-            const nightlyStatic = getJob(secondGate, 'nightly.yml', 'static');
-            nightlyStatic.name = 'Gate';
-            setJob(secondGate, 'nightly.yml', 'static', nightlyStatic);
-            expect(() => assertPullRequestGateWorkflows(secondGate)).toThrow('Gate');
+            const emptyValidationGate = cloneWorkflows(workflows);
+            const emptyGate = getJob(emptyValidationGate, 'validation.yml', 'validation-gate');
+            emptyGate.steps = [];
+            setJob(emptyValidationGate, 'validation.yml', 'validation-gate', emptyGate);
+            expect(() => assertValidationGateSummary(emptyValidationGate['validation.yml'])).toThrow(
+                'Require selected validation jobs to succeed'
+            );
 
             const droppedValidationNeed = cloneWorkflows(workflows);
             const validationGate = getJob(droppedValidationNeed, 'validation.yml', 'validation-gate');
