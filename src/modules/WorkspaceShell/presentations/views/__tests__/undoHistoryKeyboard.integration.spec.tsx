@@ -10,10 +10,12 @@ import {
     undoRecordingSettlementPort,
     undoReplayPreparationPort,
 } from '#/modules/Command/useCases';
+import { CommandPalette } from '#/modules/CommandInterface/presentations/views';
 
 import { defaultWorkspaceState } from '../../../models/WorkspaceState';
 import { workspaceStore } from '../../../stores/workspaceStore';
 import { openUndoHistory } from '../../../useCases/togglePanel/panelToggles/openUndoHistory';
+import { toggleCommandPalette } from '../../../useCases/togglePanel/panelToggles/toggleCommandPalette';
 import { toggleUndoHistory } from '../../../useCases/togglePanel/panelToggles/toggleUndoHistory';
 import { useUndoAvailability } from '../../hooks/useUndoState';
 import { UndoRedoButtons } from '../Transport/UndoRedoButtons';
@@ -179,6 +181,49 @@ describe('undo history from the keyboard', () => {
         pressByKeyboard(closeKey());
 
         expect(panelClosed()).toBe(true);
+        expect(undoKey()).toHaveFocus();
+    });
+
+    it('returns focus to Undo from a keyboard Close when the mouse opened the panel', () => {
+        renderBarWithPanel();
+        act(() => openUndoHistory());
+
+        pressByKeyboard(closeKey());
+
+        expect(panelClosed()).toBe(true);
+        expect(undoKey()).toHaveFocus();
+    });
+
+    it('keeps focus on Close after the command palette that opened the panel has closed', async () => {
+        render(
+            <div role="toolbar" aria-label="Transport controls">
+                <button type="button" aria-label="Stop" />
+                <Keys />
+                <button type="button" onClick={() => toggleCommandPalette()}>
+                    Commands
+                </button>
+                <CommandPalette />
+            </div>
+        );
+        const opener = screen.getByRole('button', { name: 'Commands' });
+        act(() => opener.focus());
+        fireEvent.click(opener);
+        const search = screen.getByRole('combobox');
+        await waitFor(() => expect(search).toHaveFocus());
+
+        // The closing dialog announces the moment it hands focus back.
+        const dialog = screen.getByRole('dialog');
+        const handedBack = new Promise<void>((resolve) => {
+            dialog.addEventListener('focusScope.autoFocusOnUnmount', () => resolve(), { once: true });
+        });
+
+        fireEvent.change(search, { target: { value: 'Toggle Undo History' } });
+        fireEvent.keyDown(search, { key: 'Enter' });
+        await act(() => handedBack);
+
+        expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+        expect(closeKey()).toHaveFocus();
+        pressEscape();
         expect(undoKey()).toHaveFocus();
     });
 

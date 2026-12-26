@@ -19,7 +19,8 @@ export const helpCommands: CallableCommandEntry[] = [
         description: 'Show or hide the undo history panel',
         category: 'View',
         action: (onCommitted?: () => void) => {
-            toggleUndoHistory();
+            // The palette is a keyboard surface and the way in while both history keys are disabled.
+            toggleUndoHistory({ openedFrom: 'undo' });
             onCommitted?.();
         },
     },
