@@ -543,12 +543,12 @@ describe('EffectsTab', () => {
         ];
 
         const expectInDocumentOrder = (elements: readonly HTMLElement[]): void => {
-            elements.forEach((element, index) => {
+            for (const [index, element] of elements.entries()) {
                 const next = elements[index + 1];
                 if (next) {
                     expect(element.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
                 }
-            });
+            }
         };
 
         it('lists the six Play Dough cards in the drawn order, whatever order the catalog gives', () => {

@@ -42,7 +42,7 @@ const fermenterArt = (): DeviceArtPath[] =>
             const y = (66 - level * 8 - wave * 11).toFixed(1);
             return `${x} ${y}`;
         });
-        return path('M' + points.join('L'), { opacity: 0.25 + level * 0.15 });
+        return path(`M${points.join('L')}`, { opacity: 0.25 + level * 0.15 });
     });
 
 const toasterArt = (): DeviceArtPath[] => {
@@ -99,7 +99,7 @@ const grinderArt = (): DeviceArtPath[] => [
     path(rectPath(28, 12, 104, 72)),
     ...range(5).map((knob) => {
         const x = 44 + knob * 18;
-        return path(circlePath(x, 25, 5) + `M${x} 25l${knob - 2} -4.5`);
+        return path(`${circlePath(x, 25, 5)}M${x} 25l${knob - 2} -4.5`);
     }),
     path('M28 37H132'),
     path(circlePath(60, 61, 17) + circlePath(100, 61, 17)),
@@ -128,7 +128,7 @@ const crustArt = (): DeviceArtPath[] => {
     });
     return [
         path('M16 22H144M16 74H144', { strokeDasharray: '5 3', opacity: 0.55 }),
-        path('M' + wave.join('L'), { strokeWidth: 2.2 }),
+        path(`M${wave.join('L')}`, { strokeWidth: 2.2 }),
     ];
 };
 
