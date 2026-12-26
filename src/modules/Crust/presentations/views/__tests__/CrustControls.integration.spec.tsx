@@ -862,13 +862,10 @@ describe('Crust rendered project controls', () => {
         updateCrustMeters('crust-b', { outputDb: -6, lufsIntegrated: -15, truepeakMax: -2, truepeakExceeded: true });
         render(<CrustPanel deviceId="crust-a" />);
         const reset = screen.getByRole('button', { name: 'Reset' });
-        const leftMeter = document.getElementById('crust-meter-l');
-        if (!leftMeter) {
-            throw new Error('Crust left output meter is missing');
-        }
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
         expect(reset).toBeEnabled();
         expect(screen.getByLabelText('Integrated LUFS: -9.0')).toHaveTextContent('-9.0');
-        expect(leftMeter).not.toHaveAttribute('aria-valuenow', '0');
+        expect(peakMeter).toHaveAttribute('aria-valuenow', '-10');
         const patch = getCrustState('crust-a').patch;
 
         fireEvent.click(reset);
@@ -876,7 +873,7 @@ describe('Crust rendered project controls', () => {
         await waitFor(() => {
             expect(getCrustMeters('crust-a')).toEqual(INITIAL_METERS);
             expect(screen.getByLabelText('Integrated LUFS: -100.0')).toHaveTextContent('—');
-            expect(leftMeter).toHaveAttribute('aria-valuenow', '0');
+            expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
             expect(screen.getByRole('combobox', { name: 'Crust section' })).toBeVisible();
             expect(reset).toBeEnabled();
         });

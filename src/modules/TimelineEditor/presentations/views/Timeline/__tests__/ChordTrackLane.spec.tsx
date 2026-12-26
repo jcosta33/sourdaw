@@ -969,6 +969,47 @@ describe('ChordTrackLane', () => {
             expect(chip).toHaveStyle({ width });
             expect(chip).toHaveTextContent(/^C$/);
         });
+
+        it('gives the dragged chip its full width for its name past a later chord’s start', () => {
+            const events = [
+                { id: 'c1', beat: 4, duration: 4, root: 6, quality: 'dim' },
+                { id: 'c2', beat: 11, duration: 4, root: 7, quality: 'major' },
+            ];
+            mockChordState = { enabled: false, events };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const chip = screen.getByRole('button', { name: 'F#dim chord at beat 4' });
+            Object.defineProperties(chip, {
+                setPointerCapture: { configurable: true, value: vi.fn() },
+                releasePointerCapture: { configurable: true, value: vi.fn() },
+            });
+
+            fireEvent.pointerDown(chip, { button: 0, clientX: 64, pointerId: 51 });
+            fireEvent.pointerMove(chip, { clientX: 160, pointerId: 51 });
+
+            // At beat 10 the chord at beat 11 starts one beat, 15px, into the dragged chip.
+            expect(chip).toHaveStyle({ left: '160px' });
+            expect(chip).toHaveTextContent(/^F#dim$/);
+        });
+    });
+
+    it('draws the dragged chip above the other chips, and only while it is dragged', () => {
+        mockChordState = { enabled: false, events: [oneEvent, { ...oneEvent, id: 'c2', beat: 8, root: 7 }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const dragged = getChordBlock();
+        const later = screen.getByRole('button', { name: 'G chord at beat 8' });
+
+        fireEvent.pointerDown(dragged, { button: 0, clientX: 64, pointerId: 52 });
+        fireEvent.pointerMove(dragged, { clientX: 160, pointerId: 52 });
+
+        expect(dragged).toHaveClass('z-10');
+        expect(later).not.toHaveClass('z-10');
+        // The chips' own stacking context keeps that order from reaching what stands around the lane.
+        expect(dragged.parentElement).toHaveClass('isolate');
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        expect(dragged).toHaveStyle({ left: '64px' });
+        expect(dragged).not.toHaveClass('z-10');
     });
 
     it('keeps an ultra-narrow chip one pixel wide, with its focus ring inset', () => {
