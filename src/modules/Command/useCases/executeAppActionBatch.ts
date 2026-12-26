@@ -19,7 +19,11 @@ import {
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
 
-import { AppActionBlockedError, AppActionConflictError } from '../errors/AppActionExecutionError';
+import {
+    AppActionBlockedError,
+    AppActionConflictError,
+    createHandlerConflictError,
+} from '../errors/AppActionExecutionError';
 import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
 import { type VersionedCommandEnvelope, type VersionedCommandReceipt } from '../models/VersionedCommandEnvelope';
 import {
@@ -360,12 +364,11 @@ async function executeRuntimeAction(
             return { status: 'no-op', actions: [] };
         }
         if (result?.status === 'conflict') {
-            return {
-                status: 'conflicted',
-                reason: `Action conflicts with current project state: ${prepared.action.type}`,
-                actions: [],
-                ...(result.reported === true ? { reported: true } : {}),
-            };
+            const reason = `Action conflicts with current project state: ${prepared.action.type}`;
+            return conflictedBatchResult(
+                createHandlerConflictError(prepared.action.type, { ...result, blocked: false }),
+                reason
+            );
         }
 
         const actions = [createExecutedBatchAction(prepared)];
@@ -453,7 +456,7 @@ async function executePreparedBatch(
             prepared.commitValidation = result?.commitValidation ?? null;
             if (result?.status === 'no-write' || result?.status === 'conflict') {
                 attemptedActions.pop();
-                throw handlerRefusalError(prepared.action.type, result);
+                throw createHandlerConflictError(prepared.action.type, result);
             }
             prepared.afterCommit = result?.afterCommit ?? null;
             prepared.afterAmbiguousCommit = result?.afterAmbiguousCommit ?? null;
@@ -467,14 +470,6 @@ async function executePreparedBatch(
             prepared.commitValidation?.release();
         }
     }
-}
-
-function handlerRefusalError(actionType: string, result: HandlerExecutionResult): AppActionConflictError {
-    const options = result.reported === true ? { reported: true } : undefined;
-    if (result.blocked === true) {
-        return new AppActionBlockedError(actionType, result.reason, options);
-    }
-    return new AppActionConflictError(actionType, result.reason, options);
 }
 
 function conflictedBatchResult(error: unknown, reason: string): ExecuteAppActionBatchResult {
