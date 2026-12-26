@@ -22,18 +22,20 @@ export type FolderImportSource = FolderDurabilitySource & {
     sampleRate: number;
 };
 
-function hasValidFolderSourceDimensions(source: FolderDurabilitySource): source is FolderImportSource {
+function hasFolderSourceNumericShape(source: FolderDurabilitySource): source is FolderImportSource {
     if (!('channelBytes' in source) || !('numberOfChannels' in source) || !('sampleRate' in source)) {
         return false;
     }
-    if (
-        typeof source.channelBytes !== 'number' ||
-        typeof source.numberOfChannels !== 'number' ||
-        typeof source.sampleRate !== 'number'
-    ) {
-        return false;
-    }
     return (
+        typeof source.channelBytes === 'number' &&
+        typeof source.numberOfChannels === 'number' &&
+        typeof source.sampleRate === 'number'
+    );
+}
+
+function hasValidFolderSourceDimensions(source: FolderDurabilitySource): source is FolderImportSource {
+    return (
+        hasFolderSourceNumericShape(source) &&
         typeof source.readChannel === 'function' &&
         Number.isSafeInteger(source.channelBytes) &&
         source.channelBytes > 0 &&
