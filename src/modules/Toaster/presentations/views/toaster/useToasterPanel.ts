@@ -6,9 +6,8 @@ import { getAllTracks } from '#/modules/Arrangement/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore, type GrooveTemplateState } from '#/modules/MIDI/stores';
 import { getStraightGrooveTemplateId } from '#/modules/MIDI/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
-import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
-import { TOASTER_PAD_COUNT, getValidMorphState, type PadState, type Pattern } from '../../../models/ToasterKit';
+import { getValidMorphState, type PadState, type Pattern } from '../../../models/ToasterKit';
 import {
     getToasterViewState,
     pendingPadSelectionStore,
@@ -33,7 +32,6 @@ import { selectMorphSourcePattern } from '../../../useCases/setMorphPosition/sel
 import { setMorphPosition } from '../../../useCases/setMorphPosition/setMorphPosition';
 import { setMorphTarget } from '../../../useCases/setMorphPosition/setMorphTarget';
 import { toggleMorph } from '../../../useCases/setMorphPosition/toggleMorph';
-import { setPadParamImmediate } from '../../../useCases/setPadParamImmediate';
 import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
 import { startNoteRepeat } from '../../../useCases/startNoteRepeat';
 import { startSequencer } from '../../../useCases/startSequencer';
@@ -246,8 +244,6 @@ type ToasterUiState = ReturnType<typeof useToasterUiState>;
 type ToasterActionContext = {
     deviceId: string;
     ui: ToasterUiState;
-    selectedPadIndex: number;
-    effectiveTarget: SixteenLevelsTarget;
     activePattern: Pattern | undefined;
     canAssignGroove: boolean;
     assignedGrooveTemplateId: string;
@@ -260,6 +256,7 @@ function toggle16Levels(context: ToasterActionContext): void {
     context.ui.setIs16Levels(next);
     if (!next) {
         exit16Levels(context.deviceId);
+        stopNoteRepeat(context.deviceId);
     }
 }
 
@@ -271,48 +268,12 @@ function toggleRepeat(context: ToasterActionContext): void {
     }
 }
 
-function applySixteenLevelsParameter(context: ToasterActionContext, fraction: number): void {
-    if (context.effectiveTarget === 'tune') {
-        setPadParamImmediate({
-            deviceId: context.deviceId,
-            padIndex: context.selectedPadIndex,
-            key: 'tune',
-            value: -24 + fraction * 48,
-        });
-        return;
-    }
-    if (context.effectiveTarget === 'decay') {
-        setPadParamImmediate({
-            deviceId: context.deviceId,
-            padIndex: context.selectedPadIndex,
-            key: 'decay',
-            value: fraction,
-        });
-        return;
-    }
-    if (context.effectiveTarget === 'filter') {
-        setPadParamImmediate({
-            deviceId: context.deviceId,
-            padIndex: context.selectedPadIndex,
-            key: 'filterCutoff',
-            value: MIN_AUDIBLE_FREQ_HZ * (MAX_AUDIBLE_FREQ_HZ / MIN_AUDIBLE_FREQ_HZ) ** fraction,
-        });
-    }
-}
-
 function triggerRepeatingPad(context: ToasterActionContext, index: number, bpm: number): void {
     if (!context.ui.is16Levels) {
         startNoteRepeat(context.deviceId, index, 100, bpm, context.ui.repeatRate);
         return;
     }
-    const fraction = (index + 1) / TOASTER_PAD_COUNT;
-    if (context.effectiveTarget === 'velocity') {
-        const velocity = Math.round(fraction * 127);
-        startNoteRepeat(context.deviceId, context.selectedPadIndex, velocity, bpm, context.ui.repeatRate);
-        return;
-    }
-    applySixteenLevelsParameter(context, fraction);
-    startNoteRepeat(context.deviceId, context.selectedPadIndex, 127, bpm, context.ui.repeatRate);
+    trigger16Level(index, context.deviceId, { bpm, rate: context.ui.repeatRate });
 }
 
 function triggerPad(context: ToasterActionContext, index: number): void {
@@ -480,8 +441,6 @@ export function useToasterPanel(deviceId: string) {
     const actions = buildToasterActions({
         deviceId,
         ui,
-        selectedPadIndex: stores.state.selectedPadIndex,
-        effectiveTarget,
         activePattern,
         canAssignGroove: grooveView.canAssignGroove,
         assignedGrooveTemplateId: grooveView.assignedGrooveTemplateId,

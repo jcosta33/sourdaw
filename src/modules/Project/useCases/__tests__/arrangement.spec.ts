@@ -4,6 +4,8 @@ import { Container } from '#/infra/di/Container';
 import { stopPlayback } from '#/modules/Transport/useCases';
 
 import { arrangementStore, defaultArrangementStoreState } from '../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { switchArrangement } from '../arrangement/switchArrangement';
 import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
@@ -391,6 +393,8 @@ vi.mock('#/modules/MIDI/useCases', async () => {
 
 describe('switchArrangement', () => {
     beforeEach(() => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        projectLoadFailureStore.set(null);
         Container.clear();
         vi.clearAllMocks();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
