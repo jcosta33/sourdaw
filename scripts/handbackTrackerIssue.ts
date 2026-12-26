@@ -1,33 +1,40 @@
+import { randomUUID } from 'node:crypto';
 import {
     closeSync,
     constants,
     fsyncSync,
     fstatSync,
+    linkSync,
     lstatSync,
     mkdirSync,
     openSync,
     readFileSync,
     realpathSync,
+    unlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { issueEditLabelsArgs, trustedClaimRuntime } from './claimTrackerIssue.ts';
+import { isValidClaimToken, releasedClaimBody, trustedClaimRuntime, type Gh } from './claimTrackerIssue.ts';
 import {
+    REQUIRED_REPOSITORY,
     authenticateOrchestratorSession,
     assertTrustedExecutingBlob,
     githubAuthorizationGitEnv,
-    ORCHESTRATOR_USER_NODE_ID,
     originMainBlob,
+    parseJson,
     spawnCapture,
 } from './githubAppIdentity.ts';
 import { assertNoHandbackSuccessor, verifyHandbackDelivery } from './handbackTrackerAdmission.ts';
-import { readHandbackState, type HandbackBoardOption } from './handbackTrackerState.ts';
+import { readHandbackState } from './handbackTrackerState.ts';
+import { WORKFLOW_STATUS_DEFINITIONS, setIssueStatus } from './issueStatus.ts';
 import { fail } from './prContract.ts';
 import { withRepositoryTrackerMutationLease } from './reconcileTrackerIssue.ts';
+import { patchClaimCommentArgs } from './releaseTrackerIssue.ts';
 import {
     executeIssueHandback,
+    type HandbackCompletion,
     type HandbackIntent,
     type HandbackPort,
     type HandbackRequest,
@@ -57,6 +64,47 @@ export function parseHandbackArgs(args: string[]): HandbackRequest {
     return { issue, pullRequest, claim, disposition };
 }
 
+const PLAIN_LABEL_LIST_LIMIT = 200;
+
+/** Resolve the live repository label names, refusing a malformed or possibly truncated read. */
+export function readRepositoryLabelNames(gh: Gh): Set<string> {
+    const rows = parseJson<unknown>(
+        gh([
+            'label',
+            'list',
+            '--repo',
+            REQUIRED_REPOSITORY,
+            '--limit',
+            String(PLAIN_LABEL_LIST_LIMIT),
+            '--json',
+            'name',
+        ]),
+        'repository label list'
+    );
+    if (!Array.isArray(rows)) {
+        return fail('repository label list returned malformed data');
+    }
+    if (rows.length >= PLAIN_LABEL_LIST_LIMIT) {
+        return fail(
+            `repository label list reached its ${PLAIN_LABEL_LIST_LIMIT}-label limit; refusing a possibly truncated label set`
+        );
+    }
+    const names = new Set<string>();
+    for (const row of rows) {
+        if (typeof row !== 'object' || row === null || Array.isArray(row)) {
+            return fail('repository label list returned malformed data');
+        }
+        const name = (row as { name?: unknown }).name;
+        if (typeof name !== 'string' || name.length === 0) {
+            return fail('repository label list returned malformed data');
+        }
+        names.add(name);
+    }
+    return names;
+}
+
+const JOURNAL_DISPOSITIONS = ['ready', 'tracking', 'needs-evidence'];
+const WORKFLOW_STATUS_NAMES = WORKFLOW_STATUS_DEFINITIONS.map((definition) => definition.name);
 const journalObject = (input: unknown): Record<string, unknown> => {
     if (typeof input !== 'object' || input === null || Array.isArray(input)) {
         return fail('handback journal malformed');
@@ -64,119 +112,190 @@ const journalObject = (input: unknown): Record<string, unknown> => {
     return input as Record<string, unknown>;
 };
 const nonempty = (input: unknown): input is string => typeof input === 'string' && input.length > 0;
+const positiveInteger = (input: unknown): input is number =>
+    typeof input === 'number' && Number.isSafeInteger(input) && input > 0;
+
+function validateJournalRequest(value: unknown, message: string): void {
+    const request = journalObject(value);
+    if (
+        !positiveInteger(request.issue) ||
+        !positiveInteger(request.pullRequest) ||
+        typeof request.claim !== 'string' ||
+        !isValidClaimToken(request.claim) ||
+        !JOURNAL_DISPOSITIONS.includes(String(request.disposition))
+    ) {
+        fail(message);
+    }
+}
 
 function validateJournal(value: unknown): HandbackIntent {
     const intent = journalObject(value);
-    const request = journalObject(intent.request);
-    const state = journalObject(intent.initialState);
+    validateJournalRequest(intent.request, 'handback journal malformed');
     const proof = journalObject(intent.proof);
     if (
-        !Number.isSafeInteger(request.issue) ||
-        !Number.isSafeInteger(request.pullRequest) ||
-        !nonempty(request.claim) ||
-        !['ready', 'tracking', 'needs-evidence'].includes(String(request.disposition)) ||
-        !nonempty(intent.claimId) ||
+        !positiveInteger(intent.claimId) ||
         !nonempty(proof.receiptId) ||
         !nonempty(proof.head) ||
-        !nonempty(proof.branch) ||
-        typeof state.open !== 'boolean' ||
-        !Array.isArray(state.statusLabels) ||
-        !state.statusLabels.every(nonempty) ||
-        !Array.isArray(state.events) ||
-        !Array.isArray(state.boards)
+        !nonempty(proof.branch)
     ) {
         return fail('handback journal malformed');
     }
-    validateJournalEvents(state.events);
-    validateJournalBoards(state.boards);
+    validateJournalState(intent.initialState);
     return value as HandbackIntent;
 }
 
-function validateJournalEvents(events: unknown[]): void {
-    for (const value of events) {
-        const event = journalObject(value);
-        if (!nonempty(event.id)) {
-            fail('handback journal event malformed');
-        }
-        if (event.kind === 'claim') {
-            if (!nonempty(event.token) || !nonempty(event.createdAt)) {
-                fail('handback journal claim malformed');
-            }
-        } else if (event.kind === 'labeled' || event.kind === 'unlabeled') {
-            if (!nonempty(event.actor) || !nonempty(event.label)) {
-                fail('handback journal label malformed');
-            }
-        } else if (event.kind === 'closed' || event.kind === 'reopened') {
-            if (!nonempty(event.actor)) {
-                fail('handback journal lifecycle malformed');
-            }
-        } else {
-            fail('handback journal event malformed');
+function validateCompletion(value: unknown): HandbackCompletion {
+    const completion = journalObject(value);
+    validateJournalRequest(completion.request, 'handback completion marker malformed');
+    const proof = journalObject(completion.proof);
+    if (
+        !positiveInteger(completion.claimId) ||
+        !nonempty(proof.receiptId) ||
+        !nonempty(proof.head) ||
+        !nonempty(proof.branch)
+    ) {
+        return fail('handback completion marker malformed');
+    }
+    return value as HandbackCompletion;
+}
+
+function validateJournalState(value: unknown): void {
+    const state = journalObject(value);
+    if (typeof state.open !== 'boolean') {
+        fail('handback journal malformed');
+    }
+    validateJournalNative(state.native);
+    if (!Array.isArray(state.claims)) {
+        fail('handback journal malformed');
+    }
+    for (const claim of state.claims) {
+        validateJournalClaim(claim);
+    }
+}
+
+function validateJournalNative(value: unknown): void {
+    const native = journalObject(value);
+    if (!nonempty(native.issueId) || (native.state !== 'OPEN' && native.state !== 'CLOSED')) {
+        fail('handback journal native state malformed');
+    }
+    if (!Array.isArray(native.labels) || !native.labels.every(nonempty)) {
+        fail('handback journal native state malformed');
+    }
+    validateJournalStatus(native.status);
+    const workflowStatusIds = journalObject(native.workflowStatusIds);
+    for (const name of WORKFLOW_STATUS_NAMES) {
+        if (!nonempty(workflowStatusIds[name])) {
+            fail('handback journal native state malformed');
         }
     }
 }
 
-function validateJournalBoards(boards: unknown[]): void {
-    for (const value of boards) {
-        const board = journalObject(value);
+function validateJournalStatus(value: unknown): void {
+    const status = journalObject(value);
+    if (status.kind === 'workflow') {
+        const id = status.id;
+        const name = status.name;
         if (
-            !nonempty(board.itemId) ||
-            !nonempty(board.projectId) ||
-            typeof board.archived !== 'boolean' ||
-            !nonempty(board.status)
+            !nonempty(id) ||
+            typeof name !== 'string' ||
+            !WORKFLOW_STATUS_NAMES.some((candidate) => candidate === name)
         ) {
-            fail('handback journal board malformed');
+            fail('handback journal native status malformed');
         }
+        return;
+    }
+    if (status.kind === 'unset') {
+        return;
+    }
+    if (status.kind === 'unrecognized') {
+        if (!nonempty(status.name) || !nonempty(status.id)) {
+            fail('handback journal native status malformed');
+        }
+        return;
+    }
+    fail('handback journal native status malformed');
+}
+
+function validateJournalClaim(value: unknown): void {
+    const claim = journalObject(value);
+    if (
+        !positiveInteger(claim.commentId) ||
+        !nonempty(claim.token) ||
+        (claim.version !== 'v1' && claim.version !== 'v2') ||
+        typeof claim.released !== 'boolean' ||
+        !nonempty(claim.createdAt) ||
+        !Number.isFinite(Date.parse(claim.createdAt))
+    ) {
+        fail('handback journal claim malformed');
     }
 }
 
-function journal(primaryRoot: string, request: HandbackRequest) {
+export type HandbackJournal = {
+    read(): HandbackIntent | null;
+    write(intent: HandbackIntent): void;
+    readCompletion(): HandbackCompletion | null;
+    writeCompletion(completion: HandbackCompletion): void;
+};
+
+function readJournalFile<Value>(path: string, label: string, validate: (value: unknown) => Value): Value | null {
+    let fd: number;
+    try {
+        fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            return null;
+        }
+        throw error;
+    }
+    try {
+        if (!fstatSync(fd).isFile()) {
+            return fail(`${label} is not a regular file`);
+        }
+        return validate(parseJsonWithoutDuplicateMembers(readFileSync(fd, 'utf8')));
+    } finally {
+        closeSync(fd);
+    }
+}
+
+function writeJournalFile(path: string, value: unknown): void {
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    const fd = openSync(
+        temporary,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+        0o600
+    );
+    try {
+        try {
+            writeFileSync(fd, JSON.stringify(value));
+            fsyncSync(fd);
+        } finally {
+            closeSync(fd);
+        }
+        linkSync(temporary, path);
+    } finally {
+        unlinkSync(temporary);
+    }
+    const directory = openSync(dirname(path), constants.O_RDONLY);
+    try {
+        fsyncSync(directory);
+    } finally {
+        closeSync(directory);
+    }
+}
+
+export function openHandbackJournal(primaryRoot: string, request: HandbackRequest): HandbackJournal {
     const directory = join(primaryRoot, '.git', 'sourdaw-handback-intents');
     mkdirSync(directory, { mode: 0o700, recursive: true });
     if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) {
         return fail('handback journal directory is invalid');
     }
-    const path = join(directory, `${request.issue}-${request.claim}.json`);
+    const intentPath = join(directory, `${request.issue}-${request.claim}.json`);
+    const completionPath = join(directory, `${request.issue}-${request.claim}.complete.json`);
     return {
-        read(): HandbackIntent | null {
-            let fd: number;
-            try {
-                fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                    return null;
-                }
-                throw error;
-            }
-            try {
-                if (!fstatSync(fd).isFile()) {
-                    return fail('handback journal is not a regular file');
-                }
-                const parsed = parseJsonWithoutDuplicateMembers(readFileSync(fd, 'utf8'));
-                return validateJournal(parsed);
-            } finally {
-                closeSync(fd);
-            }
-        },
-        write(intent: HandbackIntent): void {
-            const fd = openSync(
-                path,
-                constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-                0o600
-            );
-            try {
-                writeFileSync(fd, JSON.stringify(intent));
-                fsyncSync(fd);
-            } finally {
-                closeSync(fd);
-            }
-            const dir = openSync(directory, constants.O_RDONLY);
-            try {
-                fsyncSync(dir);
-            } finally {
-                closeSync(dir);
-            }
-        },
+        read: () => readJournalFile(intentPath, 'handback journal', validateJournal),
+        write: (intent) => writeJournalFile(intentPath, intent),
+        readCompletion: () => readJournalFile(completionPath, 'handback completion marker', validateCompletion),
+        writeCompletion: (completion) => writeJournalFile(completionPath, completion),
     };
 }
 
@@ -187,7 +306,7 @@ export type HandbackCliDependencies = {
 };
 
 function realDependencies(): HandbackCliDependencies {
-    const runtime = trustedClaimRuntime();
+    const runtime = trustedClaimRuntime(process.env, 'issue:handback');
     return {
         bind: () => {
             if (realpathSync(process.cwd()) !== realpathSync(runtime.primaryRoot)) {
@@ -211,15 +330,10 @@ function realDependencies(): HandbackCliDependencies {
         port: (request, session) => {
             const gh = (ghArgs: string[]) =>
                 spawnCapture(runtime.ghPath, ghArgs, { cwd: runtime.primaryRoot, env: session.env });
-            const intent = journal(runtime.primaryRoot, request);
-            let boardOptions: HandbackBoardOption[] = [];
+            const journal = openHandbackJournal(runtime.primaryRoot, request);
             return {
-                writerActor: ORCHESTRATOR_USER_NODE_ID,
                 withLease: (callback) => withRepositoryTrackerMutationLease(runtime.primaryRoot, callback),
-                readState: () =>
-                    readHandbackState(request, gh, (options) => {
-                        boardOptions = options;
-                    }),
+                readState: () => readHandbackState(request, gh),
                 verifyDelivery: (claim) => verifyHandbackDelivery(request, claim, gh),
                 assertNoSuccessor: (proof) =>
                     assertNoHandbackSuccessor(
@@ -243,34 +357,24 @@ function realDependencies(): HandbackCliDependencies {
                                 }
                             )
                     ),
-                readIntent: () => intent.read(),
-                writeIntent: (value) => intent.write(value),
-                swapStatusLabels: (destination) => {
-                    gh(issueEditLabelsArgs(request.issue, { add: destination, remove: ['status:active'] }));
-                },
-                moveBoardStatus: (board, destination) => {
-                    const matches = boardOptions.filter(
-                        (option) =>
-                            option.projectId === board.projectId &&
-                            option.itemId === board.itemId &&
-                            option.destination === destination
+                readIntent: () => journal.read(),
+                writeIntent: (value) => journal.write(value),
+                readCompletion: () => journal.readCompletion(),
+                writeCompletion: (value) => journal.writeCompletion(value),
+                plainLabelExists: (label) => readRepositoryLabelNames(gh).has(label),
+                releaseClaim: (claim) => {
+                    gh(
+                        patchClaimCommentArgs(
+                            claim.commentId,
+                            releasedClaimBody({ token: claim.token, version: claim.version })
+                        )
                     );
-                    const option = matches[0];
-                    if (matches.length !== 1 || !option) {
-                        fail('handback board preflight missing');
-                    }
-                    gh([
-                        'project',
-                        'item-edit',
-                        '--project-id',
-                        board.projectId,
-                        '--id',
-                        board.itemId,
-                        '--field-id',
-                        option.fieldId,
-                        '--single-select-option-id',
-                        option.optionId,
-                    ]);
+                },
+                setNativeStatus: (state, destination) => {
+                    setIssueStatus(gh, state, destination);
+                },
+                addPlainLabel: (label) => {
+                    gh(['issue', 'edit', String(request.issue), '--repo', REQUIRED_REPOSITORY, '--add-label', label]);
                 },
                 log: (message) => console.log(message),
             };

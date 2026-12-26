@@ -1,0 +1,120 @@
+import { type FocusEvent, type RefObject, useRef, useState } from 'react';
+
+import { executeUserAppAction } from '#/modules/Command/useCases';
+
+import { type AdjustmentLayer } from '../../stores/adjustmentLayer';
+
+import { useItemFocus } from './useItemFocus';
+import { useItemFocusRecovery } from './useItemFocusRecovery';
+
+type AdjustmentLayerFocusInput = {
+    layers: readonly AdjustmentLayer[];
+    menuRef: RefObject<HTMLDivElement | null>;
+    /** Where focus goes when the last layer, which held it, takes the strip with it. */
+    focusAfterCollapse: (() => void) | undefined;
+};
+
+/** Runs a removal that a key asked for, or one by pointer, which moves focus to no neighbour. */
+const removeHeld = async (
+    setUnrecovered: (itemId: string | null) => void,
+    itemId: string,
+    byKey: boolean,
+    remove: () => Promise<unknown>
+): Promise<void> => {
+    setUnrecovered(byKey ? null : itemId);
+    try {
+        await remove();
+    } finally {
+        setUnrecovered(null);
+    }
+};
+
+/** Which layer row and region hold the strip's focus, and where it goes when either goes. */
+export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }: AdjustmentLayerFocusInput) => {
+    const [heldLayerId, setHeldLayerId] = useState<string | null>(null);
+    /** A region asked to take the focus, which its row mounts even out of view. */
+    const [requestedRegionId, setRequestedRegionId] = useState<string | null>(null);
+    const rowsRef = useRef(new Map<string, HTMLElement>());
+    const { registerButton, requestFocus } = useItemFocus();
+
+    const focusRow = (layerId: string): void => {
+        rowsRef.current.get(layerId)?.focus({ preventScroll: true });
+    };
+    const heldLayer = layers.find((layer) => layer.id === heldLayerId);
+    const heldRegions = (heldLayer?.regions ?? []).toSorted((first, second) => first.startBeat - second.startBeat);
+
+    // After useItemFocus, so that a requested focus lands before a lost one is looked for; and the
+    // regions before the layers, whose rows take what no region can.
+    const regionFocus = useItemFocusRecovery({
+        orderedIds: heldRegions.map((region) => region.id),
+        focusItem: (regionId) => {
+            setRequestedRegionId(regionId);
+            requestFocus(regionId);
+        },
+        focusAfterLast: () => {
+            if (heldLayer) {
+                focusRow(heldLayer.id);
+            }
+        },
+    });
+    const layerFocus = useItemFocusRecovery({
+        orderedIds: layers.map((layer) => layer.id),
+        focusItem: focusRow,
+        focusAfterLast: () => focusAfterCollapse?.(),
+    });
+
+    const removeHeldRegion = async (layerId: string, regionId: string, byKey: boolean): Promise<void> => {
+        await removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
+            executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
+        );
+        // A menu a key opened hands the focus back to the region, and the layer with it.
+        if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
+            layerFocus.releaseFocusOf(layerId);
+        }
+    };
+
+    return {
+        requestedRegionId,
+        registerRegion: registerButton,
+        registerRow:
+            (layerId: string) =>
+            (row: HTMLElement | null): (() => void) | undefined => {
+                if (!row) {
+                    return undefined;
+                }
+                rowsRef.current.set(layerId, row);
+                return () => {
+                    rowsRef.current.delete(layerId);
+                };
+            },
+        /** Something in a layer's row took the focus: the row, a key, a region or an edge. */
+        holdFocus: (layerId: string, regionId: string | null): void => {
+            setHeldLayerId(layerId);
+            layerFocus.ownFocus(layerId);
+            if (regionId === null) {
+                regionFocus.releaseFocus();
+                return;
+            }
+            regionFocus.ownFocus(regionId);
+            setRequestedRegionId(null);
+        },
+        releaseFocusOnBlur: (event: FocusEvent<HTMLElement>): void => {
+            // A menu opened from the row or a region keeps it as the owner.
+            if (menuRef.current?.contains(event.relatedTarget)) {
+                return;
+            }
+            regionFocus.releaseFocusOnBlur(event);
+            layerFocus.releaseFocusOnBlur(event);
+        },
+        removeLayer: (layerId: string, byKey: boolean): void => {
+            void removeHeld(layerFocus.setUnrecovered, layerId, byKey, () =>
+                executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
+            );
+        },
+        removeRegion: (layerId: string, regionId: string, byKey: boolean): void => {
+            void removeHeldRegion(layerId, regionId, byKey);
+        },
+    };
+};
+
+export type AdjustmentLayerFocus = ReturnType<typeof useAdjustmentLayerFocus>;

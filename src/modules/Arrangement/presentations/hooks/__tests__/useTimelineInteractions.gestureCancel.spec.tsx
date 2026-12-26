@@ -58,6 +58,7 @@ const mocks = vi.hoisted(() => {
         toggleLoop: vi.fn(),
         getTransportState: vi.fn(),
         setLoopRegion: vi.fn(),
+        seekWouldInterruptCapture: vi.fn(() => false),
         pushUndoEntry: vi.fn(),
         executeUserAppAction: vi.fn(),
         generateGroupId: vi.fn((label: string) => ({ groupId: 'group-cancel', groupLabel: label })),
@@ -106,6 +107,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
     toggleLoop: mocks.toggleLoop,
     getTransportState: mocks.getTransportState,
     setLoopRegion: mocks.setLoopRegion,
+    seekWouldInterruptCapture: mocks.seekWouldInterruptCapture,
 }));
 vi.mock('#/modules/Preferences/stores', () => ({
     preferencesStore: {
@@ -128,6 +130,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     // note paths, and loading the real barrel would drag in MIDI's whole
     // Project/CrdtDocument graph for two side-effect sinks.
     duplicateClipNotes: mocks.duplicateClipNotes,
+    getNotesForClip: vi.fn(() => []),
     removeMidiClipData: mocks.removeMidiClipData,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
@@ -359,7 +362,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         beginMoveDrag(result);
 
         act(() => {
-            result.current.handleMouseLeave();
+            result.current.handleMouseLeave({ clientX: 200, clientY: 120 } as any);
         });
 
         expect(clipDragPreviewRef.current).toBeNull();

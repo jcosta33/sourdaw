@@ -7,6 +7,7 @@
  */
 import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type ADSREnvelopeProps = {
@@ -75,7 +76,7 @@ export const ADSREnvelope = ({
     onGestureStart,
     onGestureCommit,
     onGestureCancel,
-}: ADSREnvelopeProps): ReactElement => {
+}: ClosedProps<ADSREnvelopeProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const gestureRef = useRef<EnvelopeGesture | null>(null);
     const isInteractive = !!onParamChange;

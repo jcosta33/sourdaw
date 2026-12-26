@@ -165,26 +165,6 @@ impl LevainInstance {
         self.engine.handle_cc(cc, value);
     }
 
-    /// Add a whole sample to the uniquely-owned loading bank in one call. `data`
-    /// is interleaved f32 PCM. Returns `None` if the bank is already shared or
-    /// exceeds limits.
-    ///
-    /// Not what the worklet calls: copying a whole sample is one message-sized
-    /// cost on the render thread, which `begin_sample`, `sample_write_ptr` and
-    /// `commit_sample_frames` bound to one chunk. The native host (which builds
-    /// banks on a control thread) and the pinned wasm measurement recipes
-    /// (`benches/wasm/deviceRecipes.js`) still use this one.
-    pub fn add_sample(
-        &mut self,
-        data: Vec<f32>,
-        frame_count: u32,
-        channels: u8,
-        sample_rate: f32,
-    ) -> Option<u32> {
-        self.engine
-            .add_sample(data, frame_count, channels, sample_rate)
-    }
-
     /// Start uploading a sample into the staged bank, reserving storage for
     /// all of its PCM. Returns the id the sample will have once sealed, or
     /// `None` when the engine refuses (no staged bank, a sample already open,
@@ -598,6 +578,31 @@ impl LevainInstance {
     /// Get number of currently sounding voices.
     pub fn active_voices(&self) -> u32 {
         self.engine.active_voice_count() as u32
+    }
+}
+
+/// Native-only helpers on `LevainInstance` that JavaScript callers do not use.
+///
+/// Deliberately outside the `#[wasm_bindgen]` block so the WASM glue does not
+/// export whole-sample copying.
+impl LevainInstance {
+    /// Add a whole sample to the uniquely-owned loading bank in one call. `data`
+    /// is interleaved f32 PCM. Returns `None` if the bank is already shared or
+    /// exceeds limits.
+    ///
+    /// Kept outside `#[wasm_bindgen]` for native callers (the control-thread
+    /// bank builder and native tests/benches). WASM and browser callers use the
+    /// bounded chunked upload (`begin_sample`, `sample_write_ptr`,
+    /// `sample_write_floats`, `commit_sample_frames`, `seal_sample`).
+    pub fn add_sample(
+        &mut self,
+        data: Vec<f32>,
+        frame_count: u32,
+        channels: u8,
+        sample_rate: f32,
+    ) -> Option<u32> {
+        self.engine
+            .add_sample(data, frame_count, channels, sample_rate)
     }
 }
 

@@ -87,6 +87,6 @@ function runStep(context: RunContext, step: ScenarioStep): Promise<unknown> {
 /** Runs the steps in order; the first failure stops the run and is recorded on its step. */
 export async function executeSteps(context: RunContext): Promise<void> {
     for (const step of context.scenario.steps) {
-        await recordStep(context.record, step.kind, describeStep(step), () => runStep(context, step));
+        await recordStep(context.record, context.progress, step.kind, describeStep(step), () => runStep(context, step));
     }
 }

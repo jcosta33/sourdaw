@@ -1,5 +1,6 @@
+import { collaborationAssetOwnership } from '../ports/collaborationAssetOwner';
+
 import { getAssetTransfer } from './collaboration/getAssetTransfer';
-import { collaborationAssetOwnership } from './collaboration/getCollaborationAssetOwnerId';
 
 /** Suppress peer requests for every original just restored from the local project. */
 export async function activateProjectOriginalMedia(

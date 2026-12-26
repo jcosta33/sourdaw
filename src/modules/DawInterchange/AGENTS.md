@@ -18,11 +18,12 @@ Public surface: `useCases/index.ts`.
 - **DAWproject Schema Conformance**: Strict adherence to Bitwig / PreSonus DAWproject XML specification for tracks, clips, automation curves, and device metadata.
 - **Asset Path Normalization**: Audio references in the zip container must live under the `audio/` path and be decoded with accurate channel counts and sample rates without audio buffer loss.
 - **Round-Trip Fidelity**: Project interchange translation must preserve track order, clip boundaries, tempo maps, and plugin/mixer parameters where mapped.
+- **Extraction lifetime** — The repository owns each one-shot ZIP worker, its transfer, deadline, cancellation and teardown. Import authority stays in the use case and reaches both header and deferred audio extraction through a signal. Keep the caller archive intact for each phase.
 - **Platform Isolation**: File system operations must switch cleanly between native desktop IPC and browser download streams without leaking Node/Electron dependencies into web builds.
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 ```bash
 pnpm guard --profile focused -- pnpm test:run <changed-spec>

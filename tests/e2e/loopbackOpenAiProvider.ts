@@ -6,4 +6,8 @@
  * e2e specs' own import path unchanged.
  */
 
-export { startLoopbackOpenAiProvider, type LoopbackOpenAiProvider } from '../../scripts/loopbackOpenAiProvider.ts';
+export {
+    createLoopbackAddTracksProposalToolCalls,
+    startLoopbackOpenAiProvider,
+    type LoopbackOpenAiProvider,
+} from '../../scripts/loopbackOpenAiProvider.ts';

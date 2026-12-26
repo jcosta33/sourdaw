@@ -114,7 +114,7 @@ export const PanelToggles = ({
                         View
                     </p>
                     <Button
-                        variant={trackListOpen ? 'secondary' : 'ghost'}
+                        variant={trackListOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={trackListOpen}
                         onClick={toggleTrackList}
@@ -122,7 +122,7 @@ export const PanelToggles = ({
                         Track list
                     </Button>
                     <Button
-                        variant={sidebarOpen ? 'secondary' : 'ghost'}
+                        variant={sidebarOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={sidebarOpen}
                         onClick={toggleSidebar}
@@ -130,7 +130,7 @@ export const PanelToggles = ({
                         Browser
                     </Button>
                     <Button
-                        variant={inspectorOpen ? 'secondary' : 'ghost'}
+                        variant={inspectorOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={inspectorOpen}
                         onClick={toggleInspector}
@@ -138,7 +138,7 @@ export const PanelToggles = ({
                         Inspector
                     </Button>
                     <Button
-                        variant={dualViewOpen ? 'secondary' : 'ghost'}
+                        variant={dualViewOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={dualViewOpen}
                         onClick={toggleDualView}
@@ -146,7 +146,7 @@ export const PanelToggles = ({
                         Session + Arrangement View
                     </Button>
                     <Button
-                        variant={mixerOpen ? 'secondary' : 'ghost'}
+                        variant={mixerOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={mixerOpen}
                         onClick={toggleMixer}
@@ -154,7 +154,7 @@ export const PanelToggles = ({
                         Bottom dock
                     </Button>
                     <Button
-                        variant={virtualKeyboardOpen ? 'secondary' : 'ghost'}
+                        variant={virtualKeyboardOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={virtualKeyboardOpen}
                         onClick={toggleVirtualKeyboard}
@@ -162,7 +162,7 @@ export const PanelToggles = ({
                         Virtual keyboard
                     </Button>
                     <Button
-                        variant={chatPanelOpen ? 'secondary' : 'ghost'}
+                        variant={chatPanelOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={chatPanelOpen}
                         onClick={toggleChatPanel}
@@ -170,7 +170,7 @@ export const PanelToggles = ({
                         AI chat
                     </Button>
                     <Button
-                        variant={aiState.isPanelOpen ? 'secondary' : 'ghost'}
+                        variant={aiState.isPanelOpen ? 'default' : 'ghost'}
                         size="sm"
                         aria-pressed={aiState.isPanelOpen}
                         onClick={toggleAiPanel}
@@ -190,7 +190,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={trackListOpen ? 'secondary' : 'ghost'}
+                        variant={trackListOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Toggle track list"
                         aria-pressed={trackListOpen}
@@ -205,7 +205,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={sidebarOpen ? 'secondary' : 'ghost'}
+                        variant={sidebarOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Toggle browser"
                         aria-pressed={sidebarOpen}
@@ -220,7 +220,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={inspectorOpen ? 'secondary' : 'ghost'}
+                        variant={inspectorOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Toggle inspector"
                         aria-pressed={inspectorOpen}
@@ -236,7 +236,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={dualViewOpen ? 'secondary' : 'ghost'}
+                        variant={dualViewOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Toggle Session + Arrangement View"
                         aria-pressed={dualViewOpen}
@@ -253,7 +253,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={mixerOpen ? 'secondary' : 'ghost'}
+                        variant={mixerOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Toggle bottom dock"
                         aria-pressed={mixerOpen}
@@ -269,7 +269,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={virtualKeyboardOpen ? 'secondary' : 'ghost'}
+                        variant={virtualKeyboardOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Toggle virtual keyboard"
                         aria-pressed={virtualKeyboardOpen}
@@ -285,7 +285,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={chatPanelOpen ? 'secondary' : 'ghost'}
+                        variant={chatPanelOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Toggle AI chat panel"
                         aria-pressed={chatPanelOpen}
@@ -300,7 +300,7 @@ export const PanelToggles = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant={aiState.isPanelOpen ? 'secondary' : 'ghost'}
+                        variant={aiState.isPanelOpen ? 'default' : 'ghost'}
                         size="icon-sm"
                         aria-label="Generate"
                         aria-pressed={aiState.isPanelOpen}

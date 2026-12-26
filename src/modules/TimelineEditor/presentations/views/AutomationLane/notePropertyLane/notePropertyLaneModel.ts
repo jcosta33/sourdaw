@@ -1,0 +1,350 @@
+import { pushUndoEntry } from '#/modules/Command/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
+import { type projectPianoRollTakeNotes } from '#/modules/MIDI/useCases';
+
+export type MidiNote = NonNullable<typeof midiStore.value>['notesByClipId'][string][number];
+export type PianoRollTakeNotes = ReturnType<typeof projectPianoRollTakeNotes>;
+
+export type NoteCurvePoint = { offsetBeats: number; value: number };
+export type LaneNoteEntry = { note: MidiNote; clipId: string };
+/** `oldVal` is the number the lane showed; `wasStored` says whether the note held it. */
+export type UndoChange = { clipId: string; id: string; oldVal: number; wasStored: boolean; newVal: number };
+export type GestureStartValues = Map<string, { clipId: string; storedId: string; value: number; stored: boolean }>;
+
+/**
+ * How a lane writes its property. Every note stores velocity and the like. An optional property comes
+ * with `hasValue`: a note without it differs from one storing the number the lane shows for it, so undo
+ * has to remove it again.
+ */
+export type NotePropertyWriter =
+    | {
+          hasValue?: never;
+          setValue: (clipId: string, noteId: string, value: number) => void;
+          /** Set the values on multiple notes at once (called during ramp drag). */
+          setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void;
+      }
+    | {
+          hasValue: (note: MidiNote) => boolean;
+          setValue: (clipId: string, noteId: string, value: number | undefined) => void;
+          setValues?: never;
+      };
+
+export type NotePropertyReader = {
+    getValue: (note: MidiNote) => number;
+    hasValue?: (note: MidiNote) => boolean;
+};
+
+const isStored = (reader: NotePropertyReader, note: MidiNote): boolean =>
+    reader.hasValue === undefined ? true : reader.hasValue(note);
+
+export type NotePropertyMidiState = {
+    notesByClipId: Record<string, MidiNote[]>;
+    ccByClipId: Record<string, unknown[]>;
+    pitchBendByClipId: Record<string, unknown[]>;
+};
+
+export type NotePropertyTrackState = {
+    tracks: Array<{
+        id: string;
+        color?: string;
+        clips: Array<{
+            id: string;
+            color?: string;
+        }>;
+    }>;
+    selectedTrackId: string | null;
+};
+
+export const DEFAULT_NOTE_PROPERTY_MIDI_STATE: NotePropertyMidiState = {
+    notesByClipId: {},
+    ccByClipId: {},
+    pitchBendByClipId: {},
+};
+
+export const DEFAULT_NOTE_PROPERTY_TRACK_STATE: NotePropertyTrackState = {
+    tracks: [],
+    selectedTrackId: null,
+};
+
+export const selectLaneSelection = (
+    laneNotes: readonly LaneNoteEntry[],
+    selectedNoteIds: ReadonlySet<string>
+): { selectedEntries: LaneNoteEntry[]; sortedSelected: LaneNoteEntry[] } => {
+    const selectedEntries = laneNotes.filter((entry) => selectedNoteIds.has(entry.note.id));
+    const sortedSelected = [...selectedEntries].sort((alpha, beta) => alpha.note.startBeat - beta.note.startBeat);
+    return { selectedEntries, sortedSelected };
+};
+
+/**
+ * Lane-local y → a 0–127 property value, clamped to the drawable band (the bars
+ * keep 2px of padding at the top and bottom of the lane).
+ */
+export const valueFromLaneY = (y: number, height: number): number =>
+    Math.round((1 - Math.max(0, Math.min(1, (y - 2) / (height - 4)))) * 127);
+
+/** Lane-local y of the top of a bar showing `value` (0–127). */
+export const laneYForValue = (value: number, height: number): number => height - (value / 127) * (height - 4) - 2;
+
+/**
+ * Opened clips the selection reaches into. Only those join the lane's scope
+ * (the primary clip is always in), so a selection confined to the primary clip
+ * leaves the lane exactly as narrow as it was before multi-clip editing.
+ */
+export const selectionTouchedClipIds = (
+    openedClipNotes: Record<string, MidiNote[]> | undefined,
+    selectedNoteIds: ReadonlySet<string>
+): Set<string> => {
+    const touched = new Set<string>();
+    for (const [clipId, clipNotes] of Object.entries(openedClipNotes ?? {})) {
+        if (clipNotes.some((node) => selectedNoteIds.has(node.id))) {
+            touched.add(clipId);
+        }
+    }
+    return touched;
+};
+
+export type BuildLaneNotesInput = {
+    clipId: string | null;
+    notesByClipId: Record<string, MidiNote[]>;
+    primaryClipNotes: MidiNote[] | undefined;
+    openedClipNotes: Record<string, MidiNote[]> | undefined;
+    selectedNoteIds: ReadonlySet<string>;
+};
+
+/**
+ * The lane's whole note feed: the primary clip's notes plus the selected
+ * clips' notes, each carrying its owner. Every consumer below — the paint
+ * loop, the hit test, the ramp anchors, the undo diffs — walks this one feed,
+ * so none of them can drift back into a single-clip scope.
+ */
+export const buildLaneNotes = ({
+    clipId,
+    notesByClipId,
+    primaryClipNotes,
+    openedClipNotes,
+    selectedNoteIds,
+}: BuildLaneNotesInput): LaneNoteEntry[] => {
+    const entries: LaneNoteEntry[] = [];
+    if (clipId) {
+        for (const note of primaryClipNotes ?? notesByClipId[clipId] ?? []) {
+            entries.push({ note, clipId });
+        }
+    }
+    for (const ownerClipId of selectionTouchedClipIds(openedClipNotes, selectedNoteIds)) {
+        for (const note of openedClipNotes?.[ownerClipId] ?? []) {
+            entries.push({ note, clipId: ownerClipId });
+        }
+    }
+    return entries;
+};
+
+/** The value of every note in a gesture's scope when it starts, keyed by note id. */
+export const captureInitialValues = (
+    entries: readonly LaneNoteEntry[],
+    reader: NotePropertyReader,
+    storedId: (viewId: string) => string
+): GestureStartValues =>
+    new Map(
+        entries.map((entry) => [
+            entry.note.id,
+            {
+                clipId: entry.clipId,
+                storedId: storedId(entry.note.id),
+                value: reader.getValue(entry.note),
+                stored: isStored(reader, entry.note),
+            },
+        ])
+    );
+
+/**
+ * Diff the live store against a gesture's captured start, reading each note
+ * from its own clip. Undo keeps the keyboard velocity path's shape: one entry
+ * per gesture, every note addressed through its owner clip.
+ */
+export const collectUndoChanges = (initialValues: GestureStartValues, reader: NotePropertyReader): UndoChange[] => {
+    const changes: UndoChange[] = [];
+    const seen = new Set<string>();
+    for (const initial of initialValues.values()) {
+        const key = JSON.stringify([initial.clipId, initial.storedId]);
+        if (seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        const finalNote = (midiStore.value?.notesByClipId[initial.clipId] ?? []).find(
+            (node) => node.id === initial.storedId
+        );
+        if (finalNote) {
+            const newVal = reader.getValue(finalNote);
+            const becameStored = !initial.stored && isStored(reader, finalNote);
+            if (newVal !== initial.value || becameStored) {
+                changes.push({
+                    clipId: initial.clipId,
+                    id: initial.storedId,
+                    oldVal: initial.value,
+                    wasStored: initial.stored,
+                    newVal,
+                });
+            }
+        }
+    }
+    return changes;
+};
+
+const replayChange = (writer: NotePropertyWriter, change: UndoChange, side: 'oldVal' | 'newVal'): void => {
+    if (side === 'oldVal' && writer.hasValue !== undefined && !change.wasStored) {
+        writer.setValue(change.clipId, change.id, undefined);
+        return;
+    }
+    writer.setValue(change.clipId, change.id, change[side]);
+};
+
+/**
+ * Restore one side of a gesture's diff. With a `setValues` the diff is
+ * batched per clip — one store update per clip keeps each clip's edit atomic.
+ */
+export const replayChanges = (
+    changes: UndoChange[],
+    side: 'oldVal' | 'newVal',
+    writer: NotePropertyWriter,
+    setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void
+): void => {
+    if (!setValues) {
+        for (const change of changes) {
+            replayChange(writer, change, side);
+        }
+        return;
+    }
+    const updatesByClip = new Map<string, { noteId: string; velocity: number }[]>();
+    for (const change of changes) {
+        const updates = updatesByClip.get(change.clipId) ?? [];
+        updates.push({ noteId: change.id, velocity: change[side] });
+        updatesByClip.set(change.clipId, updates);
+    }
+    for (const [ownerClipId, updates] of updatesByClip) {
+        setValues(ownerClipId, updates);
+    }
+};
+
+export type PushGestureUndoInput = {
+    changes: UndoChange[];
+    label: string;
+    writer: NotePropertyWriter;
+    setValues?: (clipId: string, updates: { noteId: string; velocity: number }[]) => void;
+};
+
+export const pushGestureUndo = ({ changes, label, writer, setValues }: PushGestureUndoInput): void => {
+    if (changes.length === 0) {
+        return;
+    }
+    pushUndoEntry(
+        label,
+        () => {
+            replayChanges(changes, 'oldVal', writer, setValues);
+        },
+        () => {
+            replayChanges(changes, 'newVal', writer, setValues);
+        }
+    );
+};
+
+export const frozenOwnerOf = (takeProjections: ReadonlyMap<string, PianoRollTakeNotes> | undefined, viewId: string) => {
+    for (const projection of takeProjections?.values() ?? []) {
+        const owner = projection.ownersByViewId.get(viewId);
+        if (owner) {
+            return owner;
+        }
+    }
+    return undefined;
+};
+
+export const baseGapOwnerOf = (
+    takeProjections: ReadonlyMap<string, PianoRollTakeNotes> | undefined,
+    viewId: string
+) => {
+    for (const projection of takeProjections?.values() ?? []) {
+        const owner = projection.baseOwnersByViewId.get(viewId);
+        if (owner) {
+            return owner;
+        }
+    }
+    return undefined;
+};
+
+export const storedIdFor = (
+    takeProjections: ReadonlyMap<string, PianoRollTakeNotes> | undefined,
+    viewId: string
+): string => baseGapOwnerOf(takeProjections, viewId)?.row.id ?? viewId;
+
+export const colorForClipInTracks = (trackState: NotePropertyTrackState, ownerClipId: string): string => {
+    for (const track of trackState.tracks) {
+        const clip = track.clips.find((context) => context.id === ownerClipId);
+        if (clip) {
+            return clip.color || track.color || 'oklch(0.45 0.06 250)';
+        }
+    }
+    return 'oklch(0.45 0.06 250)';
+};
+
+export type ValueRampInput = {
+    entries: readonly LaneNoteEntry[];
+    firstNote: MidiNote;
+    startValue: number;
+    endValue: number;
+    writeValue: (ownerClipId: string, viewId: string, value: number) => void;
+};
+
+export const writeValueRamp = ({ entries, firstNote, startValue, endValue, writeValue }: ValueRampInput): void => {
+    const lastEntry = entries[entries.length - 1];
+    const beatSpan = lastEntry === undefined ? 0 : lastEntry.note.startBeat - firstNote.startBeat;
+    for (const { note: node, clipId: ownerClipId } of entries) {
+        let interpolated = startValue;
+        if (beatSpan > 0) {
+            const time = (node.startBeat - firstNote.startBeat) / beatSpan;
+            interpolated = startValue + (endValue - startValue) * time;
+        }
+        writeValue(ownerClipId, node.id, Math.round(interpolated));
+    }
+};
+
+export type RampHandleGeometry = {
+    leftX: number;
+    rightX: number;
+    leftVal: number;
+    rightVal: number;
+};
+
+export const buildRampHandleGeometry = (
+    sortedSelected: readonly LaneNoteEntry[],
+    getValue: (note: MidiNote) => number,
+    beatWidth: number
+): RampHandleGeometry | null => {
+    if (sortedSelected.length < 2) {
+        return null;
+    }
+    const firstSelected = sortedSelected[0];
+    const lastSelected = sortedSelected[sortedSelected.length - 1];
+    if (firstSelected === undefined || lastSelected === undefined) {
+        return null;
+    }
+    const leftX =
+        firstSelected.note.startBeat * beatWidth + Math.max(3, firstSelected.note.duration * beatWidth - 2) / 2;
+    const rightX =
+        lastSelected.note.startBeat * beatWidth + Math.max(3, lastSelected.note.duration * beatWidth - 2) / 2;
+    return {
+        leftX,
+        rightX,
+        leftVal: getValue(firstSelected.note),
+        rightVal: getValue(lastSelected.note),
+    };
+};
+
+export const rampAnchors = (
+    entries: readonly LaneNoteEntry[]
+): { first: LaneNoteEntry; last: LaneNoteEntry } | null => {
+    const first = entries[0];
+    const last = entries[entries.length - 1];
+    if (first === undefined || last === undefined) {
+        return null;
+    }
+    return { first, last };
+};
