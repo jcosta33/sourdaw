@@ -2958,6 +2958,26 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(rects_in(rects, readTimelinePalette().lane.rgba, 0.8 * FADE_WEDGE_ALPHA)).toHaveLength(1);
     });
 
+    it('parts touching notes with the lane’s ink on a muted clip and the edge ink otherwise', async () => {
+        const inline: ClipRenderModel = {
+            ...clip_at('inline', 0, 4),
+            type: 'midi',
+            isInlineEditing: true,
+            midiNotes: [{ id: 'n1', startBeat: 0, duration: 1, pitch: 60, velocity: 100 }],
+        };
+        const { lane, clipInk } = readTimelinePalette();
+        // The note's edge is the one quad a device pixel wide: it stands at the clip's left, at beat 0.
+        const edgesIn = (rects: DecodedRect[], ink: Rgba) =>
+            rects_in(rects, ink, 1).filter((rect) => rect.x2 - rect.x1 === 1);
+
+        const muted = await render([track_of('t', 0, [{ ...inline, muted: true }])], 48);
+        const playing = await render([track_of('t', 0, [inline])], 48);
+
+        expect(edgesIn(muted.rects, lane.rgba)).toHaveLength(1);
+        expect(edgesIn(playing.rects, lane.rgba)).toHaveLength(0);
+        expect(edgesIn(playing.rects, clipInk('#336699', 'rest').edge.rgba)).toHaveLength(1);
+    });
+
     it('cuts the wedge and the line of a partial fade at its gains', async () => {
         const plain = clip_at('faded', 0, 4);
         // The clip runs from y 1 to 45: gain 0.5 is y 23 and gain 0.25 is y 34.
