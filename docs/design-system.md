@@ -56,7 +56,7 @@ State never rests on colour alone, nor on a change of weight. That binds new wor
 
 ## Corners and type
 
-Corners are 4px on keys, 4px between and 6px on panels. The smallest text is 11px. Weights are 400 for body, captions and numbers, 450 for labels, names and buttons, and 500 for titles, with nothing heavier. Set them through the shared weight tokens. These corner, size and weight rules bind shared tokens and new work; older screens and device faceplates do not all follow them yet.
+Corners are 4px on keys, 4px between and 6px on panels. The smallest text is 11px. Text and numbers are set in Barlow, which the app ships; Greek and Cyrillic use the shipped Inter, and code strings (keys, ids, paths, links) stay in the system code font. Weight follows size: 500 up to 13px, 400 from 14 to 17px and 300 from 18px. The type sizes carry their weight, so no class, element or state changes it. These corner, size and weight rules bind shared tokens and new work; older screens and device faceplates do not all follow them yet.
 
 If a smooth gradient bands on a target display, add a very low-opacity monochrome noise layer above the gradient. Keep it static, clipped to the surface, and `pointer-events: none`; check contrast and rendering cost before applying it to animated or frequently repainted surfaces. There is no shared anti-banding noise utility today, so keep any authored texture local to the surface that needs it until a shared primitive is justified.
 

@@ -193,8 +193,8 @@ export function createClipLabelTextureCache({
         // of 8192, which is a validation error and a silently missing label.
         // The text needs no more than it occupies, so measure it first.
         //
-        // `measureText` runs under the same `scale(dpr, dpr)` the draw does, so
-        // its result is already CSS px.
+        // `measureText` ignores the canvas transform, so its result is in CSS px
+        // although it runs before the resize and the draw's `scale(dpr, dpr)`.
         labelCanvas ??= createAttachedCanvas();
         const context = labelCanvas.getContext('2d');
         if (!context) {

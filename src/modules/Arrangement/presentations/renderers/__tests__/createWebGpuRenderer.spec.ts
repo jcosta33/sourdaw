@@ -544,7 +544,7 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(handles.setBindGroup).toHaveBeenCalled();
     });
 
-    it('rasterises a clip name at weight 400', async () => {
+    it('rasterises a clip name at weight 500', async () => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;
         canvas.height = 80;
@@ -560,7 +560,7 @@ describe('createWebGpuRenderer clip name labels', () => {
 
         renderer.render(create_test_model());
 
-        expect(fonts).toEqual([expect.stringMatching(/^400 11px /)]);
+        expect(fonts).toEqual([expect.stringMatching(/^500 11px /)]);
     });
 
     it('draws variation clips, light-backed inline automation, and following clips in separate rows', async () => {

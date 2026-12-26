@@ -8,7 +8,7 @@ import { getRenderedTrackExtent, VARIATION_LANE_HEIGHT } from '../../models/Time
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { thinMarkPixels } from './clipAppearance';
-import { CLIP_LABEL_ASCENT_CSS_PX, WEBGPU_LABEL_FONT } from './clipLabel';
+import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_FONT } from './clipLabel';
 import { type ClipLabelTexture, createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
 import { getPlayheadShape } from './playheadShape';
@@ -174,7 +174,7 @@ function drawRows(
         if (track.id === hintTrackId) {
             addLabel({
                 text: EMPTY_TRACK_HINT,
-                font: WEBGPU_LABEL_FONT,
+                font: CLIP_LABEL_FONT,
                 fill: palette.textTertiary.css,
                 xCssPx: 8,
                 baselineYCssPx: topCss + track.height / 2 + 4,
@@ -191,7 +191,7 @@ function drawRows(
             batch.rect(0, laneBottom - thinMarkPixels(dpr), width, laneBottom);
             addLabel({
                 text: lane.name,
-                font: WEBGPU_LABEL_FONT,
+                font: CLIP_LABEL_FONT,
                 fill: palette.textTertiary.css,
                 xCssPx: 4,
                 baselineYCssPx: laneTop / dpr + 16,
