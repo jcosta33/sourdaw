@@ -1,13 +1,28 @@
-import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
+import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+
 const repository = resolve(import.meta.dirname, '../..');
 const entry = join(repository, 'scripts/prChangedFilePreflight.ts');
 const roots: string[] = [];
+
+/**
+ * Ceiling for one process. A hung child fails within its bound with an error
+ * naming its command, and a case's timeout is its process count times this, so
+ * a loaded machine slows a case without failing it.
+ */
+const SPAWN_CEILING_MS = 10_000;
+// The entry's tree: itself, 2 git reads of the diff, then 3 git target listings and 4 tools per batch.
+const ENTRY_PROCESSES = 10;
+const TWO_BATCH_ENTRY_PROCESSES = 17;
+// At most 20 processes: 6 fixture git, 1 git mv (rename case), 3 run git and the entry's tree of 10.
+const CASE_TIMEOUT_MS = 20 * SPAWN_CEILING_MS;
+// 26 processes: 6 fixture git, 3 run git and the two-batch entry's tree of 17.
+const TWO_BATCH_CASE_TIMEOUT_MS = 26 * SPAWN_CEILING_MS;
 
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -35,7 +50,13 @@ function fixture() {
     writeFileSync(join(root, 'oxlint-quality-baseline.json'), '{}');
     symlinkSync(join(repository, 'node_modules'), join(root, 'node_modules'));
     writeFileSync(join(root, '.gitignore'), 'node_modules\n');
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const git = (...args: string[]) => {
+        const result = spawnBoundedSync('git', args, { cwd: root, encoding: 'utf8' }, SPAWN_CEILING_MS);
+        if (result.status !== 0) {
+            throw new Error(`\`git ${args.join(' ')}\` failed: ${result.stderr}`);
+        }
+        return result.stdout.trim();
+    };
     git('init', '-q');
     git('config', 'user.name', 'Test');
     git('config', 'user.email', 'test@example.invalid');
@@ -49,77 +70,99 @@ function fixture() {
         mkdirSync(join(root, path, '..'), { recursive: true });
         writeFileSync(join(root, path), contents);
     };
-    const run = () => {
+    const run = (entryProcesses = ENTRY_PROCESSES) => {
         git('add', '-A');
         git('commit', '-qm', 'change');
-        return spawnSync('node', [entry], {
-            cwd: root,
-            env: { ...process.env, BASE_SHA: base, HEAD_SHA: git('rev-parse', 'HEAD') },
-            encoding: 'utf8',
-        });
+        const env = { ...process.env, BASE_SHA: base, HEAD_SHA: git('rev-parse', 'HEAD') };
+        const options = { cwd: root, env, encoding: 'utf8' } as const;
+        return spawnBoundedSync('node', [entry], options, entryProcesses * SPAWN_CEILING_MS);
     };
     return { root, write, run, git };
 }
 
-it('checks literal supported paths and defers unsupported names and files', () => {
-    const f = fixture();
-    f.write('src/space café.ts', 'export const value = 1;\n');
-    f.write('src/unsafe[glob].ts', 'bad formatting\n');
-    f.write('src/unsafe�.ts', 'bad formatting\n');
-    f.write('src/ignored.js', 'bad formatting\n');
-    rmSync(join(f.root, 'src/deleted.ts'));
-    symlinkSync('original.ts', join(f.root, 'src/link.ts'));
-    const result = f.run();
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('All matched files use Prettier code style');
-    expect(result.stdout).not.toContain('unsafe[glob].ts');
-});
+it(
+    'checks literal supported paths and defers unsupported names and files',
+    () => {
+        const f = fixture();
+        f.write('src/space café.ts', 'export const value = 1;\n');
+        f.write('src/unsafe[glob].ts', 'bad formatting\n');
+        f.write('src/unsafe�.ts', 'bad formatting\n');
+        f.write('src/ignored.js', 'bad formatting\n');
+        rmSync(join(f.root, 'src/deleted.ts'));
+        symlinkSync('original.ts', join(f.root, 'src/link.ts'));
+        const result = f.run();
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain('All matched files use Prettier code style');
+        expect(result.stdout).not.toContain('unsafe[glob].ts');
+    },
+    CASE_TIMEOUT_MS
+);
 
-it('checks direct E2E TypeScript while deferring unsupported test paths', () => {
-    const f = fixture();
-    f.write('tests/e2e/clean.ts', 'export const value = 1;\n');
-    f.write('tests/e2e/ignored.js', 'bad formatting\n');
-    f.write('tests/e2e/ignored.tsx', 'bad formatting\n');
-    f.write('tests/unit/ignored.ts', 'bad formatting\n');
-    const result = f.run();
-    expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(result.stdout).toContain('All matched files use Prettier code style');
-});
+it(
+    'checks direct E2E TypeScript while deferring unsupported test paths',
+    () => {
+        const f = fixture();
+        f.write('tests/e2e/clean.ts', 'export const value = 1;\n');
+        f.write('tests/e2e/ignored.js', 'bad formatting\n');
+        f.write('tests/e2e/ignored.tsx', 'bad formatting\n');
+        f.write('tests/unit/ignored.ts', 'bad formatting\n');
+        const result = f.run();
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+        expect(result.stdout).toContain('All matched files use Prettier code style');
+    },
+    CASE_TIMEOUT_MS
+);
 
-it('fails the entry point for changed formatting errors', () => {
-    const f = fixture();
-    f.write('src/space café.ts', 'export const value=1\n');
-    const result = f.run();
-    expect(result.status).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain('space café.ts');
-});
+it(
+    'fails the entry point for changed formatting errors',
+    () => {
+        const f = fixture();
+        f.write('src/space café.ts', 'export const value=1\n');
+        const result = f.run();
+        expect(result.status).not.toBe(0);
+        expect(result.stdout + result.stderr).toContain('space café.ts');
+    },
+    CASE_TIMEOUT_MS
+);
 
-it('fails the entry point for public lint errors after formatting passes', () => {
-    const f = fixture();
-    f.write('src/bad.ts', 'export const value = 1 as never;\n');
-    const result = f.run();
-    expect(result.status).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain('no-type-assertion-escape');
-});
+it(
+    'fails the entry point for public lint errors after formatting passes',
+    () => {
+        const f = fixture();
+        f.write('src/bad.ts', 'export const value = 1 as never;\n');
+        const result = f.run();
+        expect(result.status).not.toBe(0);
+        expect(result.stdout + result.stderr).toContain('no-type-assertion-escape');
+    },
+    CASE_TIMEOUT_MS
+);
 
-it('rejects a silent catch in nested E2E TypeScript', () => {
-    const f = fixture();
-    f.write(
-        'tests/e2e/helpers/fixture.ts',
-        "export function check() {\n    try {\n        throw new Error('failure');\n    } catch {\n        // ignored\n    }\n}\n"
-    );
-    const result = f.run();
-    expect(result.status).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain('no-silent-catch');
-});
+it(
+    'rejects a silent catch in nested E2E TypeScript',
+    () => {
+        const f = fixture();
+        f.write(
+            'tests/e2e/helpers/fixture.ts',
+            "export function check() {\n    try {\n        throw new Error('failure');\n    } catch {\n        // ignored\n    }\n}\n"
+        );
+        const result = f.run();
+        expect(result.status).not.toBe(0);
+        expect(result.stdout + result.stderr).toContain('no-silent-catch');
+    },
+    CASE_TIMEOUT_MS
+);
 
-it('checks a rename destination and ignores its removed source', () => {
-    const f = fixture();
-    f.git('mv', 'src/original.ts', 'src/renamed.ts');
-    const result = f.run();
-    expect(result.status).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain('renamed.ts');
-});
+it(
+    'checks a rename destination and ignores its removed source',
+    () => {
+        const f = fixture();
+        f.git('mv', 'src/original.ts', 'src/renamed.ts');
+        const result = f.run();
+        expect(result.status).not.toBe(0);
+        expect(result.stdout + result.stderr).toContain('renamed.ts');
+    },
+    CASE_TIMEOUT_MS
+);
 
 it.each([
     ['curly', 'export function check(value: boolean) {\n    if (value) return 1;\n    return 0;\n}\n', 'curly'],
@@ -129,45 +172,140 @@ it.each([
         'export const check = (value: number[]) => [...value].map((item) => item);\n',
         'no-spread-clone-array-method',
     ],
-])('rejects formatter-clean %s violations', (_name, code, rule) => {
-    const f = fixture();
-    f.write('scripts/__tests__/fixture.ts', code);
-    const result = f.run();
-    expect(result.status).not.toBe(0);
-    expect(result.stdout + result.stderr).toContain(rule);
-});
+])(
+    'rejects formatter-clean %s violations',
+    (_name, code, rule) => {
+        const f = fixture();
+        f.write('scripts/__tests__/fixture.ts', code);
+        const result = f.run();
+        expect(result.status).not.toBe(0);
+        expect(result.stdout + result.stderr).toContain(rule);
+    },
+    CASE_TIMEOUT_MS
+);
 
 it.each([
     [1, 1, 0],
     [1, 2, 1],
-])('admits %i recorded craft findings only up to the observed count %i', (allowed, actual, expected) => {
-    const f = fixture();
-    f.write(
-        'oxlint-quality-baseline.json',
-        JSON.stringify({
-            'src/craft.ts': { 'sourdaw-craft/no-spread-clone-array-method': { count: allowed } },
-        })
-    );
-    f.write(
-        'src/craft.ts',
-        Array.from(
-            { length: actual },
-            (_, i) => `export const check${i} = (value: number[]) => [...value].map((item) => item);\n`
-        ).join('')
-    );
-    const result = f.run();
-    expect(result.status, result.stdout + result.stderr).toBe(expected);
-});
+])(
+    'admits %i recorded craft findings only up to the observed count %i',
+    (allowed, actual, expected) => {
+        const f = fixture();
+        f.write(
+            'oxlint-quality-baseline.json',
+            JSON.stringify({
+                'src/craft.ts': { 'sourdaw-craft/no-spread-clone-array-method': { count: allowed } },
+            })
+        );
+        f.write(
+            'src/craft.ts',
+            Array.from(
+                { length: actual },
+                (_, i) => `export const check${i} = (value: number[]) => [...value].map((item) => item);\n`
+            ).join('')
+        );
+        const result = f.run();
+        expect(result.status, result.stdout + result.stderr).toBe(expected);
+    },
+    CASE_TIMEOUT_MS
+);
 
-it('admits a missing type-aware quality count in the partial observation', () => {
-    const f = fixture();
-    f.write(
-        'oxlint-quality-baseline.json',
-        JSON.stringify({
-            'src/clean.ts': { 'typescript/switch-exhaustiveness-check': { count: 1 } },
-        })
-    );
-    f.write('src/clean.ts', 'export const value = 1;\n');
-    const result = f.run();
-    expect(result.status, result.stdout + result.stderr).toBe(0);
-});
+it(
+    'admits a missing type-aware quality count in the partial observation',
+    () => {
+        const f = fixture();
+        f.write(
+            'oxlint-quality-baseline.json',
+            JSON.stringify({
+                'src/clean.ts': { 'typescript/switch-exhaustiveness-check': { count: 1 } },
+            })
+        );
+        f.write('src/clean.ts', 'export const value = 1;\n');
+        const result = f.run();
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+    },
+    CASE_TIMEOUT_MS
+);
+
+it(
+    'runs every stage after a failure and names each failed stage once at the end',
+    () => {
+        const f = fixture();
+        f.write('src/format.ts', 'export const value=1\n');
+        f.write(
+            'src/lint.ts',
+            [
+                'export const value = 1 as never;',
+                'export const copy = (items: number[]) => [...items].map((item) => item);',
+                'export function check(flag: boolean) {',
+                '    if (flag) return 1;',
+                '    return 0;',
+                '}',
+                '',
+            ].join('\n')
+        );
+        const result = f.run();
+        const output = result.stdout + result.stderr;
+        expect(result.status, output).toBe(1);
+        expect(output).toContain('src/format.ts');
+        expect(output).toContain('curly');
+        expect(output).toContain('no-type-assertion-escape');
+        expect(output).toContain('no-spread-clone-array-method');
+        expect(result.stderr).toContain(
+            [
+                'preflight failed:',
+                'prettier: preflight command failed: prettier',
+                'native oxlint: preflight command failed: oxlint',
+                'public oxlint: preflight command failed: oxlint',
+                'quality: preflight quality failed',
+            ].join('\n')
+        );
+    },
+    CASE_TIMEOUT_MS
+);
+
+it(
+    'fails for stages that cannot complete and still runs the stages between them',
+    () => {
+        const f = fixture();
+        f.write('.oxlint-preflight-native.json', '{');
+        f.write('.oxlint-preflight-quality.json', '{');
+        f.write('src/bad.ts', 'export const value = 1 as never;\n');
+        const result = f.run();
+        expect(result.status, result.stdout + result.stderr).toBe(1);
+        expect(result.stdout).toContain('no-type-assertion-escape');
+        expect(result.stderr).toContain(
+            [
+                'preflight failed:',
+                'native oxlint: preflight command failed: oxlint',
+                'public oxlint: preflight command failed: oxlint',
+                'quality: Oxlint quality report is not valid JSON',
+            ].join('\n')
+        );
+    },
+    CASE_TIMEOUT_MS
+);
+
+it(
+    'checks every batch and says which batch failed',
+    () => {
+        const f = fixture();
+        // 30 paths of 610 bytes each exceed one 16000-byte batch: 26 in the first, 4 in the second.
+        const directory = `src/${'a'.repeat(200)}/${'b'.repeat(200)}`;
+        for (let index = 0; index < 30; index++) {
+            const name = `${'c'.repeat(200)}${String(index).padStart(2, '0')}`;
+            const contents = index === 0 || index === 29 ? 'export const value=1\n' : 'export const value = 1;\n';
+            f.write(`${directory}/${name}.ts`, contents);
+        }
+        const result = f.run(TWO_BATCH_ENTRY_PROCESSES);
+        expect(result.status, result.stdout + result.stderr).toBe(1);
+        expect(result.stderr).toContain(
+            [
+                'preflight failed:',
+                'prettier (batch 1 of 2): preflight command failed: prettier',
+                'prettier (batch 2 of 2): preflight command failed: prettier',
+            ].join('\n')
+        );
+    },
+    TWO_BATCH_CASE_TIMEOUT_MS
+);
