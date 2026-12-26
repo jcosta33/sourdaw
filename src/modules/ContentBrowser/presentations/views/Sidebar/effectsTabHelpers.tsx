@@ -83,6 +83,7 @@ export const EFFECT_GROUPS: EffectGroup[] = [
             'limiter',
             'gate',
             'expander',
+            'deesser',
             'de-esser',
             'gluten',
             'crust',

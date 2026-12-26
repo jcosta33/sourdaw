@@ -627,6 +627,19 @@ describe('EffectsTab', () => {
             expect(screen.queryByRole('button', { name: 'Other' })).not.toBeInTheDocument();
         });
 
+        it('files the built-in De-esser under Dynamics, not Other', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[createPlugin({ id: 'builtin-deesser', name: 'De-esser', category: 'effect' })]}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.getByRole('button', { name: 'Dynamics' })).toBeInTheDocument();
+            expect(body.queryByRole('button', { name: 'Other' })).not.toBeInTheDocument();
+        });
+
         it('shows no Effect Chains row when there are no FX chain presets', () => {
             arrangementMocks.getFactoryPresets.mockReturnValue([]);
             renderWithTooltip(<EffectsTab {...defaultProps} plugins={grainPlugins} />);
