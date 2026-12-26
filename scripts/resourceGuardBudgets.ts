@@ -6,10 +6,10 @@ export const profiles: Record<ResourceProfile, { maxRssBytes: number; timeoutMs:
     extended: { maxRssBytes: 4 * 1024 ** 3, timeoutMs: 60 * 60_000 },
 };
 
-export const focusedSingleSpecBudgetBytes = 3072 * 1024 ** 2;
+const focusedSingleSpecBudgetBytes = 3072 * 1024 ** 2;
 
-// Budgets sized above peaks measured under the guard on this repository; the profile ceiling alone would kill these runs.
-export const measuredScriptBudgets = new Map<string, number>([
+// Budgets sized above peaks measured under the guard on this repository.
+const measuredScriptBudgets = new Map<string, number>([
     // A cold private frozen install peaked at 2057 MiB under the guard.
     ['install', 2304 * 1024 ** 2],
     // A dependency add peaked at 2360 MiB under the guard.
@@ -36,12 +36,12 @@ export const measuredScriptBudgets = new Map<string, number>([
     ['deps:validate', 9472 * 1024 ** 2],
 ]);
 
-export const measuredExecToolBudgets = new Map<string, number>([
+const measuredExecToolBudgets = new Map<string, number>([
     // A focused pnpm exec eslint invocation over seven files peaked at 4015 MiB.
     ['eslint', 4608 * 1024 ** 2],
 ]);
 
-export const heavyVitestSpecBasenames = new Set<string>([
+const heavyVitestSpecBasenames = new Set<string>([
     'agentSystemAcceptance.spec.ts',
     'agentCampaignHarness.spec.ts',
     'mixRecipeRenderLaw.spec.ts',
@@ -59,21 +59,6 @@ export const largestGrantableRssBytes = Math.max(
 );
 
 const pnpmOptionsWithArgument = new Set(['-C', '--dir', '-F', '--filter', '--filter-prod', '--reporter', '--loglevel']);
-
-const heavyVitestSubcommands = new Set(['watch', 'bench', 'typecheck', 'list', 'related', 'init', 'dev']);
-
-const heavyVitestSingleFlags = new Set([
-    '--coverage',
-    '--related',
-    '--changed',
-    '--ui',
-    '--open',
-    '--typecheck',
-    '--benchmark',
-    '--browser',
-    '-w',
-    '--watch',
-]);
 
 const heavyVitestLongFlags = new Set([
     '--coverage',
@@ -98,6 +83,7 @@ const vitestValueFlags = new Set([
     '--reporter',
     '--outputFile',
     '--output-file',
+    '-p',
     '--project',
     '--pool',
     '--maxWorkers',
@@ -122,15 +108,21 @@ const vitestValueFlags = new Set([
     '--exclude',
     '--include',
     '--grep',
+]);
+
+const vitestOptionalValueFlags = new Set([
+    '-u',
+    '--update',
     '--api',
     '--inspect',
     '--inspect-brk',
+    '--inspectBrk',
+    '--silent',
 ]);
 
 const vitestBooleanFlags = new Set([
     '--run',
     '--no-watch',
-    '--silent',
     '--verbose',
     '--passWithNoTests',
     '--pass-with-no-tests',
@@ -142,8 +134,6 @@ const vitestBooleanFlags = new Set([
     '--globals',
     '--clearCache',
     '--clear-cache',
-    '--update',
-    '-u',
     '--color',
     '--no-color',
     '--hideSkippedTests',
@@ -156,38 +146,17 @@ const vitestBooleanFlags = new Set([
     '--no-coverage',
 ]);
 
+const anchoredPathPrefixes = ['src/', 'scripts/', 'electron/', 'tests/', './', '../', '/'];
+const windowsDrivePrefix = /^[a-zA-Z]:\//;
 const vitestGlobMetacharacters = /[*?[\]{}]/;
-const vitestSpecFileExtension = /\.(?:spec|test)\.[cm]?[jt]sx?$/i;
+const vitestSpecBasename = /^[^/]+\.(?:spec|test)\.[cm]?[jt]sx?$/i;
 
-function isHeavyVitestModeToken(token: string): boolean {
-    if (heavyVitestSingleFlags.has(token)) {
-        return true;
-    }
-    const eqIndex = token.indexOf('=');
-    if (eqIndex <= 2) {
-        return false;
-    }
-    const flagName = token.slice(0, eqIndex);
-    const flagValue = token.slice(eqIndex + 1);
-    return heavyVitestLongFlags.has(flagName) && flagValue !== 'false';
-}
-
-export function pnpmScriptCommand(
-    command: string,
-    args: readonly string[]
-): { script: string; scriptArgs: readonly string[] } | undefined {
-    if (command !== 'pnpm') {
-        return undefined;
-    }
-    let index = 0;
+function skipPnpmOptions(args: readonly string[], startIndex: number): number {
+    let index = startIndex;
     while (index < args.length) {
         const arg = args[index];
-        if (arg === undefined || arg === '--') {
-            return undefined;
-        }
-        if (arg === 'run') {
-            index++;
-            continue;
+        if (arg === undefined) {
+            return index;
         }
         if (pnpmOptionsWithArgument.has(arg)) {
             index += 2;
@@ -211,6 +180,29 @@ export function pnpmScriptCommand(
             index++;
             continue;
         }
+        return index;
+    }
+    return index;
+}
+
+function pnpmScriptCommand(
+    command: string,
+    args: readonly string[]
+): { script: string; scriptArgs: readonly string[] } | undefined {
+    if (command !== 'pnpm') {
+        return undefined;
+    }
+    let index = 0;
+    while (index < args.length) {
+        index = skipPnpmOptions(args, index);
+        const arg = args[index];
+        if (arg === undefined || arg === '--') {
+            return undefined;
+        }
+        if (arg === 'run') {
+            index++;
+            continue;
+        }
         return { script: arg, scriptArgs: args.slice(index + 1) };
     }
     return undefined;
@@ -226,36 +218,31 @@ export function resolveVitestBudgetBytes(
 ): number {
     const heavyDefaultBudgetBytes = measuredScriptBudgets.get('test:run') ?? 7680 * 1024 ** 2;
     let index = 0;
-    if (options?.allowSubcommand === true) {
-        if (vitestArgs[index] === '--') {
-            index += 1;
-        }
-        const subcommand = vitestArgs[index];
-        if (subcommand === 'run') {
-            index += 1;
-        } else if (subcommand !== undefined && heavyVitestSubcommands.has(subcommand)) {
-            return heavyDefaultBudgetBytes;
-        }
+    if (options?.allowSubcommand === true && vitestArgs[index] === 'run') {
+        index += 1;
     }
 
     const targets: string[] = [];
     while (index < vitestArgs.length) {
         const token = vitestArgs[index];
-        if (token === undefined) {
+        if (token === undefined || token === '--') {
             break;
         }
-        if (isHeavyVitestModeToken(token)) {
-            return heavyDefaultBudgetBytes;
-        }
-        if (token === '--') {
-            index += 1;
-            continue;
-        }
         if (vitestValueFlags.has(token)) {
-            if (index + 1 >= vitestArgs.length) {
+            const nextToken = vitestArgs[index + 1];
+            if (nextToken === undefined || nextToken.startsWith('-')) {
                 return heavyDefaultBudgetBytes;
             }
             index += 2;
+            continue;
+        }
+        if (vitestOptionalValueFlags.has(token)) {
+            const nextToken = vitestArgs[index + 1];
+            if (nextToken !== undefined && !nextToken.startsWith('-')) {
+                index += 2;
+            } else {
+                index += 1;
+            }
             continue;
         }
         if (vitestBooleanFlags.has(token)) {
@@ -263,6 +250,17 @@ export function resolveVitestBudgetBytes(
             continue;
         }
         if (token.startsWith('--') && token.includes('=')) {
+            const eqIndex = token.indexOf('=');
+            const flagName = token.slice(0, eqIndex);
+            const flagValue = token.slice(eqIndex + 1);
+            const allowedAssignment =
+                vitestValueFlags.has(flagName) ||
+                vitestOptionalValueFlags.has(flagName) ||
+                (vitestBooleanFlags.has(flagName) && (flagValue === 'true' || flagValue === 'false')) ||
+                (heavyVitestLongFlags.has(flagName) && flagValue === 'false');
+            if (!allowedAssignment) {
+                return heavyDefaultBudgetBytes;
+            }
             index += 1;
             continue;
         }
@@ -277,15 +275,27 @@ export function resolveVitestBudgetBytes(
         return heavyDefaultBudgetBytes;
     }
     const target = targets[0];
-    if (target === undefined || vitestGlobMetacharacters.test(target) || !vitestSpecFileExtension.test(target)) {
+    if (target === undefined || vitestGlobMetacharacters.test(target)) {
         return heavyDefaultBudgetBytes;
     }
-    const pathSegments = target.split(/[\\/]/);
-    const basenameLower = (pathSegments[pathSegments.length - 1] ?? '').toLowerCase();
-    if (heavyVitestSpecBasenamesLower.has(basenameLower)) {
+    const normalizedTarget = target.replaceAll('\\', '/');
+    const isAnchored =
+        anchoredPathPrefixes.some((prefix) => normalizedTarget.startsWith(prefix)) ||
+        windowsDrivePrefix.test(normalizedTarget);
+    if (!isAnchored) {
+        return heavyDefaultBudgetBytes;
+    }
+    const basename = normalizedTarget.slice(normalizedTarget.lastIndexOf('/') + 1);
+    if (!vitestSpecBasename.test(basename) || heavyVitestSpecBasenamesLower.has(basename.toLowerCase())) {
         return heavyDefaultBudgetBytes;
     }
     return focusedSingleSpecBudgetBytes;
+}
+
+function normalizeExecToolName(rawTool: string): string {
+    const normalized = rawTool.replaceAll('\\', '/');
+    const base = normalized.slice(normalized.lastIndexOf('/') + 1).toLowerCase();
+    return base.replace(/\.(?:cmd|exe|bat|ps1)$/, '');
 }
 
 export function resolveDefaultMaxRssBytes(input: {
@@ -301,12 +311,16 @@ export function resolveDefaultMaxRssBytes(input: {
         return resolveVitestBudgetBytes(parsed.scriptArgs);
     }
     if (parsed.script === 'exec') {
-        const execArgs = parsed.scriptArgs[0] === '--' ? parsed.scriptArgs.slice(1) : parsed.scriptArgs;
-        const tool = execArgs[0];
-        if (tool === undefined) {
+        let execIndex = skipPnpmOptions(parsed.scriptArgs, 0);
+        if (parsed.scriptArgs[execIndex] === '--') {
+            execIndex += 1;
+        }
+        const rawTool = parsed.scriptArgs[execIndex];
+        if (rawTool === undefined) {
             return profiles[input.profile].maxRssBytes;
         }
-        const toolArgs = execArgs.slice(1);
+        const tool = normalizeExecToolName(rawTool);
+        const toolArgs = parsed.scriptArgs.slice(execIndex + 1);
         if (tool === 'vitest') {
             return resolveVitestBudgetBytes(toolArgs, { allowSubcommand: true });
         }
