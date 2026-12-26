@@ -5,7 +5,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
-import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
+import { bridgeDeps, encodeGlutenValue, livePreviews, paramBatcher } from './helpers';
 import { savedGlutenValue } from './savedGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
@@ -88,6 +88,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     const compositeKey = `${deviceId}:${key}`;
     const entry = { deviceId, key, value: encodedValue, linked: linked.writes };
     if (isTransient) {
+        livePreviews.add(compositeKey);
         // An undo before the frame restores the saved value and the engine; this preview is then stale.
         const savedAtGesture = savedGlutenValue(deviceId, key);
         paramBatcher.schedule(compositeKey, entry, (scheduledKey, scheduled) => {
@@ -98,6 +99,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
+    livePreviews.delete(compositeKey);
     paramBatcher.cancel(compositeKey);
     // A gesture that ends where the project rests writes nothing, so the engine comes back from
     // the last preview here. Writing an unsaved default would derive over the values that play.
