@@ -62,10 +62,10 @@ export const LibraryRootCard = ({
         >
             <HardDrive className={`size-3.5 shrink-0 ${statusIconClass}`} aria-hidden="true" />
             <div className="flex-1 min-w-0">
-                <div className={`text-[10px] font-medium truncate ${isActive ? 'text-choice' : 'text-foreground'}`}>
+                <div className={`text-[11px] font-medium truncate ${isActive ? 'text-choice' : 'text-foreground'}`}>
                     {root.name}
                 </div>
-                <div className="text-[8px] text-muted-foreground/50">{statusText}</div>
+                <div className="text-[11px] text-muted-foreground/50">{statusText}</div>
             </div>
 
             {root.status === 'permission_required' && onRequestPermission ? (

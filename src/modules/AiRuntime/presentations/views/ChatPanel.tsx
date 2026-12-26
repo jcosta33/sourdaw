@@ -669,7 +669,7 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                 {llmAvailable ? (
                     routeBadge
                 ) : (
-                    <span className="ml-1 rounded-sm border border-edge-sheet bg-destructive/10 px-1.5 py-[2px] text-[9px] capitalize tracking-normal text-destructive">
+                    <span className="ml-1 rounded-sm border border-edge-sheet bg-destructive/10 px-1.5 py-[2px] text-[11px] capitalize tracking-normal text-destructive">
                         {isCheckingLlmAvailability ? 'Checking AI availability' : 'AI Not Available'}
                     </span>
                 )}
