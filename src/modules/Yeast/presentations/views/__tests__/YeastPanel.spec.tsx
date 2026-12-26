@@ -154,9 +154,7 @@ describe('YeastPanel', () => {
         expect(controls).not.toContainElement(tasks);
         expect(panel.getByRole('heading', { name: 'Rack frame' })).toBeVisible();
         expect(panel.getByRole('button', { name: 'Arp Off' })).toHaveAttribute('aria-pressed', 'false');
-        expect(within(controls).getByRole('button', { name: 'Latch' })).toBeVisible();
-        expect(within(controls).getByRole('combobox', { name: 'Mode' })).toBeVisible();
-        expect(within(controls).getByRole('slider', { name: 'Rate' })).toBeVisible();
+        expect(within(controls).getByRole('button', { name: 'Add Arpeggiator' })).toBeVisible();
 
         fireEvent.click(within(tasks).getByRole('button', { name: 'Rack' }));
         expect(within(controls).getByText('No processors yet.')).toBeVisible();
@@ -737,13 +735,74 @@ describe('YeastPanel', () => {
             expect(decodeArpPatternParams(applied?.params)[0]?.noteSelector).toEqual({ type: 'previous' });
         });
 
+        it('adds an arpeggiator through the Phrase action', async () => {
+            storeMock.yeastState = { processors: [], uiLevel: 1 };
+            render(<YeastPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Add Arpeggiator' }));
+            await waitFor(() => {
+                expect(storeMock.yeastState?.processors).toEqual([expect.objectContaining({ type: 'arpeggiator' })]);
+            });
+        });
+
+        it('recovers focus only when the focused Phrase control disappears', () => {
+            storeMock.yeastState = { processors: [], uiLevel: 1 };
+            const view = render(<YeastPanel />);
+            screen.getByRole('button', { name: 'Add Arpeggiator' }).focus();
+            storeMock.yeastState = patternState(3);
+            view.rerender(<YeastPanel />);
+            expect(screen.getByRole('combobox', { name: 'Mode' })).toHaveFocus();
+            storeMock.yeastState = { processors: [], uiLevel: 1 };
+            view.rerender(<YeastPanel />);
+            expect(screen.getByRole('button', { name: 'Add Arpeggiator' })).toHaveFocus();
+            screen.getByRole('button', { name: 'Arp Off' }).focus();
+            storeMock.yeastState = patternState(3);
+            view.rerender(<YeastPanel />);
+            expect(screen.getByRole('button', { name: 'Arp On' })).toHaveFocus();
+        });
+
+        it('keeps external focus during mocked rack changes on Notes and panel dismissal', () => {
+            storeMock.yeastState = patternState(3);
+            const view = render(
+                <>
+                    <button>Outside</button>
+                    <YeastPanel deviceId="device-1" />
+                </>
+            );
+            screen.getByRole('combobox', { name: 'Mode' }).focus();
+            fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+            const outside = screen.getByRole('button', { name: 'Outside' });
+            outside.focus();
+            storeMock.yeastState = { processors: [], uiLevel: 1 };
+            view.rerender(
+                <>
+                    <button>Outside</button>
+                    <YeastPanel deviceId="device-2" />
+                </>
+            );
+            expect(outside).toHaveFocus();
+            storeMock.yeastState = patternState(3);
+            view.rerender(
+                <>
+                    <button>Outside</button>
+                    <YeastPanel deviceId="device-2" />
+                </>
+            );
+            expect(outside).toHaveFocus();
+            fireEvent.click(screen.getByRole('button', { name: 'Phrase' }));
+            expect(outside).toHaveFocus();
+            view.rerender(<button>Outside</button>);
+            expect(outside).toHaveFocus();
+        });
+
         it('offers no pattern surface on Phrase without an arpeggiator', () => {
             storeMock.yeastState = { processors: [], uiLevel: 5 };
 
             render(<YeastPanel />);
 
+            expect(screen.getByRole('button', { name: 'Add Arpeggiator' })).toBeEnabled();
+            expect(screen.queryByRole('combobox', { name: 'Mode' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('slider', { name: 'Rate' })).not.toBeInTheDocument();
             expect(screen.queryByText(/steps:/i)).not.toBeInTheDocument();
-            expect(screen.getByText('Add an Arpeggiator to program a step pattern.')).toBeInTheDocument();
         });
     });
 });
