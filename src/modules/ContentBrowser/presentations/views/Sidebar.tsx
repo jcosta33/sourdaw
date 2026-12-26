@@ -287,12 +287,12 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                     iconColor={currentRoute.iconColor}
                 />
             ) : null}
-            <ScrollArea className="flex-1">
+            <ScrollArea className="-mr-1.5 flex-1">
                 <div
                     role="tabpanel"
                     id={browserPanelId}
                     aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-                    className="h-full"
+                    className="h-full pr-1.5"
                 >
                     {renderLibraryTab()}
 
