@@ -43,6 +43,17 @@ describe('DawMenuParts', () => {
         expect(screen.getByText('⌘S')).toBeInTheDocument();
     });
 
+    it('marks an active DawMenuButton with a fill and a forced-colours foot', () => {
+        render(
+            <>
+                <DawMenuButton active>Chosen</DawMenuButton>
+                <DawMenuButton>Other</DawMenuButton>
+            </>
+        );
+        expect(screen.getByRole('button', { name: 'Chosen' })).toHaveClass('bg-lit/10', 'daw-forced-on');
+        expect(screen.getByRole('button', { name: 'Other' })).not.toHaveClass('daw-forced-on');
+    });
+
     it('fades a disabled DawMenuButton to 30 percent opacity', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
         expect(screen.getByRole('button', { name: /Save/ })).toHaveClass('disabled:opacity-30');
