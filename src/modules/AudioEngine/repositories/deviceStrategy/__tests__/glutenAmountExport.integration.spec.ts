@@ -45,8 +45,7 @@ import { createNativeDspStrategy } from '../NativeDspDeviceStrategy';
 
 const engineWrites: [string, number][] = [];
 
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+vi.mock('../../../useCases/deviceControls/updateDeviceParam', () => ({
     updateDeviceParam: (_trackId: string, _deviceId: string, paramId: string, value: number) => {
         engineWrites.push([paramId, value]);
     },

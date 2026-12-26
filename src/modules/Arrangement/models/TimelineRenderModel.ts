@@ -29,6 +29,7 @@ export type TrackRenderModel = {
     index: number;
     kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     color: string;
+    /** Drawn as silent: muted itself, or silenced by another track's solo. */
     muted: boolean;
     soloed: boolean;
     height: number;

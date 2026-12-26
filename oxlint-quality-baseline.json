@@ -7033,11 +7033,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/freezeBounce/freezeStateSnapshot.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
@@ -15300,14 +15295,6 @@
     },
     "src/modules/Routing/models/SidechainRoute.ts": {
         "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/Routing/presentations/views/RoutingGraph.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         }
     },

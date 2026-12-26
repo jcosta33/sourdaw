@@ -230,6 +230,7 @@ export { endExportCancellationScope } from './offlineRender/endExportCancellatio
 export { getAutoDetectedTailSeconds } from './offlineRender/getAutoDetectedTailSeconds';
 export { engineSampleRateOf } from './offlineRender/engineSampleRateOf';
 export { getDeviceChainTailSeconds } from './offlineRender/getDeviceChainTailSeconds';
+export { getFrozenTrackPrintedLatency } from './offlineRender/getFrozenTrackPrintedLatency';
 export { renderOffline } from './renderOffline';
 export { exportStems } from './exportStems';
 export { configureOfflineDeviceParameterLaw } from './configureOfflineDeviceParameterLaw';

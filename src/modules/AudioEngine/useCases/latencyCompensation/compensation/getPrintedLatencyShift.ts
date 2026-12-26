@@ -19,7 +19,7 @@ import { type LatencyCompensationInput } from './LatencyCompensationInput';
  */
 export function getPrintedLatencyShift(
     trackId: string,
-    input: LatencyCompensationInput,
+    input?: LatencyCompensationInput,
     unprintedDeviceTypes?: readonly string[],
     options?: { includeOutputRouteDelay?: boolean }
 ): number {
