@@ -86,4 +86,12 @@ type CruiseSpawn = (
         shell: false;
     }
 ) => CruiseSpawnResult;
-export function runCruise(gate: { config?: string }, options?: { spawn?: CruiseSpawn }): Cruise;
+type BoundaryGate = {
+    baseline: string | null;
+    config?: string;
+    roots?: string[];
+    static?: boolean;
+    causal?: boolean;
+};
+export const gates: Record<string, BoundaryGate> & { tests: BoundaryGate };
+export function runCruise(gate: { config?: string; roots?: string[] }, options?: { spawn?: CruiseSpawn }): Cruise;

@@ -5,7 +5,6 @@ export * as midi from '../../src/modules/MIDI/stores';
 export * as automation from '../../src/modules/Automation/stores';
 export * as project from '../../src/modules/Project/stores';
 export * as crdt from '../../src/modules/CrdtDocument/useCases';
-export * as inspection from '../../src/modules/CrdtDocument/useCases/agentProjectInspectionPort';
 export * as audio from '../../src/modules/AudioEngine/useCases';
 export * as command from '../../src/modules/Command/useCases';
 export * as yeast from '../../src/modules/Yeast/stores';

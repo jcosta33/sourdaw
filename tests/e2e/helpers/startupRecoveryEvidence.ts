@@ -39,16 +39,12 @@ export async function readStartupSnapshot(page: Frame): Promise<Snapshot> {
         const automationPath = '/src/modules/Automation/stores/index.ts';
         const projectPath = '/src/modules/Project/stores/index.ts';
         const crdtPath = '/src/modules/CrdtDocument/useCases/index.ts';
-        const inspectionPath = '/src/modules/CrdtDocument/useCases/agentProjectInspectionPort.ts';
         const audioPath = '/src/modules/AudioEngine/useCases/index.ts';
         const arrangement = (await import(arrangementPath)) as typeof import('../../../src/modules/Arrangement/stores');
         const midi = (await import(midiPath)) as typeof import('../../../src/modules/MIDI/stores');
         const automation = (await import(automationPath)) as typeof import('../../../src/modules/Automation/stores');
         const project = (await import(projectPath)) as typeof import('../../../src/modules/Project/stores');
         const crdt = (await import(crdtPath)) as typeof import('../../../src/modules/CrdtDocument/useCases');
-        const { agentProjectInspectionPort } = (await import(
-            inspectionPath
-        )) as typeof import('../../../src/modules/CrdtDocument/useCases/agentProjectInspectionPort');
         const audio = (await import(audioPath)) as typeof import('../../../src/modules/AudioEngine/useCases');
         const document = crdt.getCrdtDoc('root');
         const projectState = project.projectStore.value;
@@ -56,7 +52,7 @@ export async function readStartupSnapshot(page: Frame): Promise<Snapshot> {
         if (!document || !tracks || !projectState?.projectId || !projectState.initialized || projectState.loading) {
             throw new Error('The actual saved project has not hydrated');
         }
-        const inspection = agentProjectInspectionPort.inspector()({ projectDocument: document, targetIds: [] });
+        const inspection = crdt.agentProjectInspectionPort.inspector()({ projectDocument: document, targetIds: [] });
         const witness = crdt.captureDurableDocumentWitness();
         const rootTracks = document.tracks;
         if (typeof rootTracks !== 'object' || rootTracks === null || !('tracks' in rootTracks)) {

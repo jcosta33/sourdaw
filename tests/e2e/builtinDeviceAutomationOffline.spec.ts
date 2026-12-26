@@ -1,6 +1,6 @@
 import { expect, test } from './e2eTest';
 
-import type { AutomationLane } from '../../src/modules/Automation/models/Automation';
+import type { AutomationLane } from '#/modules/Automation/stores';
 
 const SAMPLE_RATE = 48_000;
 const DURATION_SECONDS = 0.5;
