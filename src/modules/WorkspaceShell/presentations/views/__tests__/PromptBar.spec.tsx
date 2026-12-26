@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { toggleAiHistoryPanel } from '#/modules/AiRuntime/useCases';
