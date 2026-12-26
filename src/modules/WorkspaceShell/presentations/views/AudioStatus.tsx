@@ -14,10 +14,21 @@ type AudioStatusProps = {
     onOpenLicenses: () => void;
 };
 
+// The status bar can take focus only while it holds the focus given here. Were it focusable at other times,
+// a click on its empty space would focus it, and Tab would no longer run the app's Tab shortcut.
+const focusStatusBar = (statusBar: HTMLElement): void => {
+    statusBar.tabIndex = -1;
+    statusBar.addEventListener('blur', () => statusBar.removeAttribute('tabindex'), { once: true });
+    statusBar.focus();
+};
+
 /** The engine's lamp and word, as the key that opens the Audio status card. */
 export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactElement => {
     const [open, setOpen] = useState(false);
-    const openedByPointerRef = useRef(false);
+    const cardRef = useRef<HTMLDivElement>(null);
+    // How the card was last used: pointer or keyboard. A click with neither behind it, as assistive
+    // technology sends one, leaves it as it was.
+    const usedByPointerRef = useRef(false);
     // Set by what closes the card. A key left focused by a mouse user would take Space and Enter from the
     // transport, so focus goes to the status bar instead. Otherwise Radix places it.
     const closeToStatusBarRef = useRef(false);
@@ -37,7 +48,7 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
                     className="gap-[7px]"
                     title="Engine: suspended"
                     onClick={(event) => {
-                        openedByPointerRef.current = event.detail > 0;
+                        usedByPointerRef.current = event.detail > 0;
                     }}
                 >
                     <span ref={refs.engineLamp} aria-hidden="true" className={getEngineLampClassName('muted')} />
@@ -51,17 +62,35 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
                 </StatusBarKey>
             </PopoverTrigger>
             <PopoverContent
+                ref={cardRef}
                 side="top"
                 align="start"
                 aria-label="Audio status"
                 className="w-64"
+                onPointerDownCapture={() => {
+                    usedByPointerRef.current = true;
+                }}
+                onKeyDownCapture={(event) => {
+                    // Escape closes the card, so it must read how the card was used before it.
+                    if (event.key !== 'Escape') {
+                        usedByPointerRef.current = false;
+                    }
+                }}
+                onOpenAutoFocus={(event) => {
+                    // On the history key, a mouse user's first Space would toggle the history.
+                    if (usedByPointerRef.current) {
+                        event.preventDefault();
+                        cardRef.current?.focus();
+                    }
+                }}
                 onEscapeKeyDown={() => {
-                    closeToStatusBarRef.current = openedByPointerRef.current;
+                    closeToStatusBarRef.current = usedByPointerRef.current;
                 }}
                 onCloseAutoFocus={(event) => {
-                    if (closeToStatusBarRef.current) {
+                    const statusBar = refs.engineState.current?.closest('footer');
+                    if (closeToStatusBarRef.current && statusBar) {
                         event.preventDefault();
-                        refs.engineState.current?.closest('footer')?.focus();
+                        focusStatusBar(statusBar);
                     }
                 }}
             >
@@ -69,8 +98,8 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
                 {/* The undo history opens outside the card, which would otherwise keep the keyboard inside. */}
                 <AudioStatusFoot
                     onOpenLicenses={onOpenLicenses}
-                    onToggleUndoHistory={(byPointer) => {
-                        closeToStatusBarRef.current = byPointer;
+                    onToggleUndoHistory={() => {
+                        closeToStatusBarRef.current = usedByPointerRef.current;
                         setOpen(false);
                     }}
                 />
