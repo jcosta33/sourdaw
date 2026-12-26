@@ -1821,13 +1821,17 @@ impl SourdawNative {
         threshold: f64,
         target_pad: u8,
         max_duration_secs: f64,
+        expected_incarnation: String,
     ) -> Result<Value> {
         json(reason(
             commands::crumbs::arm_recording(
-                instance_id,
-                threshold as f32,
-                target_pad,
-                max_duration_secs as f32,
+                commands::crumbs::ArmRecordingRequest {
+                    instance_id,
+                    threshold: threshold as f32,
+                    target_pad,
+                    max_duration_secs: max_duration_secs as f32,
+                    expected_incarnation,
+                },
                 &self.singletons.crumbs,
                 &self.singletons.app_state,
                 Arc::clone(&self.singletons.events),
