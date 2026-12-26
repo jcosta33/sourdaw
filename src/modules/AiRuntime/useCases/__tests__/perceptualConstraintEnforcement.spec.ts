@@ -280,6 +280,7 @@ describe('withPerceptualConstraintAuthority, stored bound goals, and confirmatio
 
     it('only enforces excluded dimensions in compilePreviewMeasurementProposal when recordedConstraints are supplied', async () => {
         await executeAppAction({ type: 'newProject', payload: undefined });
+        await executeAppAction({ type: 'addTrack', payload: { kind: 'audio', name: 'Vocal' } });
         const context = getProjectContext();
         const track = context.tracks[0]!;
         const retained = [
