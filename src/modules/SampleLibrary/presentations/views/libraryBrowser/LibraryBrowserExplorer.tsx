@@ -19,7 +19,7 @@ import { startSampleDrag } from '../startSampleDrag';
 import { buildFileCountIndex, deriveVisibleLibraryEntries, type VisibleLibraryEntries } from './catalog';
 import {
     EmptyLibrary,
-    LibraryBreadcrumb,
+    LibraryCrumbTitle,
     LibraryFoldersList,
     LibraryRootsSection,
     LibraryScanProgress,
@@ -227,7 +227,6 @@ function LibrarySampleList({
 }
 
 type ActiveLibraryPanelProps = {
-    activeRoot: LibraryRoot;
     rootSamples: SampleRecord[];
     visible: VisibleLibraryEntries;
     shownFiles: SampleRecord[];
@@ -235,7 +234,6 @@ type ActiveLibraryPanelProps = {
     listCursor: number;
     auditionCandidate: SampleRecord | undefined;
     searchQuery: string;
-    currentFolder: string | null;
     showMap: boolean;
     showBrowserDecodeWarnings: boolean;
     preview: LibraryPreview;
@@ -246,7 +244,6 @@ type ActiveLibraryPanelProps = {
 };
 
 function ActiveLibraryPanel({
-    activeRoot,
     rootSamples,
     visible,
     shownFiles,
@@ -254,7 +251,6 @@ function ActiveLibraryPanel({
     listCursor,
     auditionCandidate,
     searchQuery,
-    currentFolder,
     showMap,
     showBrowserDecodeWarnings,
     preview,
@@ -273,7 +269,6 @@ function ActiveLibraryPanel({
                     }}
                 />
             ) : null}
-            {currentFolder ? <LibraryBreadcrumb rootName={activeRoot.name} currentFolder={currentFolder} /> : null}
             <LibraryStatusLine
                 searchQuery={searchQuery}
                 fileCount={visible.files.length}
@@ -336,6 +331,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
     return (
         <Stack className="h-full">
             <LibraryBrowserToolbar
+                title={<LibraryCrumbTitle activeRoot={activeRoot} currentFolder={currentFolder} />}
                 folderAvailable={folderAvailable}
                 showSearch={showSearch}
                 showMap={showMap}
@@ -360,7 +356,6 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
             {roots.length > 0 ? <LibraryRootsSection roots={roots} activeRootId={activeRootId} /> : null}
             {activeRoot ? (
                 <ActiveLibraryPanel
-                    activeRoot={activeRoot}
                     rootSamples={rootSamples}
                     visible={visible}
                     shownFiles={shownFiles}
@@ -368,7 +363,6 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     listCursor={listCursor}
                     auditionCandidate={auditionCandidate}
                     searchQuery={searchQuery}
-                    currentFolder={currentFolder}
                     showMap={showMap}
                     showBrowserDecodeWarnings={!nativeRuntimeAvailable}
                     preview={preview}

@@ -1,4 +1,4 @@
-import { useId, type ReactElement } from 'react';
+import { useId, type ReactElement, type ReactNode } from 'react';
 
 import { Plus, Search, Star } from 'lucide-react';
 
@@ -8,6 +8,8 @@ import { Button } from '#/components/ui/button';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type LibraryBrowserToolbarProps = {
+    /** The crumb row's title, on the left of the keys: "Folders", or the path inside a folder. */
+    title: ReactNode;
     folderAvailable: boolean;
     showSearch: boolean;
     showMap: boolean;
@@ -36,6 +38,7 @@ function SoundMapIcon(): ReactElement {
 }
 
 export const LibraryBrowserToolbar = ({
+    title,
     folderAvailable,
     showSearch,
     showMap,
@@ -47,62 +50,64 @@ export const LibraryBrowserToolbar = ({
 }: LibraryBrowserToolbarProps): ReactElement => {
     const reasonId = useId();
     return (
-        <Row gap={1} shrink={false} className="px-1 pb-1">
+        <>
+            <Row gap={1} shrink={false} className="px-1 pb-1">
+                <div className="flex min-w-0 flex-1 items-center">{title}</div>
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    aria-label="Connect Folder"
+                    title="Connect Folder"
+                    disabled={!folderAvailable}
+                    aria-describedby={folderAvailable ? undefined : reasonId}
+                    className={`${KEY_CLASS_NAME} text-muted-foreground/60 hover:text-foreground`}
+                    onClick={onConnectFolder}
+                >
+                    <Plus className="size-3" aria-hidden="true" />
+                </Button>
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    aria-label="Search library"
+                    aria-pressed={showSearch}
+                    title="Search library"
+                    className={`${KEY_CLASS_NAME} ${keyStateClassName(showSearch)}`}
+                    onClick={onToggleSearch}
+                >
+                    <Search className="size-3" aria-hidden="true" />
+                </Button>
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    aria-label="Timbral spatial map"
+                    aria-pressed={showMap}
+                    title="Timbral Spatial Map (G3)"
+                    className={`${KEY_CLASS_NAME} ${showMap ? 'bg-accent-cyan/20 text-accent-cyan' : 'text-muted-foreground/60 hover:text-foreground'}`}
+                    onClick={onToggleMap}
+                >
+                    <SoundMapIcon />
+                </Button>
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    aria-label="Show favorites only"
+                    aria-pressed={favoritesOnly}
+                    title="Show favorites only"
+                    className={`${KEY_CLASS_NAME} ${favoritesOnly ? 'bg-amber-500/20 text-amber-400' : 'text-muted-foreground/60 hover:text-foreground'}`}
+                    onClick={onToggleFavorites}
+                >
+                    <Star className="size-3" aria-hidden="true" />
+                </Button>
+            </Row>
             {!folderAvailable ? (
-                <span id={reasonId} className="min-w-0 truncate text-[10px] text-muted-foreground">
+                <span id={reasonId} className="block px-2 pb-1 text-[10px] text-muted-foreground">
                     This browser lacks folder access. Try the desktop app.
                 </span>
             ) : null}
-            <div className="flex-1" />
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                aria-label="Connect Folder"
-                title="Connect Folder"
-                disabled={!folderAvailable}
-                aria-describedby={folderAvailable ? undefined : reasonId}
-                className={`${KEY_CLASS_NAME} text-muted-foreground/60 hover:text-foreground`}
-                onClick={onConnectFolder}
-            >
-                <Plus className="size-3" aria-hidden="true" />
-            </Button>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                aria-label="Search library"
-                aria-pressed={showSearch}
-                title="Search library"
-                className={`${KEY_CLASS_NAME} ${keyStateClassName(showSearch)}`}
-                onClick={onToggleSearch}
-            >
-                <Search className="size-3" aria-hidden="true" />
-            </Button>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                aria-label="Timbral spatial map"
-                aria-pressed={showMap}
-                title="Timbral Spatial Map (G3)"
-                className={`${KEY_CLASS_NAME} ${showMap ? 'bg-accent-cyan/20 text-accent-cyan' : 'text-muted-foreground/60 hover:text-foreground'}`}
-                onClick={onToggleMap}
-            >
-                <SoundMapIcon />
-            </Button>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                aria-label="Show favorites only"
-                aria-pressed={favoritesOnly}
-                title="Show favorites only"
-                className={`${KEY_CLASS_NAME} ${favoritesOnly ? 'bg-amber-500/20 text-amber-400' : 'text-muted-foreground/60 hover:text-foreground'}`}
-                onClick={onToggleFavorites}
-            >
-                <Star className="size-3" aria-hidden="true" />
-            </Button>
-        </Row>
+        </>
     );
 };

@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { ChevronRight, Folder, FolderPlus, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Folder, FolderPlus, Search, X } from 'lucide-react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { Row, Stack } from '#/components/layout';
@@ -185,7 +185,7 @@ export function LibraryBreadcrumb({
     currentFolder: string;
 }): ReactElement {
     return (
-        <Row wrap gap={1} shrink={false} className="px-2 py-1 border-b border-border/10">
+        <Row gap={1} shrink={false} className="min-w-0 flex-1 overflow-x-auto text-[11px]">
             <Button
                 variant="bare"
                 size="bare"
@@ -217,6 +217,38 @@ export function LibraryBreadcrumb({
                 );
             })}
         </Row>
+    );
+}
+
+/**
+ * The crumb row's title: "Folders" at the top, a back control to it inside a connected folder, and the
+ * path (root, then each folder) inside a folder. Every level stays one click away.
+ */
+export function LibraryCrumbTitle({
+    activeRoot,
+    currentFolder,
+}: {
+    activeRoot: LibraryRoot | undefined;
+    currentFolder: string | null;
+}): ReactElement {
+    if (!activeRoot) {
+        return <span className="truncate text-[12px] text-foreground">Folders</span>;
+    }
+    if (currentFolder) {
+        return <LibraryBreadcrumb rootName={activeRoot.name} currentFolder={currentFolder} />;
+    }
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            aria-label="Back to Folders"
+            className="flex min-w-0 items-center gap-1 text-[12px] text-muted-foreground/60 hover:text-foreground transition-colors"
+            onClick={() => setActiveRoot(null)}
+        >
+            <ChevronLeft className="size-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">Folders</span>
+        </Button>
     );
 }
 

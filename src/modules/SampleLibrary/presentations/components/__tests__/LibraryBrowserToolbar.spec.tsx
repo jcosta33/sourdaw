@@ -7,6 +7,7 @@ function toolbar(folderAvailable: boolean) {
     const connect = vi.fn();
     render(
         <LibraryBrowserToolbar
+            title={<span>Folders</span>}
             folderAvailable={folderAvailable}
             showMap={false}
             showSearch={false}
