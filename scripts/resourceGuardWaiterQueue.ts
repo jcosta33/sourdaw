@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isSameProcess, type ProcessTreeHost } from './resourceGuardProcessTree.ts';
@@ -61,16 +61,20 @@ export function waiterFitsIdleHost(waiter: WaiterRecord, hostCapacityBytes: numb
 // can keep that waiter out for no longer than this window plus the runs already admitted.
 export const waiterPassWindowMs = 10 * 60_000;
 
-export type AdmissionNeed = { memoryReserveBytes: number; requiredRssBytes: number };
-
-export function admissionNeedBytes(need: AdmissionNeed, activeHeadroomBytes: number): number {
-    return need.memoryReserveBytes + need.requiredRssBytes + activeHeadroomBytes;
+export function admissionNeedBytes(
+    memoryReserveBytes: number,
+    requiredRssBytes: number,
+    activeHeadroomBytes: number
+): number {
+    return memoryReserveBytes + requiredRssBytes + activeHeadroomBytes;
 }
 
 export type AdmissionMoment = { availableBytes: number; activeHeadroomBytes: number; now: number };
 
 function waiterHoldsLine(waiter: WaiterRecord, moment: AdmissionMoment): boolean {
-    const couldStartNow = moment.availableBytes >= admissionNeedBytes(waiter, moment.activeHeadroomBytes);
+    const couldStartNow =
+        moment.availableBytes >=
+        admissionNeedBytes(waiter.memoryReserveBytes, waiter.requiredRssBytes, moment.activeHeadroomBytes);
     // An absolute age bounds how long a wall clock stepped backwards can hold the pass window open.
     const queuedForPassWindow = Math.abs(moment.now - waiter.enqueuedAt) >= waiterPassWindowMs;
     return couldStartNow || queuedForPassWindow;
@@ -213,4 +217,49 @@ export function formatQueueWaitMessage(blockingWaiters: readonly LiveWaiter[], a
         (oldestBlocker.owner.memoryReserveBytes + oldestBlocker.owner.requiredRssBytes) / 1024 ** 2
     );
     return `waiting for validation queue: ${blockingWaiters.length} older waiter(s) ahead (oldest needs ${oldestNeedMiB} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available)`;
+}
+
+export type QueueRequest = {
+    queueRoot: string;
+    waiterPath: string;
+    token: string;
+    owner: Pick<WaiterRecord, 'pid' | 'cwd' | 'command' | 'startedAt' | 'processStartedAt'>;
+    requiredRssBytes: number;
+    memoryReserveBytes: number;
+    waiters: readonly LiveWaiter[];
+    queued: WaiterRecord | undefined;
+};
+
+// Keeps the run's place in the queue: a run with no record gets one at the back, and a record that is
+// missing from the queue directory is written again with its existing sequence and enqueue time.
+export function queueWaiter(request: QueueRequest): WaiterRecord {
+    if (request.queued !== undefined && request.waiters.some((entry) => entry.owner.token === request.token)) {
+        return request.queued;
+    }
+    const record = request.queued ?? {
+        token: request.token,
+        pid: request.owner.pid,
+        cwd: request.owner.cwd,
+        command: request.owner.command,
+        startedAt: request.owner.startedAt,
+        processStartedAt: request.owner.processStartedAt,
+        sequence: nextWaiterSequence(request.waiters),
+        enqueuedAt: Date.now(),
+        requiredRssBytes: request.requiredRssBytes,
+        memoryReserveBytes: request.memoryReserveBytes,
+    };
+    mkdirSync(request.queueRoot, { recursive: true });
+    writeWaiter(request.waiterPath, record);
+    return record;
+}
+
+export function formatAdmissionWaitMessage(
+    blockingWaiters: readonly LiveWaiter[],
+    availableBytes: number,
+    requiredAvailableBytes: number
+): string {
+    if (availableBytes < requiredAvailableBytes || blockingWaiters.length === 0) {
+        return `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`;
+    }
+    return formatQueueWaitMessage(blockingWaiters, availableBytes);
 }

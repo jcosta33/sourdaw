@@ -74,6 +74,7 @@ import {
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { storageIdentityState } from '../resourceGuardStorageProcessProof';
+import { parseWaiter, type WaiterRecord } from '../resourceGuardWaiterQueue';
 import { parseArgs as parseLintArgs } from '../runLint';
 
 import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
@@ -409,53 +410,54 @@ describe('resource admission', () => {
     });
 
     it.each([
-        ['one millisecond inside the window', passWindowMs - 1, true],
-        ['exactly at the window', passWindowMs, false],
+        ['one millisecond inside the window', passWindowMs - 1, ['B'], ['B', 'A']],
+        ['exactly at the window', passWindowMs, [], ['A', 'B']],
         // Twice the window, so vi.waitFor's clock drift (about 50 ms a check) cannot carry it back inside.
-        ['with the clock stepped back two windows', -2 * passWindowMs, false],
-    ])('a fitting younger run passes an older waiter queued %s', async (_label, offsetFromQueuedMs, expectAdmitted) => {
-        const root = fixtureRoot('pass-window-boundary');
-        const GiB = 1024 ** 3;
-        const queueRoot = join(root, 'sourdaw-validation.queue');
-        const queuedAt = Date.parse('2026-12-26T10:00:00Z');
-        const admissionOrder: string[] = [];
-        let availableBytes = 6 * GiB;
-        const runs: QueuedRun[] = [];
-        try {
-            vi.useFakeTimers({ toFake: ['Date'] });
-            vi.setSystemTime(queuedAt);
-            const runA = startQueuedRun(root, 'A', admissionOrder, {
-                requiredRssBytes: 8 * GiB,
-                available: () => availableBytes,
-            });
-            runs.push(runA);
-            await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
+        ['with the clock stepped back two windows', -2 * passWindowMs, [], ['A', 'B']],
+    ])(
+        'a fitting younger run passes an older waiter queued %s',
+        async (_label, offsetFromQueuedMs, orderBeforeRise, orderAtEnd) => {
+            const root = fixtureRoot('pass-window-boundary');
+            const GiB = 1024 ** 3;
+            const queueRoot = join(root, 'sourdaw-validation.queue');
+            const queuedAt = Date.parse('2026-12-26T10:00:00Z');
+            const admissionOrder: string[] = [];
+            let availableBytes = 6 * GiB;
+            const runs: QueuedRun[] = [];
+            try {
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(queuedAt);
+                const runA = startQueuedRun(root, 'A', admissionOrder, {
+                    requiredRssBytes: 8 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runA);
+                await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
 
-            vi.setSystemTime(queuedAt + offsetFromQueuedMs);
-            const runB = startQueuedRun(root, 'B', admissionOrder, {
-                requiredRssBytes: 2 * GiB,
-                available: () => availableBytes,
-            });
-            runs.push(runB);
-            if (expectAdmitted) {
-                await vi.waitFor(() => expect(admissionOrder).toEqual(['B']), { timeout: 10_000 });
-            } else {
-                await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
-                expect(admissionOrder).toEqual([]);
+                vi.setSystemTime(queuedAt + offsetFromQueuedMs);
+                const runB = startQueuedRun(root, 'B', admissionOrder, {
+                    requiredRssBytes: 2 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runB);
+                await vi.waitFor(() => expect(admissionOrder.includes('B') || runB.samples() >= 3).toBe(true), {
+                    timeout: 10_000,
+                });
+                expect(admissionOrder).toEqual(orderBeforeRise);
+
+                availableBytes = 12 * GiB;
+                const sessions = await Promise.all(runs.map((run) => run.promise));
+                expect(admissionOrder).toEqual(orderAtEnd);
+                expect(readdirSync(queueRoot)).toEqual([]);
+                sessions.forEach((session) => session.release());
+            } finally {
+                vi.useRealTimers();
+                availableBytes = 24 * GiB;
+                await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+                rmSync(root, { recursive: true, force: true });
             }
-
-            availableBytes = 12 * GiB;
-            const sessions = await Promise.all(runs.map((run) => run.promise));
-            expect(admissionOrder).toEqual(expectAdmitted ? ['B', 'A'] : ['A', 'B']);
-            expect(readdirSync(queueRoot)).toEqual([]);
-            sessions.forEach((session) => session.release());
-        } finally {
-            vi.useRealTimers();
-            availableBytes = 24 * GiB;
-            await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
-            rmSync(root, { recursive: true, force: true });
         }
-    });
+    );
 
     it('inside the pass window an older waiter that could start now keeps its place', async () => {
         const root = fixtureRoot('could-start-queue');
@@ -558,29 +560,27 @@ describe('resource admission', () => {
             const queuedAt = Date.parse('2026-12-26T10:00:00Z');
             const aCommand = [process.execPath, '-e', 'process.exit(0)'].join(' ');
             const bCommand = 'competing-run';
-            type WaiterFile = { command: string; sequence: number; enqueuedAt: number };
-            const waiterRecords = (): WaiterFile[] =>
-                existsSync(queueRoot)
-                    ? readdirSync(queueRoot)
-                          .filter((name) => name.endsWith('.json'))
-                          .map((name) => JSON.parse(readFileSync(join(queueRoot, name), 'utf8')) as WaiterFile)
-                    : [];
-            const waiterFor = (command: string): WaiterFile => {
+            const waiterRecords = (): WaiterRecord[] => {
+                if (!existsSync(queueRoot)) {
+                    return [];
+                }
+                return readdirSync(queueRoot)
+                    .filter((name) => name.endsWith('.json'))
+                    .map((name) => {
+                        const parsed = parseWaiter(readFileSync(join(queueRoot, name), 'utf8'));
+                        if (parsed.status !== 'valid') {
+                            throw new Error(`invalid waiter record ${name}: ${parsed.reason}`);
+                        }
+                        return parsed.waiter;
+                    });
+            };
+            const waiterFor = (command: string): WaiterRecord => {
                 const record = waiterRecords().find((entry) => entry.command === command);
                 if (record === undefined) {
                     throw new Error(`no waiter record for ${command}`);
                 }
                 return record;
             };
-            const reservationsFor = (command: string): { command: string }[] =>
-                existsSync(reservationsRoot)
-                    ? readdirSync(reservationsRoot)
-                          .map(
-                              (name) =>
-                                  JSON.parse(readFileSync(join(reservationsRoot, name), 'utf8')) as { command: string }
-                          )
-                          .filter((owner) => owner.command === command)
-                    : [];
             const admissionOrder: string[] = [];
             // A's memory plan: 'queued' reports no memory, 'admit-then-fail' admits A once, 'fail-recheck' fails
             // its recheck and returns to 'queued', and 'admit' lets A through.
@@ -659,7 +659,7 @@ describe('resource admission', () => {
                     { timeout: 10_000 }
                 );
                 expect(admissionOrder).toEqual([]);
-                expect(reservationsFor(aCommand)).toEqual([]);
+                expect(existsSync(reservationsRoot) ? readdirSync(reservationsRoot) : []).toEqual([]);
                 const heldA = waiterFor(aCommand);
                 expect(heldA.sequence).toBe(firstA.sequence);
                 expect(heldA.enqueuedAt).toBe(queuedAt);

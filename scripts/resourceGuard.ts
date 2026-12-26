@@ -105,12 +105,11 @@ import {
 import {
     admissionNeedBytes,
     blockingWaitersAhead,
-    formatQueueWaitMessage,
+    formatAdmissionWaitMessage,
     liveWaiters,
-    nextWaiterSequence,
+    queueWaiter,
     removeWaiter,
     resourceQueueRoot,
-    writeWaiter,
     type WaiterRecord,
 } from './resourceGuardWaiterQueue.ts';
 
@@ -761,21 +760,15 @@ function writeReservationState(path: string, state: Omit<ReservationState, 'reco
     }
 }
 
-// Runs the caller's check after the reservation is written. A false result or a throw drops the
-// reservation first, so the run never holds memory it was not confirmed to have.
+// Drops the reservation unless the caller's check confirms it, including when the check throws.
 function confirmReservation(confirm: (() => boolean) | undefined, reservationPath: string): boolean {
-    if (confirm === undefined) {
-        return true;
-    }
-    let confirmed: boolean;
+    let confirmed = false;
     try {
-        confirmed = confirm();
-    } catch (error) {
-        removeReservation(reservationPath);
-        throw error;
-    }
-    if (!confirmed) {
-        removeReservation(reservationPath);
+        confirmed = confirm?.() ?? true;
+    } finally {
+        if (!confirmed) {
+            removeReservation(reservationPath);
+        }
     }
     return confirmed;
 }
@@ -1056,15 +1049,9 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                 const hostTotalBytes =
                     cgroupLimitBytes === undefined ? totalmem() : Math.min(totalmem(), cgroupLimitBytes);
                 const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(hostTotalBytes, availableBytes);
-                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes, {
-                    availableBytes,
-                    activeHeadroomBytes,
-                    now: Date.now(),
-                });
-                const requiredAvailableBytes = admissionNeedBytes(
-                    { memoryReserveBytes: reserveBytes, requiredRssBytes },
-                    activeHeadroomBytes
-                );
+                const moment = { availableBytes, activeHeadroomBytes, now: Date.now() };
+                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes, moment);
+                const requiredAvailableBytes = admissionNeedBytes(reserveBytes, requiredRssBytes, activeHeadroomBytes);
                 let admissionWithdrawn = false;
                 if (blockingWaiters.length === 0 && availableBytes >= requiredAvailableBytes) {
                     writeReservation(reservationPath, owner);
@@ -1087,34 +1074,18 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         admissionChangeReported = true;
                     }
                 }
-                if (selfWaiter === undefined) {
-                    const candidateWaiter: WaiterRecord = {
-                        token,
-                        pid: owner.pid,
-                        cwd: owner.cwd,
-                        command: owner.command,
-                        startedAt: owner.startedAt,
-                        processStartedAt: owner.processStartedAt,
-                        sequence: nextWaiterSequence(waiters),
-                        enqueuedAt: Date.now(),
-                        requiredRssBytes,
-                        memoryReserveBytes: reserveBytes,
-                    };
-                    mkdirSync(queueRoot, { recursive: true });
-                    writeWaiter(waiterPath, candidateWaiter);
-                    selfWaiter = candidateWaiter;
-                } else if (!waiters.some((entry) => entry.owner.token === token)) {
-                    mkdirSync(queueRoot, { recursive: true });
-                    writeWaiter(waiterPath, selfWaiter);
-                }
+                selfWaiter = queueWaiter({
+                    queueRoot,
+                    waiterPath,
+                    token,
+                    owner,
+                    requiredRssBytes,
+                    memoryReserveBytes: reserveBytes,
+                    waiters,
+                    queued: selfWaiter,
+                });
                 if (!waitReported && !admissionWithdrawn) {
-                    let message: string;
-                    if (availableBytes < requiredAvailableBytes || blockingWaiters.length === 0) {
-                        message = `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`;
-                    } else {
-                        message = formatQueueWaitMessage(blockingWaiters, availableBytes);
-                    }
-                    input.onWait?.(message);
+                    input.onWait?.(formatAdmissionWaitMessage(blockingWaiters, availableBytes, requiredAvailableBytes));
                     waitReported = true;
                 }
             } finally {
@@ -2140,6 +2111,10 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     const processToken = randomUUID();
     let session: ResourceSession | undefined;
     let recheckWaitReported = false;
+    const hasRecheckedCapacity = (): boolean => {
+        const recheckedAvailableBytes = readAvailableMemory();
+        return recheckedAvailableBytes !== undefined && recheckedAvailableBytes >= memoryReserveBytes + maxRssBytes;
+    };
     while (session === undefined) {
         const candidate = await enterResourceSession({
             root: input.admissionRoot,
@@ -2151,30 +2126,13 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             onWait: (message) => console.error(message),
             processToken,
             orphanTimeoutMs: timeoutMs,
-            confirmAdmission: () => {
-                const recheckedAvailableBytes = readAvailableMemory();
-                return (
-                    recheckedAvailableBytes !== undefined && recheckedAvailableBytes >= memoryReserveBytes + maxRssBytes
-                );
-            },
+            confirmAdmission: hasRecheckedCapacity,
         });
-        if (candidate.owned) {
-            // Admission already confirmed the reservation under the lock.
+        // An owned session was confirmed under the admission lock, so only an inherited one is sampled here.
+        if (candidate.owned || hasRecheckedCapacity()) {
             session = candidate;
             break;
         }
-        let recheckedAvailableBytes: number | undefined;
-        try {
-            recheckedAvailableBytes = readAvailableMemory();
-        } catch (error) {
-            candidate.release();
-            throw error;
-        }
-        if (recheckedAvailableBytes !== undefined && recheckedAvailableBytes >= memoryReserveBytes + maxRssBytes) {
-            session = candidate;
-            break;
-        }
-        candidate.release();
         if (!recheckWaitReported) {
             console.error('waiting for validation capacity: memory changed during admission');
             recheckWaitReported = true;
