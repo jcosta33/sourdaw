@@ -548,15 +548,34 @@ describe('resource admission', () => {
         }
     });
 
-    it('a run re-queued after a failed recheck keeps the time it first asked for admission', async () => {
-        const root = fixtureRoot('requeue-keeps-age');
+    it('a run re-queued after a failed recheck keeps its queue place ahead of runs that queued after it', async () => {
+        const root = fixtureRoot('requeue-keeps-place');
         const queueRoot = join(root, 'sourdaw-validation.queue');
         const firstAskedAt = Date.parse('2026-12-26T10:00:00Z');
-        const waiterFiles = () =>
-            existsSync(queueRoot) ? readdirSync(queueRoot).filter((name) => name.endsWith('.json')) : [];
-        let samples = 0;
-        let memoryBytes = 0;
+        const aCommand = [process.execPath, '-e', 'process.exit(0)'].join(' ');
+        const bCommand = 'competing-run';
+        type WaiterFile = { command: string; sequence: number; enqueuedAt: number };
+        const waiterRecords = (): WaiterFile[] =>
+            existsSync(queueRoot)
+                ? readdirSync(queueRoot)
+                      .filter((name) => name.endsWith('.json'))
+                      .map((name) => JSON.parse(readFileSync(join(queueRoot, name), 'utf8')) as WaiterFile)
+                : [];
+        const waiterFor = (command: string): WaiterFile => {
+            const record = waiterRecords().find((entry) => entry.command === command);
+            if (record === undefined) {
+                throw new Error(`no waiter record for ${command}`);
+            }
+            return record;
+        };
+        const admissionOrder: string[] = [];
+        // 'queued' returns no memory, 'admit-then-fail' admits A and fails its recheck, 'admit' lets A through.
+        let aPlan: 'queued' | 'admit-then-fail' | 'fail-recheck' | 'admit' = 'queued';
+        let aSamplesAfterFlip = 0;
+        let bMemoryBytes = 0;
+        let bSamples = 0;
         let commandRun: ReturnType<typeof runGuardedCommand> | undefined;
+        let promiseB: ReturnType<typeof enterResourceSession> | undefined;
         try {
             vi.useFakeTimers({ toFake: ['Date'] });
             vi.setSystemTime(firstAskedAt);
@@ -568,34 +587,75 @@ describe('resource admission', () => {
                 profile: 'focused',
                 admissionWaitIntervalMs: 10,
                 memorySampler: () => {
-                    samples += 1;
-                    if (samples === 1) {
+                    if (aPlan === 'admit-then-fail') {
+                        aPlan = 'fail-recheck';
                         return abundantMemoryBytes;
                     }
-                    if (samples === 2) {
-                        // The recheck after admission fails, and ten minutes pass before the re-queue.
+                    if (aPlan === 'fail-recheck') {
+                        // Ten minutes pass between the failed recheck and the re-queue.
+                        aPlan = 'queued';
                         vi.setSystemTime(firstAskedAt + passWindowMs);
                         return 0;
                     }
-                    return memoryBytes;
+                    if (aPlan === 'admit') {
+                        // The admission sample is followed by the recheck, which marks A as admitted.
+                        aSamplesAfterFlip += 1;
+                        if (aSamplesAfterFlip === 2) {
+                            admissionOrder.push('A');
+                        }
+                        return abundantMemoryBytes;
+                    }
+                    return 0;
                 },
             });
+            const firstA = await vi.waitFor(() => waiterFor(aCommand), { timeout: 10_000 });
 
-            await vi.waitFor(() => expect(waiterFiles()).toHaveLength(1), { timeout: 10_000 });
-            const [waiterFile = ''] = waiterFiles();
-            const waiter = JSON.parse(readFileSync(join(queueRoot, waiterFile), 'utf8')) as {
-                enqueuedAt: number;
-            };
-            expect(waiter.enqueuedAt).toBe(firstAskedAt);
+            promiseB = enterResourceSession({
+                root,
+                command: bCommand,
+                requiredRssBytes: 2 * 1024 ** 3,
+                memoryReserveBytes: 2 * 1024 ** 3,
+                totalMemoryBytes: 24 * 1024 ** 3,
+                memorySampler: () => {
+                    bSamples += 1;
+                    return bMemoryBytes;
+                },
+                waitIntervalMs: 10,
+            }).then((session) => {
+                admissionOrder.push('B');
+                return session;
+            });
+            const firstB = await vi.waitFor(() => waiterFor(bCommand), { timeout: 10_000 });
+            expect(firstB.sequence).toBeGreaterThan(firstA.sequence);
 
-            memoryBytes = abundantMemoryBytes;
-            const result = await commandRun;
-            expect(result.code).toBe(0);
-            expect(waiterFiles()).toEqual([]);
+            aPlan = 'admit-then-fail';
+            const requeuedA = await vi.waitFor(
+                () => {
+                    expect(aPlan).toBe('queued');
+                    return waiterFor(aCommand);
+                },
+                { timeout: 10_000 }
+            );
+            expect(requeuedA.enqueuedAt).toBe(firstAskedAt);
+            expect(requeuedA.sequence).toBe(firstA.sequence);
+
+            // B fits, but A is still ahead of it in the queue; B is admitted only after A.
+            bMemoryBytes = abundantMemoryBytes;
+            await vi.waitFor(() => expect(admissionOrder.includes('B') || bSamples >= 3).toBe(true), {
+                timeout: 10_000,
+            });
+            aPlan = 'admit';
+
+            const [resultA, sessionB] = await Promise.all([commandRun, promiseB]);
+            expect(resultA.code).toBe(0);
+            expect(admissionOrder).toEqual(['A', 'B']);
+            sessionB.release();
+            expect(waiterRecords()).toEqual([]);
         } finally {
             vi.useRealTimers();
-            memoryBytes = abundantMemoryBytes;
-            await Promise.allSettled([commandRun]);
+            aPlan = 'admit';
+            bMemoryBytes = abundantMemoryBytes;
+            await Promise.allSettled([commandRun, promiseB?.then((session) => session.release())]);
             rmSync(root, { recursive: true, force: true });
         }
     });

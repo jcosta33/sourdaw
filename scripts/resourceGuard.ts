@@ -173,6 +173,8 @@ export type ResourceSession = {
     token: string;
     owned: boolean;
     release: () => void;
+    // Queue sequence this run held while waiting; absent when it was admitted without queuing.
+    queuedSequence?: number;
 };
 
 export type GuardedCommandResult = {
@@ -697,6 +699,8 @@ type ResourceSessionInput = {
     root?: string;
     // Epoch ms when this run first asked for admission, so a re-entry keeps its age and does not restart the pass window.
     waitingSince?: number;
+    // Queue sequence this run held before, so a re-entry keeps its place ahead of runs that queued after it.
+    queuedSequence?: number;
     admissionRootPorts?: DefaultAdmissionRootPorts;
     command?: string;
     requiredRssBytes?: number;
@@ -1046,6 +1050,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                 );
                 if (blockingWaiters.length === 0 && availableBytes >= requiredAvailableBytes) {
                     writeReservation(reservationPath, owner);
+                    const queuedSequence = selfWaiter?.sequence;
                     if (selfWaiter !== undefined) {
                         removeWaiter(waiterPath);
                         selfWaiter = undefined;
@@ -1056,6 +1061,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         token,
                         owned: true,
                         release: () => removeReservation(reservationPath),
+                        ...(queuedSequence === undefined ? {} : { queuedSequence }),
                     };
                 }
                 if (selfWaiter === undefined) {
@@ -1066,7 +1072,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         command: owner.command,
                         startedAt: owner.startedAt,
                         processStartedAt: owner.processStartedAt,
-                        sequence: nextWaiterSequence(waiters),
+                        sequence: input.queuedSequence ?? nextWaiterSequence(waiters),
                         enqueuedAt: input.waitingSince ?? Date.now(),
                         requiredRssBytes,
                         memoryReserveBytes: reserveBytes,
@@ -2112,6 +2118,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     let session: ResourceSession | undefined;
     let recheckWaitReported = false;
     const waitingSince = Date.now();
+    let queuedSequence: number | undefined;
     while (session === undefined) {
         const candidate = await enterResourceSession({
             root: input.admissionRoot,
@@ -2124,7 +2131,9 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             processToken,
             orphanTimeoutMs: timeoutMs,
             waitingSince,
+            queuedSequence,
         });
+        queuedSequence = candidate.queuedSequence ?? queuedSequence;
         let recheckedAvailableBytes: number | undefined;
         try {
             recheckedAvailableBytes = readAvailableMemory();
