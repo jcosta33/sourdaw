@@ -47,14 +47,6 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore, selectMidiNotesForRecordingPass } from '#/modules/MIDI/stores';
-import {
-    getMidiNoteTransformHandlers,
-    getWebMidiInputHandlers,
-    setMidiInputTrack,
-    setRecordingMidiAdmissionPort,
-    waitForOverdubLanding,
-} from '#/modules/MIDI/useCases';
 import {
     playheadPositionRef,
     playheadClockRef,
@@ -70,9 +62,16 @@ import { processRealtimeMidiInput } from '../../../repositories/webMidi/processR
 import { recordedControllerTakeState } from '../../../repositories/webMidi/recordedControllerTakeState';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes } from '../../../repositories/webMidi/state';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
+import { selectMidiNotesForRecordingPass } from '../../../stores/selectMidiNotesForRecordingPass';
+import { getMidiNoteTransformHandlers } from '../../getMidiNoteTransformHandlers';
+import { getWebMidiInputHandlers } from '../../getWebMidiInputHandlers';
+import { waitForOverdubLanding } from '../../recordedControllerTake/waitForOverdubLanding';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
 import { midiMessageHandlerDependencies } from '../midiMessageHandlerDependencies';
 import { recordChannelEvent } from '../recordChannelEvent';
+import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
+import { setMidiInputTrack } from '../setMidiInputTrack';
 import { subscribeToRecordedControllerTake } from '../subscribeToRecordedControllerTake';
 import { webMidiSubscriptionState } from '../webMidiSubscriptionState';
 

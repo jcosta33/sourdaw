@@ -75,20 +75,20 @@ For any prompt, answer: what the model proposed, what validation accepted, what 
 
 **Why:** without those four answers, partial model wrongness is undiagnosable.
 
-### 9. Preserve qualifiers through prompt segmentation
+### 9. Validate structured execution contracts, not English prose
 
-When a multi-action prompt is segmented, retain each action's exclusions, qualifiers, and reference ambiguity without borrowing adjacent action text. Exact identifiers never erase genuine ambiguity.
+Admit tool calls and batches through typed `Command` schema, bounds, ID existence, capability, and `$binding` validation (plus creation budgets and selective MIDI guards). Do not add hand-rolled English prose parsers or regex grounding gates to re-check model intent against request wording. See [ADR 0076](../../decisions/0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md).
 
-**Why:** clause boundaries are a parsing convenience, not permission to widen a destructive action or collapse competing targets.
+**Why:** brittle regexes over phrasing misread valid musical requests without strengthening the real execution boundary, which is typed validation before any write.
 
-### 10. Deterministic execution needs complete admission
+### 10. Enforce locks from explicit ID-typed records
 
-Deterministic execution requires a grammar that consumes the whole request and resolves every target uniquely. Reserved context references resolve before unquoted display names; an unquoted multiword value is semantic input unless a bounded grammar proves it literal. Fuzzy rank, partial text, context availability, and the first matching registry entry are discovery evidence only and never authorize an action.
+Enforce edit protections from explicit ID-typed `ProductionBrief.locks` and persisted `protectionFacts` on confirmation snapshots. Never infer lock or exclusion authority by parsing English prose with regexes. See [ADR 0076](../../decisions/0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md).
 
-**Why:** once a partial proposal reaches validation, approval, and receipts, the omitted intent cannot be reconstructed and an ambiguity can look like a deliberate edit.
+**Why:** explicit ID-typed locks remain exact, inspectable, and enforceable across confirmation and approval without fragile wording heuristics.
 
-### 11. Source authority and protections come from the original request text
+### 11. Surface structured constraints, diffs, and audition before atomic undo
 
-Masked text supports discovery and segmentation only. Every proposal route derives source authority, selection sets, and protections from the original request text, parsed once and quote-aware. An incomplete explicit protection is a rejection, never an empty permission set, and protections are enforced after final target resolution, compiler overrides included.
+Carry optional structured proposal `constraints` and `protectedTargetIds` through acoustic verification (`MetricGoal` and invariant checks), and surface changes transparently on confirmation cards with diffs, preview proof bindings, and A/B audio audition, backed by atomic CRDT undo and `revertVibeRun`. See [ADR 0076](../../decisions/0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md).
 
-**Why:** a project-name placeholder can resemble executable grammar, and a qualifier split away from an action still limits what the whole request authorizes.
+**Why:** letting the musician inspect the concrete diff and hear the preview — with guaranteed atomic reversal — protects the project more reliably than brittle text gates.

@@ -6,7 +6,6 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { markerStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -34,6 +33,7 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { MARKER_COLOR_PRESETS, SECTION_COLORS } from '../../../models/ColorPalette';
+import { markerStore } from '../../../stores/markerStore';
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;

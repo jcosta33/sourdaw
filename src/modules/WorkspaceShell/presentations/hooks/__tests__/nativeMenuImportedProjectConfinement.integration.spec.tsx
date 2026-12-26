@@ -201,7 +201,7 @@ describe('imported project names at the actual native menu boundary', () => {
         const { registerSupportingServicePorts } = await import('#/app/registerSupportingServicePorts');
         const { registerKernelPorts } = await import('#/app/registerKernelPorts');
         const { configureProjectOriginalMediaPort } = await import('#/app/configureProjectOriginalMediaPort');
-        const { getWorkspaceHandlers } = await import('#/modules/WorkspaceShell/useCases');
+        const { getWorkspaceHandlers } = await import('../../../useCases/getWorkspaceHandlers');
         const { useProjectState } = await import('../useProjectState');
         const { useNativeApplicationMenu } = await import('../useNativeApplicationMenu');
 

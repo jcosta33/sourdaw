@@ -11,7 +11,7 @@ vi.mock('../../../../repositories/updateWorkspaceState', () => ({
     updateWorkspaceState: mocks.updateWorkspaceState,
 }));
 
-import { setSessionViewWidth } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles';
+import { setSessionViewWidth } from '../setSessionViewWidth';
 
 describe('setSessionViewWidth', () => {
     it('should update sessionViewWidth', () => {
