@@ -198,10 +198,10 @@ async function attemptPersistFullSnapshotStep({
         return { kind: 'outcome', outcome: earlyOutcome ?? { kind: 'done' } };
     }
     const expectedAuthority = authorityCheck.authority;
-    const writtenPreservedRecords =
-        state.replacementEpoch === null && state.preservedUnreadableRecords.size > 0
-            ? new Map(state.preservedUnreadableRecords)
-            : undefined;
+    let writtenPreservedRecords: Map<string, unknown> | undefined;
+    if (state.replacementEpoch === null && state.preservedUnreadableRecords.size > 0) {
+        writtenPreservedRecords = new Map(state.preservedUnreadableRecords);
+    }
     const committedDeletedDocIds = new Set(state.pendingDeletedUnreadableDocIds);
     const saveOptions: SaveAllToIdbOptions = {
         expectedAuthority,
