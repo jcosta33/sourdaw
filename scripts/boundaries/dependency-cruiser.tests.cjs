@@ -39,7 +39,14 @@ const FROM_EXTERNAL_TEST = [
     '^src/setupTests\\.ts$',
 ];
 
+const CONTRACT_BARREL_RE = '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$';
+
 const FROM_ANY_TEST = [...FROM_MODULE_TEST, ...FROM_EXTERNAL_TEST];
+
+const FROM_REPO_TEST = ['^tests/.*' + SOURCE_FILE_RE, '^scripts/__tests__/.*' + SOURCE_FILE_RE];
+const REPO_TEST_FIXTURE_PATH = '^tests/e2e/fixtures/';
+const EXPORT_OGG_CODECS_SPEC = '^tests/e2e/exportOggCodecs\\.spec\\.ts$';
+const DESKTOP_LATENCY_SPEC = '^scripts/__tests__/desktopLatencyReadings\\.spec\\.ts$';
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -56,7 +63,8 @@ module.exports = {
                 'Test imports and vi.mock() targets must resolve. An unresolved target cannot be checked against ' +
                 'module boundaries and may hide a retired barrel or misspelled private path.',
             from: {
-                path: FROM_ANY_TEST,
+                path: [...FROM_ANY_TEST, ...FROM_REPO_TEST],
+                pathNot: REPO_TEST_FIXTURE_PATH,
             },
             to: {
                 couldNotResolve: true,
@@ -76,7 +84,7 @@ module.exports = {
                 path: '^src/modules/',
                 pathNot: [
                     '^$1$2/', // same module may import its own internals freely
-                    '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
+                    CONTRACT_BARREL_RE,
                 ],
             },
         },
@@ -143,7 +151,7 @@ module.exports = {
             },
             to: {
                 path: '^src/modules/',
-                pathNot: '^src/modules/[^/]+/(useCases|events|stores|ports|presentations/views)/index(?:\\.ts)?$',
+                pathNot: CONTRACT_BARREL_RE,
             },
         },
         {
@@ -157,6 +165,58 @@ module.exports = {
                 path: '^src/modules/',
                 dependencyTypes: ['local'],
                 dependencyTypesNot: ['aliased', 'aliased-tsconfig', 'aliased-tsconfig-paths'],
+            },
+        },
+        {
+            name: 'repo-tests-contract-only',
+            severity: 'error',
+            comment:
+                'Tests under tests/ and scripts/__tests__/ must import src/modules/ through contract-folder barrels. ' +
+                'Static import, import type, export, and vi.mock() targets are blocked here; runtime /src/modules/ ' +
+                'dynamic-import loads and import(...) type-import expressions in tests/ are ratcheted separately by ' +
+                'scripts/__tests__/e2eRuntimeModuleImports.spec.ts because dependency-cruiser cannot see ' +
+                'variable-assigned URL strings or page.goto() loads.',
+            from: {
+                path: FROM_REPO_TEST,
+                pathNot: [REPO_TEST_FIXTURE_PATH, EXPORT_OGG_CODECS_SPEC, DESKTOP_LATENCY_SPEC],
+            },
+            to: {
+                path: '^src/modules/',
+                pathNot: CONTRACT_BARREL_RE,
+                dependencyTypesNot: ['dynamic-import', 'type-import'],
+            },
+        },
+        {
+            name: 'export-ogg-codecs-oracle-only',
+            severity: 'error',
+            comment:
+                'tests/e2e/exportOggCodecs.spec.ts may reach only the vendored Opus/Vorbis encoder oracle files ' +
+                'beyond src/modules/ contract-folder barrels.',
+            from: {
+                path: EXPORT_OGG_CODECS_SPEC,
+            },
+            to: {
+                path: '^src/modules/',
+                pathNot: [
+                    CONTRACT_BARREL_RE,
+                    '^src/modules/AudioRendering/workers/vendor/(?:opus/opus-encode|vorbis/ogg-encode)\\.js$',
+                ],
+                dependencyTypesNot: ['dynamic-import', 'type-import'],
+            },
+        },
+        {
+            name: 'desktop-latency-readings-wire-parity-only',
+            severity: 'error',
+            comment:
+                'scripts/__tests__/desktopLatencyReadings.spec.ts may reach only EngineRtDiagnostics.ts beyond ' +
+                'src/modules/ contract-folder barrels for wire-format parity checks.',
+            from: {
+                path: DESKTOP_LATENCY_SPEC,
+            },
+            to: {
+                path: '^src/modules/',
+                pathNot: [CONTRACT_BARREL_RE, '^src/modules/AudioEngine/models/EngineRtDiagnostics\\.ts$'],
+                dependencyTypesNot: ['dynamic-import', 'type-import'],
             },
         },
     ],

@@ -32,7 +32,7 @@ From `useCases/__tests__/addTrack.spec.ts`, import `../addTrack`. For a multi-su
 
 **Why:** a foreign deep import is the same architecture violation in a test that it is in production code.
 
-**Enforced by:** dependency-cruiser (`scripts/boundaries/dependency-cruiser.tests.cjs`): `cross-module-index-only` and `no-relative-cross-module-imports` for specs inside `src/modules`; `external-tests-contract-only` and `external-tests-no-relative-module-imports` for specs outside `src/modules`.
+**Enforced by:** dependency-cruiser (`scripts/boundaries/dependency-cruiser.tests.cjs`): `cross-module-index-only` and `no-relative-cross-module-imports` for specs inside `src/modules`; `external-tests-contract-only` and `external-tests-no-relative-module-imports` for specs outside `src/modules` under `src/` (note: `external-tests-no-relative-module-imports` applies only to `src/` external tests because `tests/e2e/` uses `../../src/modules/` in `typeof import()` and `persistedHydrationEntry.ts`); `repo-tests-contract-only` (plus the exact-pair oracle allowances `export-ogg-codecs-oracle-only` and `desktop-latency-readings-wire-parity-only`) for static imports under `tests/` and `scripts/__tests__/`; and `scripts/__tests__/e2eRuntimeModuleImports.spec.ts` for runtime `/src/modules/` loads and `import(...)` type-import expressions under `tests/`.
 
 ### 4. Put shared helpers in their canonical folder
 

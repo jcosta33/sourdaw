@@ -17,8 +17,32 @@ import {
     installPunchRecordingBackingObserver,
 } from './punchRecordingBackingObserver';
 
-import type { RecordingAcquireDiagnostic } from '../../src/modules/AudioEngine/models/RecordingRingChunk';
 import type { Page } from '@playwright/test';
+
+type RecordingPublicationSnapshot = {
+    sequenceBefore: number | null;
+    sequenceAfter: number | null;
+    countLow: number | null;
+    countHigh: number | null;
+    frameLow: number | null;
+    frameHigh: number | null;
+    framePresent: number | null;
+    correctedQuanta: number | null;
+    sampleCount: number | null;
+};
+
+type RecordingReadDiagnostic = { snapshot: RecordingPublicationSnapshot | null; predicate: string | null };
+
+type RecordingAcquireDiagnostic = {
+    stage: 'preflight' | 'before-copy' | 'after-copy';
+    predicate: string | null;
+    before: RecordingReadDiagnostic;
+    after: RecordingReadDiagnostic | null;
+    readFrom: number;
+    ringSize: number;
+    beforeCount: number | null;
+    afterCount: number | null;
+};
 
 type RingReceipt = {
     diagnostic: RecordingAcquireDiagnostic;

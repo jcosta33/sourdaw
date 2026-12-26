@@ -277,7 +277,6 @@ describe('same-build persistence inspection entry', () => {
             ['automation', '../../src/modules/Automation/stores'],
             ['project', '../../src/modules/Project/stores'],
             ['crdt', '../../src/modules/CrdtDocument/useCases'],
-            ['inspection', '../../src/modules/CrdtDocument/useCases/agentProjectInspectionPort'],
             ['audio', '../../src/modules/AudioEngine/useCases'],
             ['command', '../../src/modules/Command/useCases'],
             ['yeast', '../../src/modules/Yeast/stores'],
