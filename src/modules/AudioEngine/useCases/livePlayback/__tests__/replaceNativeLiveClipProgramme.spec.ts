@@ -53,8 +53,8 @@ import { clipProgrammeSource } from '../clipProgrammeSource';
 import { disarmNativeLiveMidiWriter } from '../disarmNativeLiveMidiWriter';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
-import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
 import { prepareNativeLiveClipReplacement } from '../prepareNativeLiveClipReplacement';
+import { readLiveGraphProgramme } from '../readLiveGraphProgramme';
 import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGraphSessionTransportMaps';
 
 registerDeviceEnginePorts();

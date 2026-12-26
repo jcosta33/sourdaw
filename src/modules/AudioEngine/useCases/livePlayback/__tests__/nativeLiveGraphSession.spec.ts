@@ -22,7 +22,6 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
-import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 import { readAttachedCrumbsInstanceIds } from '#/modules/Crumbs/stores';
 import { markCrumbsEngineAttached, retractEveryCrumbsEngineAttachment } from '#/modules/Crumbs/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
@@ -31,6 +30,7 @@ import {
     resetClapAuxReturnWitnesses,
     restoreClapAuxReturnFromProject,
 } from '#/modules/Routing/useCases';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
@@ -53,8 +53,8 @@ import {
     type OfflinePpqEndpointProjector,
 } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
-import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { audioBufferCache } from '../../../stores/audioBufferCache';
+import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
 import { nativeClapAuxReturnStatusStore } from '../../../stores/nativeClapAuxReturnStatusStore';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';

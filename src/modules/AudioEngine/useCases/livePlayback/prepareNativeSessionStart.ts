@@ -26,8 +26,8 @@ import {
 } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { readLiveStripTracks } from './readLiveStripTracks';
-import { receivesLiveInput } from './receivesLiveInput';
 import { readSessionProgramme } from './readSessionProgramme';
+import { receivesLiveInput } from './receivesLiveInput';
 
 function readNativeMonitorTracks(tracks: readonly Track[]): ReadonlySet<string> {
     if (getSelectedInputId() !== null) {
