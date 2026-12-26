@@ -20,6 +20,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { duplicateArrangement } from '../../../arrangement/duplicateArrangement';
+import { recentProjectsStorage } from '../../../recentProjects/helpers';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 
 import type { ProjectDirectoryHandle } from '../../../../repositories/project/projectDirectory';
@@ -681,7 +682,7 @@ function readFolderFiles(directory: MemoryDirectory, prefix = ''): Record<string
 }
 
 describe('project directory save and cold Recent open', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         folder.root = new MemoryDirectory('selected-root');
         folder.bound.clear();
         folder.cached.clear();
@@ -768,7 +769,13 @@ describe('project directory save and cold Recent open', () => {
         });
         clearHandlerRegistry();
         localStorage.clear();
+        recentProjectsStorage.clear();
         sessionStorage.clear();
+        const { storageSupport } = await import('../../../../repositories/project/storageSupport');
+        for (const record of await storageSupport.listIndexedDbRecords()) {
+            await storageSupport.deleteIndexedDb(String(record.key));
+        }
+        storageSupport.setCachedJson(null);
         return () => {
             if (blobArrayBuffer) {
                 Object.defineProperty(Blob.prototype, 'arrayBuffer', blobArrayBuffer);

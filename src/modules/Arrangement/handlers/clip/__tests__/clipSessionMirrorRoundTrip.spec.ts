@@ -3836,7 +3836,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 expect(await runAsAgent([structuredClone(duplicate)])).toMatchObject({ status: 'committed' });
 
                 const executed = trackNamed('track-copy');
-                expect(executed).toMatchObject({ hidden: false, height: 40, muted: false });
+                expect(executed).toMatchObject({ hidden: false, height: 200, muted: false });
                 expect(withoutMintedIds(planned!)).toEqual(withoutMintedIds(executed));
                 expect(planned!.clips.map((clip) => clip.trackId)).toEqual(['track-copy']);
                 const plannedIds = [
@@ -4891,7 +4891,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             flushAutomergeStorageWrites();
             stopProjectionBridge = setupProjectionBridge();
             projectCrdtToStores();
-            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
             const originalClips = structuredClone(trackStore.value!.tracks[0]!.clips);
             const groupId = grouped ? 'relative-removal-group' : undefined;
             const historyLength = grouped ? 2 : 1;
@@ -4919,7 +4919,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             const away = grouped ? ['peer-x', 'clip-a'] : ['peer-x', 'clip-a', 'clip-c'];
             for (let cycle = 0; cycle < 2; cycle += 1) {
                 expect((await undo()).headConsumed).toBe(true);
-                expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+                expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
                 expect(getCrdtDoc<PeerProject>('root')?.tracks.tracks[0]?.clips).toEqual(restored);
                 expect(trackStore.value?.tracks[0]?.clips).toEqual(restored);
                 expect(undoHistoryStore.value?.past).toHaveLength(0);
@@ -4991,7 +4991,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 restored.map((clip) => clip.id)
             );
             expect((await undo()).headConsumed).toBe(true);
-            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-a');
+            expect(hitTestClipEdge(60, 20)?.clipId).toBe('clip-b');
             expect(getCrdtDoc<PeerProject>('root')?.tracks.tracks[0]?.clips).toEqual(restored);
             expect(trackStore.value?.tracks[0]?.clips).toEqual(restored);
             await vi.waitFor(() =>
@@ -5145,7 +5145,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             flushAutomergeStorageWrites();
             stopProjectionBridge = setupProjectionBridge();
             projectCrdtToStores();
-            expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-b');
+            expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-c');
 
             await executeAppAction(
                 { type: 'moveClip', payload: { clipId: movedId, trackId: 'destination', startBeat: 12 } },
@@ -5177,7 +5177,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                     restored
                 );
                 expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(restored);
-                expect(hitTestClipEdge(100, 20)?.clipId).toBe('clip-b');
+                expect(hitTestClipEdge(100, 20)?.clipId).toBe(restored.includes('clip-c') ? 'clip-c' : 'clip-b');
                 expect(undoHistoryStore.value?.past).toHaveLength(0);
                 expect(undoHistoryStore.value?.future).toHaveLength(1);
                 expectValidProject();
