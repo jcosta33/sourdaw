@@ -9,8 +9,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clipSelectionStore, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -35,7 +33,12 @@ import { pressOutside, pressWithMouse } from '#/utils/UI/__tests__/pressWithMous
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { clipSelectionStore } from '../../../stores/clipSelectionStore';
+import { markerStore } from '../../../stores/markerStore';
 import { timelineViewStore } from '../../../stores/timelineViewStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 import { BeatRulerBar } from '../BeatRulerBar';
 
 beforeEach(() => {
