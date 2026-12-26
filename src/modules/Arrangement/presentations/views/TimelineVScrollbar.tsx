@@ -13,13 +13,16 @@ import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
 
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { getTimelineTrackHeightScale } from '../../stores/timelineTrackHeightPreference';
-import { getTimelineScrollContentHeight, timelineViewStore } from '../../stores/timelineViewStore';
+import { getTimelineMaxScrollY, timelineViewStore } from '../../stores/timelineViewStore';
 import { trackStore } from '../../stores/trackStore';
 import { handleTimelineWheel } from '../hooks/useTimelineGestures';
 
 import { beginTimelineVScrollbarDrag, handleTimelineVScrollbarKeyDown } from './timelineVScrollbarControls';
+import { useItemFocusRecovery } from './useItemFocusRecovery';
 
 const MINIMUM_THUMB_HEIGHT = 40;
+/** The bar's one item, as the focus recovery names it. */
+const THUMB_ID = 'thumb';
 
 type TimelineVScrollbarThumbProps = {
     controlsId: string;
@@ -27,6 +30,8 @@ type TimelineVScrollbarThumbProps = {
     scrollY: number;
     maxScrollY: number;
     viewportHeight: number;
+    onFocus: () => void;
+    onBlur: (event: { target: EventTarget }) => void;
 };
 
 const TimelineVScrollbarThumb = ({
@@ -35,6 +40,8 @@ const TimelineVScrollbarThumb = ({
     scrollY,
     maxScrollY,
     viewportHeight,
+    onFocus,
+    onBlur,
 }: TimelineVScrollbarThumbProps): ReactElement => {
     const thumbRef = useRef<HTMLDivElement>(null);
     const endDragRef = useRef<(() => void) | null>(null);
@@ -77,10 +84,13 @@ const TimelineVScrollbarThumb = ({
             aria-valuenow={Math.round(shownScrollY)}
             // The colours `main.css` gives a native bar, in each contrast mode, with an edge in the lanes' ground
             // that keeps the thumb apart from a clip under it. Forced colours drop the ring, so an outline
-            // stands for it there.
-            className="pointer-events-auto absolute inset-x-0.5 cursor-grab touch-none rounded-full border border-bg-well bg-scrollbar-thumb outline-none focus-visible:ring-1 focus-visible:ring-border-focus contrast-more:bg-(--color-foreground) forced-colors:border-[Canvas] forced-colors:bg-[ButtonText] forced-colors:focus-visible:[outline:2px_solid_Highlight]"
+            // stands for it there. While the canvas before the strip is pressed, the thumb takes no pointer, so
+            // that a drag there does not end by leaving the canvas.
+            className="pointer-events-auto [.peer:active~*>&]:pointer-events-none absolute inset-x-0.5 cursor-grab touch-none rounded-full border border-bg-well bg-scrollbar-thumb outline-none focus-visible:ring-1 focus-visible:ring-border-focus contrast-more:bg-(--color-foreground) forced-colors:border-[Canvas] forced-colors:bg-[ButtonText] forced-colors:focus-visible:[outline:2px_solid_Highlight]"
             style={{ top: (shownScrollY / maxScrollY) * travel, height: thumbHeight }}
             onMouseDown={keepFocusOnPress}
+            onFocus={onFocus}
+            onBlur={onBlur}
             onPointerDown={(event) => {
                 if (event.button !== 0 || endDragRef.current) {
                     return;
@@ -117,17 +127,25 @@ export const TimelineVScrollbar = ({ controlsId, canvasRef }: TimelineVScrollbar
     const heightMode = useStoreSelector(preferencesStore, (preferences) => preferences?.trackHeight ?? 'normal');
 
     const viewportHeight = view?.viewportHeight ?? 0;
-    if (viewportHeight <= 0) {
-        return null;
-    }
-    const contentHeight = getTimelineScrollContentHeight({
-        tracks,
-        automationLanes: automationLanes ?? [],
-        editing,
-        trackHeightScale: getTimelineTrackHeightScale(heightMode),
-        trackHeightPreview: view?.trackHeightPreview,
+    // Until a height is measured there is nothing to scroll.
+    const maxScrollY =
+        viewportHeight > 0
+            ? getTimelineMaxScrollY({
+                  tracks,
+                  automationLanes: automationLanes ?? [],
+                  editing,
+                  trackHeightScale: getTimelineTrackHeightScale(heightMode),
+                  trackHeightPreview: view?.trackHeightPreview,
+                  viewportHeight,
+              })
+            : 0;
+    // Rows that come to fit can take the thumb from under the keyboard; the canvas takes the focus then.
+    const { ownFocus, releaseFocusOnBlur } = useItemFocusRecovery({
+        orderedIds: maxScrollY > 0 ? [THUMB_ID] : [],
+        // The one item here has no neighbour to take the focus.
+        focusItem: () => undefined,
+        focusAfterLast: () => canvasRef.current?.focus({ preventScroll: true }),
     });
-    const maxScrollY = contentHeight - viewportHeight;
     if (maxScrollY <= 0) {
         return null;
     }
@@ -140,6 +158,8 @@ export const TimelineVScrollbar = ({ controlsId, canvasRef }: TimelineVScrollbar
                 scrollY={view?.scrollY ?? 0}
                 maxScrollY={maxScrollY}
                 viewportHeight={viewportHeight}
+                onFocus={() => ownFocus(THUMB_ID)}
+                onBlur={releaseFocusOnBlur}
             />
         </div>
     );

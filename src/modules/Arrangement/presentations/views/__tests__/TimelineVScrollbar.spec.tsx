@@ -259,6 +259,28 @@ describe('TimelineVScrollbar', () => {
         expect(reached).toHaveBeenCalledOnce();
     });
 
+    it.each([
+        { name: 'hands the canvas the focus its thumb held', holdsFocus: true },
+        { name: 'leaves the focus where it is once its thumb let it go', holdsFocus: false },
+    ])('$name when the content comes to fit', ({ holdsFocus }) => {
+        showContent(20);
+        const elsewhere = document.createElement('button');
+        canvas.tabIndex = 0;
+        document.body.append(canvas, elsewhere);
+        renderBar();
+        act(() => readThumb().focus());
+        if (!holdsFocus) {
+            act(() => elsewhere.focus());
+        }
+
+        act(() => trackStore.set({ tracks: makeTracks(4), selectedTrackId: null }));
+
+        expect(screen.queryByRole('scrollbar')).toBeNull();
+        expect(document.activeElement).toBe(holdsFocus ? canvas : elsewhere);
+        canvas.remove();
+        elsewhere.remove();
+    });
+
     it('scrolls and zooms under the wheel as the canvas does', () => {
         showContent(20, 800);
         renderBar();

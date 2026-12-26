@@ -3,6 +3,7 @@
  * after a stop move it too. Silent, it reads the level and nothing else.
  */
 
+import { logger } from '#/infra/logger/appLogger';
 import { dbToGain, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { type MasterDisplaySource, type MasterSpectrum } from './masterDisplaySource';
@@ -36,7 +37,9 @@ export type MasterDisplayFrames = {
 function readSpectrum(effects: MasterDisplayEffects): MasterSpectrum | null {
     try {
         return effects.readSpectrum();
-    } catch {
+    } catch (error) {
+        // A refusal ends the reading until the next silence, so this never repeats frame by frame.
+        logger.error(new Error('Master spectrum read failed', { cause: error }));
         return null;
     }
 }

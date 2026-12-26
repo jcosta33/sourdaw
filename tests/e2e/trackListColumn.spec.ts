@@ -65,6 +65,36 @@ async function readScrollY(page: Page): Promise<number> {
     }, HYDRATION_ENTRY);
 }
 
+/** Puts a four-beat clip at the start of the canvas's first row, and returns that row's track. */
+async function addClipToFirstRow(page: Page): Promise<string> {
+    return page.evaluate(async (entry) => {
+        const { arrangement, command }: typeof import('./persistedHydrationEntry') = await import(entry);
+        const first = arrangement.trackStore.value?.tracks.find((track) => track.kind !== 'master');
+        if (!first) {
+            throw new Error('expected a track besides the master');
+        }
+        await command.executeAppAction({
+            type: 'addClip',
+            payload: { trackId: first.id, name: 'Dragged', type: 'midi', startBeat: 0, endBeat: 4 },
+        });
+        return first.id;
+    }, HYDRATION_ENTRY);
+}
+
+async function readClipStartBeat(page: Page, trackId: string): Promise<number> {
+    return page.evaluate(
+        async ({ entry, id }) => {
+            const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const clip = arrangement.trackStore.value?.tracks.find((track) => track.id === id)?.clips[0];
+            if (!clip) {
+                throw new Error('expected the dragged clip');
+            }
+            return clip.startBeat;
+        },
+        { entry: HYDRATION_ENTRY, id: trackId }
+    );
+}
+
 /** Where the track list ends and the timeline starts: the handle lies wholly left of it. */
 async function columnEdge(page: Page): Promise<{ x: number; y: number }> {
     const box = await boxOf(resizeHandle(page));
@@ -138,6 +168,24 @@ test.describe('the track column', () => {
 
         await bar.press('PageDown');
         await expectScrolledPast(afterWheel);
+    });
+
+    test('moves a clip that is dragged onto the vertical scrollbar’s thumb and released there', async ({ page }) => {
+        const trackId = await addClipToFirstRow(page);
+        const canvas = await boxOf(page.getByLabel('Timeline editor surface'));
+        const thumb = await boxOf(page.getByRole('scrollbar', { name: 'Scroll timeline vertically' }));
+        // Inside the first row and the four-beat clip.
+        const from = { x: canvas.x + 24, y: canvas.y + 30 };
+        const onThumb = thumb.x + thumb.width / 2;
+        expect(from.y).toBeGreaterThan(thumb.y);
+        expect(from.y).toBeLessThan(thumb.y + thumb.height);
+
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(onThumb, from.y, { steps: 20 });
+        await page.mouse.up();
+
+        await expect.poll(() => readClipStartBeat(page, trackId)).toBeGreaterThan(0);
     });
 
     test('leaves bar 1 to the ruler, where a Shift-drag sets a loop from beat 0', async ({ page }) => {

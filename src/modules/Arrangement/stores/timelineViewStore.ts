@@ -62,27 +62,30 @@ function clampScrollX(scrollX: number, pixelsPerBeat: number, viewportWidth: num
     return Math.min(Math.max(0, contentWidth - viewportWidth), nonNegative);
 }
 
-type TimelineScrollContentInput = {
+type TimelineScrollRangeInput = {
     tracks: readonly Track[];
     automationLanes: readonly AutomationLane[];
     editing: TimelineEditingState | null;
     trackHeightScale: number;
     trackHeightPreview: TimelineTrackHeightPreview | null | undefined;
+    viewportHeight: number;
 };
 
-/** The height of everything the vertical offset scrolls over. */
-export function getTimelineScrollContentHeight({
+/** The largest vertical offset: what everything it scrolls over has beyond the viewport. */
+export function getTimelineMaxScrollY({
     tracks,
     automationLanes,
     editing,
     trackHeightScale,
     trackHeightPreview,
-}: TimelineScrollContentInput): number {
+    viewportHeight,
+}: TimelineScrollRangeInput): number {
     const automationRows = getInlineAutomationRows(tracks, automationLanes, editing);
-    return getTimelineContentHeight(tracks, automationRows, trackHeightScale, {
+    const contentHeight = getTimelineContentHeight(tracks, automationRows, trackHeightScale, {
         trackHeightPreview,
         showHiddenTracks: editing?.showHiddenTracks ?? false,
     });
+    return Math.max(0, contentHeight - viewportHeight);
 }
 
 function clampScrollY(
@@ -90,14 +93,14 @@ function clampScrollY(
     viewportHeight: number,
     trackHeightPreview = timelineViewStore.value?.trackHeightPreview
 ): number {
-    const totalHeight = getTimelineScrollContentHeight({
+    const maxY = getTimelineMaxScrollY({
         tracks: trackStore.value?.tracks ?? [],
         automationLanes: automationStore.value?.lanes ?? [],
         editing: timelineEditingStore.value,
         trackHeightScale: getTimelineTrackHeightScale(),
         trackHeightPreview,
+        viewportHeight,
     });
-    const maxY = Math.max(0, totalHeight - viewportHeight);
     return Math.max(0, Math.min(maxY, scrollY));
 }
 

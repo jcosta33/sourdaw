@@ -471,7 +471,8 @@ export const TimelineSurface = (): ReactElement => {
             ) : null}
             <canvas
                 ref={canvasRef}
-                className="absolute inset-0 touch-none"
+                // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
+                className="peer absolute inset-0 touch-none"
                 style={{ cursor: getCursor() }}
                 aria-label="Timeline editor surface"
                 aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."

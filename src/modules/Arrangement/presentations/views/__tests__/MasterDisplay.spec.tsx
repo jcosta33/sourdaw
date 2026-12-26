@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { logger } from '#/infra/logger/appLogger';
 import { getMasterPeakLevel, getMasterSpectrumAnalyser, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -183,7 +184,7 @@ beforeEach(() => {
     vi.mocked(getMasterSpectrumAnalyser).mockReturnValue(analyser);
     vi.mocked(getMasterPeakLevel).mockImplementation(() => output.level);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-        return createContext(this);
+        return createContext(this) as never;
     });
     Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
         configurable: true,
@@ -734,11 +735,16 @@ describe('the master spectrum', () => {
         { name: 'returns nothing', refuse: () => undefined as unknown as AnalyserNode },
     ])('stays at rest when the analyser getter $name, and asks again after the next silence', ({ refuse }) => {
         vi.mocked(getMasterSpectrumAnalyser).mockImplementation(refuse);
+        const reported = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
         render(header(62));
         sound();
 
         frames(10);
         expect(getMasterSpectrumAnalyser).toHaveBeenCalledTimes(1);
+        // Once for the refusal, however many frames it lasts.
+        expect(reported).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ message: 'Master spectrum read failed' })
+        );
         expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
 

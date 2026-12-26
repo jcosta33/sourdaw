@@ -7,8 +7,8 @@ export type MasterSpectrum = { data: Uint8Array<ArrayBuffer>; sampleRate: number
 export type MasterDisplaySource = {
     /** The output meter's reading for this frame, or `null` where nothing measures. */
     readLevel: (frameTime: DOMHighResTimeStamp) => number | null;
-    /** `null` where there is no analyser to read. */
-    readSpectrum: () => MasterSpectrum | null;
+    /** Throws where there is no engine to read. */
+    readSpectrum: () => MasterSpectrum;
     /** Whether the spectrum hears every track. The analyser is Web Audio's, so it misses native ones. */
     isSpectrumWholeMix: () => boolean;
 };
@@ -20,10 +20,7 @@ export function createMasterDisplaySource(): MasterDisplaySource {
     return {
         readLevel: getMasterPeakLevel,
         readSpectrum: () => {
-            const analyser: AnalyserNode | undefined = getMasterSpectrumAnalyser();
-            if (!analyser) {
-                return null;
-            }
+            const analyser = getMasterSpectrumAnalyser();
             if (spectrum?.data.length !== analyser.frequencyBinCount) {
                 spectrum = { data: new Uint8Array(analyser.frequencyBinCount), sampleRate: 0 };
             }
