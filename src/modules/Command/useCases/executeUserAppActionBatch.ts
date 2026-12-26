@@ -40,6 +40,9 @@ function handleBatchResult(
     result: ExecuteAppActionBatchResult
 ): void {
     if (result.status === 'conflicted') {
+        if (result.reported === true) {
+            return;
+        }
         notifyBatchConflict(primaryActionType, result.reason, result.blocked === true);
         return;
     }
@@ -55,6 +58,9 @@ function handleBatchResult(
 function handleBatchError(primaryActionType: AppAction['type'] | undefined, error: unknown): void {
     if (!(error instanceof AppActionConflictError)) {
         throw error;
+    }
+    if (error.reported) {
+        return;
     }
     if (error instanceof AppActionBlockedError) {
         notifyBatchConflict(primaryActionType, error.reason, true);
