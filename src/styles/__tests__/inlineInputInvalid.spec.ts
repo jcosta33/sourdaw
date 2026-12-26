@@ -59,11 +59,11 @@ const INVALID_LINE = 'var(--color-destructive)';
 const SECOND_PIXEL = 'inset 0 -1px 0 var(--tw-shadow-color, var(--color-destructive))';
 
 describe('the line under an inline input', () => {
-    it('takes the text colour on keyboard focus while the value is valid', () => {
+    it('takes the focus colour on keyboard focus while the value is valid', () => {
         const input = inlineInput(false);
         input.focus();
 
-        expect(applied(input, 'border-color')).toEqual(['currentcolor']);
+        expect(applied(input, 'border-color')).toEqual(['var(--color-ring)']);
         expect(applied(input, '--tw-shadow')).toEqual([]);
     });
 

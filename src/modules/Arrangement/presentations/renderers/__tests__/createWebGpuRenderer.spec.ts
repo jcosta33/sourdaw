@@ -167,7 +167,7 @@ type WebGpuMockHandles = {
     passLog: PassStep[];
     draw: ReturnType<typeof vi.fn>;
     writeBuffer: ReturnType<typeof vi.fn>;
-    /** Every `fillText` call made on a rasterised label's OffscreenCanvas 2D context. */
+    /** Every `fillText` call made on a rasterised label's 2D context. */
     labelFillText: ReturnType<typeof vi.fn>;
     /** Every `createTexture` descriptor the renderer asked the device for. */
     createTexture: ReturnType<typeof vi.fn>;
@@ -194,7 +194,7 @@ type WebGpuMockHandles = {
 };
 
 /**
- * jsdom has no `OffscreenCanvas`. The label rasteriser is the conventional
+ * jsdom has no 2D rasteriser. The label rasteriser is the conventional
  * WebGPU text path (2D `fillText` → texture upload), so stubbing it lets the
  * spec observe exactly which strings the renderer rasterises for which clips.
  */
@@ -205,7 +205,13 @@ function measured_width(text: string, fixed: number): number {
 /** Set `per_char_css_px` for a case that needs names of their own lengths; 0 measures every name alike. */
 const label_metrics = { per_char_css_px: 0 };
 
-function install_offscreen_canvas_stub(
+type GetContext2d = (
+    this: HTMLCanvasElement,
+    contextId: '2d',
+    options?: CanvasRenderingContext2DSettings
+) => CanvasRenderingContext2D | null;
+
+function install_label_canvas_stub(
     labelFillText: ReturnType<typeof vi.fn>,
     measuredWidthCssPx = 10,
     inkMetrics: {
@@ -215,35 +221,27 @@ function install_offscreen_canvas_stub(
         actualBoundingBoxDescent?: number;
     } = {}
 ): void {
-    class OffscreenCanvasStub {
-        width: number;
-        height: number;
-
-        constructor(width: number, height: number) {
-            this.width = width;
-            this.height = height;
+    const labelContext = (canvas: HTMLCanvasElement) => ({
+        canvas,
+        font: '',
+        fillStyle: '',
+        textBaseline: '',
+        scale: vi.fn(),
+        clearRect: vi.fn(),
+        fillText: labelFillText,
+        measureText: vi.fn((text: string) => ({
+            width: measured_width(text, measuredWidthCssPx),
+            ...inkMetrics,
+        })),
+    });
+    const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+    vi.spyOn(proto, 'getContext').mockImplementation(function (this: HTMLCanvasElement, contextId: string) {
+        if (contextId !== '2d') {
+            return null;
         }
-
-        getContext(contextId: string): unknown {
-            if (contextId !== '2d') {
-                return null;
-            }
-            return {
-                canvas: this,
-                font: '',
-                fillStyle: '',
-                textBaseline: '',
-                scale: vi.fn(),
-                clearRect: vi.fn(),
-                fillText: labelFillText,
-                measureText: vi.fn((text: string) => ({
-                    width: measured_width(text, measuredWidthCssPx),
-                    ...inkMetrics,
-                })),
-            };
-        }
-    }
-    vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
+        // The double covers only the members the label cache uses.
+        return labelContext(this) as unknown as CanvasRenderingContext2D;
+    });
 }
 
 /** `maxBufferSize` defaults to what the WebGPU specification guarantees a device. */
@@ -402,7 +400,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         COPY_DST: 2,
         RENDER_ATTACHMENT: 16,
     });
-    install_offscreen_canvas_stub(labelFillText);
+    install_label_canvas_stub(labelFillText);
 
     return {
         draw,
@@ -449,6 +447,8 @@ afterEach(() => {
     removeTimelineTestTokens();
     Reflect.deleteProperty(navigator, 'gpu');
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
     Object.defineProperty(window, 'devicePixelRatio', {
         configurable: true,
         value: original_device_pixel_ratio,
@@ -548,7 +548,7 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(handles.setBindGroup).toHaveBeenCalled();
     });
 
-    it('rasterises a clip name at weight 400', async () => {
+    it('rasterises a clip name at weight 500', async () => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;
         canvas.height = 80;
@@ -564,7 +564,7 @@ describe('createWebGpuRenderer clip name labels', () => {
 
         renderer.render(create_test_model());
 
-        expect(fonts).toEqual([expect.stringMatching(/^400 11px /)]);
+        expect(fonts).toEqual([expect.stringMatching(/^500 11px /)]);
     });
 
     it('draws variation clips, light-backed inline automation, and following clips in separate rows', async () => {
@@ -908,7 +908,7 @@ describe('createWebGpuRenderer label quad device-pixel snapping', () => {
         canvas.width = CANVAS_W;
         canvas.height = CANVAS_H;
         const handles = install_webgpu_mocks(canvas);
-        install_offscreen_canvas_stub(vi.fn(), measuredWidthCssPx, inkMetrics);
+        install_label_canvas_stub(vi.fn(), measuredWidthCssPx, inkMetrics);
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -2950,6 +2950,34 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(rects).toHaveLength(unfaded.rects.length + 4);
     });
 
+    it('veils a fade on a muted clip at 0.8 of the wedge strength, though its ink is not faded', async () => {
+        const faded = { ...clip_at('faded', 0, 4), muted: true, fadeInBeats: 1 };
+
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        expect(rects_in(rects, readTimelinePalette().lane.rgba, 0.8 * FADE_WEDGE_ALPHA)).toHaveLength(1);
+    });
+
+    it('parts touching notes with the lane’s ink on a muted clip and the edge ink otherwise', async () => {
+        const inline: ClipRenderModel = {
+            ...clip_at('inline', 0, 4),
+            type: 'midi',
+            isInlineEditing: true,
+            midiNotes: [{ id: 'n1', startBeat: 0, duration: 1, pitch: 60, velocity: 100 }],
+        };
+        const { lane, clipInk } = readTimelinePalette();
+        // The note's edge is the one quad a device pixel wide: it stands at the clip's left, at beat 0.
+        const edgesIn = (rects: DecodedRect[], ink: Rgba) =>
+            rects_in(rects, ink, 1).filter((rect) => rect.x2 - rect.x1 === 1);
+
+        const muted = await render([track_of('t', 0, [{ ...inline, muted: true }])], 48);
+        const playing = await render([track_of('t', 0, [inline])], 48);
+
+        expect(edgesIn(muted.rects, lane.rgba)).toHaveLength(1);
+        expect(edgesIn(playing.rects, lane.rgba)).toHaveLength(0);
+        expect(edgesIn(playing.rects, clipInk('#336699', 'rest').edge.rgba)).toHaveLength(1);
+    });
+
     it('cuts the wedge and the line of a partial fade at its gains', async () => {
         const plain = clip_at('faded', 0, 4);
         // The clip runs from y 1 to 45: gain 0.5 is y 23 and gain 0.25 is y 34.
@@ -4241,12 +4269,12 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         }
     );
 
-    it('writes the generating name of a muted track in the muted ink', async () => {
+    it('writes the generating name of a muted track in the unfaded name ink', async () => {
         const clip = full_width_clip('c', { generating: true });
 
         const { inks } = await frame([{ ...one_clip_track(0, 40, clip), muted: true }]);
 
-        const ink = readTimelinePalette().clipNameInk(true).css;
+        const ink = readTimelinePalette().clipName.css;
         expect(inks).toContainEqual({ text: 'Generating...', color: ink });
     });
 
@@ -4694,7 +4722,7 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
 
     it.each([
         { kind: 'the waveform', changes: {}, whole: 1, thinned: 0.12 },
-        { kind: 'a muted waveform', changes: { muted: true }, whole: 0.8, thinned: 0.1 },
+        { kind: 'a muted waveform', changes: { muted: true }, whole: 1, thinned: 0.12 },
         { kind: 'a ghost waveform', changes: { isGhost: true }, whole: 0.8, thinned: 0.1 },
     ])('thins $kind inside the box behind the name and nowhere else', async ({ changes, whole, thinned }) => {
         const { rects } = await draw(changes);
@@ -4708,6 +4736,13 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         expect(alphas_at(rects, 70.5, midY)).toEqual([whole]);
         // The same column stays whole above the take's box.
         expect(alphas_at(rects, 55.5, 45)).toEqual([whole]);
+    });
+
+    it('draws the notes of a muted clip once faded, by their ink', async () => {
+        const { rects } = await draw({ type: 'midi', midiNotes: [note], audioBufferId: undefined, muted: true });
+
+        expect(rects.length).toBeGreaterThan(0);
+        expect(alphas_at(rects, 200.5, Math.max(...rects.map((rect) => rect.y2)) - 0.5)).toEqual([1]);
     });
 
     it('thins the notes behind the name, cutting a long one where the box starts and ends', async () => {

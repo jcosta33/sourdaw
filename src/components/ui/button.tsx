@@ -117,7 +117,7 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
     state !== undefined && state !== false && state !== 'false';
 
 /** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
-const SEGMENT_LABEL = 'text-xs font-[450] rounded-md';
+const SEGMENT_LABEL = 'text-xs rounded-md';
 
 /** A device panel's segment lies flat: a quiet fill says it is chosen, and holding it down presses nothing in. */
 const PANEL_SEGMENT_CLASS_NAMES = {
