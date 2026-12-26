@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { bootstrapApplication } from '#/app/bootstrap';
+import { executeAppAction } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type PerceptualConstraint, type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
@@ -9,6 +10,7 @@ import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { compilePreviewMeasurementProposal } from '../compilePreviewMeasurementProposal';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { evaluateMetricGoalAdmission } from '../evaluateMetricGoalAdmission';
+import { getProjectContext } from '../getProjectContext';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { findExcludedDimensionEdit } from '../perceptualConstraints/findExcludedDimensionEdit';
 
@@ -276,8 +278,10 @@ describe('withPerceptualConstraintAuthority, stored bound goals, and confirmatio
         expect(metricGoalStateCodec(tampered)).toBeNull();
     });
 
-    it('only enforces excluded dimensions in compilePreviewMeasurementProposal when recordedConstraints are supplied', () => {
-        const context = makeContext([makeTrack({ id: 'track-vocal', name: 'Vocal' })]);
+    it('only enforces excluded dimensions in compilePreviewMeasurementProposal when recordedConstraints are supplied', async () => {
+        await executeAppAction({ type: 'newProject', payload: undefined });
+        const context = getProjectContext();
+        const track = context.tracks[0]!;
         const retained = [
             {
                 callId: 'recipe-1',
@@ -287,9 +291,9 @@ describe('withPerceptualConstraintAuthority, stored bound goals, and confirmatio
                         key: '0',
                         stepId: 'step-0',
                         operation: 'addDevice',
-                        arguments: { trackId: 'track-vocal', deviceType: 'builtin-reverb' },
+                        arguments: { trackId: track.id, deviceType: 'builtin-reverb' },
                         reason: 'Add reverb',
-                        expectedEffect: 'Adds reverb to Vocal',
+                        expectedEffect: `Adds reverb to ${track.name}`,
                         binding: null,
                         dependencyKeys: [],
                     },
@@ -301,22 +305,25 @@ describe('withPerceptualConstraintAuthority, stored bound goals, and confirmatio
             callId: 'preview-1',
             source: { retained },
             context,
-            prompt: 'Add reverb to Vocal',
+            prompt: `Add reverb to ${track.name}`,
             revision: 'rev-1',
             runId: 'run-1',
             creativeAuthority: undefined,
         });
-        expect(unconstrained.status).toBe('compiled');
+        expect(unconstrained).toMatchObject({ status: 'compiled' });
 
         const constrained = compilePreviewMeasurementProposal({
             callId: 'preview-2',
             source: { retained },
             context,
-            prompt: 'Add reverb to Vocal',
+            prompt: `Add reverb to ${track.name}`,
             revision: 'rev-1',
             runId: 'run-1',
             creativeAuthority: undefined,
-            recordedConstraints: { constraints: [VOCAL_INTIMACY], unsupported: [] },
+            recordedConstraints: {
+                constraints: [{ ...VOCAL_INTIMACY, scope: { kind: 'tracks', trackIds: [track.id] } }],
+                unsupported: [],
+            },
         });
         expect(constrained).toEqual({
             status: 'rejected',
