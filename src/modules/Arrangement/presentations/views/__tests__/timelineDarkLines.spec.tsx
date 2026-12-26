@@ -271,8 +271,6 @@ describe('a timeline surface that takes focus', () => {
             <SectionBarMenu
                 menu={{ kind: 'empty', x: 0, y: 0, beat: 0 }}
                 menuRef={{ current: null }}
-                sectionIndex={0}
-                sectionCount={0}
                 shownColor={undefined}
                 onClose={noop}
                 onRename={noop}
