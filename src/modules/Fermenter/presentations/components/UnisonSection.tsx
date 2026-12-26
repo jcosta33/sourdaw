@@ -25,6 +25,11 @@ export const UnisonSection = ({
     onDetuneChange,
     onSpreadChange,
 }: UnisonSectionProps): ReactElement => {
+    // The engine receives f32 before converting the voice count to an integer.
+    const engineVoices = Math.fround(voices);
+    const integerVoices = Number.isNaN(engineVoices) ? 0 : Math.trunc(engineVoices);
+    const effectiveVoices = Math.max(1, Math.min(16, integerVoices));
+
     return (
         <Stack gap={2}>
             <div className="text-nano font-medium text-muted-foreground uppercase tracking-wider px-1">Unison</div>
@@ -33,7 +38,7 @@ export const UnisonSection = ({
                     <Knob
                         paramId="unisonVoices"
                         aria-label="Voices"
-                        value={voices}
+                        value={effectiveVoices}
                         onChange={onVoicesChange}
                         min={1}
                         max={16}
@@ -43,7 +48,7 @@ export const UnisonSection = ({
                         tone="sage"
                     />
                     <span className="text-nano text-muted-foreground">Voices</span>
-                    <span className="text-nano text-muted-foreground font-mono">{voices}</span>
+                    <span className="text-nano text-muted-foreground font-mono">{effectiveVoices}</span>
                 </Stack>
                 <Stack align="center" gap={1}>
                     <Knob
