@@ -7,8 +7,8 @@
 import { getAudioTime } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
-import { getTrackStepCount } from '../models/getTrackStepCount';
-import { getTrackStepIndex } from '../models/getTrackStepIndex';
+import { getTrackStepCount } from '../models/GetTrackStepCount';
+import { getTrackStepIndex } from '../models/GetTrackStepIndex';
 import { type Pattern } from '../models/ToasterKit';
 import { toasterStore, type ToasterState } from '../stores/toasterStore';
 

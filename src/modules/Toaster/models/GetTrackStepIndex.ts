@@ -1,4 +1,4 @@
-import { getTrackStepCount } from './getTrackStepCount';
+import { getTrackStepCount } from './GetTrackStepCount';
 import { type Pattern } from './ToasterKit';
 
 /** The step a track is on at a pattern step: a track with its own length loops inside the pattern. */

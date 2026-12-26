@@ -1,6 +1,6 @@
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
-import { isToasterPadAudible } from '../../models/isToasterPadAudible';
+import { isToasterPadAudible } from '../../models/IsToasterPadAudible';
 import { type SixteenLevelsTarget } from '../../models/SixteenLevelsTarget';
 import { TOASTER_PAD_COUNT, type PadState } from '../../models/ToasterKit';
 

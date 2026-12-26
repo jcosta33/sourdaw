@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getDrumEngineLabel } from '../getDrumEngineLabel';
+import { getDrumEngineLabel } from '../GetDrumEngineLabel';
 
 describe('getDrumEngineLabel', () => {
     it.each([

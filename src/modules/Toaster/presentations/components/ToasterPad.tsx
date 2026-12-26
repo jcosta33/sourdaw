@@ -4,7 +4,7 @@ import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
-import { getDrumEngineLabel } from '../../models/getDrumEngineLabel';
+import { getDrumEngineLabel } from '../../models/GetDrumEngineLabel';
 
 import { type PadView } from './getPadView';
 import { PadElement } from './PadElement';

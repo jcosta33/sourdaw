@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isToasterPadAudible } from '../isToasterPadAudible';
+import { isToasterPadAudible } from '../IsToasterPadAudible';
 import { createDefaultKit, type PadState } from '../ToasterKit';
 
 function pads(changes: Record<number, Partial<PadState>>): PadState[] {

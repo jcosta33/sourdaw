@@ -4,7 +4,7 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { getSettledProjectIdentity } from '#/modules/Project/stores';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 
-import { getTrackStepCount } from '../models/getTrackStepCount';
+import { getTrackStepCount } from '../models/GetTrackStepCount';
 import { type Pattern } from '../models/ToasterKit';
 import { toasterStore } from '../stores/toasterStore';
 

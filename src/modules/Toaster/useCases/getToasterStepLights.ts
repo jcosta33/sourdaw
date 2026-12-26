@@ -1,6 +1,6 @@
-import { getTrackStepCount } from '../models/getTrackStepCount';
-import { getTrackStepIndex } from '../models/getTrackStepIndex';
-import { isToasterPadAudible } from '../models/isToasterPadAudible';
+import { getTrackStepCount } from '../models/GetTrackStepCount';
+import { getTrackStepIndex } from '../models/GetTrackStepIndex';
+import { isToasterPadAudible } from '../models/IsToasterPadAudible';
 import { type Step, type ToasterKit } from '../models/ToasterKit';
 
 import { getEffectiveToasterPattern } from './getEffectiveToasterPattern';

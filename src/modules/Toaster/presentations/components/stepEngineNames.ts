@@ -1,4 +1,4 @@
-import { getDrumEngineLabel } from '../../models/getDrumEngineLabel';
+import { getDrumEngineLabel } from '../../models/GetDrumEngineLabel';
 import { type DrumEngineType } from '../../models/ToasterKit';
 
 // A pad shows its engine under its own name, which says the instrument. A list of engines has no such name, and a
