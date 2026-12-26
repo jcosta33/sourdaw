@@ -17,7 +17,7 @@ const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, strin
     micro: 'h-5 rounded-sm px-[5px] text-caption',
     sm: 'h-6 rounded-sm px-[9px] text-xs',
     md: 'h-7 rounded-sm px-[9px] text-xs',
-    panel: 'h-7 rounded-sm px-[9px] text-xs font-normal leading-[1.3]',
+    panel: 'h-7 rounded-sm px-[9px] text-xs leading-[1.3]',
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {

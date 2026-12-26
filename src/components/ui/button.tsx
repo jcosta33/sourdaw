@@ -61,9 +61,9 @@ const buttonVariants = cva(
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
                 /** A device panel's key. */
-                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
+                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs leading-[1.3]',
                 /** A device panel's key where the row is tight. */
-                'panel-sm': 'h-6 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
+                'panel-sm': 'h-6 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs leading-[1.3]',
                 /** One choice in a `panel` size `DawKeySlot`; the `segment` look sets its label and corner. */
                 'panel-segment': 'h-6 px-2.5',
                 icon: 'size-8 rounded-sm',

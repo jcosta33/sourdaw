@@ -65,13 +65,13 @@ const TAB_HEIGHT_CLASS_NAMES: Record<DawTabStripSize, string> = {
 // The regular and browser tabs are 25px or 26px tall, but their hit area still reaches 28px or 29px: the
 // invisible `before` fills the 1.5px on each side.
 const COMPACT_TAB_BOX =
-    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring';
+    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring';
 
 const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
     regular: COMPACT_TAB_BOX,
     browser: COMPACT_TAB_BOX,
     // The pressed shape covers the box's sides, so the focus ring is drawn over it, and the box draws none itself.
-    panel: 'relative flex items-center rounded-md text-[12.5px] font-normal leading-[1.3] focus-visible:ring-0 focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-ring',
+    panel: 'relative flex items-center rounded-md text-[12.5px] leading-[1.3] focus-visible:ring-0 focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-ring',
 };
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');

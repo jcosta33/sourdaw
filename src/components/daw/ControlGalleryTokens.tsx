@@ -35,7 +35,7 @@ export function DesignTokenGallery({ tokenCss }: { tokenCss: string }): ReactEle
     const tokens = tokenCss === tokenSource ? DEFAULT_DESIGN_TOKENS : readDesignTokens(tokenCss);
     return (
         <section aria-labelledby="design-tokens-heading" className="rounded-md border border-border bg-bg-panel p-4">
-            <h2 id="design-tokens-heading" className="mb-3 text-sm font-semibold">
+            <h2 id="design-tokens-heading" className="mb-3 text-sm">
                 Design tokens ({tokens.length})
             </h2>
             <p className="mb-3 text-xs text-text-secondary">

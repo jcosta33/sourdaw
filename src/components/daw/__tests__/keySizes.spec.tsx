@@ -50,7 +50,7 @@ const sizes: [string, () => ReactElement, string[]][] = [
                 Key
             </Button>
         ),
-        ['h-6', 'px-2.5', 'text-xs', 'font-[450]', 'leading-[1.3]'],
+        ['h-6', 'px-2.5', 'text-xs', 'leading-[1.3]'],
     ],
     // Brass and ghost draw no border, so they take the pixel like a flat key.
     [

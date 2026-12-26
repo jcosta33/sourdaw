@@ -380,12 +380,12 @@ describe('FloatingDevicePanel device window row', () => {
         expect(screen.getByTestId('floating-device-panel-mark')).toHaveClass('forced-colors:bg-[CanvasText]!');
     });
 
-    it("draws the device's name at weight 500", () => {
+    it("gives the device's 15px name the medium weight with no weight utility", () => {
         openEditor();
         const name = screen.getByText('Gluten');
 
-        expect(name).toHaveClass('font-[500]');
-        expect(name).not.toHaveClass('font-medium');
+        expect(name).toHaveClass('text-[15px]', '[font-weight:var(--weight-medium)]');
+        expect(name.className).not.toMatch(/(?:^|\s)font-(?:normal|medium|semibold|bold|\[\d)/u);
     });
 
     it('draws Close as the 28px panel key with a 15px cross', () => {

@@ -801,7 +801,9 @@ describe('DawTabStrip panel size', () => {
         expect(shape('Beta')).not.toHaveClass('daw-recess');
         expect(shape('Beta')).not.toHaveClass('daw-forced-on');
         expect(shape('Alpha')).toHaveTextContent('Alpha');
-        expect(tab('Alpha')).toHaveClass('text-choice', 'text-[12.5px]', 'font-normal', 'leading-[1.3]');
+        expect(tab('Alpha')).toHaveClass('text-choice', 'text-[12.5px]', 'leading-[1.3]');
+        // No weight of the tab's own. `Button`'s shared base still names `font-medium`, which generates nothing.
+        expect(tab('Alpha').className).not.toMatch(/(?:^|\s)(?:font-normal|font-\[\d|\[font-weight:)/u);
         expect(tab('Beta')).toHaveClass('text-choice-idle');
     });
 
