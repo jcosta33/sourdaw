@@ -594,6 +594,82 @@ describe('DawTabStrip reveal on selection', () => {
     });
 });
 
+/**
+ * jsdom answers `:focus-visible` for any focused element. This gives the answer a browser gives for a button
+ * a pointer pressed.
+ */
+const mockFocusFromPointer = (): void => {
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selectors: string) {
+        return selectors !== ':focus-visible' && matches.call(this, selectors);
+    });
+};
+
+describe('DawTabStrip reveal on keyboard focus', () => {
+    it('reveals a tab clipped on the right that an arrow key moves to', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Beta: [250, 320] });
+        renderStrip({ activeId: 'a' });
+        act(() => tab('Alpha').focus());
+
+        fireEvent.keyDown(tab('Alpha'), { key: 'ArrowRight' });
+
+        // Beta ends at 320; it must clear the 36px fade at 264, so 56px of scroll.
+        expect(metrics.scrollLeft).toBe(56);
+    });
+
+    it('reveals a tab clipped on the left that an arrow key moves to', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Alpha: [-10, 60] });
+        renderStrip({ activeId: 'c' });
+        act(() => tab('Beta').focus());
+        metrics.scrollLeft = 200;
+
+        fireEvent.keyDown(tab('Beta'), { key: 'ArrowLeft' });
+
+        // Alpha starts at -10; it must clear the 36px fade at 36, so 46px back.
+        expect(metrics.scrollLeft).toBe(154);
+    });
+
+    it('reveals the last tab when End moves to it', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Gamma: [320, 420] });
+        renderStrip({ activeId: 'a' });
+        act(() => tab('Alpha').focus());
+
+        fireEvent.keyDown(tab('Alpha'), { key: 'End' });
+
+        expect(metrics.scrollLeft).toBe(156);
+    });
+
+    it('reveals the tab that keyboard focus lands on from outside the strip', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Alpha: [-10, 60] });
+        renderStrip({ activeId: 'a' });
+        metrics.scrollLeft = 200;
+
+        act(() => tab('Alpha').focus());
+
+        expect(metrics.scrollLeft).toBe(154);
+    });
+
+    it.each(['mouse', 'touch'])('does not move a clipped tab from under a %s press', (pointerType) => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Gamma: [280, 380] });
+        const { onChange } = renderStrip({ activeId: 'a' });
+        mockFocusFromPointer();
+
+        fireEvent.pointerDown(tab('Gamma'), { pointerType });
+        fireEvent.mouseDown(tab('Gamma'));
+        act(() => tab('Gamma').focus());
+        fireEvent.pointerUp(tab('Gamma'), { pointerType });
+        fireEvent.click(tab('Gamma'));
+
+        expect(metrics.scrollLeft).toBe(0);
+        expect(onChange).toHaveBeenCalledWith('c');
+    });
+});
+
 describe('DawTabStrip overflow affordance', () => {
     it('shows no scroll affordance when the tabs fit', async () => {
         mockScrollMetrics({ scrollWidth: 300, clientWidth: 300, scrollLeft: 0 });
@@ -696,5 +772,84 @@ describe('DawTabStrip overflow affordance', () => {
             expect(tab(name)).toHaveClass('h-[26px]', 'flex-1', 'min-w-max');
             expect(tab(name)).not.toHaveClass('shrink-0');
         }
+    });
+});
+
+describe('DawTabStrip panel size', () => {
+    const shape = (name: string): HTMLElement | null => tab(name).querySelector('[data-slot="tab-shape"]');
+
+    it('gives each tab a 35px box with no margin and no stretched hit area, so neighbours never overlap', () => {
+        renderStrip({ size: 'panel' });
+
+        for (const name of ['Alpha', 'Beta', 'Gamma']) {
+            expect(tab(name)).toHaveClass('h-[35px]', 'shrink-0');
+            expect(tab(name)).not.toHaveClass('mx-px');
+            expect(tab(name)).not.toHaveClass('my-1');
+            expect(tab(name)).not.toHaveClass('px-[11px]');
+            expect(tab(name)).not.toHaveClass('before:absolute');
+            expect(tab(name)).not.toHaveClass('daw-recess');
+        }
+        // 8px in, unless a frame round the strip gives its own inner edge.
+        expect(screen.getByRole('tablist')).toHaveClass('gap-0.5', 'px-[var(--daw-tab-strip-side-padding,8px)]');
+    });
+
+    it('draws the 26px pressed shape inside the box, pressed in only on the selected tab', () => {
+        renderStrip({ size: 'panel' });
+
+        expect(shape('Alpha')).toHaveClass('h-[26px]', 'px-[11px]', 'daw-recess', 'daw-forced-on');
+        expect(shape('Beta')).toHaveClass('h-[26px]', 'px-[11px]');
+        expect(shape('Beta')).not.toHaveClass('daw-recess');
+        expect(shape('Beta')).not.toHaveClass('daw-forced-on');
+        expect(shape('Alpha')).toHaveTextContent('Alpha');
+        expect(tab('Alpha')).toHaveClass('text-choice', 'text-[12.5px]', 'leading-[1.3]');
+        // No weight of the tab's own. `Button`'s shared base still names `font-medium`, which generates nothing.
+        expect(tab('Alpha').className).not.toMatch(/(?:^|\s)(?:font-normal|font-\[\d|\[font-weight:)/u);
+        expect(tab('Beta')).toHaveClass('text-choice-idle');
+    });
+
+    it('draws a focus ring over the pressed shape as well as the forced-colours outline', () => {
+        renderStrip({ size: 'panel' });
+
+        expect(tab('Alpha')).toHaveClass(
+            'focus-visible:after:absolute',
+            'focus-visible:after:inset-0',
+            'focus-visible:after:ring-1',
+            'focus-visible:after:ring-inset',
+            'focus-visible:after:ring-ring',
+            'focus-visible:daw-forced-focus'
+        );
+        // The box's own ring would show as a second line round the one drawn over it.
+        expect(tab('Alpha')).toHaveClass('focus-visible:ring-0');
+        expect(tab('Alpha')).not.toHaveClass('focus-visible:ring-1');
+        expect(tab('Alpha')).not.toHaveClass('focus-visible:ring-2');
+    });
+
+    it.each(['panel', 'browser', 'regular'] as const)('scrolls without a scrollbar at the %s size', (size) => {
+        renderStrip({ size });
+
+        expect(screen.getByRole('tablist')).toHaveClass('overflow-x-auto', 'scrollbar-none!');
+    });
+
+    it('draws the foot line under the tabs, and only at this size', () => {
+        const { rerender } = renderStrip({ size: 'panel' });
+        const row = (): HTMLElement | null => screen.getByRole('tablist').parentElement;
+
+        expect(row()).toHaveClass('border-b', 'border-shadow-edge', 'shadow-[0_1px_0_var(--color-edge-sheet)]');
+
+        rerender({ size: 'browser' });
+        expect(row()).not.toHaveClass('border-b');
+        expect(row()).not.toHaveClass('shadow-[0_1px_0_var(--color-edge-sheet)]');
+        expect(screen.getByRole('tablist')).not.toHaveClass('px-[var(--daw-tab-strip-side-padding,8px)]');
+        expect(shape('Alpha')).toBeNull();
+    });
+
+    it('keeps arrow keys and selection working', () => {
+        const { onChange } = renderStrip({ size: 'panel' });
+
+        tab('Alpha').focus();
+        fireEvent.keyDown(tab('Alpha'), { key: 'ArrowRight' });
+        expect(tab('Beta')).toHaveFocus();
+        fireEvent.click(shape('Beta') ?? tab('Beta'));
+        expect(onChange).toHaveBeenCalledWith('b');
     });
 });

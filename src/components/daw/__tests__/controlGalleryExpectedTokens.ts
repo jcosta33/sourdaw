@@ -176,6 +176,9 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-accent-yellow-green', darkValue: '#8a9450', lightValue: '#5c641f' },
     { name: '--color-accent-rose', darkValue: '#c06070', lightValue: '#72303f' },
     { name: '--color-accent-indigo', darkValue: '#4a60a0', lightValue: '#36437b' },
+    { name: '--color-device-gluten', darkValue: '#b5a9cf', lightValue: '#55486e' },
+    { name: '--color-device-fermenter', darkValue: '#9dbb9d', lightValue: '#355436' },
+    { name: '--color-device-toaster', darkValue: '#d1a87f', lightValue: '#6e4514' },
     { name: '--color-border-hairline', darkValue: 'rgba(255, 238, 214, 0.035)', lightValue: 'rgba(61, 50, 42, 0.1)' },
     { name: '--color-border-soft', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(61, 50, 42, 0.16)' },
     { name: '--color-border-focus', darkValue: '#4a7f80', lightValue: '#0f6478' },
@@ -188,6 +191,8 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-shadow-edge', darkValue: 'rgba(0, 0, 0, 0.75)', lightValue: 'rgba(70, 55, 40, 0.24)' },
     { name: '--color-edge-sheet', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(61, 50, 42, 0.14)' },
     { name: '--color-recess-cut', darkValue: '#000000', lightValue: 'rgba(70, 55, 40, 0.34)' },
+    { name: '--color-groove-cut', darkValue: '#000000', lightValue: 'var(--color-border-soft)' },
+    { name: '--color-groove-light', darkValue: 'rgba(255, 238, 214, 0.05)', lightValue: 'transparent' },
     { name: '--color-cast-shadow', darkValue: 'rgba(0, 0, 0, 0.8)', lightValue: 'rgba(70, 55, 40, 0.28)' },
     {
         name: '--shadow-sheet-menu',

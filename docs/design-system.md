@@ -28,7 +28,7 @@ Pressing in is for few things. `daw-recess` is kept for holes (fields, dropdowns
 
 `DawTabStrip` presses its chosen tab by default (`placement="main"`). A strip inside a tab passes `placement="nested"`, which lies the chosen tab flat on the choice fill.
 
-Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` only groups them.
+Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one lies flat, as above; the others draw no face and take `text-choice-idle`. `DawKeySlot` groups them and draws one line round the group; a slot with `outlined={false}` (tabs and lists) and a packed panel row (`keepKeyWidths`) have none.
 
 A key, choice or row that can't be used gives its label and icons `text-label-unavailable`, at least 3:1 on every ground a key lies on. What is set in a control that can't be used, the chosen option included, is a value: it stays at 4.5:1.
 
