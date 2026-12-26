@@ -26,5 +26,6 @@ pub mod provider_gateway;
 pub mod speech;
 pub mod store_verified_whisper_model;
 pub mod timeline_sample_lifecycle;
+pub(crate) mod transport_reuse;
 pub mod tuning;
 pub mod verified_cached_model;

@@ -5,6 +5,8 @@ import {
     type AudioGraphAddSendCommand,
     type AudioGraphApplyResult,
     type AudioGraphCommand,
+    type WarmTransportReceipt,
+    type WarmTransportToken,
 } from '../../models/AudioGraphBackend';
 import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
 import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '../../models/NativeRecordingCapture';
@@ -39,6 +41,11 @@ type NativeSessionTransport =
            * stay parked quietly.
            */
           beforeRoll?: () => Promise<boolean>;
+          countIn?: Readonly<{
+              stillOwnsRequest: () => boolean;
+              stillRecording: () => boolean;
+              mapsCurrent: () => boolean;
+          }>;
       }>
     | Readonly<{ kind: 'rolling'; anchoredAtContextSeconds: number }>;
 
@@ -112,16 +119,21 @@ async function rollNativeTransport(
         locate: boolean;
         monitorShadowed?: boolean;
         followingCommands: readonly AudioGraphCommand[];
-    }>
+    }>,
+    receipt?: WarmTransportToken
 ): Promise<RolledNativeTransport> {
     let rolling: AudioGraphApplyResult;
     let admittedPositionSeconds = positionSeconds;
     try {
-        rolling = await backend.rollAtFinalAdmission(positionSeconds, () => {
-            const finalTransport = finalizeTransport();
-            admittedPositionSeconds = finalTransport.positionSeconds;
-            return finalTransport;
-        });
+        rolling = await backend.rollAtFinalAdmission(
+            positionSeconds,
+            () => {
+                const finalTransport = finalizeTransport();
+                admittedPositionSeconds = finalTransport.positionSeconds;
+                return finalTransport;
+            },
+            receipt
+        );
         reportAttachedPlugins(rolling);
     } catch (error) {
         // The command is already out. `apply` turns a transport failure into
@@ -218,6 +230,8 @@ export async function rollNativeSessionTransport(input: {
     programmeEndSeconds: number;
     modelRollAdmission?: Readonly<{ validate: () => void; claim: () => void }>;
     opensInputMonitor?: boolean;
+    warmTransportReceipt?: WarmTransportReceipt;
+    deferCountInCarrier?: boolean;
 }): Promise<NativeTransportRollOutcome> {
     // After the topology, never with it: the maps have their own owner and
     // their own command (the transport ownership law in `graph.rs`). Before
@@ -225,13 +239,34 @@ export async function rollNativeSessionTransport(input: {
     // must not render a frame the region does not govern. Before the feed
     // too, because a position read against no maps reports the engine's
     // default tempo rather than the arrangement's.
+    const countIn = input.transport.kind === 'held' ? input.transport.countIn : undefined;
+    const ownsRequest = () => !countIn || countIn.stillOwnsRequest();
+    const projectionCurrent = () => !countIn || countIn.mapsCurrent();
+    const warmAttempt = input.deferCountInCarrier === true;
+    if (!ownsRequest()) {
+        return { kind: 'cancelled' };
+    }
     const capture = nativeRecordingCaptureClockState.beginStart(input.recordingGeometry, input.recordingOwner);
-    let maps: Awaited<ReturnType<typeof setEngineTransportMaps>>;
+    if (warmAttempt && !projectionCurrent()) {
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
+    const receipt = input.warmTransportReceipt;
+    const transportMaps = input.transportMaps;
+    type MapResult = Awaited<ReturnType<typeof setEngineTransportMaps>>;
+    type MapFloor = Pick<Extract<MapResult, { outcome: 'applied' }>['applied'], 'loopEnabled' | 'admittedBatch'>;
+    let maps: Readonly<{ outcome: 'applied'; applied: MapFloor }> | Extract<MapResult, { outcome: 'declined' }>;
     try {
-        maps = await setEngineTransportMaps(input.transportMaps);
+        maps = receipt
+            ? { outcome: 'applied', applied: { loopEnabled: false, admittedBatch: receipt.topologyFence } }
+            : await setEngineTransportMaps(transportMaps);
     } catch (error) {
         capture.mapsFailed('unknown');
         throw error;
+    }
+    if (!ownsRequest()) {
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
     }
     if (maps.outcome === 'declined') {
         capture.mapsFailed('rejected');
@@ -248,12 +283,19 @@ export async function rollNativeSessionTransport(input: {
         nativeLiveGraphSession.loopEnabled = false;
         return { kind: 'declined', reason: maps.reason };
     }
+    if (warmAttempt && !projectionCurrent()) {
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
     // The requested region beside the engine's own answer about it: a region
     // too short for the engine's floor is held and not wrapped, and only the
     // engine can say which this one is.
-    nativeLiveGraphSession.loopRegion = input.transportMaps.loopRegion;
-    nativeLiveGraphSession.loopEnabled = maps.applied.loopEnabled;
-    capture.mapsApplied(maps.applied.loopEnabled, maps.applied.admittedBatch);
+    function recordMaps(applied: MapFloor): void {
+        nativeLiveGraphSession.loopRegion = transportMaps.loopRegion;
+        nativeLiveGraphSession.loopEnabled = applied.loopEnabled;
+        capture.mapsApplied(applied.loopEnabled, applied.admittedBatch);
+    }
+    recordMaps(maps.applied);
     // Before the roll, and awaited — the opposite order to the automation
     // writer's, for a reason that belongs to the note store rather than to
     // preference. `apply_due_midi_notes` delivers nothing while the transport
@@ -272,18 +314,30 @@ export async function rollNativeSessionTransport(input: {
     // native-hosted instrument, so those onsets are delivered by nothing. That
     // is the price of a start slower than the hold cap, and #4087 is the route
     // to recover the ones still sustaining.
-    await armNativeLiveMidiWriter({
-        stripTracks: input.stripTracks,
-        // The set the standing topology was built from, never a fresh read:
-        // an instrument this session left web-voiced must not also be sent
-        // notes, and one it gated Web Audio out of must be.
-        attachedInstanceIds: input.attachedInstanceIds,
-        // Same reasoning, same batch: the strips this topology actually built
-        // contributing, not the session's own claimed set.
-        carriedStripIds: input.carriedStripIds,
-        sampleRate: input.sampleRate,
-        positionSeconds: input.positionSeconds,
-    });
+    const armMidi = () =>
+        armNativeLiveMidiWriter({
+            stripTracks: input.stripTracks,
+            // The set the standing topology was built from, never a fresh read:
+            // an instrument this session left web-voiced must not also be sent
+            // notes, and one it gated Web Audio out of must be.
+            attachedInstanceIds: input.attachedInstanceIds,
+            // Same reasoning, same batch: the strips this topology actually built
+            // contributing, not the session's own claimed set.
+            carriedStripIds: input.carriedStripIds,
+            sampleRate: input.sampleRate,
+            positionSeconds: input.positionSeconds,
+        });
+    await armMidi();
+    if (!ownsRequest()) {
+        disarmNativeLiveMidiWriter();
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
+    if (warmAttempt && !projectionCurrent()) {
+        disarmNativeLiveMidiWriter();
+        capture.mapsFailed('rejected');
+        return { kind: 'cancelled' };
+    }
     if (!(await runBeforeRollHook(input.transport, capture))) {
         return { kind: 'cancelled' };
     }
@@ -294,18 +348,36 @@ export async function rollNativeSessionTransport(input: {
     // strips in the same synchronous turn as IPC.
     const modelRollAdmission = input.modelRollAdmission;
     let rollPositionSeconds = input.positionSeconds;
-    const rolled = await rollNativeTransport(input.backend, input.positionSeconds, () => {
-        modelRollAdmission?.validate();
-        rollPositionSeconds = readRollPosition(input, loopEnabled);
-        modelRollAdmission?.claim();
-        return finalRollTransport(
-            rollPositionSeconds,
-            input.positionSeconds,
-            input.sampleRate,
-            input.opensInputMonitor
-        );
-    });
+    let projectionWithdrawn = false;
+    const rolled = await rollNativeTransport(
+        input.backend,
+        input.positionSeconds,
+        () => {
+            if (!ownsRequest()) {
+                throw new Error('Count-in transport request was superseded');
+            }
+            if (warmAttempt && !projectionCurrent()) {
+                projectionWithdrawn = true;
+                throw new Error('Count-in projection was superseded before native admission');
+            }
+            modelRollAdmission?.validate();
+            rollPositionSeconds = readRollPosition({ ...input, transportMaps }, loopEnabled);
+            modelRollAdmission?.claim();
+            return finalRollTransport(
+                rollPositionSeconds,
+                input.positionSeconds,
+                input.sampleRate,
+                input.opensInputMonitor
+            );
+        },
+        receipt ? { engineIncarnation: receipt.engineIncarnation, topologyFence: receipt.topologyFence } : undefined
+    );
     nativeLiveGraphSession.rolling = rolled.rolling;
+    if (projectionWithdrawn) {
+        capture.mapsFailed('rejected');
+        disarmNativeLiveMidiWriter();
+        return { kind: 'cancelled' };
+    }
     capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
     if (!rolled.rolling) {
         // The notes went out ahead of a roll that never happened. A parked

@@ -53,6 +53,7 @@ export function serializeAudioGraphCommandBatch(
         schemaVersion: carriesModel ? 2 : 1,
         ...(batch.correlation ? { correlation: { ...batch.correlation } } : {}),
         ...(batch.replaceTopology ? { replaceTopology: true } : {}),
+        ...(batch.warmTransport ? { warmTransport: batch.warmTransport } : {}),
         commands,
     };
     if (timelineLease !== undefined) {

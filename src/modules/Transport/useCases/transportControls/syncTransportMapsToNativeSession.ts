@@ -173,6 +173,14 @@ function snapshotsMatch(left: MapsRelevantSnapshot, right: MapsRelevantSnapshot)
     );
 }
 
+export function captureTransportMapsWitness(): () => boolean {
+    const snapshot = readCurrentSnapshot();
+    return () => {
+        const current = readCurrentSnapshot();
+        return snapshot !== null && current !== null && snapshotsMatch(snapshot, current);
+    };
+}
+
 /**
  * Subscribes to `transportStore`, `tempoMapStore`, and `timeSignatureMapStore`
  * and returns the unsubscribe. Callers own the teardown, the same contract

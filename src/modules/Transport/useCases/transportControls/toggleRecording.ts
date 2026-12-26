@@ -614,19 +614,30 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
                 const recordPointBeat = current.playheadPosition;
                 const rollStartBeat = resolveRollStartBeat(current, timeSignatureMapStore.value?.changes ?? []);
                 transportHold.rollLeadBeats = recordPointBeat - rollStartBeat;
-                await startPlayback((contextSeconds, beat) => {
-                    if (transportHold.endedAtContextSeconds !== null) {
-                        return;
-                    }
-                    const rolled = getTransportState();
-                    const changes = structuredClone(tempoMapStore.value?.changes ?? []);
-                    const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
-                    transportHold.rolledAtContextSeconds = contextSeconds;
-                    transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
-                    const firstPassBeat = Math.max(recordPointBeat, rolled?.loopStart ?? recordPointBeat);
-                    transportHold.firstPassContextSeconds =
-                        contextSeconds + secondsBetweenBeats(changes, beat, firstPassBeat, tempo);
-                });
+                await startPlayback(
+                    (contextSeconds, beat) => {
+                        if (transportHold.endedAtContextSeconds !== null) {
+                            return;
+                        }
+                        const rolled = getTransportState();
+                        const changes = structuredClone(tempoMapStore.value?.changes ?? []);
+                        const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
+                        transportHold.rolledAtContextSeconds = contextSeconds;
+                        transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
+                        const firstPassBeat = Math.max(recordPointBeat, rolled?.loopStart ?? recordPointBeat);
+                        transportHold.firstPassContextSeconds =
+                            contextSeconds + secondsBetweenBeats(changes, beat, firstPassBeat, tempo);
+                    },
+                    anchorBeat !== undefined
+                        ? {
+                              countIn: true,
+                              stillRecording: () =>
+                                  recordingLifecycle.isLatestRecordingStart(startToken) &&
+                                  transportHold.endedAtContextSeconds === null &&
+                                  getTransportState()?.isRecording === true,
+                          }
+                        : undefined
+                );
                 if (transportHold.rolledAtContextSeconds === null && stillOwnsStoppedRecording()) {
                     await stopActiveRecording(stillOwnsStoppedRecording);
                 }

@@ -153,7 +153,9 @@
 //! counted drop.
 
 use crate::commands::crumbs::{self, CrumbsState};
-use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
+use crate::commands::engine_transport::{
+    transport_maps_commands, TransportMapsApplied, TransportMapsPayload,
+};
 use crate::commands::graph_refusals::{
     EngineNotRendering, GraphRefusal, MappingFault, QueueCapacityRefusal, ValueRefusal,
 };
@@ -161,6 +163,9 @@ use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::{
     build_offline_instances, leaves_processing_on_drop, offline_note_store, InFlightRender,
     OfflinePluginInstances, OfflinePluginSeams, ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
+};
+use crate::commands::transport_reuse::{
+    TransportReuse, WarmTransportReceipt, WarmTransportRequest,
 };
 use crate::host::native_bridge::{ControlVisit, SharedHostedPlugin};
 use crate::host::ui_thread::UiThread;
@@ -435,6 +440,8 @@ pub struct GraphBatchPayload {
     #[serde(default)]
     pub replace_topology: bool,
     pub commands: Vec<GraphCommandPayload>,
+    #[serde(default)]
+    pub(crate) warm_transport: Option<WarmTransportRequest>,
 }
 
 /// A `set-transport` that does not say otherwise is a locate — the meaning the
@@ -1540,6 +1547,8 @@ pub struct GraphApplyResultPayload {
     /// batch carried no `set-transport-maps`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loop_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) warm_transport_receipt: Option<WarmTransportReceipt>,
 }
 
 /// One instance an engine start took over, as the caller reads it.
@@ -1631,6 +1640,7 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            warm_transport_receipt: None,
         }
     }
 
@@ -1679,6 +1689,7 @@ impl GraphApplyResultPayload {
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
             loop_enabled: None,
+            warm_transport_receipt: None,
         }
     }
 
@@ -1704,6 +1715,7 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            warm_transport_receipt: None,
         }
     }
 
@@ -1728,6 +1740,7 @@ impl GraphApplyResultPayload {
             attached_plugins: None,
             attached_crumbs: None,
             loop_enabled: None,
+            warm_transport_receipt: None,
         }
     }
 }
@@ -2203,6 +2216,7 @@ fn prepare_native_grinders(
 #[derive(Clone, Debug)]
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
+    pub(crate) transport_reuse: TransportReuse,
     strips: HashMap<String, StripEntry>,
     vcas: HashMap<String, VcaEntry>,
     input_monitor_tracks: HashSet<usize>,
@@ -2238,6 +2252,7 @@ impl Default for GraphRegistry {
     fn default() -> Self {
         Self {
             timeline_owner: None,
+            transport_reuse: TransportReuse::default(),
             strips: HashMap::new(),
             vcas: HashMap::new(),
             input_monitor_tracks: HashSet::new(),
@@ -2331,6 +2346,7 @@ impl GraphRegistry {
     /// increment lives on a clone the caller only commits on success: a batch
     /// the ring refused is not a fence.
     pub(crate) fn record_fenced_batch(&mut self) -> u64 {
+        self.transport_reuse.invalidate();
         self.batches_sent += 1;
         self.batches_sent
     }
@@ -2573,6 +2589,7 @@ impl GraphRegistry {
     /// addresses a node or an effect this teardown removes, and a removed
     /// node's queue is removed with it.
     pub(crate) fn take_topology_down(&mut self) -> Vec<GraphCommand> {
+        self.transport_reuse.invalidate();
         let mut strips: Vec<&StripEntry> = self.strips.values().collect();
         // Registry order is a `HashMap`'s, which is not an order at all. Native
         // id is creation order, so the teardown reads the way the build did.
@@ -2636,6 +2653,7 @@ impl GraphRegistry {
         self.grinder_models.clear();
         let _ops_for_an_engine_that_is_gone = self.take_topology_down();
         self.batches_sent = 0;
+        self.transport_reuse = TransportReuse::default();
         self.engine_epoch = self.engine_epoch.saturating_add(1);
     }
 
@@ -2845,6 +2863,7 @@ struct MappedBatch {
     ops: Vec<GraphCommand>,
     reports: Vec<StripReportPayload>,
     loop_enabled: Option<bool>,
+    transport_maps: Option<(TransportMapsPayload, TransportMapsApplied)>,
 }
 
 // `GraphCommand` carries whole clips and has no `Debug`; tests only need
@@ -5235,6 +5254,7 @@ fn map_batch(
 
     let mut playing = false;
     let mut loop_enabled = None;
+    let mut transport_maps = None;
     let mut created_strips: Vec<CreatedStrip> = Vec::new();
     for (index, command) in batch.commands.iter().enumerate() {
         if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
@@ -5259,6 +5279,7 @@ fn map_batch(
             },
             &mut budgets,
             &mut touched,
+            &mut transport_maps,
         ) {
             refusals.push((index, reason));
         } else {
@@ -5290,9 +5311,9 @@ fn map_batch(
                     });
                 }
                 GraphCommandPayload::SetTransportMaps { .. } => {
-                    if let Some(GraphCommand::SetLoopRegion(region)) = ops.last() {
-                        loop_enabled = Some(region.active_end().is_some());
-                    }
+                    loop_enabled = transport_maps
+                        .as_ref()
+                        .map(|(_, applied)| applied.loop_enabled);
                 }
                 _ => {}
             }
@@ -5351,6 +5372,7 @@ fn map_batch(
         ops,
         reports,
         loop_enabled,
+        transport_maps,
     })
 }
 
@@ -5551,6 +5573,7 @@ fn map_command(
     env: MapEnv<'_>,
     budgets: &mut QueueBudgets,
     touched: &mut Vec<String>,
+    transport_maps: &mut Option<(TransportMapsPayload, TransportMapsApplied)>,
 ) -> Result<(), GraphRefusal> {
     let MapEnv {
         sample_rate,
@@ -7062,8 +7085,9 @@ fn map_command(
         }
 
         GraphCommandPayload::SetTransportMaps { maps } => {
-            let (map_ops, _) =
+            let (map_ops, applied) =
                 transport_maps_commands(maps, sample_rate).map_err(GraphRefusal::TransportMaps)?;
+            *transport_maps = Some((maps.clone(), applied));
             ops.extend(map_ops);
             Ok(())
         }
@@ -7842,6 +7866,27 @@ pub(super) async fn apply_live_batch(
         Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason.to_string())),
     };
 
+    // Validate the immutable shape before booting or mapping any command.
+    // A receipt never authorizes an additional graph writer.
+    if matches!(
+        batch.warm_transport,
+        Some(WarmTransportRequest::Consume { .. })
+    ) && (batch.replace_topology
+        || !matches!(
+            batch.commands.first(),
+            Some(GraphCommandPayload::SetTransport { playing: true, .. })
+        )
+        || !batch
+            .commands
+            .iter()
+            .skip(1)
+            .all(|command| matches!(command, GraphCommandPayload::ChaseMidiChannel { .. })))
+    {
+        return result_json(&GraphApplyResultPayload::rejected(
+            "Warm transport receipt is stale".into(),
+        ));
+    }
+
     let has_aux_edit = batch.commands.iter().any(is_clap_aux_return_edit);
     if has_aux_edit && (batch.commands.len() != 1 || batch.replace_topology) {
         return result_json(&GraphApplyResultPayload::rejected(
@@ -7961,6 +8006,22 @@ pub(super) async fn apply_live_batch(
         } else if samples.residency.fenced() {
             return result_json(&GraphApplyResultPayload::rejected(
                 "Graph batch requires a timeline material lease".into(),
+            ));
+        }
+    }
+
+    if let Some(WarmTransportRequest::Consume { receipt }) = &batch.warm_transport {
+        let engine = state
+            .engine
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("engine", &error))?;
+        if engine.is_none()
+            || !registry_guard
+                .transport_reuse
+                .accepts(receipt, registry_guard.engine_incarnation().as_deref())
+        {
+            return result_json(&GraphApplyResultPayload::rejected(
+                "Warm transport receipt is stale".into(),
             ));
         }
     }
@@ -8337,6 +8398,162 @@ pub(super) async fn apply_live_batch(
         );
     }
 
+    // The registry and engine locks are held through publication. Recheck here
+    // after any preparation that released them. Independent MIDI batches do
+    // not invalidate a claim, but any transport, map or topology writer does.
+    let incarnation = registry_guard.engine_incarnation();
+    if let Some(WarmTransportRequest::Consume { receipt }) = &batch.warm_transport {
+        let stream_epoch = engine
+            .transport_position_snapshot()
+            .capture_clock
+            .map(|clock| clock.stream_epoch);
+        let position_matches = match batch.commands.first() {
+            Some(GraphCommandPayload::SetTransport {
+                position_seconds,
+                locate: false,
+                ..
+            }) => seconds_to_frames(
+                *position_seconds,
+                engine.sample_rate(),
+                "set-transport position",
+            )
+            .is_ok_and(|frame| registry_guard.transport_reuse.accepts_frame(frame)),
+            Some(GraphCommandPayload::SetTransport { locate: true, .. }) => true,
+            _ => false,
+        };
+        if !position_matches
+            || !registry_guard
+                .transport_reuse
+                .accepts(receipt, incarnation.as_deref())
+            || !registry_guard.transport_reuse.accepts_clock(stream_epoch)
+        {
+            return result_json(
+                &GraphApplyResultPayload::rejected("Warm transport receipt is stale".into())
+                    .reporting_attached_crumbs(
+                        attached_crumbs.named_with(&attached_crumbs_this_batch),
+                    ),
+            );
+        }
+    }
+
+    let sample_rate = f64::from(engine.sample_rate());
+    let park_frame = batch.commands.iter().find_map(|command| match command {
+        GraphCommandPayload::SetTransport {
+            playing: false,
+            position_seconds,
+            locate: true,
+        } => seconds_to_frames(
+            *position_seconds,
+            engine.sample_rate(),
+            "set-transport position",
+        )
+        .ok(),
+        _ => None,
+    });
+    let candidate = match &batch.warm_transport {
+        Some(WarmTransportRequest::Claim { maps })
+            if park_frame.is_some()
+                && batch.replace_topology
+                && registry_guard.timeline_owner.is_some()
+                && registry_guard.timeline_owner == working.timeline_owner
+                && registry_guard.input_monitor_tracks.is_empty()
+                && working.input_monitor_tracks.is_empty()
+                && !batch.commands.iter().any(|command| {
+                    matches!(
+                        command,
+                        GraphCommandPayload::SetTrackInputMonitoring { .. }
+                            | GraphCommandPayload::ReleaseTrackInputCarrier { .. }
+                            | GraphCommandPayload::StartGrandBoulePreview { .. }
+                            | GraphCommandPayload::ReleaseGrandBoulePreview { .. }
+                            | GraphCommandPayload::SetMonitorShadow { shadowed: true }
+                    )
+                })
+                && batch
+                    .commands
+                    .iter()
+                    .filter(|command| matches!(command, GraphCommandPayload::SetTransport { .. }))
+                    .count()
+                    == 1
+                && batch.commands.iter().any(|command| {
+                    matches!(
+                        command,
+                        GraphCommandPayload::SetTransport {
+                            playing: false,
+                            locate: true,
+                            ..
+                        }
+                    )
+                })
+                && !batch.commands.iter().any(|command| {
+                    matches!(command, GraphCommandPayload::SetTransportMaps { .. })
+                }) =>
+        {
+            let position = engine.transport_position_snapshot();
+            registry_guard
+                .transport_reuse
+                .candidate(
+                    maps,
+                    sample_rate,
+                    incarnation.as_deref(),
+                    position.playing,
+                    position.batches_applied,
+                    registry_guard.batches_sent,
+                )
+                .map(|applied| {
+                    (
+                        applied,
+                        position.capture_clock.map(|clock| clock.stream_epoch),
+                    )
+                })
+                .zip(park_frame)
+        }
+        _ => None,
+    };
+    // The working clone is committed only after the ring accepts the batch.
+    // A rejected send therefore leaves the previous proof and map untouched.
+    working.transport_reuse = registry_guard.transport_reuse.clone();
+    if batch.replace_topology
+        || batch.commands.iter().any(|command| {
+            // Only note-store and scalar writes can leave the parked topology
+            // and transport authority intact. All structural writers, including
+            // additions and removals, supersede it.
+            !matches!(
+                command,
+                GraphCommandPayload::ScheduleMidi { .. }
+                    | GraphCommandPayload::SendMidiNote { .. }
+                    | GraphCommandPayload::SendMidiChannel { .. }
+                    | GraphCommandPayload::ChaseMidiChannel { .. }
+                    | GraphCommandPayload::ReleaseLiveHolds(_)
+                    | GraphCommandPayload::SendMidiControl { .. }
+                    | GraphCommandPayload::ClearMidi { .. }
+                    | GraphCommandPayload::WriteParameter { .. }
+                    | GraphCommandPayload::WriteDeviceParameter { .. }
+                    | GraphCommandPayload::SetDeviceParameters { .. }
+                    | GraphCommandPayload::SetMasterGain { .. }
+            )
+        })
+    {
+        working.transport_reuse.invalidate();
+    }
+    if let Some((maps, mut applied)) = mapped.transport_maps.take() {
+        applied.admitted_batch = working.batches_sent;
+        working
+            .transport_reuse
+            .installed(maps, sample_rate, incarnation.clone(), applied);
+    }
+    let warm_receipt = match (candidate, incarnation.clone()) {
+        (Some(((applied, stream_epoch), park_frame)), Some(incarnation)) => {
+            Some(working.transport_reuse.grant(
+                incarnation,
+                working.batches_sent,
+                applied,
+                stream_epoch,
+                park_frame,
+            ))
+        }
+        _ => None,
+    };
+
     // Whole-batch admission and visibility: `send_graph_batch` provisions a
     // command ring large enough for the batch when the current one is too
     // small, then publishes the batch behind a fence the audio callback
@@ -8487,6 +8704,7 @@ pub(super) async fn apply_live_batch(
     .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch));
     applied.engine_id = Some(engine_id.to_string());
     applied.loop_enabled = mapped.loop_enabled;
+    applied.warm_transport_receipt = warm_receipt;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
     }
@@ -8614,6 +8832,7 @@ fn replay_prior_commands(
         };
         let replay = GraphBatchPayload {
             schema_version: 1,
+            warm_transport: None,
             timeline_lease: timeline_lease.map(str::to_string),
             correlation: None,
             replace_topology: false,
@@ -8724,6 +8943,11 @@ fn map_probe_batch(
     {
         return result_json(&GraphApplyResultPayload::rejected(
             "Imported native NAM is live-only; offline NAM remains gated".into(),
+        ));
+    }
+    if batch.warm_transport.is_some() {
+        return result_json(&GraphApplyResultPayload::rejected(
+            "Warm transport is live-only".into(),
         ));
     }
     if prior_commands
@@ -9226,6 +9450,9 @@ pub(crate) async fn render_graph_offline_with(
         head,
     } = request;
     let batch = parse_batch(batch)?;
+    if batch.warm_transport.is_some() {
+        return Err(GraphRefusal::TransportMapsLiveOnly);
+    }
     if batch.commands.iter().any(|command| {
         matches!(
             command,
@@ -15037,6 +15264,7 @@ mod tests {
         for param_name in ["shift_semitones", "retune_speed_ms", "formant_preserve"] {
             let batch = GraphBatchPayload {
                 schema_version: 1,
+                warm_transport: None,
                 timeline_lease: None,
                 correlation: None,
                 replace_topology: false,
@@ -15066,6 +15294,7 @@ mod tests {
         // 2. Unknown param must be refused
         let unknown_batch = GraphBatchPayload {
             schema_version: 1,
+            warm_transport: None,
             timeline_lease: None,
             correlation: None,
             replace_topology: false,
@@ -15134,6 +15363,7 @@ mod tests {
 
         let write_batch = |parameter_id: &str| GraphBatchPayload {
             schema_version: 1,
+            warm_transport: None,
             timeline_lease: None,
             correlation: None,
             replace_topology: false,
@@ -15235,6 +15465,7 @@ mod tests {
 
         let write_batch = |parameter_id: &str| GraphBatchPayload {
             schema_version: 1,
+            warm_transport: None,
             timeline_lease: None,
             correlation: None,
             replace_topology: false,
