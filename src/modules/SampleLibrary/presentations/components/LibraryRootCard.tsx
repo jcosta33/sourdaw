@@ -65,7 +65,7 @@ export const LibraryRootCard = ({
                 <div className={`text-[11px] font-medium truncate ${isActive ? 'text-choice' : 'text-foreground'}`}>
                     {root.name}
                 </div>
-                <div className="text-[11px] text-muted-foreground/50">{statusText}</div>
+                <div className="text-[11px] text-muted-foreground">{statusText}</div>
             </div>
 
             {root.status === 'permission_required' && onRequestPermission ? (

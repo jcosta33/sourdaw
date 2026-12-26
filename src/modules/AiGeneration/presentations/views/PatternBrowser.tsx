@@ -226,7 +226,7 @@ const TemplateCard = ({
                     >
                         {template.category}
                     </DawMicroBadge>
-                    <span className="text-[11px] text-muted-foreground/50">{template.lengthBeats}b</span>
+                    <span className="text-[11px] text-muted-foreground">{template.lengthBeats}b</span>
                 </Row>
             }
             description={template.description}
