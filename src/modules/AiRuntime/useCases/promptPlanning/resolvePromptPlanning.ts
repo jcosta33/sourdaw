@@ -442,11 +442,7 @@ function resolveMetricState(
 function attachBriefPerceptualConstraints(result: IntentResult, plan: BriefPlan): void {
     const reading = plan.brief.constraintReading;
     if (reading !== undefined && (reading.constraints.length > 0 || reading.unsupported.length > 0)) {
-        result.protectionFacts = {
-            protectedUnchanged: [],
-            protectedControls: [],
-            perceptualConstraints: reading,
-        };
+        result.protectionFacts = { protectedUnchanged: [], protectedControls: [], perceptualConstraints: reading };
     }
 }
 
