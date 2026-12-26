@@ -43,7 +43,7 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     ...FAUST_RENAME_VERSION_BUMPS,
     ...GRINDER_CONTRACT_VERSION_BUMP,
     // Proof Lookahead is unavailable for latency-changing automation.
-    proof: 'descriptor-v1:3a97696e',
+    proof: 'descriptor-v1:e1e0d77a',
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
     bacteria: 'descriptor-v1:9d783f8c',

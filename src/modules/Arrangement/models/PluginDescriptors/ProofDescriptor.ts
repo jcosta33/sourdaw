@@ -120,7 +120,9 @@ export const PROOF_DESCRIPTOR = applySingleDescriptorGuidance(
                 'Sets how far ahead the limiter reads its input.',
                 1,
                 10,
-                ['Changing this setting changes processing latency.'],
+                [
+                    'Lookahead sets how far the limiter can anticipate peaks against lim_ceiling; a longer window increases processing latency.',
+                ],
                 ['Latency changes cannot be aligned during automation yet.'],
                 noExternalModulation
             ),
