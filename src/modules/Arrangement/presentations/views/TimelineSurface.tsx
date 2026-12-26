@@ -15,6 +15,7 @@ import { getRenderedTrackExtent, getRenderedTrackTops } from '../../models/Timel
 import { previewDirtyFlag } from '../../stores/clipDragPreviewRef';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { markerStore } from '../../stores/markerStore';
+import { soloModeStore } from '../../stores/soloModeStore';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import {
@@ -289,6 +290,7 @@ export const TimelineSurface = (): ReactElement => {
         const unsubTakeLanes = takeLaneStore.subscribe(markDirty);
         const unsubWarpStates = warpStateStore.subscribe(markDirty);
         const unsubEditing = timelineEditingStore.subscribe(markDirty);
+        const unsubSoloMode = soloModeStore.subscribe(markDirty);
         const unsubAutomation = automationStore.subscribe(() => {
             if (timelineEditingStore.value?.automationVisibility === 'overlay') {
                 markDirty();
@@ -408,6 +410,7 @@ export const TimelineSurface = (): ReactElement => {
             unsubTakeLanes();
             unsubWarpStates();
             unsubEditing();
+            unsubSoloMode();
             unsubAutomation();
         };
     }, []);
