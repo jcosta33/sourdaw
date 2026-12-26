@@ -122,12 +122,25 @@ describe('findExcludedDimensionEdit routing, devices, and unplaced edits', () =>
             findExcludedDimensionEdit({ constraints: [VOCAL_INTIMACY], actions: [sendRaise], context })?.reason
         ).toContain('keep the vocal intimate');
 
+        const outputBusReverb: AppAction = {
+            type: 'addDevice',
+            payload: { trackId: 'bus-sub', deviceType: 'builtin-reverb' },
+        };
+        expect(
+            findExcludedDimensionEdit({ constraints: [VOCAL_INTIMACY], actions: [outputBusReverb], context })?.reason
+        ).toContain('keep the vocal intimate');
+
+        const trackLowEndUntouched: PerceptualConstraint = {
+            ...LOW_END_UNTOUCHED,
+            scope: { kind: 'tracks', trackIds: ['track-vocal'] },
+        };
         const twoHopsLowCut: AppAction = {
             type: 'setDeviceParameter',
             payload: { deviceId: 'dev-eq', paramId: 'eq-low-gain', value: -4 },
         };
         expect(
-            findExcludedDimensionEdit({ constraints: [LOW_END_UNTOUCHED], actions: [twoHopsLowCut], context })?.reason
+            findExcludedDimensionEdit({ constraints: [trackLowEndUntouched], actions: [twoHopsLowCut], context })
+                ?.reason
         ).toContain("don't touch the low end");
     });
 
@@ -160,6 +173,9 @@ describe('findExcludedDimensionEdit routing, devices, and unplaced edits', () =>
             type: 'addSidechainRoute',
             payload: { sourceTrackId: 'track-vocal', targetTrackId: 'track-vocal', targetDeviceId: 'dev-comp' },
         };
+        expect(
+            findExcludedDimensionEdit({ constraints: [VOCAL_INTIMACY], actions: [unplacedSidechain], context })?.reason
+        ).toContain('keep the vocal intimate');
         expect(
             findExcludedDimensionEdit({ constraints: [measuredHold], actions: [unplacedSidechain], context })
         ).toBeNull();

@@ -391,6 +391,10 @@ async function persistReadingCard(input: {
         prompt: run.request,
         perceptualConstraints: reading.plan.constraintReading,
     });
+    const cardProtectionFacts = buildChosenReadingProtectionFacts(description, reading);
+    if (cardProtectionFacts.perceptualConstraints !== undefined) {
+        result.protectionFacts = cardProtectionFacts;
+    }
     const materialized = materializePromptCommandPlan({
         userText: run.request,
         runId: run.runId,
@@ -413,10 +417,6 @@ async function persistReadingCard(input: {
     const { commandGroup, compiledActionExecution, parsedCommandBatch } = materialized;
     if (!compiledActionExecution.requiresConfirmation) {
         return failReading(notPrepared);
-    }
-    const cardProtectionFacts = buildChosenReadingProtectionFacts(description, reading);
-    if (cardProtectionFacts.perceptualConstraints !== undefined) {
-        result.protectionFacts = cardProtectionFacts;
     }
     const linesAfterDescription = [describeChosenBriefReading(reading)].concat(result.plannedRunLines ?? []);
     const persisted = persistPromptActionConfirmation({
