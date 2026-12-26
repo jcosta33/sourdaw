@@ -616,6 +616,7 @@ async function main(): Promise<void> {
     }
     if (exportLegal) {
         assert(legalPayload !== undefined, 'legal payload was not captured');
+        assert(artifact !== undefined, 'package artifact was not captured');
         await publishSelectedLegalPayload(receipts, head, format, target, artifact, legalPayload);
     }
 }
