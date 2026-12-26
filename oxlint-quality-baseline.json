@@ -17696,11 +17696,6 @@
             "count": 2
         }
     },
-    "tests/e2e/countInCycleTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
-        }
-    },
     "tests/e2e/crdtPersistence.native.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 1
@@ -17965,11 +17960,6 @@
         }
     },
     "tests/e2e/proofChamberPreKnobTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
-        }
-    },
-    "tests/e2e/punchCountInTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
         }
