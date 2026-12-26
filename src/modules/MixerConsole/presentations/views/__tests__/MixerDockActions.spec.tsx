@@ -228,7 +228,7 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: '  Drum bus ' } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
-        expect(renameMixerSnapshot).toHaveBeenCalledWith('verse', 'Drum bus');
+        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
         expect(item('Drum bus')).toHaveFocus();
     });
 
@@ -239,7 +239,17 @@ describe('mixer snapshots', () => {
         fireEvent.change(input, { target: { value: 'Drum bus' } });
         fireEvent.blur(input);
 
-        expect(renameMixerSnapshot).toHaveBeenCalledWith('verse', 'Drum bus');
+        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
+    });
+
+    it('commits the trimmed name once when the controls unmount while it is being typed', () => {
+        const { unmount } = render(<MixerDockActions />);
+        const input = startRename();
+        fireEvent.change(input, { target: { value: '  Drum bus ' } });
+
+        unmount();
+
+        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
     });
 
     it('drops a blank name', () => {
@@ -293,23 +303,29 @@ describe('mixer snapshots', () => {
         const leftToTheBrowser = fireEvent.keyDown(input, { key, shiftKey });
 
         expect(leftToTheBrowser).toBe(false);
-        expect(renameMixerSnapshot).toHaveBeenCalledWith('verse', 'Drum bus');
+        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
         expect(item('Drum bus')).toHaveFocus();
     });
 
-    it.each(['Save Snapshot', 'New VCA Track', 'Recall Snapshot', 'Mix Health', 'Chorus'])(
-        'keeps the name field focused while the pointer crosses %s',
-        (name) => {
-            render(<MixerDockActions />);
-            const input = startRename();
-            const crossed = item(name);
+    it.each([
+        'Save Snapshot',
+        'New VCA Track',
+        'Recall Snapshot',
+        'Mix Health',
+        'Chorus',
+        'Rename Chorus',
+        'Delete Chorus',
+        /^Clear All Solos/,
+    ])('keeps the name field focused while the pointer crosses %s', (name) => {
+        render(<MixerDockActions />);
+        const input = startRename();
+        const crossed = item(name);
 
-            fireEvent.pointerMove(crossed, { pointerType: 'mouse' });
-            fireEvent.pointerLeave(crossed, { pointerType: 'mouse' });
+        fireEvent.pointerMove(crossed, { pointerType: 'mouse' });
+        fireEvent.pointerLeave(crossed, { pointerType: 'mouse' });
 
-            expect(input).toHaveFocus();
-        }
-    );
+        expect(input).toHaveFocus();
+    });
 
     it.each([
         { role: 'menuitemcheckbox', name: 'Sends' },
@@ -335,7 +351,7 @@ describe('mixer snapshots', () => {
             window.dispatchEvent(new Event('blur'));
         });
 
-        expect(renameMixerSnapshot).toHaveBeenCalledWith('verse', 'Drum bus');
+        expect(renameMixerSnapshot).toHaveBeenCalledExactlyOnceWith('verse', 'Drum bus');
     });
 
     it('moves the focus to the next snapshot when one is deleted, then to the mixer options key', async () => {

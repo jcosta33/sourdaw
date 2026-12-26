@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import {
     deleteMixerSnapshot,
@@ -16,6 +16,17 @@ type MixerSnapshot = { id: string; name: string };
 // A menu item takes the focus when the pointer moves over or off it.
 const keepFocus = (event: { preventDefault: () => void }): void => {
     event.preventDefault();
+};
+
+// Reading empties the draft, so one typed name is written at most once.
+const writeRenameDraft = (draftRef: RefObject<MixerSnapshot | null>): void => {
+    const draft = draftRef.current;
+    draftRef.current = null;
+
+    const name = draft?.name.trim();
+    if (draft && name) {
+        renameMixerSnapshot(draft.id, name);
+    }
 };
 
 export const useMixerSnapshots = () => {
@@ -63,18 +74,16 @@ export const useMixerSnapshots = () => {
     };
 
     const commitRename = (): void => {
-        const draft = renameDraftRef.current;
-        if (!draft) {
+        if (!renameDraftRef.current) {
             return;
         }
-        cancelRename();
-
-        const name = draft.name.trim();
-        if (name) {
-            renameMixerSnapshot(draft.id, name);
-            setSnapshots(getMixerSnapshots());
-        }
+        writeRenameDraft(renameDraftRef);
+        setRenamingId(null);
+        setSnapshots(getMixerSnapshots());
     };
+
+    // A field removed with its owner gets no blur, so the unmount writes the name.
+    useEffect(() => () => writeRenameDraft(renameDraftRef), []);
 
     // While a name is being typed, every menu item takes these, so only a click ends the rename.
     const itemPointerProps = renamingId === null ? {} : { onPointerMove: keepFocus, onPointerLeave: keepFocus };
