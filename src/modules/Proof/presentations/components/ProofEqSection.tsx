@@ -113,7 +113,7 @@ export const ProofEqSection = ({ patch, gestureOwner, gestureAuthority, onPatchC
                             >
                                 <span className="flex size-5 items-end justify-center pb-0.5">
                                     <span
-                                        className={`size-2 rounded-full ${band.enabled ? '' : 'opacity-20'}`}
+                                        className={`size-2 rounded-full forced-color-adjust-none ${band.enabled ? '' : 'opacity-20'}`}
                                         style={{ backgroundColor: BAND_COLORS[i] }}
                                     />
                                 </span>

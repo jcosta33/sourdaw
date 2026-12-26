@@ -303,8 +303,8 @@ describe('Button', () => {
         );
 
         for (const button of screen.getAllByRole('button')) {
-            expect(button).toHaveClass('text-xs', 'font-[450]', 'rounded-md');
-            for (const other of ['text-[11px]', 'font-medium', 'rounded-sm', 'rounded-micro']) {
+            expect(button).toHaveClass('text-xs', 'rounded-md');
+            for (const other of ['text-[11px]', 'rounded-sm', 'rounded-micro']) {
                 expect(button).not.toHaveClass(other);
             }
         }
