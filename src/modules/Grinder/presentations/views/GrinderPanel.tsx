@@ -14,7 +14,6 @@ import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
-import { cn } from '#/utils/Styles/cn';
 
 import {
     GRINDER_CAB_LIBRARY,
@@ -448,37 +447,14 @@ function GrinderKnob({
     );
 }
 
-function StatusMeter({
-    label,
-    value,
-    accent,
-    labelClassName,
-    accessibleMeter = false,
-}: {
-    label: string;
-    value: number;
-    accent: string;
-    labelClassName?: string;
-    accessibleMeter?: boolean;
-}): ReactElement {
-    const percentage = Math.max(0, Math.min(100, value * 100));
+function StatusMeter({ label, value, accent }: { label: string; value: number; accent: string }): ReactElement {
     return (
         <Stack gap={1.5} className="grinder-window min-w-[68px] px-2.5 py-2">
-            <div className={cn('text-caption uppercase tracking-[0.24em] text-text-primary', labelClassName)}>
-                {label}
-            </div>
-            <div
-                className="h-1.5 overflow-hidden rounded-full bg-white/6"
-                role={accessibleMeter ? 'meter' : undefined}
-                aria-label={accessibleMeter ? label : undefined}
-                aria-valuemin={accessibleMeter ? 0 : undefined}
-                aria-valuemax={accessibleMeter ? 100 : undefined}
-                aria-valuenow={accessibleMeter ? percentage : undefined}
-                aria-valuetext={accessibleMeter ? `${Math.round(percentage)}%` : undefined}
-            >
+            <div className="text-caption uppercase tracking-[0.24em] text-text-primary">{label}</div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/6">
                 <div
                     className="h-full rounded-full transition-all duration-[40ms]"
-                    style={{ width: `${percentage}%`, background: accent }}
+                    style={{ width: `${Math.max(0, Math.min(100, value * 100))}%`, background: accent }}
                 />
             </div>
         </Stack>
@@ -786,24 +762,9 @@ function CabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
     );
 }
 
-function NeuralCostMeter({ deviceId, engineMode }: { deviceId: string; engineMode: GrinderEngineMode }): ReactElement {
-    const allTelemetry = useStore(grinderTelemetryStore, {});
-    const telemetry = allTelemetry?.[deviceId] ?? getGrinderTelemetry(deviceId);
-    const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
-    return (
-        <StatusMeter
-            label={feedback.meterLabel}
-            value={(feedback.percent ?? 0) / 100}
-            accent="var(--color-accent-lavender)"
-            labelClassName="normal-case tracking-normal wrap-anywhere"
-            accessibleMeter={feedback.percent !== null}
-        />
-    );
-}
-
 function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }): ReactElement {
     const modelName = patch.neuralModelName || 'Factory Voice A';
-    const statusLabel = patch.engineMode === 'circuit' ? 'Idle' : 'Selected';
+    const statusLabel = patch.engineMode === 'circuit' ? 'Idle' : 'Active';
 
     return (
         <div className={STAGE_GRID_CLASSES}>
@@ -833,7 +794,13 @@ function NeuralStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatc
                         />
                     </div>
                     <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))] mt-4">
-                        <NeuralCostMeter deviceId={deviceId} engineMode={patch.engineMode} />
+                        <GrinderTelemetryMeter
+                            deviceId={deviceId}
+                            label="Est. cost"
+                            telemetryKey="neuralCpuPercent"
+                            accent="var(--color-accent-lavender)"
+                            transform={(value) => value / 100}
+                        />
                         <GrinderTelemetryMeter
                             deviceId={deviceId}
                             label="Warm"
@@ -896,7 +863,7 @@ function NeuralTelemetryReadout({
     const feedback = getGrinderNeuralCostFeedback(engineMode, telemetry.neuralCpuPercent);
     return (
         <>
-            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {feedback.readout}
+            Warmup {Math.round(telemetry.neuralWarmupProgress * 100)}% · {feedback}
         </>
     );
 }
@@ -1700,7 +1667,7 @@ function ControlDeck({
                             deviceId={deviceId}
                             value={patch.neuralCpuBudget}
                             param="neuralCpuBudget"
-                            label="CPU Budget"
+                            label="CPU"
                             min={0}
                             max={2}
                             step={1}
@@ -1994,7 +1961,7 @@ function HeroStage({
     return null;
 }
 
-function StatusStrip({ deviceId, engineMode }: { deviceId: string; engineMode: GrinderEngineMode }): ReactElement {
+function StatusStrip({ deviceId }: { deviceId: string }): ReactElement {
     return (
         <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,4.5rem),1fr))]">
             <GrinderTelemetryMeter
@@ -2044,7 +2011,13 @@ function StatusStrip({ deviceId, engineMode }: { deviceId: string; engineMode: G
                 telemetryKey="neuralWarmupProgress"
                 accent="var(--color-accent-lavender)"
             />
-            <NeuralCostMeter deviceId={deviceId} engineMode={engineMode} />
+            <GrinderTelemetryMeter
+                deviceId={deviceId}
+                label="Est. cost"
+                telemetryKey="neuralCpuPercent"
+                accent="var(--color-accent-lavender)"
+                transform={(value) => value / 100}
+            />
         </div>
     );
 }
@@ -2210,7 +2183,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                 <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
                 {section === 'amp' ? <AmpLineup patch={patch} replacePatch={replacePatch} /> : null}
                 <HeroStage deviceId={deviceId} patch={patch} section={section} />
-                <StatusStrip deviceId={deviceId} engineMode={patch.engineMode} />
+                <StatusStrip deviceId={deviceId} />
             </section>
         </div>
     );
