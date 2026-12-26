@@ -34,7 +34,7 @@ import { getYeastHandlers } from '#/modules/Yeast/useCases';
 
 import { createTrack, type Track } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
-import { setArrangementEventBus } from '../../../useCases';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
@@ -358,5 +358,51 @@ describe('setDeviceParameter session hydration', () => {
         await undo();
         expect(documentParams()).toEqual({ 'comp-threshold': -20, 'comp-ratio': 4 });
         expect(projectedParams()).toEqual({ 'comp-threshold': -20, 'comp-ratio': 4, 'comp-auto-makeup': 1 });
+    });
+});
+
+describe('session hydration of a write that sets other parameters along', () => {
+    const PLACED = { amount: 50, threshold: -18, ratio: 4 };
+    const TURNED = { amount: 90, threshold: -36.5, ratio: 2 + 6 * 0.9 };
+
+    async function turnAmountAndReadMirror(): Promise<StoredMirror> {
+        const track = createTrack({ id: TRACK_ID, name: 'Dynamics', kind: 'bus' });
+        const device = { id: DEVICE_ID, name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: PLACED };
+        trackStore.set({
+            tracks: [{ ...track, devices: [structuredClone(device)] }],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        await commit({ type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 } });
+        await waitForPersistedSessionMirror();
+        return readStoredMirror();
+    }
+
+    it('undoes and redoes all three values from the reloaded history', async () => {
+        hydrateWithProductionContract(await turnAmountAndReadMirror());
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        await undo();
+        expect(documentParams()).toEqual(PLACED);
+
+        await redo();
+        expect(documentParams()).toEqual(TURNED);
+    });
+
+    it('keeps the saved values when the reloaded history predates them', async () => {
+        const mirror = await turnAmountAndReadMirror();
+        const entry = cloneFirstPastEntry(mirror);
+        for (const leg of ['inverseAction', 'redoAction']) {
+            delete (entry[leg] as { payload: Record<string, unknown> }).payload.linkedValues;
+        }
+        hydrateWithProductionContract({ ...mirror, past: [entry] });
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        await undo();
+        expect(documentParams()).toEqual({ ...TURNED, amount: 50 });
+
+        await redo();
+        expect(documentParams()).toEqual(TURNED);
     });
 });

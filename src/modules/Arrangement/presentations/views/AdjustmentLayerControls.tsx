@@ -5,6 +5,7 @@ import { Power, PowerOff, Settings2, X } from 'lucide-react';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
+import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
 
 /**
  * A hidden key takes no press, so the band under it can be used; it stays in the tab order.
@@ -28,7 +29,8 @@ type LayerKeyProps = {
     alwaysShown?: boolean;
     isCovered: boolean;
     className?: string;
-    onPress: () => void;
+    /** A key press reaches the button as a click that counts no presses. */
+    onPress: (byKey: boolean) => void;
     children: ReactNode;
 };
 
@@ -56,9 +58,10 @@ const LayerKey = ({
                     className
                 )}
                 aria-label={label}
+                onMouseDown={keepFocusOnPress}
                 onClick={(event) => {
                     event.stopPropagation();
-                    onPress();
+                    onPress(event.detail === 0);
                 }}
             >
                 {children}
@@ -74,7 +77,7 @@ type AdjustmentLayerControlsProps = {
     isCovered: boolean;
     onToggleEnabled: () => void;
     onOpenAffectedTracks: () => void;
-    onRemoveLayer: () => void;
+    onRemoveLayer: (byKey: boolean) => void;
 };
 
 /** Laid over the row's right end, so that they take no width from the bands. */

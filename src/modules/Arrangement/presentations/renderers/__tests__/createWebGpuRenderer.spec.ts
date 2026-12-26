@@ -1844,7 +1844,7 @@ describe('createWebGpuRenderer render-path branches', () => {
     it('skips waveform bins that resolve to zero amplitude', async () => {
         const { renderer } = await make_renderer(400, 120);
         mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer());
-        // A sparse peak array with a leading zero bin (peakHeight <= 0.5 is
+        // A sparse peak array with a leading zero bin (a height of 0 is
         // skipped) followed by a real bin; index access on a Float32Array never
         // yields undefined, so the `?? 0` only fires on a hand-built sparse-like
         // input — here we assert the zero bin draws nothing while a real bin does.
@@ -2229,7 +2229,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
     });
 
     /** The model's one clip through both renderers, 16 beats of it across a 400 px canvas. */
-    const draw_both = async (clip_changes: Partial<ClipRenderModel>) => {
+    const draw_both = async (clip_changes: Partial<ClipRenderModel>, trackHeight = 48) => {
         const base = create_test_model();
         const track = base.tracks[0]!;
         const clip = { ...track.clips[0]!, ...clip_changes };
@@ -2238,11 +2238,11 @@ describe('audio waveform span parity across renderers (#2519)', () => {
             viewportStartBeat: 0,
             viewportEndBeat: 16,
             pixelsPerBeat: 25,
-            tracks: [{ ...track, height: 48, clips: [clip] }],
+            tracks: [{ ...track, height: trackHeight, clips: [clip] }],
         };
 
         const ctx = create_canvas_2d_stub();
-        drawClip({ ctx, model }, clip, { trackY: 0, trackHeight: 48, ground: 'lane' });
+        drawClip({ ctx, model }, clip, { trackY: 0, trackHeight, ground: 'lane' });
 
         const canvas = document.createElement('canvas');
         canvas.width = 400;
@@ -2254,7 +2254,8 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         }
         renderer.render(model);
         const content = rects_in(decode_rects(handles, canvas), content_ink('#336699'), 1);
-        return { ctx, content };
+        const inked = rects_in(decode_rects(handles, canvas), content_ink('#336699'));
+        return { ctx, content, inked };
     };
 
     it('centres a waveform in the area 18 px under the clip top and 3 px over its bottom', async () => {
@@ -2277,6 +2278,42 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         expect(Math.max(...content.map((rect) => rect.x2))).toBeCloseTo(147, 3);
         expect(Math.min(...content.map((rect) => rect.y1))).toBeCloseTo(Math.min(...ys), 3);
         expect(Math.max(...content.map((rect) => rect.y2))).toBeCloseTo(Math.max(...ys), 3);
+    });
+
+    // A 48 px row centres its waveform on y 30.5 and a full-scale peak reaches 11.5 px from it, both times
+    // the ratio. A peak of 0.02 reaches 0.23 px at ratio 1 and 0.46 px at ratio 2, under half a device px.
+    it.each([
+        { dpr: 1, midY: 30.5, quiet: [52, 75], loud: [125, 147], coverage: 0.46, reach: 6.9 },
+        { dpr: 2, midY: 61, quiet: [104, 150], loud: [250, 294], coverage: 0.92, reach: 13.8 },
+    ])(
+        'draws a quiet part one device px high and thinned, leaves silence out and a loud part whole at ratio $dpr',
+        async ({ dpr, midY, quiet, loud, coverage, reach }) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+            // The third peak would cover less than 1/255 of a pixel.
+            mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.02, 0, 0.00001, 0.6]));
+
+            const { inked } = await draw_both({ startBeat: 2, endBeat: 6, color: '#336699' });
+
+            const waveform = inked.filter((rect) => device_px((rect.y1 + rect.y2) / 2) === midY);
+            expect(waveform.map(({ x1, x2, y1, y2 }) => [x1, x2, y1, y2])).toEqual([
+                [...quiet, midY - 0.5, midY + 0.5],
+                [...loud, device_px(midY - reach), device_px(midY + reach)],
+            ]);
+            expect(waveform[0]!.alpha).toBeCloseTo(coverage, 5);
+            expect(waveform[1]!.alpha).toBe(1);
+        }
+    );
+
+    it('draws a peak of exactly half a device px one px high at full alpha', async () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+        mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.0625]));
+
+        // A 41 px row centres its waveform on y 27 and a full-scale peak reaches 8 px from it.
+        const { inked } = await draw_both({ startBeat: 2, endBeat: 6, color: '#336699' }, 41);
+
+        const waveform = inked.filter((rect) => device_px((rect.y1 + rect.y2) / 2) === 27);
+        expect(waveform.map(({ y1, y2, alpha }) => [y1, y2, alpha])).toEqual([[26.5, 27.5, 1]]);
     });
 
     /** Where each renderer starts a seam: at the top of the clip, y 1. */
@@ -2817,6 +2854,7 @@ describe('createWebGpuRenderer frame composition', () => {
         const palette = readTimelinePalette();
         const grid = rects.indexOf(rects_in(rects, palette.gridBar.rgba)[0]!);
         const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
+        expect(grid).toBeGreaterThanOrEqual(0);
         expect(grid).toBeLessThan(body);
         // The last draw is the playhead at x 0: the line and the 7 glow columns right of it, after the name.
         expect(handles.draw.mock.calls.at(-1)).toEqual([8 * 6, 1, (rects.length - 8) * 6]);
@@ -3061,7 +3099,7 @@ describe('createWebGpuRenderer frame composition', () => {
         let next = 0;
         for (const [, vertices, first] of rectDraws) {
             expect(first).toBe(next);
-            next += vertices as number;
+            next += vertices;
         }
         expect(next).toBe(rects.length * 6);
         // Take names are rasterised first, to be measured before the clips.
@@ -3133,7 +3171,7 @@ describe('createWebGpuRenderer frame composition', () => {
             });
 
         afterEach(() => {
-            transportStore.set(previous_transport!);
+            transportStore.set(previous_transport);
         });
 
         it('draws nothing in the canvas for the loop range of a looping project', async () => {
@@ -3286,7 +3324,9 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(veil.fill.rgba).not.toEqual(take_ink(true).fill.rgba);
             const veiled = rects_in(rects, veil.fill.rgba, veil.fillAlpha);
             expect(veiled.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2])).toEqual(strips);
-            for (const box of rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha)) {
+            const chosen = rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha);
+            expect(chosen).toHaveLength(3);
+            for (const box of chosen) {
                 for (const strip of veiled) {
                     const apart = strip.y2 <= box.y1 || strip.y1 >= box.y2 || strip.x2 <= box.x1 || strip.x1 >= box.x2;
                     expect(apart).toBe(true);
@@ -3833,8 +3873,7 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const written = handles.writeBuffer.mock.calls
             .map((call: unknown[]) => call[0] as { bufferIndex: number })
-            .filter((buffer) => buffer.bufferIndex !== 1)
-            .at(-1)!;
+            .findLast((buffer) => buffer.bufferIndex !== 1)!;
         const rectBinds = handles.passLog.filter((step) => step[0] === 'buffer' && step[1] !== 1);
         expect(written.bufferIndex).toBeGreaterThan(1);
         expect(rectBinds.length).toBeGreaterThan(0);

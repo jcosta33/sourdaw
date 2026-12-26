@@ -1,5 +1,5 @@
+import { useAnnouncement } from '#/components/daw/useAnnouncement';
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
-import { useAnnouncement } from '#/utils/UI/useAnnouncement';
 
 import { type ArrangementSection } from '../../models/Marker';
 

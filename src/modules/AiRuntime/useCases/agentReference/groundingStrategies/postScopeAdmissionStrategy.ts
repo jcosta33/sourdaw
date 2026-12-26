@@ -15,6 +15,7 @@ import { getAddClipPromptEvidence } from './getAddClipPromptEvidence';
 import { getMoveBeatAssertions } from './getMoveBeatAssertions';
 import { getPoliteCommandPrefixLength } from './getPoliteCommandPrefixLength';
 import { getPromptClauses } from './getPromptClauses';
+import { maskMoveClipsListSeparators } from './maskMoveClipsListSeparators';
 import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
 import { normalizePromptText } from './normalizePromptText';
@@ -52,7 +53,7 @@ function hasGroundedMoveBeatAssertions({
     plannedActionNames: readonly string[];
     prompt: string;
 }): boolean {
-    const maskedPrompt = maskProjectReferences(prompt, context);
+    const maskedPrompt = maskMoveClipsListSeparators(maskProjectReferences(prompt, context));
     let moveClauseCount = 0;
     for (const clause of getPromptClauses(prompt, maskedPrompt)) {
         const assertions = getMoveBeatAssertions(clause.text);

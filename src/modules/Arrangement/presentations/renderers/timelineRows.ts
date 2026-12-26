@@ -234,7 +234,7 @@ function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
     const inTimeOrder = clips.map((clip, index) => ({ clip, index }));
     inTimeOrder.sort((one, other) => one.clip.startBeat - other.clip.startBeat);
 
-    const piles = new Array<ClipPile | undefined>(clips.length);
+    const piles = Array.from<ClipPile | undefined>({ length: clips.length });
     const pileOf = (index: number): ClipPile =>
         (piles[index] ??= { covers: [], coveredBy: [], endCovered: false, endOverEarlier: false });
     const reaching: PlacedClip[] = [];

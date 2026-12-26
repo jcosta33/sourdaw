@@ -35,6 +35,8 @@ const CANVAS_MAX_WAVEFORM_BINS = 600;
 
 const veilGradients = new WeakMap<CanvasRenderingContext2D, WeakMap<ClipInk, Map<number, CanvasGradient>>>();
 
+const toByte = (channel: number): number => Math.round(channel * 255);
+
 /** The content ink, thinned to `share` up to where it returns, over the last stretch before x 0. */
 function veilGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, share: number): CanvasGradient {
     let byInk = veilGradients.get(ctx);
@@ -49,9 +51,9 @@ function veilGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, share: number
     }
     let gradient = byShare.get(share);
     if (!gradient) {
-        const [red, green, blue] = ink.content.rgba.map((channel) => Math.round(channel * 255));
+        const [red, green, blue] = ink.content.rgba;
         gradient = ctx.createLinearGradient(-NAME_VEIL_FADE_CSS_PX, 0, 0, 0);
-        gradient.addColorStop(0, `rgba(${red}, ${green}, ${blue}, ${share})`);
+        gradient.addColorStop(0, `rgba(${toByte(red)}, ${toByte(green)}, ${toByte(blue)}, ${share})`);
         gradient.addColorStop(1, ink.content.css);
         byShare.set(share, gradient);
     }

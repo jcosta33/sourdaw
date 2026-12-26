@@ -1,6 +1,7 @@
 import { type ReactElement, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 
 import { Row, Stack } from '#/components/layout';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { automationStore } from '#/modules/Automation/stores';
@@ -14,6 +15,7 @@ import { getRenderedTrackExtent, getRenderedTrackTops } from '../../models/Timel
 import { previewDirtyFlag } from '../../stores/clipDragPreviewRef';
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { markerStore } from '../../stores/markerStore';
+import { soloModeStore } from '../../stores/soloModeStore';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import {
@@ -28,7 +30,6 @@ import { warpStateStore } from '../../stores/warpStates';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
 import { getTimelineSurfaceMinimumHeight } from '../../useCases/getTimelineSurfaceMinimumHeight';
 import { resolvePlayheadFollowScroll } from '../../useCases/resolvePlayheadFollowScroll';
-import { useThemeRevision } from '../hooks/useThemeRevision';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { createTimelineRenderer } from '../renderers/createTimelineRenderer';
 
@@ -289,6 +290,7 @@ export const TimelineSurface = (): ReactElement => {
         const unsubTakeLanes = takeLaneStore.subscribe(markDirty);
         const unsubWarpStates = warpStateStore.subscribe(markDirty);
         const unsubEditing = timelineEditingStore.subscribe(markDirty);
+        const unsubSoloMode = soloModeStore.subscribe(markDirty);
         const unsubAutomation = automationStore.subscribe(() => {
             if (timelineEditingStore.value?.automationVisibility === 'overlay') {
                 markDirty();
@@ -408,6 +410,7 @@ export const TimelineSurface = (): ReactElement => {
             unsubTakeLanes();
             unsubWarpStates();
             unsubEditing();
+            unsubSoloMode();
             unsubAutomation();
         };
     }, []);

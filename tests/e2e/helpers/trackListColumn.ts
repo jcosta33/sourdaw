@@ -50,7 +50,7 @@ export async function setColumnWidth(page: Page, width: number): Promise<void> {
 
 export async function failMasterFreeze(page: Page): Promise<string> {
     return page.evaluate(async (entry) => {
-        const { arrangement }: typeof import('../persistedHydrationEntry') = await import(entry);
+        const { arrangement } = (await import(entry)) as typeof import('../persistedHydrationEntry');
         const state = arrangement.trackStore.value;
         const master = state?.tracks.find((track) => track.kind === 'master');
         if (!state || !master) {
@@ -73,7 +73,7 @@ export async function failMasterFreeze(page: Page): Promise<string> {
 export async function addTracks(page: Page, count: number): Promise<void> {
     await page.evaluate(
         async ({ entry, total }) => {
-            const { command }: typeof import('../persistedHydrationEntry') = await import(entry);
+            const { command } = (await import(entry)) as typeof import('../persistedHydrationEntry');
             for (let index = 0; index < total; index += 1) {
                 await command.executeAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
             }
@@ -204,7 +204,7 @@ const FOLDER_NAME = 'Overdubs';
 async function addFolderWithTrack(page: Page): Promise<void> {
     await page.evaluate(
         async ({ entry, name }) => {
-            const { command }: typeof import('../persistedHydrationEntry') = await import(entry);
+            const { command } = (await import(entry)) as typeof import('../persistedHydrationEntry');
             await command.executeAppAction({
                 type: 'addTrack',
                 payload: { id: 'handle-check-folder', name, kind: 'folder' },

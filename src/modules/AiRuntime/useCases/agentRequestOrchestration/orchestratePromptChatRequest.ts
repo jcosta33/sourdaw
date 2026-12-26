@@ -31,6 +31,7 @@ import {
     updateChatMessage,
 } from '../../stores/chatStore';
 import { describePlanningOutcome } from '../../transformers/describePlanningOutcome';
+import { describePlanningRejection } from '../../transformers/describePlanningRejection';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
 import { unionProposalProtectionFacts } from '../agentReference/proposalGroundingBasis';
 import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
@@ -384,7 +385,7 @@ async function refusePlannedRequest(
     appendChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'assistant',
-        content: `Command not executed: ${reason}`,
+        content: `Command not executed: ${describePlanningRejection(reason)}`,
         timestamp: Date.now(),
         error: reason,
     });
@@ -896,7 +897,7 @@ async function dispatchPromptPlan(input: {
         appendChatMessage({
             id: `msg-${crypto.randomUUID()}`,
             role: 'assistant',
-            content: `Command not executed: ${result.rejectionReason}`,
+            content: `Command not executed: ${describePlanningRejection(result.rejectionReason)}`,
             timestamp: Date.now(),
             error: result.rejectionReason,
         });

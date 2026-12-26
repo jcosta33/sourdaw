@@ -39,6 +39,7 @@ import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
 import { readInlineAutomationSnapshot } from './readInlineAutomationSnapshot';
+import { readSilentTrackIds } from './readSilentTrackIds';
 import { readShowHiddenTracks } from './timelineEditing/readShowHiddenTracks';
 
 function defaultViewportWidth(): number {
@@ -147,6 +148,7 @@ const renderCache: {
     automation: unknown;
     automationSubLanes: unknown;
     showHiddenTracks: boolean | null;
+    silentTrackIds: ReadonlySet<string> | null;
 } = {
     model: null,
     track: null,
@@ -162,6 +164,7 @@ const renderCache: {
     automation: null,
     automationSubLanes: null,
     showHiddenTracks: null,
+    silentTrackIds: null,
 };
 
 // The cached render model consumes one render-affecting transport field
@@ -178,12 +181,13 @@ function renderAffectingTransport(transport: { tempo: number } | null | undefine
 
 type InlineAutomationSnapshot = ReturnType<typeof readInlineAutomationSnapshot>;
 
-function updateRenderGeometryCache(
-    takeLaneState: typeof takeLaneStore.value,
+function updateRenderInputCache(
     { editing, lanes }: InlineAutomationSnapshot,
     trackHeightMode: Preferences['trackHeight'],
-    showHiddenTracks: boolean
+    showHiddenTracks: boolean,
+    silentTrackIds: ReadonlySet<string>
 ): boolean {
+    const takeLaneState = takeLaneStore.value;
     const warpStatesState = warpStateStore.value;
     const automationSubLanes = editing?.automationSubLanes ?? null;
     const changed =
@@ -192,13 +196,15 @@ function updateRenderGeometryCache(
         lanes !== renderCache.automation ||
         automationSubLanes !== renderCache.automationSubLanes ||
         trackHeightMode !== renderCache.trackHeightMode ||
-        showHiddenTracks !== renderCache.showHiddenTracks;
+        showHiddenTracks !== renderCache.showHiddenTracks ||
+        silentTrackIds !== renderCache.silentTrackIds;
     renderCache.takeLane = takeLaneState;
     renderCache.warpStates = warpStatesState;
     renderCache.automation = lanes;
     renderCache.automationSubLanes = automationSubLanes;
     renderCache.trackHeightMode = trackHeightMode;
     renderCache.showHiddenTracks = showHiddenTracks;
+    renderCache.silentTrackIds = silentTrackIds;
     return changed;
 }
 
@@ -217,7 +223,8 @@ export function buildTimelineRenderModel(
     const warpStatesState = warpStateStore.value;
     const automation = readInlineAutomationSnapshot(inlineAutomation);
     const showHiddenTracks = readShowHiddenTracks();
-    const geometryChanged = updateRenderGeometryCache(takeLaneState, automation, trackHeightMode, showHiddenTracks);
+    const silentTrackIds = readSilentTrackIds(trackState);
+    const inputsChanged = updateRenderInputCache(automation, trackHeightMode, showHiddenTracks, silentTrackIds);
     const transportTempo = renderAffectingTransport(transportState);
 
     const dataChanged =
@@ -229,7 +236,7 @@ export function buildTimelineRenderModel(
         transportTempo !== renderCache.transport ||
         timeSigState !== renderCache.timeSig ||
         tempoMapState !== renderCache.tempoMap ||
-        geometryChanged;
+        inputsChanged;
 
     if (dataChanged) {
         renderCache.track = trackState;
@@ -361,7 +368,7 @@ export function buildTimelineRenderModel(
                 index,
                 kind: track.kind,
                 color: track.color,
-                muted: track.muted,
+                muted: silentTrackIds.has(track.id),
                 soloed: track.soloed,
                 height: baseHeight,
                 automationMode: track.automationMode,

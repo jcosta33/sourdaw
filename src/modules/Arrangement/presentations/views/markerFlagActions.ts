@@ -1,7 +1,8 @@
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 
 import { markerStore } from '../../stores/markerStore';
+
+import type { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 
 type MusicalPositionProjector = ReturnType<typeof createMusicalPositionProjector>;
 

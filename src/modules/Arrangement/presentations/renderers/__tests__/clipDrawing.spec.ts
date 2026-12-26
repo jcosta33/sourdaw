@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { type Rgba } from '#/utils/UI/signalInk';
+
 import {
     applyShippedTheme,
     applyTimelineTestTokens,
@@ -31,6 +33,10 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     getCachedAudioBufferWaveformPeaks: mocks.getCachedAudioBufferWaveformPeaks,
 }));
+
+/** The three colour channels of an ink, as the bytes a CSS `rgba()` lists. */
+const byteChannels = ([red, green, blue]: Rgba): string =>
+    `${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}`;
 
 /** `drawClip` with its row spelled out as arguments, as the cases below read best. */
 const drawClip = (
@@ -1813,9 +1819,8 @@ describe('drawClip under a name in a short row', () => {
         const veil = gradients.find((gradient) => gradient.from !== gradient.to)!;
         expect([veil.from, veil.to]).toEqual([-6, 0]);
         const content = readTimelinePalette().clipInk('#000', 'rest').content;
-        const [red, green, blue] = content.rgba.map((channel) => Math.round(channel * 255));
         expect(veil.stops).toEqual([
-            [0, `rgba(${red}, ${green}, ${blue}, 0.38)`],
+            [0, `rgba(${byteChannels(content.rgba)}, 0.38)`],
             [1, content.css],
         ]);
         // The box ends 3 px after the 30 px name, which starts 6 px in.
@@ -1856,9 +1861,8 @@ describe('drawClip under a name in a short row', () => {
         const { painted, gradients } = draw(24, changes);
 
         const content = readTimelinePalette().clipInk('#000', variant).content;
-        const [red, green, blue] = content.rgba.map((channel) => Math.round(channel * 255));
         const veil = gradients.find((gradient) => gradient.from !== gradient.to)!;
-        expect(veil.stops[0]).toEqual([0, `rgba(${red}, ${green}, ${blue}, ${share})`]);
+        expect(veil.stops[0]).toEqual([0, `rgba(${byteChannels(content.rgba)}, ${share})`]);
         expect(painted.filter((paint) => paint.style === content.css)).toEqual([]);
     });
 });
@@ -1976,9 +1980,8 @@ describe('drawClip behind the name of a take', () => {
         expect(thinned.length).toBeGreaterThan(0);
         expect(thinned.every((p) => holds(p, undefined) && p.origin === 89)).toBe(true);
         const ink = readTimelinePalette().clipInk('#000', 'rest').content;
-        const [red, green, blue] = ink.rgba.map((channel) => Math.round(channel * 255));
         expect(gradients.at(-1)!.stops).toEqual([
-            [0, `rgba(${red}, ${green}, ${blue}, 0.12)`],
+            [0, `rgba(${byteChannels(ink.rgba)}, 0.12)`],
             [1, ink.css],
         ]);
         expect(origin()).toBe(0);
@@ -1993,8 +1996,7 @@ describe('drawClip behind the name of a take', () => {
         const { gradients } = draw(changes);
 
         const ink = readTimelinePalette().clipInk('#000', variant).content;
-        const [red, green, blue] = ink.rgba.map((channel) => Math.round(channel * 255));
-        expect(gradients.at(-1)!.stops[0]).toEqual([0, `rgba(${red}, ${green}, ${blue}, 0.12)`]);
+        expect(gradients.at(-1)!.stops[0]).toEqual([0, `rgba(${byteChannels(ink.rgba)}, 0.12)`]);
     });
 
     it.each(content)('draws $kind whole when no name lies on the row', ({ loaded, changes }) => {

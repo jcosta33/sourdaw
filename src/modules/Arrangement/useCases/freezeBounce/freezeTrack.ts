@@ -369,6 +369,7 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
                         // the recorded number describe a different length than the
                         // one on disk.
                         tailLengthSeconds: tailSeconds + (scheduleTally.printedLatencySeconds ?? 0),
+                        printedLatencySeconds: scheduleTally.printedLatencySeconds ?? 0,
                         bakeVersion: FREEZE_BAKE_VERSION,
                     },
                     renderedAt,

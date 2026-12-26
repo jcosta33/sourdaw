@@ -668,6 +668,20 @@ function hasNonIdentityLeafWarp(clip: XmlQuery, timing: ClipTiming, transformTem
     return false;
 }
 
+function readClipAudioFile(clip: XmlQuery): {
+    audioNode: XmlQuery | null | undefined;
+    isExternalAudio: boolean;
+    audioAssetMode: 'embed' | 'reference';
+} {
+    const audioNode = clip.child(AUDIO) ?? clip.child('Warps')?.child(AUDIO);
+    const isExternalAudio = Boolean(audioNode?.child(FILE)?.attrBool('external', false));
+    return {
+        audioNode,
+        isExternalAudio,
+        audioAssetMode: isExternalAudio ? 'reference' : 'embed',
+    };
+}
+
 function parseClip(
     clip: XmlQuery,
     ownerKind: DawProjectParsedTrack['kind'],
@@ -709,8 +723,8 @@ function parseClip(
     if (clip.attr('comment')) {
         partialDetails.push('clip comment');
     }
-    const audioNode = clip.child(AUDIO) ?? clip.child('Warps')?.child(AUDIO);
-    if (audioNode?.child(FILE)?.attrBool('external', false)) {
+    const { audioNode, isExternalAudio, audioAssetMode } = readClipAudioFile(clip);
+    if (isExternalAudio) {
         partialDetails.push('external audio reference');
     }
     // `playStart` is where the clip starts reading its media, in content time.
@@ -817,6 +831,7 @@ function parseClip(
             type: 'audio',
             muted,
             audioAssetPath: assetPath,
+            audioAssetMode,
             ...playStart,
         };
     }

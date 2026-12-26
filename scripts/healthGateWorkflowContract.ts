@@ -225,6 +225,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     },
     'quantum-measurements.yml': {
         measure: [
+            'Checkout workflow control',
             'Checkout source head',
             'Set up pnpm',
             'Set up Node',
@@ -254,7 +255,14 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
     },
     'health-gates.yml': {
-        scope: [...SETUP_PNPM_NODE, 'Check changed files early', 'Plan affected checks', 'Upload scope manifest'],
+        scope: [
+            'Checkout',
+            'Fetch planning history',
+            ...SETUP_PNPM_NODE.slice(1),
+            'Check changed files early',
+            'Plan affected checks',
+            'Upload scope manifest',
+        ],
         validation: null,
         gate: ['Require selected checks to succeed'],
     },

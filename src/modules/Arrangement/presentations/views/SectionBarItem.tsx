@@ -1,10 +1,10 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
+import { signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
-import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { type ArrangementSection } from '../../models/Marker';
 

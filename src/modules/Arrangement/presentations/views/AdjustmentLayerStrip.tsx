@@ -3,6 +3,7 @@ import {
     type ReactElement,
     type MouseEvent as ReactMouseEvent,
     type PointerEvent as ReactPointerEvent,
+    type RefObject,
     useEffect,
     useLayoutEffect,
     useRef,
@@ -12,6 +13,13 @@ import {
 import { X } from 'lucide-react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
+import {
+    SIGNAL_TEXT_CLASS,
+    SIGNAL_TINT_CLASS,
+    SIGNAL_TOP_LINE_CLASS,
+    signalColorStyle,
+} from '#/components/daw/signalTintStyle';
+import { type LongPressPoint, useLongPress } from '#/components/daw/useLongPress';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
@@ -22,13 +30,6 @@ import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
-import {
-    SIGNAL_TEXT_CLASS,
-    SIGNAL_TINT_CLASS,
-    SIGNAL_TOP_LINE_CLASS,
-    signalColorStyle,
-} from '#/utils/UI/signalTintStyle';
-import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import {
     adjustmentLayerStore,
@@ -63,6 +64,7 @@ import {
 import { AdjustmentLayerName } from './AdjustmentLayerName';
 import { AdjustmentRegionBand, type FadePreview } from './AdjustmentRegionBand';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
+import { type AdjustmentLayerFocus, useAdjustmentLayerFocus } from './useAdjustmentLayerFocus';
 import { useWindowDrag } from './useWindowDrag';
 
 export { DEFAULT_FULL_RANGE_REGION, EMPTY_RANGE_SENTINEL } from './adjustmentLayerBands';
@@ -70,6 +72,8 @@ export { DEFAULT_FULL_RANGE_REGION, EMPTY_RANGE_SENTINEL } from './adjustmentLay
 type AdjustmentLayerStripProps = {
     pixelsPerBeat: number;
     scrollX: number;
+    /** Where focus goes when the last layer, which held it, takes the strip with it. */
+    focusAfterCollapse?: () => void;
 };
 
 type LayerContextMenu = { kind: 'none' } | OpenLayerMenu;
@@ -105,15 +109,26 @@ const isRegionAsPressed = (pressed: AdjustmentRegion): boolean => {
 const isFromPortal = (event: { target: EventTarget; currentTarget: Element }): boolean =>
     event.target instanceof Node && !event.currentTarget.contains(event.target);
 
-export const AdjustmentLayerStrip = (props: AdjustmentLayerStripProps): ReactElement | null => {
+export const AdjustmentLayerStrip = ({
+    focusAfterCollapse,
+    ...view
+}: AdjustmentLayerStripProps): ReactElement | null => {
     const { layers } = useStore(adjustmentLayerStore, defaultState);
+    const menuRef = useRef<HTMLDivElement>(null);
+    // Out here, since the focus has to be passed on as the last layer takes the strip with it.
+    const focus = useAdjustmentLayerFocus({ layers, menuRef, focusAfterCollapse });
     if (layers.length === 0) {
         return null;
     }
-    return <AdjustmentLayerRows {...props} />;
+    return <AdjustmentLayerRows {...view} focus={focus} menuRef={menuRef} />;
 };
 
-const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripProps): ReactElement => {
+type AdjustmentLayerRowsProps = Omit<AdjustmentLayerStripProps, 'focusAfterCollapse'> & {
+    focus: AdjustmentLayerFocus;
+    menuRef: RefObject<HTMLDivElement | null>;
+};
+
+const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: AdjustmentLayerRowsProps): ReactElement => {
     const state = useStore(adjustmentLayerStore, defaultState);
     const trackState = useStore(trackStore, defaultTrackState);
     const layers = state.layers;
@@ -127,7 +142,6 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     const [draggedRegionId, setDraggedRegionId] = useState<string | null>(null);
     // The layer row that holds the strip's single tab stop; arrows move it.
     const [focusedLayerId, setFocusedLayerId] = useState<string | null>(null);
-    const menuRef = useRef<HTMLDivElement>(null);
     // One drag at a time, of a region or of a fade.
     const windowDrag = useWindowDrag();
     const stripRef = useRef<HTMLDivElement>(null);
@@ -175,7 +189,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             window.removeEventListener('mousedown', handleClick);
             window.removeEventListener('keydown', handleEscape);
         };
-    }, [contextMenu.kind]);
+    }, [contextMenu.kind, menuRef]);
 
     const startRegionDrag = (
         e: ReactMouseEvent,
@@ -296,13 +310,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         void executeUserAppAction({ type: 'toggleAdjustmentLayer', payload: { layerId } });
     };
 
-    const removeLayer = (layerId: string) => {
-        void executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } });
-    };
-
-    const removeRegion = (layerId: string, regionId: string) => {
-        void executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } });
-    };
+    // Removals go through the focus, which has to know which of them a key asked for.
+    const { removeLayer, removeRegion } = focus;
 
     const setLayerMix = (layerId: string, mix: number) => {
         void executeUserAppAction({ type: 'setLayerMix', payload: { layerId, mix } });
@@ -339,7 +348,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
 
     const openLayerMenuAtPointer = (layer: AdjustmentLayer, row: HTMLElement, point: LongPressPoint) => {
         const addRegion: AddRegionTarget = { at: 'pointer', beat: readBeatAt(row, point.clientX) };
-        setContextMenu({ kind: 'layer', x: point.clientX, y: point.clientY, layer, addRegion });
+        setContextMenu({ kind: 'layer', x: point.clientX, y: point.clientY, layer, addRegion, opener: null });
     };
 
     const handleLayerContextMenu = (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => {
@@ -353,7 +362,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         windowDrag.cancel();
         // Only the pointer asks here, and a long press sends no mouse down.
         releaseHeaderFocus();
-        setContextMenu({ kind: 'region', x: point.clientX, y: point.clientY, layer, region });
+        setContextMenu({ kind: 'region', x: point.clientX, y: point.clientY, layer, region, opener: null });
     };
 
     const handleRegionContextMenu = (e: ReactMouseEvent, layer: AdjustmentLayer, region: AdjustmentRegion) => {
@@ -371,8 +380,10 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     // ── Keyboard ──────────────────────────────────────────────────────
     const onLayerRowKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>, layer: AdjustmentLayer) =>
         handleLayerRowKeyDown(event, {
-            openMenu: (position) =>
-                setContextMenu({ kind: 'layer', ...position, layer, addRegion: { at: 'playhead' } }),
+            openMenu: (position) => {
+                const opener = event.target instanceof HTMLElement ? event.target : null;
+                setContextMenu({ kind: 'layer', ...position, layer, addRegion: { at: 'playhead' }, opener });
+            },
             // The key press is the gesture: its beat is stamped by the gesture clock.
             addRegionAtPlayhead: () => addRegionAtBeat(layer.id, captureGestureBeat()),
         });
@@ -387,9 +398,10 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         region: AdjustmentRegion
     ) =>
         handleRegionKeyDown(event, region, {
-            openMenu: (position) => setContextMenu({ kind: 'region', ...position, layer, region }),
+            openMenu: (position) =>
+                setContextMenu({ kind: 'region', ...position, layer, region, opener: event.currentTarget }),
             openInspector: () => setInspector({ layerId: layer.id }),
-            remove: () => removeRegion(layer.id, region.id),
+            remove: () => removeRegion(layer.id, region.id, true),
             move: (startBeat, endBeat) => moveRegion(region.id, startBeat, endBeat),
         });
 
@@ -400,10 +412,24 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     ) =>
         handleRegionEdgeKeyDown(event, region, edge, (startBeat, endBeat) => moveRegion(region.id, startBeat, endBeat));
 
+    // A dialog notes its opener as it opens, and a menu item chosen by key is about to be gone; so the
+    // focus goes back to what the menu was opened on first.
+    const returnToMenuOpener = (byKey: boolean): void => {
+        if (byKey && contextMenu.kind !== 'none') {
+            contextMenu.opener?.focus();
+        }
+    };
+
     const menuActions: LayerMenuActions = {
         toggleLayer,
-        editParameters: (layerId) => setInspector({ layerId }),
-        openAffectedTracks: (layerId) => setTracksPicker({ layerId }),
+        editParameters: (layerId, byKey) => {
+            returnToMenuOpener(byKey);
+            setInspector({ layerId });
+        },
+        openAffectedTracks: (layerId, byKey) => {
+            returnToMenuOpener(byKey);
+            setTracksPicker({ layerId });
+        },
         addRegionAtBeat,
         setLayerMix,
         removeLayer,
@@ -438,6 +464,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
                             dragPreview={dragPreview}
                             fadePreview={fadePreview}
                             draggedRegionId={draggedRegionId}
+                            focus={focus}
                             isTabStop={layer.id === tabStopLayerId}
                             onRowFocus={() => setFocusedLayerId(layer.id)}
                             onLaneClick={handleLaneClick}
@@ -452,7 +479,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
                             onRegionDragStart={startRegionDrag}
                             onFadeDragStart={startFadeDrag}
                             onToggleEnabled={() => toggleLayer(layer.id)}
-                            onRemoveLayer={() => removeLayer(layer.id)}
+                            onRemoveLayer={(byKey) => removeLayer(layer.id, byKey)}
                             onOpenAffectedTracks={() => setTracksPicker({ layerId: layer.id })}
                         />
                     );
@@ -499,6 +526,7 @@ type AdjustmentLayerRowProps = {
     dragPreview: RegionDragPreview | null;
     fadePreview: FadePreview | null;
     draggedRegionId: string | null;
+    focus: AdjustmentLayerFocus;
     isTabStop: boolean;
     onRowFocus: () => void;
     onLaneClick: (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => void;
@@ -521,7 +549,7 @@ type AdjustmentLayerRowProps = {
     ) => void;
     onFadeDragStart: (e: ReactMouseEvent, region: AdjustmentRegion, kind: 'fadeIn' | 'fadeOut') => void;
     onToggleEnabled: () => void;
-    onRemoveLayer: () => void;
+    onRemoveLayer: (byKey: boolean) => void;
     onOpenAffectedTracks: () => void;
 };
 
@@ -534,6 +562,7 @@ const AdjustmentLayerRow = ({
     dragPreview,
     fadePreview,
     draggedRegionId,
+    focus,
     isTabStop,
     onRowFocus,
     onLaneClick,
@@ -577,6 +606,7 @@ const AdjustmentLayerRow = ({
 
     return (
         <div
+            ref={focus.registerRow(layer.id)}
             role="row"
             tabIndex={isTabStop ? 0 : -1}
             aria-label={`${layer.name} adjustment layer`}
@@ -608,12 +638,15 @@ const AdjustmentLayerRow = ({
             }}
             onKeyDown={(e) => onLayerRowKeyDown(e, layer)}
             onFocus={(e) => {
-                setFocusedRegionId(readRegionId(e.target));
+                const regionId = readRegionId(e.target);
+                setFocusedRegionId(regionId);
+                focus.holdFocus(layer.id, regionId);
                 if (e.target === e.currentTarget) {
                     onRowFocus();
                 }
             }}
             onBlur={(e) => {
+                focus.releaseFocusOnBlur(e);
                 if (!e.currentTarget.contains(e.relatedTarget)) {
                     setFocusedRegionId(null);
                 }
@@ -631,7 +664,7 @@ const AdjustmentLayerRow = ({
             />
             {/* A focused band stays mounted wherever it sits: unmounting it would drop the focus. */}
             {bands.map(({ region, liveRegion, left, width, isInView }) => {
-                if (!isInView && region.id !== focusedRegionId) {
+                if (!isInView && region.id !== focusedRegionId && region.id !== focus.requestedRegionId) {
                     return null;
                 }
                 // A disabled layer dims its bands; its name and controls stay readable.
@@ -659,6 +692,7 @@ const AdjustmentLayerRow = ({
                 return (
                     <AdjustmentRegionBand
                         key={region.id}
+                        buttonRef={focus.registerRegion(region.id)}
                         region={region}
                         layerName={layer.name}
                         liveRegion={liveRegion}

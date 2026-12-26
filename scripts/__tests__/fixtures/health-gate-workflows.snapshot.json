@@ -37,7 +37,7 @@
         "name": "Plan required checks",
         "if": "github.event.pull_request.draft == false",
         "runs-on": "ubuntu-latest",
-        "timeout-minutes": 32,
+        "timeout-minutes": 36,
         "outputs": {
           "profile": "${{ steps.plan.outputs.profile }}",
           "lint": "${{ steps.plan.outputs.lint }}"
@@ -52,9 +52,18 @@
               "GIT_HTTP_LOW_SPEED_TIME": "60"
             },
             "with": {
-              "fetch-depth": 0,
+              "fetch-depth": 2,
               "persist-credentials": false
             }
+          },
+          {
+            "name": "Fetch planning history",
+            "timeout-minutes": 4,
+            "env": {
+              "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+              "HEAD_SHA": "${{ github.event.pull_request.head.sha }}"
+            },
+            "run": "set -euo pipefail\nif [[ ! \"$BASE_SHA\" =~ ^[a-f0-9]{40}$ || ! \"$HEAD_SHA\" =~ ^[a-f0-9]{40}$ ]]; then\n  printf '%s\\n' '::error title=Invalid revision::BASE_SHA and HEAD_SHA must be 40-character hex commit SHAs'\n  exit 1\nfi\nfetch_with_retry() {\n  local attempt\n  for attempt in 1 2; do\n    if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules \"$@\"; then\n      return 0\n    fi\n    if [ \"$attempt\" -eq 2 ]; then\n      return 1\n    fi\n    sleep 5\n  done\n}\nfetch_unshallow_with_retry() {\n  local attempt\n  local -a fetch_args\n  local is_shallow\n  for attempt in 1 2; do\n    is_shallow=$(git rev-parse --is-shallow-repository)\n    fetch_args=(--no-tags --no-recurse-submodules)\n    if [ \"$is_shallow\" = true ]; then\n      fetch_args+=(--unshallow)\n    fi\n    fetch_args+=(\"$@\")\n    if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \"${fetch_args[@]}\"; then\n      return 0\n    fi\n    if [ \"$attempt\" -eq 2 ]; then\n      return 1\n    fi\n    sleep 5\n  done\n}\ncheckout=$(git rev-parse HEAD)\nif [ \"$checkout\" != \"$HEAD_SHA\" ]; then\n  read -r -a parents <<< \"$(git rev-list --parents -n 1 \"$checkout\")\"\n  if [ \"${#parents[@]}\" -ne 3 ] || [ \"${parents[0]}\" != \"$checkout\" ] || [ \"${parents[2]}\" != \"$HEAD_SHA\" ]; then\n    printf '%s\\n' '::error title=Invalid integration commit::HEAD is not a two-parent merge of HEAD_SHA'\n    exit 1\n  fi\n  first_parent=\"${parents[1]}\"\n  has_base_ancestry() {\n    git cat-file -e \"$BASE_SHA^{commit}\" 2>/dev/null &&\n      [ \"$(git merge-base \"$BASE_SHA\" \"$first_parent\" 2>/dev/null || true)\" = \"$BASE_SHA\" ]\n  }\n  if ! has_base_ancestry; then\n    for deepen in 64 256; do\n      if [ \"$(git rev-parse --is-shallow-repository)\" != true ] || has_base_ancestry; then\n        break\n      fi\n      fetch_with_retry --deepen=\"$deepen\" origin \"$first_parent\"\n    done\n    if [ \"$(git rev-parse --is-shallow-repository)\" = true ] && ! has_base_ancestry; then\n      fetch_unshallow_with_retry --filter=blob:none origin \"$first_parent\" \"$BASE_SHA\"\n    fi\n  fi\n  git cat-file -e \"$BASE_SHA^{commit}\"\n  git cat-file -e \"$first_parent^{commit}\"\n  if [ \"$(git merge-base \"$BASE_SHA\" \"$first_parent\")\" != \"$BASE_SHA\" ]; then\n    printf '%s\\n' '::error title=Invalid ancestry::first parent does not descend from BASE_SHA'\n    exit 1\n  fi\nelse\n  has_merge_base() {\n    git cat-file -e \"$BASE_SHA^{commit}\" 2>/dev/null &&\n      git merge-base \"$BASE_SHA\" \"$HEAD_SHA\" >/dev/null 2>&1\n  }\n  if ! has_merge_base; then\n    for deepen in 64 256; do\n      if [ \"$(git rev-parse --is-shallow-repository)\" != true ] || has_merge_base; then\n        break\n      fi\n      fetch_with_retry --deepen=\"$deepen\" origin \"$BASE_SHA\" \"$HEAD_SHA\"\n    done\n    if ! has_merge_base; then\n      fetch_unshallow_with_retry origin \"$BASE_SHA\" \"$HEAD_SHA\"\n    fi\n  fi\n  git cat-file -e \"$BASE_SHA^{commit}\"\n  git cat-file -e \"$HEAD_SHA^{commit}\"\n  git merge-base \"$BASE_SHA\" \"$HEAD_SHA\" >/dev/null\nfi\n"
           },
           {
             "name": "Enable Corepack",
@@ -453,7 +462,12 @@
         "steps": [
           {
             "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+            "timeout-minutes": 5,
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "env": {
+              "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+              "GIT_HTTP_LOW_SPEED_TIME": "60"
+            }
           },
           {
             "name": "Set up pnpm",
@@ -1036,7 +1050,8 @@
           {
             "name": "Fetch immutable base SHA",
             "working-directory": "scan-target",
-            "run": "set -euo pipefail\nif [ \"$(git rev-parse --is-shallow-repository)\" = true ]; then\n  git fetch --no-tags --no-recurse-submodules --unshallow origin \"$BASE_SHA\" \"$HEAD_SHA\"\nelse\n  git fetch --no-tags --no-recurse-submodules origin \"$BASE_SHA\" \"$HEAD_SHA\"\nfi\nif [ \"$(git rev-parse --is-shallow-repository)\" != false ]; then\n  printf 'PR secret scan requires complete pinned histories\\n' >&2\n  exit 1\nfi\ngit cat-file -e \"$BASE_SHA^{commit}\"\ngit cat-file -e \"$HEAD_SHA^{commit}\"\n"
+            "timeout-minutes": 4,
+            "run": "set -euo pipefail\nis_shallow=$(git rev-parse --is-shallow-repository)\nif [ \"$is_shallow\" != false ] || ! git cat-file -e \"$BASE_SHA^{commit}\" 2>/dev/null || ! git cat-file -e \"$HEAD_SHA^{commit}\" 2>/dev/null; then\n  for attempt in 1 2; do\n    is_shallow=$(git rev-parse --is-shallow-repository)\n    fetch_args=(--no-tags --no-recurse-submodules)\n    if [ \"$is_shallow\" = true ]; then\n      fetch_args+=(--unshallow)\n    fi\n    fetch_args+=(origin \"$BASE_SHA\" \"$HEAD_SHA\")\n    if git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch \"${fetch_args[@]}\"; then\n      break\n    fi\n    if [ \"$attempt\" -eq 2 ]; then\n      printf 'PR secret scan failed to fetch pinned histories after %s attempts\\n' \"$attempt\" >&2\n      exit 1\n    fi\n    sleep 5\n  done\nfi\nif [ \"$(git rev-parse --is-shallow-repository)\" != false ]; then\n  printf 'PR secret scan requires complete pinned histories\\n' >&2\n  exit 1\nfi\ngit cat-file -e \"$BASE_SHA^{commit}\"\ngit cat-file -e \"$HEAD_SHA^{commit}\"\nif ! git merge-base \"$BASE_SHA\" \"$HEAD_SHA\" >/dev/null; then\n  printf 'PR secret scan requires a common ancestor between %s and %s\\n' \"$BASE_SHA\" \"$HEAD_SHA\" >&2\n  exit 1\nfi\n"
           },
           {
             "name": "Install trusted Gitleaks",
@@ -2897,17 +2912,33 @@
         },
         "steps": [
           {
+            "name": "Checkout workflow control",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "ref": "${{ github.event.pull_request.base.sha }}",
+              "path": "control",
+              "fetch-depth": 1,
+              "persist-credentials": false,
+              "sparse-checkout": "/.github/actions/setup-pnpm/**\n/scripts/setupPnpm.ts\n",
+              "sparse-checkout-cone-mode": false
+            }
+          },
+          {
             "name": "Checkout source head",
             "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
             "with": {
               "ref": "${{ github.event.pull_request.head.sha }}",
+              "path": "source",
               "fetch-depth": 0,
               "persist-credentials": false
             }
           },
           {
             "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm"
+            "uses": "./control/.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "source/package.json"
+            }
           },
           {
             "name": "Set up Node",
@@ -2918,41 +2949,50 @@
           },
           {
             "name": "Install dependencies",
+            "working-directory": "source",
             "run": "pnpm install --frozen-lockfile --ignore-scripts"
           },
           {
             "name": "Install Google Chrome",
             "timeout-minutes": 20,
+            "working-directory": "source",
             "run": "sudo env \"PATH=$PATH\" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 5m -- node_modules/.bin/playwright install --force chrome\n"
           },
           {
             "name": "Verify committed WASM artifacts",
+            "working-directory": "source",
             "run": "pnpm wasm:verify"
           },
           {
             "name": "Verify exact clean source",
+            "working-directory": "source",
             "shell": "bash",
             "run": "set -euo pipefail\ntest \"$(cd \"$(git rev-parse --show-toplevel)\" && pwd -P)\" = \"$(pwd -P)\"\ntest \"$(git rev-parse HEAD)\" = \"$MEASUREMENT_HEAD_SHA\"\ntest -z \"$(git status --porcelain --untracked-files=normal)\"\n"
           },
           {
             "name": "Run full browser measurement",
+            "working-directory": "source",
             "shell": "bash",
             "run": "set -euo pipefail\nnode crates/daw-dsp/benches/wasm/run.mjs --json crates/daw-dsp/benches/quantum-cost-table.json 2>&1 | tee \"$RUNNER_TEMP/quantum-measurement.log\"\n"
           },
           {
             "name": "Render measurement table",
+            "working-directory": "source",
             "run": "node crates/daw-dsp/benches/wasm/renderTable.mjs"
           },
           {
             "name": "Verify generated table",
+            "working-directory": "source",
             "run": "node crates/daw-dsp/benches/wasm/renderTable.mjs --check"
           },
           {
             "name": "Verify measurement admission",
+            "working-directory": "source",
             "run": "node --input-type=module <<'NODE'\n// assertWholeEngineQuantumCapability is deliberately absent here. This\n// step reads the table that run.mjs has just rewritten with fresh\n// measurements from a shared 2-vCPU hosted runner, so the whole-engine\n// comparison would bound that runner, not the engine — and it can\n// never pass there: every run since the workflow's first (2026-09-09,\n// runs 34320520521 through 34451256510, unrelated heads) measured the\n// Grand Boule worker median at ~6.7-6.8 ms against the physical\n// 128-frame/48 kHz budget of 2.667 ms under load 2.0, while the\n// recorded reference-machine (Apple M4 Pro) table fits at 84-88% of\n// budget (issue #4076). ADR 0038 keeps that gate on the recorded\n// table, enforced by `pnpm test:release-inventory` in the nightly\n// train and by the release proof. This step keeps the machine-independent admission: identity,\n// occupancy proofs, provenance digests, and generated-table agreement\n// of the fresh measurement.\nimport { assertGrandBouleMeasurementAdmission } from './scripts/checkReleaseInventory.ts';\n\nconst root = process.cwd();\nassertGrandBouleMeasurementAdmission(root);\nNODE\n"
           },
           {
             "name": "Assemble qualified artifact",
+            "working-directory": "source",
             "env": {
               "ARTIFACT_DIRECTORY": "${{ runner.temp }}/qualified-quantum-measurement"
             },

@@ -3,14 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { LONG_PRESS_MS } from '#/components/daw/useLongPress';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { adjustmentLayerStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -28,11 +27,23 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
-import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
-import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 
+import { adjustmentLayerStore } from '../../../stores/adjustmentLayer';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { AdjustmentLayerStrip } from '../AdjustmentLayerStrip';
+
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
 const Host = () => {
     useGlobalKeyboardShortcuts();
@@ -102,7 +113,7 @@ describe('layer region gestures against the real action path', () => {
     beforeEach(() => {
         fillCommandRegisteredPorts();
         Container.clear();
-        setNotificationEventBus(createEventBus());
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         setArrangementEventBus(createEventBus<Record<string, never>>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('layer region gesture integration');
@@ -186,7 +197,9 @@ describe('layer region gestures against the real action path', () => {
         // A pen sends pointerdown and its compatibility mousedown together.
         fireEvent.pointerDown(target, { pointerType: 'pen', pointerId: 7, clientX: 50, clientY: 5, button: 0 });
         fireEvent.mouseDown(target, { clientX: 50, clientY: 5, button: 0 });
-        act(() => vi.advanceTimersByTime(LONG_PRESS_MS));
+        act(() => {
+            vi.advanceTimersByTime(LONG_PRESS_MS);
+        });
         vi.useRealTimers();
         expect(screen.getByRole('menu')).toBeInTheDocument();
         await movePointer(55);

@@ -52,6 +52,8 @@ type ReplaceProjectDataInput = {
     /** Buffers an importer already decoded, keyed by buffer id — staged and
      * persisted through the same candidate as the embedded ones. */
     decodedAudioBuffers?: Record<string, AudioBuffer>;
+    decodedDurabilitySources?: Parameters<typeof prepareReplacementAudioBuffers>[0]['decodedDurabilitySources'];
+    decodedFreezeProjectIds?: Parameters<typeof prepareReplacementAudioBuffers>[0]['decodedFreezeProjectIds'];
     /** `discard` when the replacement exists to drop the outgoing project's unsaved state. */
     outgoingProject?: OutgoingProjectDisposition;
     /** External authority that must remain current until this load switches project truth. */
@@ -309,6 +311,8 @@ export async function replaceProjectData({
     context,
     data,
     decodedAudioBuffers,
+    decodedDurabilitySources,
+    decodedFreezeProjectIds,
     outgoingProject,
     shouldProceed,
     transaction,
@@ -447,6 +451,8 @@ export async function replaceProjectData({
     const preparedAudio = await prepareReplacementAudioBuffers({
         data,
         decodedAudioBuffers,
+        decodedDurabilitySources,
+        decodedFreezeProjectIds,
         isCurrent: transaction.isCurrent,
         canProceed,
         onError: (error) => logPreparationFailure(context, error),

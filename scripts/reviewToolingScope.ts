@@ -8,6 +8,8 @@ export const REVIEW_TOOLING = new Set([
     'installCleanupLanes',
     'laneActivity',
     'laneOperationProbe',
+    'laneRemovalOwnership',
+    'laneRemovalOwnershipStore',
     'confirmReviewRepairs',
     'deliverPullRequest',
     'fileTrackerIssue',

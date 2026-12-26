@@ -244,28 +244,24 @@ describe('ClipContextMenu', () => {
         clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipIds: [] });
     });
 
-    it('uses the same track store through the defining module and public barrel', async () => {
-        const [{ trackStore: definingTrackStore }, { trackStore: barrelTrackStore }] = await Promise.all([
-            import('../../../stores/trackStore'),
-            import('#/modules/Arrangement/stores'),
-        ]);
-        const previous = definingTrackStore.value;
+    it('keeps the track store fixture reactive across set, value, and getSnapshot', async () => {
+        const { trackStore } = await import('../../../stores/trackStore');
+        const previous = trackStore.value;
         if (!previous) {
             throw new Error('Expected the track fixture to contain a value');
         }
         const selected = { ...previous, selectedTrackId: 't1' };
 
         try {
-            expect(barrelTrackStore).toBe(definingTrackStore);
-            definingTrackStore.set(selected);
-            expect(barrelTrackStore.value).toBe(selected);
-            expect(barrelTrackStore.getSnapshot()).toBe(selected);
+            trackStore.set(selected);
+            expect(trackStore.value).toBe(selected);
+            expect(trackStore.getSnapshot()).toBe(selected);
 
-            barrelTrackStore.set(previous);
-            expect(definingTrackStore.value).toBe(previous);
-            expect(definingTrackStore.getSnapshot()).toBe(previous);
+            trackStore.set(previous);
+            expect(trackStore.value).toBe(previous);
+            expect(trackStore.getSnapshot()).toBe(previous);
         } finally {
-            definingTrackStore.set(previous);
+            trackStore.set(previous);
         }
     });
 

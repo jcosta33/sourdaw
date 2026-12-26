@@ -61,6 +61,7 @@ export { cancelPendingAudioBufferImport } from './cancelPendingAudioBufferImport
 export { clearCachedAudioBuffers } from './clearCachedAudioBuffers';
 export { clearRuntimeCachedAudioBuffers } from './clearRuntimeCachedAudioBuffers';
 export { ensureCachedAudioBuffersDurable } from './ensureCachedAudioBuffersDurable';
+export { captureCachedAudioBuffersForExport } from './captureCachedAudioBuffersForExport';
 export { exportCachedAudioBuffers } from './exportCachedAudioBuffers';
 export { garbageCollectCachedAudioBuffersByAge } from './garbageCollectCachedAudioBuffersByAge';
 export { garbageCollectCachedAudioBuffersBySize } from './garbageCollectCachedAudioBuffersBySize';
@@ -142,6 +143,7 @@ export { resumeEngine } from './engineAccess/resumeEngine';
 export { waitForDevices } from './engineAccess/waitForDevices';
 export { resetAudioGraph } from './engineAccess/resetAudioGraph';
 export { getMasterAnalyser } from './engineAccess/getMasterAnalyser';
+export { getMasterSpectrumAnalyser } from './engineAccess/getMasterSpectrumAnalyser';
 export { getMasterStereoAnalysers } from './engineAccess/getMasterStereoAnalysers';
 export { getMasterPeakLevel } from './engineAccess/getMasterPeakLevel';
 export { setMasterGainValue } from './engineAccess/setMasterGainValue';
@@ -149,6 +151,7 @@ export { setMasterComparisonTrimDb } from './engineAccess/setMasterComparisonTri
 export { setControlRoomMonitoring } from './engineAccess/setControlRoomMonitoring';
 export { getAudioSampleRate } from './engineAccess/getAudioSampleRate';
 export { getTrackAnalyser } from './engineAccess/getTrackAnalyser';
+export { getTrackSpectrumAnalyser } from './engineAccess/getTrackSpectrumAnalyser';
 export { getDeviceOutputNode } from './engineAccess/getDeviceOutputNode';
 export { getFaustMeterReading } from './engineAccess/getFaustMeterReading';
 export { getBuiltinLufsMeterReading } from './engineAccess/getBuiltinLufsMeterReading';
@@ -228,6 +231,7 @@ export { endExportCancellationScope } from './offlineRender/endExportCancellatio
 export { getAutoDetectedTailSeconds } from './offlineRender/getAutoDetectedTailSeconds';
 export { engineSampleRateOf } from './offlineRender/engineSampleRateOf';
 export { getDeviceChainTailSeconds } from './offlineRender/getDeviceChainTailSeconds';
+export { getFrozenTrackPrintedLatency } from './offlineRender/getFrozenTrackPrintedLatency';
 export { renderOffline } from './renderOffline';
 export { exportStems } from './exportStems';
 export { configureOfflineDeviceParameterLaw } from './configureOfflineDeviceParameterLaw';

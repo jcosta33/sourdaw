@@ -10,7 +10,7 @@ export type ComparedQuality = 'loudness' | 'brightness' | 'width' | 'dynamics';
  * move `crestFactor` up, while `transientDensity` is only held in them and counts transients rather than how
  * hard they land, so crest factor is the metric that follows how hard a hit lands.
  */
-const QUALITY_WORDS: Record<ComparedQuality, readonly string[]> = {
+export const COMPARED_QUALITY_WORDS: Record<ComparedQuality, readonly string[]> = {
     loudness: ['loud', 'louder', 'loudness', 'quiet', 'quieter', 'soft', 'softer', 'volume', 'level'],
     brightness: ['bright', 'brighter', 'brightness', 'dark', 'darker', 'dull', 'duller'],
     width: ['wide', 'wider', 'width', 'narrow', 'narrower'],
@@ -38,7 +38,9 @@ export function readComparedQualityWords(
     const masked = maskTrackReferences(prompt, context, ' ').toLowerCase();
     const raw = prompt.toLowerCase();
     const named = new Map<ComparedQuality, string>();
-    for (const [quality, words] of Object.entries(QUALITY_WORDS) as Array<[ComparedQuality, readonly string[]]>) {
+    for (const [quality, words] of Object.entries(COMPARED_QUALITY_WORDS) as Array<
+        [ComparedQuality, readonly string[]]
+    >) {
         const word = findQualityWord(masked, words) ?? (quotesUnknown ? findQualityWord(raw, words) : null);
         if (word !== null) {
             named.set(quality, word);

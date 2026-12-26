@@ -4167,6 +4167,106 @@ fn a_previously_activated_bus_that_becomes_aux_after_io_changed_must_deactivate(
     );
 }
 
+/// Oversized multi-byte plugin names must not make a layout refusal line
+/// unbounded, and normal-length names must pass through intact. Both
+/// `take_service_change` and `take_layout_refusal_report` share the bound and
+/// preserve the trailing block-handling suffix on valid UTF-8 boundaries.
+#[test]
+fn a_layout_refusal_with_an_oversized_plugin_name_is_bounded() {
+    let trigger_unstoppable_bus_refusal = |plugin_name: &str| {
+        let state = FakeState::with_buses(
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+            vec![FakeBus::main(SpeakerArr::kStereo)],
+        );
+        let instance = Vst3Instance::create(
+            None,
+            &factory_for(&state),
+            Vst3HostContext::new(),
+            &COMBINED_CID,
+            plugin_name,
+        )
+        .expect("the fake plugin instantiates");
+        let mut wrapper = Vst3Wrapper::activated(instance, COMBINED_CID, 48_000.0)
+            .expect("the fake plugin activates");
+        render(&mut wrapper, 1.0, 8);
+
+        let mut still_active_aux = FakeBus::aux(SpeakerArr::kStereo);
+        still_active_aux.active = true;
+        state.buses.lock().expect("bus mutex").outputs =
+            vec![still_active_aux, FakeBus::main(SpeakerArr::kStereo)];
+        state
+            .activate_bus_result
+            .store(kResultFalse, Ordering::Release);
+        state.request_io_changed();
+
+        wrapper
+            .apply_component_restart()
+            .expect_err("refusing to deactivate previously activated bus 0 must fail restart");
+        wrapper
+    };
+
+    let oversized_name = "é".repeat(300);
+    let mut oversized_wrapper = trigger_unstoppable_bus_refusal(&oversized_name);
+    let expected_suffix = "; its blocks pass through unprocessed";
+
+    match oversized_wrapper.take_service_change() {
+        Some(crate::traits::ServiceChange::OutOfService { reason }) => {
+            assert!(
+                reason.len() <= MAX_LAYOUT_REFUSAL_LINE_BYTES,
+                "service change reason length {} exceeds {}",
+                reason.len(),
+                MAX_LAYOUT_REFUSAL_LINE_BYTES
+            );
+            assert!(
+                reason.ends_with(expected_suffix),
+                "service change reason lost its suffix: {reason}"
+            );
+            assert!(
+                reason.contains("..."),
+                "oversized service change reason was not truncated with ellipsis: {reason}"
+            );
+        }
+        other => panic!("expected OutOfService, got {other:?}"),
+    }
+
+    let report = oversized_wrapper
+        .take_layout_refusal_report()
+        .expect("expected a layout refusal report");
+    assert!(
+        report.len() <= MAX_LAYOUT_REFUSAL_LINE_BYTES,
+        "layout refusal report length {} exceeds {}",
+        report.len(),
+        MAX_LAYOUT_REFUSAL_LINE_BYTES
+    );
+    assert!(
+        report.ends_with(expected_suffix),
+        "layout refusal report lost its suffix: {report}"
+    );
+    assert!(
+        report.contains("..."),
+        "oversized layout refusal report was not truncated with ellipsis: {report}"
+    );
+
+    let mut normal_wrapper = trigger_unstoppable_bus_refusal("Fake Plugin");
+    match normal_wrapper.take_service_change() {
+        Some(crate::traits::ServiceChange::OutOfService { reason }) => {
+            assert!(
+                !reason.contains("..."),
+                "normal-length name should not be truncated: {reason}"
+            );
+            assert!(
+                reason.contains("Fake Plugin"),
+                "normal-length name should be preserved: {reason}"
+            );
+            assert!(
+                reason.ends_with(expected_suffix),
+                "normal-length reason should keep its suffix: {reason}"
+            );
+        }
+        other => panic!("expected OutOfService for normal plugin, got {other:?}"),
+    }
+}
+
 /// When a secondary bus fails BOTH `getBusInfo` and `getBusArrangement`, its
 /// channel width is unknown (not confirmed empty), so refusing
 /// `activateBus(..., 0)` must still fail closed with `UnstoppableSecondaryBus`

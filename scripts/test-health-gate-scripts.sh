@@ -180,7 +180,7 @@ chmod +x "$fake_bin/gh"
 
 WORKFLOW_PATH="$repo_root/.github/workflows/health-gates.yml" VALIDATION_WORKFLOW_PATH="$repo_root/.github/workflows/validation.yml" NIGHTLY_PATH="$repo_root/.github/workflows/nightly.yml" REPO_ROOT="$repo_root" TEST_TEMP_ROOT="$temp_root" FAKE_BIN="$fake_bin" node --input-type=module <<'NODE'
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parse } from 'yaml';
 
 // Three files rather than one, and the split is the security boundary rather
@@ -237,9 +237,8 @@ const guestKernelCache = parse(
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
 assertLedgerMeasurementWorkflow(ledgerMeasurement);
-assertSetupPnpmActionCacheFree(
-    parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'))
-);
+const setupPnpmAction = parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'));
+assertSetupPnpmActionCacheFree(setupPnpmAction);
 assertLedgerMeasurementOutsideGate({
     'health-gates.yml': workflow,
     'validation.yml': validationWorkflow,
@@ -403,10 +402,18 @@ expect(
 );
 expect(stepNamed(lint, 'Checkout')?.with === undefined, 'lint checkout must preserve the full input tree');
 const boundaries = validationWorkflow.jobs?.boundaries;
+const boundariesCheckout = stepNamed(boundaries, 'Checkout');
+expect(
+    boundariesCheckout?.['timeout-minutes'] === 5 &&
+        boundariesCheckout?.env?.GIT_HTTP_LOW_SPEED_LIMIT === '1000' &&
+        boundariesCheckout?.env?.GIT_HTTP_LOW_SPEED_TIME === '60',
+    'boundaries checkout must cap step time and configure low-speed HTTP stall limits'
+);
 const prSecrets = validationWorkflow.jobs?.['pr-secrets'];
 const prSecretsTrustedCheckout = stepNamed(prSecrets, 'Checkout trusted scanner');
 const prSecretsTargetCheckout = stepNamed(prSecrets, 'Checkout scan target');
-const prSecretsFetchRun = stepNamed(prSecrets, 'Fetch immutable base SHA')?.run ?? '';
+const prSecretsFetchStep = stepNamed(prSecrets, 'Fetch immutable base SHA');
+const prSecretsFetchRun = prSecretsFetchStep?.run ?? '';
 const prSecretsScanRun = stepNamed(prSecrets, 'Scan pull request diff for secrets')?.run ?? '';
 const prMergeControl = stepNamed(prSecrets, 'Validate PR merge diff secret scanner');
 const prMergeControlRun = prMergeControl?.run ?? '';
@@ -465,8 +472,23 @@ const expectedValidationJobs = [
 const scope = workflow.jobs?.scope;
 const scopePlan = stepNamed(scope, 'Plan affected checks');
 const scopeCheckout = stepNamed(scope, 'Checkout');
-expect(scopeCheckout?.with?.['fetch-depth'] === 0 && scopeCheckout?.with?.['persist-credentials'] === false,
-    'required scope must read complete history without persisting credentials');
+const scopeFetchHistory = stepNamed(scope, 'Fetch planning history');
+const scopeFetchHistoryRun = scopeFetchHistory?.run ?? '';
+expect(scopeCheckout?.with?.['fetch-depth'] === 2 && scopeCheckout?.with?.['persist-credentials'] === false,
+    'required scope must bootstrap depth-2 checkout without persisting credentials');
+expect(
+    scopeFetchHistory?.if === undefined &&
+        scopeFetchHistory?.['continue-on-error'] === undefined &&
+        scopeFetchHistory?.['timeout-minutes'] === 4 &&
+        scopeFetchHistory?.env?.BASE_SHA === '${{ github.event.pull_request.base.sha }}' &&
+        scopeFetchHistory?.env?.HEAD_SHA === '${{ github.event.pull_request.head.sha }}' &&
+        scopeFetchHistoryRun.includes('http.lowSpeedLimit=1000') &&
+        scopeFetchHistoryRun.includes('http.lowSpeedTime=60') &&
+        scopeFetchHistoryRun.includes('--no-tags') &&
+        scopeFetchHistoryRun.includes('--no-recurse-submodules') &&
+        scopeFetchHistoryRun.includes('merge-base'),
+    'required scope must fetch bounded planning history with immutable SHAs and ancestry checks'
+);
 expect(stepNamed(scope, 'Set up Node')?.with?.['node-version'] === '26.13.1',
     'required scope must use pinned Node');
 expect(scopePlan?.id === 'plan' && scopePlan?.run === 'node scripts/prValidationScope.ts plan' &&
@@ -819,13 +841,30 @@ expect(
         prSecretsTargetCheckout?.with?.['persist-credentials'] === false,
     'diff secret scan target must bootstrap only the pinned head without persisting credentials'
 );
+const prSecretsRetryStart = prSecretsFetchRun.indexOf('for attempt in 1 2; do');
+const prSecretsRetryEnd = prSecretsRetryStart === -1 ? -1 : prSecretsFetchRun.indexOf('\n  done', prSecretsRetryStart);
+const prSecretsRetryBody =
+    prSecretsRetryStart !== -1 && prSecretsRetryEnd !== -1
+        ? prSecretsFetchRun.slice(prSecretsRetryStart, prSecretsRetryEnd)
+        : '';
 expect(
-    prSecretsFetchRun.includes('git fetch --no-tags --no-recurse-submodules --unshallow origin "$BASE_SHA" "$HEAD_SHA"') &&
-        prSecretsFetchRun.includes('git fetch --no-tags --no-recurse-submodules origin "$BASE_SHA" "$HEAD_SHA"') &&
+    prSecretsFetchStep?.['timeout-minutes'] === 4 &&
+        prSecretsFetchRun.includes('is_shallow=$(git rev-parse --is-shallow-repository)') &&
+        prSecretsFetchRun.includes(
+            'if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then'
+        ) &&
+        prSecretsRetryBody.includes('is_shallow=$(git rev-parse --is-shallow-repository)') &&
+        prSecretsRetryBody.includes('sleep 5') &&
+        prSecretsFetchRun.includes('for attempt in 1 2; do') &&
+        prSecretsFetchRun.includes('fetch_args=(--no-tags --no-recurse-submodules)') &&
+        prSecretsFetchRun.includes('if [ "$is_shallow" = true ]; then') &&
+        prSecretsFetchRun.includes('fetch_args+=(--unshallow)') &&
+        prSecretsFetchRun.includes('git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"') &&
         prSecretsFetchRun.includes('if [ "$(git rev-parse --is-shallow-repository)" != false ]; then') &&
         prSecretsFetchRun.includes('git cat-file -e "$BASE_SHA^{commit}"') &&
-        prSecretsFetchRun.includes('git cat-file -e "$HEAD_SHA^{commit}"'),
-    'diff secret scan must acquire complete pinned histories and refuse shallow or missing endpoints'
+        prSecretsFetchRun.includes('git cat-file -e "$HEAD_SHA^{commit}"') &&
+        prSecretsFetchRun.includes('git merge-base "$BASE_SHA" "$HEAD_SHA"'),
+    'diff secret scan must verify local completeness, bound retries, and refuse shallow, missing, or unrelated endpoints'
 );
 expect(
     prSecretsScanRun.includes('--log-opts="$BASE_SHA..$HEAD_SHA -m"'),
@@ -1217,6 +1256,63 @@ for (const [file, parsed] of [
                 `${file} job ${id} step ${step?.name ?? '<unnamed>'} must not continue on error, which would report the step green whatever it ran`
             );
         }
+    }
+}
+const compositeActionsDir = `${process.env.REPO_ROOT}/.github/actions`;
+const compositeActions = new Map();
+const visitCompositeActions = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const fullPath = `${dir}/${entry.name}`;
+        const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+            if (entry.name === 'node_modules') {
+                continue;
+            }
+            visitCompositeActions(fullPath, relPath);
+            continue;
+        }
+        if (!entry.isFile() || (entry.name !== 'action.yml' && entry.name !== 'action.yaml')) {
+            continue;
+        }
+        const parsedAction = relPath === 'setup-pnpm/action.yml' ? setupPnpmAction : parse(readFileSync(fullPath, 'utf8'));
+        compositeActions.set(relPath, parsedAction);
+    }
+};
+visitCompositeActions(compositeActionsDir, '');
+const loadedSetupPnpmAction = compositeActions.get('setup-pnpm/action.yml');
+expect(
+    loadedSetupPnpmAction?.runs?.using === 'composite' &&
+        Array.isArray(loadedSetupPnpmAction?.runs?.steps) &&
+        loadedSetupPnpmAction.runs.steps.length > 0,
+    '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
+);
+for (const [key, action] of compositeActions) {
+    const actionLabel = `.github/actions/${key}`;
+    if (action === null || typeof action !== 'object' || Array.isArray(action)) {
+        expect(false, `${actionLabel} must be a mapping`);
+        continue;
+    }
+    if (action.runs === null || typeof action.runs !== 'object' || Array.isArray(action.runs)) {
+        expect(false, `${actionLabel} runs must be a mapping`);
+        continue;
+    }
+    if (key !== 'setup-pnpm/action.yml' && action?.runs?.using !== 'composite' && action?.runs?.steps === undefined) {
+        continue;
+    }
+    if (!Array.isArray(action?.runs?.steps)) {
+        expect(false, `${actionLabel} must define a steps array`);
+        continue;
+    }
+    for (const [index, step] of action.runs.steps.entries()) {
+        if (step === null || typeof step !== 'object' || Array.isArray(step)) {
+            expect(false, `${actionLabel} step ${index} must be a mapping`);
+            continue;
+        }
+        const stepLabel = step.name ?? step.id ?? step.uses ?? '<unnamed>';
+        expect(
+            step['continue-on-error'] === undefined,
+            `${actionLabel} step ${index} (${stepLabel}) must not continue on error, which would report the step green whatever it ran`
+        );
     }
 }
 // The whole-file snapshot closes the class the named pins kept missing one

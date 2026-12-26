@@ -1,9 +1,9 @@
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
+import { LONG_PRESS_MS } from '#/components/daw/useLongPress';
 import { playheadPositionRef } from '#/modules/Transport/stores';
-import { SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
-import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 
 import { adjustmentLayerStore, EFFECT_PRESETS, type AdjustmentEffectType } from '../../../stores/adjustmentLayer';
 import {
@@ -890,9 +890,9 @@ describe('AdjustmentLayerStrip', () => {
                 ...FORCED_EDGE,
                 'focus-visible:ring-inset',
                 'focus-visible:ring-ring',
-                'focus-visible:-outline-offset-2',
-                'forced-colors:focus-visible:outline-2'
+                'focus-visible:-outline-offset-2'
             );
+            expect(findRegionElement()).not.toHaveClass('forced-colors:focus-visible:outline-2');
         });
 
         it('give the whole-song band an edge that forced colours keep', () => {
@@ -908,7 +908,11 @@ describe('AdjustmentLayerStrip', () => {
         const menu = () => within(screen.getByTestId('adjustment-layer-context-menu'));
         const press = (target: Element, clientX: number, pointerType = 'touch') =>
             fireEvent.pointerDown(target, { pointerType, pointerId: 1, clientX, clientY: 10 });
-        const holdLongEnough = () => act(() => vi.advanceTimersByTime(LONG_PRESS_MS));
+        const holdLongEnough = (): void => {
+            act(() => {
+                vi.advanceTimersByTime(LONG_PRESS_MS);
+            });
+        };
 
         beforeEach(() => {
             vi.useFakeTimers();
@@ -1212,7 +1216,7 @@ describe('AdjustmentLayerStrip', () => {
             if (type === 'mousemove') {
                 moves.push(listener as unknown as (e: { clientX: number }) => void);
             } else if (type === 'mouseup') {
-                ups.push(listener);
+                ups.push(listener as unknown as (e: { button: number }) => void);
             }
         }) as typeof window.addEventListener);
         return {

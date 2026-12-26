@@ -1,8 +1,8 @@
 import { constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { canonicalDestination, isCustomLaneId } from './customLanePath.ts';
-import { fail } from './prContract.ts';
+import { containsPath, fail } from './prContract.ts';
 
 type GitCapture = { capture: (command: string, args: string[]) => string };
 
@@ -15,6 +15,47 @@ const OPERATION_MARKERS = [
     ['revert', 'REVERT_HEAD'],
     ['bisect', 'BISECT_LOG'],
 ] as const;
+
+/**
+ * The lane's own state forbids removal: a cadence recheck, never evidence that inspection itself is
+ * unavailable. Plain errors stay inspection failures, so callers classify by kind, not by message.
+ */
+export class LaneSafetyRefusal extends Error {}
+
+/**
+ * Credential file-name globs: shared between git pathspecs and failed-removal ownership hashing.
+ */
+export const CREDENTIAL_GLOBS = [
+    '.env',
+    '.env.*',
+    '*.pem',
+    '*.key',
+    '*.p12',
+    '*.pfx',
+    '*.keystore',
+    '*.jks',
+    'id_rsa*',
+    'id_ed25519*',
+    'id_ecdsa*',
+    '.npmrc',
+    '.netrc',
+    '.pgpass',
+    'credentials*',
+];
+
+function globPattern(glob: string): string {
+    return glob
+        .split('*')
+        .map((literal) => literal.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*');
+}
+
+const CREDENTIAL_NAME = new RegExp(`^(?:${CREDENTIAL_GLOBS.map(globPattern).join('|')})$`, 'i');
+
+/** A credential is never regenerable output, whatever build-product directory it sits under. */
+export function credentialShaped(rawPath: string): boolean {
+    return rawPath.split('/').some((component) => CREDENTIAL_NAME.test(component));
+}
 
 export function folderIsAbsent(path: string): boolean {
     return lstatSync(path, { throwIfNoEntry: false }) === undefined;
@@ -161,7 +202,7 @@ export type LaneIdentity = {
     | { directory?: undefined; administration: AbsentLaneAdministration }
 );
 
-function isValidDirectoryStat(value: unknown): value is DirectoryStat {
+export function isValidDirectoryStat(value: unknown): value is DirectoryStat {
     if (value === null || typeof value !== 'object') {
         return false;
     }
@@ -205,7 +246,7 @@ export function isValidLaneIdentity(value: unknown): value is LaneIdentity {
     );
 }
 
-function sameDirectoryStat(left: DirectoryStat, right: DirectoryStat): boolean {
+export function sameDirectoryStat(left: DirectoryStat, right: DirectoryStat): boolean {
     return left.dev === right.dev && left.ino === right.ino && left.birthtimeMs === right.birthtimeMs;
 }
 
@@ -265,6 +306,31 @@ function operationMarkerPath(path: string, marker: string, shell: GitCapture, pr
     }
     const markerPath = shell.capture('git', ['-C', path, 'rev-parse', '--git-path', marker]);
     return isAbsolute(markerPath) ? markerPath : resolve(path, markerPath);
+}
+
+export function isExpectedReviewLaneName(name: string): boolean {
+    return /^(?:review(?:[-_].*)?|.*[-_]review)$/i.test(name);
+}
+
+/**
+ * Strict lexical containment against an already-canonical primary root. Never resolves symlinks on
+ * `.agents/review-worktrees` or `.agents/worktrees`, so a symlinked root cannot expand deletion authority.
+ */
+export function isCanonicalReviewLanePath(canonicalTarget: string, canonicalRoot: string): boolean {
+    const legacyRoot = join(canonicalRoot, '.agents', 'review-worktrees');
+    if (canonicalTarget !== legacyRoot && containsPath(legacyRoot, canonicalTarget)) {
+        const segments = relative(legacyRoot, canonicalTarget).split(sep).filter(Boolean);
+        return segments.length === 1;
+    }
+    const agentWorktreesRoot = join(canonicalRoot, '.agents', 'worktrees');
+    if (canonicalTarget === agentWorktreesRoot || !containsPath(agentWorktreesRoot, canonicalTarget)) {
+        return false;
+    }
+    const segments = relative(agentWorktreesRoot, canonicalTarget).split(sep).filter(Boolean);
+    if (segments.length === 1) {
+        return isExpectedReviewLaneName(segments[0]!);
+    }
+    return segments.length === 2 && segments[0]?.toLowerCase() === 'review';
 }
 
 export function runningOperation(path: string, shell: GitCapture, primaryRoot: string): string | undefined {

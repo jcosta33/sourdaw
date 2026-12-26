@@ -1,9 +1,9 @@
 import { type ReactElement, useEffect, useRef } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
-import { useThemeRevision } from '../hooks/useThemeRevision';
 import { paintPlayhead } from '../renderers/playheadShape';
 import { readTimelinePalette } from '../renderers/timelinePalette';
 

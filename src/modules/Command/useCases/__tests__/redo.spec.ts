@@ -474,7 +474,7 @@ describe('redo', () => {
 
         await redo();
 
-        expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [concurrent, entry], future: [] });
+        expect(mocks.undoStoreSet).toHaveBeenCalledWith({ past: [entry, concurrent], future: [] });
     });
 
     it('consumes a callback entry that reports it was not applied, keeping past unchanged', async () => {
