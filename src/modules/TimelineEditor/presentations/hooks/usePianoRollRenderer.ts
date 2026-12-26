@@ -144,7 +144,7 @@ type PianoRollRendererCache = {
     sentinels: PianoRollRendererSentinels;
 };
 
-function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
+function usePianoRollRendererCache(deps: RendererDeps, fontRevision: number): PianoRollRendererCache {
     const gridCacheRef = useRef<HTMLCanvasElement | null>(null);
     // String key of the layout params that were used to draw the cached grid.
     const gridCacheKeyRef = useRef('');
@@ -174,6 +174,12 @@ function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
         };
     }, []);
 
+    // The cached grid draws bar numbers, so a font that arrived since it was built must rebuild it.
+    // Declared before the draw loop's effect, so the key is cleared by the time that one repaints.
+    useEffect(() => {
+        gridCacheKeyRef.current = '';
+    }, [fontRevision]);
+
     return {
         cache: { gridCacheRef, gridCacheKeyRef, gridWindowStartRef },
         sentinels: {
@@ -196,15 +202,13 @@ function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
 export const usePianoRollRenderer = (deps: RendererDeps): (() => void) => {
     const themeRevision = useThemeRevision();
     const mirror = usePianoRollRendererMirror(deps, themeRevision);
-    const { cache, sentinels } = usePianoRollRendererCache(deps);
+    const fontRevision = useFontRevision();
+    const { cache, sentinels } = usePianoRollRendererCache(deps, fontRevision);
     // ── Stable draw() ref — updated each rAF tick ───────────────────────
     const drawFnRef = useRef<() => void>(() => {});
     const frameState: PianoRollFrameState = { mirror, cache, sentinels };
-    const fontRevision = useFontRevision();
 
     useEffect(() => {
-        // The cached grid draws bar numbers, so a font that arrived since it was built must rebuild it.
-        cache.gridCacheKeyRef.current = '';
         invalidatePianoRollFrame(frameState);
 
         let rafId = 0;

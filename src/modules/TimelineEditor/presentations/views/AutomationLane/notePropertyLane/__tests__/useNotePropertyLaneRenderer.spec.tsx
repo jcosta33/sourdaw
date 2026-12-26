@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +22,7 @@ const stubFonts = (): EventTarget => {
 };
 
 function LaneHost(): ReactElement {
-    const scrollRef = { current: null as HTMLElement | null };
+    const scrollRef = useRef<HTMLElement | null>(null);
     const refs = useNotePropertyLaneRenderer({
         scrollRef,
         laneNotes: [],
