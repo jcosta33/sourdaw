@@ -692,7 +692,7 @@ function readFolderFiles(directory: MemoryDirectory, prefix = ''): Record<string
 }
 
 describe('project directory save and cold Recent open', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         folder.root = new MemoryDirectory('selected-root');
         folder.bound.clear();
         folder.cached.clear();
@@ -781,6 +781,14 @@ describe('project directory save and cold Recent open', () => {
         localStorage.clear();
         recentProjectsStorage.clear();
         sessionStorage.clear();
+        const { storageSupport } = await import('../../../../repositories/project/storageSupport');
+        for (const record of await storageSupport.listIndexedDbRecords()) {
+            if (typeof record.key !== 'string') {
+                throw new TypeError('Expected a string key in the project IndexedDB store');
+            }
+            await storageSupport.deleteIndexedDb(record.key);
+        }
+        storageSupport.setCachedJson(null);
         return () => {
             if (blobArrayBuffer) {
                 Object.defineProperty(Blob.prototype, 'arrayBuffer', blobArrayBuffer);

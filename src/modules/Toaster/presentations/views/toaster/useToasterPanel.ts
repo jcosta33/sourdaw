@@ -493,6 +493,7 @@ export function useToasterPanel(deviceId: string) {
         ...stores,
         ...ui,
         ...grooveView,
+        canTogglePlay: stores.state.isPlaying || grooveView.isGrooveAvailable,
         ...actions,
         selectedPad,
         capabilities,

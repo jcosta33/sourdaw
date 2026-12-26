@@ -1,14 +1,13 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { capturePortableProjectBundle } from '../../../__tests__/portableBundleTestHelper';
 import { pickFiles } from '../../../useCases/fileDialog';
 import { applyImportedProjectData } from '../../../useCases/projectPersistence/fileIO/applyImportedProjectData';
+import { buildPortableSourdawFile } from '../../../useCases/projectPersistence/helpers/__tests__/buildPortableSourdawFile';
 import { newProject } from '../../../useCases/projectPersistence/newProject';
 import { openProjectDirectoryFromPicker } from '../../../useCases/projectPersistence/openProjectDirectoryFromPicker';
 import { pendingProjectReplacements } from '../../../useCases/projectPersistence/pendingProjectReplacements';
@@ -40,6 +39,11 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // The Don't Save dialog's answer; Cancel unless a case chooses otherwise.
 vi.mock('#/utils/Notification/confirmUser', () => ({
     confirmUser: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioContext: () => ({ createBuffer: vi.fn() }),
 }));
 
 vi.mock('../../../useCases/recentProjects/loadRecentProject', () => ({
@@ -597,62 +601,35 @@ describe('RecentProjectsMenu', () => {
             creation.resolve(false);
         });
 
-        it('does not hand over a file import whose read finishes after the choice', async () => {
-            fillAudioEngineToken();
+        it('does not hand over a file import whose bundle read finishes after the choice', async () => {
             vi.mocked(saveProject).mockResolvedValue(true);
             vi.mocked(applyImportedProjectData).mockResolvedValue(false);
-            const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-            const bundle = await capturePortableProjectBundle({
-                projectId,
-                snapshot: {
-                    version: 2,
-                    meta: {
-                        projectId,
-                        name: 'Imported',
-                        createdAt: 1,
-                        updatedAt: 1,
-                        keyRoot: 0,
-                        scaleName: 'major',
-                        tuning: { name: '12-TET', frequencies: [] },
-                    },
-                    transport: {
-                        tempo: 120,
-                        timeSignatureNumerator: 4,
-                        timeSignatureDenominator: 4,
-                        loopStart: 0,
-                        loopEnd: 16,
-                        isLooping: false,
-                        metronomeEnabled: false,
-                        metronomeVolume: 0.5,
-                        punchInEnabled: false,
-                        punchInBeat: 0,
-                        punchOutBeat: 0,
-                        countInEnabled: false,
-                        countInBars: 1,
-                        preRollEnabled: false,
-                        preRollBars: 1,
-                        masterGain: 1,
-                    },
-                    arrangement: { tracks: [] },
-                    automation: { lanes: [] },
-                    mixer: { master: { gain: 1, pan: 0 }, buses: [] },
-                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
-                    markers: [],
-                    history: { checkpoints: [] },
+            const file = await buildPortableSourdawFile({
+                version: 2,
+                meta: {
+                    projectId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+                    name: 'Imported',
+                    createdAt: 1,
+                    updatedAt: 1,
+                    keyRoot: 0,
+                    scaleName: 'Major',
+                    tuning: { name: '12-TET', frequencies: [] },
                 },
-                audioBuffers: {},
-                missingBufferIds: [],
-                originalMedia: new Map(),
-                unavailableOriginals: [],
-                rootDocumentBytes: null,
+                arrangement: { tracks: [] },
             });
-            const read = Promise.withResolvers<ArrayBuffer>();
-            const file = new File([bundle.bytes], 'song.sourdaw');
-            const held: { bytes?: Uint8Array<ArrayBuffer> } = {};
-            const slice = vi.spyOn(file, 'slice').mockImplementation((start, end, contentType) => {
-                const blob = Blob.prototype.slice.call(file, start, end, contentType);
-                held.bytes = bundle.bytes.slice(start, end);
-                Object.defineProperty(blob, 'arrayBuffer', { value: () => read.promise });
+            const read = Promise.withResolvers<void>();
+            let readingFirstSlice = false;
+            const originalSlice = file.slice.bind(file);
+            const sliceSpy = vi.spyOn(file, 'slice').mockImplementation((...args) => {
+                const blob = originalSlice(...args);
+                if (!readingFirstSlice) {
+                    readingFirstSlice = true;
+                    const originalArrayBuffer = blob.arrayBuffer.bind(blob);
+                    vi.spyOn(blob, 'arrayBuffer').mockImplementation(async () => {
+                        await read.promise;
+                        return originalArrayBuffer();
+                    });
+                }
                 return blob;
             });
             vi.mocked(pickFiles).mockResolvedValue([file]);
@@ -660,13 +637,10 @@ describe('RecentProjectsMenu', () => {
             render(<RecentProjectsMenu />);
             openProjectMenu();
             fireEvent.click(screen.getByRole('menuitem', { name: /Import Project File/i }));
-            await waitFor(() => expect(slice).toHaveBeenCalledOnce());
+            await waitFor(() => expect(sliceSpy).toHaveBeenCalledOnce());
 
             chooseOpenProject();
-            if (!held.bytes) {
-                throw new Error('Expected a held portable project slice');
-            }
-            read.resolve(held.bytes.buffer);
+            read.resolve();
 
             await waitFor(() => expect(mocks.abandonImport).toHaveBeenCalledOnce());
             expect(applyImportedProjectData).not.toHaveBeenCalled();

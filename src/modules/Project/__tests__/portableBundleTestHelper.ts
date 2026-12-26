@@ -7,7 +7,6 @@ import {
 import { type PortableBundleByteSink, type PortableProjectManifest } from '../models/PortableProjectBundle';
 import { parsePortableProjectManifest } from '../models/PortableProjectManifestParser';
 import { type ProjectData } from '../models/ProjectData';
-import { writePortableProjectBundle } from '../repositories/project/portableProjectBundleWriter';
 
 const TEXT_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -75,12 +74,4 @@ export async function captureWrittenPortableBundle(
         () => undefined
     );
     return readPortableBundleBytes(concatBundleChunks(chunks));
-}
-
-export function capturePortableProjectBundle(
-    input: Omit<Parameters<typeof writePortableProjectBundle>[0], 'sink' | 'checkContinue'>
-): Promise<CapturedPortableBundle> {
-    return captureWrittenPortableBundle(async (sink, checkContinue) => {
-        await writePortableProjectBundle({ ...input, sink, checkContinue });
-    });
 }
