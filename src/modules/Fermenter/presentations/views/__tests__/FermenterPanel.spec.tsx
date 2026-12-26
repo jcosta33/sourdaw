@@ -13,13 +13,16 @@ const presetBrowserMock = vi.hoisted(() =>
         ({
             userPatches,
             onLoadPreset,
+            closeKey,
         }: {
             userPatches: Array<{ id: string; name: string; patch?: unknown }>;
             onLoadPreset: (presetId: string) => void;
+            closeKey?: import('react').ReactNode;
         }) => (
             <div data-testid="preset-browser">
                 {JSON.stringify(userPatches)}
                 <input aria-label="Stand-in preset search" />
+                {closeKey}
                 <button type="button" onClick={() => onLoadPreset('fermenter-init')}>
                     Load Init
                 </button>
@@ -938,6 +941,20 @@ describe('FermenterPanel', () => {
             const heading = within(openList()).getByRole('heading', { level: 3, name: 'Preset bench' });
 
             expect(heading).toHaveClass('sr-only');
+        });
+
+        it("draws the panel's own focus ring round the tab panel and the preset list", () => {
+            renderPanel();
+            const ring = [
+                'focus-visible:outline-1',
+                'focus-visible:-outline-offset-1',
+                'focus-visible:outline-ring',
+                'forced-colors:focus-visible:outline-2',
+                'forced-colors:focus-visible:-outline-offset-2',
+            ];
+
+            expect(screen.getByRole('tabpanel')).toHaveClass(...ring);
+            expect(openList()).toHaveClass(...ring);
         });
 
         it('closes from its Close key and returns focus to the Presets key', () => {

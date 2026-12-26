@@ -287,6 +287,16 @@ describe('PresetBrowser', () => {
         });
     });
 
+    it('names the category keys and the tag keys as groups', () => {
+        render(<PresetBrowser {...defaultProps()} />);
+
+        const categories = screen.getByRole('group', { name: 'Categories' });
+        const tags = screen.getByRole('group', { name: 'Tags' });
+
+        expect(within(categories).getByRole('button', { name: 'My Patches' })).toBeInTheDocument();
+        expect(within(tags).getByRole('button', { name: 'acid' })).toBeInTheDocument();
+    });
+
     it('gives filtering and preset controls minimum targets with legible semantic labels', () => {
         render(<PresetBrowser {...defaultProps()} />);
 

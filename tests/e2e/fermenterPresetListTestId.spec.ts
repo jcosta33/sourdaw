@@ -259,6 +259,9 @@ test.describe('Fermenter preset list', () => {
         await expect(search).toBeFocused();
         await page.keyboard.type('reese');
         await expect(bench(page).getByText('1 preset', { exact: true })).toBeVisible();
+        const close = bench(page).getByRole('button', { name: 'Close presets', exact: true });
+        await page.keyboard.press('Tab');
+        await expect(close).toBeFocused();
 
         const row = results(page).getByRole('button', { name: 'Rye Reese', exact: true });
         await tabTo(page, row);
@@ -269,8 +272,13 @@ test.describe('Fermenter preset list', () => {
             fermenter(page).getByRole('group', { name: 'Current patch', exact: true }).locator('[title]').first()
         ).toHaveAttribute('title', 'Rye Reese');
 
-        await page.keyboard.press('Tab');
-        await expect(bench(page).getByRole('button', { name: 'Close presets', exact: true })).toBeFocused();
+        for (let step = 0; step < 100; step += 1) {
+            await page.keyboard.press('Shift+Tab');
+            if (await close.evaluate((element) => element === document.activeElement)) {
+                break;
+            }
+        }
+        await expect(close).toBeFocused();
         await page.keyboard.press('Enter');
         await expect(bench(page)).toBeHidden();
         await expect(presetsKey(page)).toBeFocused();

@@ -80,6 +80,9 @@ import { TransformPad } from './TransformPad';
 
 const USER_PATCHES_QUERY_KEY = ['fermenter', 'user-patches'] as const;
 const EMPTY_USER_PATCHES: ReturnType<typeof loadUserPatches> = [];
+/** A focusable panel's ring, inside its own box, in place of the browser's. */
+const PANEL_FOCUS_CLASS_NAME =
+    'focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2';
 
 export { randomizeFermenterPatch as randomizePatch };
 
@@ -653,7 +656,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 className={cn('@container/inspector min-w-0', tabFillsHeight && 'flex flex-1 flex-col')}
                             >
                                 <div
-                                    className={cn(tabFillsHeight && 'flex flex-1 flex-col')}
+                                    className={cn(PANEL_FOCUS_CLASS_NAME, tabFillsHeight && 'flex flex-1 flex-col')}
                                     role="tabpanel"
                                     id={sectionPanelId}
                                     aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
@@ -681,7 +684,11 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 aria-label="Preset bench"
                                 tabIndex={-1}
                                 hidden={!presetsOpen}
-                                className={cn('relative min-w-0 scroll-my-2', presetsOpen && 'flex flex-1 flex-col')}
+                                className={cn(
+                                    PANEL_FOCUS_CLASS_NAME,
+                                    'relative min-w-0 scroll-my-2',
+                                    presetsOpen && 'flex flex-1 flex-col'
+                                )}
                             >
                                 <h3 className="sr-only">Preset bench</h3>
                                 <PresetBrowser
@@ -690,18 +697,19 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     presets={FERMENTER_PRESETS}
                                     filter={presetList.filter}
                                     onLoadPreset={loadPreset}
+                                    closeKey={
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-panel"
+                                            aria-label="Close presets"
+                                            className="absolute top-0 right-0"
+                                            onClick={closePresets}
+                                        >
+                                            <X aria-hidden="true" className="size-3" />
+                                        </Button>
+                                    }
                                 />
-                                {/* Sits in the search row, but follows the browser so the first Tab reaches search. */}
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-panel"
-                                    aria-label="Close presets"
-                                    className="absolute top-0 right-0"
-                                    onClick={closePresets}
-                                >
-                                    <X aria-hidden="true" className="size-3" />
-                                </Button>
                             </aside>
                         </div>
 
