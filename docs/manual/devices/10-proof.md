@@ -58,17 +58,17 @@ Loading a factory preset can also write **Ceiling**. Selecting a **Target** does
 **Ceiling** ranges from −12.0 to 0.0 dBTP and defaults to −1.0 dBTP. It sets the limiter
 ceiling. Later stages and positive **Output Gain** can raise the final peak above it.
 
-With Proof enabled, **A / dry** compares against the input with the modules, dither and output trim bypassed.
-Input trim still applies. The comparison is latency aligned and gain matched to the last valid
-wet output-minus-input momentary loudness difference. Integrated loudness and LRA pause in dry mode while peak, momentary
-and short-term readings continue. **B / wet** is the default. A/B is not saved with the project.
+With Proof enabled, **A / dry** returns latency-aligned raw input at unity, bypassing input
+and output gain, the modules and dither. Integrated loudness and LRA hold in dry mode while
+peak, momentary and short-term readings continue. **B / wet** is the default. A/B is not
+saved with the project.
 
 **Reset loudness** resets integrated loudness, true peak and LRA. The same reset is available
 in **Metering**. Momentary and short-term readings continue.
 
 ## Macros
 
-The stage switches show **IN** and the inter-stage peak taps. **Exciter** starts off and the other modules start on.
+The **IN** peak meter reads before **Input Gain**. Each stage has an on/off switch and a peak meter after it. **Exciter** starts off and the other modules start on.
 
 **Threshold** shifts the first dynamics band threshold and the other bands with it.
 **Width** moves the **Hi-Mid** and **High** widths together, preserving their offsets. **Sub** and **Low-Mid** stay unchanged. **Drive** moves all four exciter
@@ -202,21 +202,21 @@ order after input trim and before dither and output trim.
 
 ## Meters and readouts
 
-| Readout                           | Shows                                                                             |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| **In** / **Out** (header)         | Input and output momentary LUFS (400 ms)                                          |
-| **Peak**                          | Maximum measured Proof output true peak across A/B since reset                    |
-| **LRA**                           | Loudness range since reset, in LU; held in dry mode                               |
-| **Integrated**                    | Integrated LUFS since reset; held in dry mode                                     |
-| **Correlation**                   | Stereo correlation at the Imager stage; held in A                                 |
-| **Limiter GR**                    | Limiter gain reduction                                                            |
-| **Input** / **Output** (Metering) | The same momentary LUFS pair                                                      |
-| **Short-term**                    | Short-term LUFS (3 s)                                                             |
-| **Loudness History**              | Momentary loudness over time, with integrated loudness and the Target as lines    |
-| **Tonal Balance**                 | This insert’s output spectrum against a target curve                              |
-| **Gain Applied**                  | Output minus input loudness                                                       |
-| **Momentary LUFS**                | Momentary loudness                                                                |
-| **Reported latency**              | Delay the chain is adding, in samples (and ms when above 0). In **Signal Chain**. |
+| Readout                           | Shows                                                                                               |
+| --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **In** / **Out** (header)         | **In** measures before **Input Gain**, **Out** measures Proof’s output (both 400 ms momentary LUFS) |
+| **Peak**                          | Maximum measured Proof output true peak across A/B since reset                                      |
+| **LRA**                           | Loudness range since reset, in LU; held in dry mode                                                 |
+| **Integrated**                    | Integrated LUFS since reset; held in dry mode                                                       |
+| **Correlation**                   | Stereo correlation at the Imager stage; held in A                                                   |
+| **Limiter GR**                    | Limiter gain reduction                                                                              |
+| **Input** / **Output** (Metering) | The same momentary LUFS pair                                                                        |
+| **Short-term**                    | Short-term LUFS (3 s)                                                                               |
+| **Loudness History**              | Momentary loudness over time, with integrated loudness and the Target as lines                      |
+| **Tonal Balance**                 | This insert’s output spectrum against a target curve                                                |
+| **Gain Applied**                  | Momentary output minus input loudness                                                               |
+| **Momentary LUFS**                | Momentary loudness                                                                                  |
+| **Reported latency**              | Delay the chain is adding, in samples (and ms when above 0). In **Signal Chain**.                   |
 
 **Tonal Balance** follows this insert’s output. When the analyser is missing, the overlay reads **Spectrum
 analyser unavailable — showing the target curve only**.
