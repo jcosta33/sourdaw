@@ -12409,20 +12409,6 @@
             "count": 2
         }
     },
-    "src/modules/MIDI/services/transformMidiGlobalTimeState.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "eslint/max-depth": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
-        }
-    },
     "src/modules/MIDI/stores/__tests__/chordTrackStore.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -12782,9 +12768,6 @@
         }
     },
     "src/modules/MIDI/useCases/midiNoteCrud/prepareMidiGlobalTimeTransaction.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }
