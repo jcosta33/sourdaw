@@ -6,6 +6,7 @@ import { createCreativeInterpretationToolSchema } from '../../models/CreativeInt
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
+import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { buildPlanningSystemPrompt } from '../../transformers/buildPlanningSystemPrompt';
 import { getArticulationTransferPromptScope } from '../agentReference/getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from '../agentReference/getBackingVocalPlatePromptScope';
@@ -16,7 +17,6 @@ import { getDrumRoutingPromptScope } from '../agentReference/getDrumRoutingPromp
 import { getMidiOverlapTransformPromptScope } from '../agentReference/getMidiOverlapTransformPromptScope';
 import { getSharedVocalFxBusesPromptScope } from '../agentReference/getSharedVocalFxBusesPromptScope';
 import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
-import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { getSyncopatedArpeggioPromptScope } from '../agentReference/getSyncopatedArpeggioPromptScope';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import {

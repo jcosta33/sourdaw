@@ -35,7 +35,7 @@ function attachBriefPerceptualConstraints(result: IntentResult, plan: BriefPlan)
     }
 }
 
-export function createBriefReadingsResult(input: BriefResultInput): IntentResult {
+function createBriefReadingsResult(input: BriefResultInput): IntentResult {
     const { run, plan, creativeAuthorityFields } = input;
     const { prompt, context } = run.input;
     const { providerProposal } = plan;
@@ -78,7 +78,7 @@ export function createBriefReadingsResult(input: BriefResultInput): IntentResult
     return result;
 }
 
-export async function createBriefVibeResult(input: BriefResultInput): Promise<IntentResult> {
+async function createBriefVibeResult(input: BriefResultInput): Promise<IntentResult> {
     const { run, plan, creativeAuthorityFields } = input;
     const { prompt, context, projectRevision, streamIdentity, signal, onMeasurementAttempt, onVibeRunProgress } =
         run.input;
@@ -110,3 +110,5 @@ export async function createBriefVibeResult(input: BriefResultInput): Promise<In
     attachBriefPerceptualConstraints(result, plan);
     return { ...result, ...vibeRun };
 }
+
+export const briefPlanningResults = { createBriefReadingsResult, createBriefVibeResult };

@@ -23,7 +23,7 @@ import { readBriefMixIntent } from '../readBriefMixIntent';
 import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
 import { withProtectedTargets } from '../withProtectedTargets';
 
-import { type BriefPlan, createBriefReadingsResult, createBriefVibeResult } from './createBriefPlanningResults';
+import { type BriefPlan, briefPlanningResults } from './createBriefPlanningResults';
 import { promptPlanningResults } from './promptPlanningResults';
 
 import type { ApplicationOwnedToolLoopOutcome } from '../applicationOwnedToolLoop';
@@ -534,9 +534,9 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
         readings,
     };
     if (readings.length > 0) {
-        return createBriefReadingsResult({ ...input, plan });
+        return briefPlanningResults.createBriefReadingsResult({ ...input, plan });
     }
-    return createBriefVibeResult({ ...input, plan });
+    return briefPlanningResults.createBriefVibeResult({ ...input, plan });
 }
 
 export async function resolvePromptPlanning(
