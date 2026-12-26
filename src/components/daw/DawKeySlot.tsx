@@ -77,7 +77,7 @@ function layoutClassName({
 }: {
     inColumns: boolean;
     fullWidth: boolean;
-    keepKeyWidths: boolean;
+    keepKeyWidths: true | undefined;
     size: 'panel' | undefined;
 }): string {
     if (inColumns) {
@@ -99,7 +99,7 @@ function lineClassName({
     size,
 }: {
     outlined: boolean;
-    keepKeyWidths: boolean;
+    keepKeyWidths: true | undefined;
     size: 'panel' | undefined;
 }): string | undefined {
     if (keepKeyWidths) {
@@ -116,7 +116,7 @@ function lineClassName({
 export const DawKeySlot = ({
     fullWidth = false,
     outlined = true,
-    keepKeyWidths = false,
+    keepKeyWidths,
     size,
     columns,
     ...props
