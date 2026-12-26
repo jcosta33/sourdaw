@@ -3,6 +3,7 @@ import { Music2 } from 'lucide-react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { NavCard, EffectItem, UnimplementedBadge, SoonBadge } from '../effectsTabHelpers';
 
@@ -82,6 +83,13 @@ describe('effectsTabHelpers components', () => {
                 <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
             );
             expect(screen.getByRole('button').className).toContain(FOCUS_ROW_CLASS_NAME);
+        });
+
+        it('keeps a visible edge in forced colours, since the recessed row has no border', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button').className).toContain(FORCED_EDGE_CLASS_NAME);
         });
 
         it('names the card by its label and count', () => {
