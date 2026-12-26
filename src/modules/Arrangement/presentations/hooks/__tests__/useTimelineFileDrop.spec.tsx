@@ -127,6 +127,7 @@ vi.mock('../../../useCases/device/executeAddDeviceAction', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -1413,7 +1414,10 @@ describe('useTimelineFileDrop', () => {
 
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('gone-lease');
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('gone-buffer');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'gone-buffer',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.trackStoreValue.value.tracks[0]?.clips).toEqual([{ id: 'successor-clip' }]);
     });
 
@@ -1589,10 +1593,43 @@ describe('useTimelineFileDrop', () => {
         expect(mocks.getAssetTransfer).toHaveBeenCalledTimes(1);
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('lease-stale');
         expect(transfer.promoteStagedAsset).not.toHaveBeenCalled();
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('audio-stale');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-stale',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(projectEpoch.latest()?.isCurrent()).toBe(false);
         expect(projectEpoch.currentAuthority().isCurrent()).toBe(true);
+    });
+
+    it('cancels an ordinary audio import when the project changes while decoding', async () => {
+        const file = new File(['audio'], 'superseded.wav', { type: 'audio/wav' });
+        const transfer = {
+            stageLocalAsset: vi.fn(),
+            releaseStagedAsset: vi.fn(),
+            promoteStagedAsset: vi.fn(),
+        };
+        mocks.getAssetTransfer.mockReturnValue(transfer);
+        mocks.decodeAudioFile.mockImplementationOnce(async () => {
+            projectEpoch.advance();
+            return decodedAudio('audio-superseded-during-decode', 1);
+        });
+        const { result } = renderHook(() => useTimelineFileDrop({ getCanvasCoords, getBeatFromX }));
+
+        await act(async () => {
+            await result.current.handleFileDrop({
+                preventDefault: vi.fn(),
+                dataTransfer: { getData: () => '', files: [file] },
+            } as any);
+        });
+
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-superseded-during-decode',
+            expect.objectContaining({ duration: 1 })
+        );
+        expect(transfer.stageLocalAsset).not.toHaveBeenCalled();
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     function prepareRawLibraryDrop() {
@@ -1772,7 +1809,10 @@ describe('useTimelineFileDrop', () => {
         const collaboration = await vi.importActual<typeof import('#/modules/Collaboration/useCases')>(
             '#/modules/Collaboration/useCases'
         );
-        collaboration.configureCollaborationAssetOwner({
+        const collaborationPorts = await vi.importActual<typeof import('#/modules/Collaboration/ports')>(
+            '#/modules/Collaboration/ports'
+        );
+        collaborationPorts.configureCollaborationAssetOwner({
             captureOwnerId: () => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
         });
         const transfer = collaboration.getAssetTransfer();

@@ -338,6 +338,14 @@ describe('scheduleDrumVoice — kick pitch sweep', () => {
     });
 });
 
+function sampleWaveShaper(curve: Float32Array, input: number): number {
+    const pos = ((input + 1) / 2) * (curve.length - 1);
+    const lowIndex = Math.floor(pos);
+    const highIndex = Math.min(curve.length - 1, lowIndex + 1);
+    const frac = pos - lowIndex;
+    return curve[lowIndex]! * (1 - frac) + curve[highIndex]! * frac;
+}
+
 describe('scheduleDrumVoice — kick WaveShaper curve', () => {
     it('creates a 256-sample distortion curve with 2x oversampling', () => {
         const rec = makeFakeContext();
@@ -345,6 +353,29 @@ describe('scheduleDrumVoice — kick WaveShaper curve', () => {
         expect(rec.shapers.length).toBe(1);
         expect(rec.shapers[0]!.curve!.length).toBe(256);
         expect(rec.shapers[0]!.oversample).toBe('2x');
+    });
+
+    it('is exactly odd-symmetric and maps silence to zero', () => {
+        const rec = makeFakeContext();
+        scheduleDrumVoice(rec.ctx, DEST, 'kick', 0, 100);
+        const curve = rec.shapers[0]!.curve!;
+        const lastIndex = curve.length - 1;
+
+        expect(sampleWaveShaper(curve, 0)).toBe(0);
+        expect(curve[0]).toBe(-1);
+        expect(curve[lastIndex]).toBe(1);
+        expect(curve[0]).toBe(-curve[lastIndex]!);
+
+        let firstMismatch: { index: number; left: number; right: number } | null = null;
+        for (let i = 0; i < curve.length / 2; i++) {
+            const left = curve[i]!;
+            const right = curve[lastIndex - i]!;
+            if (left !== -right) {
+                firstMismatch = { index: i, left, right };
+                break;
+            }
+        }
+        expect(firstMismatch).toBeNull();
     });
 });
 

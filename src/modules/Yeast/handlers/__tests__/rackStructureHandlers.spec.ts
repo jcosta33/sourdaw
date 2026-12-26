@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     commitProjection: vi.fn(),
     readGrooveAssignments: vi.fn(),
     restoreGrooveAssignments: vi.fn(),
+    projectDeviceIds: { value: [] as string[] },
 }));
 vi.mock('../../stores/yeastStore', () => ({
     yeastStore: {
@@ -28,8 +29,17 @@ vi.mock('../../stores/yeastStore', () => ({
         }),
     },
     setActiveYeastDevice: vi.fn(),
+    // By default no Yeast device is in the project: every action edits the store's rack, unbound.
+    // A test that replays recorded history names one with `useOneYeastDevice`, whose rack is the store's.
+    // A fresh add resolves only to a project device, so the first project device is the active one.
+    getActiveYeastDeviceId: () => mocks.projectDeviceIds.value[0] ?? null,
+    nonActiveYeastDeviceId: () => null,
+    yeastDeviceIdsInProjectOrder: () => mocks.projectDeviceIds.value,
     // The real commitYeastProjection's groove reconcile reads the rack union.
     readAllYeastRacks: () => [mocks.storeValue.value ?? { processors: [], uiLevel: 1 }],
+    // No device racks are stored, so no deleted device left a rack behind.
+    readAllYeastRackEntries: () => [],
+    LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 // Full stub rather than a spread: importing the real engine module spins up
 // worker machinery that pushes this one pin against the default test timeout.
@@ -60,6 +70,10 @@ vi.mock('../../useCases/restoreYeastGrooveAssignments', () => ({
 
 function seedRack(processors: YeastProcessorInfo[]): void {
     mocks.storeValue.value = { processors, uiLevel: 3 };
+}
+
+function useOneYeastDevice(): void {
+    mocks.projectDeviceIds.value = ['yeast-1'];
 }
 
 function rack(): YeastProcessorInfo[] {
@@ -96,12 +110,14 @@ const invalidCapturedAddCases: Array<
 describe('handleAddYeastProcessor', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.projectDeviceIds.value = [];
         undoHistoryStore.set({ past: [], future: [] });
         setActiveYeastDevice(null);
     });
 
     it('adds through the use case with the payload id', () => {
         seedRack(rack());
+        useOneYeastDevice();
 
         const result = handleAddYeastProcessor.execute({
             type: 'addYeastProcessor',
@@ -109,7 +125,7 @@ describe('handleAddYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.addUseCase).toHaveBeenCalledWith('chord', 'chord-9', 'Chord');
+        expect(mocks.addUseCase).toHaveBeenCalledWith('yeast-1', 'chord', { processorId: 'chord-9', name: 'Chord' });
     });
 
     it('conflicts when the materialized id is already taken', () => {
@@ -184,6 +200,7 @@ describe('handleAddYeastProcessor', () => {
     });
 
     it('rejects a capture retired after description before a write', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const action = newArpAction();
         const inverseAction = oldArpInverse(2);
@@ -214,6 +231,7 @@ describe('handleAddYeastProcessor', () => {
 
     it('describes a remove inverse naming the processor it will create', () => {
         seedRack(rack());
+        useOneYeastDevice();
 
         const described = handleAddYeastProcessor.describe({
             type: 'addYeastProcessor',
@@ -226,12 +244,14 @@ describe('handleAddYeastProcessor', () => {
                 processorId: 'chord-9',
                 expectedProcessor: { id: 'chord-9', type: 'chord', name: 'Chord', bypassed: false, params: {} },
                 expectedIndex: 2,
+                deviceId: 'yeast-1',
             },
         });
     });
 
     it('re-inserts a removed processor at its old index on the restore leg', () => {
-        seedRack([{ ...rack()[0]! }]);
+        useOneYeastDevice();
+        seedRack([rack()[0]!]);
         const restored = rack()[1]!;
 
         const result = handleAddYeastProcessor.execute({
@@ -281,6 +301,7 @@ describe('handleAddYeastProcessor', () => {
         const { handleRemoveYeastProcessor: realRemove } = await import('../removeYeastProcessor');
 
         seedRack([]);
+        useOneYeastDevice();
         const payload = { processorId: 'arp-9', type: 'arpeggiator' as const, name: 'Custom Calliope' };
         const described = realAdd.describe({ type: 'addYeastProcessor', payload });
         expect(described.inverseAction?.type).toBe('removeYeastProcessor');
@@ -311,15 +332,59 @@ describe('handleAddYeastProcessor', () => {
         expect(handleAddYeastProcessor.undoable).toBe(true);
         expect(handleAddYeastProcessor.canReportConflict).toBe(true);
     });
+
+    it('defers live runtime projection during isolated-preview for add and restore', async () => {
+        seedRack(rack());
+        useOneYeastDevice();
+        const addAction: Extract<AppAction, { type: 'addYeastProcessor' }> = {
+            type: 'addYeastProcessor',
+            payload: { processorId: 'chord-9', type: 'chord', name: 'Chord' },
+        };
+
+        await handleAddYeastProcessor.execute(addAction, {
+            actions: [addAction],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(mocks.addUseCase).toHaveBeenCalledWith('yeast-1', 'chord', {
+            processorId: 'chord-9',
+            name: 'Chord',
+            deferRuntime: true,
+        });
+
+        vi.clearAllMocks();
+        seedRack([rack()[0]!]);
+        const restored = rack()[1]!;
+        const restoreAction: Extract<AppAction, { type: 'addYeastProcessor' }> = {
+            type: 'addYeastProcessor',
+            payload: {
+                processorId: restored.id,
+                type: restored.type,
+                name: restored.name,
+                restore: { processor: restored, atIndex: 1 },
+            },
+        };
+
+        await handleAddYeastProcessor.execute(restoreAction, {
+            actions: [restoreAction],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(mocks.commitProjection).toHaveBeenCalledWith([rack()[0]!, restored], { deferRuntime: true });
+    });
 });
 
 describe('handleRemoveYeastProcessor', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.projectDeviceIds.value = [];
         mocks.readGrooveAssignments.mockReturnValue([]);
     });
 
     it('removes through the use case when the snapshot still matches', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const result = handleRemoveYeastProcessor.execute({
@@ -328,7 +393,7 @@ describe('handleRemoveYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.removeUseCase).toHaveBeenCalledWith('filter-1');
+        expect(mocks.removeUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1');
     });
 
     it('refuses when the processor was edited since the snapshot', () => {
@@ -348,6 +413,7 @@ describe('handleRemoveYeastProcessor', () => {
     });
 
     it('describes an addYeastProcessor restore inverse captured pre-write', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const described = handleRemoveYeastProcessor.describe({
@@ -362,15 +428,17 @@ describe('handleRemoveYeastProcessor', () => {
                 type: 'filter',
                 name: 'Filter',
                 restore: { processor: rack()[1]!, atIndex: 1, grooveAssignments: [] },
+                deviceId: 'yeast-1',
             },
         });
         expect(described.redoAction).toEqual({
             type: 'removeYeastProcessor',
-            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1, deviceId: 'yeast-1' },
         });
     });
 
     it('carries the processor groove assignments in the restore inverse (#4124)', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const assignment = {
             consumerType: 'yeast-processor' as const,
@@ -394,7 +462,8 @@ describe('handleRemoveYeastProcessor', () => {
     });
 
     it('re-binds the captured groove assignments on the restore leg (#4124)', () => {
-        seedRack([{ ...rack()[0]! }]);
+        useOneYeastDevice();
+        seedRack([rack()[0]!]);
         const restored = rack()[1]!;
         const assignment = {
             consumerType: 'yeast-processor' as const,
@@ -418,20 +487,90 @@ describe('handleRemoveYeastProcessor', () => {
         expect(mocks.restoreGrooveAssignments).toHaveBeenCalledWith([assignment]);
     });
 
-    it('is a noop when the processor is already gone', () => {
+    it('refuses the restore leg of a legacy remove naming no device when the project has no Yeast device', () => {
+        seedRack([rack()[0]!]);
+        const restored = rack()[1]!;
+
+        const result = handleAddYeastProcessor.execute({
+            type: 'addYeastProcessor',
+            payload: {
+                processorId: restored.id,
+                type: restored.type,
+                name: restored.name,
+                restore: { processor: restored, atIndex: 1, grooveAssignments: [] },
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.commitProjection).not.toHaveBeenCalled();
+        expect(mocks.restoreGrooveAssignments).not.toHaveBeenCalled();
+    });
+
+    it('is a noop when the processor is already gone from the rack it names', () => {
         seedRack([]);
+        useOneYeastDevice();
 
         expect(
             handleRemoveYeastProcessor.isNoop?.({
                 type: 'removeYeastProcessor',
-                payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+                payload: {
+                    processorId: 'filter-1',
+                    expectedProcessor: rack()[1]!,
+                    expectedIndex: 1,
+                    deviceId: 'yeast-1',
+                },
             })
         ).toBe(true);
+    });
+
+    it('refuses rather than skips a remove naming no device whose processor no rack holds', () => {
+        seedRack([]);
+        const action = {
+            type: 'removeYeastProcessor' as const,
+            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+        };
+
+        expect(handleRemoveYeastProcessor.isNoop?.(action)).toBe(false);
+        expect(handleRemoveYeastProcessor.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+    });
+
+    it('validates a removal on a named device only while the live processor matches the expected one', () => {
+        seedRack(rack());
+        useOneYeastDevice();
+        const removalExpecting = (
+            expectedProcessor: YeastProcessorInfo
+        ): Extract<AppAction, { type: 'removeYeastProcessor' }> => ({
+            type: 'removeYeastProcessor',
+            payload: { processorId: 'filter-1', expectedProcessor, expectedIndex: 1, deviceId: 'yeast-1' },
+        });
+        const matching = removalExpecting(rack()[1]!);
+        const stale = removalExpecting({ ...rack()[1]!, params: { gate: 0.2 } });
+
+        expect(handleRemoveYeastProcessor.validate?.(matching, { actions: [matching], actionIndex: 0 })).toBe(true);
+        expect(handleRemoveYeastProcessor.validate?.(stale, { actions: [stale], actionIndex: 0 })).toBe(false);
     });
 
     it('is undoable and declares conflict capability', () => {
         expect(handleRemoveYeastProcessor.undoable).toBe(true);
         expect(handleRemoveYeastProcessor.canReportConflict).toBe(true);
+    });
+
+    it('defers live runtime projection during isolated-preview', () => {
+        useOneYeastDevice();
+        seedRack(rack());
+        const action: Extract<AppAction, { type: 'removeYeastProcessor' }> = {
+            type: 'removeYeastProcessor',
+            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+        };
+
+        const result = handleRemoveYeastProcessor.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.removeUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', { deferRuntime: true });
     });
 });
 
@@ -441,6 +580,7 @@ describe('handleReorderYeastProcessor', () => {
     });
 
     it('moves through the use case when the id sequence matches', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const result = handleReorderYeastProcessor.execute({
@@ -449,7 +589,7 @@ describe('handleReorderYeastProcessor', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.reorderUseCase).toHaveBeenCalledWith(0, 1);
+        expect(mocks.reorderUseCase).toHaveBeenCalledWith('yeast-1', 0, 1);
     });
 
     it('refuses when the rack sequence diverged', () => {
@@ -464,7 +604,24 @@ describe('handleReorderYeastProcessor', () => {
         expect(mocks.reorderUseCase).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['one past the last slot', 2],
+        ['before the first slot', -1],
+    ])('refuses a move to %s although the id sequence matches', (_name, toIndex) => {
+        useOneYeastDevice();
+        seedRack(rack());
+
+        const result = handleReorderYeastProcessor.execute({
+            type: 'reorderYeastProcessor',
+            payload: { processorId: 'arp-1', toIndex, expectedOrder: ['arp-1', 'filter-1'] },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.reorderUseCase).not.toHaveBeenCalled();
+    });
+
     it('describes a self-inverse guarded on the post-move sequence', () => {
+        useOneYeastDevice();
         seedRack(rack());
 
         const described = handleReorderYeastProcessor.describe({
@@ -474,15 +631,16 @@ describe('handleReorderYeastProcessor', () => {
 
         expect(described.inverseAction).toEqual({
             type: 'reorderYeastProcessor',
-            payload: { processorId: 'arp-1', toIndex: 0, expectedOrder: ['filter-1', 'arp-1'] },
+            payload: { processorId: 'arp-1', toIndex: 0, expectedOrder: ['filter-1', 'arp-1'], deviceId: 'yeast-1' },
         });
         expect(described.redoAction).toEqual({
             type: 'reorderYeastProcessor',
-            payload: { processorId: 'arp-1', toIndex: 1, expectedOrder: ['arp-1', 'filter-1'] },
+            payload: { processorId: 'arp-1', toIndex: 1, expectedOrder: ['arp-1', 'filter-1'], deviceId: 'yeast-1' },
         });
     });
 
     it('validates against prior reorder siblings in the batch', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const context = {
             actions: [
@@ -517,6 +675,7 @@ describe('handleReorderYeastProcessor', () => {
     });
 
     it('refuses at validate a destination outside the rack or a processor it lacks, and admits a valid move', () => {
+        useOneYeastDevice();
         seedRack(rack());
         const context = { actions: [], actionIndex: 0 };
         const validateMove = (processorId: string, toIndex: number): boolean | undefined =>
@@ -539,5 +698,23 @@ describe('handleReorderYeastProcessor', () => {
     it('is undoable and declares conflict capability', () => {
         expect(handleReorderYeastProcessor.undoable).toBe(true);
         expect(handleReorderYeastProcessor.canReportConflict).toBe(true);
+    });
+
+    it('defers live runtime projection during isolated-preview', () => {
+        useOneYeastDevice();
+        seedRack(rack());
+        const action: Extract<AppAction, { type: 'reorderYeastProcessor' }> = {
+            type: 'reorderYeastProcessor',
+            payload: { processorId: 'arp-1', toIndex: 1, expectedOrder: ['arp-1', 'filter-1'] },
+        };
+
+        const result = handleReorderYeastProcessor.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.reorderUseCase).toHaveBeenCalledWith('yeast-1', 0, 1, { deferRuntime: true });
     });
 });

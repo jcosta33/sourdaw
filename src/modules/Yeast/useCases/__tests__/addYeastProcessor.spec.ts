@@ -17,7 +17,9 @@ describe('addYeastProcessor', () => {
         'forwards cleanup=%s from the owning projection commit without losing the added identity',
         (changed) => {
             commit.mockReturnValue(changed);
-            expect(addYeastProcessor('arpeggiator', 'added-arp', 'Custom arp')).toBe(changed);
+            expect(addYeastProcessor(null, 'arpeggiator', { processorId: 'added-arp', name: 'Custom arp' })).toBe(
+                changed
+            );
             expect(commit).toHaveBeenCalledExactlyOnceWith([
                 {
                     id: 'added-arp',
@@ -33,12 +35,12 @@ describe('addYeastProcessor', () => {
 
     it('replays an owner-recorded empty initial map without changing non-Arpeggiator creation', () => {
         commit.mockReturnValue(false);
-        addYeastProcessor('arpeggiator', 'old-arp', 'Old arp', {});
+        addYeastProcessor(null, 'arpeggiator', { processorId: 'old-arp', name: 'Old arp', recordedInitialParams: {} });
         expect(commit).toHaveBeenLastCalledWith([
             { id: 'old-arp', type: 'arpeggiator', name: 'Old arp', bypassed: false, params: {} },
         ]);
 
-        addYeastProcessor('chord', 'new-chord', 'Chord');
+        addYeastProcessor(null, 'chord', { processorId: 'new-chord', name: 'Chord' });
         expect(commit).toHaveBeenLastCalledWith([
             { id: 'new-chord', type: 'chord', name: 'Chord', bypassed: false, params: {} },
         ]);

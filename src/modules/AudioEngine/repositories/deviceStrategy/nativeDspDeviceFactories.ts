@@ -32,6 +32,8 @@ export type NativeDspNode = {
     setParam?: (name: string, value: number) => void;
     acceptsScheduledParam?: (name: string) => boolean;
     scheduleParam?: (name: string, segments: readonly OfflineAutomationSegment[]) => void;
+    /** An AudioParam this node's engine reads from its a-rate parameter array. */
+    offlineAutomationParam?: (name: string) => AudioParam | null;
     setBypass?: (bypassed: boolean) => void;
     noteOn?: (request: DeviceNoteOnRequest) => void;
     noteOff?: (request: DeviceNoteOffRequest) => void;
@@ -44,6 +46,8 @@ export type NativeDspNode = {
     ready: Promise<Record<string, unknown>>;
     runtimeFailure?: Promise<never>;
     runtimeHealthCheck?: () => Promise<void>;
+    /** Posts an offline neural patch through the node's own target and sequence before setup completes. */
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     /** Consumes captured setup before the constructed strategy can admit rendering. */
     completeOfflineSetup?: () => Promise<void>;
     /** Set by every latent device: its engine's latency in frames after every parameter already posted. */

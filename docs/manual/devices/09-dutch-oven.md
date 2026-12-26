@@ -51,7 +51,7 @@ other way round, because a greyed control needs a page to look it up on:
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | **Plate**              | Nothing on the knobs. **Decay EQ** is silent while **Freeze** is on, and at **Decay** 0.999.                               |
 | **FDN 8** / **FDN 16** | Rate, Diffuse, Freeze, Shimmer (and Amount and Pitch), Gravity, the saturation curve, Density                              |
-| **Spring**             | Pre, Rate, Freeze, Shimmer, Gravity, Saturation, the saturation curve, Density, E/L                                        |
+| **Spring**             | Rate, Freeze, Shimmer, Gravity, Saturation, the saturation curve, Density, E/L                                             |
 | **Reverse**            | Damp, Pre, Rate, Depth, Diffuse, Width, Freeze, Shimmer, Gravity, Saturation, the saturation curve, Density, E/L, Decay EQ |
 
 On **FDN 8** and **FDN 16**, the **Saturation** switch still works; only the **Tanh / Cheby / Clip**
@@ -110,11 +110,10 @@ values appear as tiles in the **Reverb stage** header.
 | **Size**  | 0 to 100%   | 75%     | How large the space reads. On **Plate**, this spaces the early reflections; the tank delays stay put. On **Reverse**, this is the build-up length, from 0.5 s to 3.0 s.                                                                                                                                                                                     |
 | **Decay** | 0 to 0.999  | 0.500   | How long the tail lasts on **Plate**, **Spring**, **FDN 8**, and **FDN 16**. **Plate** and **Spring** show the coefficient. **FDN 8** and **FDN 16** show seconds (~1.7 s at the default, up to ~29.8 s at the top). **Spring** stops the knob at 0.95. On **Reverse**, Decay is the level of the reversed grain, not its duration; the knob stops at 0.99. |
 | **Mix**   | 0 to 100%   | 30%     | Wet against dry.                                                                                                                                                                                                                                                                                                                                            |
-| **Pre**   | 0 to 500 ms | 15 ms   | Delay before the reverb. Grey on **Spring** and **Reverse**.                                                                                                                                                                                                                                                                                                |
+| **Pre**   | 0 to 500 ms | 15 ms   | Delays the start of the reverb, including on **Spring**. Grey on **Reverse**.                                                                                                                                                                                                                                                                               |
 
-On a new **Plate**, **Size** already reads 75%, but the early reflections are still the 50% room
-until Size is written — moving the knob away and back, or writing 75% from an automation lane,
-changes the sound.
+On **Plate**, the early-reflection spacing starts at the default **Size** of 75%. Resetting the
+device restores that spacing.
 
 ## Tone
 
@@ -172,9 +171,8 @@ curve chips appear here when the matching switch is on.
 | **Saturation**          | On / Off               | Off        | Saturator in the reverb loop. Grey on **Spring** and **Reverse**. Live on **Plate** and on **FDN 8** / **FDN 16**. |
 | **Tanh · Cheby · Clip** | those three            | **Tanh**   | Curve. Shown while **Saturation** is on. Live on **Plate** only.                                                   |
 
-On **Plate**, turning **Freeze** on also silences shimmer in the tank. The **Shimmer** chip can
-stay lit. Turning **Freeze** off does not bring shimmer back until you click **Shimmer** off and
-on again.
+On **Plate**, **Freeze** silences shimmer in the tank while keeping the **Shimmer** setting.
+If **Shimmer** is on, it resumes automatically when you turn **Freeze** off.
 
 ## Meters and readouts
 

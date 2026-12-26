@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isPlaywrightCollected, isVitestCollected, specFilePattern } from '../vitestCollectionPatterns';
+import { isPlaywrightCollected, specFilePattern } from '../vitestCollectionPatterns';
 
 describe('runner-specific collection case semantics', () => {
     it('admits Playwright filename case variants while keeping Vitest case-sensitive', () => {
@@ -9,7 +9,6 @@ describe('runner-specific collection case semantics', () => {
         expect(isPlaywrightCollected('tests/e2e/nested/FIFTH.Spec.MJS')).toBe(false);
         expect(isPlaywrightCollected('tests/e2e/nested/fifth.Spec.mjs')).toBe(true);
         expect(specFilePattern.test(upper)).toBe(false);
-        expect(isVitestCollected('src/fourth.TEST.ts')).toBe(false);
     });
 
     it('applies Playwright glob ignore case-insensitively', () => {

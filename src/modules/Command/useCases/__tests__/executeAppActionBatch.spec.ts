@@ -17,7 +17,12 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { doesProductionBriefAllowActionBatch, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
-import { type ActionHandler, type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import {
+    type ActionHandler,
+    type AppAction,
+    type HandlerNoopContext,
+    type HandlerValidationContext,
+} from '#/utils/handlerContract';
 
 import {
     fillCommandDeviceVersionsPort,
@@ -109,6 +114,7 @@ function createHandler<Action extends AppAction>(input: {
     materializeCommandArguments?: ActionHandler<Action>['materializeCommandArguments'];
     materializeCommandArgumentsAt?: ActionHandler<Action>['materializeCommandArgumentsAt'];
     validate?: ActionHandler<Action>['validate'];
+    compensationRefusalReason?: ActionHandler<Action>['compensationRefusalReason'];
     requiresAbortCompensation?: boolean;
     undoable?: boolean;
 }): ActionHandler<Action> {
@@ -121,6 +127,7 @@ function createHandler<Action extends AppAction>(input: {
         materializeCommandArguments: input.materializeCommandArguments,
         materializeCommandArgumentsAt: input.materializeCommandArgumentsAt,
         validate: input.validate ?? (() => true),
+        compensationRefusalReason: input.compensationRefusalReason,
         requiresAbortCompensation: input.requiresAbortCompensation,
         undoable: input.undoable ?? true,
     };
@@ -466,6 +473,34 @@ describe('executeAppActionBatch', () => {
             actions: [],
         });
         expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('passes hasCommandEnvelope to canonicalization-loop materialization when envelopes are supplied', async () => {
+        const seen: Array<boolean | undefined> = [];
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: vi.fn(),
+                materializeCommandArguments: (_action, context) => {
+                    seen.push(context?.hasCommandEnvelope);
+                },
+            }),
+        });
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'select' } };
+        const envelope = createExecutionCommandEnvelope({
+            action,
+            expectedEffect: 'Batch action',
+            options: { groupId: 'canonical-envelope' },
+        }).envelope;
+
+        await expect(
+            executeAppActionBatch([action], {
+                commandEnvelopes: [envelope],
+                groupId: 'canonical-envelope',
+            })
+        ).resolves.toMatchObject({ status: 'committed' });
+        await expect(executeAppActionBatch([action])).resolves.toMatchObject({ status: 'committed' });
+
+        expect(seen).toEqual([true, false]);
     });
 
     it('passes the exact execution signal through the command boundary to project handlers', async () => {
@@ -1487,6 +1522,99 @@ describe('executeAppActionBatch', () => {
         expect(execute).not.toHaveBeenCalled();
     });
 
+    it.each([
+        {
+            label: 'names the reason the handler gives for a no-inverse action',
+            compensationRefusalReason: () => 'the playhead is inside a tempo ramp',
+            expected:
+                'Action conflicts with current project state: setEditingTool: the playhead is inside a tempo ramp',
+        },
+        {
+            label: 'keeps the not-compensable text when the hook has no reason',
+            compensationRefusalReason: () => null,
+            expected: 'Action is not compensable inside an atomic batch: setEditingTool',
+        },
+        {
+            label: 'keeps the not-compensable text without a hook',
+            compensationRefusalReason: undefined,
+            expected: 'Action is not compensable inside an atomic batch: setEditingTool',
+        },
+    ])('under atomic compensation, $label', async ({ compensationRefusalReason, expected }) => {
+        const execute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                describe: () => ({ label: 'Set editing tool', inverseAction: null }),
+                compensationRefusalReason,
+            }),
+        });
+
+        const result = await executeAppActionBatch([{ type: 'setEditingTool', payload: { tool: 'marquee' } }], {
+            requireCompensation: true,
+        });
+
+        expect(result).toEqual({ status: 'rejected', reason: expected, actions: [] });
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('hands the refusal hook the refused action at its own position in the whole batch', async () => {
+        const snapAction: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const toolAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const compensationRefusalReason = vi.fn(
+            (_action: SetEditingToolAction, _context: HandlerValidationContext) => 'the playhead is inside a tempo ramp'
+        );
+        const execute = vi.fn();
+        registerHandlerMap({
+            setSnapValue: {
+                ...createHandler<SetSnapValueAction>({ execute }),
+                canReapplyAfterDivergence: () => true,
+            },
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                describe: () => ({ label: 'Set editing tool', inverseAction: null }),
+                compensationRefusalReason,
+            }),
+        });
+
+        const result = await executeAppActionBatch([snapAction, toolAction], { requireCompensation: true });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: 'Action conflicts with current project state: setEditingTool: the playhead is inside a tempo ramp',
+            actions: [],
+        });
+        expect(compensationRefusalReason).toHaveBeenCalledTimes(1);
+        expect(compensationRefusalReason).toHaveBeenCalledWith(
+            toolAction,
+            expect.objectContaining({ actionIndex: 1, actions: [snapAction, toolAction] })
+        );
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('never calls validate to explain a no-inverse refusal under atomic compensation', async () => {
+        const execute = vi.fn();
+        const validate = vi.fn(() => false);
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                describe: () => ({ label: 'Set editing tool', inverseAction: null }),
+                validate,
+            }),
+        });
+
+        const result = await executeAppActionBatch([{ type: 'setEditingTool', payload: { tool: 'marquee' } }], {
+            requireCompensation: true,
+        });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: 'Action is not compensable inside an atomic batch: setEditingTool',
+            actions: [],
+        });
+        expect(validate).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+    });
+
     it('rejects an unguarded inverse before an atomic batch can dispatch', async () => {
         const execute = vi.fn();
         registerHandlerMap({
@@ -1677,6 +1805,101 @@ describe('executeAppActionBatch', () => {
 
         expect(result).toEqual({ status: 'no-op', actions: [] });
         expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('passes batch context to preflight isNoop so a projected no-op commits, then checks live state at execution', async () => {
+        const firstAction: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const secondAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const controller = new AbortController();
+        const isNoopContexts: Array<HandlerNoopContext | undefined> = [];
+        let firstExecuted = false;
+        const executeFirst = vi.fn(() => {
+            firstExecuted = true;
+            return { status: 'written' as const };
+        });
+        const executeSecond = vi.fn();
+        const firstHandler: ActionHandler<SetSnapValueAction> = {
+            execute: executeFirst,
+            describe: (action) => ({ label: 'Set snap', inverseAction: action }),
+            validate: () => true,
+            canReapplyAfterDivergence: () => true,
+            undoable: true,
+        };
+        registerHandlerMap({
+            setSnapValue: firstHandler,
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: executeSecond,
+                describe: () => ({ label: 'Set editing tool', inverseAction: undefined }),
+                isNoop: (_action, context) => {
+                    isNoopContexts.push(context);
+                    if (context?.actions && context.actionIndex !== undefined) {
+                        return context.actionIndex === 1 && context.actions[0]?.type === 'setSnapValue';
+                    }
+                    return firstExecuted;
+                },
+            }),
+        });
+
+        const result = await executeAppActionBatch([firstAction, secondAction], {
+            requireCompensation: true,
+            signal: controller.signal,
+            undoEntryIds: ['entry-0', 'entry-1'],
+        });
+
+        expect(result).toMatchObject({
+            status: 'committed',
+            actions: [{ action: firstAction }],
+        });
+        expect(result.actions).toHaveLength(1);
+        expect(executeFirst).toHaveBeenCalledOnce();
+        expect(executeSecond).not.toHaveBeenCalled();
+        expect(isNoopContexts).toEqual([
+            {
+                replaysRecordedHistory: true,
+                actions: [firstAction, secondAction],
+                actionIndex: 1,
+                signal: controller.signal,
+            },
+            {
+                replaysRecordedHistory: true,
+            },
+        ]);
+    });
+
+    it('still rejects an uncompensable member when preflight isNoop returns false with batch context', async () => {
+        const firstAction: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const secondAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const isNoop = vi.fn(() => false);
+        const executeFirst = vi.fn();
+        const executeSecond = vi.fn();
+        const firstHandler: ActionHandler<SetSnapValueAction> = {
+            execute: executeFirst,
+            describe: (action) => ({ label: 'Set snap', inverseAction: action }),
+            validate: () => true,
+            canReapplyAfterDivergence: () => true,
+            undoable: true,
+        };
+        registerHandlerMap({
+            setSnapValue: firstHandler,
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: executeSecond,
+                describe: () => ({ label: 'Set editing tool', inverseAction: undefined }),
+                isNoop,
+            }),
+        });
+
+        const result = await executeAppActionBatch([firstAction, secondAction], {
+            requireCompensation: true,
+        });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: 'Action is not compensable inside an atomic batch: setEditingTool',
+            actions: [],
+        });
+        expect(isNoop).toHaveBeenCalledOnce();
+        expect(executeFirst).not.toHaveBeenCalled();
+        expect(executeSecond).not.toHaveBeenCalled();
     });
 
     it('executes a singleton runtime handler outside project history even when atomic compensation is requested', async () => {

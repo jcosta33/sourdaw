@@ -38,4 +38,31 @@ describe('getPlannedActionAffectedIds', () => {
             getPlannedActionAffectedIds({ type: 'addDevice', payload: { trackId: 'track-a', deviceType: 'eq' } })
         ).toEqual(['track-a']);
     });
+
+    it('names every clip and destination track of a multi-clip move', () => {
+        expect(
+            getPlannedActionAffectedIds({
+                type: 'moveClips',
+                payload: {
+                    ripple: false,
+                    moves: [
+                        { clipId: 'clip-1', trackId: 'track-dest-1', startBeat: 0 },
+                        { clipId: 'clip-2', trackId: 'track-dest-2', startBeat: 4 },
+                    ],
+                },
+            })
+        ).toEqual(expect.arrayContaining(['clip-1', 'track-dest-1', 'clip-2', 'track-dest-2']));
+    });
+
+    it('names every clip and destination track a move inverse restores', () => {
+        expect(
+            getPlannedActionAffectedIds({
+                type: 'restoreClipMoves',
+                payload: {
+                    neighborShifts: [],
+                    movedClips: [{ clipId: 'clip-1', trackId: 'track-origin', startBeat: 0 }],
+                },
+            })
+        ).toEqual(expect.arrayContaining(['clip-1', 'track-origin']));
+    });
 });

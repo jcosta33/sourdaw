@@ -11,4 +11,5 @@ export type MacroReplayIdMappings = {
     sectionIds: Map<string, string>;
     trackAlternativeIds: Map<string, string>;
     scratchPadSectionIds: Map<string, string>;
+    clipIds: Map<string, string>;
 };

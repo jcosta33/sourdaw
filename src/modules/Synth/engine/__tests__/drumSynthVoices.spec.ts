@@ -28,6 +28,8 @@ type FakeContext = {
     nodes: FakeNode[];
     /** Just the scheduled sources, which carry the `onended` teardown hook. */
     sources: FakeSource[];
+    /** The channel data of every buffer `createBuffer` handed out, in order. */
+    buffers: Float32Array[];
 };
 
 function makeParam() {
@@ -42,6 +44,7 @@ function makeParam() {
 function makeFakeContext(sampleRate = 48000): FakeContext {
     const nodes: FakeNode[] = [];
     const sources: FakeSource[] = [];
+    const buffers: Float32Array[] = [];
 
     // Each factory returns the SAME object it registers, so when the engine sets
     // `onended` or calls `disconnect()` it mutates the tracked node — never a copy.
@@ -88,6 +91,7 @@ function makeFakeContext(sampleRate = 48000): FakeContext {
 
     function makeBuffer(_channels: number, length: number) {
         const data = new Float32Array(length);
+        buffers.push(data);
         return { getChannelData: () => data };
     }
 
@@ -102,7 +106,7 @@ function makeFakeContext(sampleRate = 48000): FakeContext {
         createBuffer: makeBuffer,
     } as unknown as BaseAudioContext;
 
-    return { ctx, nodes, sources };
+    return { ctx, nodes, sources, buffers };
 }
 
 const ALL_VOICES: DrumVoiceType[] = [
@@ -144,5 +148,54 @@ describe('drumSynthVoices — node teardown on source end', () => {
         // Every node created for this voice must be disconnected — none may leak.
         const stillConnected = nodes.filter((node) => node.connected);
         expect(stillConnected).toEqual([]);
+    });
+});
+
+// Voices that sound together (a snare under a clap, a rimshot with maracas) must
+// not carry the same noise, or they sum coherently instead of as independent
+// sources. And each voice's noise must repeat on every fresh context, so an
+// export of the same project is the same samples.
+describe('drumSynthVoices — noise buffers', () => {
+    const NOISE_VOICES: DrumVoiceType[] = ['rimshot', 'maracas', 'snare', 'clap'];
+    const COMMON_PREFIX = 2400;
+    const MAX_CORRELATION = 0.1;
+    const destination = { connect: () => {}, disconnect: () => {} } as unknown as AudioNode;
+
+    function noiseOf(voice: DrumVoiceType): Float32Array {
+        const { ctx, buffers } = makeFakeContext();
+        scheduleDrumVoice(ctx, destination, voice, 0, 100);
+        const buffer = buffers[0];
+        if (!buffer) {
+            throw new Error(`the ${voice} voice never created a noise buffer`);
+        }
+        return buffer;
+    }
+
+    function correlation(a: Float32Array, b: Float32Array, length: number): number {
+        let dot = 0;
+        let energyA = 0;
+        let energyB = 0;
+        for (let i = 0; i < length; i++) {
+            dot += a[i]! * b[i]!;
+            energyA += a[i]! * a[i]!;
+            energyB += b[i]! * b[i]!;
+        }
+        return dot / Math.sqrt(energyA * energyB);
+    }
+
+    const PAIRS = NOISE_VOICES.flatMap((first, index) =>
+        NOISE_VOICES.slice(index + 1).map((second) => [first, second] as const)
+    );
+
+    it.each(PAIRS)('gives %s and %s uncorrelated noise over their common prefix', (first, second) => {
+        const a = noiseOf(first);
+        const b = noiseOf(second);
+        const overlap = Math.min(a.length, b.length, COMMON_PREFIX);
+
+        expect(Math.abs(correlation(a, b, overlap))).toBeLessThan(MAX_CORRELATION);
+    });
+
+    it.each(NOISE_VOICES)('repeats the %s noise exactly on a second fresh context', (voice) => {
+        expect(Array.from(noiseOf(voice))).toEqual(Array.from(noiseOf(voice)));
     });
 });

@@ -228,7 +228,6 @@ describe('pausePlayback', () => {
 
         expect(updateTransportState).toHaveBeenCalledWith({
             isPlaying: false,
-            isRecording: false,
             playheadPosition: 42,
         });
         expect(liveState.playheadPosition).toBe(42);
@@ -252,7 +251,6 @@ describe('pausePlayback', () => {
         expect(yeastPanic).toHaveBeenCalledWith(48000);
         expect(updateTransportState).toHaveBeenCalledWith({
             isPlaying: false,
-            isRecording: false,
             playheadPosition: 0,
         });
     });
@@ -392,7 +390,6 @@ describe('pausePlayback', () => {
 
         expect(updateTransportState).toHaveBeenCalledWith({
             isPlaying: false,
-            isRecording: false,
             playheadPosition: 42,
         });
         expect(playheadWrapCountRef.current).toBe(0);

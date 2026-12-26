@@ -5,6 +5,7 @@ import { arrangementStore, defaultArrangementId } from '#/modules/Project/stores
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 
 import { reverseClip } from '../reverseClip';
+import { reversedClipAudioSource } from '../reversedClipAudioSource';
 
 const mocks = vi.hoisted(() => ({
     getTrackState: vi.fn(),
@@ -1194,11 +1195,14 @@ describe('reverseClip', () => {
             clip: CanonicalClip,
             sourceSamples: number,
             sampleRate = 8,
-            reversedBufferId = 'reversed-1'
+            reversedBufferId = 'reversed-1',
+            sourceData?: Float32Array
         ) {
-            const originalData = new Float32Array(sourceSamples);
-            for (let index = 0; index < sourceSamples; index++) {
-                originalData[index] = index / sourceSamples;
+            const originalData = sourceData ?? new Float32Array(sourceSamples);
+            if (!sourceData) {
+                for (let index = 0; index < sourceSamples; index++) {
+                    originalData[index] = index / sourceSamples;
+                }
             }
             const reversedData = new Float32Array(sourceSamples);
             let publishedClip: CanonicalClip | undefined;
@@ -1227,6 +1231,26 @@ describe('reverseClip', () => {
             fadeInBeats: 0,
             fadeOutBeats: 0,
         };
+
+        it('reverses a triplet-length loop with six repeats', () => {
+            mocks.transportTempo = 120;
+            const loopLength = 1 / 3;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: loopLength,
+                endBeat: loopLength + 6 * loopLength,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength,
+                loopOriginBeat: 0,
+                audioLoopPassOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 80, 8);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetSeconds).toBeCloseTo(10 - 1 / 6, 9);
+        });
 
         it('refuses a nonperiodic cyclic window before allocating or publishing reversed material', () => {
             const clip: CanonicalClip = {
@@ -1305,6 +1329,126 @@ describe('reverseClip', () => {
             expect(result.publishedClip?.audioOffsetSeconds).toBe(3);
             expect(result.reversedData[144000]).toBe(result.originalData[239999]);
             expect(result.reversedData[335999]).toBe(result.originalData[48000]);
+        });
+
+        it('reverses each pass of a repeated loop about its own loop body', () => {
+            // 120 BPM, a 10 s source, clip [0, 4) with a 1-beat loop: before
+            // reverse every pass plays source [0, 0.5); each pass must play that
+            // body backwards from the mirrored entry 9.5 s.
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip, originalData, reversedData } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip).toMatchObject({
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: 9.5,
+            });
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 4,
+                stretchRatio: 1,
+                tempoAtClipStart: 120,
+                secondsAtBeat: (beat) => beat * 0.5,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.5, 9.5, 9.5, 9.5]);
+            for (let frame = 0; frame < 24000; frame++) {
+                if (reversedData[456000 + frame] !== originalData[23999 - frame]) {
+                    throw new Error(`The reversed loop body diverged at frame ${frame}`);
+                }
+            }
+        });
+
+        it('reverses a repeated loop back to its original source when reversed twice', () => {
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const first = reverseWithBuffer(clip, 480000, 48000);
+            expect(first.didWrite).toBe(true);
+
+            const second = reverseWithBuffer(first.publishedClip!, 480000, 48000, 'reversed-2', first.reversedData);
+            expect(second.didWrite).toBe(true);
+            expect(second.publishedClip).toMatchObject({
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: 0,
+            });
+            expect(second.reversedData[0]).toBe(first.originalData[0]);
+            expect(second.reversedData[479999]).toBe(first.originalData[479999]);
+        });
+
+        it('mirrors the stretched source span of each pass, not the timeline span', () => {
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+                stretchMode: 'timestretch',
+                stretchRatio: 0.5,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetSeconds).toBe(9.75);
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 4,
+                stretchRatio: 0.5,
+                tempoAtClipStart: 120,
+                secondsAtBeat: (beat) => beat * 0.5,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.75, 9.75, 9.75, 9.75]);
+        });
+
+        it('refuses a repeated loop whose passes consume different source spans', () => {
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 2, tempo: 60, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(false);
+            expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
         });
 
         it('refuses a currently linear partial period whose mirrored repeat would exceed the buffer', () => {
@@ -1459,6 +1603,195 @@ describe('reverseClip', () => {
 
             expect(publishedClip?.audioOffsetBeats).toBe(2);
             expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+        });
+
+        it('remaps a beat-only repeated loop about one loop body', () => {
+            // 120 BPM, a 10 s source (80 samples at 8 Hz), clip [0, 4) looped
+            // every beat: the reversed window is the 1-beat loop body, not the
+            // 4-beat clip span, so the legacy offset lands at 20 − 0 − 1 = 19.
+            mocks.transportTempo = 120;
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 4,
+                audioOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 80, 8);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetBeats).toBe(19);
+            expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+        });
+
+        it('mirrors the integrated loop-body span of a beat-only repeated loop under a periodic tempo map', () => {
+            // 120 BPM for the first three quarters of a beat, 240 for the last
+            // quarter: one beat is 0.4375 s, so the 1-beat loop body reads
+            // 0.4375 s of source. Mirrored in a 10 s buffer from 0 s it opens
+            // at 10 − 0.4375 = 9.5625 s = 19.125 beats at the clip-start tempo
+            // (120). A flat reading uses 1 beat = 0.5 s and opens at 19 beats.
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 0.75, tempo: 240, curve: 'instant' },
+                { beat: 1, tempo: 120, curve: 'instant' },
+                { beat: 1.75, tempo: 240, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 2,
+                audioOffsetBeats: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip, reversedData } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetBeats).toBeCloseTo(19.125, 12);
+            expect(Object.hasOwn(publishedClip!, 'audioOffsetSeconds')).toBe(false);
+            expect(publishedClip).toMatchObject({ loopEnabled: true, loopLength: 1, loopOriginBeat: 0 });
+            const segments = projectAudioLoopPassSegments({
+                clip: publishedClip!,
+                loopLengthBeats: 1,
+                iterationStartBeat: 0,
+                iterationEndBeat: 2,
+                stretchRatio: 1,
+                tempoAtClipStart: 120,
+                secondsAtBeat: integratedSecondsAtBeat,
+            });
+            expect(segments.map((segment) => segment.sourceStartSeconds)).toEqual([9.5625, 9.5625]);
+
+            const second = reverseWithBuffer(publishedClip!, 480000, 48000, 'reversed-2', reversedData);
+
+            expect(second.didWrite).toBe(true);
+            expect(second.publishedClip?.audioOffsetBeats).toBe(0);
+        });
+
+        it('agrees with the canonical loop-body entry for a repeated loop under a periodic tempo map', () => {
+            mocks.transportTempo = 120;
+            mocks.tempoMapChanges = [
+                { beat: 0, tempo: 120, curve: 'instant' },
+                { beat: 0.75, tempo: 240, curve: 'instant' },
+                { beat: 1, tempo: 120, curve: 'instant' },
+                { beat: 1.75, tempo: 240, curve: 'instant' },
+            ];
+            const clip: CanonicalClip = {
+                ...baseClip,
+                startBeat: 0,
+                endBeat: 2,
+                audioOffsetBeats: 0,
+                audioOffsetSeconds: 0,
+                loopEnabled: true,
+                loopLength: 1,
+                loopOriginBeat: 0,
+            };
+
+            const { didWrite, publishedClip } = reverseWithBuffer(clip, 480000, 48000);
+
+            expect(didWrite).toBe(true);
+            expect(publishedClip?.audioOffsetSeconds).toBeCloseTo(9.5625, 12);
+            expect(publishedClip?.audioOffsetBeats).toBeCloseTo(19.125, 12);
+        });
+    });
+});
+
+describe('reversedClipAudioSource with repeat starts that round', () => {
+    const bufferSeconds = 10;
+    const tempo = 120;
+    const sampleSeconds = 1 / 48000;
+    const secondsAtBeat = (beat: number) => (beat * 60) / tempo;
+
+    function loopedClip(loopLength: number, origin: number, passesPastOrigin: number, repeats: number) {
+        const startBeat = origin + passesPastOrigin * loopLength;
+        return {
+            startBeat,
+            endBeat: startBeat + repeats * loopLength,
+            audioOffsetSeconds: 0,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0,
+            audioLoopPassOriginBeat: origin,
+            loopEnabled: true,
+            loopLength,
+            loopOriginBeat: origin,
+        };
+    }
+
+    function mirror(clip: Parameters<typeof reversedClipAudioSource>[0]) {
+        return reversedClipAudioSource(clip, bufferSeconds, secondsAtBeat, tempo);
+    }
+
+    /** One third of a beat past the grid origin, six repeats. */
+    const tripletClip = loopedClip(1 / 3, 0, 1, 6);
+    const tripletBodySeconds = 1 / 6;
+
+    it.each([1 / 3, 2 / 3, 4 / 3, 0.8])('refuses no clip whose repeats play one source, loop length %f', (length) => {
+        const refused: string[] = [];
+        for (const origin of [0, 10000]) {
+            for (let passes = 0; passes < 12; passes++) {
+                for (let repeats = 1; repeats <= 6; repeats++) {
+                    if (mirror(loopedClip(length, origin, passes, repeats)) === null) {
+                        refused.push(`origin ${origin}, ${passes} passes, ${repeats} repeats`);
+                    }
+                }
+            }
+        }
+
+        expect(refused).toEqual([]);
+    });
+
+    it('mirrors the six-repeat triplet entry about the loop body exit', () => {
+        const entrySeconds = mirror(tripletClip)?.audioOffsetSeconds;
+
+        expect(entrySeconds).toBeCloseTo(bufferSeconds - tripletBodySeconds, 9);
+    });
+
+    it('returns the original entry when reversed twice', () => {
+        const original = { ...tripletClip, audioOffsetSeconds: 0.5, audioLoopStartSeconds: 0.5 };
+        const clip = { ...original, audioLoopPassEntrySeconds: 0.5 };
+        const reversed = mirror(clip);
+
+        const restored = mirror({ ...clip, ...reversed, loopOriginBeat: clip.startBeat });
+
+        expect(restored?.audioOffsetSeconds).toBeCloseTo(0.5, 9);
+    });
+
+    it.each(['audioLoopPassEntrySeconds', 'audioOffsetSeconds'] as const)(
+        'refuses repeats that enter one sample apart through %s',
+        (field) => {
+            expect(mirror({ ...tripletClip, [field]: sampleSeconds })).toBeNull();
+        }
+    );
+
+    it('refuses a wrap that enters one sample away from the continuous read', () => {
+        // The grid sits half a loop behind each clip start, so every pass wraps once.
+        const loopLength = 1 / 3;
+        const phased = { ...tripletClip, loopOriginBeat: -loopLength / 2 };
+        const continuousWrapSeconds = secondsAtBeat(loopLength / 2);
+
+        expect(mirror({ ...phased, audioLoopStartSeconds: continuousWrapSeconds })).not.toBeNull();
+        expect(mirror({ ...phased, audioLoopStartSeconds: continuousWrapSeconds + sampleSeconds })).toBeNull();
+    });
+
+    it('refuses a clip that holds a non-whole number of repeats', () => {
+        expect(mirror(loopedClip(1 / 3, 0, 1, 5.5))).toBeNull();
+    });
+
+    it('refuses a source second that is not a number', () => {
+        expect(mirror({ ...tripletClip, audioLoopPassEntrySeconds: Number.NaN })).toBeNull();
+    });
+
+    it('mirrors a quarter-beat loop to exact fields', () => {
+        expect(mirror(loopedClip(0.25, 0, 1, 6))).toStrictEqual({
+            audioOffsetSeconds: 9.875,
+            audioLoopStartSeconds: 9.875,
+            audioLoopPassEntrySeconds: 9.875,
+            audioLoopPassOriginBeat: 0.25,
         });
     });
 });

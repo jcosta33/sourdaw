@@ -13,9 +13,10 @@ import { devServerOnlySpecs } from './tests/e2e/devServerOnlySpecs';
 const port = resolveE2ePort(env.SOURDAW_E2E_PORT);
 
 // Serving the dev server costs about half of all CI browser runner time, so a
-// CI shard (the only caller that sets E2E_SPECS, via scripts/prValidationScope.ts
-// `run`) serves a production-mode build instead. Local runs, the offline smoke
-// job and nightly keep the dev server.
+// built shard run (CI together with E2E_SPECS) serves a production-mode build
+// instead. No CI workflow sets E2E_SPECS now that pull requests run no
+// end-to-end tests; the mode remains until #8657 removes it. Local runs and
+// the nightly keep the dev server.
 const builtShardRun = isBuiltE2eShardRun(env);
 
 function selectedShardSpecs(): readonly string[] {

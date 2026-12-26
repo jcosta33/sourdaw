@@ -121,14 +121,17 @@ vi.mock('../../../helpers/automationDrag', () => ({
 }));
 
 vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn((store: unknown) => {
+    useStore: vi.fn((store: unknown, defaultValue?: unknown) => {
         if (store === mockWorkspaceStoreRef) {
             return mockWorkspaceState;
         }
         if (store === mockTimelineEditingStoreRef) {
             return mockTimelineEditingState;
         }
-        return mockTransportState;
+        if (store === mockTransportStoreRef) {
+            return mockTransportState;
+        }
+        return defaultValue;
     }),
 }));
 

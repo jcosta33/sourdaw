@@ -6,6 +6,9 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -15,12 +18,15 @@ import {
 } from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
 
+import { applySkipMicroFadeFlags } from './applySkipMicroFadeFlags';
+import { decodeRebasedTrackSnapshot } from './decodeRebasedTrackSnapshot';
 import {
     captureTempoAudioSourceTrackMetadata,
     projectTempoAudioSourceTrackWrite,
     tempoAudioSourceTrackIntentMatches,
     type TempoAudioSourceWriteIntent,
 } from './tempoAudioSourceWriteIntent';
+import { rebasePendingTracks } from './trackPendingRebase';
 
 import type {
     AutomationMode,
@@ -124,7 +130,7 @@ function is_finite_number(value: unknown): value is number {
 }
 
 function is_track_kind(value: unknown): value is TrackKind {
-    return value === 'audio' || value === 'midi' || value === 'bus' || value === 'master' || value === 'folder';
+    return typeof value === 'string' && ['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(value);
 }
 
 function is_input_monitoring(value: unknown): value is InputMonitoring {
@@ -359,6 +365,8 @@ function normalize_clip(value: unknown): Clip | null {
     if (knead_state) {
         clip.kneadState = knead_state;
     }
+    applySkipMicroFadeFlags(value, clip);
+    copyPartialFadeEndpoints(value, clip);
 
     return clip;
 }
@@ -402,6 +410,10 @@ function normalize_device(value: unknown): Device | null {
     }
     if (typeof value.externalStateChunk === 'string') {
         device.externalStateChunk = value.externalStateChunk;
+    }
+    const portablePluginId = readPortablePluginId(value.externalPluginPortableId);
+    if (portablePluginId !== undefined) {
+        device.externalPluginPortableId = portablePluginId;
     }
     const device_state = normalize_device_state(value.deviceState);
     if (device_state) {
@@ -558,6 +570,34 @@ function normalize_track_alternative_array(value: unknown): TrackAlternative[] |
     return value.map(normalize_track_alternative).filter(is_not_null);
 }
 
+function normalize_render_settings(raw: unknown): FreezeState['renderSettings'] | undefined {
+    if (!is_plain_object(raw)) {
+        return undefined;
+    }
+    if (
+        !is_finite_number(raw.sampleRate) ||
+        !is_finite_number(raw.bitDepth) ||
+        !is_finite_number(raw.channelCount) ||
+        !is_finite_number(raw.tailLengthSeconds)
+    ) {
+        return undefined;
+    }
+    const render_settings: NonNullable<FreezeState['renderSettings']> = {
+        sampleRate: raw.sampleRate,
+        bitDepth: raw.bitDepth,
+        channelCount: raw.channelCount,
+        tailLengthSeconds: raw.tailLengthSeconds,
+    };
+    // Optional: absent identifies pre-field legacy buffers (version 0).
+    if (is_finite_number(raw.bakeVersion)) {
+        render_settings.bakeVersion = raw.bakeVersion;
+    }
+    if (is_finite_number(raw.printedLatencySeconds) && raw.printedLatencySeconds >= 0) {
+        render_settings.printedLatencySeconds = raw.printedLatencySeconds;
+    }
+    return render_settings;
+}
+
 function normalize_freeze_state(value: unknown): FreezeState | null {
     if (!is_plain_object(value) || !is_freeze_status(value.status)) {
         return null;
@@ -591,51 +631,16 @@ function normalize_freeze_state(value: unknown): FreezeState | null {
     if (is_finite_number(value.renderedAt)) {
         freeze_state.renderedAt = value.renderedAt;
     }
-    // The plugin-delay figure the chain carried when the buffer was printed —
-    // the only one that matches its content. `scheduleFrozenTrack` falls back
-    // to the live chain's current latency when this is absent, a path scoped to
-    // buffers frozen before the field existed; dropping it here put every
-    // reloaded track on that path, and since a latency change never marks a
-    // frozen track stale, the drift was silent and permanent.
-    //
-    // Sign is checked for the same reason `resolveFrozenBufferTail` checks it:
-    // `is_finite_number` never looks at sign, and a negative compensation is
-    // not merely wrong, it is silencing. `scheduleFrozenTrack` computes
-    // `startTime = now + offset + compensation`; a negative value drops
-    // `startTime` below `now`, and once the resulting `elapsed` exceeds the
-    // buffer duration the function returns `true` without starting a source —
-    // which the caller reads as handled, so it skips live scheduling too. The
-    // track goes silent with no error. Unreachable from in-app writes, since
-    // `getCompensationDelay` maxes over all tracks including the subject and
-    // is therefore structurally non-negative; reachable from a hand-edited or
-    // foreign document, which is exactly what this projection guards.
+    // Baked plugin-delay figure matching the buffer's content; absent falls back to
+    // the live chain for pre-field freezes. Reject negative values, which would push
+    // `startTime` before `now` and silently skip playback once elapsed exceeds duration.
     if (is_finite_number(value.compensationSeconds) && value.compensationSeconds >= 0) {
         freeze_state.compensationSeconds = value.compensationSeconds;
     }
 
-    if (is_plain_object(value.renderSettings)) {
-        const render_settings = value.renderSettings;
-        if (
-            is_finite_number(render_settings.sampleRate) &&
-            is_finite_number(render_settings.bitDepth) &&
-            is_finite_number(render_settings.channelCount) &&
-            is_finite_number(render_settings.tailLengthSeconds)
-        ) {
-            freeze_state.renderSettings = {
-                sampleRate: render_settings.sampleRate,
-                bitDepth: render_settings.bitDepth,
-                channelCount: render_settings.channelCount,
-                tailLengthSeconds: render_settings.tailLengthSeconds,
-            };
-            // Optional on purpose: a document written before the field existed
-            // must project without gaining a version it never had, because
-            // version 0 is exactly what "absent" is defined to mean. Dropping
-            // it instead would be worse than not migrating — a correctly frozen
-            // track would read as legacy on every reload and unfreeze itself.
-            if (is_finite_number(render_settings.bakeVersion)) {
-                freeze_state.renderSettings.bakeVersion = render_settings.bakeVersion;
-            }
-        }
+    const render_settings = normalize_render_settings(value.renderSettings);
+    if (render_settings !== undefined) {
+        freeze_state.renderSettings = render_settings;
     }
 
     return freeze_state;
@@ -832,7 +837,7 @@ function normalize_tracks(value: unknown): Track[] {
         return [];
     }
 
-    return breakTrackParentCycles(value.map(normalize_track_row).filter(is_not_null));
+    return breakTrackParentCycles(deduplicateTrackIds(value.map(normalize_track_row).filter(is_not_null)));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {
@@ -998,6 +1003,12 @@ export const trackStore = createStore<TrackStoreState>({
                     reconcile(value, baseValue);
                 },
             },
+            rebasePending: (input) =>
+                rebasePendingTracks(input, {
+                    toDurable: (value) => ({ tracks: encodeTracksForCrdt(value.tracks) }),
+                    decodeTracks: (value) => decodeRebasedTrackSnapshot(value),
+                    identityByField: trackCrdtEntityIdentity,
+                }),
             // Tracks, clips, devices, midiFx and alternatives all carry an `id`, so
             // the slot reconciles row by row on its own. Sends are the one
             // collection here without one: a send is identified by the bus it

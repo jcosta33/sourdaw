@@ -3,7 +3,9 @@ import { useRef, useState } from 'react';
 import { logger } from '#/infra/logger/appLogger';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import { yeastStore } from '../../stores/yeastStore';
+import { namingYeastDevice } from '../../models/YeastDeviceAddress';
+import { getActiveYeastDeviceId } from '../../stores/yeastStore';
+import { readYeastDeviceRack } from '../../useCases/readYeastDeviceRack';
 import { setYeastGrooveTemplate } from '../../useCases/setYeastGrooveTemplate';
 import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../../useCases/setYeastProcessorParam';
 
@@ -21,8 +23,8 @@ function paramKey(processorId: string, paramId: string): string {
     return `${processorId}:${paramId}`;
 }
 
-function readLiveParam(processorId: string, paramId: string): number | undefined {
-    const processor = yeastStore.value?.processors.find((candidate) => candidate.id === processorId);
+function readLiveParam(deviceId: string | null, processorId: string, paramId: string): number | undefined {
+    const processor = readYeastDeviceRack(deviceId)?.processors.find((candidate) => candidate.id === processorId);
     return processor?.params?.[paramId];
 }
 
@@ -67,6 +69,11 @@ export type YeastParamActions = {
         isTransient?: boolean
     ) => void;
 };
+
+/** A mid-gesture preview of the visible rack: an audio projection only, never project truth. */
+function previewYeastParam(processorId: string, name: string, value: number): void {
+    void setYeastProcessorParam(null, processorId, { name, value }, true).catch(() => undefined);
+}
 
 /**
  * Presentation facade binding Yeast knobs to the guarded, undoable param
@@ -139,7 +146,7 @@ export function useYeastParamActions(): YeastParamActions {
             // Preview only: the transient use-case path applies an audio
             // projection and writes no project truth, so nothing here records
             // history. The settle below is the gesture's single dispatch.
-            void setYeastProcessorParam(processorId, paramId, value, true).catch(() => undefined);
+            previewYeastParam(processorId, paramId, value);
             return;
         }
         const wasOpen = openKeys.current.delete(key);
@@ -151,12 +158,14 @@ export function useYeastParamActions(): YeastParamActions {
             lastSettleTimes.current.set(key, 0);
         }
         showGestureValue(key, value);
+        // The settle edits the rack on screen when it happens, not whichever rack is pinned once the queue reaches it.
+        const deviceId = getActiveYeastDeviceId();
         queueCommit(key, async () => {
-            const expectedValue = readLiveParam(processorId, paramId);
+            const expectedValue = readLiveParam(deviceId, processorId, paramId);
             await executeUserAppAction(
                 {
                     type: 'setYeastProcessorParam',
-                    payload: { processorId, paramId, value, expectedValue },
+                    payload: namingYeastDevice({ processorId, paramId, value, expectedValue }, deviceId),
                 },
                 coalesceWithPrevious ? { coalesceWithPrevious: true } : undefined
             );
@@ -178,7 +187,7 @@ export function useYeastParamActions(): YeastParamActions {
         if (isTransient) {
             openKeys.current.add(key);
             showGestureValue(key, amount);
-            void setYeastProcessorParam(processorId, GROOVE_AMOUNT_PARAM, amount, true).catch(() => undefined);
+            previewYeastParam(processorId, GROOVE_AMOUNT_PARAM, amount);
             return;
         }
         showGestureValue(key, amount);

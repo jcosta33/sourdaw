@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { midiNoteToFrequency, STANDARD_A4_HZ } from '#/utils/pitch';
+
 import { FACTORY_KITS, getDrumKitById, getDrumKitByIndex } from '../FactoryDrumKits';
 
 describe('FactoryDrumKits', () => {
@@ -68,5 +71,46 @@ describe('getDrumKitByIndex', () => {
     it('returns null for an out-of-bounds index', () => {
         expect(getDrumKitByIndex(99)).toBeNull();
         expect(getDrumKitByIndex(-1)).toBeNull();
+    });
+});
+
+describe('Electronic kit hats', () => {
+    const electronic = getDrumKitById('factory-electronic');
+
+    function voiceAt(pitch: number) {
+        return electronic?.voices.find((voice) => pitch >= voice.pitchRange[0] && pitch <= voice.pitchRange[1]);
+    }
+
+    it.each([
+        ['Closed HH', 42],
+        ['Open HH', 46],
+    ])('%s has a detuned metallic/noise source above the pad pitch', (_name, pitch) => {
+        const hat = voiceAt(pitch);
+        expect(hat).toBeDefined();
+        const params = hat!.params;
+
+        // The pad note is the oscillator pitch (MIDI 42 = 92.5 Hz), so the hat has to
+        // detune its square pair well above that before the filter shapes it.
+        const fundamental = midiNoteToFrequency(pitch) * 2 ** (params.detune / 1200);
+        expect(fundamental).toBeGreaterThan(500);
+        expect(params.osc2Mix).toBeGreaterThan(0);
+        expect(params.osc2Waveform).toBe('square');
+        expect(params.osc2Detune).not.toBe(0);
+        expect(params.noiseLevel).toBeGreaterThan(0);
+
+        // A high-pass near the 808 hat's 7 kHz keeps the sizzle and drops the low end.
+        expect(params.filterType).toBe('highpass');
+        const cutoff =
+            Math.min(params.filterCutoff, MAX_AUDIBLE_FREQ_HZ) * Math.sqrt(midiNoteToFrequency(pitch) / STANDARD_A4_HZ);
+        expect(cutoff).toBeGreaterThan(5000);
+        expect(params.filterResonance).toBeLessThanOrEqual(2);
+    });
+
+    it('keeps Closed HH short and Open HH longer', () => {
+        const closed = voiceAt(42);
+        const open = voiceAt(46);
+        expect(closed?.params.decay).toBeLessThanOrEqual(0.05);
+        expect(open?.params.decay).toBeGreaterThan(closed!.params.decay);
+        expect(open?.params.decay).toBeLessThanOrEqual(0.15);
     });
 });

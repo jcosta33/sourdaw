@@ -324,8 +324,22 @@ describe('captureTrackRemovalSnapshot', () => {
         expect(snapshot.sidechainRouteSnapshots).toEqual([removedSidechainRoute]);
         expect(snapshot.ownedModulatorSnapshots).toEqual([ownedModulator]);
         expect(snapshot.incomingModulationMappingSnapshots).toEqual([
-            { modulatorId: 'mod-survivor', mapping: incomingMapping },
+            {
+                modulatorId: 'mod-survivor',
+                mapping: incomingMapping,
+                targetOrder: [
+                    { targetTrackId: 't1', targetDeviceId: 'device-1', targetParamId: 'cutoff' },
+                    { targetTrackId: 't3', targetDeviceId: 'device-1', targetParamId: 'gain' },
+                ],
+            },
         ]);
+        expect(snapshot.listOrder).toEqual({
+            trackIds: ['t1', 't2'],
+            automationLaneIds: [removedAutomationLane.id, unrelatedAutomationLane.id],
+            takeLaneIds: ['take1', 'take2'],
+            sidechainRouteIds: ['sidechain-removed', 'sidechain-unrelated'],
+            modulatorIds: ['mod-owned', 'mod-survivor'],
+        });
     });
 
     it('omits clip ids that have no midi data and skips automation when the store is empty', () => {

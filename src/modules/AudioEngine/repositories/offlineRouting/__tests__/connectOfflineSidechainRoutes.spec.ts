@@ -28,6 +28,7 @@ describe('connectOfflineSidechainRoutes', () => {
         const keyDelay = { delayTime: { value: -1 }, connect: vi.fn() } as unknown as DelayNode;
         const otherKeyDelay = { delayTime: { value: -1 }, connect: vi.fn() } as unknown as DelayNode;
         const createDelay = vi.fn().mockReturnValueOnce(keyDelay).mockReturnValueOnce(otherKeyDelay);
+        const connector = { connect: vi.fn() };
         const routes = [
             {
                 sourceTrackId: 'kick',
@@ -51,6 +52,7 @@ describe('connectOfflineSidechainRoutes', () => {
 
         connectOfflineSidechainRoutes({
             offlineCtx: { createGain, createDelay } as unknown as OfflineAudioContext,
+            connector,
             routes,
             trackStripsById: new Map([['kick', makeStrip(sourceNode)]]),
             deviceEntriesByTrack: new Map([
@@ -65,8 +67,10 @@ describe('connectOfflineSidechainRoutes', () => {
         expect(sourceConnect).toHaveBeenCalledWith(keyDelay);
         expect(sourceConnect).not.toHaveBeenCalledWith(routeGain);
         expect(keyDelay.connect).toHaveBeenCalledWith(routeGain);
-        expect(routeConnect).toHaveBeenCalledWith(targetNode, 0, 1);
-        expect(otherRouteConnect).toHaveBeenCalledWith(otherTargetNode, 0, 1);
+        expect(routeConnect).not.toHaveBeenCalled();
+        expect(otherRouteConnect).not.toHaveBeenCalled();
+        expect(connector.connect).toHaveBeenCalledWith(routeGain, targetNode, 1);
+        expect(connector.connect).toHaveBeenCalledWith(otherRouteGain, otherTargetNode, 1);
         expect(createGain).toHaveBeenCalledTimes(2);
         expect(createDelay).toHaveBeenCalledTimes(2);
     });
@@ -80,9 +84,11 @@ describe('connectOfflineSidechainRoutes', () => {
         const keyDelay = { delayTime: { value: -1 }, connect: vi.fn() } as unknown as DelayNode;
         const otherKeyDelay = { delayTime: { value: -1 }, connect: vi.fn() } as unknown as DelayNode;
         const createDelay = vi.fn().mockReturnValueOnce(keyDelay).mockReturnValueOnce(otherKeyDelay);
+        const connector = { connect: vi.fn() };
 
         connectOfflineSidechainRoutes({
             offlineCtx: { createGain, createDelay } as unknown as OfflineAudioContext,
+            connector,
             routes: [
                 { sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'compressor-1' },
                 { sourceTrackId: 'kick', targetTrackId: 'pad', targetDeviceId: 'compressor-1' },
@@ -99,15 +105,18 @@ describe('connectOfflineSidechainRoutes', () => {
 
         expect(keyDelay.delayTime.value).toBeCloseTo(0.03, 10);
         expect(otherKeyDelay.delayTime.value).toBe(0);
+        expect(connector.connect).toHaveBeenCalledTimes(2);
     });
 
     it('ignores targets without a two-input built-in sidechain compressor', () => {
         const createGain = vi.fn();
         const createDelay = vi.fn();
+        const connector = { connect: vi.fn() };
         const singleInput = { numberOfInputs: 1 } as AudioNode;
 
         connectOfflineSidechainRoutes({
             offlineCtx: { createGain, createDelay } as unknown as OfflineAudioContext,
+            connector,
             routes: [
                 {
                     sourceTrackId: 'kick',
@@ -122,5 +131,6 @@ describe('connectOfflineSidechainRoutes', () => {
 
         expect(createGain).not.toHaveBeenCalled();
         expect(createDelay).not.toHaveBeenCalled();
+        expect(connector.connect).not.toHaveBeenCalled();
     });
 });

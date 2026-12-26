@@ -139,7 +139,18 @@ export type ArrangementTakeAppAction =
            *  the takes naming it through the ordinary clip-retirement path,
            *  leaving pre-existing lanes and unrelated edits in place. */
           type: 'discardRecording';
-          payload: { clipId: string };
+          payload: {
+              clipId: string;
+              /**
+               * Shared holder for the take lanes this discard retires, filled in
+               * place by its `execute()` before `discardRecording` runs. The paired
+               * `restoreRecording` redo carries the same array, so the redo can put
+               * back a take or comp edit that landed on the recorded clip after the
+               * commit. Optional so entries persisted before the field existed still
+               * decode; absent means the redo falls back to its own capture.
+               */
+              retiredTakeLanes?: RetiredTakeLaneSnapshot[];
+          };
       }
     | {
           /** Explicit redo of `commitRecording`. Carries the clip and the take-lane

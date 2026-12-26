@@ -4,7 +4,7 @@
 
 - Observe CI while review runs. Before approval and delivery, require the entire `Health gates`
   workflow on the exact head to conclude `SUCCESS`. A green `Plan required checks` job alone is
-  not the workflow result. A draft fails `Gate` without running the heavy jobs.
+  not the workflow result. A draft fails `Gate` without running the selected checks.
 - Use one observer per PR; back off on read failures or use a connected reader that returns complete
   checks. Job pages can omit results: establish completion from the whole exact-head workflow or a
   complete check rollup, never a green subset, and do not rerun CI because a status read failed.
@@ -43,22 +43,28 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 - `.github/workflows/health-gates.yml` answers to `pull_request` `opened`, `synchronize`, `reopened`,
   `ready_for_review`, and `converted_to_draft`, and mints `Gate`. Its `gate` job and its assertion
   step carry `always()` so cancellation cannot skip the verdict. A draft still fails `Gate`: a
-  skipped required check passes. Heavy checks run only when the pull request is not a draft.
-  The assertion requires successful scope, shared E2E build, validation and affected checks, plus
-  the exact selected CodeQL result; cancelled or unexpectedly skipped checks fail. Do not add a
+  skipped required check passes. Selected checks run only when the pull request is not a draft.
+  The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to this file, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- `.github/workflows/validation.yml` runs types, lint, boundaries, unit matrix, build, Rust,
-  native checks, scoped smoke, release inventory, PR diff secret scanning and dependency review
-  for every non-draft pull request. Nightly and `release:proof:assemble` also run release inventory;
-  the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
-- `.github/workflows/heavy-gates.yml` is reusable only, called by the required PR workflow.
-  Its explicit affected E2E matrix and selected Browser AI hardware proof decide `Gate`, and run
-  only for a non-draft pull request. CodeQL has a separately permissioned required
-  job in `health-gates.yml`; full-history secret scanning remains in the nightly.
+- `.github/workflows/validation.yml` runs types, lint, boundaries, build, Rust,
+  native checks, release inventory, PR diff secret scanning and dependency review
+  for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
+  Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
+  probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
+  inventory; the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
+- No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
+  smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
+  security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
+  after merge. Full-history secret scanning remains in the nightly.
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
-  nightly failure report. It is the only production web deploy — `vercel.json` disables the Git
-  integration, so reaching `main` deploys nothing by itself.
+  nightly failure report. It owns the complete unit suite, its coverage collection and aggregate
+  (required by `deploy-web` and `nightly-report`), the full end-to-end train and the Browser AI WebGPU hardware
+  proof, which gate the production deploy, and the macOS native addon parity proof
+  (`native-parity` builds the addon, requires the artifact the parity specs probe for, and runs
+  those specs), which the nightly failure report observes without blocking deploy. It is the only
+  production web deploy — `vercel.json` disables the Git integration, so reaching `main` deploys
+  nothing by itself.
 - `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
   `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
   the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
@@ -74,20 +80,14 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 
 No job outside `health-gates.yml` may be named `Gate`.
 
-`scripts/prValidationScope.ts` records the affected browser plan with reasons. A clean integration
-checkout may narrow feature-presentation changes through the resolved file dependency graph and
-explicit suite owners in `scripts/e2eSuiteOwners.json`; unowned suites remain selected. Otherwise, product edits that lie only inside function bodies run just the specs the fresh nightly coverage map saw execute those files, failing closed to the full suite. Unknown,
-shared, deleted, renamed, and unsupported graph inputs select the complete browser suite. Direct
-browser spec changes select those specs, and a changed test-side module selects the specs that import it. Documentation and explicitly known review tooling avoid
-browser runs. The Playwright server launcher, its crash evidence helper, and the WebGPU admission
-crash collector stay on the product route because the browser jobs execute them. Other
-`scripts/**`, `.agents/**`, `release/*.json`, non-product Markdown, Rust sources and Cargo
-manifests, `evidence/**`, root lint, format and boundary configs, and `nightly.yml` select no
-browser suite but keep broad non-browser validation. Build scripts and Rust reach the browser through outputs
-under `src/` or `public/`, which select it themselves, and nightly runs the full train. Smoke runs separately for every browser plan; Browser AI hardware admission follows
-selected browser-AI suites. Required selected jobs must succeed, and scope resolution or missing
-evidence fails closed. Nightly remains the unconditional full-load gate. The maintenance contract is
-in [affected E2E](../../../../docs/affected-e2e.md).
+`scripts/prValidationScope.ts` records the affected validation profile and lint
+plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
+everything else keeps broad validation. No path selects end-to-end tests. An author who changes
+browser-visible behavior runs the exact affected specs locally through the guard
+(`pnpm guard --profile broad -- pnpm test:e2e <spec>`), and the latest nightly is the unconditional
+full-load end-to-end gate. A change that touches only `tests/e2e/**` or `playwright.config.ts` still
+selects lint and boundaries. Required selected jobs must succeed, and scope resolution or missing
+evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
 
 ## Ruleset and shadow status
@@ -315,7 +315,7 @@ must change, then rewrite and verify the manifest. PR CI checks committed WASM f
 
 - **Agent evidence manifest**: `evidence/agent-campaign/manifest.json` pins the SHA-256 of every
   fixture its suites read, and `scripts/__tests__/agentCampaignHarness.spec.ts` fails in the
-  pull request's unit validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
+  pull request's static validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
   lists stale digests; regenerate with
   `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json --write` and commit the
   rewrite.

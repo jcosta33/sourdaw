@@ -53,6 +53,7 @@ const TYPE_ONLY_RULE_NAMES = new Set([
     'utils-no-module-imports',
     'infra-no-module-imports',
     'production-code-no-composition-root',
+    'ports-barrel-composition-root-only',
 ]);
 
 const typeOnlyRules = mainConfig.forbidden

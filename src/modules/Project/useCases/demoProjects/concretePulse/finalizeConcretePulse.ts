@@ -1,9 +1,12 @@
+import { getTrackStoreState, setDeviceState, setTrackState } from '#/modules/Arrangement/useCases';
+
 import { addMarkers } from '../../projectTemplates/templateHelpers/addMarkers';
 import { addSections } from '../../projectTemplates/templateHelpers/addSections';
 import { createVca } from '../../projectTemplates/templateHelpers/createVca';
 import { finalizeTemplate } from '../../projectTemplates/templateHelpers/finalizeTemplate';
 import { setChordProgression } from '../../projectTemplates/templateHelpers/setChordProgression';
 import { setGroove } from '../../projectTemplates/templateHelpers/setGroove';
+import { templateDeviceContent } from '../../projectTemplates/templateHelpers/templateDeviceContent';
 
 import { LAST_BAR_START, SECTION, TOTAL_BEATS } from './concretePulseConstants';
 
@@ -22,14 +25,9 @@ function addArrangementStructure(): void {
         { startBeat: SECTION.outro, endBeat: SECTION.end, name: 'Decay', color: 'oklch(0.48 0.1 250)' },
     ]);
     addMarkers([
-        { beat: SECTION.intro, name: 'Signal' },
         { beat: SECTION.groove, name: 'Bass In' },
         { beat: SECTION.lift, name: 'Cowbell Lift' },
         { beat: SECTION.breakdown, name: 'Beatless' },
-        { beat: SECTION.ignition, name: 'Ignition' },
-        { beat: SECTION.final, name: 'Full Circuit' },
-        { beat: SECTION.redline, name: 'Redline' },
-        { beat: SECTION.outro, name: 'Decay' },
         { beat: LAST_BAR_START, name: 'Last Bar' },
     ]);
 }
@@ -121,11 +119,31 @@ function sidechainRoutes(tracks: ConcretePulseTracks) {
     ];
 }
 
+function seedToasterState(tracks: ConcretePulseTracks): Track[] {
+    setTrackState({ tracks: orderedTracks(tracks), selectedTrackId: tracks.sequence.id });
+    const device = tracks.toasterFolder.devices[0];
+    if (device === undefined) {
+        throw new Error(`The "${tracks.toasterFolder.name}" folder has no device to carry its Toaster state.`);
+    }
+    if (device.deviceState === undefined) {
+        const content = templateDeviceContent.read('createConcretePulseDemo');
+        if (!setDeviceState({ deviceId: device.id, state: content.toasterDeviceState() })) {
+            throw new Error(`The "${tracks.toasterFolder.name}" Toaster is missing from the committed track state.`);
+        }
+    }
+    const committedTracks = getTrackStoreState()?.tracks;
+    if (committedTracks === undefined) {
+        throw new Error('The Concrete Pulse tracks were not committed.');
+    }
+    return committedTracks;
+}
+
 export async function finalizeConcretePulse(tracks: ConcretePulseTracks): Promise<void> {
     addArrangementStructure();
     setMusicalTiming();
+    const committedTracks = seedToasterState(tracks);
     await finalizeTemplate({
-        tracks: orderedTracks(tracks),
+        tracks: committedTracks,
         selectTrackId: tracks.sequence.id,
         vcaGroups: vcaGroups(tracks),
         sidechainRoutes: sidechainRoutes(tracks),

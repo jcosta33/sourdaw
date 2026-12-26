@@ -434,4 +434,13 @@ describe('ToasterPanel', () => {
             'accent-[var(--color-accent-peach)]'
         );
     });
+
+    it('bounds and scrolls the Pattern steps region with keyboard focus support so the sticky ruler stays visible', () => {
+        render(<ToasterPanel deviceId="toaster-test" />);
+        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+
+        const region = screen.getByRole('region', { name: 'Pattern steps' });
+        expect(region).toHaveClass('overflow-auto');
+        expect(region).toHaveAttribute('tabIndex', '0');
+    });
 });

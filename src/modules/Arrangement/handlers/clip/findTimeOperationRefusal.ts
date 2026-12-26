@@ -1,3 +1,4 @@
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 import {
@@ -20,7 +21,7 @@ type TimeOperationWindow = {
 export function findTimeOperationProtectionRefusal({ fromBeat }: TimeOperationWindow): string | null {
     const tracks = getTrackStoreState()?.tracks ?? [];
     for (const track of tracks) {
-        for (const clip of track.clips) {
+        for (const clip of getHeldClips(track)) {
             if (!(clip.endBeat > fromBeat)) {
                 continue;
             }

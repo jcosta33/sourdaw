@@ -12,6 +12,17 @@ import {
 // that declares its own contract would be testing nothing.
 
 describe('clampDeviceParameterValue', () => {
+    it('keeps Crust True Peak manually writable while refusing automation', () => {
+        const reason =
+            'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(isDeviceParameterAutomatable({ deviceType: 'crust', paramId: 'truePeak' })).toBe(false);
+        expect(clampDeviceParameterValue({ deviceType: 'crust', paramId: 'truePeak', value: 1 })).toBe(1);
+        expect(
+            BUILTIN_PLUGINS.find((plugin) => plugin.id === 'crust')?.parameters.find((p) => p.id === 'truePeak')
+        ).toMatchObject({ automatable: false, automationUnavailableReason: reason });
+        expect(isDeviceParameterAutomatable({ deviceType: 'crust', paramId: 'gain' })).toBe(true);
+    });
+
     it('keeps Crust Lookahead writable by hand but out of automation', () => {
         const reason =
             'Changing Crust Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
@@ -330,9 +341,11 @@ describe('quantiseDeviceParameterValue', () => {
         );
         // 28 since Yeast undeclared its arpeggiator parameters (#4650); 29 since
         // the built-in compressor declared its Auto Makeup switch (ADR 0064); 30
-        // since the built-in limiter declared its own (ADR 0066); 31 since the stereo
-        // widener declared its Steep Mono Bass switch (ADR 0067).
-        expect(steppedDevices.length).toBe(31);
+        // since the built-in limiter declared its own (ADR 0066); 31 since the
+        // built-in stereo widener declared its Steep Mono Bass switch (ADR 0067);
+        // 32 since the Faust stereo widener declared its own (#7693).
+        expect(steppedDevices.length).toBe(32);
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-stereo-widener');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('crust');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('builtin-crumbs');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('grand-boule');

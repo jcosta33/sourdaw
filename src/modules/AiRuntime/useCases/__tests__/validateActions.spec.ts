@@ -1,10 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { nextUp } from '#/helpers/__tests__/floatSteps';
+import { CLIP_MAX_GAIN, FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
+
 import {
     RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS,
     RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS,
     type RuntimeAction,
 } from '../../models/RuntimeAction';
+import { describeLevelRefusal } from '../describeLevelRefusal';
+import { describeProposalValidationRefusal } from '../describeProposalValidationRefusal';
+import { describeRejectedActions } from '../describeRejectedActions';
+import { listRejectedActions } from '../listRejectedActions';
 import { validateActions } from '../validateActions';
 
 const { mockLogger } = vi.hoisted(() => ({
@@ -17,8 +24,10 @@ const { mockLogger } = vi.hoisted(() => ({
 }));
 
 const arrangementState = vi.hoisted(() => ({
-    tracks: [{ id: 'track-1' }],
-    groups: [{ id: 'vca-1' }],
+    tracks: [
+        { id: 'track-1', kind: 'audio' },
+        { id: 'vca-1', kind: 'vca' },
+    ],
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -36,11 +45,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
             return { tracks: arrangementState.tracks, selectedTrackId: null };
         },
     },
-    vcaGroupStore: {
-        get value() {
-            return { groups: arrangementState.groups };
-        },
-    },
     // Reached only transitively, through the Automation use-case barrel the
     // validator imports its gain-lane rule from. The validator never reads
     // either of these.
@@ -56,8 +60,10 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 describe('validateActions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        arrangementState.tracks = [{ id: 'track-1' }];
-        arrangementState.groups = [{ id: 'vca-1' }];
+        arrangementState.tracks = [
+            { id: 'track-1', kind: 'audio' },
+            { id: 'vca-1', kind: 'vca' },
+        ];
     });
 
     it('should filter unknown action types and log a warning', () => {
@@ -139,10 +145,10 @@ describe('validateActions', () => {
             type: 'joinCollabSession',
             payload: { inviteString: 'invite', peerName: 'Mixer', sessionId: 'session-1' },
         },
-        { type: 'createVcaGroup', payload: { name: 'Band', trackIds: [], vcaGroupId: 'vca-new' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null } },
         { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', eventId: 'chord-1' } },
     ] as const)('should reject payloads outside the initiating contract for $type', (action) => {
-        expect(validateActions([action] as unknown as RuntimeAction[])).toEqual([]);
+        expect(validateActions([action])).toEqual([]);
         expect(mockLogger.warn).toHaveBeenCalledWith(`Command-owned payload fields rejected for action ${action.type}`);
 
         const allowedKeys: readonly string[] = RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS[action.type];
@@ -340,11 +346,10 @@ describe('validateActions', () => {
     });
 
     const unavailableVcaActions: RuntimeAction[] = [
-        { type: 'createVcaGroup', payload: { name: 'Drums', trackIds: ['missing-track'] } },
-        { type: 'assignToVca', payload: { trackId: 'missing-track', vcaGroupId: 'vca-1' } },
-        { type: 'assignToVca', payload: { trackId: 'track-1', vcaGroupId: 'missing-vca' } },
-        { type: 'removeFromVca', payload: { trackId: 'missing-track' } },
-        { type: 'setVcaGain', payload: { vcaGroupId: 'missing-vca', gain: 1 } },
+        { type: 'setTrackVca', payload: { trackId: 'missing-track', vcaTrackId: 'vca-1' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'missing-vca' } },
+        { type: 'setTrackVca', payload: { trackId: 'vca-1', vcaTrackId: 'vca-1' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'track-1' } },
     ];
 
     it.each(unavailableVcaActions)('should reject unavailable VCA identities for $type', (action) => {
@@ -354,10 +359,9 @@ describe('validateActions', () => {
 
     it('should retain structurally valid VCA actions when every identity is available', () => {
         const actions: RuntimeAction[] = [
-            { type: 'createVcaGroup', payload: { name: 'Drums', trackIds: ['track-1'] } },
-            { type: 'assignToVca', payload: { trackId: 'track-1', vcaGroupId: 'vca-1' } },
-            { type: 'removeFromVca', payload: { trackId: 'track-1' } },
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gain: 0.75 } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1' } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: null } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-1', gain: 0.75 } },
         ];
 
         expect(validateActions(actions)).toEqual(actions);
@@ -370,5 +374,168 @@ describe('validateActions', () => {
         ];
 
         expect(validateActions(actions)).toEqual(actions);
+    });
+});
+
+describe('naming why a level request was refused', () => {
+    const CEILING_6 = "9.5 dB is above this control's ceiling of 6.0 dB.";
+
+    it.each<{ label: string; action: RuntimeAction; reason: string | null }>([
+        {
+            label: 'a linear track gain above the fader ceiling',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 3 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a linear master gain above the fader ceiling',
+            action: { type: 'setMasterGain', payload: { gain: 3 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a track gain in dB above the ceiling',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gainDb: 9.5 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a track gain in dB below the floor',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gainDb: -70 } },
+            reason: "-70.0 dB is below this control's floor of -60.0 dB.",
+        },
+        {
+            label: 'a send level in dB above its unity ceiling',
+            action: { type: 'setSend', payload: { trackId: 'track-1', busId: 'bus-1', levelDb: 3 } },
+            reason: "3.0 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a linear send level above unity',
+            action: { type: 'addSend', payload: { trackId: 'track-1', busId: 'bus-1', level: 2 } },
+            reason: "6.0 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a metronome volume in dB above its ceiling',
+            action: { type: 'setMetronomeVolume', payload: { volumeDb: 3 } },
+            reason: "3.0 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a clip gain in dB above the clip ceiling',
+            action: { type: 'setClipGain', payload: { clipId: 'clip-1', gainDb: 12 } },
+            reason: "12.0 dB is above this control's ceiling of 6.02 dB.",
+        },
+        {
+            label: 'an out-of-range level beside another invalid field',
+            action: { type: 'setTrackGain', payload: { trackId: '', gainDb: 9.5 } },
+            reason: CEILING_6,
+        },
+        {
+            label: 'a linear clip gain above the clip ceiling',
+            action: { type: 'setClipGain', payload: { clipId: 'clip-1', gain: CLIP_MAX_GAIN + 0.01 } },
+            reason: "6.1 dB is above this control's ceiling of 6.02 dB.",
+        },
+        {
+            label: 'a linear metronome volume above unity',
+            action: { type: 'setMetronomeVolume', payload: { volume: 1.1 } },
+            reason: "0.8 dB is above this control's ceiling of 0.0 dB.",
+        },
+        {
+            label: 'a non-finite linear track gain',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: Infinity } },
+            reason: null,
+        },
+        {
+            label: 'a non-finite track gain in dB',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gainDb: Infinity } },
+            reason: null,
+        },
+        {
+            label: 'a linear track gain one ulp above the fader maximum',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: nextUp(FADER_MAX_GAIN) } },
+            reason: "A level just above this control's ceiling of 6.0 dB.",
+        },
+        {
+            label: 'a linear track gain exactly at the fader maximum',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: FADER_MAX_GAIN } },
+            reason: null,
+        },
+        {
+            label: 'an in-range send level on a send from a track to itself',
+            action: { type: 'setSend', payload: { trackId: 'track-1', busId: 'track-1', levelDb: -3 } },
+            reason: null,
+        },
+        {
+            label: 'a level stated in two forms',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 3, gainDb: 3 } },
+            reason: null,
+        },
+        {
+            label: 'a relative change beyond the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 90 } },
+            reason: null,
+        },
+        {
+            label: 'an action that carries no level',
+            action: { type: 'setTrackPan', payload: { trackId: 'track-1', pan: 80 } },
+            reason: null,
+        },
+    ])('describes $label', ({ action, reason }) => {
+        expect(describeLevelRefusal(action)).toBe(reason);
+    });
+
+    it('names the refused level by action type and leaves other rejections as the bare type', () => {
+        const refusedLevel: RuntimeAction = { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 3 } };
+        const otherInvalid: RuntimeAction = { type: 'setTrackPan', payload: { trackId: 'track-1', pan: 80 } };
+        const fine: RuntimeAction = { type: 'setTrackGain', payload: { trackId: 'track-1', gain: 0.5 } };
+        const actions = [refusedLevel, otherInvalid, fine];
+
+        const rejected = listRejectedActions(actions, validateActions(actions));
+
+        expect(rejected).toEqual([
+            { type: 'setTrackGain', reason: CEILING_6 },
+            { type: 'setTrackPan', reason: null },
+        ]);
+        expect(describeRejectedActions(rejected)).toBe(
+            "setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB, setTrackPan"
+        );
+    });
+
+    it('joins a reason that ends in a period and a bare type without doubled punctuation', () => {
+        const described = describeRejectedActions([
+            { type: 'setTrackGain', reason: CEILING_6 },
+            { type: 'setClipGain', reason: null },
+        ]);
+
+        expect(described).toBe("setTrackGain: 9.5 dB is above this control's ceiling of 6.0 dB, setClipGain");
+    });
+
+    it('lists nothing when every action survives validation', () => {
+        const actions: RuntimeAction[] = [{ type: 'setTrackGain', payload: { trackId: 'track-1', gain: 0.5 } }];
+
+        expect(listRejectedActions(actions, validateActions(actions))).toEqual([]);
+    });
+
+    it('ends a single named level reason with a period', () => {
+        expect(
+            describeProposalValidationRefusal([
+                { type: 'setTrackGain', reason: "6.1 dB is above this control's ceiling of 6.0 dB." },
+            ])
+        ).toBe(
+            "The proposal list failed runtime validation. setTrackGain: 6.1 dB is above this control's ceiling of 6.0 dB."
+        );
+    });
+
+    it('lists a bare rejected type beside a named one and ends with a period', () => {
+        expect(
+            describeProposalValidationRefusal([
+                { type: 'setTrackGain', reason: "6.1 dB is above this control's ceiling of 6.0 dB." },
+                { type: 'setTrackPan', reason: null },
+            ])
+        ).toBe(
+            "The proposal list failed runtime validation. setTrackGain: 6.1 dB is above this control's ceiling of 6.0 dB, setTrackPan."
+        );
+    });
+
+    it('keeps the base sentence when no rejection carries a reason', () => {
+        expect(describeProposalValidationRefusal([{ type: 'setTrackPan', reason: null }])).toBe(
+            'The proposal list failed runtime validation.'
+        );
     });
 });

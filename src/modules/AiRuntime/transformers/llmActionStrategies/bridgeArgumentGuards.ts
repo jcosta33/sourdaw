@@ -1,11 +1,18 @@
-import { type LevelArgument, type LevelLaw, resolveLevelArgument } from '#/utils/audioLevelLaw';
+import {
+    describeLinearCeilingRefusal,
+    type LevelArgument,
+    type LevelLaw,
+    type LevelResolution,
+    resolveLevelArgument,
+} from '#/utils/audioLevelLaw';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type LlmActionRejection } from '../llmActionBridgeContracts';
+import { withoutTrailingPeriod } from '../withoutTrailingPeriod';
 
-export type ExecutableTrackKind = 'audio' | 'midi' | 'folder';
+export type ExecutableTrackKind = 'audio' | 'midi' | 'folder' | 'vca';
 
-const executableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'folder']);
+const executableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'folder', 'vca']);
 
 export function hasExactKeys(value: Record<string, unknown>, expectedKeys: readonly string[]): boolean {
     const actualKeys = Object.keys(value);
@@ -93,6 +100,37 @@ function resolveLevelReading(
     }
     const resolution = resolveLevelArgument(reading.argument, current ?? law.unity, law);
     return resolution.ok ? resolution.linear : null;
+}
+
+/**
+ * Why the level law refuses the level a call states, in the law's own words, or `null` when the
+ * call states none, the control admits it, or the refusal has no level-specific reason (a
+ * relative change with nothing to move from, a linear value below the range).
+ */
+export function describeLevelArgumentRefusal(
+    args: Record<string, unknown>,
+    keys: LevelArgumentKeys,
+    control: { current: number | undefined; law: LevelLaw; linearBounds: { min: number; max: number } }
+): string | null {
+    const reading = readLevelArgument(args, keys);
+    if (reading === null) {
+        return null;
+    }
+    const { argument } = reading;
+    if ('linear' in argument) {
+        if (argument.linear <= control.linearBounds.max) {
+            return null;
+        }
+        return withoutTrailingPeriod(describeLinearCeilingRefusal(argument.linear, control.law));
+    }
+    if ('deltaDb' in argument && control.current === undefined) {
+        return null;
+    }
+    return refusalReason(resolveLevelArgument(argument, control.current ?? control.law.unity, control.law));
+}
+
+function refusalReason(resolution: LevelResolution): string | null {
+    return resolution.ok ? null : withoutTrailingPeriod(resolution.reason);
 }
 
 /** One control's level: the form the request stated, and where it lands. */

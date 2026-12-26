@@ -1644,6 +1644,25 @@ function importClosureRepository(root: string): string {
     return join(root, 'scripts', 'entry.ts');
 }
 
+describe('isolated default Git reads', () => {
+    it('resolves the primary root and pinned blobs despite inherited Git redirection', () => {
+        withScratch('sourdaw-isolated-default-', (root) => {
+            importClosureRepository(root);
+            vi.stubEnv('GIT_DIR', join(root, 'wrong'));
+            vi.stubEnv('GIT_CONFIG_COUNT', '1');
+            vi.stubEnv('GIT_CONFIG_KEY_0', 'credential.helper');
+            vi.stubEnv('GIT_CONFIG_VALUE_0', '!false');
+            try {
+                expect(resolvePrimaryRoot(undefined, root)).toBe(root);
+                expect(originMainBlob('scripts/b.ts', root)).toBe('export const b = 1;\n');
+                expect(originMainBlob('scripts/missing.ts', root)).toBeUndefined();
+            } finally {
+                vi.unstubAllEnvs();
+            }
+        });
+    });
+});
+
 describe('origin/main blob reads', () => {
     it('throws when the revision cannot be resolved instead of reporting a missing file', () => {
         withScratch('sourdaw-origin-blob-unresolved-', (root) => {

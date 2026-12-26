@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
@@ -17,6 +17,7 @@ describe('ExportDialog controls', () => {
 
     afterEach(() => {
         localStorage.removeItem(exportSettingsKey);
+        vi.unstubAllGlobals();
     });
 
     it('renders mixdown, stems, and render-to-clip modes with one selected at a time', () => {
@@ -29,22 +30,34 @@ describe('ExportDialog controls', () => {
         expect(mixdown).toBeVisible();
         expect(stems).toBeVisible();
         expect(renderToClip).toBeVisible();
-        expect(mixdown).not.toHaveAttribute('data-variant', 'outline');
-        expect(stems).toHaveAttribute('data-variant', 'outline');
-        expect(renderToClip).toHaveAttribute('data-variant', 'outline');
+        expect(mixdown).toHaveAttribute('aria-pressed', 'true');
+        expect(stems).toHaveAttribute('aria-pressed', 'false');
+        expect(renderToClip).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(stems);
 
-        expect(stems).not.toHaveAttribute('data-variant', 'outline');
-        expect(mixdown).toHaveAttribute('data-variant', 'outline');
-        expect(renderToClip).toHaveAttribute('data-variant', 'outline');
+        expect(stems).toHaveAttribute('aria-pressed', 'true');
+        expect(mixdown).toHaveAttribute('aria-pressed', 'false');
+        expect(renderToClip).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(renderToClip);
 
-        expect(renderToClip).not.toHaveAttribute('data-variant', 'outline');
-        expect(mixdown).toHaveAttribute('data-variant', 'outline');
-        expect(stems).toHaveAttribute('data-variant', 'outline');
+        expect(renderToClip).toHaveAttribute('aria-pressed', 'true');
+        expect(mixdown).toHaveAttribute('aria-pressed', 'false');
+        expect(stems).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByTestId('export-start')).toHaveTextContent('Render to clip');
+    });
+
+    // An idle segment's label colour is dim already, so anything that fades part of it takes it under 4.5:1.
+    it('draws each mode name whole, with no part of it faded', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        for (const name of ['(Whole loaf)', '(Slices)', '(Inline)']) {
+            const faded = Array.from(screen.getByText(name).classList).filter((className) =>
+                /(?:^|:)(?:opacity-|text-\w+-?\w*\/)/u.test(className)
+            );
+            expect(faded).toEqual([]);
+        }
     });
 
     it('shows the whole-project render range selected by default', () => {
@@ -68,7 +81,21 @@ describe('ExportDialog controls', () => {
         expect(marquee).toBeDisabled();
     });
 
-    it('shows WAV as the selected default and enables the default Export mixdown button', () => {
+    it('draws a disabled render range with a quiet label at full strength and no hover colour', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const range = screen.getByRole('radiogroup', { name: 'Render range' });
+        const frameOf = (name: string) => within(range).getByRole('radio', { name }).closest('label');
+        const disabled = frameOf('Loop region (set a loop first)');
+
+        expect(disabled).toHaveClass('text-label-unavailable', 'cursor-not-allowed');
+        expect(disabled?.className).not.toMatch(/(?:^|\s|:)(?:opacity-|hover:)/u);
+        expect(frameOf('Whole project')).toHaveClass('text-choice');
+        expect(frameOf('Whole project')).not.toHaveClass('cursor-not-allowed');
+    });
+
+    it('shows WAV as the selected default and enables the default Export mixdown button when the browser has a Save File picker', () => {
+        vi.stubGlobal('showSaveFilePicker', vi.fn());
         render(<ExportDialog open onClose={() => {}} />);
 
         const wav = screen.getByTestId('export-format-wav');
@@ -150,5 +177,19 @@ describe('ExportDialog controls', () => {
         await waitFor(() => {
             expect(screen.queryByRole('dialog', { name: 'Export audio' })).not.toBeInTheDocument();
         });
+    });
+
+    it('gives the title, description and footer the Bounce dialog’s classes', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        const title = screen.getByRole('heading', { name: 'Export audio' });
+        const description = screen.getByText('The Sourdaw bakery — fresh mixes, ready to share.');
+        const footer = screen.getByTestId('export-cancel').parentElement;
+
+        expect(title).toHaveClass('text-base', 'font-semibold');
+        expect(title).not.toHaveClass('tracking-tight');
+        expect(description).toHaveClass('mt-0.5', 'text-xs', 'tracking-wide', 'text-muted-foreground');
+        expect(description).not.toHaveClass('tracking-tight');
+        expect(footer).toHaveClass('px-6');
     });
 });

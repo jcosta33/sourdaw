@@ -6,7 +6,15 @@ import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { captureCommandTargetFingerprints } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { captureProjectIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
-import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
+
+import {
+    ACTIVE_ALTERNATIVE,
+    ACTIVE_ALTERNATIVE_CLIPS_SCOPE,
+    INDEPENDENT_ID_SCOPES,
+    advancePendingScopes,
+    type IdScopeDeclaration,
+    type PendingScope,
+} from './projectIdScopes';
 
 type CaptureCommandBatchPreflightStateInput = {
     assetReferences: readonly { assetHash?: string; audioBufferId?: string }[];
@@ -96,7 +104,7 @@ function projectInvariantsAreValid(context: ReturnType<typeof getProjectContext>
     ) {
         return false;
     }
-    return context.vcaGroups?.every((group) => group.trackIds.every((trackId) => trackIds.has(trackId))) ?? true;
+    return true;
 }
 
 function recordId(id: unknown, ids: Set<string>, duplicates: Set<string>): void {
@@ -116,87 +124,6 @@ function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
     return value as Readonly<Record<string, unknown>>;
 }
 
-/** `EACH` steps into every item of an array or every value of a record. */
-const EACH = Symbol('each');
-
-type IdScopeStep = string | typeof EACH | { key: string; ownerType: string };
-
-type IdScopeDeclaration = {
-    /** Path to each scope root from the enclosing namespace's root: the root document, or the parent scope's root. */
-    readonly path: readonly IdScopeStep[];
-    /** Each scope root's own `id` must also stay unique across this declaration's scopes. */
-    readonly scopeIdsUniqueAcrossScopes: boolean;
-    /** Scopes declared from this scope's root, scanned inside it the same way. */
-    readonly nestedScopes: readonly IdScopeDeclaration[];
-    readonly reason: string;
-};
-
-const TAKE_SOURCE_SCOPE: IdScopeDeclaration = {
-    path: ['takeLanes', 'lanes', EACH, 'takes', EACH, 'midiSource'],
-    scopeIdsUniqueAcrossScopes: false,
-    nestedScopes: [],
-    reason: "A re-key freezes the clip's original MIDI rows, ids included, on every fragment's take; original-row replacement addresses those rows by id (#5051).",
-};
-
-const TOASTER_KIT_SCOPE: IdScopeDeclaration = {
-    path: [
-        'tracks',
-        'tracks',
-        EACH,
-        'devices',
-        EACH,
-        { key: 'deviceState', ownerType: DEVICE_TYPE_IDS.toaster },
-        'data',
-        'kit',
-        'patterns',
-    ],
-    scopeIdsUniqueAcrossScopes: false,
-    nestedScopes: [],
-    reason: 'Each Toaster owns its kit pattern IDs. New kits and factory kits on different devices reuse A1.',
-};
-
-/**
- * Subtrees that repeat ids by design. Each scope root is scanned in a fresh
- * namespace of its own, so a repeated id inside one scope is still reported;
- * every id outside these roots stays in the one global namespace.
- */
-const INDEPENDENT_ID_SCOPES: readonly IdScopeDeclaration[] = [
-    {
-        path: ['arrangements', 'arrangements', EACH],
-        // `duplicateArrangement` remints only the snapshot id, and
-        // `syncCurrentArrangementToStore` overwrites every snapshot sharing it.
-        scopeIdsUniqueAcrossScopes: true,
-        nestedScopes: [TAKE_SOURCE_SCOPE, TOASTER_KIT_SCOPE],
-        reason: 'An arrangement snapshot copies the tracks it arranges, ids included (#3032).',
-    },
-    {
-        path: ['gainEnvelopes', 'envelopes', EACH, 'points'],
-        scopeIdsUniqueAcrossScopes: false,
-        nestedScopes: [],
-        reason: 'Split and duplicate keep authored gain-point ids; edits address clipId plus pointId (#5064, #5812).',
-    },
-    {
-        path: ['warpStates', 'states', EACH],
-        scopeIdsUniqueAcrossScopes: false,
-        nestedScopes: [],
-        reason: 'Duplication, paste and Strip Silence copy warp-marker ids into each clip-local warp state (#5570).',
-    },
-    {
-        path: ['chordTrack', 'migrationBase'],
-        scopeIdsUniqueAcrossScopes: false,
-        nestedScopes: [],
-        reason: 'The chord slot keeps its first-written state as its merge base, event ids included (#606).',
-    },
-    TAKE_SOURCE_SCOPE,
-    TOASTER_KIT_SCOPE,
-];
-
-/** A declared scope part-way matched: the path steps still to take below the current node. */
-type PendingScope = {
-    readonly declaration: IdScopeDeclaration;
-    readonly remainingPath: IdScopeDeclaration['path'];
-};
-
 type FoundScope = {
     readonly declaration: IdScopeDeclaration;
     readonly root: unknown;
@@ -208,23 +135,6 @@ type IdNamespace = {
     readonly foundScopes: FoundScope[];
 };
 
-/** The scopes still matching after one step down: `key` for a record value, `null` for an array item. */
-function advancePendingScopes(
-    pending: readonly PendingScope[],
-    key: string | null,
-    owner?: Readonly<Record<string, unknown>>
-): PendingScope[] {
-    const advanced: PendingScope[] = [];
-    for (const scope of pending) {
-        const [step, ...remainingPath] = scope.remainingPath;
-        const matchesOwner = typeof step === 'object' && step.key === key && owner?.type === step.ownerType;
-        if (step === EACH || (key !== null && step === key) || matchesOwner) {
-            advanced.push({ declaration: scope.declaration, remainingPath });
-        }
-    }
-    return advanced;
-}
-
 function visitIdNamespaceChild(
     child: unknown,
     pending: readonly PendingScope[],
@@ -232,7 +142,7 @@ function visitIdNamespaceChild(
     duplicates: Set<string>
 ): void {
     const completed = pending.find((scope) => scope.remainingPath.length === 0);
-    if (completed) {
+    if (completed && (completed.declaration !== ACTIVE_ALTERNATIVE_CLIPS_SCOPE || Array.isArray(child))) {
         namespace.foundScopes.push({ declaration: completed.declaration, root: child });
         return;
     }
@@ -257,8 +167,18 @@ function walkIdNamespace(
     namespace.visited.add(value);
     if (Array.isArray(value)) {
         const itemScopes = advancePendingScopes(pending, null);
+        const activeScope = pending.find((scope) => scope.remainingPath[0] === ACTIVE_ALTERNATIVE);
         for (const item of value) {
-            visitIdNamespaceChild(item, itemScopes, namespace, duplicates);
+            if (activeScope && asRecord(item)?.id === activeScope.activeAlternativeId) {
+                visitIdNamespaceChild(
+                    item,
+                    [...itemScopes, { ...activeScope, remainingPath: activeScope.remainingPath.slice(1) }],
+                    namespace,
+                    duplicates
+                );
+            } else {
+                visitIdNamespaceChild(item, itemScopes, namespace, duplicates);
+            }
         }
         return;
     }
@@ -420,8 +340,7 @@ function inspectStagedProjectDocument(document: Readonly<Record<string, unknown>
     const rawSidechainRoutes = getSlotRows(document, 'sidechainRoutes', 'routes');
     const rawAutomationLanes = getSlotRows(document, 'automation', 'lanes');
     const rawSections = getSlotRows(document, 'markers', 'sections');
-    const rawVcaGroups = getSlotRows(document, 'vcaGroups', 'groups');
-    if (!rawTracks || !rawSidechainRoutes || !rawAutomationLanes || !rawSections || !rawVcaGroups) {
+    if (!rawTracks || !rawSidechainRoutes || !rawAutomationLanes || !rawSections) {
         return { audioGraphValid: false, projectInvariantsValid: false };
     }
 
@@ -572,16 +491,6 @@ function inspectStagedProjectDocument(document: Readonly<Record<string, unknown>
             !Number.isFinite(section.endBeat) ||
             (section.startBeat as number) < 0 ||
             (section.endBeat as number) <= (section.startBeat as number)
-        ) {
-            projectInvariantsValid = false;
-        }
-    }
-    for (const rawGroup of rawVcaGroups) {
-        const group = asRecord(rawGroup);
-        if (
-            !group ||
-            !Array.isArray(group.trackIds) ||
-            group.trackIds.some((trackId) => typeof trackId !== 'string' || !trackIds.has(trackId))
         ) {
             projectInvariantsValid = false;
         }

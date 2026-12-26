@@ -146,10 +146,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['selectTake', 'track', 'Arrangement'],
     ['setCompRegion', 'track', 'Arrangement'],
     ['removeCompRegion', 'track', 'Arrangement'],
-    ['createVcaGroup', 'track', 'Arrangement'],
-    ['assignToVca', 'track', 'Arrangement'],
-    ['removeFromVca', 'track', 'Arrangement'],
-    ['setVcaGain', 'track', 'Arrangement'],
+    ['setTrackVca', 'track', 'Arrangement'],
     // Arrangement — routing
     ['createBus', 'routing', 'Arrangement'],
     ['setTrackOutput', 'routing', 'Arrangement'],
@@ -240,6 +237,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['quantizeNoteLengths', 'midi', 'MIDI'],
     ['scaleAllVelocities', 'midi', 'MIDI'],
     ['setAllVelocities', 'midi', 'MIDI'],
+    ['addChordEvent', 'midi', 'MIDI', 'getChordTrackHandlers'],
     ['extractGroove', 'midi', 'MIDI', 'getMidiGrooveHandlers'],
     ['applyGroove', 'midi', 'MIDI', 'getMidiGrooveHandlers'],
 
@@ -257,6 +255,8 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['setMetronomeEnabled', 'project-timeline', 'Transport'],
     ['setMetronomeVolume', 'project-timeline', 'Transport'],
     ['setMasterGain', 'project-timeline', 'Transport'],
+    ['addTimeSignatureChange', 'project-timeline', 'Transport'],
+    ['removeTimeSignatureChange', 'project-timeline', 'Transport'],
 
     // Project — project-timeline. The brief's decisions stay uncovered: a request copies them unchanged.
     ['setProductionBrief', 'project-timeline', 'Project'],
@@ -354,9 +354,15 @@ export type AgentRuntimeActionAccountingRecord =
  */
 const VALUE_GROUNDING_PACKET = '#7980';
 
-/** Why an edit that places nothing in time stays unregistered until its time phrases are grounded. */
+/** The tracker packet in which the planner declares the span of the request it read for an edit that takes no range. */
+const DECLARED_SPAN_PACKET = '#8043';
+
+/** The tracker packet that pins the ids a time edit creates in its command arguments. */
+const ID_PINNING_PACKET = '#8054';
+
+/** Why an edit that takes no range stays unregistered until the planner declares the span it read. */
 const TIME_PHRASE_REASON =
-    'but the agent cannot yet refuse a time phrase the request states that the command does not consume, such as a section, a run of bars or a clock time in a clause before the command, so the packet registers them once that time guard holds.';
+    'but the command takes no range, so no time phrase the request states can bind to it, and recognising every such phrase can never prove a request states none; it stays unregistered until the planner declares the span of the request it read.';
 
 /**
  * The accounting for every AI runtime action type (`RUNTIME_ACTION_TYPES`) that no executable
@@ -375,47 +381,41 @@ export const AGENT_RUNTIME_ACTION_ACCOUNTING: readonly AgentRuntimeActionAccount
         kind: 'interim-unsupported',
         category: 'midi',
         packet: VALUE_GROUNDING_PACKET,
-        reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the chord root, quality and length or the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
-        actionTypes: ['addChordEvent', 'humanizeNotes', 'scaleVelocities'],
+        reason: 'MIDI edits whose handlers refuse invalid arguments and undo exactly, but the agent cannot yet ground the velocity bounds and humanize amounts a request states, so the packet registers them once that grounding holds.',
+        actionTypes: ['humanizeNotes', 'scaleVelocities'],
     },
     {
         kind: 'interim-unsupported',
         category: 'project-timeline',
-        packet: VALUE_GROUNDING_PACKET,
-        reason: `Global time edits and meter changes whose handlers refuse what they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
-        actionTypes: [
-            'deleteTime',
-            'insertTime',
-            'duplicateTimeRange',
-            'addTimeSignatureChange',
-            'removeTimeSignatureChange',
-        ],
+        packet: ID_PINNING_PACKET,
+        reason: 'Global time edits that delete, insert or duplicate time, whose handlers refuse what they cannot apply and undo exactly, but each run draws fresh ids for what it creates (the clips a cut or copy creates, and the tempo and meter changes an insertion carries across its gap), so one serialized command run on two identical projects leaves different ids; they stay unregistered until those ids are pinned in the command arguments at admission (#8054).',
+        actionTypes: ['deleteTime', 'insertTime', 'duplicateTimeRange'],
     },
     {
         kind: 'interim-unsupported',
         category: 'render-freeze-export',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Unfreezing a track, whose handler refuses a track that is not frozen and undoes exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['unfreezeTrack'],
     },
     {
         kind: 'interim-unsupported',
         category: 'clip',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Pattern instance edits whose handlers refuse a frozen track and undo exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['createPatternInstance', 'detachPatternInstance'],
     },
     {
         kind: 'interim-unsupported',
         category: 'audio-editing',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Reversing an audio clip, whose handler refuses a reversed buffer already in use and undoes exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['reverseClip'],
     },
     {
         kind: 'interim-unsupported',
         category: 'midi',
-        packet: VALUE_GROUNDING_PACKET,
+        packet: DECLARED_SPAN_PACKET,
         reason: `Chord-track edits whose handlers refuse arguments they cannot apply and undo exactly, ${TIME_PHRASE_REASON}`,
         actionTypes: ['clearChordTrack', 'toggleChordTrack'],
     },

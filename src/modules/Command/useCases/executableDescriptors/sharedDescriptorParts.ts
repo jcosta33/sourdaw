@@ -37,6 +37,7 @@ export type ExecutableAppActionTargetRule = {
     distinctFrom?: string;
     promptRole?: 'source' | 'destination' | 'container' | 'members';
     optional?: boolean;
+    nullable?: boolean;
 };
 
 export type ExecutableAppActionParentTrackTargetCapability =
@@ -96,13 +97,17 @@ export type ExecutableAppActionValueRule =
           levelForm?: 'linear' | 'absolute-decibel' | 'relative-decibel';
           direction?: 'pan';
           qualitativeDirection?: 'track-gain' | 'track-pan' | 'device-parameter';
-          unit?: 'beat-duration' | 'stretch-ratio';
+          unit?: 'beat-duration' | 'stretch-ratio' | 'bar-count' | 'beat-or-bar-position' | 'beat-or-bar-delta';
           descriptorUnitSource?: {
               deviceIdArgument: string;
               paramIdArgument: string;
           };
       }
     | { argument: string; kind: 'string-literal' }
+    | { argument: string; kind: 'pitch-class'; names: readonly (readonly string[])[] }
+    | { argument: string; kind: 'chord-quality'; phrases: Readonly<Record<string, readonly string[]>> }
+    | { argument: string; kind: 'chord-beat' }
+    | { argument: string; kind: 'chord-length' }
     | { argument: string; kind: 'marker-name' }
     | { argument: string; kind: 'marker-reference' }
     | { argument: string; kind: 'marker-beat' }
@@ -130,13 +135,42 @@ export type ExecutableAppActionValueRule =
       }
     | { argument: string; denominatorArgument: string; kind: 'time-signature' };
 
+/**
+ * A kind of time phrase a request may state: a beat or a bar something lands at, a range of beats or bars it
+ * covers, a count of beats or bars, or a section or marker it names ("the last 4 bars before the Chorus" too).
+ */
+export type ExecutableAppActionTimeQualifier =
+    'beat-position' | 'bar-position' | 'beat-range' | 'bar-range' | 'beat-count' | 'bar-count' | 'section';
+
+/** One argument a time phrase fills, and the kinds of time phrase it takes. */
+export type ExecutableAppActionTimePhraseBinding = {
+    argument: string;
+    kinds: readonly ExecutableAppActionTimeQualifier[];
+};
+
+/** A form a figure that states no time is written in: `meter`, a numerator over a denominator ("3/4"). */
+export type ExecutableAppActionFigureForm = 'meter';
+
+/** The arguments one figure that states no time fills, and the form the request writes it in. */
+export type ExecutableAppActionFigureBinding = {
+    arguments: readonly string[];
+    form: ExecutableAppActionFigureForm;
+};
+
 export type ExecutableAppActionDirectionalIntent = {
     carrierPhrases: readonly string[];
     truePhrases: readonly string[];
     falsePhrases: readonly string[];
 };
 
-export type ExecutableAppActionDiscoverability = 'hidden' | 'visible';
+/**
+ * - `visible`: offered to providers.
+ * - `hidden`: not offered, but a provider-authored command list may still name it (retired or
+ *   application-composed commands).
+ * - `withheld`: not offered, and refused from every provider-authored command list and transform emit,
+ *   because the command cannot be grounded. It stays executable for the UI, undo and stored commands.
+ */
+export type ExecutableAppActionDiscoverability = 'hidden' | 'visible' | 'withheld';
 
 export type ExecutableAppActionDescriptor = {
     actionType: AppActionType;
@@ -164,6 +198,21 @@ export type ExecutableAppActionDescriptor = {
     directionalIntent?: ExecutableAppActionDirectionalIntent;
     targetRules: readonly ExecutableAppActionTargetRule[];
     valueRules?: readonly ExecutableAppActionValueRule[];
+    /**
+     * The time phrases this action consumes, each with the argument it fills. Declaring the list opts the action
+     * into grounding's whole-request time-phrase guard, which refuses the call when the request states a time
+     * phrase no command in it consumes, one of a kind this action does not take, or two for one argument, rather
+     * than letting the action ignore it; an empty list consumes none. An action declaring nothing is not guarded.
+     * No action can declare a time stated in words, in clock units or as a portion of its target.
+     */
+    timePhrases?: readonly ExecutableAppActionTimePhraseBinding[];
+    /**
+     * The figures this action consumes that state no time, each with the arguments it fills and its form. The
+     * time-phrase guard fails closed: any other figure or number word left in this action's clauses once object
+     * names and time phrases are read is refused, so an action declaring {@link timePhrases} declares these too,
+     * an empty list consuming none.
+     */
+    figures?: readonly ExecutableAppActionFigureBinding[];
     materializedArgumentsValidation?: 'owner-required';
     parameters: {
         properties: Record<string, unknown>;

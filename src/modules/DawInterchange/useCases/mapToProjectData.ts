@@ -1,5 +1,8 @@
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { clampFaderGain } from '#/utils/audioLevelLaw';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { DEFAULT_NEW_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import {
     type DawProjectImportWarning,
@@ -23,6 +26,7 @@ import {
 export type MapToProjectDataInput = {
     parsed: DawProjectParseResult;
     bufferIdsByPath: Map<string, string>;
+    assetHashesByPath?: Map<string, string>;
     fileName: string;
     warnings?: DawProjectImportWarning[];
 };
@@ -68,49 +72,80 @@ function mapNote(note: { pitch: number; startBeat: number; duration: number; vel
         duration: note.duration,
         velocity: note.velocity,
         probability: 100,
-        pressure: 0,
-        slide: 0,
-        pitchBend: 0,
     };
+}
+
+function resolveAudioClipAsset(input: {
+    parsedClip: DawProjectParsedClip;
+    bufferIdsByPath: Map<string, string>;
+    assetHashesByPath: Map<string, string> | undefined;
+    trackName: string;
+    warnings?: DawProjectImportWarning[];
+}): { bufferId: string | undefined; assetHash: string | undefined } {
+    const { parsedClip, bufferIdsByPath, assetHashesByPath, trackName, warnings } = input;
+    const isReference = parsedClip.audioAssetMode === 'reference';
+    const assetPath = parsedClip.audioAssetPath;
+    const bufferId = !isReference && assetPath ? bufferIdsByPath.get(assetPath) : undefined;
+    if (!bufferId) {
+        warnings?.push({
+            kind: 'missing-audio',
+            name: parsedClip.name,
+            sourceType: 'Clip',
+            sourceId: parsedClip.sourceId ?? assetPath,
+            context: trackName,
+            handling: 'dropped',
+            sourceOrder: parsedClip.sourceOrder ?? -1,
+        });
+    }
+    const assetHash = bufferId && assetPath ? assetHashesByPath?.get(assetPath) : undefined;
+    return { bufferId, assetHash };
+}
+
+function mapAudioClip(input: {
+    parsedClip: DawProjectParsedClip;
+    trackId: string;
+    bufferIdsByPath: Map<string, string>;
+    assetHashesByPath: Map<string, string> | undefined;
+    trackName: string;
+    warnings?: DawProjectImportWarning[];
+}): ProjectClip {
+    const { parsedClip, trackId } = input;
+    const { bufferId, assetHash } = resolveAudioClipAsset(input);
+    const clip: ProjectClip = {
+        id: parsedClip.id,
+        trackId,
+        name: parsedClip.name,
+        startBeat: parsedClip.startBeat,
+        endBeat: parsedClip.endBeat,
+        type: 'audio',
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1,
+        color: '',
+        locked: false,
+        muted: parsedClip.muted ?? false,
+        bufferId,
+        sampleStartBeat: parsedClip.playStartBeat ?? 0,
+    };
+    if (assetHash !== undefined) {
+        clip.assetHash = assetHash;
+    }
+    return clip;
 }
 
 function mapClip(
     parsedClip: DawProjectParsedClip,
     trackId: string,
     bufferIdsByPath: Map<string, string>,
+    assetHashesByPath: Map<string, string> | undefined,
     trackName: string,
     warnings?: DawProjectImportWarning[]
 ): { clip: ProjectClip; notes: ProjectMidiNote[] } {
     if (parsedClip.type === 'audio') {
-        const bufferId = parsedClip.audioAssetPath ? bufferIdsByPath.get(parsedClip.audioAssetPath) : undefined;
-        if (!bufferId) {
-            warnings?.push({
-                kind: 'missing-audio',
-                name: parsedClip.name,
-                sourceType: 'Clip',
-                sourceId: parsedClip.sourceId ?? parsedClip.audioAssetPath,
-                context: trackName,
-                handling: 'dropped',
-                sourceOrder: parsedClip.sourceOrder ?? -1,
-            });
-        }
-        const clip: ProjectClip = {
-            id: parsedClip.id,
-            trackId,
-            name: parsedClip.name,
-            startBeat: parsedClip.startBeat,
-            endBeat: parsedClip.endBeat,
-            type: 'audio',
-            fadeInBeats: 0,
-            fadeOutBeats: 0,
-            gain: 1,
-            color: '',
-            locked: false,
-            muted: parsedClip.muted ?? false,
-            bufferId,
-            sampleStartBeat: parsedClip.playStartBeat ?? 0,
+        return {
+            clip: mapAudioClip({ parsedClip, trackId, bufferIdsByPath, assetHashesByPath, trackName, warnings }),
+            notes: [],
         };
-        return { clip, notes: [] };
     }
 
     const notes = (parsedClip.notes ?? []).map(mapNote);
@@ -138,6 +173,7 @@ function mapClip(
 type MapTrackInput = {
     parsed: DawProjectParsedTrack;
     bufferIdsByPath: Map<string, string>;
+    assetHashesByPath?: Map<string, string>;
     /** Id of the master every non-master track routes to. Only equal to the
      * literal `'master'` when this import synthesizes one; a file that carries
      * its own master supplies whatever id the parser assigned it. */
@@ -145,14 +181,70 @@ type MapTrackInput = {
     warnings?: DawProjectImportWarning[];
 };
 
-function mapTrack({ parsed, bufferIdsByPath, masterTrackId, warnings }: MapTrackInput): {
+function pushDeviceWarning(input: {
+    device: ProjectDevice;
+    rawType: string;
+    source: NonNullable<DawProjectParsedTrack['deviceSources']>[number] | undefined;
+    trackName: string;
+    warnings: DawProjectImportWarning[];
+}): void {
+    const { device, rawType, source, trackName, warnings } = input;
+    if (device.type === 'builtin-gain' && !PASS_THROUGH_DEVICE_TYPES.has(rawType.toLowerCase())) {
+        const warning: DawProjectImportWarning = {
+            kind: 'unsupported-device',
+            name: source?.name ?? rawType,
+            sourceType: source?.sourceType ?? rawType,
+            sourceId: source?.sourceId,
+            context: trackName,
+            handling: 'substituted',
+            sourceOrder: source?.sourceOrder ?? -1,
+        };
+        if (source?.hasSettings) {
+            warning.details = ['settings'];
+        }
+        warnings.push(warning);
+        return;
+    }
+    if (source?.hasSettings) {
+        warnings.push({
+            kind: 'unsupported-device-settings',
+            name: source.name,
+            sourceType: source.sourceType,
+            sourceId: source.sourceId,
+            context: trackName,
+            handling: 'dropped',
+            sourceOrder: source.sourceOrder,
+        });
+    }
+}
+
+function mapTrackDevice(
+    rawType: string,
+    index: number,
+    parsed: DawProjectParsedTrack,
+    warnings?: DawProjectImportWarning[]
+): ProjectDevice {
+    const device = normalizeDeviceType(rawType);
+    if (warnings) {
+        pushDeviceWarning({
+            device,
+            rawType,
+            source: parsed.deviceSources?.[index],
+            trackName: parsed.name,
+            warnings,
+        });
+    }
+    return device;
+}
+
+function mapTrack({ parsed, bufferIdsByPath, assetHashesByPath, masterTrackId, warnings }: MapTrackInput): {
     track: ProjectTrack;
     notesByClipId: Record<string, ProjectMidiNote[]>;
 } {
     const notesByClipId: Record<string, ProjectMidiNote[]> = {};
     const clips: ProjectClip[] = [];
     for (const rawClip of parsed.clips) {
-        const { clip, notes } = mapClip(rawClip, parsed.id, bufferIdsByPath, parsed.name, warnings);
+        const { clip, notes } = mapClip(rawClip, parsed.id, bufferIdsByPath, assetHashesByPath, parsed.name, warnings);
         clips.push(clip);
         if (notes.length > 0) {
             notesByClipId[clip.id] = notes;
@@ -170,36 +262,7 @@ function mapTrack({ parsed, bufferIdsByPath, masterTrackId, warnings }: MapTrack
                       parameterValues: {},
                   },
               ]
-            : parsed.deviceTypes.map((rawType, index) => {
-                  const device = normalizeDeviceType(rawType);
-                  const source = parsed.deviceSources?.[index];
-                  if (device.type === 'builtin-gain' && !PASS_THROUGH_DEVICE_TYPES.has(rawType.toLowerCase())) {
-                      const warning: DawProjectImportWarning = {
-                          kind: 'unsupported-device',
-                          name: source?.name ?? rawType,
-                          sourceType: source?.sourceType ?? rawType,
-                          sourceId: source?.sourceId,
-                          context: parsed.name,
-                          handling: 'substituted',
-                          sourceOrder: source?.sourceOrder ?? -1,
-                      };
-                      if (source?.hasSettings) {
-                          warning.details = ['settings'];
-                      }
-                      warnings?.push(warning);
-                  } else if (source?.hasSettings) {
-                      warnings?.push({
-                          kind: 'unsupported-device-settings',
-                          name: source.name,
-                          sourceType: source.sourceType,
-                          sourceId: source.sourceId,
-                          context: parsed.name,
-                          handling: 'dropped',
-                          sourceOrder: source.sourceOrder,
-                      });
-                  }
-                  return device;
-              });
+            : parsed.deviceTypes.map((rawType, index) => mapTrackDevice(rawType, index, parsed, warnings));
 
     const altId = `${parsed.id}-alt-default`;
     const alternatives: ProjectTrackAlternative[] = [{ id: altId, name: 'Alternative 1', clips: [] }];
@@ -228,7 +291,7 @@ function mapTrack({ parsed, bufferIdsByPath, masterTrackId, warnings }: MapTrack
         inputMonitoring: 'auto',
         hidden: false,
         disabled: false,
-        height: 80,
+        height: DEFAULT_NEW_TRACK_HEIGHT,
         outputId: parsed.kind === 'master' ? 'hw_out' : masterTrackId,
         automationMode: 'read',
         groupId: null,
@@ -246,7 +309,7 @@ function mapTrack({ parsed, bufferIdsByPath, masterTrackId, warnings }: MapTrack
 }
 
 export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
-    const { parsed, bufferIdsByPath, fileName, warnings } = input;
+    const { parsed, bufferIdsByPath, assetHashesByPath, fileName, warnings } = input;
     const now = Date.now();
 
     // Resolved before the mapping loop: the imported file's own master keeps
@@ -260,7 +323,7 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
     const tracks: ProjectTrack[] = [];
     const notesByClipId: Record<string, ProjectMidiNote[]> = {};
     for (const parsedTrack of parsed.tracks) {
-        const mapped = mapTrack({ parsed: parsedTrack, bufferIdsByPath, masterTrackId, warnings });
+        const mapped = mapTrack({ parsed: parsedTrack, bufferIdsByPath, assetHashesByPath, masterTrackId, warnings });
         tracks.push(mapped.track);
         Object.assign(notesByClipId, mapped.notesByClipId);
     }
@@ -289,7 +352,7 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
             inputMonitoring: 'auto',
             hidden: false,
             disabled: false,
-            height: 80,
+            height: DEFAULT_NEW_TRACK_HEIGHT,
             outputId: 'hw_out',
             automationMode: 'read',
             groupId: null,
@@ -304,6 +367,18 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
         });
     }
 
+    const dedupedTracks = deduplicateTrackIds(tracks);
+    const resolvedMasterId = dedupedTracks.find((track) => track.kind === 'master')?.id ?? masterTrackId;
+    let routedTracks = dedupedTracks;
+    if (resolvedMasterId !== masterTrackId) {
+        routedTracks = dedupedTracks.map((track) => {
+            if (track.kind !== 'master' && track.outputId === masterTrackId) {
+                return { ...track, outputId: resolvedMasterId };
+            }
+            return track;
+        });
+    }
+    const normalizedTracks = breakTrackParentCycles(routedTracks);
     const automation: ProjectAutomation = { lanes: [] };
     const midi: ProjectMidi = { notesByClipId, ccByClipId: {}, pitchBendByClipId: {} };
     const markers: ProjectMarker[] = parsed.markers.map((marker, index) => ({
@@ -350,7 +425,7 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
             preRollBars: 1,
             masterGain: defaultTransportState.masterGain,
         },
-        arrangement: { tracks },
+        arrangement: { tracks: normalizedTracks },
         automation,
         midi,
         mixer: { master: { gain: 0.8, pan: 0 }, buses: [] },

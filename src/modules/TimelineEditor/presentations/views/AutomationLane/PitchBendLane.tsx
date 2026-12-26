@@ -184,14 +184,15 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
     if (!clipId) {
         return (
             <Row justify="center" className="h-full">
-                <DawBlockedState
-                    compact
-                    eyebrow="Clip Automation"
-                    className="max-w-xs"
-                    title="No clip selected"
-                    description="Choose a MIDI clip to edit its pitch bend lane."
-                    summary="Pitch bend is edited per clip, with the center line and gesture curve appearing once a clip is focused."
-                />
+                <div className="max-w-xs">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Clip Automation"
+                        title="No clip selected"
+                        description="Choose a MIDI clip to edit its pitch bend lane."
+                        summary="Pitch bend is edited per clip, with the center line and gesture curve appearing once a clip is focused."
+                    />
+                </div>
             </Row>
         );
     }
@@ -206,7 +207,7 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
     return (
         <div
             ref={containerRef}
-            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
             style={{ touchAction: 'none' }}
             onClick={handleContainerClick}
             onKeyDown={(event) => handleClipLaneInsertKeyDown(event, insertPointAtPlayhead)}

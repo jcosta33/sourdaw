@@ -4,8 +4,10 @@ name: Health gates
 # approval, schedule and dispatch must never create another Gate on this head.
 # Every selected check finishes before this required aggregate can succeed.
 # The workflow runs for every open, push, reopen, and draft-state change.
-# Heavy checks run only when the pull request is not a draft. A draft still
-# ends in a failing Gate, never a skipped one: a skipped required check passes.
+# No end-to-end test runs here: nightly.yml owns the browser suites and the
+# Browser AI hardware proof. Selected checks run only when the pull request is
+# not a draft. A draft still ends in a failing Gate, never a skipped one: a
+# skipped required check passes.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
@@ -27,20 +29,13 @@ jobs:
     name: Plan required checks
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 32
-    # Reading the nightly coverage map artifact needs actions: read.
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: read
+    timeout-minutes: 36
     outputs:
       profile: ${{ steps.plan.outputs.profile }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-      browser: ${{ steps.plan.outputs.browser }}
-      browser-ai: ${{ steps.plan.outputs.browser-ai }}
-      codeql: ${{ steps.plan.outputs.codeql }}
       lint: ${{ steps.plan.outputs.lint }}
     steps:
+      # Fetch only the checkout commit and its direct parents with full blobs;
+      # the next step deepens ancestry to BASE_SHA only when needed.
       - name: Checkout
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,8 +43,100 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: '1000'
           GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
+      - name: Fetch planning history
+        timeout-minutes: 4
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_SHA" =~ ^[a-f0-9]{40}$ || ! "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            printf '%s\n' '::error title=Invalid revision::BASE_SHA and HEAD_SHA must be 40-character hex commit SHAs'
+            exit 1
+          fi
+          fetch_with_retry() {
+            local attempt
+            for attempt in 1 2; do
+              if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 2 ]; then
+                return 1
+              fi
+              sleep 5
+            done
+          }
+          fetch_unshallow_with_retry() {
+            local attempt
+            local -a fetch_args
+            local is_shallow
+            for attempt in 1 2; do
+              is_shallow=$(git rev-parse --is-shallow-repository)
+              fetch_args=(--no-tags --no-recurse-submodules)
+              if [ "$is_shallow" = true ]; then
+                fetch_args+=(--unshallow)
+              fi
+              fetch_args+=("$@")
+              if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 2 ]; then
+                return 1
+              fi
+              sleep 5
+            done
+          }
+          checkout=$(git rev-parse HEAD)
+          if [ "$checkout" != "$HEAD_SHA" ]; then
+            read -r -a parents <<< "$(git rev-list --parents -n 1 "$checkout")"
+            if [ "${#parents[@]}" -ne 3 ] || [ "${parents[0]}" != "$checkout" ] || [ "${parents[2]}" != "$HEAD_SHA" ]; then
+              printf '%s\n' '::error title=Invalid integration commit::HEAD is not a two-parent merge of HEAD_SHA'
+              exit 1
+            fi
+            first_parent="${parents[1]}"
+            has_base_ancestry() {
+              git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+                [ "$(git merge-base "$BASE_SHA" "$first_parent" 2>/dev/null || true)" = "$BASE_SHA" ]
+            }
+            if ! has_base_ancestry; then
+              for deepen in 64 256; do
+                if [ "$(git rev-parse --is-shallow-repository)" != true ] || has_base_ancestry; then
+                  break
+                fi
+                fetch_with_retry --deepen="$deepen" origin "$first_parent"
+              done
+              if [ "$(git rev-parse --is-shallow-repository)" = true ] && ! has_base_ancestry; then
+                fetch_unshallow_with_retry --filter=blob:none origin "$first_parent" "$BASE_SHA"
+              fi
+            fi
+            git cat-file -e "$BASE_SHA^{commit}"
+            git cat-file -e "$first_parent^{commit}"
+            if [ "$(git merge-base "$BASE_SHA" "$first_parent")" != "$BASE_SHA" ]; then
+              printf '%s\n' '::error title=Invalid ancestry::first parent does not descend from BASE_SHA'
+              exit 1
+            fi
+          else
+            has_merge_base() {
+              git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+                git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1
+            }
+            if ! has_merge_base; then
+              for deepen in 64 256; do
+                if [ "$(git rev-parse --is-shallow-repository)" != true ] || has_merge_base; then
+                  break
+                fi
+                fetch_with_retry --deepen="$deepen" origin "$BASE_SHA" "$HEAD_SHA"
+              done
+              if ! has_merge_base; then
+                fetch_unshallow_with_retry origin "$BASE_SHA" "$HEAD_SHA"
+              fi
+            fi
+            git cat-file -e "$BASE_SHA^{commit}"
+            git cat-file -e "$HEAD_SHA^{commit}"
+            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null
+          fi
       - name: Enable Corepack
         timeout-minutes: 1
         run: corepack enable
@@ -74,23 +161,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/prChangedFilePreflight.ts
-      # Only the scheduled or dispatched nightly on main is trusted; any failure
-      # writes no map, and the planner then keeps the full browser suite.
-      - name: Fetch coverage map
-        id: coverage_map
-        timeout-minutes: 2
-        env:
-          GH_TOKEN: ${{ github.token }}
-          E2E_COVERAGE_MAP: ${{ runner.temp }}/e2e-coverage-map.json
-        run: node scripts/fetchE2eCoverageMap.ts
       - name: Plan affected checks
         id: plan
         timeout-minutes: 3
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          E2E_COVERAGE_MAP: ${{ runner.temp }}/e2e-coverage-map.json
-          E2E_COVERAGE_MAP_CREATED_AT: ${{ steps.coverage_map.outputs.created-at }}
         run: node scripts/prValidationScope.ts plan
       - name: Upload scope manifest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -106,105 +182,15 @@ jobs:
     needs: scope
     uses: ./.github/workflows/validation.yml
     with:
-      browser: ${{ needs.scope.outputs.browser == 'true' }}
       profile: ${{ needs.scope.outputs.profile }}
       lint: ${{ needs.scope.outputs.lint }}
-
-  e2e-build:
-    name: Shared E2E build
-    needs: scope
-    if: ${{ github.event.pull_request.draft == false && needs.scope.result == 'success' && fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] != null }}
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --init --ipc=host
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 75
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26.13.1
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build shared E2E app
-        run: node scripts/sharedE2eBuild.ts build
-
-      - name: Upload shared E2E build
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-build-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
-
-  affected:
-    name: Affected workflows
-    # Browsers consume the selected build while validation runs independently.
-    # Gate joins both branches and requires success from each.
-    needs: [scope, e2e-build]
-    if: >-
-      ${{ github.event.pull_request.draft == false && !cancelled() && needs.scope.result == 'success' &&
-          ((fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] != null && needs.e2e-build.result == 'success') ||
-           (fromJSON(needs.scope.outputs.matrix || '{"include":[]}').include[0] == null && needs.e2e-build.result == 'skipped')) }}
-    uses: ./.github/workflows/heavy-gates.yml
-    with:
-      matrix: ${{ needs.scope.outputs.matrix }}
-      browser-ai: ${{ needs.scope.outputs.browser-ai == 'true' }}
-
-  codeql:
-    name: CodeQL
-    needs: scope
-    if: needs.scope.outputs.codeql == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Initialise CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          languages: javascript-typescript
-          queries: security-extended
-
-      - name: Analyse
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          # Match the existing nightly main analysis for PR alert comparison.
-          category: .github/workflows/nightly.yml:codeql
 
   gate:
     name: Gate
     if: ${{ always() }}
     needs:
       - scope
-      - e2e-build
       - validation
-      - affected
-      - codeql
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -212,7 +198,6 @@ jobs:
         if: ${{ always() }}
         env:
           RESULTS: ${{ toJSON(needs) }}
-          MATRIX: ${{ needs.scope.outputs.matrix }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
@@ -220,17 +205,6 @@ jobs:
             printf '%s\n' '::error title=Gate refused::pull request is a draft'
             exit 1
           fi
-          selected=$(printf '%s' "$MATRIX" | jq -er '
-            if type != "object" or (.include | type) != "array" then error("invalid E2E plan")
-            elif all(.include[]; (.id | type) == "number" and (.specs | type) == "array" and (.specs | length) > 0) then
-              if (.include | length) > 0 then "success" else "skipped" end
-            else error("invalid E2E group") end')
-          printf '%s' "$RESULTS" | jq -e --arg selected "$selected" '
-            (keys | sort) == ["affected", "codeql", "e2e-build", "scope", "validation"] and
-            .scope.result == "success" and .validation.result == "success" and .affected.result == "success" and
-            .["e2e-build"].result == $selected and
-            (.scope.outputs.browser == "true" or .scope.outputs.browser == "false") and
-            (.scope.outputs["browser-ai"] == "true" or .scope.outputs["browser-ai"] == "false") and
-            (if .scope.outputs.codeql == "true" then .codeql.result == "success"
-             elif .scope.outputs.codeql == "false" then .codeql.result == "skipped"
-             else false end)'
+          printf '%s' "$RESULTS" | jq -e '
+            (keys | sort) == ["scope", "validation"] and
+            .scope.result == "success" and .validation.result == "success"'

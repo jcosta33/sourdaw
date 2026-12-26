@@ -1,6 +1,6 @@
 import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import {
-    captureTempoSourceOwnerValue,
+    captureTempoSourceOwnerValues,
     getTempoAudioSourceRequirements,
     projectTempoSourceClock,
     tempoMapStore,
@@ -170,16 +170,19 @@ function captureWitness(
     readonly ownerWitness: TempoSourceOwnerWitness;
     readonly commitValidation: HandlerCommitValidation;
 } | null {
+    const requests = Array.from(owners.values(), ({ owner, fields }) => ({ owner, fields: [...fields] }));
+    const beforeValues = captureTempoSourceOwnerValues(document, requests);
+    const readValues = captureTempoSourceOwnerValues(sourceContext(read), requests);
+    const afterValues = captureTempoSourceOwnerValues(sourceContext(state), requests);
     const rows: TempoSourceOwnerWitness['rows'][number][] = [];
-    for (const { owner, fields } of owners.values()) {
-        const keys = [...fields];
-        const before = captureTempoSourceOwnerValue(document, owner, keys);
-        const atRead = captureTempoSourceOwnerValue(sourceContext(read), owner, keys);
-        const after = captureTempoSourceOwnerValue(sourceContext(state), owner, keys);
+    for (const [index, request] of requests.entries()) {
+        const before = beforeValues[index];
+        const atRead = readValues[index];
+        const after = afterValues[index];
         if (!before || !atRead || !after) {
             return null;
         }
-        rows.push({ owner, fields: keys, before, read: atRead, after });
+        rows.push({ ...request, before, read: atRead, after });
     }
     const ownerWitness: TempoSourceOwnerWitness = { rows };
     if (

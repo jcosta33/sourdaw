@@ -13,6 +13,7 @@
 //! and nothing here reads a clock or a device. The same commands over the same
 //! frame count produce bit-identical output.
 
+use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::float_mode::FlushDenormals;
 use crate::midi::diagnostics::{
     active_midi_rt_diagnostics_channel, ActiveMidiRtDiagnosticsSnapshot,
@@ -92,6 +93,31 @@ impl core::fmt::Display for OfflineCommandError {
 }
 
 impl std::error::Error for OfflineCommandError {}
+
+/// Why [`OfflineRenderer::render_in_blocks`] refused a block size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OfflineBlockError {
+    /// A block of no frames would never advance the render.
+    ZeroBlock,
+    /// The block is larger than any callback the live engine can be handed
+    /// ([`MAX_CALLBACK_FRAMES`]); the scheduler would clamp it silently.
+    BlockAboveCallbackCeiling { requested: usize },
+}
+
+impl core::fmt::Display for OfflineBlockError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ZeroBlock => f.write_str("zero-block: an offline render block needs a frame"),
+            Self::BlockAboveCallbackCeiling { requested } => write!(
+                f,
+                "block-above-callback-ceiling: a block of {requested} frames exceeds the \
+                 {MAX_CALLBACK_FRAMES}-frame callback the live engine can be handed"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for OfflineBlockError {}
 
 /// The scheduler, a command ring, and a render loop — and no audio stream.
 ///
@@ -249,8 +275,36 @@ impl OfflineRenderer {
     pub fn render(&mut self, frames: usize) -> (Vec<f32>, Vec<f32>) {
         let mut left = vec![0.0f32; frames];
         let mut right = vec![0.0f32; frames];
-        self.render_blocks(&mut left, &mut right, None);
+        self.render_blocks(&mut left, &mut right, OFFLINE_BLOCK_FRAMES, None);
         (left, right)
+    }
+
+    /// [`Self::render`] in steps of `block_frames`: the oracle for the other
+    /// periods a device may hand the live callback.
+    ///
+    /// The live engine serves whatever period the device negotiates, up to
+    /// [`MAX_CALLBACK_FRAMES`], so a graph's output must not depend on the
+    /// block grain. This is the same loop `render` runs, with the grain chosen
+    /// by the caller; a block the live callback could never be handed is
+    /// refused rather than clamped by the scheduler into a silently different
+    /// render.
+    pub fn render_in_blocks(
+        &mut self,
+        frames: usize,
+        block_frames: usize,
+    ) -> Result<(Vec<f32>, Vec<f32>), OfflineBlockError> {
+        if block_frames == 0 {
+            return Err(OfflineBlockError::ZeroBlock);
+        }
+        if block_frames > MAX_CALLBACK_FRAMES {
+            return Err(OfflineBlockError::BlockAboveCallbackCeiling {
+                requested: block_frames,
+            });
+        }
+        let mut left = vec![0.0f32; frames];
+        let mut right = vec![0.0f32; frames];
+        self.render_blocks(&mut left, &mut right, block_frames, None);
+        Ok((left, right))
     }
 
     /// [`Self::render`], stopping between blocks once `control` is cancelled.
@@ -266,7 +320,7 @@ impl OfflineRenderer {
     ) -> Result<(Vec<f32>, Vec<f32>), OfflineRenderCancelled> {
         let mut left = vec![0.0f32; frames];
         let mut right = vec![0.0f32; frames];
-        match self.render_blocks(&mut left, &mut right, Some(control)) {
+        match self.render_blocks(&mut left, &mut right, OFFLINE_BLOCK_FRAMES, Some(control)) {
             Some(cancelled) => Err(cancelled),
             None => Ok((left, right)),
         }
@@ -278,6 +332,7 @@ impl OfflineRenderer {
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
+        block_frames: usize,
         control: Option<&OfflineRenderControl>,
     ) -> Option<OfflineRenderCancelled> {
         // The same float mode the live callback renders under, so a subnormal
@@ -292,7 +347,7 @@ impl OfflineRenderer {
                     rendered_frames: rendered,
                 });
             }
-            let block = (frames - rendered).min(OFFLINE_BLOCK_FRAMES);
+            let block = (frames - rendered).min(block_frames);
             self.scheduler.update_graph();
             self.scheduler.process_block(
                 &mut left[rendered..rendered + block],
@@ -372,6 +427,44 @@ mod tests {
         assert_eq!(left[0], 0.25);
         assert_eq!(right[100], 0.25);
         assert_eq!(left[1023], 0.25);
+    }
+
+    fn renderer_with_clip_and_gain() -> OfflineRenderer {
+        let mut renderer = OfflineRenderer::new(48_000.0, 16);
+        for command in clip_and_gain_commands() {
+            renderer.push(command).expect("the batch should fit");
+        }
+        renderer
+    }
+
+    #[test]
+    fn rendering_in_the_offline_block_size_equals_render() {
+        let expected = renderer_with_clip_and_gain().render(2000);
+        let actual = renderer_with_clip_and_gain()
+            .render_in_blocks(2000, OFFLINE_BLOCK_FRAMES)
+            .expect("the offline block size is valid");
+
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn a_zero_block_is_refused() {
+        let result = renderer_with_clip_and_gain().render_in_blocks(512, 0);
+
+        assert_eq!(result, Err(OfflineBlockError::ZeroBlock));
+    }
+
+    #[test]
+    fn a_block_above_the_callback_ceiling_is_refused() {
+        let mut renderer = renderer_with_clip_and_gain();
+
+        assert_eq!(
+            renderer.render_in_blocks(512, MAX_CALLBACK_FRAMES + 1),
+            Err(OfflineBlockError::BlockAboveCallbackCeiling {
+                requested: MAX_CALLBACK_FRAMES + 1
+            })
+        );
+        assert!(renderer.render_in_blocks(512, MAX_CALLBACK_FRAMES).is_ok());
     }
 
     #[test]
@@ -632,6 +725,59 @@ mod tests {
         }
     }
 
+    /// Records the `num_samples` of every block the engine hands it.
+    struct BlockProbe {
+        blocks: std::sync::Arc<std::sync::Mutex<Vec<usize>>>,
+    }
+
+    impl crate::plugin_slot::NativePlugin for BlockProbe {
+        fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], num_samples: usize) {
+            self.blocks
+                .lock()
+                .expect("only the render thread writes")
+                .push(num_samples);
+        }
+
+        fn name(&self) -> &str {
+            "block-probe"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    /// Mutation: pass `OFFLINE_BLOCK_FRAMES` instead of `block_frames` to
+    /// `render_blocks` in `render_in_blocks` — the plugin sees one 100-frame
+    /// block.
+    #[test]
+    fn render_in_blocks_hands_the_graph_blocks_of_the_requested_size() {
+        let blocks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        renderer
+            .push(GraphCommand::AddPlugin(
+                3,
+                Box::new(BlockProbe {
+                    blocks: blocks.clone(),
+                }),
+                None,
+            ))
+            .expect("the batch should fit");
+        renderer
+            .push(GraphCommand::SetTransport(playing_transport()))
+            .expect("the batch should fit");
+
+        renderer
+            .render_in_blocks(100, 37)
+            .expect("37 is a legal block size");
+
+        assert_eq!(*blocks.lock().expect("the render returned"), [37, 37, 26]);
+    }
+
     /// Mutation: drop the admission in `push` — the registration past the
     /// table is accepted and the callback drops it.
     #[test]
@@ -684,5 +830,200 @@ mod tests {
         assert!(left.iter().all(|sample| *sample == 0.0));
         assert!(right.iter().all(|sample| *sample == 0.0));
         drop(renderer);
+    }
+
+    struct FixedDelayPlugin {
+        left: Vec<f32>,
+        right: Vec<f32>,
+        cursor: usize,
+    }
+
+    impl FixedDelayPlugin {
+        fn new(delay_frames: usize) -> Self {
+            Self {
+                left: vec![0.0; delay_frames],
+                right: vec![0.0; delay_frames],
+                cursor: 0,
+            }
+        }
+    }
+
+    impl crate::plugin_slot::NativePlugin for FixedDelayPlugin {
+        fn process_audio(&mut self, left: &mut [f32], right: &mut [f32], num_samples: usize) {
+            let cap = self.left.len();
+            if cap == 0 {
+                return;
+            }
+            for i in 0..num_samples {
+                let in_l = left[i];
+                let in_r = right[i];
+                left[i] = self.left[self.cursor];
+                right[i] = self.right[self.cursor];
+                self.left[self.cursor] = in_l;
+                self.right[self.cursor] = in_r;
+                self.cursor = (self.cursor + 1) % cap;
+            }
+        }
+
+        fn name(&self) -> &str {
+            "fixed-delay-test-plugin"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    fn asymmetric_send_pdc_commands(
+        impulse_frames: usize,
+        latency_frames: usize,
+    ) -> Vec<GraphCommand> {
+        use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
+        use crate::timeline::{ChainEntry, DeviceKind, SendTap, TimelineBus};
+
+        let mut impulse_left = vec![0.0f32; impulse_frames];
+        let mut impulse_right = vec![0.0f32; impulse_frames];
+        impulse_left[0] = 1.0;
+        impulse_right[0] = 1.0;
+
+        vec![
+            GraphCommand::AddTrack(TimelineTrack::new(1)),
+            GraphCommand::AddTrack(TimelineTrack::new(2)),
+            GraphCommand::AddBus(TimelineBus::new(10)),
+            GraphCommand::AddPlugin(100, Box::new(FixedDelayPlugin::new(latency_frames)), None),
+            GraphCommand::SetEffectLatency {
+                effect_id: 100,
+                latency_frames,
+                dry_delay: CompensationDelay::for_latency(latency_frames),
+            },
+            GraphCommand::InsertBusDevice {
+                bus_id: 10,
+                entry: ChainEntry {
+                    effect_id: 100,
+                    kind: DeviceKind::Effect,
+                },
+                index: 0,
+                hold: None,
+            },
+            GraphCommand::AddSend {
+                track_id: 2,
+                bus_id: 10,
+                tap: SendTap::PostFader,
+                level: 1.0,
+                delay: Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES)),
+            },
+            GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    1,
+                    impulse_left.clone().into(),
+                    impulse_right.clone().into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: impulse_frames as u64,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ),
+            GraphCommand::AddClip(
+                2,
+                TimelineClip::new(
+                    2,
+                    impulse_left.into(),
+                    impulse_right.into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: impulse_frames as u64,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ),
+            GraphCommand::SetTransport(playing_transport()),
+        ]
+    }
+
+    #[test]
+    fn asymmetric_send_routes_align_live_and_offline_on_frame_288() {
+        const LATENCY_FRAMES: usize = 288;
+        const RENDER_FRAMES: usize = 512;
+
+        // OfflineRenderer parity check.
+        let mut offline = OfflineRenderer::new(48_000.0, 32);
+        for command in asymmetric_send_pdc_commands(RENDER_FRAMES, LATENCY_FRAMES) {
+            offline.push(command).expect("offline batch should fit");
+        }
+        offline.settle_graph();
+        assert_eq!(offline.master_summing_depth(), LATENCY_FRAMES);
+        {
+            let timeline = offline.scheduler.timeline();
+            assert_eq!(
+                timeline
+                    .track(1)
+                    .expect("track 1 present")
+                    .output_delay_frames(),
+                LATENCY_FRAMES
+            );
+            assert_eq!(
+                timeline
+                    .track(2)
+                    .expect("track 2 present")
+                    .output_delay_frames(),
+                LATENCY_FRAMES
+            );
+            assert_eq!(
+                timeline
+                    .track(2)
+                    .expect("track 2 present")
+                    .send_delay_frames(10),
+                Some(0)
+            );
+            assert_eq!(
+                timeline
+                    .bus(10)
+                    .expect("bus 10 present")
+                    .output_delay_frames(),
+                0
+            );
+        }
+        let (offline_left, offline_right) = offline.render(RENDER_FRAMES);
+
+        // Live AudioScheduler parity check.
+        let (mut command_tx, command_rx) = rtrb::RingBuffer::new(32);
+        let (retired_tx, mut retired_rx) = rtrb::RingBuffer::new(32);
+        let mut live = AudioScheduler::new(command_rx, retired_tx, 48_000.0);
+        for command in asymmetric_send_pdc_commands(RENDER_FRAMES, LATENCY_FRAMES) {
+            command_tx.push(command).expect("live batch should fit");
+        }
+        live.update_graph();
+        while retired_rx.pop().is_ok() {}
+        let mut live_left = vec![0.0f32; RENDER_FRAMES];
+        let mut live_right = vec![0.0f32; RENDER_FRAMES];
+        for start in (0..RENDER_FRAMES).step_by(128) {
+            let end = (start + 128).min(RENDER_FRAMES);
+            live.process_block(
+                &mut live_left[start..end],
+                &mut live_right[start..end],
+                end - start,
+            );
+        }
+
+        let mut expected = vec![0.0f32; RENDER_FRAMES];
+        // Track 1 direct + Track 2 direct + Track 2 -> Bus 10 all land on frame 288.
+        expected[LATENCY_FRAMES] = 3.0;
+        assert_eq!(offline_left, expected);
+        assert_eq!(offline_right, expected);
+        assert_eq!(live_left, expected);
+        assert_eq!(live_right, expected);
+
+        // Cropping master_summing_depth lands all three routes on frame 0.
+        let depth = offline.master_summing_depth();
+        assert_eq!(offline_left[depth], 3.0);
+        assert_eq!(live_left[depth], 3.0);
     }
 }

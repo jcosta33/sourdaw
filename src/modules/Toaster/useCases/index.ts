@@ -1,6 +1,7 @@
 export { compileToasterTrackStackActions } from './compileToasterTrackStackActions';
 export { createDefaultToasterDeviceState } from './createDefaultToasterDeviceState';
 export { disposeEveryToasterDevice } from './disposeEveryToasterDevice';
+export { getAuthoredDefaultPadNames } from './getAuthoredDefaultPadNames';
 export { getDefaultPadNames } from './getDefaultPadNames';
 export { getToasterHandlers } from './getToasterHandlers';
 export { getToasterPresetDeviceState } from './getToasterPresetDeviceState';
@@ -11,6 +12,7 @@ export { initToasterSubscribers } from './toasterSubscriber';
 export { initToasterKitPersistence } from './initToasterKitPersistence';
 export { reconcileToasterKitsFromProject } from './reconcileToasterKitsFromProject';
 export { getToasterPresets } from './toasterQueries';
+export { hydrateToasterKitFromProject } from './hydrateToasterKitFromProject';
 export { setToasterGrooveAssignmentExecutor } from './setToasterGrooveAssignmentExecutor';
 export { getStoredDrumVoiceMetadata } from './getStoredDrumVoiceMetadata';
 export { captureOfflineToaster } from './captureOfflineToaster';

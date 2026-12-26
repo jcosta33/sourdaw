@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { areStoreNotificationsDeferred } from '#/infra/store/createStore';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, undo } from '#/modules/Command/useCases';
 
@@ -55,6 +58,7 @@ function createStorage() {
     const storage = createYeastAutomergeStorage({
         getLocalState: () => localState,
         getActiveDeviceId: () => deviceId,
+        isActiveDeviceChangeDeferred: areStoreNotificationsDeferred,
         resolveFirstYeastDeviceId: () => deviceId,
     });
     return {
@@ -121,6 +125,57 @@ describe('Yeast collaboration storage', () => {
 
         expect(mergedStorage.hydrate()).toBe(true);
         expect(mergedStorage.get()?.processors.map((processor) => processor.id)).toEqual(['left', 'right']);
+    });
+
+    it("keeps both peers' processors when a write to a device that is not viewed lands over a conflicting slot", () => {
+        const viewedDeviceId = 'device-collab';
+        const otherDeviceId = 'device-other';
+        const viewedState = createState([createProcessor('viewed')]);
+
+        function createDeviceView() {
+            return createYeastAutomergeStorage({
+                getLocalState: () => viewedState,
+                getActiveDeviceId: () => viewedDeviceId,
+                isActiveDeviceChangeDeferred: areStoreNotificationsDeferred,
+                resolveFirstYeastDeviceId: () => viewedDeviceId,
+            });
+        }
+
+        function writeOtherRack(peer: ReturnType<typeof createPeer>, ids: string[]): void {
+            const view = createDeviceView();
+            configureAutomergeStoragePort(peer.port);
+            view.withRackWrittenForDevice(otherDeviceId, ids.map(createProcessor), () => {
+                view.storage.set(viewedState);
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        const empty = from<RootDocument>({});
+        const leftPeer = createPeer(clone(empty));
+        const rightPeer = createPeer(clone(empty));
+        writeOtherRack(leftPeer, ['left']);
+        writeOtherRack(rightPeer, ['right']);
+        // Both peers created the whole `yeast` slot, so the merged document holds two conflicting values for it.
+        const mergedPeer = createPeer(merge(leftPeer.getDoc(), rightPeer.getDoc()));
+        const view = createDeviceView();
+        configureAutomergeStoragePort(mergedPeer.port);
+        expect(view.storage.hydrate?.()).toBe(true);
+        const merged = view.readRack(otherDeviceId).processors.map((processor) => processor.id);
+        expect(merged).toEqual(['left', 'right']);
+
+        view.withRackWrittenForDevice(otherDeviceId, [...merged.map(createProcessor), createProcessor('mine')], () => {
+            view.storage.set(viewedState);
+        });
+        flushAutomergeStorageWrites();
+
+        const reader = createDeviceView();
+        configureAutomergeStoragePort(createPeer(mergedPeer.getDoc()).port);
+        expect(reader.storage.hydrate?.()).toBe(true);
+        expect(reader.readRack(otherDeviceId).processors.map((processor) => processor.id)).toEqual([
+            'left',
+            'right',
+            'mine',
+        ]);
     });
 
     it('deletes the active Yeast slot when storage is cleared', () => {
@@ -536,6 +591,27 @@ describe('Yeast collaboration storage', () => {
 
 const UNDO_DEVICE_ID = 'device-undo';
 
+/** A project holding the pinned device: a rack of a device outside the project would read as a deleted device's. */
+function holdPinnedDeviceInProject(): void {
+    const track = createTrack({
+        id: 'midi-track',
+        initialAlternativeId: 'alt-1',
+        name: 'Track 1',
+        kind: 'midi',
+        withoutDefaultDevice: true,
+    });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                devices: [{ id: UNDO_DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            },
+        ],
+        selectedTrackId: track.id,
+        ghostClips: [],
+    });
+}
+
 const notifyUserMock = vi.hoisted(() => vi.fn());
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: notifyUserMock }));
 
@@ -591,6 +667,7 @@ describe('Yeast undo against a concurrent peer (#2111)', () => {
                 document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
             },
         });
+        holdPinnedDeviceInProject();
         yeastStore.hydrate();
         setActiveYeastDevice(UNDO_DEVICE_ID);
         yeastStore.set({
@@ -606,6 +683,8 @@ describe('Yeast undo against a concurrent peer (#2111)', () => {
     });
 
     afterEach(() => {
+        // Before the flush, so the clearing write cannot land in the next test's document.
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);

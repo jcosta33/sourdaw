@@ -48,7 +48,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { hasValidAudioSourceState, projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
@@ -103,6 +103,7 @@ function registerProductionTempoHandlers(): void {
         getAutomationHandlers(),
         getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         getMidiNoteTransformHandlers(),
+        getChordTrackHandlers(),
         getMidiGrooveHandlers(),
         getProjectHandlers(),
         getTransportHandlers(),
@@ -248,7 +249,7 @@ describe('tempo edits preserve the physical audio programme', () => {
             ],
         });
         const before = sourceEntries();
-        expect(before).toEqual([4, 6.5, 9.5]);
+        expect(before).toEqual([4, 7, 7]);
         authority();
         await executeAppAction({ type: 'setTempo', payload: { bpm: 240 } });
 

@@ -897,10 +897,6 @@ const VALIDATION_WORKFLOW_SOURCE = readFileSync(
  */
 const LIVE_CALLED_SOURCES: Record<string, string> = {
     './.github/workflows/validation.yml': VALIDATION_WORKFLOW_SOURCE,
-    './.github/workflows/heavy-gates.yml': readFileSync(
-        join(import.meta.dirname, '../../.github/workflows/heavy-gates.yml'),
-        'utf8'
-    ),
 };
 
 /** The required-mode examples use a static matrix, which that dormant parser can expand exactly. */
@@ -7834,22 +7830,18 @@ describe('pull-request delivery', () => {
         expect(calls.filter((call) => call.startsWith('checks:'))).not.toEqual([]);
     });
 
-    it('carries the live affected workflow without consulting its runtime matrix under advisory admission', async () => {
+    it('carries the live workflow without consulting its gate read under advisory admission', async () => {
         const liveSummary = JSON.parse(await gateWorkflowSummary(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES)) as {
             called: Record<string, { jobs?: Record<string, unknown> }>;
         };
-        expect(Object.keys(liveSummary.called).sort()).toEqual([
-            './.github/workflows/heavy-gates.yml',
-            './.github/workflows/validation.yml',
-        ]);
+        expect(Object.keys(liveSummary.called).sort()).toEqual(['./.github/workflows/validation.yml']);
         const liveWorkflow = parse(LIVE_WORKFLOW_SOURCE) as {
             jobs?: Record<string, { name?: unknown; needs?: unknown }>;
         };
-        expect(liveWorkflow.jobs?.gate?.needs).toContain('e2e-build');
-        expect(liveWorkflow.jobs?.['e2e-build']?.name).toBe('Shared E2E build');
-        expect(liveSummary.called['./.github/workflows/heavy-gates.yml']?.jobs).toHaveProperty('e2e');
-        const runtimeMatrixRefusal = await refusalErrorFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES);
-        const { port, calls } = fakePort({ gateRequiredCheckNames: runtimeMatrixRefusal });
+        expect(liveWorkflow.jobs?.gate?.needs).toEqual(['scope', 'validation']);
+        expect(liveWorkflow.jobs).not.toHaveProperty('e2e-build');
+        const advisoryGateReadRefusal = new Error('the gate read must not run under advisory admission');
+        const { port, calls } = fakePort({ gateRequiredCheckNames: advisoryGateReadRefusal });
 
         deliverPullRequest(42, port);
 
@@ -7858,7 +7850,7 @@ describe('pull-request delivery', () => {
 
         const blocked = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'BLOCKED' })],
-            gateRequiredCheckNames: runtimeMatrixRefusal,
+            gateRequiredCheckNames: advisoryGateReadRefusal,
             headCheckRuns: [checkRun({ status: 'IN_PROGRESS', conclusion: null })],
             requiredStatusCheckContexts: ['Gate'],
         });
@@ -8891,22 +8883,24 @@ describe('pull-request delivery', () => {
      * the only shape a later skip of a cancelled shard can carry, so it retires the cancellation
      * through the alias, never as a satisfying success.
      */
-    it('merges an UNSTABLE head whose cancelled unit shard was retired by the raw template skip name', () => {
-        expect(gatingCheckNames.has('Validation / Unit suite 8/8')).toBe(true);
-        expect(gatingSkipAliases.get('Validation / Unit suite 8/8')).toBe(
-            'Validation / Unit suite ${{ matrix.shard }}/8'
-        );
+    it('merges an UNSTABLE head whose cancelled unit shard was retired by the raw template skip name', async () => {
+        const requiredNames = await gatingNamesFor(unitMatrixWorkflow);
+        const skipAliases = await gatingSkipAliasesFor(unitMatrixWorkflow);
+        expect(requiredNames.has('Unit suite 4/4')).toBe(true);
+        expect(skipAliases.get('Unit suite 4/4')).toBe('Unit suite ${{ matrix.shard }}/4');
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' }), pullRequest({ mergeStateStatus: 'UNSTABLE' })],
-            headCheckRuns: withGatedCoverage([
-                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
+            headCheckRuns: [
+                checkRun({ name: 'Unit suite 4/4', conclusion: 'CANCELLED', startedAt: PUSH_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
+                    name: 'Unit suite ${{ matrix.shard }}/4',
                     conclusion: 'SKIPPED',
                     startedAt: REVIEW_RUN_START,
                 }),
                 checkRun(),
-            ]),
+            ],
+            gateRequiredCheckNames: requiredNames,
+            gateRequiredSkipAliases: skipAliases,
         });
 
         deliverPullRequestWithRequiredCi(42, port);
@@ -8919,18 +8913,20 @@ describe('pull-request delivery', () => {
      * cancellation proves nothing about the workflow's later decision, so the cancelled shard stays
      * undecided.
      */
-    it('refuses an UNSTABLE head whose raw template skip is not newer than the cancelled shard', () => {
+    it('refuses an UNSTABLE head whose raw template skip is not newer than the cancelled shard', async () => {
         const { port, calls } = fakePort({
             primary: [pullRequest({ mergeStateStatus: 'UNSTABLE' })],
             headCheckRuns: [
-                checkRun({ name: 'Validation / Unit suite 8/8', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
+                checkRun({ name: 'Unit suite 4/4', conclusion: 'CANCELLED', startedAt: REVIEW_RUN_START }),
                 checkRun({
-                    name: 'Validation / Unit suite ${{ matrix.shard }}/8',
+                    name: 'Unit suite ${{ matrix.shard }}/4',
                     conclusion: 'SKIPPED',
                     startedAt: PUSH_RUN_START,
                 }),
                 checkRun(),
             ],
+            gateRequiredCheckNames: await gatingNamesFor(unitMatrixWorkflow),
+            gateRequiredSkipAliases: await gatingSkipAliasesFor(unitMatrixWorkflow),
         });
 
         let thrown: unknown;
@@ -8941,7 +8937,7 @@ describe('pull-request delivery', () => {
         }
 
         expect(String(thrown)).toBe(
-            'Error: PR #42 merge state is UNSTABLE and check Validation / Unit suite 8/8 was cancelled and never succeeded on head'
+            'Error: PR #42 merge state is UNSTABLE and check Unit suite 4/4 was cancelled and never succeeded on head'
         );
         expect(calls).not.toContain('merge:42:head');
     });
@@ -10774,8 +10770,7 @@ describe('gating check names', () => {
 
     /**
      * The dormant required-mode reader still derives the same static check names as an independent
-     * YAML parse. The live affected lane has a runtime matrix that cannot be expanded from workflow
-     * source alone, so it is tested as an explicit refusal below.
+     * YAML parse. The live workflow is derived in its own case below.
      */
     it('derives the same static gating set as the yaml package does', async () => {
         const expected = parserGatingCheckNames(STATIC_REQUIRED_WORKFLOW_SOURCE, STATIC_CALLED_SOURCES);
@@ -10786,12 +10781,11 @@ describe('gating check names', () => {
         expect(expected.length).toBeGreaterThan(0);
     });
 
-    it('refuses to invent check names for the live affected runtime matrix', async () => {
-        expect(await refusalFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES)).toBe(
-            'Error: the e2e job in ./.github/workflows/heavy-gates.yml declares its matrix as ' +
-                'the expression ${{ fromJSON(inputs.matrix) }}, so the names GitHub reports for its jobs ' +
-                'cannot be derived from the workflow'
-        );
+    it('derives the live gating set without any end-to-end check', async () => {
+        const names = [...(await gatingNamesFor(LIVE_WORKFLOW_SOURCE, LIVE_CALLED_SOURCES))];
+
+        expect(names.length).toBeGreaterThan(0);
+        expect(names.filter((name) => /end-to-end|e2e|playwright/i.test(name))).toEqual([]);
     });
 
     /**

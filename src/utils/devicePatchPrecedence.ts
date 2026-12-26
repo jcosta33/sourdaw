@@ -1,5 +1,6 @@
 import { projectBacteriaParameters } from './bacteriaParameterReplay';
 import { type BuiltinDeviceType, resolveBuiltinDeviceType } from './builtinDeviceTypes';
+import { isGrinderParameterAllowedForNeuralSource } from './grinderNeuralParameterLaw';
 import { resolveNativeDspDeviceType } from './nativeDspDeviceTypes';
 
 type ParameterValues = Record<string, number> | Readonly<Record<string, number>>;
@@ -31,6 +32,14 @@ function replayPrecedenceFirst(precedence: readonly string[]): ReplayOrder {
 
 function replayBacteriaProjection(parameterValues: ParameterValues): Array<[string, number]> {
     return Object.entries(projectBacteriaParameters(parameterValues));
+}
+
+const replayGrinderPrecedence = replayPrecedenceFirst(['neuralEnabled']);
+
+function replayGrinderParameters(parameterValues: ParameterValues): Array<[string, number]> {
+    return replayGrinderPrecedence(parameterValues).filter(([key]) =>
+        isGrinderParameterAllowedForNeuralSource(key, parameterValues)
+    );
 }
 
 /**
@@ -87,7 +96,7 @@ export const PATCH_REPLAY_BY_TYPE: { readonly [Type in BuiltinDeviceType]: Repla
     gluten: replayPrecedenceFirst(['style', 'topology', 'amount']),
     crust: replayPrecedenceFirst(['style']),
     bacteria: replayBacteriaProjection,
-    grinder: replayPrecedenceFirst(['neuralEnabled']),
+    grinder: replayGrinderParameters,
     proof: replayInInsertionOrder,
     'dutch-oven': replayInInsertionOrder,
     'native-scoring': replayInInsertionOrder,

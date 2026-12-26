@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { dbToGain, gainToDb } from '#/utils/audioLevelLaw';
+import { type AppAction } from '#/utils/handlerContract';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { handleSetClipGain } from '../handleSetClipGain';
 
 const mocks = vi.hoisted(() => ({
@@ -205,6 +208,170 @@ describe('handleSetClipGain', () => {
             });
 
             expect(mocks.setClipGain).toHaveBeenCalledWith('c1', 0.5);
+        });
+    });
+
+    describe('batch prefix validate and describe', () => {
+        function createRestoreTrackForClip(trackId: string, clipId: string, gain: number): AppAction {
+            const clip = ClipDummy.create({ id: clipId, trackId, gain });
+            const restoredTrack = TrackDummy.create({ id: trackId, clips: [clip] });
+            return {
+                type: 'restoreTrack',
+                payload: {
+                    trackId,
+                    trackSnapshot: restoredTrack,
+                    trackName: restoredTrack.name,
+                    trackKind: restoredTrack.kind,
+                    trackGain: restoredTrack.gain,
+                    trackParentId: restoredTrack.parentId,
+                    trackIndex: 0,
+                    wasSelected: false,
+                    routingPatches: [],
+                    automationLaneSnapshots: [],
+                    clipSatellites: [],
+                    midiNotesByClipId: {},
+                    midiCcByClipId: {},
+                    midiPitchBendByClipId: {},
+                    takeLaneSnapshots: [],
+                    sidechainRouteSnapshots: [],
+                    ownedModulatorSnapshots: [],
+                    incomingModulationMappingSnapshots: [],
+                },
+            };
+        }
+
+        it('resolves clip gain from a prior restoreTrack in validate and describe', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+            const restoreTrack = createRestoreTrackForClip('t1', 'c1', 0.6);
+            const guardedSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: 0.5, expectedGain: 0.6 },
+            };
+            const mismatchedSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: 0.5, expectedGain: 0.8 },
+            };
+            const relativeSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', deltaDb: -6 },
+            };
+
+            expect(
+                handleSetClipGain.validate?.(guardedSet, { actions: [restoreTrack, guardedSet], actionIndex: 1 })
+            ).toBe(true);
+            expect(
+                handleSetClipGain.validate?.(mismatchedSet, { actions: [restoreTrack, mismatchedSet], actionIndex: 1 })
+            ).toBe(false);
+
+            const desc = handleSetClipGain.describe(relativeSet, {
+                actions: [restoreTrack, relativeSet],
+                actionIndex: 1,
+            });
+            const expectedWritten = dbToGain(gainToDb(0.6) - 6);
+            expect(desc.inverseAction).toEqual({
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: 0.6, expectedGain: expectedWritten },
+            });
+            expect(desc.redoAction).toEqual({
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: expectedWritten, expectedGain: 0.6 },
+            });
+        });
+
+        it('resolves clip gain from a prior restoreClip with ripplePlan.removedClips in validate and describe', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [TrackDummy.create({ id: 't1', clips: [] })],
+            });
+            const primary = ClipDummy.create({ id: 'c-other', trackId: 't1', startBeat: 0, endBeat: 2, gain: 0.9 });
+            const target = ClipDummy.create({ id: 'c1', trackId: 't1', startBeat: 2, endBeat: 4, gain: 0.4 });
+            const restoreClip: AppAction = {
+                type: 'restoreClip',
+                payload: {
+                    clipId: primary.id,
+                    trackId: 't1',
+                    clipSnapshot: primary,
+                    ripplePlan: {
+                        removedClips: [primary, target],
+                        shiftedClips: [],
+                        clipSatellites: [],
+                        clipAutomationLanes: [],
+                    },
+                    midiNotesSnapshot: null,
+                    midiCcSnapshot: null,
+                    midiPitchBendSnapshot: null,
+                    retiredTakeLanes: [],
+                },
+            };
+            const guardedSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: 0.5, expectedGain: 0.4 },
+            };
+            const mismatchedSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: 0.5, expectedGain: 0.8 },
+            };
+            const relativeSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', deltaDb: 6 },
+            };
+
+            expect(
+                handleSetClipGain.validate?.(guardedSet, { actions: [restoreClip, guardedSet], actionIndex: 1 })
+            ).toBe(true);
+            expect(
+                handleSetClipGain.validate?.(mismatchedSet, { actions: [restoreClip, mismatchedSet], actionIndex: 1 })
+            ).toBe(false);
+
+            const desc = handleSetClipGain.describe(relativeSet, {
+                actions: [restoreClip, relativeSet],
+                actionIndex: 1,
+            });
+            const expectedWritten = dbToGain(gainToDb(0.4) + 6);
+            expect(desc.inverseAction).toEqual({
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: 0.4, expectedGain: expectedWritten },
+            });
+            expect(desc.redoAction).toEqual({
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: expectedWritten, expectedGain: 0.4 },
+            });
+        });
+
+        it.each<[string, AppAction]>([
+            ['removeClip', { type: 'removeClip', payload: { clipId: 'c1', ripple: false } }],
+            ['removeTrack', { type: 'removeTrack', payload: { trackId: 't1' } }],
+            [
+                'discardDuplicatedClip',
+                {
+                    type: 'discardDuplicatedClip',
+                    payload: { clipId: 'c1', generatedMidiStateGuard: { entityJson: '', midiByClipIdJson: '{}' } },
+                },
+            ],
+            ['removeAllTracks', { type: 'removeAllTracks' }],
+        ])('refuses validate and returns null inverseAction after prior %s', (_label, prior) => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    TrackDummy.create({ id: 't1', clips: [ClipDummy.create({ id: 'c1', trackId: 't1', gain: 0.8 })] }),
+                ],
+            });
+            const guardedSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', gain: 0.5, expectedGain: 0.8 },
+            };
+            const relativeSet: AppAction = {
+                type: 'setClipGain',
+                payload: { clipId: 'c1', deltaDb: -6 },
+            };
+
+            expect(handleSetClipGain.validate?.(guardedSet, { actions: [prior, guardedSet], actionIndex: 1 })).toBe(
+                false
+            );
+            expect(handleSetClipGain.validate?.(relativeSet, { actions: [prior, relativeSet], actionIndex: 1 })).toBe(
+                false
+            );
+            expect(
+                handleSetClipGain.describe(guardedSet, { actions: [prior, guardedSet], actionIndex: 1 }).inverseAction
+            ).toBeNull();
         });
     });
 });

@@ -315,18 +315,86 @@ function describeDb(db: number): string {
     return `${db.toFixed(1)} dB`;
 }
 
+const MAX_REFUSAL_FRACTION_DIGITS = 3;
+
+/** Which way a bound limits a level: a ceiling (1) refuses above it, a floor (-1) refuses below. */
+type BoundSide = 1 | -1;
+
+/** The bound moved toward the side the control admits, at `digits` decimals. */
+function roundTowardAdmitted(bound: number, digits: number, side: BoundSide): number {
+    const nearest = Number(bound.toFixed(digits));
+    if ((nearest - bound) * side <= 0) {
+        return nearest;
+    }
+    const scale = 10 ** digits;
+    return (side === 1 ? Math.floor(bound * scale) : Math.ceil(bound * scale)) / scale;
+}
+
+/**
+ * A bound as it is shown: rounded toward what the control admits, at the fewest decimals (1 to 3)
+ * that move it by less than a thousandth of a decibel. A refused value is beyond the true bound,
+ * which is at or beyond the shown one, so a printed refused value never reads at or inside the
+ * shown bound. When three decimals cannot put it beyond, the refusal says the level is just above
+ * or below instead.
+ */
+function showBound(bound: number, side: BoundSide): { value: number; text: string } {
+    for (let digits = 1; digits < MAX_REFUSAL_FRACTION_DIGITS; digits++) {
+        const value = roundTowardAdmitted(bound, digits, side);
+        if (Math.abs(bound - value) < 0.001) {
+            return { value, text: `${value.toFixed(digits)} dB` };
+        }
+    }
+    const value = roundTowardAdmitted(bound, MAX_REFUSAL_FRACTION_DIGITS, side);
+    return { value, text: `${value.toFixed(MAX_REFUSAL_FRACTION_DIGITS)} dB` };
+}
+
+/**
+ * A refused value at the fewest decimals (1 to 3) at which it reads strictly beyond the shown
+ * bound, so a level just past a bound never reads as equal to it. `null` when even three decimals
+ * cannot put it beyond.
+ */
+function describeValueBeyondDb(db: number, shownBound: number, side: BoundSide): string | null {
+    for (let digits = 1; digits <= MAX_REFUSAL_FRACTION_DIGITS; digits++) {
+        const value = db.toFixed(digits);
+        if ((Number(value) - shownBound) * side > 0) {
+            return `${value} dB`;
+        }
+    }
+    return null;
+}
+
+function describeFloorRefusal(db: number, floorDb: number): string {
+    const bound = showBound(floorDb, -1);
+    const value = describeValueBeyondDb(db, bound.value, -1);
+    if (value === null) {
+        return `A level just below this control's floor of ${bound.text}.`;
+    }
+    return `${value} is below this control's floor of ${bound.text}.`;
+}
+
+function describeCeilingRefusal(db: number, ceilingDb: number): string {
+    const bound = showBound(ceilingDb, 1);
+    const value = describeValueBeyondDb(db, bound.value, 1);
+    if (value === null) {
+        return `A level just above this control's ceiling of ${bound.text}.`;
+    }
+    return `${value} is above this control's ceiling of ${bound.text}.`;
+}
+
+/** Why a linear level above its control's maximum is refused: it is above the ceiling, named at the decimals that keep the two apart. */
+export function describeLinearCeilingRefusal(linear: number, law: LevelLaw): string {
+    return describeCeilingRefusal(gainToDb(linear), law.ceilingDb);
+}
+
 function admitDb(db: number, law: LevelLaw): LevelResolution {
     if (!Number.isFinite(db)) {
         return { ok: false, reason: 'A level in decibels must be a finite number.' };
     }
     if (db < law.floorDb) {
-        return { ok: false, reason: `${describeDb(db)} is below this control's floor of ${describeDb(law.floorDb)}.` };
+        return { ok: false, reason: describeFloorRefusal(db, law.floorDb) };
     }
     if (db > law.ceilingDb) {
-        return {
-            ok: false,
-            reason: `${describeDb(db)} is above this control's ceiling of ${describeDb(law.ceilingDb)}.`,
-        };
+        return { ok: false, reason: describeCeilingRefusal(db, law.ceilingDb) };
     }
     return { ok: true, linear: dbToGain(db) };
 }
@@ -502,7 +570,7 @@ export function resolveSendLevelFields(
  * (`createOfflineTrackStrip.ts`'s `clampFaderGain(track.gain *
  * vcaMultiplier)`, `graph.rs`'s `folded.min(fader_max_gain())`). This is the
  * bound the engine's actual VCA write path enforces on the multiplier
- * itself — `setVcaGain.ts` clamps to this same constant — so any AI-facing
+ * itself — canonical VCA track gain writes clamp to this same constant — so any AI-facing
  * check of a raw VCA gain value matches it, rather than being either looser
  * than what a person can never reach or stricter than what a person's own
  * slider already allows.

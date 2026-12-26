@@ -22,9 +22,11 @@ type AdoptedRecoveryReceipt = RecoveryReceiptBase & {
 
 /**
  * The operator's `--attest-absent` is the release authority for a version-3 receipt, and no field
- * of the owner journal proves it. Version 2 stays the shape of every release the journal itself
- * authorized (a prepared owner, or an attested HTTP 422), so replay never infers the attestation
- * from an older receipt that could not have recorded it.
+ * of the owner journal proves it. Version 2 covers journal-authorized releases (a prepared owner,
+ * or the pinned legacy incident) and landed recoveries; any absent release after an attempted
+ * review POST (including one that returned HTTP 422) requires `--attest-absent` and records a
+ * version-3 receipt, so replay never infers the attestation from an older receipt that could not
+ * have recorded it.
  */
 type OperatorAttestedAbsentRecoveryReceipt = RecoveryReceiptBase & {
     version: 3;

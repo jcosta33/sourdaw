@@ -18,6 +18,8 @@ vi.mock('../../stores/yeastStore', () => ({
     // Groove-assignment reconcile reads the union of every rack; the mocked
     // store's value is the only one these tests carry.
     readAllYeastRacks: () => [store.value ?? { processors: [], uiLevel: 1 }],
+    // Every edit addresses the active rack the mocked store holds.
+    nonActiveYeastDeviceId: () => null,
 }));
 
 vi.mock('../../engine/yeastRuntime', () => ({
@@ -34,7 +36,7 @@ describe('addYeastProcessor — projection/runtime ownership', () => {
     });
 
     it('writes serializable projection state and publishes the same snapshot to the runtime', () => {
-        addYeastProcessor('arpeggiator');
+        addYeastProcessor(null, 'arpeggiator');
 
         expect(store.set).toHaveBeenCalledWith({
             processors: [

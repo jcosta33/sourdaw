@@ -52,14 +52,12 @@ otherwise, when no offered rewrite can stay off base-side history, re-create
 the named offending commits. Never a rewrite rooted at the remote tip: it
 would replay base-side commits as the App.
 
-Labels and milestone are written by the author App. Project membership is not:
-installation tokens cannot reach user-owned Projects v2, so the project listing,
-the issue's and PR's own membership, and the `--add-project` write all go through
-the verified operator credential, in a second edit. Without that credential an
-explicit `--project` refuses, and every other case logs one line and leaves
-membership to the operator backfill — the rest of the publish still lands. An
-issueless lane derives its project from its derived type label and keeps it only
-when the live listing names that project.
+Labels and milestone are written by the author App. The explicit optional repeatable
+`--project <title>` flag links the pull request to each named project through the verified operator
+credential: titles resolve case-insensitively against the live project listing, unknown titles fail
+before any metadata write, and existing membership is left alone. Publication never inherits
+project membership from the issue, derives it from the subject type, or routes issues automatically.
+Project fields and statuses are untouched.
 
 When a typed branch's type differs from the type of the title the PR will show
 (the explicit `--title`, otherwise the newest lane commit on a first publish or frozen title afterwards),
@@ -72,12 +70,42 @@ only with an already open PR for that exact branch, proving it a genuine
 stranded lane. This path only pushes; it never writes PR title or body and
 refuses if the PR is no longer open when the push lands.
 
+`pnpm lane:publish <issue | --lane <absolute-path>> --ready` transitions an
+existing draft pull request to ready for review under the author App, bound to
+the exact owned clean lane, branch, local and remote HEAD, expected base branch
+(`main` or the verified stack parent), and immutable author App node ID. It does
+not push commits and does not edit the title, body, labels, milestone, or
+projects. Replaying `--ready` on an already-ready pull request at the same head
+is idempotent and performs zero writes. Foreign authors, moved heads, wrong
+bases, closed/merged or missing pull requests, dirty lanes, guard-failure
+receipts, rewritten object stores, and mismatched adoption custody fail closed
+with actionable refusals.
+
 ## branch:prune
 
 `pnpm branch:prune [--apply] [--limit <n>] [--branch <name>]...` defaults to
 dry run and deletes only branches whose work reached `main`: every PR on the
 branch is closed and one merged into `main`. A branch whose PR closed unmerged,
-or merged into another base, is kept. Deletion is a compare-and-swap on the
+or merged into another base, is kept, with one exception: the head of a pull
+request that `pr:supersede` closed is deleted as superseded when all three hold.
+First, exactly one closed pull request on `main` heads the branch at its tip, and
+that pull request carries exactly one author-bot comment that parses as the
+canonical receipt (`Superseded by #<n> at <40-hex-head>.`, matching the pull
+request head; historical unbound `Superseded by #<n>.` receipts remain accepted).
+The receipt names a replacement that differs from the pull request and is merged
+into `main`. The pull request itself, not the replacement, must have been closed
+once at or after the receipt by the author App and must not have been reopened at
+or after the receipt. A comment from any other
+account, or an author-bot comment that does not parse exactly, is not counted.
+Second, GitHub's retained `refs/pull/<n>/head` equals the branch tip. Third, the
+delete is the same compare-and-swap below, preceded by a fresh re-read of the
+tip, listing and evidence. Evidence that is missing, fails the proof or cannot be
+read keeps the branch and is logged as `supersession unproven` with its reason;
+it never stops the run. A branch without exactly one closed pull request on
+`main` at its tip is not superseded: it keeps its ordinary class and gets no such
+line. A superseded branch follows the
+same open base-dependent, measurement-holder, `--branch` and `--limit` rules as a
+spent one. Deletion is a compare-and-swap on the
 branch tip, so a branch that moved since the read is kept. Each
 `--branch` narrows the run to that remote branch and refuses a name the remote
 does not list; pass your own spent branches so a prune never decides another
@@ -89,6 +117,13 @@ resolves that revision by SHA and squash delivery never lands the lane head on
 reported by name and skipped, so one stale table entry cannot abort the run; a
 branch that merely cannot be compared holds nothing and is passed over, while
 any comparison that cannot be answered still refuses and deletes nothing.
+Other branches are compared with a recorded revision only when a branch the run
+could delete holds it or cannot be compared with it. Another branch holding the
+revision counts as a survivor only when no `branch:prune` run could delete it,
+and its supersession evidence is read at that point. A branch whose supersession
+evidence could not be read, or whose base-dependent pull requests were not fully
+listed (rather than carrying a proven open base-dependent pull request), does not
+count as a survivor for another branch holding the same revision.
 Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
 belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
 no run of it is queued or in progress and either its head is no open pull request's head (closed,
@@ -99,25 +134,48 @@ read again after planning and before deleting. No other name is ever touched by 
 ## Issue claims
 
 An issue-bound lane claims its issue in the same step: `lane:open` prints the command, and
-`pnpm issue:claim <issue>` — run from the protected primary checkout — adds the `status:active`
-label, removes every other `status:` label, and moves every board item holding the issue to In
-progress, reading the project's field and option ids live, and reads the label swap back before
-moving any board. It reads and validates every board the issue sits on before its first write, so
-an issue on more boards than one read covers, or on a board whose Status field is unreadable or has
-no In progress option, refuses with nothing written. The script refuses a closed issue and an issue
-that already carries `status:active`, making an existing claim visible before work starts. Two
-claims racing past that check are decided by a claim comment: after its label swap each claim posts
-one comment carrying a fresh token, then reads the issue timeline, and wins only when its token is
-the only such comment the operator wrote since `status:active` was last removed. Only the winner moves the boards; every
-other claim withdraws its own comment and refuses, naming the other claim comments it saw. Two
-exactly simultaneous claims can both refuse, never both win. The winning comment stays on the
-issue as the claim record. A refusal after the label swap leaves `status:active` on the issue; when
-no lane holds it, release the issue by removing the label and claim again. A board move that fails
-after the claim has won leaves the claim standing and names each board to move by hand.
+`pnpm issue:claim <issue>` — run from the protected primary checkout — accepts only an open issue
+whose native status is Todo. It posts one claim comment carrying a fresh lowercase-UUID token,
+elects it from the settled timeline, rechecks that the issue is still open in Todo, and sets the
+native status to In progress using the live planning-status id. It does not change labels or touch
+projects; the native status is the workflow state. The winning claim comment remains on the issue
+as the claim record. If the native-status write fails after the claim wins, the comment stays and
+the failure names the recovery: `pnpm issue:release <issue> --claim <token>`.
+
+A v2 claim comment is `Claimed by pnpm issue:claim (sourdaw-claim:v2:<uuid>).`; old v1 comments
+are still recognized. A close or reopen ends every earlier claim. A v2 claim also ends at the
+release line appended to its own comment; a legacy v1 claim additionally ends when
+`status:active` is removed. A later label edit never releases a v2 claim. `activeClaimTokens` in
+`scripts/claimTrackerIssue.ts` is the one boundary reader.
+
+After posting, a claim reads the timeline until two consecutive reads agree (at most four reads)
+and wins only when its token is the only active claim. Any other claim withdraws its own comment
+and refuses, naming the other claim comments; two simultaneous claims can both refuse and never
+both win. The winner rechecks the issue's open Todo state before writing and withdraws its own
+comment if that changed. `pnpm issue:release <issue> --claim <uuid>` edits only the matching
+active claim comment to append its release line, verifies no active claim remains, and sets the
+native status to Todo; a replay from the already released comment is accepted when the native
+status is not Backlog. Backlog is a handback outcome and release leaves it alone. It requires
+exactly one current-epoch active claim comment whose token matches the argument.
+
+`pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|needs-evidence>`
+runs after a merged `--relates` PR for a still-open issue. Its initial native state must be In
+progress or In review (GitHub may advance a claimed issue to In review when its linked PR is
+ready), and it requires exactly one current-epoch active claim comment whose token matches. It
+releases only the exact winning claim comment by `commentId`, appending the same `sourdaw-release`
+line release writes, then sets native status: `ready` → Todo, `tracking` → Backlog + plain
+`tracking`, `needs-evidence` → Backlog + plain `needs-evidence`; the plain label is added after the
+status. It swaps no status labels and reads or writes no project board. Delivery proof and
+successor checks are unchanged. The durable intent journal and per-boundary reads make crashes
+replayable, and a repeat run at the final state writes nothing. A new active claim, a changed or
+unexpected native state, a closed issue, or a missing or foreign claim comment refuses. Because
+both release and handback require the exact claim comment, a label-only `status:active` issue with
+no token can be neither released nor handed back; the migration allowlist is the explicit route
+for those legacy rows.
 
 An issueless lane's worktree and PR are the claim: choose a slug that names the change precisely and
-publish early, before the head is final if needed. Work that outlives one lane or session — a
-campaign, or a hand-off to another agent — is filed first so each lane binds to the issue that
+publish early, before the head is final if needed. Work that outlives one lane or session — an
+epic, or a hand-off to another agent — is filed first so each lane binds to the issue that
 carries it; a change one lane can land stays issueless.
 
 ## Titles and pull request bodies
@@ -137,11 +195,14 @@ conventional` when it fails. Every title source is also refused when it carries 
 - **Body flags.** The body follows [`.github/pull_request_template.md`](../../../../.github/pull_request_template.md);
   the script controls format and rejects malformed bodies. A new PR requires explicit `--summary`
   and `--test`; on later runs a supplied flag replaces its section and an omitted flag preserves it.
-- **Product-scope How to test.** A product-scope change — any handwritten path under
-  `src/modules/`, `src/components/`, or `electron/` — refuses a `--test` in which any sentence,
-  clause, or line narrates a command or names specs, suites, or CI; it must teach only
+  Updates also preserve existing prose under `Related issues & additional notes`, and refuse
+  unsupported bodies (non-whitespace preamble before `What`, non-`None.` retired `Screenshots`
+  content, content after `Related`) or bodies exceeding 4000 bytes before any remote write — shorten
+  `--summary`/`--test`, or move lengthy notes into a PR comment and trim the PR body before retrying.
+- **Product-scope How to test.** For a product-scope change — any handwritten path under
+  `src/modules/`, `src/components/`, or `electron/` — write `--test` with
   user/reviewer-observable steps and their expected result, with an app launch folded into the step
-  that uses it, while a body preserved from an existing pull request is not re-judged.
+  that uses it. Avoid narrating commands, specs, suites, or CI checks in that section.
 
 Write the PR body for a teammate outside the session. Under template headings explain what changed
 and why, without repeating the title, and how to test. How to test is the reviewer's script in the
@@ -167,14 +228,16 @@ A lane records its authoring model when opened: `--model <model>`, the lowercase
 the model itself, keeping every qualifier that distinguishes capability or edition within the
 family (flash, mini, pro, air, codex, thinking) and dropping only deployment-routing prefixes and
 date-snapshot suffixes. `lane:publish` labels the PR with the model's bare name and carries the
-bound issue's milestone and project membership. `--milestone` and `--project` override those
-values by open title on any lane. Leave either empty when none applies. The PR carries the
-repository's descriptive
-labels: the bound issue's labels minus the `priority:` and `status:` namespaces, or on an issueless
-lane one type label derived from the conventional subject (`feat` → `enhancement`,
-`fix` → `bug`, `docs` → `documentation`); `--label <name>` adds more by live canonical name, and
-descriptive labels are never created on demand — only authorship labels are, identified by their
-`Authored by ` description.
+bound issue's milestone. `--milestone` overrides it by open title on any lane; leave it empty
+when none applies. The repeatable `--project <title>` flag is the only project path: it links the
+PR to each named project through the verified operator credential after case-insensitive live-title
+resolution, leaves existing links alone, and never inherits from the issue or derives a project from
+the subject type. The PR
+carries the repository's descriptive labels: the bound issue's labels minus the `priority:` and
+retired `status:` namespaces, or on an issueless lane one type label derived from the conventional
+subject (`feat` → `enhancement`, `fix` → `bug`, `docs` → `documentation`); `--label <name>` adds
+more by live canonical name, and descriptive labels are never created on demand — only authorship
+labels are, identified by their `Authored by ` description.
 
 If the author uses a different model, publish with `lane:publish --model <actual-model>`. This
 replaces the recorded `branch.<branch>.sourdaw-author-model` and superseded `Authored by` label.
@@ -184,6 +247,12 @@ commit identity without using a credential. Run `pnpm lane:identity` to restamp 
 
 ## Issue filing and reconciliation
 
+If you encounter a problem or an area needing attention, handle it without filing an issue when it
+is within your assignment, or when it is close to that work and a quick win. If it is outside your
+scope and not a quick win, file an actionable issue. Do not file an issue for work you are about to
+take on anyway. Issues are a backlog drawn from later, not a list of current work: create them for
+posterity. When the owner explicitly asks for issue-led work, follow that request.
+
 Use GitHub issues for planning handed to future agents. Never use a plan file.
 Leave assigned legacy files in `.agents/specs/` until their work is done and add
 nothing there. The public issue body is authoritative. Delete the local copy after filing.
@@ -192,28 +261,51 @@ Use the schema in `.github/ISSUE_TEMPLATE/*.yml`. Preview the fields before addi
 `--create` to publish.
 
 ```sh
-pnpm issue:file <template> --title "…" --fields <json> [--milestone <m>] [--project <p>] [--create]
+pnpm issue:file <template> --title "…" --fields <json> [--milestone <m>] [--create]
 ```
 
 Attach parent and child issues as GitHub sub-issues after creation. Bound PRs close
 their issue by default. Publish an individual slice with `lane:publish --relates`
 to leave the umbrella issue open.
 
-Every issue needs priority, status, and descriptive labels. On `issue:file`, set an applicable
-milestone by title, never UI number (validation against **open** milestones rejects it before filing),
-and roadmap project membership when applicable; leave either empty rather than force a fit.
-Sourdaw Features auto-add requires `project:features` and excludes `bug`; unfiltered sub-issue
-inheritance is disabled because it cannot filter by category. Feature, Spec, and Campaign forms set
-the route label. Generic Task, Audit, Research, and Inventory forms remain neutral: select
-`--project "Sourdaw Features"` with `issue:file` or add the label manually when they belong there.
-Selecting Bugs or Refactors removes the Features route, and Bug or Change plan forms cannot target
-Features.
-The native tracker routes include claim, handback, and reconciliation — `pnpm issue:claim
-<issue>` swaps the status labels, posts its claim comment and moves the boards, and `pnpm issue:reconcile` applies
-digest-guarded body edits and closures at delivery. Limit manual `gh` writes to
-[operator corrections and eligible PR backfills](trust-boundary.md#identities-and-permissions). Read live metadata
-with `gh label list`, `gh api repos/:owner/:repo/milestones`, and `gh project list --owner <owner>`,
-never a recorded list.
+Every issue needs its priority and descriptive labels. On `issue:file`, set an applicable
+milestone by title, never UI number (validation against **open** milestones rejects it before filing);
+leave it empty rather than force a fit. The resolved template sets the native status on
+`--create`: bug_report, feature_request and task to Todo; epic, spec, audit, change_plan, research
+and inventory to Backlog. Backlog forms carry the plain `tracking` label, and `tracking` and
+`needs-evidence` are ordinary labels on Backlog, not workflow state. A Todo form filed by hand in
+GitHub's UI must choose Todo, whose default is Backlog. The four `status:*` labels are retired:
+forms and `issue:file` never add them. Issue forms and `issue:file` never set project membership,
+and there is no project label or automatic routing; labels are only the form's descriptive labels
+plus `--label`/priority handling.
+
+The native tracker routes are claim, release, migration, handback and reconciliation.
+`pnpm issue:claim <issue>` claims an open Todo issue by comment election and sets native status In
+progress; `pnpm issue:release <issue> --claim <UUID>` releases that claim and returns native status
+Todo; `pnpm issue:migrate-status [--apply] [--resolve-ready-conflicts] [--legacy-allowlist <path>]
+[--retire-labels] [--json]` is the dry-run-first native-status migration. `--apply` writes only
+unambiguous `set-status` and `add-label` rows after re-reading their pre-state, and re-plans to
+verify they are `no-change`; conflicts, active claims, legacy label-only rows (`status:active` with
+no claim token while native status is unset), and unrecognized native statuses are held and never
+written. A recognized native status is authoritative even when a stale `status:active` label
+remains: that row is `no-change`.
+`--resolve-ready-conflicts` is the explicit second batch: without `--apply` it only reports the
+candidate `conflict-native` rows; with `--apply` it resolves only workflow Backlog rows whose only
+status label is `status:ready` to Todo, using the same lease, pre-state re-read, read-back and replan
+mechanics. `--legacy-allowlist <path>` is usable only with `--apply`: `<path>` is a non-empty JSON
+array of unique positive issue numbers, and every listed row must be `legacy-label-only-active`
+(native unset, no token) or already cleared; it sets native Backlog only for the listed rows, with
+no claim comment, no In progress, and no label change, and refuses the whole batch before any write
+on a malformed list or any wrong class. Replaying the same list treats already-cleared rows as
+done. `--retire-labels` deletes exactly the four retired labels only when every open issue is
+`no-change` with a recognized native workflow status, then verifies they are gone. The dry run is
+read-only and can run directly from the lane as `node scripts/migrateTrackerStatus.ts --json`;
+`--apply` and `--retire-labels` require the trusted launcher and run under the shared tracker
+mutation lease `withRepositoryTrackerMutationLease`.
+`pnpm issue:reconcile` applies digest-guarded body edits and closures at delivery. Limit manual
+`gh` writes to [operator corrections and eligible PR backfills](trust-boundary.md#identities-and-permissions).
+Read live metadata with `gh label list` and `gh api repos/:owner/:repo/milestones`, never a
+recorded list.
 
 After a related slice delivered with `lane:publish --relates` merges, return its still-open issue
 from the protected primary using the original exact current claim token and merged PR:
@@ -223,17 +315,27 @@ pnpm issue:handback <issue> --pr <pr> --claim <UUID> --status <ready|tracking|ne
 ```
 
 Choose `ready` when the next work is ready, `tracking` for ongoing tracking, or `needs-evidence`
-when the next action requires evidence. The command requires the original unedited current claim,
-the merged related PR and its exact immutable native delivery receipt. A claim and PR created in the
-same timestamp second are refused because their order cannot be proven. Legacy v1 or multiple
-receipts, newer claims, successor work, incomplete inventories, and unsafe project cards refuse
-handback. Remove the delivered worktree through native cleanup before handback. The exact delivered
-branch ref may remain.
+when the next action requires evidence. The initial native state must be In progress or In review
+(GitHub may advance a claimed issue to In review when its linked PR is ready); exactly one
+current-epoch active claim comment must exist for this token. Delivery proof and successor checks
+are unchanged: the original unedited current claim, the merged related PR and its exact immutable
+native delivery receipt are required; a claim and PR created in the same timestamp second are
+refused because their order cannot be proven. Legacy v1 or multiple receipts, newer claims,
+successor work and incomplete inventories refuse. Remove the delivered worktree through native
+cleanup before handback. The exact delivered branch ref may remain.
 
-It changes only issue status labels and existing project Status fields. The same-primary sanctioned
-lease serializes cooperating writers. External GitHub changes do not participate. The durable intent
-precedes the first write. A partial failure stops the operation. Inspect the reported state, resolve
-its cause and replay the exact same arguments only when that intent and state remain valid. Never blindly roll back or remove a malformed journal. Do not experiment on live issues to verify this operation.
+Handback holds the same-primary sanctioned lease across the operation. It releases only the exact
+winning claim comment by `commentId` (appending the `sourdaw-release` line), then sets native
+status: `ready` → Todo, `tracking` → Backlog + plain `tracking`, `needs-evidence` → Backlog + plain
+`needs-evidence`; the plain label is added after the status. It never swaps status labels and never
+reads or writes a project board. The durable intent journal precedes the first write; each phase is
+verified by a fresh read, and a later replay at any saved boundary continues without repeating a
+write, with an already-final state treated as a no-write replay. A new active claim or any
+unexpected state refuses. Since both release and handback require the exact active claim comment, a
+label-only `status:active` issue without a token can be neither released nor handed back; the
+operator allowlist in `issue:migrate-status` is the explicit route for those legacy rows. External
+GitHub changes do not participate. Never blindly roll back or remove a malformed journal. Do not
+experiment on live issues to verify this operation.
 
 `issue:reconcile` performs the delivery-time reconciliation `deliver` does not perform itself, in two
 modes: replacing exact text in an open issue's body (an `--edits-file` JSON array of 1–64
@@ -256,5 +358,17 @@ reset, force-push, cascade to siblings, or silently adopt a replacement parent. 
 bottom-up and main-only; sync the child, then publish and obtain fresh Gate and review.
 Keep earlier slices related with `--relates` until closure is warranted, and verify the original
 end-to-end outcome on the final combined head.
+
+When a merge fails without conflicts (for example a missing or corrupted object), synchronization
+leaves files untouched, records a bounded manifest under `.agents/lane-stacks/` naming each
+materialized file's `(dev, ino, mode, size, sha256)` and Git state, and refuses subsequent syncs
+until recovered. When the manifest is marked recoverable (`HEAD` unchanged, no `MERGE_HEAD`, no
+unmerged paths, only verified regular untracked files), resolve the underlying fault first, then run
+`pnpm lane:sync-parent --lane <absolute-child-lane> --recover-failure <failure-id>` (offline, no
+GitHub auth required) to move only the verified accounted files by same-volume rename into the
+manifest's quarantine directory, write `recovery-receipt.json`, and archive the manifest to
+`manifest.json`. Foreign
+untracked files and gitignored files remain untouched. Never run `git clean`, `git reset`, or retry
+synchronization before resolving the underlying fault.
 
 See [historical stack admission](../historical-stack-admission.md) for a child without a descriptor or fork marker.

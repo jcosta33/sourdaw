@@ -193,7 +193,7 @@ export function previewVersionedCommandBatchEnvelope(envelope: VersionedCommandB
 
         const executedActions: typeof preparedActions = [];
         for (const [actionIndex, prepared] of preparedActions.entries()) {
-            const isNoop = workspace.scope(() => prepared.handler.isNoop?.(prepared.action) ?? false);
+            const isNoop = workspace.scope(() => prepared.handler.isNoop?.(prepared.action, {}) ?? false);
             if (isNoop) {
                 continue;
             }

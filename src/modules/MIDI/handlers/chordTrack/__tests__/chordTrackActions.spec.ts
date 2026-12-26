@@ -4,7 +4,7 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
@@ -61,6 +61,46 @@ describe('chord-track action authority', () => {
         expect(chordTrackStore.value).toEqual(beforeState);
         await redo();
         expect(chordTrackStore.value).toEqual(expected);
+    });
+
+    it('describes a grouped move from the batch prefix so grouped undo and redo replay the whole group', async () => {
+        await expect(
+            executeAppActionBatch(
+                [
+                    { type: 'moveChordEvent', payload: { eventId: 'chord-a', beat: 8 } },
+                    { type: 'moveChordEvent', payload: { eventId: 'chord-a', beat: 1 } },
+                ],
+                { groupId: 'chord-move-group', groupLabel: 'Move chord twice' }
+            )
+        ).resolves.toMatchObject({ status: 'committed' });
+        const after = structuredClone(chordTrackStore.value);
+        expect(after?.events[0]?.beat).toBe(1);
+
+        await undo();
+        expect(chordTrackStore.value).toEqual(beforeState);
+
+        await redo();
+        expect(chordTrackStore.value).toEqual(after);
+    });
+
+    it('describes a grouped update from the batch prefix so grouped undo and redo replay the whole group', async () => {
+        await expect(
+            executeAppActionBatch(
+                [
+                    { type: 'updateChordEvent', payload: { eventId: 'chord-a', root: 2 } },
+                    { type: 'updateChordEvent', payload: { eventId: 'chord-a', root: 5 } },
+                ],
+                { groupId: 'chord-update-group', groupLabel: 'Update chord twice' }
+            )
+        ).resolves.toMatchObject({ status: 'committed' });
+        const after = structuredClone(chordTrackStore.value);
+        expect(after?.events[0]?.root).toBe(5);
+
+        await undo();
+        expect(chordTrackStore.value).toEqual(beforeState);
+
+        await redo();
+        expect(chordTrackStore.value).toEqual(after);
     });
 
     it.each([{ type: 'toggleChordTrack' }] satisfies AppAction[])(

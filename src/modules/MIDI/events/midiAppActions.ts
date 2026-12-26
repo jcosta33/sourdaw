@@ -58,9 +58,10 @@ export type DeletedGrooveTemplateActionSnapshot = {
     templateIndex: number;
     assignments: Array<{ index: number; assignment: GrooveAssignmentActionSnapshot }>;
 };
-/** The rows one overdub pass adds to one clip, ids included. */
+/** The notes, controller, and pitch-bend rows one overdub pass adds to one clip, ids included. */
 export type OverdubControllerRowsSnapshot = {
     readonly clipId: string;
+    readonly notes?: readonly MidiClipNoteSnapshot[];
     readonly cc: readonly {
         readonly id: string;
         readonly controller: number;
@@ -74,17 +75,20 @@ export type OverdubControllerRowsSnapshot = {
         readonly beat: number;
         readonly channel: number;
         readonly channelScoped?: boolean;
+        readonly noteStartOnly?: boolean;
     }[];
 };
 /**
- * The ids of the rows one overdub pass added to one clip, and whether each of the clip's
- * lists existed before the pass: the inverse drops only a list the pass created, so an empty
- * list stays empty and "no list" stays absent.
+ * The ids of the note, controller, and pitch-bend rows one overdub pass added to one clip, and
+ * whether each of the clip's lists existed before the pass: the inverse drops only a list the
+ * pass created, so an empty list stays empty and "no list" stays absent.
  */
 export type OverdubControllerRowIds = {
     readonly clipId: string;
+    readonly noteIds?: readonly string[];
     readonly ccIds: readonly string[];
     readonly pitchBendIds: readonly string[];
+    readonly notesListExisted?: boolean;
     readonly ccListExisted: boolean;
     readonly pitchBendListExisted: boolean;
 };
@@ -210,7 +214,7 @@ export type MidiAppAction =
           type: 'createGrooveTemplate';
           payload: Omit<GrooveTemplateActionSnapshot, 'schemaVersion'>;
       }
-    | { type: 'renameGrooveTemplate'; payload: { templateId: string; name: string } }
+    | { type: 'renameGrooveTemplate'; payload: { templateId: string; name: string; expectedName?: string } }
     | {
           type: 'restoreGrooveTemplateName';
           payload: { templateId: string; name: string; expectedName: string };
@@ -219,20 +223,30 @@ export type MidiAppAction =
           type: 'deleteGrooveTemplate';
           payload: {
               templateId: string;
-              /** Set only by the inverse of `extractGroove`: delete the template only while it still
-               *  equals this snapshot and nothing is assigned to it, and refuse otherwise. */
+              /** Set by the inverse of `extractGroove`/`createGrooveTemplate` (without `expectedAssignments`)
+               *  and by the redo of a plain delete (with `expectedAssignments`). */
               expectedTemplate?: GrooveTemplateActionSnapshot;
+              expectedAssignments?: GrooveAssignmentActionSnapshot[];
           };
       }
     | { type: 'restoreDeletedGrooveTemplate'; payload: DeletedGrooveTemplateActionSnapshot }
-    | { type: 'assignGrooveTemplate'; payload: GrooveAssignmentActionSnapshot }
+    | {
+          type: 'assignGrooveTemplate';
+          payload: {
+              consumerType: GrooveConsumerSnapshot;
+              consumerId: string;
+              templateId: string;
+              amount: number;
+              expectedAssignment?: GrooveAssignmentActionSnapshot | null;
+          };
+      }
     | {
           type: 'restoreGrooveAssignment';
           payload: {
               consumerType: GrooveConsumerSnapshot;
               consumerId: string;
               assignment: GrooveAssignmentActionSnapshot | null;
-              expectedAssignment?: GrooveAssignmentActionSnapshot;
+              expectedAssignment?: GrooveAssignmentActionSnapshot | null;
           };
       }
     | {
@@ -257,7 +271,15 @@ export type MidiAppAction =
                     sourceRevision?: undefined;
                 };
       }
-    | { type: 'applyGroove'; payload: { clipId: string; grooveId: string; amount?: number } }
+    | {
+          type: 'applyGroove';
+          payload: {
+              clipId: string;
+              grooveId: string;
+              amount?: number;
+              expectedAssignment?: GrooveAssignmentActionSnapshot | null;
+          };
+      }
     | { type: 'enableMpe'; payload?: undefined }
     | { type: 'disableMpe'; payload?: undefined }
     | {
@@ -305,7 +327,7 @@ export type MidiAppAction =
           payload: { expected: ChordTrackActionSnapshot; replacement: ChordTrackActionSnapshot };
       }
     | {
-          /** The controller and pitch-bend rows one overdub pass recorded into
+          /** The notes, controller, and pitch-bend rows one overdub pass recorded into
            *  clips that already held rows (a take the recorder opened no clip
            *  for), appended when the transport stops recording and ONE history
            *  entry for the whole pass. The payload carries the rows with the ids
@@ -316,8 +338,9 @@ export type MidiAppAction =
           payload: { clips: readonly OverdubControllerRowsSnapshot[] };
       }
     | {
-          /** Inverse of `appendOverdubControllers`. Removes the named rows by id and
-           *  leaves every other row of the clip, a peer's edit included, in place. */
+          /** Inverse of `appendOverdubControllers`. Removes the named note, controller, and
+           *  pitch-bend rows by id and leaves every other row of the clip, a peer's edit
+           *  included, in place. */
           type: 'removeOverdubControllers';
           payload: { clips: readonly OverdubControllerRowIds[] };
       };
