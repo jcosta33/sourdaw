@@ -280,7 +280,9 @@ test.describe('provider tool authority through the live chat composition', () =>
                 const confirm = page.getByRole('button', { name: 'Confirm pending actions', exact: true });
                 if (scenario !== 'approved') {
                     await expect(page.getByRole('log', { name: 'Chat conversation' })).toContainText(
-                        scenario === 'undisclosed' ? /undiscovered catalog command/i : /reject|invalid|does not match/i,
+                        scenario === 'undisclosed'
+                            ? /Command not executed: The assistant could not complete this request\. Try rephrasing or submitting it again\./
+                            : /reject|invalid|does not match/i,
                         { timeout: 20_000 }
                     );
                     await expect(composer).toBeEnabled();
