@@ -52,6 +52,27 @@ describe('LayerDisplay', () => {
         expect(within(well(container)).getByText('not in use')).toBeInTheDocument();
     });
 
+    it.each([
+        ['one layer, chosen', 1, 0, 0],
+        ['two layers', 2, 0, 1],
+        ['a chosen layer that does not play', 1, 2, 1],
+    ])('says the settings may differ from the layers: %s', (_case, numLayers, activeLayer, lines) => {
+        render(view({ numLayers, activeLayer }));
+
+        expect(screen.queryAllByText('Patch settings may differ from individual layers')).toHaveLength(lines);
+    });
+
+    it('says it as whole words above the picture, with no key to open', () => {
+        const { container } = render(view({ numLayers: 2 }));
+        const sentence = screen.getByText('Patch settings may differ from individual layers');
+
+        expect(sentence).toHaveClass('text-[11px]', 'text-text-tertiary');
+        expect(sentence).not.toHaveClass('truncate');
+        expect(sentence).not.toHaveClass('whitespace-nowrap');
+        expect(sentence.nextElementSibling).toBe(well(container));
+        expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
     it.each([0, 2])('gives up height down to 120px for engine %i', (oscEngine) => {
         const { container } = render(view({ oscEngine }));
 

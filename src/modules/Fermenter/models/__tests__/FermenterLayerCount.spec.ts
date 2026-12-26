@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { getRenderedLayerCount } from '../FermenterLayerCount';
+import { getRenderedLayerCount, layersMayDiffer } from '../FermenterLayerCount';
+
+describe('layersMayDiffer', () => {
+    it.each([
+        [1, 0, false],
+        [2, 0, true],
+        [4, 3, true],
+        // A chosen layer that does not play holds settings of its own.
+        [1, 2, true],
+        // Read as the engine reads them: 1.9 layers is one, and layer 0.9 is the first.
+        [1.9, 0.9, false],
+    ])('says of %s layers with layer %s chosen: %s', (numLayers, activeLayer, expected) => {
+        expect(layersMayDiffer(numLayers, activeLayer)).toBe(expected);
+    });
+});
 
 describe('getRenderedLayerCount', () => {
     it.each([

@@ -79,3 +79,8 @@ export function fermenterFilterResponse(
 ): FermenterFilterResponse {
     return filterLevels(filterBehaviour(setting), frequencies);
 }
+
+/** A ladder past the edge of ringing has no response of its own: it sounds without an input. */
+export function filterRingsByItself(setting: FermenterFilterSetting): boolean {
+    return fermenterFilterResponse(setting, []).kind !== 'response';
+}

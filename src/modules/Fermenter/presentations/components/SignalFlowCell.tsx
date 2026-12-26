@@ -40,19 +40,19 @@ export const SignalFlowCell = ({ stage, onClick }: SignalFlowCellProps): ReactEl
         aria-label={[stage.name, stage.state, stage.detail, 'open'].filter(Boolean).join(', ')}
         onClick={onClick}
         className={cn(
-            'flex size-full min-h-10 min-w-0 flex-col items-stretch justify-start gap-0 rounded-[3px] px-1.5 py-1 text-left font-[450]',
+            // The button's own base keeps its words on one line; a stage's words wrap, and none is cut.
+            'flex size-full min-h-10 min-w-0 flex-col items-stretch justify-start gap-0 rounded-[3px] px-1.5 py-1 text-left font-[450] whitespace-normal',
             'hover:bg-choice-fill-hover focus-visible:ring-0 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid',
-            'forced-colors:border forced-colors:border-[ButtonBorder]',
+            // Forced colours give the stage an edge, and the focus ring lies on it.
+            'forced-colors:border forced-colors:border-[ButtonBorder] forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2',
             stage.on ? 'text-text-primary' : 'text-screen-label'
         )}
     >
-        <span className="flex min-w-0 justify-between gap-1.5 text-[11px] leading-[14px]">
-            <span className="truncate">{stage.name}</span>
-            <span className="shrink-0 font-mono tabular-nums">{stage.state}</span>
+        <span className="flex min-w-0 flex-wrap justify-between gap-x-1.5 text-[11px] leading-[14px]">
+            <span className="min-w-0">{stage.name}</span>
+            <span className="min-w-0 font-mono tabular-nums">{stage.state}</span>
         </span>
-        <span className="min-h-[13px] min-w-0 truncate text-[11px] leading-[13px] text-screen-label">
-            {stage.detail}
-        </span>
+        <span className="min-h-[13px] min-w-0 text-[11px] leading-[13px] text-screen-label">{stage.detail}</span>
         <span className="relative min-h-0 flex-1 [container-type:size]">
             {stage.picture ? <Picture picture={stage.picture} /> : null}
         </span>

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPatch';
+import { fermenterWaveLines } from '../../../models/FermenterWaveLines';
 import { drawEffectPicture, type EffectPictureShapes } from '../../renderers/drawEffectPicture';
 import { drawFilterCurve } from '../../renderers/drawFilterCurve';
 import { drawOscillatorLines } from '../../renderers/drawOscillatorLines';
@@ -191,6 +192,14 @@ describe('Signal Flow pictures', () => {
         expect(shapes.lines.some((line) => !line.reference)).toBe(true);
     });
 
+    it('puts no dot on the compressor’s curve', () => {
+        renderFlow({ compMix: 0.5 });
+
+        const shapes = shapesOf('Compressor');
+        expect(shapes.lines.some((line) => !line.reference)).toBe(true);
+        expect(shapes.dot).toBeNull();
+    });
+
     it.each([
         ['off', 0, true],
         ['on', 0.5, false],
@@ -201,6 +210,75 @@ describe('Signal Flow pictures', () => {
         expect(rest).toEqual([]);
         expect(line?.reference).toBe(reference);
         expect(line?.points.length).toBeGreaterThan(2);
+    });
+
+    it('hands the oscillator picture this patch’s own waves', () => {
+        const overrides = { oscEngine: 2, warpMode: 1, warpAmount: 0.5 };
+        const expected = fermenterWaveLines({ ...DEFAULT_PATCH, ...overrides });
+
+        renderFlow(overrides);
+
+        expect(expected.kind).toBe('calculated');
+        expect(vi.mocked(drawOscillatorLines).mock.calls[0]?.[1].lines).toEqual(
+            expected.kind === 'calculated' ? expected.lines : null
+        );
+    });
+
+    it.each([
+        ['a filter at rest', {}],
+        ['a ladder that rings and still has a curve', { filterModel: 1, filterCutoff: 1000, filterResonance: 10 }],
+    ])('puts no dot on the curve of %s', (_case, overrides) => {
+        renderFlow(overrides);
+
+        expect(vi.mocked(drawFilterCurve).mock.calls[0]?.[1].levels).not.toBeNull();
+        expect(vi.mocked(drawFilterCurve).mock.calls[0]?.[1].dot).toBeNull();
+    });
+
+    it('keeps the dot of a filter that has no curve to show', () => {
+        // The diode ladder has none above a quarter of the sample rate.
+        renderFlow({ filterModel: 2, filterCutoff: 15_000 });
+
+        expect(vi.mocked(drawFilterCurve).mock.calls[0]?.[1].levels).toBeNull();
+        expect(vi.mocked(drawFilterCurve).mock.calls[0]?.[1].dot).not.toBeNull();
+    });
+
+    it('strokes a picture that is on in the device colour and one that is off in the reference colour', async () => {
+        const effects = await vi.importActual<typeof import('../../renderers/drawEffectPicture')>(
+            '../../renderers/drawEffectPicture'
+        );
+        const strokes = new Map<EventTarget | null, string[]>();
+        vi.mocked(drawEffectPicture).mockImplementation((context, shapes, frame) => {
+            const seen: string[] = [];
+            strokes.set(context, seen);
+            // A stroke of an empty path paints nothing, so only a path with something in it counts.
+            let traced = false;
+            const recording: typeof context = {
+                ...context,
+                beginPath: () => {
+                    traced = false;
+                },
+                moveTo: () => {
+                    traced = true;
+                },
+                stroke: () => {
+                    if (traced) {
+                        seen.push(String(recording.strokeStyle));
+                    }
+                },
+            };
+            effects.drawEffectPicture(recording, shapes, frame);
+        });
+        document.documentElement.style.setProperty('--color-device-fermenter', '#111111');
+        document.documentElement.style.setProperty('--color-screen-reference', '#222222');
+
+        renderFlow({ delayMix: 0.5 });
+
+        const strokesOf = (stage: string) => strokes.get(canvasOf(stage)?.getContext('2d') ?? null);
+        expect(strokesOf('Delay')).toContain('#111111');
+        expect(strokesOf('Delay')).not.toContain('#222222');
+        expect(strokesOf('Chorus')).toContain('#222222');
+        expect(strokesOf('Chorus')).not.toContain('#111111');
+        document.documentElement.removeAttribute('style');
     });
 
     it('draws no oscillator or warp picture for an engine that only its output shows', () => {

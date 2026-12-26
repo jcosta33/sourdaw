@@ -8,7 +8,7 @@ import { type ReactElement, useRef } from 'react';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { fermenterFilterResponse } from '../../models/FermenterFilterResponse';
+import { filterRingsByItself } from '../../models/FermenterFilterResponse';
 import { filterModelName, filterTypeTitle, filterUsesType } from '../../models/FermenterFilterType';
 import { type ReadPatchValue } from '../hooks/readPatchValue';
 import { useElementVisible } from '../hooks/useElementVisible';
@@ -49,8 +49,8 @@ export const FilterDisplay = ({
     const headerRef = useRef<HTMLDivElement>(null);
     const visible = useElementVisible(wellRef);
     const setting = { filterModel: model, filterMode: mode, filterCutoff: cutoff, filterResonance: resonance };
-    // A ladder past the edge of ringing has no response of its own, so the picture says that it oscillates.
-    const selfOscillating = fermenterFilterResponse(setting, []).kind !== 'response';
+    // Where the filter rings by itself, the picture says that it oscillates.
+    const selfOscillating = filterRingsByItself(setting);
 
     useFilterPicture({ canvasRef, headerRef, setting, visible });
     const drag = useFilterDrag({ cutoff, resonance, onCutoffChange, onResonanceChange, readPatchValue });

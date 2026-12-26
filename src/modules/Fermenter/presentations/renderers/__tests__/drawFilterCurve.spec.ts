@@ -98,6 +98,13 @@ describe('drawFilterCurve', () => {
         expect(named(calls, 'arc')).toEqual([['arc', 300, 68, 4, 0, Math.PI * 2]]);
     });
 
+    it('draws the curve with no dot when it is given none', () => {
+        const calls = draw({ dot: null });
+
+        expect(named(calls, 'arc')).toEqual([]);
+        expect(named(calls, 'stroke').length).toBeGreaterThan(1);
+    });
+
     it('keeps the dot on the picture for a level outside the plot', () => {
         expect(named(draw({ dot: { share: 1, level: 45 } }), 'arc')[0]?.slice(1, 3)).toEqual([600, 20]);
         expect(named(draw({ dot: { share: 0, level: -90 } }), 'arc')[0]?.slice(1, 3)).toEqual([0, 140]);

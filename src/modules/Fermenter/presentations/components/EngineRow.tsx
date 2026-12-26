@@ -8,7 +8,7 @@ import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
-import { getRenderedLayerCount } from '../../models/FermenterLayerCount';
+import { getRenderedLayerCount, layersMayDiffer } from '../../models/FermenterLayerCount';
 import { ENGINE_NAMES } from '../../models/FermenterPatch';
 
 const LAYER_INDEXES = [0, 1, 2, 3];
@@ -76,8 +76,6 @@ export const EngineRow = ({
     onEngineChange,
 }: EngineRowProps): ReactElement => {
     const layerCount = getRenderedLayerCount(numLayers);
-    const layersMayDiffer = layerCount > 1 || activeLayer >= layerCount;
-
     return (
         <div role="group" aria-label="Oscillator edit context" className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-start gap-2.5">
@@ -112,7 +110,7 @@ export const EngineRow = ({
                     </DawKeySlot>
                 </div>
             </div>
-            {layersMayDiffer ? (
+            {layersMayDiffer(numLayers, activeLayer) ? (
                 <p className="text-[11px] leading-[13px] text-text-tertiary">
                     Patch settings may differ from individual layers
                 </p>

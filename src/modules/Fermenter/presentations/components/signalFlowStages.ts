@@ -10,7 +10,8 @@ import {
     type FermenterEffect,
 } from '../../models/FermenterEffectChain';
 import { oscillatorEngine } from '../../models/FermenterEngineSelector';
-import { filterModelName } from '../../models/FermenterFilterType';
+import { filterRingsByItself } from '../../models/FermenterFilterResponse';
+import { filterModelName, filterTypeTitle, filterUsesType } from '../../models/FermenterFilterType';
 import { playsRealOutput } from '../../models/FermenterOscillatorShape';
 import { ENGINE_NAMES, WARP_MODE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
 import { appliedWarp } from '../../models/FermenterWarp';
@@ -94,8 +95,26 @@ function effectShapes(effect: PicturedEffect, patch: FermenterPatch, on: boolean
     if (!on) {
         return PASSING[effect];
     }
-    const { lines, pulses, dot } = effectPicture(effect, patch).shapes;
-    return { grid: { across: [], up: [] }, lines, pulses, dot, quiet: false };
+    // A dot looks like a handle, and a small picture has nothing to drag.
+    const { lines, pulses } = effectPicture(effect, patch).shapes;
+    return { grid: { across: [], up: [] }, lines, pulses, dot: null, quiet: false };
+}
+
+/** The Filter tab's words: the model, and the type where the model has one. */
+function filterStage(patch: FermenterPatch): SignalFlowStage {
+    const { filterModel, filterMode, filterCutoff, filterResonance } = patch;
+    const setting = { filterModel, filterMode, filterCutoff, filterResonance };
+    const model = filterModelName(filterModel);
+    const second = filterRingsByItself(setting) ? 'self-oscillating' : `resonance ${formatTenth(filterResonance)}`;
+
+    return {
+        name: 'Filter',
+        state: filterUsesType(filterModel) ? `${model} ${filterTypeTitle(filterModel, filterMode)}` : model,
+        detail: `${formatHertz(filterCutoff)}, ${second}`,
+        on: true,
+        destination: { section: 'filter' },
+        picture: { kind: 'filter', setting },
+    };
 }
 
 function effectStage(effect: FermenterEffect, patch: FermenterPatch): SignalFlowStage {
@@ -134,22 +153,7 @@ export function layerStages(patch: FermenterPatch): SignalFlowStage[] {
             destination: { section: 'osc' },
             picture: lines ? { kind: 'warp', patch: lines, on: warp !== null } : null,
         },
-        {
-            name: 'Filter',
-            state: filterModelName(patch.filterModel),
-            detail: `${formatHertz(patch.filterCutoff)}, resonance ${formatTenth(patch.filterResonance)}`,
-            on: true,
-            destination: { section: 'filter' },
-            picture: {
-                kind: 'filter',
-                setting: {
-                    filterModel: patch.filterModel,
-                    filterMode: patch.filterMode,
-                    filterCutoff: patch.filterCutoff,
-                    filterResonance: patch.filterResonance,
-                },
-            },
-        },
+        filterStage(patch),
         effectStage('voice', patch),
     ];
 }
