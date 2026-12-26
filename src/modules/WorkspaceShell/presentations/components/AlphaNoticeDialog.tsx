@@ -103,9 +103,8 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                         </Row>
                         <Button
                             variant="primary"
-                            size="lg"
                             type="button"
-                            className="w-full h-auto py-3 rounded-xl"
+                            className="w-full"
                             onClick={() => {
                                 onOpenChange(false);
                             }}

@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { contrastRatio, readThemeToken, type Theme, THEMES } from '#/styles/testing/themeTokens';
 
 import { DawSwatchButton } from '../DawSwatchButton';
+import { DawSwatchRow } from '../DawSwatchRow';
 
 describe('DawSwatchButton', () => {
     it('should set background color and active ring', () => {
@@ -21,8 +22,29 @@ describe('DawSwatchButton', () => {
         return classes;
     };
 
-    const chosenToken = (pattern: RegExp): string => {
-        const classes = swatchClasses(true).join(' ');
+    // The classes in force for the chip's own pressed state, with the `aria-pressed` variants resolved.
+    const rowChipClasses = (chosen: boolean): string[] => {
+        const { unmount } = render(
+            <DawSwatchRow
+                colors={[{ value: '#112233', label: 'chip' }]}
+                value={chosen ? '#112233' : undefined}
+                onChange={vi.fn()}
+            />
+        );
+        const chip = screen.getByRole('button', { name: 'chip' });
+        const pressed = chip.getAttribute('aria-pressed') === 'true';
+        const holds = pressed ? 'aria-pressed:' : 'not-aria-pressed:';
+        const fails = pressed ? 'not-aria-pressed:' : 'aria-pressed:';
+        const classes = chip.className
+            .split(' ')
+            .filter((name) => !name.startsWith(fails))
+            .map((name) => (name.startsWith(holds) ? name.slice(holds.length) : name));
+        unmount();
+        return classes;
+    };
+
+    const chosenToken = (pattern: RegExp, chosenClasses: string[]): string => {
+        const classes = chosenClasses.join(' ');
         const token = pattern.exec(classes)?.[1];
         if (!token) {
             throw new Error(`no class matching ${pattern.source} in ${classes}`);
@@ -30,10 +52,11 @@ describe('DawSwatchButton', () => {
         return token;
     };
 
-    const ringColor = (theme: Theme): string =>
-        readThemeToken(theme, `--color-${chosenToken(/(?:^| )ring-(swatch-[\w-]+)/)}`);
+    const ringColor = (theme: Theme, classes = swatchClasses(true)): string =>
+        readThemeToken(theme, `--color-${chosenToken(/(?:^| )ring-(swatch-[\w-]+)/, classes)}`);
 
-    const gapColor = (theme: Theme): string => readThemeToken(theme, chosenToken(/(?:^| )ring-offset-\((--[\w-]+)\)/));
+    const gapColor = (theme: Theme, classes = swatchClasses(true)): string =>
+        readThemeToken(theme, chosenToken(/(?:^| )ring-offset-\((--[\w-]+)\)/, classes));
 
     const menuGrounds = ['--surface-plate-top', '--surface-base'];
 
@@ -64,6 +87,32 @@ describe('DawSwatchButton', () => {
     ])('gives $state swatch the hover ring classes $hoverRing', ({ active, hoverRing }) => {
         expect(swatchClasses(active).filter((name) => name.startsWith('hover:ring'))).toEqual(hoverRing);
     });
+
+    it('gives a chosen chip of the swatch row the same ring and gap as a chosen swatch', () => {
+        const ringClasses = (classes: string[]) => classes.filter((name) => name.startsWith('ring-')).sort();
+
+        expect(ringClasses(rowChipClasses(true))).toEqual(ringClasses(swatchClasses(true)));
+        expect(ringClasses(rowChipClasses(false))).toEqual([]);
+    });
+
+    it.each([
+        { state: 'a chosen', chosen: true, hoverRing: [] },
+        { state: 'an unchosen', chosen: false, hoverRing: ['hover:ring-1', 'hover:ring-foreground/30'] },
+    ])('gives $state chip of the swatch row the hover ring classes $hoverRing', ({ chosen, hoverRing }) => {
+        expect(rowChipClasses(chosen).filter((name) => name.startsWith('hover:ring'))).toEqual(hoverRing);
+    });
+
+    it.each(THEMES)(
+        'gives the swatch row’s chosen ring at least 3:1 on its gap and the menu ground in the %s theme',
+        (theme) => {
+            const classes = rowChipClasses(true);
+            const against = [gapColor(theme, classes), ...menuGrounds.map((name) => readThemeToken(theme, name))];
+
+            for (const ground of against) {
+                expect(contrastRatio(ringColor(theme, classes), ground)).toBeGreaterThanOrEqual(3);
+            }
+        }
+    );
 
     it('exposes aria-pressed reflecting the active state', () => {
         // The swatch's selected state was only visual (a CSS ring); aria-pressed

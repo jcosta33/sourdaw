@@ -1,12 +1,12 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 
 import { Button } from './button';
 
-type SwitchProps = Omit<
-    ComponentProps<'button'>,
-    'aria-checked' | 'children' | 'className' | 'onClick' | 'role' | 'style' | 'type'
+type SwitchProps = ClosedProps<
+    Omit<ComponentProps<'button'>, 'aria-checked' | 'children' | 'onClick' | 'role' | 'type'>
 > & {
     checked: boolean;
     onCheckedChange: (checked: boolean) => void;
@@ -21,16 +21,19 @@ export function Switch({ checked, onCheckedChange, ...props }: SwitchProps): Rea
             type="button"
             role="switch"
             aria-checked={checked}
+            onClick={() => onCheckedChange(!checked)}
+            {...props}
+            // After the spread, which may carry an explicit `className={undefined}`.
             className={cn(
                 'relative h-5 w-9 rounded-full daw-recess bg-switch-floor',
                 // Painted before the cap, so the cap covers it until it has slid away.
                 checked &&
                     'before:absolute before:top-2 before:left-[7px] before:size-1 before:rounded-full before:daw-bulb',
                 // Forced colours drop the recess. An outline of its own leaves the focus outline free.
-                'forced-colors:after:absolute forced-colors:after:inset-0 forced-colors:after:rounded-[inherit] forced-colors:after:border forced-colors:after:border-[CanvasText]'
+                'forced-colors:after:absolute forced-colors:after:inset-0 forced-colors:after:rounded-[inherit] forced-colors:after:border forced-colors:after:border-[CanvasText]',
+                // A switch that can't be used still shows what is set, so it keeps its strength: the cap lies flat.
+                'disabled:opacity-100 disabled:forced-colors:after:border-[GrayText]'
             )}
-            onClick={() => onCheckedChange(!checked)}
-            {...props}
         >
             <span
                 aria-hidden="true"
@@ -38,6 +41,7 @@ export function Switch({ checked, onCheckedChange, ...props }: SwitchProps): Rea
                     'daw-cap absolute top-0.5 left-0.5 size-4 rounded-full transition-transform duration-fast motion-reduce:transition-none',
                     // Forced colours drop the gradients, so the line is drawn again as a fill.
                     'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-y-0 forced-colors:after:left-1/2 forced-colors:after:w-px forced-colors:after:bg-[CanvasText]',
+                    'in-disabled:shadow-none in-disabled:forced-colors:border-[GrayText] in-disabled:forced-colors:after:bg-[GrayText]',
                     checked && 'translate-x-4'
                 )}
             />

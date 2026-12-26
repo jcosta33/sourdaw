@@ -174,7 +174,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                                 }}
                             />
                             <Button
-                                variant="outline"
+                                variant="default"
                                 size="xs"
                                 onClick={() => void handleCreate()}
                                 disabled={!newBranchName.trim() || creating}

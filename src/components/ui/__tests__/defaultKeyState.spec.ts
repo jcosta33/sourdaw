@@ -4,12 +4,15 @@ import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-// A `secondary` key is drawn at rest, and only these announce it on or open and press it in.
+// A `default` key is drawn at rest, and only these announce it on or open and press it in.
 const STATE_ATTRIBUTES = ['aria-pressed', 'aria-checked', 'aria-selected', 'aria-expanded'];
 
-// Here the condition says whether the key can be used, which `disabled` announces. It is not an on state.
-const AVAILABILITY_KEYS = [
-    "modules/AiRuntime/presentations/components/AgentRunDecisionControls.tsx: isAvailable ? 'secondary' : 'ghost'",
+// Keys whose condition is not an on state, so there is nothing to announce.
+const EXCUSED_KEYS = [
+    // Whether the key can be used, which `disabled` announces.
+    "modules/AiRuntime/presentations/components/AgentRunDecisionControls.tsx: isAvailable ? 'default' : 'ghost'",
+    // The tone of the confirm button.
+    "infra/dialogService/ConfirmDialog.tsx: isDanger ? 'destructive' : 'default'",
 ];
 
 const sourceRoot = resolve(process.cwd(), 'src');
@@ -24,11 +27,11 @@ function sourceFiles(directory: string): string[] {
     });
 }
 
-function namesSecondary(node: ts.Node): boolean {
+function stringsIn(node: ts.Node): string[] {
     if (ts.isStringLiteralLike(node)) {
-        return node.text === 'secondary';
+        return [node.text];
     }
-    return node.getChildren().some(namesSecondary);
+    return node.getChildren().flatMap(stringsIn);
 }
 
 type Key = {
@@ -39,11 +42,11 @@ type Key = {
     readonly state: string | undefined;
 };
 
-/** Every `Button` in the file whose `variant` picks `secondary` by a condition. */
-function conditionalSecondaryKeys(path: string): Key[] {
+/** Every `Button` in the file whose `variant` picks `default` by a condition. */
+function conditionalDefaultKeys(path: string): Key[] {
     const source = readFileSync(path, 'utf8');
     // Parsing is the slow part, and a file without the word has no such key.
-    if (!source.includes('secondary')) {
+    if (!source.includes('default')) {
         return [];
     }
     const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -62,7 +65,7 @@ function conditionalSecondaryKeys(path: string): Key[] {
         if (variant === undefined || !ts.isJsxExpression(variant) || variant.expression === undefined) {
             return;
         }
-        if (ts.isStringLiteralLike(variant.expression) || !namesSecondary(variant.expression)) {
+        if (ts.isStringLiteralLike(variant.expression) || !stringsIn(variant.expression).includes('default')) {
             return;
         }
 
@@ -79,12 +82,12 @@ function conditionalSecondaryKeys(path: string): Key[] {
     return keys;
 }
 
-describe('a key that turns secondary', () => {
-    const keys = sourceFiles(sourceRoot).flatMap(conditionalSecondaryKeys);
+describe('a key that turns default', () => {
+    const keys = sourceFiles(sourceRoot).flatMap(conditionalDefaultKeys);
 
     it('says it is on or open, so that it is drawn pressed in', () => {
         const unannounced = keys
-            .filter((key) => key.state === undefined && !AVAILABILITY_KEYS.includes(`${key.file}: ${key.condition}`))
+            .filter((key) => key.state === undefined && !EXCUSED_KEYS.includes(`${key.file}: ${key.condition}`))
             .map((key) => `${key.file}:${key.line}`);
 
         expect(unannounced).toEqual([]);
@@ -93,6 +96,7 @@ describe('a key that turns secondary', () => {
     it('finds the keys it is there to read', () => {
         const announced = keys.map((key) => `${key.file}: ${key.state ?? 'unannounced'}`);
 
+        expect(announced).toContain('modules/SessionLauncher/presentations/views/LoopStationPanel.tsx: aria-pressed');
         expect(announced).toContain('modules/TimelineEditor/presentations/views/ClipView.tsx: aria-pressed');
         expect(announced).toContain('modules/MixerConsole/presentations/views/MixerPanel.tsx: aria-expanded');
     });
@@ -100,6 +104,6 @@ describe('a key that turns secondary', () => {
     it('excuses only keys that are still there', () => {
         const found = keys.filter((key) => key.state === undefined).map((key) => `${key.file}: ${key.condition}`);
 
-        expect(AVAILABILITY_KEYS.filter((excused) => !found.includes(excused))).toEqual([]);
+        expect(EXCUSED_KEYS.filter((excused) => !found.includes(excused))).toEqual([]);
     });
 });

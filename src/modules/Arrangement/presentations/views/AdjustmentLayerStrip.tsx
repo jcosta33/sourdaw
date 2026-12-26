@@ -28,7 +28,7 @@ import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 
 import {
@@ -681,7 +681,7 @@ const AdjustmentLayerRow = ({
                             data-full-range=""
                             className={cn(
                                 'pointer-events-none absolute top-px bottom-px rounded-sm forced-colors:-outline-offset-1',
-                                FORCED_EDGE_CLASS_NAME,
+                                FILLED_SHAPE_EDGE_CLASS_NAME,
                                 SIGNAL_TINT_CLASS,
                                 SIGNAL_TOP_LINE_CLASS
                             )}
@@ -901,7 +901,6 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                                         type="checkbox"
                                         checked={active}
                                         onChange={() => toggle(track.id)}
-                                        className="accent-lit"
                                     />
                                     <span className="truncate">{track.name || track.id}</span>
                                 </Row>
@@ -914,7 +913,7 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                     <Button variant="ghost" size="sm" type="button" onClick={clearAll}>
                         Clear (= all below)
                     </Button>
-                    <Button variant="secondary" size="sm" type="button" onClick={onClose}>
+                    <Button variant="default" size="sm" type="button" onClick={onClose}>
                         Done
                     </Button>
                 </Row>

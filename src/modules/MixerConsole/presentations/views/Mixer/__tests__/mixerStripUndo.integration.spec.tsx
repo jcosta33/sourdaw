@@ -1237,6 +1237,24 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         expect(trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID)?.color).toBe('#ff0000');
     });
 
+    it("presses only the chip of the track's own colour in the strip menu", async () => {
+        const chosen = 2;
+        render(<MixerStripRow />);
+        openStripMenu();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Set color' })[chosen]!);
+        await vi.waitFor(() => {
+            expect(undoLabels()).toEqual(['Set track color']);
+        });
+
+        openStripMenu();
+        const pressed = screen
+            .getAllByRole('button', { name: 'Set color' })
+            .map((chip) => chip.getAttribute('aria-pressed'));
+
+        expect(pressed).toEqual(pressed.map((_, index) => String(index === chosen)));
+        expect(pressed.length).toBeGreaterThan(chosen);
+    });
+
     it('records an output change from the Out picker and gives it back on undo and redo', async () => {
         addBus();
         render(<MixerStripRow />);

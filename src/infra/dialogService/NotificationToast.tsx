@@ -1,7 +1,8 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { AlertCircle, AlertTriangle, Bell, CheckCircle2, Info, type LucideIcon, X } from 'lucide-react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
@@ -37,7 +38,7 @@ const NotificationEntryAction = ({
         {entry.action ? (
             <div className="mt-2">
                 <Button
-                    variant="outline"
+                    variant="default"
                     size="sm"
                     className="pointer-events-auto"
                     disabled={
@@ -95,6 +96,7 @@ const NotificationHistory = ({
     runAction,
 }: NotificationHistoryProps): ReactElement | null => {
     const [filter, setFilter] = useState<SeverityFilter>('all');
+    const severityId = useId();
     if (history.length === 0) {
         return null;
     }
@@ -111,7 +113,7 @@ const NotificationHistory = ({
             >
                 <PopoverTrigger asChild>
                     <Button
-                        variant="surface"
+                        variant="default"
                         size="sm"
                         aria-label={
                             unreadCount > 0 ? `Notification history, ${unreadCount} unread` : 'Notification history'
@@ -122,7 +124,7 @@ const NotificationHistory = ({
                         {unreadCount > 0 ? (
                             <span
                                 aria-hidden="true"
-                                className="min-w-4 rounded-full bg-[var(--color-accent-cyan)] px-1 text-center text-[10px] text-surface-default"
+                                className="min-w-4 rounded-full bg-[var(--color-accent-cyan)] px-1 text-center text-surface-default"
                             >
                                 {unreadCount}
                             </span>
@@ -137,11 +139,14 @@ const NotificationHistory = ({
                 >
                     <div className="border-b border-border-soft p-3">
                         <h2 className="text-sm font-medium text-foreground">Notification history</h2>
-                        <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                        <label
+                            className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"
+                            htmlFor={severityId}
+                        >
                             Severity
-                            <select
+                            <DawCompactSelect
+                                id={severityId}
                                 aria-label="Filter notifications by severity"
-                                className="h-6 rounded-sm border border-border-soft bg-surface-inset px-2 text-[11px] text-foreground"
                                 value={filter}
                                 onChange={(event) => setFilter(event.target.value as SeverityFilter)}
                             >
@@ -150,7 +155,7 @@ const NotificationHistory = ({
                                 <option value="success">Success</option>
                                 <option value="warning">Warning</option>
                                 <option value="error">Error</option>
-                            </select>
+                            </DawCompactSelect>
                         </label>
                     </div>
                     {visibleEntries.length > 0 ? (

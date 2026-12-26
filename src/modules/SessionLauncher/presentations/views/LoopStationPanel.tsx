@@ -371,7 +371,7 @@ export const LoopStationPanel = (): ReactElement => {
                             discretePlayheadPosition={discretePlayheadPosition}
                         />
                         <Button
-                            variant={loopState.syncToTransport ? 'secondary' : 'ghost'}
+                            variant={loopState.syncToTransport ? 'default' : 'ghost'}
                             aria-pressed={loopState.syncToTransport}
                             size="xs"
                             aria-label="Sync to transport"
@@ -381,7 +381,7 @@ export const LoopStationPanel = (): ReactElement => {
                             <span className="ml-1">Sync</span>
                         </Button>
                         <Button
-                            variant={loopState.armed ? 'secondary' : 'ghost'}
+                            variant={loopState.armed ? 'default' : 'ghost'}
                             aria-pressed={loopState.armed}
                             size="xs"
                             className={loopState.armed ? 'text-[var(--color-state-record)]' : ''}
@@ -422,11 +422,12 @@ export const LoopStationPanel = (): ReactElement => {
 
             {tracks.length === 0 ? (
                 <Row justify="center" grow className="p-6">
-                    <DawEmptyState
-                        title="No tracks to loop"
-                        description="Add a track to start recording loop station slots."
-                        className="max-w-sm"
-                    />
+                    <div className="max-w-sm">
+                        <DawEmptyState
+                            title="No tracks to loop"
+                            description="Add a track to start recording loop station slots."
+                        />
+                    </div>
                 </Row>
             ) : (
                 <div className="flex-1 overflow-auto">

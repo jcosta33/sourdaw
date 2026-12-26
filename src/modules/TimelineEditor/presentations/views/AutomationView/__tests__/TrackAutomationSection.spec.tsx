@@ -192,6 +192,13 @@ describe('TrackAutomationSection', () => {
         fireEvent.click(sparkline);
 
         expect(toggleLaneCollapsed).toHaveBeenCalledExactlyOnceWith('lane-1');
+
+        // The name stands on an opaque ground above the curve, in the colour the lane shows there.
+        expect(screen.getByText('Pan').parentElement).toHaveClass(
+            'z-10',
+            'rounded-micro',
+            'bg-[color-mix(in_srgb,var(--color-surface-base)_60%,var(--color-surface-app))]'
+        );
     });
 
     it('should show lane count in mode control', () => {

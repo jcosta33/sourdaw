@@ -63,7 +63,7 @@ test.describe('Transport toggles — test-id targeted', () => {
         await expect(autoScroll).toBeVisible();
         await expect(autoScroll).toHaveAttribute('data-testid', 'transport-auto-scroll');
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'secondary');
+        await expect(autoScroll).toHaveAttribute('data-variant', 'default');
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'false');
@@ -71,7 +71,7 @@ test.describe('Transport toggles — test-id targeted', () => {
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'secondary');
+        await expect(autoScroll).toHaveAttribute('data-variant', 'default');
     });
 
     test('undo and redo buttons are present via test IDs', async ({ page }) => {

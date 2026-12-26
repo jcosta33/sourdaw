@@ -159,6 +159,7 @@ describe('DawTabStrip semantics', () => {
         const tablist = screen.getByRole('tablist', { name: 'Letters' });
 
         expect(tablist.parentElement).not.toHaveClass('daw-inset-surface');
+        expect(tablist.parentElement).not.toHaveClass('daw-recess');
         expect(tab('Alpha')).not.toHaveClass('daw-key-on-line');
         expect(tab('Alpha')).not.toHaveClass('daw-key-on');
         expect(tab('Alpha')).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');

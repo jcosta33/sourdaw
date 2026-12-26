@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactElement } from 'react';
 import { signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 
 import { type ArrangementSection } from '../../models/Marker';
@@ -33,7 +33,7 @@ const SECTION_BUTTON_CLASS = cn(
     'absolute inset-0 flex cursor-[inherit] items-start border-0 bg-transparent p-0 text-left',
     'outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
     'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2',
-    FORCED_EDGE_CLASS_NAME
+    FILLED_SHAPE_EDGE_CLASS_NAME
 );
 
 /** A square box whose tint, text and top line are all mixed from the section's colour. */

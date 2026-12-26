@@ -170,7 +170,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         variant="ghost"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-accent transition-all"
+                        className="h-6 gap-1 px-2 font-medium text-text-secondary hover:text-text-primary hover:bg-accent transition-all"
                         title="Load AI model"
                     >
                         <Sparkles className="size-2.5" aria-hidden="true" />
@@ -181,7 +181,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Setup"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
                         backend={backend}
@@ -231,10 +231,10 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium text-lit transition-all"
+                        className="h-6 gap-1 px-2 font-medium text-lit transition-all"
                         title="AI model loaded — click to manage"
                     >
                         <Sparkles className="size-2.5" aria-hidden="true" />
@@ -245,7 +245,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Status"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <div className="px-3 pt-3 pb-2 border-b border-border/50 bg-surface-raised/50">
                         <Row justify="between" gap={2}>
@@ -264,7 +264,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         </Row>
                         <Button
                             size="sm"
-                            variant="outline"
+                            variant="default"
                             className="w-full text-xs h-7 text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
                             onClick={() => {
                                 setShowPanel(false);
@@ -297,10 +297,10 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                        className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
                         {REFUSAL_LABELS[status.refusal.reason]}
@@ -310,7 +310,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Refused"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
                         backend={backend}
@@ -352,10 +352,10 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                        className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
                         Retry Model Download
@@ -365,7 +365,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     align="end"
                     sideOffset={8}
                     aria-label="AI Model Retry"
-                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                    className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
                 >
                     <ModelSetupPanel
                         backend={backend}
@@ -388,7 +388,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     }
     return (
         <Button
-            variant="outline"
+            variant="default"
             size="xs"
             type="button"
             onClick={() => {
@@ -398,7 +398,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     onLoad();
                 }
             }}
-            className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+            className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
             title={status.message}
         >
             {backend === 'webllm' ? 'Retry Model Download' : 'AI Error — retry'}
@@ -519,7 +519,7 @@ const ModelSetupPanel = ({
                                 variant="link"
                                 size="xs"
                                 type="button"
-                                className="h-auto justify-start px-1 text-[10px]"
+                                className="h-auto justify-start px-1"
                                 onClick={() => window.open('/legal/THIRD-PARTY-NOTICES.md', '_blank')}
                             >
                                 Legal notices

@@ -2,6 +2,7 @@ import { type ReactElement, useState, useEffect } from 'react';
 
 import { Keyboard } from 'lucide-react';
 
+import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
 import { Row, Stack } from '#/components/layout';
@@ -22,7 +23,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { CaptureKeyButton } from '../components/CaptureKeyButton';
 
-import { SectionTitle } from './preferencesShared';
+import { PreferencesPage } from './PreferencesPage';
 
 // §10.2 item 1 — This section used to read from a second, parallel
 // `Workspace/models/Shortcuts.ts` store, which duplicated every binding
@@ -149,19 +150,22 @@ export const ShortcutsSection = (): ReactElement => {
         : null;
 
     return (
-        <>
-            <Row justify="between" align="center" className="mb-4 pr-6">
-                <SectionTitle icon={<Keyboard className="size-4" />} title="Keyboard Shortcuts" />
-                <Button variant="ghost" size="xs" onClick={resetMappings} className="text-[10px] text-muted-foreground">
+        <PreferencesPage
+            icon={<Keyboard className="size-4" />}
+            title="Keyboard Shortcuts"
+            actions={
+                <Button variant="ghost" size="xs" onClick={resetMappings}>
                     Reset to Defaults
                 </Button>
-            </Row>
-
+            }
+        >
             <Stack gap={4}>
                 {categories.map((category) => (
                     <div key={category}>
-                        <h3 className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                            {CATEGORY_LABELS[category] ?? category}
+                        <h3 className="mb-2">
+                            <DawEyebrowLabel size="sm" className="text-foreground">
+                                {CATEGORY_LABELS[category] ?? category}
+                            </DawEyebrowLabel>
                         </h3>
                         <div className="grid grid-cols-[1fr_auto] gap-y-2 gap-x-4">
                             {(grouped.get(category) ?? []).map((def) => {
@@ -214,7 +218,7 @@ export const ShortcutsSection = (): ReactElement => {
                             />
                             <Stack align="center" gap={3} className="px-4 py-5 text-center">
                                 <Keyboard className="size-8 text-lit" />
-                                <p className="text-sm text-muted-foreground">Press the desired key combination.</p>
+                                <p className="text-sm text-text-tertiary">Press the desired key combination.</p>
                                 <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
                                     Cancel
                                 </Button>
@@ -223,6 +227,6 @@ export const ShortcutsSection = (): ReactElement => {
                     </DialogContent>
                 ) : null}
             </Dialog>
-        </>
+        </PreferencesPage>
     );
 };

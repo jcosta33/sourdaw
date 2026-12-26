@@ -38,6 +38,7 @@ import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
@@ -1123,6 +1124,23 @@ describe('TrackContextMenu', () => {
             });
         });
         expect(captureProjectTransitionAuthority).toHaveBeenCalledTimes(2);
+    });
+
+    it("presses only the chip of the track's own color", () => {
+        const own = 2;
+        renderWithTooltip(
+            <TrackContextMenu track={{ ...mockTrack, color: TRACK_COLOR_PRESETS[own]! }}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Track Color...'));
+
+        const chips = screen.getAllByRole('button', { name: 'Set color' });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(
+            TRACK_COLOR_PRESETS.map((_, index) => String(index === own))
+        );
     });
 
     it('applies a color from the color picker', () => {

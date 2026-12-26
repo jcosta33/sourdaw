@@ -37,7 +37,7 @@ export const MasterFreezeAlert = ({ onFocusLost }: MasterFreezeAlertProps): Reac
 
     return (
         <TrackListBandKey
-            variant="danger"
+            variant="destructive"
             aria-label="Master track freeze failed"
             data-testid="master-freeze-error-marker"
             tooltip={message}

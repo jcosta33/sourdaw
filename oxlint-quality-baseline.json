@@ -1751,9 +1751,6 @@
         }
     },
     "src/modules/AiRuntime/presentations/views/GenerativeAiPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },
@@ -14198,11 +14195,6 @@
             "count": 1
         },
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/Preferences/presentations/views/PreferencesDialog.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

@@ -2,11 +2,11 @@ import { type ReactElement, useState } from 'react';
 
 import { Sparkles } from 'lucide-react';
 
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawStatusDot } from '#/components/daw/DawStatusDot';
 import { Grid, Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
 import { Separator } from '#/components/ui/separator';
 import { MODEL_RELEASE_ADMISSION } from '#/infra/release/modelReleaseAdmission';
 import { useStore } from '#/infra/store/useStore';
@@ -21,15 +21,16 @@ import {
     resolveBackend,
     setAiBackendPreference,
 } from '#/modules/AiRuntime/useCases';
-import { CapabilityReportPanel, ModelManagerPanel } from '#/modules/BrowserAi/presentations/views';
 import { getPlatformCapabilities } from '#/utils/platformCapabilities';
 import { cn } from '#/utils/Styles/cn';
 
 import { hostedBackendQuestionIdentity } from '../../../models/Preferences';
 import { admitHostedBackendQuestion } from '../../../useCases/admitHostedBackendQuestion';
 import { forgetHostedBackendQuestion } from '../../../useCases/forgetHostedBackendQuestion';
-import { SectionTitle, FieldGroup } from '../preferencesShared';
+import { PreferencesPage } from '../PreferencesPage';
+import { FieldGroup } from '../preferencesShared';
 
+import { AiLocalToolsGroups } from './AiLocalToolsGroups';
 import { type HostedBackendQuestion, HostedBackendQuestionPrompt } from './HostedBackendQuestionPrompt';
 
 type HostedProviderSelection = 'anthropic' | 'openai' | 'openai-compatible';
@@ -237,8 +238,7 @@ export const AiSection = (): ReactElement => {
     };
 
     return (
-        <>
-            <SectionTitle icon={<Sparkles className="size-4" />} title="AI" />
+        <PreferencesPage icon={<Sparkles className="size-4" />} title="AI">
             <FieldGroup label="AI execution backend">
                 <DawCompactSelect
                     value={selectedBackend}
@@ -248,14 +248,15 @@ export const AiSection = (): ReactElement => {
                             setAiBackendPreference(selection);
                         }
                     }}
-                    className="h-8 w-full text-xs"
+                    size="md"
+                    className="w-full"
                     aria-label="AI execution backend"
                 >
                     <option value="auto">Automatic</option>
                     {MODEL_RELEASE_ADMISSION.webLlm ? <option value="webllm">Browser WebLLM</option> : null}
                     {hostedProvidersAvailable ? <option value="cloud">Hosted provider</option> : null}
                 </DawCompactSelect>
-                <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                <p className="mt-1 text-caption leading-relaxed text-text-tertiary">
                     {MODEL_RELEASE_ADMISSION.webLlm
                         ? 'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
                         : 'No local language model is admitted in this release. Hosted providers remain desktop-only.'}
@@ -265,7 +266,7 @@ export const AiSection = (): ReactElement => {
                 <Row gap={2}>
                     <span
                         className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-medium',
+                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-medium',
                             backend === 'webllm' && 'bg-[var(--color-accent-cyan)]/15 text-[var(--color-accent-cyan)]',
                             backend === 'cloud' &&
                                 'bg-[var(--color-accent-lavender)]/15 text-[var(--color-accent-lavender)]',
@@ -280,7 +281,7 @@ export const AiSection = (): ReactElement => {
             <Separator />
             {hostedProvidersAvailable ? (
                 <FieldGroup label="Hosted AI provider">
-                    <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                    <p className="text-caption text-text-tertiary mb-2 leading-relaxed">
                         Your key is sent once to create an in-memory native session. It is never saved in Preferences or
                         included in later AI requests. This session-only key must be entered again after restarting
                         Sourdaw.
@@ -303,7 +304,7 @@ export const AiSection = (): ReactElement => {
                                 setThinkingBudget(String(DEFAULT_THINKING_BUDGET_TOKENS));
                                 setConfigurationError(null);
                             }}
-                            className="h-8 text-xs"
+                            size="md"
                             aria-label="Hosted AI provider"
                         >
                             <option value="anthropic">Anthropic</option>
@@ -312,17 +313,17 @@ export const AiSection = (): ReactElement => {
                         </DawCompactSelect>
                         {provider === 'openai-compatible' ? (
                             <div>
-                                <Input
+                                <DawCompactInput
                                     value={model}
                                     onChange={(event) => {
                                         setModel(event.target.value);
                                         setConfigurationError(null);
                                     }}
                                     placeholder="Model identifier from your provider"
-                                    className="h-8 text-xs font-code"
+                                    className="font-code"
                                     aria-label="Hosted AI model"
                                 />
-                                <p className="mt-1 text-[9px] leading-tight text-muted-foreground">
+                                <p className="mt-1 text-caption leading-tight text-text-tertiary">
                                     Custom endpoints define their own model IDs.
                                 </p>
                             </div>
@@ -333,7 +334,7 @@ export const AiSection = (): ReactElement => {
                                     setModel(event.target.value === CUSTOM_MODEL_VALUE ? '' : event.target.value);
                                     setConfigurationError(null);
                                 }}
-                                className="h-8 text-xs"
+                                size="md"
                                 aria-label="Hosted AI model"
                             >
                                 {HOSTED_MODEL_OPTIONS[provider].map((option) => (
@@ -346,14 +347,14 @@ export const AiSection = (): ReactElement => {
                         )}
                     </Grid>
                     {customFirstPartyModel ? (
-                        <Input
+                        <DawCompactInput
                             value={model}
                             onChange={(event) => {
                                 setModel(event.target.value);
                                 setConfigurationError(null);
                             }}
                             placeholder="Model ID from your provider account"
-                            className="h-8 text-xs font-code mb-1.5"
+                            className="font-code mb-1.5"
                             aria-label={`Custom ${getProviderLabel(provider)} model ID`}
                         />
                     ) : null}
@@ -361,7 +362,7 @@ export const AiSection = (): ReactElement => {
                         <div className="mb-1.5">
                             <label
                                 htmlFor="hosted-ai-reasoning-effort"
-                                className="mb-1 block text-[10px] text-muted-foreground"
+                                className="mb-1 block text-caption text-muted-foreground"
                             >
                                 Reasoning effort
                             </label>
@@ -379,7 +380,8 @@ export const AiSection = (): ReactElement => {
                                     setReasoningEffort(nextReasoningEffort);
                                     setConfigurationError(null);
                                 }}
-                                className="h-8 w-full text-xs"
+                                size="md"
+                                className="w-full"
                                 aria-label="Reasoning effort"
                             >
                                 <option value="">Provider default</option>
@@ -395,7 +397,7 @@ export const AiSection = (): ReactElement => {
                         <div className="mb-1.5">
                             <label
                                 htmlFor="hosted-ai-thinking"
-                                className="mb-1 block text-[10px] text-muted-foreground"
+                                className="mb-1 block text-caption text-muted-foreground"
                             >
                                 Extended thinking
                             </label>
@@ -410,7 +412,8 @@ export const AiSection = (): ReactElement => {
                                     setThinking(nextThinking);
                                     setConfigurationError(null);
                                 }}
-                                className="h-8 w-full text-xs"
+                                size="md"
+                                className="w-full"
                                 aria-label="Extended thinking"
                             >
                                 <option value="">Provider default</option>
@@ -418,7 +421,7 @@ export const AiSection = (): ReactElement => {
                                 <option value="enabled">Enabled (fixed budget)</option>
                             </DawCompactSelect>
                             {thinking === 'enabled' ? (
-                                <Input
+                                <DawCompactInput
                                     id="hosted-ai-thinking-budget"
                                     type="number"
                                     min={HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS}
@@ -427,21 +430,22 @@ export const AiSection = (): ReactElement => {
                                         setThinkingBudget(event.target.value);
                                         setConfigurationError(null);
                                     }}
-                                    className="h-8 text-xs font-mono mt-1.5"
+                                    monospace
+                                    className="mt-1.5"
                                     aria-label="Thinking budget tokens"
                                 />
                             ) : null}
                         </div>
                     ) : null}
                     {provider === 'openai-compatible' ? (
-                        <Input
+                        <DawCompactInput
                             value={baseUrl}
                             onChange={(event) => {
                                 setBaseUrl(event.target.value);
                                 setConfigurationError(null);
                             }}
                             placeholder="https://provider.example/v1"
-                            className="h-8 text-xs font-code mb-1.5"
+                            className="font-code mb-1.5"
                             aria-label="OpenAI-compatible base URL"
                         />
                     ) : null}
@@ -457,18 +461,19 @@ export const AiSection = (): ReactElement => {
                                 setApiKey('');
                                 setConfigurationError(null);
                             }}
-                            className="h-8 w-full text-xs mb-1.5"
+                            size="md"
+                            className="w-full mb-1.5"
                             aria-label="OpenAI-compatible authentication"
                         >
                             <option value="api-key">API key</option>
                             <option value="none">No authentication</option>
                         </DawCompactSelect>
                     ) : null}
-                    <label htmlFor="hosted-ai-api-key" className="mb-1 block text-[10px] text-muted-foreground">
+                    <label htmlFor="hosted-ai-api-key" className="mb-1 block text-caption text-muted-foreground">
                         API key
                         {provider === 'openai-compatible' ? ' (required when API-key authentication is selected)' : ''}
                     </label>
-                    <Input
+                    <DawCompactInput
                         id="hosted-ai-api-key"
                         type="password"
                         value={apiKey}
@@ -487,7 +492,7 @@ export const AiSection = (): ReactElement => {
                         autoComplete="new-password"
                         disabled={authentication === 'none'}
                         maxLength={MAX_API_KEY_BYTES}
-                        className="h-8 text-xs font-code mb-1.5"
+                        className="font-code mb-1.5"
                         aria-label="Hosted AI API key"
                     />
                     <Row align="stretch" justify="end">
@@ -508,7 +513,7 @@ export const AiSection = (): ReactElement => {
                         </Button>
                     </Row>
                     {configurationError ? (
-                        <p className="mt-1.5 text-[10px] text-destructive" role="alert">
+                        <p className="mt-1.5 text-caption text-destructive" role="alert">
                             {configurationError}
                         </p>
                     ) : null}
@@ -525,7 +530,7 @@ export const AiSection = (): ReactElement => {
                     ) : null}
 
                     <Row justify="between" className="mt-2">
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-caption text-muted-foreground">
                             Status:{' '}
                             <span
                                 className={
@@ -543,7 +548,7 @@ export const AiSection = (): ReactElement => {
                             <Button
                                 variant="ghost"
                                 size="xs"
-                                className="text-destructive text-[10px]"
+                                className="text-destructive"
                                 disabled={configurationPending}
                                 onClick={() => {
                                     void removeHostedProvider();
@@ -556,41 +561,13 @@ export const AiSection = (): ReactElement => {
                 </FieldGroup>
             ) : (
                 <FieldGroup label="Hosted AI provider">
-                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    <p className="text-caption text-text-tertiary leading-relaxed">
                         Hosted providers require the desktop app. Web builds never accept provider credentials.
                     </p>
                 </FieldGroup>
             )}
             <Separator />
-            <FieldGroup label="Browser AI">
-                <p className="text-[10px] text-muted-foreground leading-relaxed mb-2">
-                    Kokoro vocal previews run locally in the browser. No server required.
-                </p>
-                <div className="border border-border/30 rounded overflow-hidden">
-                    <CapabilityReportPanel />
-                </div>
-            </FieldGroup>
-            <Separator />
-            <FieldGroup label="AI Model Manager">
-                <div className="border border-border/30 rounded overflow-hidden max-h-[400px] overflow-y-auto">
-                    <ModelManagerPanel />
-                </div>
-            </FieldGroup>
-            <Separator />
-            <FieldGroup label="Audio Analysis">
-                <p className="text-[10px] text-muted-foreground leading-relaxed">
-                    Audio analysis features (pitch detection, spectral analysis, polyphonic audio-to-MIDI) run entirely
-                    in the browser. No API key required.
-                </p>
-                <Grid cols={2} gapX={4} gapY={0.5} className="mt-1.5 text-[10px]">
-                    <span className="text-muted-foreground">Polyphonic MIDI</span>
-                    <span className="text-right text-foreground">@spotify/basic-pitch</span>
-                    <span className="text-muted-foreground">Pitch Detection</span>
-                    <span className="text-right text-foreground">pitchy (McLeod)</span>
-                    <span className="text-muted-foreground">Feature Extraction</span>
-                    <span className="text-right text-foreground">meyda</span>
-                </Grid>
-            </FieldGroup>
-        </>
+            <AiLocalToolsGroups />
+        </PreferencesPage>
     );
 };
