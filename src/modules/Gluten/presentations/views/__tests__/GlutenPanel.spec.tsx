@@ -58,6 +58,22 @@ describe('GlutenPanel', () => {
         expect(setGlutenParamWithAudio).toHaveBeenCalledWith(DEVICE_ID, 'threshold', value + 0.5, false);
     });
 
+    it('reveals the selected task again when it has been scrolled out of view', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        const sidechain = screen.getByRole('button', { name: 'Sidechain' });
+        fireEvent.click(sidechain);
+        const task = screen.getByRole('region', { name: 'Sidechain' });
+        workspace.scrollTop = 30;
+        vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+        vi.spyOn(task, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 300, 400));
+
+        fireEvent.click(sidechain);
+
+        expect(sidechain).toHaveAttribute('aria-pressed', 'true');
+        expect(workspace.scrollTop).toBe(280);
+    });
+
     it('exposes primary topology as a named group of controls with the current selection', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const topology = within(screen.getByRole('group', { name: 'Primary topology' }));

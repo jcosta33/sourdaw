@@ -438,7 +438,7 @@ describe('a refused control’s reason is readable without a pointer', () => {
         renderPanel({ topology: 'diode', scEqGain: 6, blendTopology: 'vca' });
 
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
-        const reason = primary.getByText(/inert here/);
+        const reason = primary.getByText(/Knee.*Release.*inert here/);
         expect(reason).toBeVisible();
         expect(reason).toHaveTextContent('Knee');
         expect(reason).toHaveTextContent('Release');
@@ -450,6 +450,6 @@ describe('a refused control’s reason is readable without a pointer', () => {
 
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
         expect(primary.getByRole('slider', { name: 'Knee' })).not.toHaveAttribute('aria-disabled');
-        expect(primary.queryByText(/inert here/)).toBeNull();
+        expect(primary.queryByText(/Knee.*inert here/)).toBeNull();
     });
 });
