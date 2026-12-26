@@ -9,16 +9,16 @@
   "packages": {
     "daw-dsp": {
       "crate": "crates/daw-dsp",
-      "crateSourceHash": "sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54",
+      "crateSourceHash": "sha256:7f294fe9afb18fdbdc6e599861ae532af536361cd9e9876c22ab46e67b765e84",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
-        "public/wasm/daw-dsp/daw_dsp.js": "sha256:3d80d9b4ce6436ecaf9f2955b441e7e50306b5b7bd74e29416f0747bf161c251",
-        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:5c490842520924248f34f44c407934e49a31f18d7ae5e6ff7004c7b47fd618f1",
-        "public/wasm/daw-dsp/daw_dsp.d.ts": "sha256:f835d56ce136b9c56e5a47b69cd952e0fe3468c55cd8f4ff14948dae3c81592d",
-        "public/wasm/daw-dsp/daw_dsp_bg.wasm.d.ts": "sha256:7aba266ebdb5f70658ce9c845a5d3a9fe4bdb78b8e12b335cc549bdf08db08e4",
+        "public/wasm/daw-dsp/daw_dsp.js": "sha256:8c5aba5e09701d3a23fd8599e159bacbb15530a9c081e603633af2810507135a",
+        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:33d1e7a10639caa07193583d7ec194adaa978144d8ad2661201dcd064a9ce2ac",
+        "public/wasm/daw-dsp/daw_dsp.d.ts": "sha256:9e7374f675e61012c24afcf3179a68a8057011f29a1c6805498e989f6a47166f",
+        "public/wasm/daw-dsp/daw_dsp_bg.wasm.d.ts": "sha256:93681205b87430d316a76190c0de04b82f437c0b3c7942db53d01cfd3a6e11d2",
         "public/wasm/daw-dsp/package.json": "sha256:5df9d10b0daf51d4985be434196e5155efb7343d9103cd60726c44020bd9749b",
-        "src/modules/AudioEngine/wasm/daw_dsp.js": "sha256:06fd9bcc970fa6edb51d153c574d996413fa74cabc1faca280869d7c44b2c674",
-        "src/modules/AudioEngine/wasm/daw_dsp.d.ts": "sha256:f835d56ce136b9c56e5a47b69cd952e0fe3468c55cd8f4ff14948dae3c81592d"
+        "src/modules/AudioEngine/wasm/daw_dsp.js": "sha256:8842e65fa84e7a45c34c291052a38843d3e8b4ac885d8917ef4b59cf6aefcd7d",
+        "src/modules/AudioEngine/wasm/daw_dsp.d.ts": "sha256:9e7374f675e61012c24afcf3179a68a8057011f29a1c6805498e989f6a47166f"
       }
     },
     "proof-chamber": {
@@ -37,16 +37,16 @@
     },
     "scoring": {
       "crate": "crates/scoring",
-      "crateSourceHash": "sha256:8a0377c1c47be63323aa168e18543de279e3b575032381e59bc9a917b21d440d",
+      "crateSourceHash": "sha256:641e15e5feec19764a4625e243b79ee07386ed94ba8b6e5bd2e1e4ef9de88767",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
         "public/wasm/scoring/scoring.js": "sha256:87b176ad2717088f0cda8eaa849eafb1799519ec78a3db6afa1aaf7406789683",
-        "public/wasm/scoring/scoring_bg.wasm": "sha256:f22d3c978c3b2f21ca6af5e97460f5f910d509218794cc79cca33a6779672529",
-        "public/wasm/scoring/scoring.d.ts": "sha256:6bf83b10c8a1f3a342f7dfa9869019c78d3d066a98e6db1b712762aa4230ec25",
-        "public/wasm/scoring/scoring_bg.wasm.d.ts": "sha256:9f3b612d49b5dddfd0235db81a612e8a58287dcab739c12eb9916c7c72ffd994",
+        "public/wasm/scoring/scoring_bg.wasm": "sha256:9b279e23e30ea37500f732294517fc0fe7eacc0a5817edb868ebcd646e2cbdee",
+        "public/wasm/scoring/scoring.d.ts": "sha256:825a888b1c05eb6deb88cd9ecf65b67f7f34517e35aaa93a5aad1ccd1c496c02",
+        "public/wasm/scoring/scoring_bg.wasm.d.ts": "sha256:23d71b44cb8ea9ccd98561be109cafe9dbe68e8a33eef06a4b1de7f8cb672bee",
         "public/wasm/scoring/package.json": "sha256:186b33ba7f0d6e6579f59906200978c980bbfd4313bdbc7b02563a399ac399ab",
         "src/modules/AudioEngine/wasm/scoring.js": "sha256:5ba9456c1ef72edcd0b31c3d3b9e763899b5de3aff43146c7fe7f6f56d689e42",
-        "src/modules/AudioEngine/wasm/scoring.d.ts": "sha256:6bf83b10c8a1f3a342f7dfa9869019c78d3d066a98e6db1b712762aa4230ec25"
+        "src/modules/AudioEngine/wasm/scoring.d.ts": "sha256:825a888b1c05eb6deb88cd9ecf65b67f7f34517e35aaa93a5aad1ccd1c496c02"
       }
     },
     "daw-wasm-decoder": {

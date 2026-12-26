@@ -224,6 +224,33 @@ async function createFermenterOfflineNode(ctx: BaseAudioContext): Promise<Native
     };
 }
 
+async function createCrustOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
+    const runtimeFailure = createRuntimeFailureChannel();
+    const node = await createCrustNode(
+        ctx,
+        undefined,
+        undefined,
+        undefined,
+        runtimeFailure.report,
+        (worklet, admit) => {
+            if (!isOfflineAudioContext(ctx)) {
+                throw new Error('Crust offline plan unavailable');
+            }
+            return registerOfflineWorkletPlan(ctx, worklet, admit);
+        }
+    );
+    return {
+        ...node,
+        runtimeFailure: runtimeFailure.promise,
+        runtimeHealthCheck: async () => {
+            if (!node.requestLatencySamples) {
+                throw new Error('Offline Crust cannot confirm processor health');
+            }
+            await node.requestLatencySamples();
+        },
+    };
+}
+
 async function createToasterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
     const runtimeFailure = createRuntimeFailureChannel();
     const node = await createToasterNode(ctx, undefined, runtimeFailure.report);
@@ -374,7 +401,7 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'crust',
         matches: isCrustDevice,
-        create: (ctx) => createCrustNode(ctx),
+        create: createCrustOfflineNode,
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
