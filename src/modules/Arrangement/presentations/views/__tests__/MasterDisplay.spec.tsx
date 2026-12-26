@@ -1,7 +1,8 @@
 /** The master display as the band over the track column holds it. */
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Profiler, type ReactElement } from 'react';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -182,7 +183,7 @@ beforeEach(() => {
     vi.mocked(getMasterSpectrumAnalyser).mockReturnValue(analyser);
     vi.mocked(getMasterPeakLevel).mockImplementation(() => output.level);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-        return createContext(this) as never;
+        return createContext(this);
     });
     Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
         configurable: true,

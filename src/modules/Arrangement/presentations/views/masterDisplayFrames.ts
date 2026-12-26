@@ -6,6 +6,9 @@
 import { dbToGain, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { type MasterDisplaySource, type MasterSpectrum } from './masterDisplaySource';
+import { createMasterDisplayStand } from './masterDisplayStand';
+import { createMasterMixGate } from './masterMixGate';
+import { createMasterSpectrumRun } from './masterSpectrumRun';
 
 export type MasterDisplayEffects = MasterDisplaySource & {
     /** `null` draws the display at rest. */
@@ -23,19 +26,6 @@ export type MasterDisplayViewer = {
 const SILENT_LEVEL = dbToGain(METER_FLOOR_DB);
 /** Just under 1/30 s, so that two frames of a 60 Hz screen are not missed by rounding. */
 const QUIET_INTERVAL_MS = 1000 / 30 - 1;
-/**
- * The analyser smooths from read to read by 0.8: after 40 reads, a full bar has fallen through its
- * whole 70 dB range. Its 4096-sample window (85 ms at 48 kHz) still holds sound for about 10 reads at
- * 120 Hz after the level is silent, and the fall starts only once those have passed.
- */
-const SETTLING_READS = 52;
-/** An analyser's first frame trails the level, so it is empty this long before the bars go. */
-const EMPTY_BEFORE_BLANK_MS = 250;
-/**
- * The bars go as soon as the spectrum misses part of the mix, and come back only once it has missed
- * nothing this long, so tracks changing engine never make them flicker.
- */
-const WHOLE_MIX_BEFORE_BARS_MS = 250;
 
 export type MasterDisplayFrames = {
     step: (frameTime: DOMHighResTimeStamp, viewer: MasterDisplayViewer) => void;
@@ -43,108 +33,69 @@ export type MasterDisplayFrames = {
     redraw: () => void;
 };
 
+function readSpectrum(effects: MasterDisplayEffects): MasterSpectrum | null {
+    try {
+        return effects.readSpectrum();
+    } catch {
+        return null;
+    }
+}
+
 export function createMasterDisplayFrames(effects: MasterDisplayEffects): MasterDisplayFrames {
     let isAwake = false;
-    let isDrawingSpectrum = false;
-    let isStale = false;
-    /** Measured level with no frequencies to show, as under the native engine: nothing is drawn. */
-    let isBlank = false;
     let isRefused = false;
-    let emptySince: number | null = null;
-    let drawnAt = Number.NEGATIVE_INFINITY;
-    let readsSinceSilence = 0;
-    /** While the bars are withheld from a partial mix, the frame time from which they may return. */
-    let withheldUntil: number | null = null;
-
-    const rest = (): void => {
-        // Asked here too, so that a redraw ahead of the next frame never shows a partial mix.
-        if (isBlank || withheldUntil !== null || !effects.isSpectrumWholeMix()) {
+    const gate = createMasterMixGate(effects.isSpectrumWholeMix);
+    const run = createMasterSpectrumRun();
+    const stand = createMasterDisplayStand(() => {
+        if (run.isBlank() || gate.isWithheld()) {
             effects.clear();
         } else {
             effects.paint(null);
         }
-        isDrawingSpectrum = false;
-        isStale = false;
-    };
+    });
 
     const sleep = (): void => {
         isAwake = false;
-        emptySince = null;
-        if (isDrawingSpectrum || isStale) {
-            rest();
-        }
-    };
-
-    const readSpectrum = (): MasterSpectrum | null => {
-        try {
-            return effects.readSpectrum();
-        } catch {
-            return null;
-        }
+        run.endWait();
+        stand.settle();
     };
 
     const drawSpectrum = (frameTime: number, isSounding: boolean): void => {
-        const spectrum = readSpectrum();
+        const spectrum = readSpectrum(effects);
         if (spectrum === null) {
             isRefused = true;
             sleep();
             return;
         }
 
-        const isEmpty = spectrum.data.every((level) => level === 0);
-        if (!isEmpty) {
-            isBlank = false;
-            emptySince = null;
-        } else if (isSounding) {
-            emptySince ??= frameTime;
-            isBlank ||= frameTime - emptySince >= EMPTY_BEFORE_BLANK_MS;
-        } else {
-            emptySince = null;
+        const reading = run.take(spectrum, frameTime, isSounding);
+        if (reading === 'over') {
+            stand.markStale();
+            sleep();
+            return;
         }
 
-        if (!isSounding) {
-            readsSinceSilence += 1;
-            if (isEmpty || readsSinceSilence >= SETTLING_READS) {
-                isStale = true;
-                sleep();
-                return;
-            }
-        }
-
-        if (isBlank) {
+        if (reading === 'blank') {
             effects.clear();
         } else {
             effects.paint(spectrum);
         }
-        drawnAt = frameTime;
-        isDrawingSpectrum = true;
-        isStale = false;
+        stand.drew(frameTime);
     };
 
     /** Clears the bars the moment the mix is partial and says whether they are still withheld. */
     const withholdsBars = (frameTime: number): boolean => {
-        if (!effects.isSpectrumWholeMix()) {
-            if (withheldUntil === null) {
-                isAwake = false;
-                isDrawingSpectrum = false;
-                isStale = false;
-                isBlank = false;
-                isRefused = false;
-                emptySince = null;
-                effects.clear();
-            }
-            withheldUntil = frameTime + WHOLE_MIX_BEFORE_BARS_MS;
-            return true;
+        const mix = gate.check(frameTime);
+        if (mix === 'left') {
+            isAwake = false;
+            isRefused = false;
+            run.forget();
+            stand.forget();
+            effects.clear();
+        } else if (mix === 'returned') {
+            stand.markStale();
         }
-        if (withheldUntil === null) {
-            return false;
-        }
-        if (frameTime < withheldUntil) {
-            return true;
-        }
-        withheldUntil = null;
-        isStale = true;
-        return false;
+        return mix === 'left' || mix === 'withheld';
     };
 
     return {
@@ -157,7 +108,7 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
             const isSounding = level !== null && level > SILENT_LEVEL;
             if (isSounding) {
                 isAwake = !isRefused;
-                readsSinceSilence = 0;
+                run.hearSound();
             } else {
                 isRefused = false;
             }
@@ -169,23 +120,16 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
 
             // With reduced motion the quiet display stands still.
             if (prefersReducedMotion && !isSelected) {
-                if (isStale || isDrawingSpectrum) {
-                    rest();
-                }
+                stand.settle();
                 isAwake = isSounding;
                 return;
             }
 
-            if (!isStale && !isSelected && frameTime - drawnAt < QUIET_INTERVAL_MS) {
+            if (!stand.isStale() && !isSelected && frameTime - stand.drawnAt() < QUIET_INTERVAL_MS) {
                 return;
             }
             drawSpectrum(frameTime, isSounding);
         },
-        redraw: () => {
-            isStale = true;
-            if (!isDrawingSpectrum) {
-                rest();
-            }
-        },
+        redraw: stand.redraw,
     };
 }
