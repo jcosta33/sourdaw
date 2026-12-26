@@ -96,11 +96,11 @@ describe('canonical roles at the provider continuation boundary', () => {
             terminalToolNames: new Set(['setTempo']),
             requestTurn,
         });
-        expect(result.status).toBe('complete');
+        expect(result).toMatchObject({
+            status: 'complete',
+            musicalReadProof: expect.anything(),
+        });
         expect(result.receipts[0]).toMatchObject({ status: 'success', toolName: 'project.query' });
-        if (result.status === 'complete') {
-            expect(result.musicalReadProof).toBeDefined();
-        }
     });
 
     it('sends a retryable stale musical cursor refusal to the next provider turn', async () => {

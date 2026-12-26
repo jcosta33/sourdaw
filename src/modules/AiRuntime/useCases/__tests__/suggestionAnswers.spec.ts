@@ -57,15 +57,11 @@ function discover(targetId: string | null, id = 'recipe'): ToolCallResult {
     return { id, name: 'recipe.discover', arguments: { descriptors: ['warm'], targetId, role: 'vocal', limit: 1 } };
 }
 function respond(answer: string, suggestion?: { callId: string; recipeId: string; targetId: string }): ToolCallResult {
-    return {
-        id: 'answer',
-        name: 'answer.respond',
-        arguments: {
-            answer,
-            receiptIds: ['recipe'],
-            ...(suggestion === undefined ? {} : { suggestion }),
-        },
-    };
+    const args: Record<string, unknown> = { answer, receiptIds: ['recipe'] };
+    if (suggestion !== undefined) {
+        args.suggestion = suggestion;
+    }
+    return { id: 'answer', name: 'answer.respond', arguments: args };
 }
 function response(calls: ToolCallResult[]) {
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(calls) } }] };

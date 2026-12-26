@@ -37,6 +37,13 @@ function buildDeviceManifestEntries(types: readonly string[]) {
         const runtime = runtimeByType.get(descriptor.type);
         const runtimeVersion = runtime?.runtimeVersion ?? 'runtime-v1:unavailable';
         const compositeVersion = `builtin-factory-v2:${descriptor.descriptorVersion}:${descriptor.characterVersion}:${descriptor.presetVersion}:${runtimeVersion}`;
+        let runtimeDetails: { live: unknown; offline: unknown } | { availability: 'unavailable'; reason: string } = {
+            availability: 'unavailable',
+            reason: 'No exact AudioEngine factory claims this descriptor type in the current runtime.',
+        };
+        if (runtime !== undefined) {
+            runtimeDetails = { live: runtime.live, offline: runtime.offline };
+        }
         return {
             ...descriptor,
             capabilities: {
@@ -54,12 +61,7 @@ function buildDeviceManifestEntries(types: readonly string[]) {
                 runtime: runtimeVersion,
                 composite: compositeVersion,
             },
-            runtime: runtime
-                ? { live: runtime.live, offline: runtime.offline }
-                : {
-                      availability: 'unavailable' as const,
-                      reason: 'No exact AudioEngine factory claims this descriptor type in the current runtime.',
-                  },
+            runtime: runtimeDetails,
         };
     });
     return [...builtins, ...external.devices];
@@ -85,6 +87,24 @@ function isValidManifestLimit(limit: unknown): limit is number {
     );
 }
 
+function hasOnlyManifestPageKeys(pageValue: Record<string, unknown>): boolean {
+    return Object.keys(pageValue).every((key) => key === 'cursor' || key === 'index' || key === 'limit');
+}
+
+function buildManifestPageArguments(pageValue: Record<string, unknown>): DeviceManifestPageArguments {
+    const page: DeviceManifestPageArguments = {};
+    if (typeof pageValue.cursor === 'string') {
+        page.cursor = pageValue.cursor;
+    }
+    if (pageValue.index === true) {
+        page.index = true;
+    }
+    if (typeof pageValue.limit === 'number') {
+        page.limit = pageValue.limit;
+    }
+    return page;
+}
+
 /** The strict `page` argument contract for one `device.factory-manifest.read` call. */
 function parseDeviceManifestPageArgument(
     pageValue: unknown
@@ -92,10 +112,7 @@ function parseDeviceManifestPageArgument(
     if (pageValue === undefined) {
         return { status: 'absent' };
     }
-    if (!isRecord(pageValue)) {
-        return { status: 'invalid' };
-    }
-    if (Object.keys(pageValue).some((key) => key !== 'cursor' && key !== 'index' && key !== 'limit')) {
+    if (!isRecord(pageValue) || !hasOnlyManifestPageKeys(pageValue)) {
         return { status: 'invalid' };
     }
     if (pageValue.cursor !== undefined && !isValidManifestCursor(pageValue.cursor)) {
@@ -110,14 +127,7 @@ function parseDeviceManifestPageArgument(
     if (pageValue.index === true && (pageValue.cursor !== undefined || pageValue.limit !== undefined)) {
         return { status: 'invalid' };
     }
-    return {
-        status: 'valid',
-        page: {
-            ...(typeof pageValue.cursor === 'string' ? { cursor: pageValue.cursor } : {}),
-            ...(pageValue.index === true ? { index: true as const } : {}),
-            ...(typeof pageValue.limit === 'number' ? { limit: pageValue.limit } : {}),
-        },
-    };
+    return { status: 'valid', page: buildManifestPageArguments(pageValue) };
 }
 
 /** Binds a `parameters` page to the exact device type and version it was cut from. */
@@ -132,6 +142,20 @@ function encodeDeviceManifestParameterCursor(cursor: DeviceManifestParameterCurs
     return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
+function isDeviceManifestParameterCursor(value: unknown): value is DeviceManifestParameterCursor {
+    if (!isRecord(value) || Object.keys(value).length !== 4) {
+        return false;
+    }
+    return (
+        value.schemaVersion === 1 &&
+        typeof value.type === 'string' &&
+        typeof value.version === 'string' &&
+        typeof value.offset === 'number' &&
+        Number.isSafeInteger(value.offset) &&
+        value.offset >= 0
+    );
+}
+
 function decodeDeviceManifestParameterCursor(cursor: string): DeviceManifestParameterCursor | null {
     try {
         const base64 = cursor.replaceAll('-', '+').replaceAll('_', '/');
@@ -139,22 +163,7 @@ function decodeDeviceManifestParameterCursor(cursor: string): DeviceManifestPara
         const binary = atob(padded);
         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
         const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
-        if (
-            typeof value !== 'object' ||
-            value === null ||
-            Array.isArray(value) ||
-            Object.keys(value).length !== 4 ||
-            !('schemaVersion' in value) ||
-            !('type' in value) ||
-            !('version' in value) ||
-            !('offset' in value) ||
-            value.schemaVersion !== 1 ||
-            typeof value.type !== 'string' ||
-            typeof value.version !== 'string' ||
-            typeof value.offset !== 'number' ||
-            !Number.isSafeInteger(value.offset) ||
-            value.offset < 0
-        ) {
+        if (!isDeviceManifestParameterCursor(value)) {
             return null;
         }
         return { schemaVersion: 1, type: value.type, version: value.version, offset: value.offset };
@@ -330,6 +339,17 @@ function executeDeviceManifestPage(input: {
     const windowParameters = entry.parameters.slice(offset, offset + limit);
     const nextOffset = offset + windowParameters.length;
     const truncated = nextOffset < totalParameters;
+    let nextCursor: string | null = null;
+    const warnings: string[] = [DEVICE_MANIFEST_EXTERNAL_PLUGIN_WARNING];
+    if (truncated) {
+        nextCursor = encodeDeviceManifestParameterCursor({
+            schemaVersion: 1,
+            type,
+            version: entry.version,
+            offset: nextOffset,
+        });
+        warnings.push(DEVICE_MANIFEST_PAGE_TRUNCATED_WARNING);
+    }
     return deviceManifestSuccess({
         callId,
         turn,
@@ -338,20 +358,11 @@ function executeDeviceManifestPage(input: {
             schemaVersion: 1,
             devices: [{ ...entry, parameters: windowParameters }],
             page: { limit, offset, total: totalParameters },
-            nextCursor: truncated
-                ? encodeDeviceManifestParameterCursor({
-                      schemaVersion: 1,
-                      type,
-                      version: entry.version,
-                      offset: nextOffset,
-                  })
-                : null,
+            nextCursor,
             truncated,
         },
         summary: `${String(windowParameters.length)} of ${String(totalParameters)} parameter(s) for ${type}`,
-        warnings: truncated
-            ? [DEVICE_MANIFEST_EXTERNAL_PLUGIN_WARNING, DEVICE_MANIFEST_PAGE_TRUNCATED_WARNING]
-            : [DEVICE_MANIFEST_EXTERNAL_PLUGIN_WARNING],
+        warnings,
     });
 }
 
@@ -407,23 +418,21 @@ function readRequestedParameterIds(parameterIdsValue: unknown): string[] | null 
     return parameterIds;
 }
 
-export function executeDeviceManifest(call: ToolCallResult, callId: string, turn: number): ApplicationToolReceipt {
-    if (Object.keys(call.arguments).length === 0) {
-        return executeDeviceCatalogue(callId, turn);
+function readManifestTypesForCall(args: Record<string, unknown>): string[] | null {
+    const allowed = Object.keys(args).every((key) => key === 'types' || key === 'page' || key === 'parameterIds');
+    if (!allowed) {
+        return null;
     }
-    const types = Object.keys(call.arguments).every(
-        (key) => key === 'types' || key === 'page' || key === 'parameterIds'
-    )
-        ? readRequestedDeviceTypes(call.arguments.types)
-        : null;
-    if (types === null) {
-        return deviceManifestFailure({
-            callId,
-            turn,
-            safeMessage: 'device.factory-manifest.read requires one bounded type set',
-        });
-    }
-    const { page: pageValue, parameterIds: parameterIdsValue } = call.arguments;
+    return readRequestedDeviceTypes(args.types);
+}
+
+function readSingleTargetFailure(
+    types: readonly string[],
+    pageValue: unknown,
+    parameterIdsValue: unknown,
+    callId: string,
+    turn: number
+): ApplicationToolReceipt | null {
     if (pageValue !== undefined && types.length !== 1) {
         return deviceManifestFailure({
             callId,
@@ -445,7 +454,28 @@ export function executeDeviceManifest(call: ToolCallResult, callId: string, turn
             safeMessage: 'device.factory-manifest.read parameterIds cannot be combined with a page',
         });
     }
-    if (parameterIdsValue !== undefined) {
+    return null;
+}
+
+export function executeDeviceManifest(call: ToolCallResult, callId: string, turn: number): ApplicationToolReceipt {
+    if (Object.keys(call.arguments).length === 0) {
+        return executeDeviceCatalogue(callId, turn);
+    }
+    const types = readManifestTypesForCall(call.arguments);
+    if (types === null) {
+        return deviceManifestFailure({
+            callId,
+            turn,
+            safeMessage: 'device.factory-manifest.read requires one bounded type set',
+        });
+    }
+    const { page: pageValue, parameterIds: parameterIdsValue } = call.arguments;
+    const singleTargetFailure = readSingleTargetFailure(types, pageValue, parameterIdsValue, callId, turn);
+    if (singleTargetFailure !== null) {
+        return singleTargetFailure;
+    }
+    const singleType = types[0];
+    if (parameterIdsValue !== undefined && singleType !== undefined) {
         const parameterIds = readRequestedParameterIds(parameterIdsValue);
         if (parameterIds === null) {
             return deviceManifestFailure({
@@ -454,7 +484,7 @@ export function executeDeviceManifest(call: ToolCallResult, callId: string, turn
                 safeMessage: 'device.factory-manifest.read parameterIds do not match the strict selection contract',
             });
         }
-        return executeDeviceManifestParameterSelection({ type: types[0]!, parameterIds, callId, turn });
+        return executeDeviceManifestParameterSelection({ type: singleType, parameterIds, callId, turn });
     }
     const pageArgument = parseDeviceManifestPageArgument(pageValue);
     if (pageArgument.status === 'invalid') {
@@ -464,8 +494,8 @@ export function executeDeviceManifest(call: ToolCallResult, callId: string, turn
             safeMessage: 'device.factory-manifest.read page does not match the strict page contract',
         });
     }
-    if (pageArgument.status === 'valid') {
-        return executeDeviceManifestPage({ type: types[0]!, page: pageArgument.page, callId, turn });
+    if (pageArgument.status === 'valid' && singleType !== undefined) {
+        return executeDeviceManifestPage({ type: singleType, page: pageArgument.page, callId, turn });
     }
     const manifest = {
         schema: 'sourdaw.agent-device-factory-manifest',

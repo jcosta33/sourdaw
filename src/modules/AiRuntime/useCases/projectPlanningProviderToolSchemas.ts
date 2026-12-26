@@ -23,9 +23,10 @@ export function projectPlanningProviderToolSchemas(
                 schema.function.name !== WORKFLOW_CAPABILITY_TOOL_NAME &&
                 READONLY_ANSWER_TOOL_NAMES.has(schema.function.name)
         )
-        .map((schema) =>
-            schema.function.name === ANALYSIS_MEASURE_TOOL_NAME
-                ? projectReadonlyAnswerMeasurementToolSchema(schema)
-                : schema
-        );
+        .map((schema) => {
+            if (schema.function.name === ANALYSIS_MEASURE_TOOL_NAME) {
+                return projectReadonlyAnswerMeasurementToolSchema(schema);
+            }
+            return schema;
+        });
 }

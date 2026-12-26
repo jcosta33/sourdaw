@@ -117,11 +117,12 @@ export function captureMidiNoteEditGuard(input: Authority): EditMidiNotesPayload
     const protectedNoteIds = notes
         .filter(({ id }) => !allowedNoteIds.has(id) || protectedByRequest.has(id))
         .map(({ id }) => id);
-    const budget =
-        authority === undefined
-            ? MIDI_NOTE_EDIT_MAX_OPERATIONS
-            : (authority.creationSlots.find((slot) => slot.objectType === 'notes' && slot.parentObjectId === clipId)
-                  ?.budget ?? 0);
+    let budget = MIDI_NOTE_EDIT_MAX_OPERATIONS;
+    if (authority !== undefined) {
+        budget =
+            authority.creationSlots.find((slot) => slot.objectType === 'notes' && slot.parentObjectId === clipId)
+                ?.budget ?? 0;
+    }
     return {
         trackId,
         expectedNotes: structuredClone(notes),

@@ -52,6 +52,17 @@ afterEach(resetMetricGoalProject);
 function buildNonAcousticAuthority(prompt: string, revision: string, mode: 'edit' | 'brief'): MetricRequestAuthority {
     const context = getProjectContext();
     const selection = getCreativeSelectionSnapshot(context);
+    const targets: NonNullable<MetricRequestAuthority['creativeAuthority']>['targets'] = [];
+    const editDimensions: NonNullable<MetricRequestAuthority['creativeAuthority']>['editDimensions'] = [];
+    if (mode === 'edit') {
+        targets.push({
+            provenance: 'explicit-reference',
+            objectType: 'track',
+            objectIds: ['drums'],
+            parentTrackId: null,
+        });
+        editDimensions.push('arrangement');
+    }
     return {
         schemaVersion: 1,
         authorityId: `${mode}-non-acoustic`,
@@ -73,18 +84,8 @@ function buildNonAcousticAuthority(prompt: string, revision: string, mode: 'edit
             revision,
             selection,
             mode,
-            targets:
-                mode === 'edit'
-                    ? [
-                          {
-                              provenance: 'explicit-reference',
-                              objectType: 'track',
-                              objectIds: ['drums'],
-                              parentTrackId: null,
-                          },
-                      ]
-                    : [],
-            editDimensions: mode === 'edit' ? ['arrangement'] : [],
+            targets,
+            editDimensions,
             prohibitions: [],
             creationSlots: [],
             uncertainty: 'none',

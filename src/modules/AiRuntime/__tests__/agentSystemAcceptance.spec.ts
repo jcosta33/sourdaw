@@ -1567,13 +1567,13 @@ async function runPlannedCorpusCase(testCase: CorpusCase): Promise<AgentAcceptan
 
     runtimeMocks.generateWebLlmCompletion.mockReset();
     if (testCase.providerTurns.length > 0) {
-        const answerOptions: ScriptedTurnOptions =
-            testCase.oracle.kind === 'answer'
-                ? {
-                      answerText: testCase.oracle.text,
-                      answerSuggestionTargetName: testCase.oracle.recipe?.targetName,
-                  }
-                : {};
+        let answerOptions: ScriptedTurnOptions = {};
+        if (testCase.oracle.kind === 'answer') {
+            answerOptions = {
+                answerText: testCase.oracle.text,
+                answerSuggestionTargetName: testCase.oracle.recipe?.targetName,
+            };
+        }
         scriptProviderTurns(
             runtimeMocks.generateWebLlmCompletion,
             toScriptedTurns(testCase.providerTurns, answerOptions)

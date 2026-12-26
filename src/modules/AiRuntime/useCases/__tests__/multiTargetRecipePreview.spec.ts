@@ -256,16 +256,17 @@ describe('a measured preview of several retained recipes', () => {
                 to: target.preview.spectralCentroid,
             }));
             for (const centroid of centroids) {
-                expect(centroid.from?.status).toBe('measured');
-                expect(centroid.to?.status).toBe('measured');
-                if (
-                    centroid.from?.status === 'measured' &&
-                    centroid.to?.status === 'measured' &&
-                    typeof centroid.from.value === 'number' &&
-                    typeof centroid.to.value === 'number'
-                ) {
-                    expect(centroid.to.value).toBeLessThan(centroid.from.value);
-                }
+                expect(centroid.from).toMatchObject({ status: 'measured', value: expect.any(Number) });
+                expect(centroid.to).toMatchObject({ status: 'measured', value: expect.any(Number) });
+                const fromVal =
+                    centroid.from?.status === 'measured' && typeof centroid.from.value === 'number'
+                        ? centroid.from.value
+                        : Number.NaN;
+                const toVal =
+                    centroid.to?.status === 'measured' && typeof centroid.to.value === 'number'
+                        ? centroid.to.value
+                        : Number.NaN;
+                expect(toVal).toBeLessThan(fromVal);
             }
             // Unequal sources: the two targets' figures differ, so neither was read from the other's render.
             expect(centroids[0]?.from).not.toEqual(centroids[1]?.from);

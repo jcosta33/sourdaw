@@ -17,6 +17,17 @@ function isAnswerRespondDocument(args: Readonly<Record<string, unknown>>): args 
     return matchesJsonSchema(args, createAnswerRespondParameters());
 }
 
+function validateReceiptIds(receiptIds: readonly string[] | undefined): string[] | null {
+    if (receiptIds === undefined) {
+        return null;
+    }
+    const trimmedIds = receiptIds.map((id) => id.trim());
+    if (trimmedIds.some((id) => id.length === 0) || new Set(trimmedIds).size !== trimmedIds.length) {
+        return [];
+    }
+    return trimmedIds;
+}
+
 /** Validates the `answer.respond` tool arguments, normalizing strict-wire optional nulls. */
 export function parseAnswerRespond(
     args: Readonly<Record<string, unknown>>
@@ -37,14 +48,16 @@ export function parseAnswerRespond(
         };
     }
 
+    const answer: AnswerRespondArguments = { answer: trimmedAnswer };
+    const validatedIds = validateReceiptIds(normalized.receiptIds);
     if (normalized.receiptIds !== undefined) {
-        const trimmedIds = normalized.receiptIds.map((id) => id.trim());
-        if (trimmedIds.some((id) => id.length === 0) || new Set(trimmedIds).size !== trimmedIds.length) {
+        if (validatedIds === null || (normalized.receiptIds.length > 0 && validatedIds.length === 0)) {
             return {
                 status: 'rejected',
                 reason: 'Provider answer receiptIds must be unique non-empty call identifiers.',
             };
         }
+        answer.receiptIds = validatedIds;
     }
 
     if (normalized.suggestion !== undefined) {
@@ -55,13 +68,6 @@ export function parseAnswerRespond(
                 reason: 'Provider answer suggestion requires non-empty callId, recipeId, and targetId.',
             };
         }
-    }
-
-    const answer: AnswerRespondArguments = { answer: trimmedAnswer };
-    if (normalized.receiptIds !== undefined) {
-        answer.receiptIds = normalized.receiptIds.map((id) => id.trim());
-    }
-    if (normalized.suggestion !== undefined) {
         answer.suggestion = {
             callId: normalized.suggestion.callId.trim(),
             recipeId: normalized.suggestion.recipeId.trim(),

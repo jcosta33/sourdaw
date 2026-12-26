@@ -65,10 +65,12 @@ function parseProjectQueryArguments(
     if (argumentsValue.type === 'musical-content' && binding === undefined) {
         return { status: 'invalid', reason: 'Musical evidence binding is unavailable.' };
     }
-    const parsed =
-        argumentsValue.type === 'musical-content' && binding !== undefined
-            ? bindMusicalContentQuery(argumentsValue, binding)
-            : parseSemanticProjectQueryInput(argumentsValue);
+    let parsed: ReturnType<typeof parseSemanticProjectQueryInput>;
+    if (argumentsValue.type === 'musical-content' && binding !== undefined) {
+        parsed = bindMusicalContentQuery(argumentsValue, binding);
+    } else {
+        parsed = parseSemanticProjectQueryInput(argumentsValue);
+    }
     if (parsed.status === 'invalid') {
         return {
             status: 'invalid',
@@ -294,30 +296,54 @@ function isCatalogCategory(value: unknown): value is AgentCatalogCategory {
     return typeof value === 'string' && AGENT_CATALOG_CATEGORIES.some((category) => category === value);
 }
 
+function isValidCatalogCursor(value: unknown): value is string {
+    return (
+        typeof value === 'string' &&
+        value.length > 0 &&
+        value.length <= AGENT_CATALOG_CURSOR_MAX_LENGTH &&
+        CATALOG_CURSOR_PATTERN.test(value)
+    );
+}
+
+function isValidCatalogLimit(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 8;
+}
+
 function parseCatalogPage(pageValue: unknown): { cursor?: string; limit?: number } | null | undefined {
     if (pageValue === undefined) {
         return undefined;
     }
-    if (
-        !isRecord(pageValue) ||
-        Object.keys(pageValue).some((key) => key !== 'cursor' && key !== 'limit') ||
-        (pageValue.cursor !== undefined &&
-            (typeof pageValue.cursor !== 'string' ||
-                pageValue.cursor.length === 0 ||
-                pageValue.cursor.length > AGENT_CATALOG_CURSOR_MAX_LENGTH ||
-                !CATALOG_CURSOR_PATTERN.test(pageValue.cursor))) ||
-        (pageValue.limit !== undefined &&
-            (typeof pageValue.limit !== 'number' ||
-                !Number.isInteger(pageValue.limit) ||
-                pageValue.limit < 1 ||
-                pageValue.limit > 8))
-    ) {
+    if (!isRecord(pageValue) || Object.keys(pageValue).some((key) => key !== 'cursor' && key !== 'limit')) {
         return null;
     }
-    return {
-        ...(typeof pageValue.cursor === 'string' ? { cursor: pageValue.cursor } : {}),
-        ...(typeof pageValue.limit === 'number' ? { limit: pageValue.limit } : {}),
-    };
+    if (pageValue.cursor !== undefined && !isValidCatalogCursor(pageValue.cursor)) {
+        return null;
+    }
+    if (pageValue.limit !== undefined && !isValidCatalogLimit(pageValue.limit)) {
+        return null;
+    }
+    const page: { cursor?: string; limit?: number } = {};
+    if (typeof pageValue.cursor === 'string') {
+        page.cursor = pageValue.cursor;
+    }
+    if (typeof pageValue.limit === 'number') {
+        page.limit = pageValue.limit;
+    }
+    return page;
+}
+
+function parseCatalogDiscoveryNames(namesValue: unknown): string[] | null {
+    if (!Array.isArray(namesValue) || namesValue.length === 0 || namesValue.length > 8) {
+        return null;
+    }
+    const names: string[] = [];
+    for (const name of namesValue) {
+        if (typeof name !== 'string' || name.length === 0 || name.length > 128 || names.includes(name)) {
+            return null;
+        }
+        names.push(name);
+    }
+    return names;
 }
 
 function parseCatalogDiscoveryArguments(
@@ -339,22 +365,12 @@ function parseCatalogDiscoveryArguments(
     if (!isCatalogCategory(category)) {
         return { status: 'invalid', reason: 'agent.catalog.discover category is unavailable' };
     }
-    const namesValue = argumentsValue.names;
-    if (!Array.isArray(namesValue) || namesValue.length === 0 || namesValue.length > 8) {
+    const names = parseCatalogDiscoveryNames(argumentsValue.names);
+    if (names === null) {
         return {
             status: 'invalid',
             reason: 'agent.catalog.discover names do not match the strict catalog contract',
         };
-    }
-    const names: string[] = [];
-    for (const name of namesValue) {
-        if (typeof name !== 'string' || name.length === 0 || name.length > 128 || names.includes(name)) {
-            return {
-                status: 'invalid',
-                reason: 'agent.catalog.discover names do not match the strict catalog contract',
-            };
-        }
-        names.push(name);
     }
     if (argumentsValue.intent !== undefined) {
         return {
@@ -369,10 +385,11 @@ function parseCatalogDiscoveryArguments(
             reason: 'agent.catalog.discover page does not match the strict catalog contract',
         };
     }
-    return {
-        status: 'valid',
-        input: { category, names, ...(page === undefined ? {} : { page }) },
-    };
+    const input: Parameters<typeof getAgentToolCatalogEntries>[0] = { category, names };
+    if (page !== undefined) {
+        input.page = page;
+    }
+    return { status: 'valid', input };
 }
 
 function parseCommandIndexSearchArguments(
@@ -407,17 +424,20 @@ function parseCommandIndexSearchArguments(
             reason: 'agent.command-index.search page does not match the strict catalog contract',
         };
     }
-    return {
-        status: 'valid',
-        input: { category: 'command-index', intent, ...(page === undefined ? {} : { page }) },
-    };
+    const input: Parameters<typeof getAgentToolCatalogEntries>[0] = { category: 'command-index', intent };
+    if (page !== undefined) {
+        input.page = page;
+    }
+    return { status: 'valid', input };
 }
 
 function executeCatalogDiscovery(call: ToolCallResult, callId: string, turn: number): ApplicationToolReceipt {
-    const parsed =
-        call.name === AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME
-            ? parseCommandIndexSearchArguments(call.arguments)
-            : parseCatalogDiscoveryArguments(call.arguments);
+    let parsed: ReturnType<typeof parseCatalogDiscoveryArguments>;
+    if (call.name === AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME) {
+        parsed = parseCommandIndexSearchArguments(call.arguments);
+    } else {
+        parsed = parseCatalogDiscoveryArguments(call.arguments);
+    }
     if (parsed.status === 'invalid') {
         return failureReceipt({
             callId,
@@ -431,6 +451,14 @@ function executeCatalogDiscovery(call: ToolCallResult, callId: string, turn: num
     try {
         const catalog = getAgentToolCatalogEntries(parsed.input);
         const isCommandIndex = catalog.category === 'command-index';
+        const warnings: string[] = [];
+        if (catalog.truncated) {
+            warnings.push(
+                isCommandIndex
+                    ? 'Command index page is truncated; continue with the same normalized search intent and cursor.'
+                    : 'Catalog page is truncated; continue only this exact requested name set.'
+            );
+        }
         return {
             schema: 'sourdaw.application-tool-receipt',
             schemaVersion: 1,
@@ -443,13 +471,7 @@ function executeCatalogDiscovery(call: ToolCallResult, callId: string, turn: num
             summary: isCommandIndex
                 ? `command-index: ${String(catalog.items.length)} command(s)`
                 : `${catalog.category}: ${String(catalog.items.length)} schema(s)`,
-            warnings: catalog.truncated
-                ? [
-                      isCommandIndex
-                          ? 'Command index page is truncated; continue with the same normalized search intent and cursor.'
-                          : 'Catalog page is truncated; continue only this exact requested name set.',
-                  ]
-                : [],
+            warnings,
             error: null,
         };
     } catch {

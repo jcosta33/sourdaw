@@ -112,20 +112,26 @@ function preparePromptCatalogs(input: PromptPlanningInput, readonly: boolean) {
             projectRevision: input.projectRevision,
             chatHandOff: input.chatHandOff === true,
         });
-    const providerToolSchemas = readonly
-        ? projectPlanningProviderToolSchemas(getPlanningProviderToolSchemas(input.profile), input.profile)
-        : [...getPlanningProviderToolSchemas(undefined, { offersBrief })];
-    const terminalToolNames: ReadonlySet<string> = readonly
-        ? READONLY_ANSWER_TERMINAL_NAMES
-        : new Set([
-              WORKFLOW_CAPABILITY_TOOL_NAME,
-              COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-              COMMAND_BATCH_DECLINE_TOOL_NAME,
-              ANSWER_RESPOND_TOOL_NAME,
-              RENDER_REQUEST_TOOL_NAME,
-              ANALYSIS_REQUEST_TOOL_NAME,
-              ...WORKFLOW_ACTION_TOOL_NAMES,
-          ]);
+    let providerToolSchemas: ReturnType<typeof getPlanningProviderToolSchemas>;
+    let terminalToolNames: ReadonlySet<string>;
+    if (readonly) {
+        providerToolSchemas = projectPlanningProviderToolSchemas(
+            getPlanningProviderToolSchemas(input.profile),
+            input.profile
+        );
+        terminalToolNames = READONLY_ANSWER_TERMINAL_NAMES;
+    } else {
+        providerToolSchemas = [...getPlanningProviderToolSchemas(undefined, { offersBrief })];
+        terminalToolNames = new Set([
+            WORKFLOW_CAPABILITY_TOOL_NAME,
+            COMMAND_BATCH_PROPOSAL_TOOL_NAME,
+            COMMAND_BATCH_DECLINE_TOOL_NAME,
+            ANSWER_RESPOND_TOOL_NAME,
+            RENDER_REQUEST_TOOL_NAME,
+            ANALYSIS_REQUEST_TOOL_NAME,
+            ...WORKFLOW_ACTION_TOOL_NAMES,
+        ]);
+    }
     return { offersBrief, providerToolSchemas, terminalToolNames };
 }
 
@@ -160,21 +166,22 @@ function createPlanningContextBuilder(state: {
                 name: schema.function.name,
                 schemaVersion: 1,
             }));
-        const capabilityData: Parameters<typeof buildAgentContext>[0]['capabilityData'] = readonly
-            ? {}
-            : {
-                  articulationTransferCapability: scopes.articulationTransferCapability,
-                  backingVocalPlateCapability: scopes.backingVocalPlateCapability,
-                  bassProcessingCopyCapability: scopes.bassProcessingCopyCapability,
-                  drumRoutingCapability: scopes.drumRoutingCapability,
-                  drumRenderComparisonCapability: scopes.drumRenderComparisonCapability,
-                  drumPreviewBranchesCapability: scopes.drumPreviewBranchesCapability,
-                  midiOverlapTransformCapability: scopes.midiOverlapTransformCapability,
-                  sidechainRoutingCapability: scopes.sidechainRoutingCapability,
-                  sharedVocalFxBusesCapability: scopes.sharedVocalFxBusesCapability,
-                  stemImportCapability: input.stemImportScope?.capability,
-                  syncopatedArpeggioCapability: scopes.syncopatedArpeggioCapability,
-              };
+        let capabilityData: Parameters<typeof buildAgentContext>[0]['capabilityData'] = {};
+        if (!readonly) {
+            capabilityData = {
+                articulationTransferCapability: scopes.articulationTransferCapability,
+                backingVocalPlateCapability: scopes.backingVocalPlateCapability,
+                bassProcessingCopyCapability: scopes.bassProcessingCopyCapability,
+                drumRoutingCapability: scopes.drumRoutingCapability,
+                drumRenderComparisonCapability: scopes.drumRenderComparisonCapability,
+                drumPreviewBranchesCapability: scopes.drumPreviewBranchesCapability,
+                midiOverlapTransformCapability: scopes.midiOverlapTransformCapability,
+                sidechainRoutingCapability: scopes.sidechainRoutingCapability,
+                sharedVocalFxBusesCapability: scopes.sharedVocalFxBusesCapability,
+                stemImportCapability: input.stemImportScope?.capability,
+                syncopatedArpeggioCapability: scopes.syncopatedArpeggioCapability,
+            };
+        }
         const builtContext = buildAgentContext({
             fixedPolicy: getPlanningSystemPrompt(),
             prompt: input.prompt,

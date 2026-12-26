@@ -113,6 +113,38 @@ type ClipReadProgress = {
     found: Set<string>;
 };
 
+function advanceClipProgress(
+    progress: ClipReadProgress,
+    call: ToolCallResult,
+    raw: ApplicationToolReceipt,
+    admitted: ApplicationToolReceipt
+): void {
+    const window = progress.windows[progress.index];
+    if (!window || !matchesReadCall(call, window, progress.cursor)) {
+        return;
+    }
+    const page = admittedPage(raw, admitted, { offset: progress.offset, total: progress.total });
+    if (page === null) {
+        return;
+    }
+    const { items, next } = page;
+    progress.total = page.total;
+    selectedOwners(items, window, progress.found);
+    progress.offset += items.length;
+    if (next !== null) {
+        progress.cursor = next;
+        return;
+    }
+    if (progress.found.size !== window.owners.length) {
+        return;
+    }
+    progress.index += 1;
+    progress.cursor = undefined;
+    progress.offset = 0;
+    progress.total = undefined;
+    progress.found = new Set<string>();
+}
+
 /**
  * Passively tracks complete admitted `project.query({ type: 'musical-content', ... })` reads per
  * clip without requiring an upfront creative-interpretation intake turn.
@@ -174,33 +206,9 @@ export function createPassiveMusicalReadTracker(binding: ReturnType<typeof captu
                 return;
             }
             const progress = getOrCreateClipProgress(call.arguments.filters.stableId);
-            if (progress === null) {
-                return;
+            if (progress !== null) {
+                advanceClipProgress(progress, call, raw, admitted);
             }
-            const window = progress.windows[progress.index];
-            if (!window || !matchesReadCall(call, window, progress.cursor)) {
-                return;
-            }
-            const page = admittedPage(raw, admitted, { offset: progress.offset, total: progress.total });
-            if (page === null) {
-                return;
-            }
-            const { items, next } = page;
-            progress.total = page.total;
-            selectedOwners(items, window, progress.found);
-            progress.offset += items.length;
-            if (next !== null) {
-                progress.cursor = next;
-                return;
-            }
-            if (progress.found.size !== window.owners.length) {
-                return;
-            }
-            progress.index += 1;
-            progress.cursor = undefined;
-            progress.offset = 0;
-            progress.total = undefined;
-            progress.found = new Set<string>();
         },
     };
 }
