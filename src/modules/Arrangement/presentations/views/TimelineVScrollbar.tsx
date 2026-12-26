@@ -128,17 +128,17 @@ export const TimelineVScrollbar = ({ controlsId, canvasRef }: TimelineVScrollbar
 
     const viewportHeight = view?.viewportHeight ?? 0;
     // Until a height is measured there is nothing to scroll.
-    const maxScrollY =
-        viewportHeight > 0
-            ? getTimelineMaxScrollY({
-                  tracks,
-                  automationLanes: automationLanes ?? [],
-                  editing,
-                  trackHeightScale: getTimelineTrackHeightScale(heightMode),
-                  trackHeightPreview: view?.trackHeightPreview,
-                  viewportHeight,
-              })
-            : 0;
+    let maxScrollY = 0;
+    if (viewportHeight > 0) {
+        maxScrollY = getTimelineMaxScrollY({
+            tracks,
+            automationLanes: automationLanes ?? [],
+            editing,
+            trackHeightScale: getTimelineTrackHeightScale(heightMode),
+            trackHeightPreview: view?.trackHeightPreview,
+            viewportHeight,
+        });
+    }
     // Rows that come to fit can take the thumb from under the keyboard; the canvas takes the focus then.
     const { ownFocus, releaseFocusOnBlur } = useItemFocusRecovery({
         orderedIds: maxScrollY > 0 ? [THUMB_ID] : [],
