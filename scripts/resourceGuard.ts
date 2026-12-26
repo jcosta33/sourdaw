@@ -1069,6 +1069,10 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         };
                     }
                     admissionWithdrawn = true;
+                    if (input.processToken !== undefined) {
+                        // A re-queued run gets the fresh orphan grace that a new queue entry would have given it.
+                        owner.orphanUntil = Date.now() + (input.orphanTimeoutMs ?? profiles.focused.timeoutMs);
+                    }
                     if (!admissionChangeReported) {
                         input.onWait?.('waiting for validation capacity: memory changed during admission');
                         admissionChangeReported = true;
