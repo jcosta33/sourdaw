@@ -3906,7 +3906,7 @@ fn assert_rolling_hosted_tail_splice(format: Format) {
                 apply(vec![edits[block - 1].clone()]);
             }
             output.service_owner_commands();
-            pcm.extend_from_slice(&output.render_pcm(BLOCK).unwrap());
+            pcm.extend_from_slice(output.render_pcm(BLOCK).unwrap());
             let position =
                 block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
                     .unwrap();
@@ -3951,11 +3951,11 @@ fn assert_rolling_hosted_tail_splice(format: Format) {
         let actual = render(with_edits);
         let expected = expected(with_edits);
         assert_eq!(actual.len(), expected.len());
-        for (frame, (actual, expected)) in actual
-            .chunks_exact(2)
-            .zip(expected.chunks_exact(2))
-            .enumerate()
-        {
+        let (actual, actual_remainder) = actual.as_chunks::<2>();
+        let (expected, expected_remainder) = expected.as_chunks::<2>();
+        assert!(actual_remainder.is_empty());
+        assert!(expected_remainder.is_empty());
+        for (frame, (actual, expected)) in actual.iter().zip(expected).enumerate() {
             for channel in 0..2 {
                 assert_eq!(
                     actual[channel], expected[channel],
