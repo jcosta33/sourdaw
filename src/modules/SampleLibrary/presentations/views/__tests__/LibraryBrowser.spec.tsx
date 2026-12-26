@@ -686,7 +686,9 @@ describe('LibraryBrowser', () => {
         expect(back).toHaveTextContent('Kits');
         expect(back).toHaveAttribute('title', 'Samples/Drums/Kits');
         fireEvent.click(back);
-        expect(libraryStore.value.currentFolder).toBe('Drums');
+        const afterBack = libraryStore.value;
+        if (!afterBack) throw new Error('library store is empty after back navigation');
+        expect(afterBack.currentFolder).toBe('Drums');
         unmount();
 
         state.currentFolder = 'Drums';
@@ -696,7 +698,9 @@ describe('LibraryBrowser', () => {
         const rootBack = screen.getByRole('button', { name: 'Back to Samples' });
         expect(rootBack).toHaveTextContent('Drums');
         fireEvent.click(rootBack);
-        expect(libraryStore.value.currentFolder).toBeNull();
+        const afterRootBack = libraryStore.value;
+        if (!afterRootBack) throw new Error('library store is empty after root back navigation');
+        expect(afterRootBack.currentFolder).toBeNull();
         topFolder.unmount();
 
         state.currentFolder = null;
@@ -706,7 +710,9 @@ describe('LibraryBrowser', () => {
         const folderListBack = screen.getByRole('button', { name: 'Back to Folders' });
         expect(folderListBack).toHaveTextContent('Samples');
         fireEvent.click(folderListBack);
-        expect(libraryStore.value.activeRootId).toBeNull();
+        const afterFolderListBack = libraryStore.value;
+        if (!afterFolderListBack) throw new Error('library store is empty after folder list back navigation');
+        expect(afterFolderListBack.activeRootId).toBeNull();
     });
 
     it('should not show the browser risky-format warning in the native runtime', async () => {

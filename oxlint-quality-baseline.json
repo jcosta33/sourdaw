@@ -11399,9 +11399,6 @@
     "src/modules/ContentBrowser/presentations/views/Sidebar.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
         }
     },
     "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx": {
@@ -11421,11 +11418,6 @@
     "src/modules/ContentBrowser/presentations/views/Sidebar/MacrosPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
-        }
-    },
-    "src/modules/ContentBrowser/presentations/views/Sidebar/SamplesTab.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 3
         }
     },
     "src/modules/ContentBrowser/repositories/sidebar-favorites/write-sidebar-favorites-text.ts": {
@@ -15209,9 +15201,6 @@
         }
     },
     "src/modules/SampleLibrary/presentations/components/SampleRow.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }

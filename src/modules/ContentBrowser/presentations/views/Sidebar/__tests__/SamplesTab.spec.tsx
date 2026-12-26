@@ -237,6 +237,7 @@ describe('SamplesTab', () => {
                 samples={mockSamples}
                 favorites={new Set()}
                 onToggleFavorite={onToggleFavorite}
+                onImport={vi.fn<() => void>()}
                 preview={createPreview()}
             />
         );
