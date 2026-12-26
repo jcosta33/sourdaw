@@ -84,8 +84,8 @@ export const InstrumentCard = ({ deviceId, label, kind, description, onClick }: 
                 focusable="false"
                 className="forced-colors:hidden block h-auto w-[84px] shrink-0 fill-none stroke-(--d) stroke-[1.5px] [stroke-linecap:round] [stroke-linejoin:round] text-(--d)"
             >
-                {deviceArt(deviceId).map((mark, index) => (
-                    <path key={index} d={mark.d} style={mark.style} />
+                {deviceArt(deviceId).map((mark) => (
+                    <path key={mark.d} d={mark.d} style={mark.style} />
                 ))}
             </svg>
         </button>
