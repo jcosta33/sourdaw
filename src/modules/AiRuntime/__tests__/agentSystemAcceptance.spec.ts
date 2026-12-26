@@ -260,7 +260,6 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
 
 const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../..');
 
-
 const CORPORA_DIRECTORY = 'evidence/agent-campaign/corpora';
 
 const CORPUS_PATHS: Record<AgentAcceptanceCorpusName, string> = {
