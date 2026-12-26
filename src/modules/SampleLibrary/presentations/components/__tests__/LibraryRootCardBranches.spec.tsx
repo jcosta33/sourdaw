@@ -1,7 +1,13 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { LibraryRootCard } from '../LibraryRootCard';
+
+const confirmUserMock = vi.hoisted(() => vi.fn<(options: unknown) => Promise<boolean>>());
+
+vi.mock('#/utils/Notification/confirmUser', () => ({
+    confirmUser: confirmUserMock,
+}));
 
 import type { LibraryRoot } from '../../../models/LibraryTypes';
 
@@ -144,9 +150,39 @@ describe('LibraryRootCard — options menu', () => {
         expect(onSelect).not.toHaveBeenCalled();
     });
 
-    it('calls onRemove when Disconnect is chosen from the options menu', () => {
+    it('does not remove the folder when Disconnect is chosen until it is confirmed', async () => {
+        confirmUserMock.mockReturnValue(new Promise(() => {}));
         const { onRemove, onSelect } = renderCard();
-        chooseOption('Disconnect');
+        chooseOption('Disconnect…');
+        await act(async () => {});
+        expect(confirmUserMock).toHaveBeenCalledTimes(1);
+        expect(confirmUserMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                confirmLabel: 'Disconnect',
+                cancelLabel: 'Cancel',
+                variant: 'danger',
+                message: expect.stringContaining('Files on disk are not touched'),
+            })
+        );
+        expect(onRemove).not.toHaveBeenCalled();
+        expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('removes nothing when the Disconnect confirmation is cancelled', async () => {
+        confirmUserMock.mockResolvedValue(false);
+        const { onRemove, onSelect } = renderCard();
+        chooseOption('Disconnect…');
+        await act(async () => {});
+        expect(confirmUserMock).toHaveBeenCalledTimes(1);
+        expect(onRemove).not.toHaveBeenCalled();
+        expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('removes the folder once when the Disconnect confirmation is accepted', async () => {
+        confirmUserMock.mockResolvedValue(true);
+        const { onRemove, onSelect } = renderCard();
+        chooseOption('Disconnect…');
+        await act(async () => {});
         expect(onRemove).toHaveBeenCalledTimes(1);
         expect(onSelect).not.toHaveBeenCalled();
     });

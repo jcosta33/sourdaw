@@ -16,6 +16,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
+import { confirmUser } from '#/utils/Notification/confirmUser';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
@@ -61,6 +62,23 @@ export const LibraryRootCard = ({
     const { statusText, isOffline } = describeRootStatus(root);
     const nameClass = isActive ? 'text-choice' : isOffline ? 'text-muted-foreground' : 'text-foreground';
 
+    // Disconnecting deletes the folder's favourites, tags and analysis; the files on disk stay.
+    const handleDisconnect = (): void => {
+        void (async () => {
+            const confirmed = await confirmUser({
+                title: `Disconnect "${root.name}"?`,
+                message:
+                    "The folder's samples leave the library, and their favourites, tags and analysis (BPM and key) are deleted. Reconnecting the folder does not bring them back. Files on disk are not touched.",
+                confirmLabel: 'Disconnect',
+                cancelLabel: 'Cancel',
+                variant: 'danger',
+            });
+            if (confirmed) {
+                onRemove();
+            }
+        })();
+    };
+
     return (
         <div className="group/root relative flex flex-col gap-0.5">
             <button
@@ -103,7 +121,7 @@ export const LibraryRootCard = ({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => onRescan()}>Rescan</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => onRemove()}>Disconnect</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={handleDisconnect}>Disconnect…</DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
 
