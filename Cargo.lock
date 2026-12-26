@@ -2559,6 +2559,7 @@ version = "0.1.0"
 dependencies = [
  "clap-sys",
  "daw-plugin-host",
+ "libloading 0.9.1",
 ]
 
 [[package]]

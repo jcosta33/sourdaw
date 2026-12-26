@@ -214,4 +214,30 @@ describe('loadTrackTemplates', () => {
 
         expect(loadTrackTemplates()).toEqual([]);
     });
+
+    it.each([
+        ['a well-formed', 'clap:com.vendor.reverb', 'clap:com.vendor.reverb'],
+        ['a malformed', 'com.vendor.reverb', undefined],
+        ['a non-string', 42, undefined],
+    ])('loads a template whose device has %s portable id', (_name, stored, expected) => {
+        mocks.get.mockReturnValue([
+            validTemplate({
+                devices: [
+                    {
+                        id: 'd1',
+                        name: 'Reverb',
+                        type: 'external-plugin',
+                        bypassed: false,
+                        parameterValues: {},
+                        externalPluginPortableId: stored,
+                    },
+                ],
+            }),
+        ]);
+
+        const [template] = loadTrackTemplates();
+
+        expect(template?.devices).toHaveLength(1);
+        expect(template?.devices[0]?.externalPluginPortableId).toBe(expected);
+    });
 });

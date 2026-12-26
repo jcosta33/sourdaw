@@ -39,6 +39,14 @@ export type OfflineRenderContext = {
     startBeat: number;
     /** Total render duration in seconds — includes tail. */
     durationSeconds: number;
+    /**
+     * Render-time seconds at which the musical region ends: `durationSeconds`
+     * without the tail. No event starts at or after it — the tail only carries
+     * the release and decay of material that began inside the region. A render
+     * that starts at beat 0 and crops its history afterwards measures this from
+     * beat 0 too, so it is on the same clock as every scheduled time.
+     */
+    regionEndSeconds: number;
     /** Tail seconds appended after the musical region. */
     tailSeconds: number;
     projectMidiEvents: OfflineMidiEventProjector | null;
@@ -98,7 +106,8 @@ export function resolveRenderContext(
         sampleRate: normalized.sampleRate,
         changes,
     });
-    const durationSeconds = Math.max(0, projection.durationSeconds) + Math.max(0, normalized.tailSeconds);
+    const regionEndSeconds = Math.max(0, projection.durationSeconds);
+    const durationSeconds = regionEndSeconds + Math.max(0, normalized.tailSeconds);
 
     return {
         tracks,
@@ -108,6 +117,7 @@ export function resolveRenderContext(
         changes,
         startBeat: normalized.startBeat,
         durationSeconds,
+        regionEndSeconds,
         tailSeconds: Math.max(0, normalized.tailSeconds),
         selectMidiEventProbability: offlineMidiEventProjectorState.selectProbability,
         projectPpqEndpoints,

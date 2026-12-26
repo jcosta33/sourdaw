@@ -5,7 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { type BrowserContext, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
+import {
+    launch_new_project,
+    setupWorkspace,
+    show_variation_lanes,
+    wait_for_launch_first_paint,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 import { attach_first_paint_console, CAPABILITIES_MARKER, wait_for_console_marker } from './firstPaintDiagnostics';
 
 const ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
@@ -378,10 +384,10 @@ test.describe.serial('recorded MIDI cycle take acceptance', () => {
             .getByRole('row')
             .filter({ hasText: 'Cycle keys' });
         const variationToggle = row.getByRole('button', { name: 'Variation lanes for Cycle keys' });
-        await expect(variationToggle).toBeVisible();
-        if ((await variationToggle.getAttribute('aria-pressed')) !== 'true') {
-            await variationToggle.click();
+        if ((await variationToggle.count()) === 0) {
+            await show_variation_lanes(page, row);
         }
+        await expect(variationToggle).toHaveAttribute('aria-pressed', 'true');
         const secondPass = redone.takes.find((take) => take.recordingPassIndex === 1);
         if (!secondPass) {
             throw new Error('The second recorded take is absent');
@@ -512,10 +518,10 @@ test.describe.serial('recorded MIDI cycle take acceptance', () => {
             .getByRole('row')
             .filter({ hasText: 'Cycle keys' });
         const variationToggle = row.getByRole('button', { name: 'Variation lanes for Cycle keys' });
-        await expect(variationToggle).toBeVisible();
-        if ((await variationToggle.getAttribute('aria-pressed')) !== 'true') {
-            await variationToggle.click();
+        if ((await variationToggle.count()) === 0) {
+            await show_variation_lanes(page, row);
         }
+        await expect(variationToggle).toHaveAttribute('aria-pressed', 'true');
         await selectTake(page, finalPass);
         await compTake(page, recordedTrackId, finalPass.id, finalPass.endBeat);
         await expect

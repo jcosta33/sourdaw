@@ -1,12 +1,15 @@
-import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
+import { clipSelectionStore, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 
 import { type CommandContext } from '../models/CommandContext';
+
+import { resolveAutomationCommandTarget } from './resolveAutomationCommandTarget';
 
 type ContextSnapshots = {
     tracks: ReturnType<typeof trackStore.getSnapshot>;
     selection: ReturnType<typeof clipSelectionStore.getSnapshot>;
     automation: ReturnType<typeof automationStore.getSnapshot>;
+    timelineEditing: ReturnType<typeof timelineEditingStore.getSnapshot>;
 };
 
 export function getCommandContext(
@@ -14,6 +17,7 @@ export function getCommandContext(
         tracks: trackStore.value,
         selection: clipSelectionStore.value,
         automation: automationStore.value,
+        timelineEditing: timelineEditingStore.value,
     }
 ): CommandContext {
     let selectedClipIds: string[];
@@ -32,6 +36,6 @@ export function getCommandContext(
         selectedClipId,
         selectedClipIds,
         selectedClipType: selectedClip?.type ?? null,
-        hasAutomationLane: (snapshots.automation?.lanes.length ?? 0) > 0,
+        automationTarget: resolveAutomationCommandTarget(snapshots),
     };
 }

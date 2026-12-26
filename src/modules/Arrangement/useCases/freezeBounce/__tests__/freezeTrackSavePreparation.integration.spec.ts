@@ -15,20 +15,13 @@ import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
-    addClip,
-    addTrack,
-    getArrangementHandlers,
-    renameTrack,
-    setArrangementEventBus,
-} from '#/modules/Arrangement/useCases';
-import {
     cacheAudioBuffer,
     configureDurableAudioBufferOwnership,
     createAudioEngine,
     registerAudioEngine,
     restoreCachedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
-import { configureCollaborationAssetOwner } from '#/modules/Collaboration/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 import { registerCrdtStorageRuntime, resetCrdtProjectAuthority } from '#/modules/CrdtDocument/useCases';
@@ -44,7 +37,12 @@ import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isRecord } from '#/utils/structuralEquality';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
+import { addTrack } from '../../addTrack';
+import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { renameTrack } from '../../renameTrack';
 import { renderTrackOffline } from '../renderOffline';
 
 vi.mock('../renderOffline', () => ({ renderTrackOffline: vi.fn() }));

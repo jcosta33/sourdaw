@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -37,6 +37,7 @@ test.describe('Recording Workflow', () => {
         // A fresh project starts with zero tracks; add one before arming (#4299).
         await add_midi_track(page);
         // Arm the first track so Record has an eligible target (#3679).
+        await hover_track_row(page.locator('[data-testid^="track-arm-"]').first());
         await page.locator('[data-testid^="track-arm-"]').first().click({ timeout: 15_000 });
         const pressed_before = await record.getAttribute('aria-pressed');
         await record.click();

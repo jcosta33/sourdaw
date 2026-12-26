@@ -27,7 +27,7 @@ Not every device has every surface. Yeast (MIDI FX) and CvGate are TS-side only;
 
 **Telemetry split.** Meter data (~60 Hz) must not live in the patch store — rewriting the patch map at meter rate would churn persistence and undo. Follow Gluten: `glutenStore` (patch) vs `glutenMeterStore` (telemetry). Telemetry is a side channel, never truth.
 
-**Styling.** One stylesheet per styled device in `src/styles/utilities/modules/<device>.css`; components come from the shared `src/components/daw/` family (Fader, RotaryKnob, LED, `Daw*` panels, DSP-curve visualizers).
+**Styling.** Per-device surface styles live in `src/styles/main.css` as `<device>-faceplate`, `<device>-window` and, where the editor has tabs, `<device>-tab-active`; components come from the shared `src/components/daw/` family (Fader, RotaryKnob, LED, `Daw*` panels, DSP-curve visualizers).
 
 **Naming.** Module PascalCase matching the bakery name; the Rust engine is the snake_case twin (`GrandBoule` ↔ `grand_boule`). Device-panel events use the generic `panel.showDevice`; per-device panel events are deprecated.
 
@@ -45,7 +45,7 @@ After changing an engine's WASM surface, rebuild with `pnpm wasm:dsp` (or `wasm:
 4. Engine node in `AudioEngine/engine/` via `wasmDeviceRegistry.ts`; the engine node runs the worklet init handshake through `src/infra/audioWorklet/workletInitShared.ts`.
 5. A `<Device>Descriptor.ts` in `Arrangement/models/PluginDescriptors/`, listed in `BUILTIN_PLUGINS` (`Arrangement/models/DeviceParameter.ts`), so automation and generic inspectors see it.
 6. Panel view under the module's `presentations/views` barrel; route through `panel.showDevice`.
-7. Stylesheet in `src/styles/utilities/modules/`.
+7. Surface utilities in `src/styles/main.css`.
 8. Specs: one per source file in `__tests__/`, per `testing-file-layout`.
 
 Skip a step and something degrades silently: a parameter write outside `executeAppAction` → no undo entry; no telemetry split → 60 Hz undo churn; no descriptor → invisible to automation; wrong init path → worklet never becomes ready.

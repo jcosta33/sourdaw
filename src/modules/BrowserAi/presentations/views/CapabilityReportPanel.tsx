@@ -48,7 +48,7 @@ export function CapabilityReportPanel(): ReactElement {
                 title="No capabilities detected"
                 description="Browser AI capabilities have not been detected yet."
                 action={
-                    <Button size="xs" variant="outline" type="button" onClick={handleRefresh}>
+                    <Button size="xs" variant="default" type="button" onClick={handleRefresh}>
                         Detect Capabilities
                     </Button>
                 }
@@ -67,7 +67,7 @@ export function CapabilityReportPanel(): ReactElement {
                 title="Detection Failed"
                 description={`Capability detection failed: ${state.message}`}
                 action={
-                    <Button size="xs" variant="danger" type="button" onClick={handleRefresh}>
+                    <Button size="xs" variant="destructive" type="button" onClick={handleRefresh}>
                         Retry
                     </Button>
                 }
@@ -135,11 +135,10 @@ export function CapabilityReportPanel(): ReactElement {
             title="Browser AI Capabilities"
             actions={
                 <Button
-                    variant="bare"
-                    size="bare"
+                    variant="link"
+                    size="inline"
                     type="button"
                     onClick={handleRefresh}
-                    className="text-[10px] text-muted-foreground/70 hover:text-muted-foreground transition-colors"
                     aria-label="Re-detect capabilities"
                 >
                     Refresh

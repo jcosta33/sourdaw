@@ -1,3 +1,4 @@
+import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { TRACK_MIDI_FX_PARAMETERS } from '#/utils/trackMidiFx/trackMidiFxDevice';
 
 import { migrateStoredDeviceParameterValues } from '../../models/StoredDeviceParameterMigration';
@@ -75,6 +76,9 @@ function validateStoredDevice(value: unknown): Device | null {
     // not cost the user the whole template. The projection validates it properly.
     const deviceState = isStoredDeviceState(value.deviceState) ? value.deviceState : undefined;
 
+    // Omitted rather than rejected when malformed, like the state above.
+    const externalPluginPortableId = readPortablePluginId(value.externalPluginPortableId);
+
     return {
         id: value.id,
         name: value.name,
@@ -87,6 +91,7 @@ function validateStoredDevice(value: unknown): Device | null {
         externalPluginId: value.externalPluginId,
         externalInstanceId: value.externalInstanceId,
         externalStateChunk: value.externalStateChunk,
+        externalPluginPortableId,
         deviceState,
     };
 }

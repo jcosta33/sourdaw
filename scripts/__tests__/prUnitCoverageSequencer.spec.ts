@@ -137,7 +137,7 @@ function probeConfiguredShard(): Probe {
     return JSON.parse(result.stdout);
 }
 
-describe('PR unit coverage sequencer', () => {
+describe('Unit coverage sequencer', () => {
     let result: Probe;
 
     beforeAll(() => {
@@ -194,11 +194,11 @@ describe('PR unit coverage sequencer', () => {
     });
 
     it('rejects an omitted or ambiguous exact Agent spec', () => {
-        expect(result.missing).toBe('PR unit coverage requires exactly one Agent acceptance spec, found 0');
-        expect(result.duplicate).toBe('PR unit coverage requires exactly one Agent acceptance spec, found 2');
+        expect(result.missing).toBe('Unit coverage requires exactly one Agent acceptance spec, found 0');
+        expect(result.duplicate).toBe('Unit coverage requires exactly one Agent acceptance spec, found 2');
     });
 
     it('rejects missing, out-of-range, fractional, and six-shard topology', () => {
-        expect(result.invalidTopology).toEqual(Array(5).fill('PR unit coverage requires one of 8 shards'));
+        expect(result.invalidTopology).toEqual(Array(5).fill('Unit coverage requires one of 8 shards'));
     });
 });

@@ -114,6 +114,8 @@ export function readNativeOfflineMidiSource(
             pitchBendByClipId: midi.pitchBendByClipId,
             projectClipControllers,
             projectChannelBend,
+            // An offline render starts at timeline 0 and chases nothing.
+            registeredParameterChase: 'none',
         },
     };
 }

@@ -1,0 +1,245 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { listStoredProjects, type StoredProjectEntry } from '../../../useCases/recentProjects/listStoredProjects';
+import { openStoredProject } from '../../../useCases/recentProjects/openStoredProject';
+import { removeFromRecentProjects } from '../../../useCases/recentProjects/removeFromRecentProjects';
+import { AllProjectsDialog } from '../AllProjectsDialog';
+
+const mocks = vi.hoisted(() => ({
+    projectState: {
+        initialized: true,
+        createdAt: 1_700_000_000_000,
+        projectId: '11111111-1111-4111-8111-111111111111',
+    },
+}));
+
+vi.mock('#/infra/store/useStore', () => ({
+    useStore: vi.fn(() => mocks.projectState),
+}));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
+
+vi.mock('../../../useCases/recentProjects/listStoredProjects', () => ({
+    listStoredProjects: vi.fn(),
+}));
+
+vi.mock('../../../useCases/recentProjects/openStoredProject', () => ({
+    openStoredProject: vi.fn(),
+}));
+
+vi.mock('../../../useCases/recentProjects/removeFromRecentProjects', () => ({
+    removeFromRecentProjects: vi.fn(),
+}));
+
+const readableEntry = (
+    index: number,
+    overrides: Partial<Extract<StoredProjectEntry, { status: 'readable' }>> = {}
+): Extract<StoredProjectEntry, { status: 'readable' }> => ({
+    status: 'readable',
+    key: `sourdaw:project:${1_700_000_000_000 + index}`,
+    name: `Project ${index}`,
+    createdAt: 1_700_000_000_000 + index,
+    updatedAt: Date.now() - index * 60_000,
+    ...overrides,
+});
+
+describe('AllProjectsDialog', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.projectState = {
+            initialized: true,
+            createdAt: 1_700_000_000_000,
+            projectId: '11111111-1111-4111-8111-111111111111',
+        };
+        vi.mocked(listStoredProjects).mockResolvedValue([]);
+        vi.mocked(openStoredProject).mockResolvedValue('committed');
+    });
+
+    it('lists readable and unreadable stored projects without hiding others', async () => {
+        vi.mocked(listStoredProjects).mockResolvedValue([
+            readableEntry(0, {
+                name: 'Open Song',
+                projectId: '11111111-1111-4111-8111-111111111111',
+            }),
+            readableEntry(1, { name: 'Older Song' }),
+            { status: 'unreadable', key: 'sourdaw:project:999', label: '999' },
+        ]);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        expect(await screen.findByRole('button', { name: /Open Song/ })).toBeInTheDocument();
+        expect(screen.getByText('Open')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Older Song/ })).toBeInTheDocument();
+        expect(screen.getByText('Unreadable')).toBeInTheDocument();
+        expect(screen.getByText('999')).toBeInTheDocument();
+        expect(screen.getByText('This stored project could not be read.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+    });
+
+    it('shows an error alert and retries loading when storage fails', async () => {
+        vi.mocked(listStoredProjects)
+            .mockRejectedValueOnce(new Error('IDB unavailable'))
+            .mockResolvedValueOnce([readableEntry(1, { name: 'Recovered Song' })]);
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not load stored projects.');
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+        expect(await screen.findByRole('button', { name: /Recovered Song/ })).toBeInTheDocument();
+        expect(listStoredProjects).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens the selected project via openStoredProject and closes on committed', async () => {
+        const entry = readableEntry(1, { name: 'Archive Song', projectId: '22222222-2222-4222-8222-222222222222' });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+
+        fireEvent.click(await screen.findByRole('button', { name: /Archive Song/ }));
+
+        await waitFor(() => expect(openStoredProject).toHaveBeenCalledWith(entry));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('closes on already-open without notifying', async () => {
+        const entry = readableEntry(0, {
+            name: 'Open Song',
+            projectId: '11111111-1111-4111-8111-111111111111',
+        });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+        vi.mocked(openStoredProject).mockResolvedValue('already-open');
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: /Open Song/ }));
+
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('notifies, prunes Recent, and refreshes when a project is not found', async () => {
+        const entry = readableEntry(1, { name: 'Gone Song' });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValueOnce([entry]).mockResolvedValueOnce([]);
+        vi.mocked(openStoredProject).mockResolvedValue('not-found');
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: /Gone Song/ }));
+
+        await waitFor(() => expect(notifyUser).toHaveBeenCalledWith('Could not find "Gone Song".', 'error'));
+        expect(removeFromRecentProjects).toHaveBeenCalledWith(entry.key);
+        expect(onClose).not.toHaveBeenCalled();
+        expect(await screen.findByText('No stored projects found.')).toBeInTheDocument();
+    });
+
+    it('notifies and stays open when opening fails', async () => {
+        const entry = readableEntry(1, { name: 'Broken Song' });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+        vi.mocked(openStoredProject).mockResolvedValue('failed');
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: /Broken Song/ }));
+
+        await waitFor(() =>
+            expect(notifyUser).toHaveBeenCalledWith('Could not open "Broken Song" — see logs for details.', 'error')
+        );
+        expect(onClose).not.toHaveBeenCalled();
+        expect(removeFromRecentProjects).not.toHaveBeenCalled();
+    });
+
+    it('prevents closing while a project open is in flight and guards against double-click re-entry', async () => {
+        const deferred = Promise.withResolvers<'committed'>();
+        const entry = readableEntry(1, { name: 'Slow Song' });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+        vi.mocked(openStoredProject).mockReturnValue(deferred.promise);
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        const row = await screen.findByRole('button', { name: /Slow Song/ });
+        fireEvent.click(row);
+        fireEvent.click(row);
+
+        expect(openStoredProject).toHaveBeenCalledTimes(1);
+        expect(row).toBeDisabled();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        expect(onClose).not.toHaveBeenCalled();
+
+        deferred.resolve('committed');
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('re-enables rows after failed or cancelled opens', async () => {
+        const entry = readableEntry(1, { name: 'Retry Song' });
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+        vi.mocked(openStoredProject).mockResolvedValueOnce('cancelled').mockResolvedValueOnce('failed');
+
+        render(<AllProjectsDialog open onClose={vi.fn()} />);
+        const row = await screen.findByRole('button', { name: /Retry Song/ });
+
+        fireEvent.click(row);
+        await waitFor(() => expect(row).not.toBeDisabled());
+
+        fireEvent.click(row);
+        await waitFor(() =>
+            expect(notifyUser).toHaveBeenCalledWith('Could not open "Retry Song" — see logs for details.', 'error')
+        );
+        expect(row).not.toBeDisabled();
+    });
+
+    it('ignores stale settlement from an earlier open session after close and reopen', async () => {
+        const firstOpen = Promise.withResolvers<'committed'>();
+        const secondOpen = Promise.withResolvers<'committed'>();
+        const firstEntry = readableEntry(1, { name: 'First Song' });
+        const secondEntry = readableEntry(2, { name: 'Second Song' });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([firstEntry, secondEntry]);
+        vi.mocked(openStoredProject).mockReturnValueOnce(firstOpen.promise).mockReturnValueOnce(secondOpen.promise);
+
+        const { rerender } = render(<AllProjectsDialog open onClose={onClose} />);
+        fireEvent.click(await screen.findByRole('button', { name: /First Song/ }));
+        expect(openStoredProject).toHaveBeenCalledTimes(1);
+
+        rerender(<AllProjectsDialog open={false} onClose={onClose} />);
+        rerender(<AllProjectsDialog open onClose={onClose} />);
+
+        const secondRow = await screen.findByRole('button', { name: /Second Song/ });
+        fireEvent.click(secondRow);
+        expect(openStoredProject).toHaveBeenCalledTimes(2);
+        expect(secondRow).toBeDisabled();
+
+        firstOpen.resolve('committed');
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onClose).not.toHaveBeenCalled();
+        expect(secondRow).toBeDisabled();
+
+        secondOpen.resolve('committed');
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('notifies instead of rejecting unhandled when openStoredProject throws', async () => {
+        const entry = readableEntry(1, { name: 'Throwing Song' });
+        const onClose = vi.fn();
+        vi.mocked(listStoredProjects).mockResolvedValue([entry]);
+        vi.mocked(openStoredProject).mockRejectedValue(new Error('unexpected failure'));
+
+        render(<AllProjectsDialog open onClose={onClose} />);
+        const row = await screen.findByRole('button', { name: /Throwing Song/ });
+        fireEvent.click(row);
+
+        await waitFor(() =>
+            expect(notifyUser).toHaveBeenCalledWith('Could not open "Throwing Song" — see logs for details.', 'error')
+        );
+        expect(onClose).not.toHaveBeenCalled();
+        expect(row).not.toBeDisabled();
+    });
+});

@@ -5,11 +5,18 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
-import { getMasterAnalyser, getTrackAnalyser, getAudioSampleRate } from '#/modules/AudioEngine/useCases';
+import {
+    getMasterSpectrumAnalyser,
+    getTrackSpectrumAnalyser,
+    getAudioSampleRate,
+} from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
-import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
+import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
+import { ScreenFrame } from './ScreenFrame';
 
 type SpectrumAnalyzerProps = {
     trackId?: string;
@@ -18,11 +25,164 @@ type SpectrumAnalyzerProps = {
     color?: string;
 };
 
+const FREQ_GRID_MARKS = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+const FREQ_LABEL_MARKS = [100, 1000, 10000];
+const DB_MARKS = [-72, METER_FLOOR_DB, -48, -36, -24, -12, 0];
+const MIN_DISPLAY_HZ = 20;
+const MAX_DISPLAY_HZ = 22_000;
+
+/** Height of one 11px label line: dB labels are centred on their line and kept this far apart. */
+const LABEL_LINE_PX = 11;
+/** The frequency-label strip under the plot: one label line plus the screen inset. */
+const LABEL_STRIP_PX = LABEL_LINE_PX + SCREEN_INSET_PX;
+/** Width of the dB label column, sized for "-48" in the 11px label font. */
+const DB_LABEL_COLUMN_PX = 20;
+/** Horizontal grid lines start here, leaving the dB labels clear of every line. */
+const GRID_GUTTER_PX = SCREEN_INSET_PX + DB_LABEL_COLUMN_PX + SCREEN_INSET_PX;
+
+type Canvas2D = CanvasRenderingContext2D;
+
+type ScreenPlot = { width: number; height: number; plotHeight: number };
+
+type Spectrum = { bins: Float32Array<ArrayBuffer>; sampleRate: number; maxFreq: number };
+
+const drawGrid = (ctx: Canvas2D, width: number, plotHeight: number, maxFreq: number): void => {
+    ctx.strokeStyle = screenColor.grid();
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const freq of FREQ_GRID_MARKS) {
+        const x = Math.round(freqToLogX(freq, width, maxFreq)) + 0.5;
+        if (x >= GRID_GUTTER_PX && x < width) {
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, plotHeight);
+        }
+    }
+    for (const db of DB_MARKS) {
+        const y = Math.round(dbToY(db, plotHeight)) + 0.5;
+        ctx.moveTo(GRID_GUTTER_PX, y);
+        ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+};
+
+/**
+ * dB labels are centred on their grid line. A label is dropped when it would
+ * leave the plot, or sit closer than one line height to the previously drawn
+ * dB label. Grid lines are always drawn. Frequency labels sit in the strip below the plot.
+ */
+const drawLabels = (ctx: Canvas2D, plot: ScreenPlot, maxFreq: number): void => {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = screenColor.label();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    let previousLineY: number | null = null;
+    for (const db of DB_MARKS) {
+        const lineY = Math.round(dbToY(db, plot.plotHeight)) + 0.5;
+        const top = lineY - LABEL_LINE_PX / 2;
+        const bottom = lineY + LABEL_LINE_PX / 2;
+        const tooCloseToPrevious = previousLineY !== null && Math.abs(lineY - previousLineY) < LABEL_LINE_PX;
+        if (tooCloseToPrevious || top < 0 || bottom > plot.plotHeight) {
+            continue;
+        }
+        ctx.fillText(`${db}`, SCREEN_INSET_PX, lineY);
+        previousLineY = lineY;
+    }
+
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'center';
+    for (const freq of FREQ_LABEL_MARKS) {
+        const x = freqToLogX(freq, plot.width, maxFreq);
+        const label = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
+        ctx.fillText(label, x, plot.height - SCREEN_INSET_PX);
+    }
+    ctx.textAlign = 'left';
+};
+
+const clampSpectrumDb = (rawDb: number): number => {
+    if (Number.isNaN(rawDb)) {
+        return -80;
+    }
+    return Math.max(-80, rawDb);
+};
+
+/**
+ * Anchors the left edge at 20 Hz only when two non-DC bins straddle it;
+ * never extrapolates from DC bin 0 on coarser FFTs.
+ */
+const interpolateMinDisplayDb = (bins: Float32Array<ArrayBuffer>, hzPerBin: number): number | null => {
+    const lowBin = Math.floor(MIN_DISPLAY_HZ / hzPerBin);
+    if (lowBin < 1 || lowBin + 1 >= bins.length || lowBin * hzPerBin >= MIN_DISPLAY_HZ) {
+        return null;
+    }
+    const low = bins[lowBin];
+    const high = bins[lowBin + 1];
+    if (low === undefined || high === undefined) {
+        return null;
+    }
+    const lowDb = clampSpectrumDb(low);
+    const highDb = clampSpectrumDb(high);
+    const fraction = (MIN_DISPLAY_HZ - lowBin * hzPerBin) / hzPerBin;
+    return lowDb + fraction * (highDb - lowDb);
+};
+
+/** Builds the tilted spectrum path once and strokes it wide then sharp. */
+const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceColor: string): void => {
+    const binCount = spectrum.bins.length;
+    if (binCount <= 1 || !Number.isFinite(spectrum.sampleRate) || spectrum.sampleRate <= 0) {
+        return;
+    }
+
+    const hzPerBin = spectrum.sampleRate / 2 / binCount;
+    let started = false;
+
+    const plotPoint = (freq: number, rawDb: number): void => {
+        const x = freqToLogX(freq, plot.width, spectrum.maxFreq);
+        const db = clampSpectrumDb(rawDb);
+        // Perceptual tilt: +3dB/octave above 1kHz
+        const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
+        const y = dbToY(tiltedDb, plot.plotHeight);
+
+        if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+        } else {
+            ctx.lineTo(x, y);
+        }
+    };
+
+    ctx.beginPath();
+    const startDb = interpolateMinDisplayDb(spectrum.bins, hzPerBin);
+    if (startDb !== null) {
+        plotPoint(MIN_DISPLAY_HZ, startDb);
+    }
+
+    for (let index = 1; index < binCount; index++) {
+        const freq = index * hzPerBin;
+        if (freq < MIN_DISPLAY_HZ || freq > MAX_DISPLAY_HZ) {
+            continue;
+        }
+        const value = spectrum.bins[index];
+        if (value === undefined) {
+            continue;
+        }
+        plotPoint(freq, value);
+    }
+
+    ctx.strokeStyle = traceColor;
+    ctx.globalAlpha = 0.18;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+};
+
 export const SpectrumAnalyzer = ({
     trackId,
     width = 300,
     height = 120,
-    color = resolveToken('--color-palette-steel', '#4a7090'),
+    color,
 }: SpectrumAnalyzerProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -36,169 +196,44 @@ export const SpectrumAnalyzer = ({
             return () => {};
         }
 
-        let rafId = 0;
-        // Reused across frames — reallocated only if frequencyBinCount changes.
-        let freqData: Float32Array<ArrayBuffer> | null = null;
+        sizeScreenCanvas(canvas, ctx, width, height);
+        const plot: ScreenPlot = { width, height, plotHeight: height - LABEL_STRIP_PX };
+        // Made once per effect; draw() refills it and reallocates bins only if frequencyBinCount changes.
+        const spectrum: Spectrum = { bins: new Float32Array(0), sampleRate: 0, maxFreq: 0 };
+        const labelFont = screenLabelFont();
 
-        // Pre-generate noise texture once into an offscreen canvas.
-        const noiseCanvas = document.createElement('canvas');
-        noiseCanvas.width = width;
-        noiseCanvas.height = height;
-        const noiseCtx = noiseCanvas.getContext('2d');
-        if (noiseCtx) {
-            noiseCtx.globalAlpha = 0.03;
-            for (let nx = 0; nx < width; nx += 3) {
-                for (let ny = 0; ny < height; ny += 3) {
-                    const value = Math.random() * 255;
-                    noiseCtx.fillStyle = `rgb(${value},${value},${value})`;
-                    noiseCtx.fillRect(nx, ny, 2, 2);
-                }
-            }
-        }
+        let rafId = 0;
 
         const draw = (): void => {
-            const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
+            let analyser = getMasterSpectrumAnalyser();
+            if (trackId) {
+                analyser = getTrackSpectrumAnalyser(trackId) ?? analyser;
+            }
 
             const fftSize = analyser.frequencyBinCount;
-            if (!freqData || freqData.length !== fftSize) {
-                freqData = new Float32Array(fftSize);
+            if (spectrum.bins.length !== fftSize) {
+                spectrum.bins = new Float32Array(fftSize);
             }
-            analyser.getFloatFrequencyData(freqData);
+            analyser.getFloatFrequencyData(spectrum.bins);
 
-            const sampleRate = getAudioSampleRate();
+            spectrum.sampleRate = getAudioSampleRate();
+            spectrum.maxFreq = Math.min(22_000, spectrum.sampleRate / 2);
 
-            ctx.clearRect(0, 0, width, height);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = screenColor.bed();
+            ctx.fillRect(0, 0, width, height);
 
-            // Background — deep black with subtle noise texture
-            ctx.fillStyle = '#050508';
+            drawGrid(ctx, plot.width, plot.plotHeight, spectrum.maxFreq);
+
+            ctx.save();
             ctx.beginPath();
-            ctx.roundRect(0, 0, width, height, 4);
-            ctx.fill();
-            // Cached noise overlay
-            ctx.drawImage(noiseCanvas, 0, 0);
+            ctx.rect(0, 0, plot.width, plot.plotHeight);
+            ctx.clip();
+            drawTrace(ctx, plot, spectrum, color ?? screenColor.trace());
+            ctx.restore();
 
-            // Grid lines (frequency) — subtle dashed
-            ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-            ctx.lineWidth = 0.5;
-            ctx.setLineDash([2, 4]);
-            const freqMarks = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
-            for (const freq1 of freqMarks) {
-                const x = freqToLogX(freq1, width, Math.min(22_000, sampleRate / 2));
-                if (x > 0 && x < width) {
-                    ctx.beginPath();
-                    ctx.moveTo(x, 0);
-                    ctx.lineTo(x, height);
-                    ctx.stroke();
-                }
-            }
-
-            // Grid lines (dB) — subtle dashed
-            const dbMarks = [METER_FLOOR_DB, -48, -36, -24, -12, 0];
-            ctx.fillStyle = 'rgba(255,255,255,0.15)';
-            ctx.font = '7px monospace';
-            for (const db of dbMarks) {
-                const y = dbToY(db, height);
-                ctx.beginPath();
-                ctx.moveTo(0, y);
-                ctx.lineTo(width, y);
-                ctx.stroke();
-                ctx.fillText(`${db}`, 2, y - 2);
-            }
-            ctx.setLineDash([]);
-
-            // Frequency labels — dim and refined
-            ctx.fillStyle = 'rgba(255,255,255,0.18)';
-            ctx.textAlign = 'center';
-            for (const freq1 of [100, 1000, 10000]) {
-                const x = freqToLogX(freq1, width, Math.min(22_000, sampleRate / 2));
-                const label = freq1 >= 1000 ? `${freq1 / 1000}k` : `${freq1}`;
-                ctx.fillText(label, x, height - 2);
-            }
-            ctx.textAlign = 'left';
-
-            // Draw spectrum with blue→cyan→green→yellow→red gradient fill
-            const grad = ctx.createLinearGradient(0, height, 0, 0);
-            grad.addColorStop(0, 'rgba(0,80,220,0.05)');
-            grad.addColorStop(0.3, 'rgba(0,180,220,0.15)');
-            grad.addColorStop(0.5, 'rgba(0,210,120,0.25)');
-            grad.addColorStop(0.7, 'rgba(200,200,0,0.35)');
-            grad.addColorStop(1, 'rgba(255,50,0,0.45)');
-
-            ctx.beginPath();
-            ctx.moveTo(0, height);
-
-            for (let index = 1; index < fftSize; index++) {
-                const freq = (index / fftSize) * (sampleRate / 2);
-                if (freq < 20 || freq > 22000) {
-                    continue;
-                }
-
-                const x = freqToLogX(freq, width, Math.min(22_000, sampleRate / 2));
-                const db = Math.max(-80, freqData[index]!);
-                // Perceptual tilt: +3dB/octave above 1kHz
-                const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
-                const y = dbToY(tiltedDb, height);
-
-                if (index === 1) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-            }
-
-            ctx.lineTo(width, height);
-            ctx.closePath();
-            ctx.fillStyle = grad;
-            ctx.fill();
-
-            // Spectrum line — glow pass (wider, semi-transparent)
-            ctx.beginPath();
-            for (let index = 1; index < fftSize; index++) {
-                const freq = (index / fftSize) * (sampleRate / 2);
-                if (freq < 20 || freq > 22000) {
-                    continue;
-                }
-
-                const x = freqToLogX(freq, width, Math.min(22_000, sampleRate / 2));
-                const db = Math.max(-80, freqData[index]!);
-                const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
-                const y = dbToY(tiltedDb, height);
-
-                if (index === 1) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-            }
-            ctx.strokeStyle = `${color}30`;
-            ctx.lineWidth = 5;
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 8;
-            ctx.stroke();
-            ctx.shadowBlur = 0;
-
-            // Spectrum line — sharp pass
-            ctx.beginPath();
-            for (let index = 1; index < fftSize; index++) {
-                const freq = (index / fftSize) * (sampleRate / 2);
-                if (freq < 20 || freq > 22000) {
-                    continue;
-                }
-
-                const x = freqToLogX(freq, width, Math.min(22_000, sampleRate / 2));
-                const db = Math.max(-80, freqData[index]!);
-                const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
-                const y = dbToY(tiltedDb, height);
-
-                if (index === 1) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-            }
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
+            ctx.font = labelFont;
+            drawLabels(ctx, plot, spectrum.maxFreq);
 
             rafId = requestAnimationFrame(draw);
         };
@@ -208,15 +243,16 @@ export const SpectrumAnalyzer = ({
     }, [trackId, width, height, color]);
 
     return (
-        <DawMeterFrame>
+        <ScreenFrame>
             <canvas
                 ref={canvasRef}
                 width={width}
                 height={height}
+                style={{ width: `${width}px`, height: `${height}px` }}
                 className="block"
                 aria-label="Spectrum analyzer"
                 role="img"
             />
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

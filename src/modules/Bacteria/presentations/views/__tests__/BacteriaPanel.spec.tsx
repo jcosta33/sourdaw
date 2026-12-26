@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bacteriaStore, DEFAULT_BACTERIA_STATE } from '../../../stores/bacteriaStore';
@@ -50,6 +50,38 @@ describe('BacteriaPanel', () => {
         fireEvent.keyDown(search, { key: 'Escape' });
         expect(ancestorKeyDown).toHaveBeenCalledTimes(1);
         expect(ancestorKeyDown.mock.calls[0]?.[0].key).toBe('Escape');
+        expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
+    });
+
+    it('keeps search text and preset picker open when Escape cancels an IME composition', () => {
+        const ancestorKeyDown = vi.fn();
+        render(
+            <div onKeyDown={ancestorKeyDown}>
+                <BacteriaPanel deviceId="dev-1" />
+            </div>
+        );
+
+        const search = screen.getByRole('searchbox', { name: 'Search Bacteria presets' });
+        fireEvent.focus(search);
+        fireEvent.change(search, { target: { value: 'Tube' } });
+        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
+
+        const composingEscape = createEvent.keyDown(search, {
+            key: 'Escape',
+            isComposing: true,
+            bubbles: true,
+            cancelable: true,
+        });
+        fireEvent(search, composingEscape);
+
+        expect(search).toHaveValue('Tube');
+        expect(screen.getByRole('complementary', { name: 'Bacteria presets' })).toBeVisible();
+        expect(composingEscape.defaultPrevented).toBe(false);
+        expect(ancestorKeyDown).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(search, { key: 'Escape' });
+
+        expect(search).toHaveValue('');
         expect(screen.queryByRole('complementary', { name: 'Bacteria presets' })).not.toBeInTheDocument();
     });
 

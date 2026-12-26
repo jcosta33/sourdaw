@@ -150,22 +150,6 @@ const runTick = (): void => {
     });
 };
 
-class OffscreenCanvasStub {
-    width: number;
-    height: number;
-
-    constructor(width: number, height: number) {
-        this.width = width;
-        this.height = height;
-    }
-
-    getContext(): CanvasRenderingContext2D | null {
-        // The jsdom test setup routes every '2d' request to a shared stub, so
-        // the offscreen grid shares the recorded context with the main canvas.
-        return document.createElement('canvas').getContext('2d');
-    }
-}
-
 const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
     canvasRef: { current: document.createElement('canvas') },
     scrollRef: scrollContainer(),
@@ -191,7 +175,8 @@ const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
 });
 
 describe('usePianoRollRenderer', () => {
-    // The shared 2d context stub from setupTests — same object for every canvas.
+    // The shared 2d context stub from setupTests — same object for every canvas,
+    // so the grid canvas and the main canvas record into it alike.
     const ctx = document.createElement('canvas').getContext('2d')!;
 
     beforeEach(() => {
@@ -202,7 +187,6 @@ describe('usePianoRollRenderer', () => {
             return rafQueue.length;
         });
         vi.stubGlobal('cancelAnimationFrame', cancelRaf);
-        vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
         mocks.midiState = { notesByClipId: {} };
         mocks.trackState = { tracks: [] };
     });
@@ -634,6 +618,80 @@ describe('usePianoRollRenderer', () => {
         // Nothing changed → dirty checks all false → no second blit
         runTick();
         expect(drawImage).toHaveBeenCalledTimes(1);
+    });
+
+    it('repaints the cached grid bar labels in the app sans font once fonts finish loading', () => {
+        let sansFamily = "'First Sans', sans-serif";
+        vi.mocked(resolveToken).mockImplementation((token, fallback) =>
+            token === '--font-sans' ? sansFamily : fallback
+        );
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const deps = buildDeps();
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        expect(ctx.font).toContain('First Sans');
+
+        sansFamily = "'Later Sans', sans-serif";
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+        runTick();
+
+        expect(ctx.font).toContain('Later Sans');
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    const gridCanvases = () => document.querySelectorAll<HTMLCanvasElement>('canvas[aria-hidden="true"]');
+
+    it('keeps one hidden grid canvas across grid rebuilds and removes it on unmount', () => {
+        const drawImage = vi.spyOn(ctx, 'drawImage');
+        let deps = buildDeps();
+        const { rerender, unmount } = renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        expect(gridCanvases()).toHaveLength(1);
+        const grid = gridCanvases()[0]!;
+        expect(grid.style.display).toBe('none');
+        expect(drawImage.mock.calls.at(-1)?.[0]).toBe(grid);
+        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, 2070]);
+
+        deps = { ...deps, rowHeight: 8 };
+        rerender();
+        runTick();
+
+        expect(gridCanvases()).toHaveLength(1);
+        expect(gridCanvases()[0]).toBe(grid);
+        expect(drawImage.mock.calls.at(-1)?.[0]).toBe(grid);
+        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, 1046]);
+
+        unmount();
+
+        expect(gridCanvases()).toHaveLength(0);
+    });
+
+    it('rebuilds the grid on the same canvas when a font arrives', () => {
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const rebuilds = (): number =>
+            fillRect.mock.calls.filter((call) => call[2] === VIEWPORT_W * 2 && call[3] === 2070).length;
+        const deps = buildDeps();
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        const grid = gridCanvases()[0];
+        expect(grid).toBeDefined();
+        expect(rebuilds()).toBe(1);
+
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+        runTick();
+
+        expect(rebuilds()).toBe(2);
+        expect(gridCanvases()).toHaveLength(1);
+        expect(gridCanvases()[0]).toBe(grid);
+        Reflect.deleteProperty(document, 'fonts');
     });
 
     it('the returned draw() invalidates the sentinels so the next tick repaints', () => {

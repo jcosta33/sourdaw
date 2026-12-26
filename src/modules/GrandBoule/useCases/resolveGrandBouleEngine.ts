@@ -17,6 +17,8 @@ import {
 
 import { type GrandBouleRuntimeControls } from './readGrandBouleRuntimeControls';
 
+const CC_ALL_SOUND_OFF = 120;
+
 /** The three pedals' controller numbers, as the wire carries them. */
 const CC_SUSTAIN_PEDAL = 64;
 const CC_SOSTENUTO_PEDAL = 66;
@@ -64,20 +66,21 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
     }
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
-    if (!strip) {
-        return createDisconnectedGrandBouleEngineHandle();
-    }
     // Scope to the addressed piano. `input.deviceId` located the owning track
     // above and was then discarded here, so on a track hosting two GrandBoules
     // the whole returned handle — noteOn, setParam, setSustain
     // — drove the first instance.
-    const controls = strip.deviceNodes.find(
+    const controls = strip?.deviceNodes.find(
         (candidateNode) =>
             candidateNode.deviceId === input.deviceId &&
             candidateNode.grandBouleControls?.ready &&
             (input.runtimeControls === undefined || candidateNode.grandBouleControls === input.runtimeControls)
     )?.grandBouleControls;
     const trackId = track.id;
+    const allNotesOff = createGrandBoulePanic(trackId, input.deviceId, controls);
+    if (!strip) {
+        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff };
+    }
     // Native carriage can change while the same handle is mounted, including before
     // the Worker loads and publishes a connected handle.
     function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
@@ -96,7 +99,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         return undefined;
     }
     if (controls === undefined) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote };
+        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff };
     }
 
     const engine: GrandBouleEngineHandle = {
@@ -149,7 +152,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             controls.setTemperament(temperamentInput.index);
             writeNativeBuiltinParameters(track.id, input.deviceId, { temperament: temperamentInput.index });
         },
-        allNotesOff: () => controls.allNotesOff(),
+        allNotesOff,
         isReady: () => true,
         getAnalyserNode: () => strip.analyserNode,
         sampleRate: () => getAudioSampleRate(),
@@ -185,4 +188,11 @@ function wireSwitch(engaged: boolean): number {
  */
 function sendPedalToNativeBody(trackId: string, deviceId: string, controller: number, value: number): void {
     void sendNativeLiveMidiControl({ trackId, deviceId, controller, value, channel: PEDAL_CHANNEL });
+}
+
+function createGrandBoulePanic(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls): () => void {
+    return function allNotesOff() {
+        controls?.allNotesOff();
+        void sendNativeLiveMidiControl({ trackId, deviceId, controller: CC_ALL_SOUND_OFF, value: 0, channel: 0 });
+    };
 }
