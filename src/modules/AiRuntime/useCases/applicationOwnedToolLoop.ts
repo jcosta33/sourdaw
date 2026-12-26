@@ -1502,7 +1502,7 @@ function withCumulative(preview: PreviewCompilation, cumulative?: CumulativePrev
 
 function retainedCompilationOf(executed: ExecutedRead, retainable: RetainedCommandSet): RetainedCompilation {
     const { briefChangeLines, composedBrief, mixIntent, mixAlternatives, constraintReading } = executed;
-    if (briefChangeLines != null && composedBrief != null && mixIntent != null) {
+    if (briefChangeLines && composedBrief && mixIntent) {
         const compiled: Extract<RetainedCompilation, { kind: 'brief' }> = {
             kind: 'brief',
             ...retainable,
