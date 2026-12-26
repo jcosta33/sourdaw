@@ -135,7 +135,12 @@ describe('findExcludedDimensionEdit routing, devices, and unplaced edits', () =>
         const vocal = makeTrack({ id: 'track-vocal', name: 'Vocal' });
         const context = makeContext([vocal]);
 
-        for (const deviceType of ['builtin-reverb', 'builtin-delay', 'builtin-chorus', 'builtin-flanger'] as const) {
+        for (const deviceType of [
+            'builtin-reverb',
+            'builtin-delay',
+            'builtin-chorus',
+            'builtin-stereo-widener',
+        ] as const) {
             const addSpatial: AppAction = {
                 type: 'addDevice',
                 payload: { trackId: 'track-vocal', deviceType },

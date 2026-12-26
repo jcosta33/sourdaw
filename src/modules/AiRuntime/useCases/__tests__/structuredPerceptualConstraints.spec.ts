@@ -367,7 +367,7 @@ describe('tool catalog schemas and proposal validation with structured constrain
 
         expect(projectAnthropicStrictToolSchema(propose!).function.name).toBe(COMMAND_BATCH_PROPOSAL_TOOL_NAME);
         expect(projectAnthropicStrictToolSchema(brief!).function.name).toBe(BRIEF_COMPILE_TOOL_NAME);
-        expect(selectAnthropicStrictTools([propose!, brief!]).every(Boolean)).toBe(true);
+        expect(selectAnthropicStrictTools([propose!, brief!])).toEqual([false, true]);
 
         const compactedPropose = compactWebLlmToolSchema(propose!);
         const compactedBrief = compactWebLlmToolSchema(brief!);
