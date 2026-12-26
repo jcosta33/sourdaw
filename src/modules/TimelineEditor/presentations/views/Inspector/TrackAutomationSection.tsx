@@ -17,9 +17,9 @@ import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Comma
 import { externalPluginParameterStore, defaultExternalPluginParameterState } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
+import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 import { cn } from '#/utils/Styles/cn';
 import { MENU_ENTRY_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
-import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';

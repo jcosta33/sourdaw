@@ -1,5 +1,6 @@
-import { act, render as renderInDom, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react';
 import { type ReactElement } from 'react';
+
+import { act, render as renderInDom, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
