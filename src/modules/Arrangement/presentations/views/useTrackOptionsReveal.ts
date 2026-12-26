@@ -23,6 +23,9 @@ const IN_SIGHT: TrackOptionsReveal = {
 
 const NO_HOVER = '(hover: none)';
 
+/** Keys that on their own do nothing to a control. */
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+
 function subscribeToHover(onChange: () => void): () => void {
     const media = window.matchMedia(NO_HOVER);
     media.addEventListener('change', onChange);
@@ -59,13 +62,21 @@ function useIsBandVisited(bandRef: RefObject<HTMLElement | null>): boolean {
             }
             setHasKeyboardFocus(false);
         };
+        // A key press turns the focus a press left here into the keyboard's, with no new `focusin`.
+        const handleKeyDown = (event: KeyboardEvent): void => {
+            if (!MODIFIER_KEYS.has(event.key)) {
+                setHasKeyboardFocus(true);
+            }
+        };
 
+        band.addEventListener('keydown', handleKeyDown);
         band.addEventListener('pointerenter', handlePointerEnter);
         band.addEventListener('pointerleave', handlePointerLeave);
         band.addEventListener('focusin', handleFocusIn);
         band.addEventListener('focusout', handleFocusOut);
 
         return () => {
+            band.removeEventListener('keydown', handleKeyDown);
             band.removeEventListener('pointerenter', handlePointerEnter);
             band.removeEventListener('pointerleave', handlePointerLeave);
             band.removeEventListener('focusin', handleFocusIn);

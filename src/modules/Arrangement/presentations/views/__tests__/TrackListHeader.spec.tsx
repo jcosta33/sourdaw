@@ -573,6 +573,25 @@ describe('TrackListHeader', () => {
             expect(options()).toHaveClass('opacity-0');
         });
 
+        it('comes into sight when a key is pressed on the focus a press left, until that focus leaves', () => {
+            const master = renderWithMaster();
+            const matches = master.matches.bind(master);
+            vi.spyOn(master, 'matches').mockImplementation(
+                (selector) => selector !== ':focus-visible' && matches(selector)
+            );
+            fireEvent.pointerEnter(band());
+            act(() => master.focus());
+            fireEvent.pointerLeave(band());
+            fireEvent.keyDown(master, { key: 'Shift' });
+            expect(options()).toHaveClass('opacity-0');
+
+            fireEvent.keyDown(master, { key: 'ArrowRight' });
+            expect(options()).toHaveClass('opacity-100');
+
+            act(() => master.blur());
+            expect(options()).toHaveClass('opacity-0');
+        });
+
         it('stays while the focus came by the keyboard, and goes when that focus leaves', () => {
             const master = renderWithMaster();
 

@@ -499,6 +499,30 @@ describe('the master spectrum', () => {
         );
     });
 
+    it('re-shapes the bars to end clear of the options key while it is in sight', () => {
+        render(header(62));
+        const options = screen.getByRole('button', { name: 'Track options' });
+        const band = options.closest('.group\\/band');
+        if (!band) {
+            throw new Error('expected the band');
+        }
+        // The key centred in a band of 62px, left of the automation key and reaching into the bars' room.
+        Object.defineProperty(key(), 'clientHeight', { configurable: true, value: 62 });
+        Object.defineProperty(options, 'offsetLeft', { configurable: true, value: 120 });
+        Object.defineProperty(options, 'offsetTop', { configurable: true, value: 18 });
+        Object.defineProperty(options, 'offsetHeight', { configurable: true, value: 26 });
+        expect(bars()).toHaveLength(47);
+
+        fireEvent.pointerEnter(band);
+
+        expect(bars()).toHaveLength(33);
+        expect(12 + Math.max(...bars().map((bar) => bar.left + bar.width))).toBeLessThanOrEqual(120 - 8);
+
+        fireEvent.pointerLeave(band);
+
+        expect(bars()).toHaveLength(47);
+    });
+
     it('takes a pixel ratio of 0 as 1', () => {
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
         render(header(62));
