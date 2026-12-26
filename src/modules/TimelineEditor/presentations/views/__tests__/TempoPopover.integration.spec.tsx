@@ -73,8 +73,10 @@ async function reopenAfterReadoutClose(trigger: HTMLElement): Promise<void> {
     fireEvent.click(trigger);
 }
 
-function pressEnter(_trigger: HTMLElement, edit: HTMLElement): void {
+/** A key press is over at once; the promise gives it the shape of the other ways of leaving. */
+function pressEnter(_trigger: HTMLElement, edit: HTMLElement): Promise<void> {
     fireEvent.keyDown(edit, { key: 'Enter' });
+    return Promise.resolve();
 }
 
 function expectOneUpdate(tempo: number): void {

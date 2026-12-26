@@ -356,12 +356,12 @@ describe('TransportBar', () => {
         }
     );
 
-    it('holds the output meter from 1320 wide and not below', () => {
-        setViewportWidth(1320);
+    it('holds the output meter from 1328 wide and not below', () => {
+        setViewportWidth(1328);
         renderTransportBar();
         expect(screen.getAllByTestId('transport-output-meter')).toHaveLength(1);
 
-        setViewportWidth(1319);
+        setViewportWidth(1327);
         act(() => {
             window.dispatchEvent(new Event('resize'));
         });

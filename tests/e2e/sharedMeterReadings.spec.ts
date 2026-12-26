@@ -64,7 +64,7 @@ async function observePlayback(page: Page, endBeat: number) {
             const outputMeters = document.querySelectorAll('[role="group"][aria-label="Output peak level"]');
             let out: Element | null = null;
             if (outputMeters.length === 1) {
-                out = outputMeters[0]!.querySelector(':scope > div:first-child > span:last-child');
+                out = outputMeters[0].querySelector(':scope > div:first-child > span:last-child');
             }
             if (!master || !hold || !meter || !playhead || !play || !out) {
                 throw new Error('Required live meter, cursor or output surface is missing');
@@ -137,7 +137,7 @@ function assertLiveReadings(
     expect(
         inside.some((sample) => {
             const match = /^([+−-]?\d+(?:\.\d+)?)\s*dB$/.exec(sample.out);
-            return match !== null && Number(match[1]!.replace('−', '-')) > -50;
+            return match !== null && Number(match[1].replace('−', '-')) > -50;
         })
     ).toBe(true);
 }
