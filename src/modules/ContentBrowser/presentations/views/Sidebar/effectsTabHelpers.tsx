@@ -68,14 +68,14 @@ export const EFFECT_GROUPS: EffectGroup[] = [
     {
         id: 'eq-filter',
         label: 'EQ & Filter',
-        description: 'Frequency shaping, cuts & boosts',
+        description: 'Cuts, boosts & sweeps',
         icon: BarChart3,
         categories: ['eq', 'filter', 'proof'],
     },
     {
         id: 'dynamics',
         label: 'Dynamics',
-        description: 'Compression, limiting & gating',
+        description: 'Compress, limit, gate',
         icon: Activity,
         categories: [
             'compressor',
@@ -91,21 +91,21 @@ export const EFFECT_GROUPS: EffectGroup[] = [
     {
         id: 'time-space',
         label: 'Time & Space',
-        description: 'Reverb, delay & modulation FX',
+        description: 'Reverb, delay, chorus',
         icon: Waves,
         categories: ['reverb', 'delay', 'chorus', 'flanger', 'phaser', 'tremolo', 'echo', 'dutch-oven'],
     },
     {
         id: 'distortion',
         label: 'Saturation & Drive',
-        description: 'Overdrive, saturation & waveshaping',
+        description: 'Overdrive & bitcrush',
         icon: Zap,
         categories: ['distortion', 'bitcrusher', 'saturation', 'overdrive', 'grinder', 'bacteria'],
     },
     {
         id: 'utility',
         label: 'Utility',
-        description: 'Gain, panning & routing tools',
+        description: 'Gain, pan & width',
         icon: Settings2,
         categories: ['gain', 'autopan', 'auto-pan', 'meter', 'dc', 'widener', 'native-scoring'],
     },
@@ -158,18 +158,19 @@ export const NavCard = ({
     icon: LucideIcon;
     label: string;
     description: string;
-    count: number;
+    count?: number;
     onClick: () => void;
 }): ReactElement => {
     const labelId = useId();
     const countId = useId();
     const descriptionId = useId();
+    const labelledBy = count === undefined ? labelId : `${labelId} ${countId}`;
 
     return (
         <button
             type="button"
             title={description}
-            aria-labelledby={`${labelId} ${countId}`}
+            aria-labelledby={labelledBy}
             aria-describedby={descriptionId}
             className={cn(
                 'group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors',
@@ -186,12 +187,14 @@ export const NavCard = ({
                     <span id={labelId} className="truncate text-[13px] text-foreground">
                         {label}
                     </span>
-                    <span
-                        id={countId}
-                        className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums"
-                    >
-                        {count}
-                    </span>
+                    {count === undefined ? null : (
+                        <span
+                            id={countId}
+                            className="shrink-0 text-[11px] text-[var(--color-browser-row-meta)] tabular-nums"
+                        >
+                            {count}
+                        </span>
+                    )}
                 </span>
                 <span id={descriptionId} className="truncate text-[11px] text-[var(--color-browser-row-meta)]">
                     {description}
