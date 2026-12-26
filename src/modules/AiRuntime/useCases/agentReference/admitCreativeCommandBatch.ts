@@ -6,7 +6,10 @@ import { isMidiNoteEditProposal } from '../../transformers/isMidiNoteEditProposa
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 
 import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
-import { GENERATED_BATCH_LOCAL_ID_PREFIXES, PLAN_CREATED_OBJECT_COMMANDS } from '../batchBindings/batchLocalBindingProducers';
+import {
+    GENERATED_BATCH_LOCAL_ID_PREFIXES,
+    PLAN_CREATED_OBJECT_COMMANDS,
+} from '../batchBindings/batchLocalBindingProducers';
 import { CREATIVE_AUTHORITY_REASON_PREFIX, getSpentCreationBudgetReason } from './creativeAuthorityReasons';
 
 type ExecutableAppActionEffect = NonNullable<ReturnType<typeof getExecutableAppActionEffect>>;
