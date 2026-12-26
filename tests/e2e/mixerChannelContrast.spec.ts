@@ -130,6 +130,8 @@ async function keyboardFocusContrast(mute: Locator): Promise<number> {
         },
         // A tooltip can open on keyboard focus. Exclude its paint from the comparison.
         style: HIDE_TOOLTIP,
+        // The focus line fades in: capture it at full strength.
+        animations: 'disabled' as const,
     };
     await page.keyboard.press('Tab');
     await expect(mute).not.toBeFocused();

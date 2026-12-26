@@ -77,7 +77,7 @@ describe('real master peak fanout into mixer displays', () => {
     it('shares the actual drained master sample with the peak hold and instantaneous meter in one frame', () => {
         render(
             <TooltipProvider>
-                <MixerLevelReadout trackId={null} control={null} value={null} />
+                <MixerLevelReadout channelName="Master" trackId={null} control={null} value={null} />
             </TooltipProvider>
         );
         const accumulator = masterAccumulator();
