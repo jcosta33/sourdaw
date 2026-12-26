@@ -44,6 +44,7 @@ import {
     parseCliArgs,
     parseMemAvailableBytes,
     parsePsProcessCensus,
+    parseWindowsProcessCensus,
     pnpmScriptName,
     psSamplingArgs,
     psStartTimeEnvironment,
@@ -52,6 +53,8 @@ import {
     reservationIsLive,
     reservationProcessTree,
     resolveDefaultMaxRssBytes,
+    windowsProcessCensusArguments,
+    windowsProcessStartedAtArguments,
     writeGuardFailureReceipt,
     RESOURCE_ROOT_ENV,
     RESOURCE_SESSION_ENV,
@@ -62,6 +65,7 @@ import {
     type ResourceProfile,
     type WriteGuardFailureReceiptPorts,
 } from '../resourceGuard';
+import { compareStoredStart, parseCLocaleStartTime } from '../resourceGuardProcessStart';
 import {
     createProcessTreeState,
     isSameProcess,
@@ -203,8 +207,8 @@ const malformedTrackedProcessesRecord = JSON.stringify({
     pid: 2 ** 22 + 12_345,
     cwd: 'fixture',
     command: 'fixture',
-    startedAt: 'Mon Nov  9 10:00:00 2026',
-    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+    startedAt: '2026-11-09T10:00:00.000Z',
+    processStartedAt: '2026-11-09T10:00:00.000Z',
     reservedRssBytes: 1024,
     trackedProcesses: 5,
 });
@@ -616,8 +620,8 @@ describe('resource admission', () => {
                     pid: 2 ** 22 + 12_345,
                     cwd: 'fixture',
                     command: 'fixture',
-                    startedAt: 'Mon Nov  9 10:00:00 2026',
-                    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                    startedAt: '2026-11-09T10:00:00.000Z',
+                    processStartedAt: '2026-11-09T10:00:00.000Z',
                     reservedRssBytes: 1024,
                 })
             );
@@ -813,8 +817,8 @@ describe('resource admission', () => {
                     pid: 2 ** 22 + 12_345,
                     cwd: 'fixture',
                     command: 'fixture',
-                    startedAt: 'Mon Nov  9 10:00:00 2026',
-                    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                    startedAt: '2026-11-09T10:00:00.000Z',
+                    processStartedAt: '2026-11-09T10:00:00.000Z',
                     reservedRssBytes: 1024 ** 3,
                     processToken: 'session',
                     orphanUntil: 0,
@@ -857,8 +861,8 @@ describe('resource admission', () => {
                     pid: 2 ** 22 + 12_345,
                     cwd: 'fixture',
                     command: 'fixture',
-                    startedAt: 'Mon Nov  9 10:00:00 2026',
-                    processStartedAt: 'Mon Nov  9 10:00:00 2026',
+                    startedAt: '2026-11-09T10:00:00.000Z',
+                    processStartedAt: '2026-11-09T10:00:00.000Z',
                     reservedRssBytes: 1024 ** 3,
                     processToken: 'session',
                     orphanUntil: Date.now() + 60_000,
@@ -1006,7 +1010,7 @@ describe('resource admission', () => {
 
     it.each([
         ['missing process', 2_147_483_647, 'gone'],
-        ['reused pid', process.pid, 'different process'],
+        ['reused pid', process.pid, '2020-01-01T00:00:00.000Z'],
     ])('reclaims stale ownership: %s', (_label, pid, processStartedAt) => {
         const root = fixtureRoot('stale');
         try {
@@ -1109,6 +1113,80 @@ describe('resource admission', () => {
             rmSync(root, { recursive: true, force: true });
         }
     });
+
+    it('keeps a live validation lock with a legacy localized start busy after a locale change', () => {
+        const root = fixtureRoot('legacy-locale-change');
+        const lockPath = join(root, 'sourdaw-validation.lock');
+        try {
+            mkdirSync(lockPath);
+            writeFileSync(
+                join(lockPath, 'owner.json'),
+                JSON.stringify({
+                    token: 'legacy-localized-owner',
+                    pid: process.pid,
+                    cwd: '/tmp',
+                    command: 'old guard',
+                    startedAt: '2020-01-01',
+                    processStartedAt: 'So. 20 Dez. 13:47:40 2026',
+                })
+            );
+
+            expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+            expect(lockOwnerToken(lockPath)).toBe('legacy-localized-owner');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.skipIf(process.platform === 'win32')(
+        'keeps a canonical live validation lock busy after a timezone and locale change',
+        () => {
+            const root = fixtureRoot('canonical-locale-change');
+            const lockPath = join(root, 'sourdaw-validation.lock');
+            const previous = {
+                TZ: process.env.TZ,
+                LANG: process.env.LANG,
+                LC_ALL: process.env.LC_ALL,
+                LC_TIME: process.env.LC_TIME,
+                LC_CTYPE: process.env.LC_CTYPE,
+            };
+            const restore = (name: keyof typeof previous) => {
+                const value = previous[name];
+                if (value === undefined) {
+                    delete process.env[name];
+                } else {
+                    process.env[name] = value;
+                }
+            };
+            try {
+                process.env.TZ = 'Europe/Zurich';
+                process.env.LANG = 'de_DE.UTF-8';
+                delete process.env.LC_ALL;
+                delete process.env.LC_TIME;
+                delete process.env.LC_CTYPE;
+                const lock = acquireResourceLock({ root });
+                const storedOwner = readFileSync(join(lock.path, 'owner.json'), 'utf8');
+                expect(storedOwner).toMatch(/"processStartedAt": "\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z"/);
+                lock.release();
+
+                process.env.TZ = 'UTC';
+                process.env.LANG = 'fr_FR.UTF-8';
+                process.env.LC_TIME = 'fr_FR.UTF-8';
+                mkdirSync(lockPath);
+                writeFileSync(join(lockPath, 'owner.json'), storedOwner);
+
+                expect(() => acquireResourceLock({ root })).toThrow(/validation is busy/);
+                expect(lockOwnerToken(lockPath)).toBe(lock.token);
+            } finally {
+                restore('TZ');
+                restore('LANG');
+                restore('LC_ALL');
+                restore('LC_TIME');
+                restore('LC_CTYPE');
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
 
     it('keeps an old localized lock busy when its inherited start probe is unavailable', () => {
         const root = fixtureRoot('legacy-lock-unavailable');
@@ -1612,7 +1690,7 @@ describe('process table sampling', () => {
         expect(darwin).toEqual([linux[0], `-${linux[1]}`, ...linux.slice(2)]);
     });
 
-    it('pins only the ps time locale while preserving timezone and character set', () => {
+    it('pins the ps time locale and timezone while preserving the character set', () => {
         expect(
             psStartTimeEnvironment({
                 PATH: '/usr/bin:/bin',
@@ -1624,7 +1702,7 @@ describe('process table sampling', () => {
             PATH: '/usr/bin:/bin',
             LANG: 'de_DE.UTF-8',
             LC_TIME: 'C',
-            TZ: 'Europe/Zurich',
+            TZ: 'UTC',
         });
 
         expect(
@@ -1641,7 +1719,7 @@ describe('process table sampling', () => {
             LANG: 'fr_FR.UTF-8',
             LC_CTYPE: 'de_DE.UTF-8',
             LC_TIME: 'C',
-            TZ: 'America/Los_Angeles',
+            TZ: 'UTC',
         });
     });
 
@@ -1658,7 +1736,7 @@ describe('process table sampling', () => {
                 parentPid: 0,
                 processGroupId: 1,
                 rssBytes: 22080 * 1024,
-                startedAt: 'Thu Dec 17 23:34:00 2026',
+                startedAt: '2026-12-17T23:34:00.000Z',
                 sessionOwned: false,
                 command: '/sbin/launchd',
             },
@@ -1667,7 +1745,7 @@ describe('process table sampling', () => {
                 parentPid: 100,
                 processGroupId: 400,
                 rssBytes: 64 * 1024,
-                startedAt: 'Mon Nov  9 10:00:00 2026',
+                startedAt: '2026-11-09T10:00:00.000Z',
                 sessionOwned: true,
                 command: 'SOURDAW_PROCESS_SESSION=session-token node child.mjs --flag 42',
             },
@@ -1676,7 +1754,7 @@ describe('process table sampling', () => {
                 parentPid: 100,
                 processGroupId: 400,
                 rssBytes: 32 * 1024,
-                startedAt: 'Fri Dec 18 00:01:02 2026',
+                startedAt: '2026-12-18T00:01:02.000Z',
                 sessionOwned: false,
                 command: 'node 世界.mjs --flag 42',
             },
@@ -1684,7 +1762,7 @@ describe('process table sampling', () => {
     });
 
     it.skipIf(process.platform === 'win32')(
-        'reads the same C-locale start from the census and per-PID ps under the ps environment',
+        'reads the same canonical UTC start from the census and per-PID C-locale ps under the ps environment',
         () => {
             const env = psStartTimeEnvironment();
             const census = spawnSync('ps', psSamplingArgs(process.platform, undefined), { encoding: 'utf8', env });
@@ -1692,10 +1770,191 @@ describe('process table sampling', () => {
             const perPid = spawnSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8', env });
 
             expect(census.status).toBe(0);
-            expect(ownRow?.startedAt).toMatch(/^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/);
-            expect(ownRow?.startedAt).toBe(perPid.stdout.trim());
+            expect(perPid.stdout.trim()).toMatch(/^[A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/);
+            expect(ownRow?.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$/);
+            expect(ownRow?.startedAt).toBe(parseCLocaleStartTime(perPid.stdout.trim()));
         }
     );
+
+    it('skips ps census rows whose start is not a valid C-locale calendar timestamp', () => {
+        const output = [
+            '  400   100   400     64 Mon Nov  9 10:00:00 2026     node valid.mjs',
+            '  401   100   400     32 Mon Feb 30 10:00:00 2026     node invalid-day.mjs',
+            '  402   100   400     32 2026-11-09T10:00:00.000Z     node non-locale.mjs',
+            '  403   100   400     32 Mon Nov  9 25:00:00 2026     node invalid-hour.mjs',
+        ].join('\n');
+
+        expect(parsePsProcessCensus(output).map((row) => row.pid)).toEqual([400]);
+    });
+
+    it('compares canonical start instants at microsecond resolution across explicit offsets', () => {
+        const host = (startedAt: string | undefined) => ({
+            kill: () => true as const,
+            processStartedAt: () => startedAt,
+        });
+        expect(
+            observeProcessIdentity(200, '2026-11-09T10:00:00.1234560Z', host('2026-11-09T10:00:00.1234567Z')).state
+        ).toBe('matching');
+        expect(
+            observeProcessIdentity(200, '2026-11-09T10:00:00.123456Z', host('2026-11-09T10:00:00.1234560Z')).state
+        ).toBe('matching');
+        expect(
+            observeProcessIdentity(200, '2026-11-09T10:00:00.000Z', host('2026-11-09T11:00:00.000+01:00')).state
+        ).toBe('matching');
+        expect(
+            observeProcessIdentity(200, '2026-11-09T10:00:00.000Z', host('2026-11-09T05:00:00.000-05:00')).state
+        ).toBe('matching');
+        expect(observeProcessIdentity(200, '2026-11-09T10:00:00.001Z', host('2026-11-09T10:00:00.999Z')).state).toBe(
+            'reused'
+        );
+        expect(
+            observeProcessIdentity(200, '2026-11-09T10:00:00.1000000Z', host('2026-11-09T10:00:00.9000000Z')).state
+        ).toBe('reused');
+        expect(
+            observeProcessIdentity(200, '2026-11-09T10:00:00.000Z', host('2026-11-09T10:00:01.0000000Z')).state
+        ).toBe('reused');
+        expect(observeProcessIdentity(200, '2026-11-09T10:00:00.000Z', host(undefined)).state).toBe('unknown');
+    });
+
+    const windowsCensus = [
+        {
+            ProcessId: 100,
+            ParentProcessId: 1,
+            WorkingSetSize: 4096,
+            StartedAt: '2026-11-09T10:00:00.123456Z',
+        },
+        {
+            ProcessId: 400,
+            ParentProcessId: 100,
+            WorkingSetSize: 64,
+            StartedAt: '2026-11-10T11:00:00.0000000+01:00',
+        },
+    ];
+    const mappedWindowsCensus = [
+        {
+            pid: 100,
+            parentPid: 1,
+            processGroupId: 100,
+            rssBytes: 4096,
+            startedAt: '2026-11-09T10:00:00.123456Z',
+            sessionOwned: false,
+            command: '',
+        },
+        {
+            pid: 400,
+            parentPid: 100,
+            processGroupId: 400,
+            rssBytes: 64,
+            startedAt: '2026-11-10T11:00:00.0000000+01:00',
+            sessionOwned: false,
+            command: '',
+        },
+    ];
+
+    it('maps a Windows census array to each same-query start instant', () => {
+        expect(parseWindowsProcessCensus(JSON.stringify(windowsCensus))).toEqual(mappedWindowsCensus);
+    });
+
+    it('maps a single Windows census object like an array entry', () => {
+        expect(parseWindowsProcessCensus(JSON.stringify(windowsCensus[0]))).toEqual([mappedWindowsCensus[0]]);
+    });
+
+    it('skips the System Idle Process row without a start while mapping valid Windows census rows', () => {
+        const rows = [{ ProcessId: 0, ParentProcessId: 0, WorkingSetSize: 0, StartedAt: null }, ...windowsCensus];
+        expect(parseWindowsProcessCensus(JSON.stringify(rows))).toEqual(mappedWindowsCensus);
+    });
+
+    it('builds the Windows census query with the same-row start projection and idle-process filter', () => {
+        const args = windowsProcessCensusArguments();
+        expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command']);
+        const command = args[3] ?? '';
+        expect(command).toContain('Get-CimInstance Win32_Process');
+        expect(command).toMatch(/ProcessId\s*<>\s*0/);
+        expect(command).toContain(
+            "Select-Object ProcessId,ParentProcessId,WorkingSetSize,@{Name='StartedAt';Expression={$_.CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture)}}"
+        );
+    });
+
+    it('builds the Windows per-PID start query from the same CreationDate source', () => {
+        const args = windowsProcessStartedAtArguments(1234);
+        expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command']);
+        const command = args[3] ?? '';
+        expect(command).toContain('Get-CimInstance Win32_Process');
+        expect(command).toContain('ProcessId = 1234');
+        expect(command).toContain(
+            "CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture)"
+        );
+        expect(command).not.toContain('Get-Process');
+    });
+
+    it.each([
+        ['missing', { ProcessId: 400, ParentProcessId: 100, WorkingSetSize: 64 }],
+        ['empty', { ProcessId: 400, ParentProcessId: 100, WorkingSetSize: 64, StartedAt: '' }],
+        [
+            'localized',
+            { ProcessId: 400, ParentProcessId: 100, WorkingSetSize: 64, StartedAt: 'Mon Nov  9 10:00:00 2026' },
+        ],
+        ['offsetless', { ProcessId: 400, ParentProcessId: 100, WorkingSetSize: 64, StartedAt: '2026-11-09T10:00:00' }],
+        ['impossible', { ProcessId: 400, ParentProcessId: 100, WorkingSetSize: 64, StartedAt: '2026-02-30T10:00:00Z' }],
+    ])('rejects a Windows census whose row StartedAt is %s', (_label, badRow) => {
+        expect(parseWindowsProcessCensus(JSON.stringify(badRow))).toBeUndefined();
+        expect(
+            parseWindowsProcessCensus(
+                JSON.stringify([
+                    { ProcessId: 100, ParentProcessId: 1, WorkingSetSize: 4096, StartedAt: '2026-11-09T10:00:00Z' },
+                    badRow,
+                ])
+            )
+        ).toBeUndefined();
+    });
+
+    it('rejects an unreadable Windows census and rows with missing process fields', () => {
+        expect(parseWindowsProcessCensus('{ not json')).toBeUndefined();
+        expect(parseWindowsProcessCensus('null')).toBeUndefined();
+        expect(
+            parseWindowsProcessCensus(
+                JSON.stringify({ ProcessId: 400, ParentProcessId: 100, StartedAt: '2026-11-09T10:00:00Z' })
+            )
+        ).toBeUndefined();
+    });
+
+    it('compares stored and current canonical starts at microsecond resolution across explicit offsets', () => {
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.1234560Z', '2026-11-09T10:00:00.1234567Z')).toBe('match');
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.123456Z', '2026-11-09T10:00:00.1234560Z')).toBe('match');
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.000Z', '2026-11-09T11:00:00.000+01:00')).toBe('match');
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.000Z', '2026-11-09T05:00:00.000-05:00')).toBe('match');
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.001Z', '2026-11-09T10:00:00.999Z')).toBe('mismatch');
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.1000000Z', '2026-11-09T10:00:00.9000000Z')).toBe(
+            'mismatch'
+        );
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.000Z', '2026-11-09T10:00:01.0000000Z')).toBe('mismatch');
+        expect(compareStoredStart({}, 1, '2026-11-09T10:00:00.000Z', undefined)).toBe('unavailable');
+    });
+
+    it('accepts an old Get-Process start when the inherited reader exactly confirms the stored value', () => {
+        const oldWindowsStart = '2026-11-09T10:00:00.1234567Z';
+        const cimStart = '2026-11-09T10:00:00.1234570Z';
+        const inherited = (value: string | undefined) => ({ processStartedAtInherited: () => value });
+
+        expect(compareStoredStart(inherited(oldWindowsStart), 200, oldWindowsStart, cimStart)).toBe('match');
+        expect(compareStoredStart(inherited(cimStart), 200, oldWindowsStart, cimStart)).toBe('mismatch');
+        expect(compareStoredStart(inherited(undefined), 200, oldWindowsStart, cimStart)).toBe('mismatch');
+        expect(
+            compareStoredStart(
+                { processStartedAtInherited: () => 'Mon Nov  9 10:00:00 2026' },
+                200,
+                oldWindowsStart,
+                cimStart
+            )
+        ).toBe('mismatch');
+        expect(
+            observeProcessIdentity(200, oldWindowsStart, {
+                kill: () => true as const,
+                processStartedAt: () => cimStart,
+                processStartedAtInherited: () => oldWindowsStart,
+            }).state
+        ).toBe('matching');
+    });
 });
 
 describe('process identity ownership', () => {
@@ -1770,9 +2029,10 @@ describe('process identity ownership', () => {
         return processRow;
     }
 
-    const originalStart = 'Mon Nov  9 10:00:00 2026';
-    const replacementStart = 'Tue Nov 10 10:00:00 2026';
+    const originalStart = '2026-11-09T10:00:00.000Z';
+    const replacementStart = '2026-11-10T10:00:00.000Z';
     const legacyLocalizedStart = 'So. 20 Dez. 13:47:40 2026';
+    const cLocaleStart = 'Mon Nov  9 10:00:00 2026';
 
     function reusedDescendant() {
         const rows = [
@@ -1855,7 +2115,7 @@ describe('process identity ownership', () => {
         expect(processTreeAlive(100, tree, 'session', host)).toBe(false);
     });
 
-    it('retains descendants of an omitted parent whose identity remains unreadable', () => {
+    it('does not bind descendants of an omitted parent whose identity is unresolved in this census', () => {
         const { host } = fixture(
             [row(100, 1, 100, 1), row(201, 200, 200, 32)],
             [
@@ -1869,9 +2129,107 @@ describe('process identity ownership', () => {
         ]);
         const tree = createProcessTreeState(tracked);
 
-        expect(sampleProcessTree(100, tree, 'session', host)).toBe(33);
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
         expect(tracked.get(200)).toBe(originalStart);
-        expect(tracked.get(201)).toBe(replacementStart);
+        expect(tracked.has(201)).toBe(false);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+    });
+
+    it('does not select a new child through a tracked parent whose census start is unresolved', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(400, 300, 300, 64, false, replacementStart)];
+        const { host, signals } = fixture(
+            rows,
+            [
+                [100, originalStart],
+                [400, replacementStart],
+            ],
+            new Map([[300, 'ESRCH']]),
+            []
+        );
+        const tracked = new Map([
+            [100, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tracked.has(400)).toBe(false);
+        expect(tracked.get(300)).toBe(originalStart);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid)).toEqual([-100, 100]);
+    });
+
+    it('selects a new child through a tracked parent whose start matches the current census read', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(400, 300, 300, 64, false, replacementStart)];
+        const { host, signals } = fixture(
+            rows,
+            [
+                [100, originalStart],
+                [300, originalStart],
+                [400, replacementStart],
+            ],
+            new Map([[300, 'ESRCH']]),
+            []
+        );
+        const tracked = new Map([
+            [100, originalStart],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBe(65);
+        expect(tracked.get(400)).toBe(replacementStart);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals.map(([pid]) => pid)).toEqual([-100, 400, 300, 100]);
+    });
+
+    it('fails closed when a persisted tracked identity has no stored start', () => {
+        const rows = [row(100, 1, 100, 1, false, originalStart), row(400, 100, 100, 64, false, replacementStart)];
+        const { host, signals } = fixture(rows, [
+            [100, originalStart],
+            [400, replacementStart],
+        ]);
+        const tracked = new Map<number, string | undefined>([[100, undefined]]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tracked.get(100)).toBeUndefined();
+        expect(tracked.has(400)).toBe(false);
+        expect(tree.invalidated.size).toBe(0);
+        expect(tree.pending.size).toBe(0);
+        expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
+        terminateProcessTree(100, 'SIGTERM', tree, 'session', host);
+        expect(signals).toEqual([]);
+    });
+
+    it('keeps a missing-start tracked identity uncertain across a fresh census without a bogus replacement', () => {
+        const rows = [
+            row(100, 1, 100, 1, false, originalStart),
+            row(400, 100, 100, 64, false, replacementStart),
+            row(300, 1, 300, 4, false, replacementStart),
+        ];
+        const { host } = fixture(rows, [
+            [100, originalStart],
+            [300, replacementStart],
+            [400, replacementStart],
+        ]);
+        const tracked = new Map<number, string | undefined>([
+            [100, undefined],
+            [300, originalStart],
+        ]);
+        const tree = createProcessTreeState(tracked);
+
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
+        expect(tracked.get(100)).toBeUndefined();
+        expect(tracked.has(400)).toBe(false);
+        expect(tree.invalidated.has(100)).toBe(false);
+        expect(tree.pending.has(100)).toBe(false);
+        expect(tree.invalidated.get(300)?.has(originalStart)).toBe(true);
         expect(processTreeAlive(100, tree, 'session', host)).toBe(true);
     });
 
@@ -1904,8 +2262,27 @@ describe('process identity ownership', () => {
         expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('alive');
 
         const withoutInherited = fixture([row(200, 1, 200, 30)], [[200, originalStart]]);
-        expect(observeProcessIdentity(200, legacyLocalizedStart, withoutInherited.host).state).toBe('reused');
-        expect(isSameProcess(200, legacyLocalizedStart, withoutInherited.host)).toBe(false);
+        expect(observeProcessIdentity(200, legacyLocalizedStart, withoutInherited.host).state).toBe('unknown');
+        expect(isSameProcess(200, legacyLocalizedStart, withoutInherited.host)).toBe(true);
+        expect(
+            storageIdentityState({ pid: 200, startedAt: legacyLocalizedStart }, undefined, withoutInherited.host)
+        ).toBe('unknown');
+    });
+
+    it('keeps a legacy localized stored start unknown when the locale changes', () => {
+        const { host } = fixture([row(200, 1, 200, 30, false, originalStart)], [[200, originalStart]], undefined, [
+            [200, cLocaleStart],
+        ]);
+
+        expect(observeProcessIdentity(200, legacyLocalizedStart, host)).toMatchObject({
+            storedStartedAt: legacyLocalizedStart,
+            currentStartedAt: originalStart,
+            state: 'unknown',
+        });
+        expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
+        const state = storageIdentityState({ pid: 200, startedAt: legacyLocalizedStart }, undefined, host);
+        expect(state).toBe('unknown');
+        expect(state).not.toBe('replaced');
     });
 
     it('keeps legacy localized tracked identities live without replacements or uncertainty', () => {
@@ -1988,7 +2365,7 @@ describe('process identity ownership', () => {
             [200, legacyLocalizedStart],
         ]);
         const tree = createProcessTreeState(tracked);
-        expect(sampleProcessTree(100, tree, 'session', host)).toBe(31);
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
         expect(tracked.get(100)).toBe(legacyLocalizedStart);
         expect(tracked.get(200)).toBe(legacyLocalizedStart);
         expect(tree.invalidated.size).toBe(0);
@@ -2006,21 +2383,21 @@ describe('process identity ownership', () => {
         expect(signals.map(([pid]) => pid).sort((left, right) => left - right)).toEqual([-100, 100, 200]);
     });
 
-    it('treats a C-format stored start with a differing inherited read as unknown', () => {
+    it('treats a legacy C-format stored start with a differing inherited read as unknown', () => {
         const { host, signals } = fixture([row(200, 1, 200, 30)], [], undefined, [[200, legacyLocalizedStart]]);
 
-        expect(observeProcessIdentity(200, originalStart, host)).toMatchObject({
-            storedStartedAt: originalStart,
+        expect(observeProcessIdentity(200, cLocaleStart, host)).toMatchObject({
+            storedStartedAt: cLocaleStart,
             currentStartedAt: undefined,
             state: 'unknown',
         });
-        expect(isSameProcess(200, originalStart, host)).toBe(true);
-        expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('unknown');
+        expect(isSameProcess(200, cLocaleStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: cLocaleStart }, undefined, host)).toBe('unknown');
 
-        const tracked = new Map([[200, originalStart]]);
+        const tracked = new Map([[200, cLocaleStart]]);
         const tree = createProcessTreeState(tracked);
-        expect(sampleProcessTree(200, tree, 'session', host)).toBe(30);
-        expect(tracked.get(200)).toBe(originalStart);
+        expect(sampleProcessTree(200, tree, 'session', host)).toBeUndefined();
+        expect(tracked.get(200)).toBe(cLocaleStart);
         expect(tree.invalidated.size).toBe(0);
         expect(tree.pending.size).toBe(0);
         expect(processTreeAlive(200, tree, 'session', host)).toBe(true);
@@ -2028,22 +2405,22 @@ describe('process identity ownership', () => {
         expect(signals).toEqual([]);
     });
 
-    it('treats a readable C-format start mismatch as reused when the inherited reader is unavailable', () => {
+    it('treats a legacy C-format start with a readable canonical mismatch as unknown when the inherited reader is unavailable', () => {
         const { host } = fixture([row(200, 1, 200, 30)], [[200, replacementStart]], undefined, []);
 
-        expect(observeProcessIdentity(200, originalStart, host)).toMatchObject({
-            storedStartedAt: originalStart,
+        expect(observeProcessIdentity(200, cLocaleStart, host)).toMatchObject({
+            storedStartedAt: cLocaleStart,
             currentStartedAt: replacementStart,
-            state: 'reused',
+            state: 'unknown',
         });
-        expect(isSameProcess(200, originalStart, host)).toBe(false);
-        expect(storageIdentityState({ pid: 200, startedAt: originalStart }, undefined, host)).toBe('replaced');
+        expect(isSameProcess(200, cLocaleStart, host)).toBe(true);
+        expect(storageIdentityState({ pid: 200, startedAt: cLocaleStart }, undefined, host)).toBe('unknown');
         expect(observeProcessIdentity(200, legacyLocalizedStart, host).state).toBe('unknown');
         expect(isSameProcess(200, legacyLocalizedStart, host)).toBe(true);
     });
 
-    it('records a C-format tracked root replacement from the census snapshot without fresh probe evidence', () => {
-        const snapshotMismatchStart = 'Mon Nov  9 10:05:00 2026';
+    it('records a tracked root replacement from a canonical census snapshot without fresh probe evidence', () => {
+        const snapshotMismatchStart = '2026-11-09T10:05:00.000Z';
         const { host, signals } = fixture([row(100, 1, 100, 1, false, snapshotMismatchStart)], [], undefined, []);
         const tracked = new Map([[100, originalStart]]);
         const tree = createProcessTreeState(tracked);
@@ -2057,12 +2434,12 @@ describe('process identity ownership', () => {
     });
 
     it('withholds the root group signal for a legacy stored start with mismatching snapshot evidence', () => {
-        const snapshotMismatchStart = 'Mon Nov  9 10:05:00 2026';
+        const snapshotMismatchStart = '2026-11-09T10:05:00.000Z';
         const { host, signals } = fixture([row(100, 1, 100, 1, false, snapshotMismatchStart)], [], undefined, []);
         const tracked = new Map([[100, legacyLocalizedStart]]);
         const tree = createProcessTreeState(tracked);
 
-        expect(sampleProcessTree(100, tree, 'session', host)).toBe(1);
+        expect(sampleProcessTree(100, tree, 'session', host)).toBeUndefined();
         expect(tracked.get(100)).toBe(legacyLocalizedStart);
         expect(tree.invalidated.size).toBe(0);
         expect(tree.pending.size).toBe(0);
@@ -2110,7 +2487,7 @@ describe('process identity ownership', () => {
     );
 
     it('does not bind or signal a PID reused after a census through its stale parent edge', () => {
-        const oldChildStart = 'Mon Nov  9 10:00:05 2026';
+        const oldChildStart = '2026-11-09T10:00:05.000Z';
         const rows = [
             row(100, 1, 100, 1, false, originalStart),
             row(300, 100, 100, 2, false, originalStart),
@@ -2162,7 +2539,7 @@ describe('process identity ownership', () => {
     });
 
     it('tracks and signals a legitimate new row from its snapshot start', () => {
-        const newStart = 'Mon Nov  9 10:00:05 2026';
+        const newStart = '2026-11-09T10:00:05.000Z';
         const rows = [row(100, 1, 100, 1, false, originalStart), row(101, 100, 100, 4, false, newStart)];
         const { host, signals, identityQueries } = fixture(rows, [
             [100, originalStart],
@@ -2300,7 +2677,7 @@ describe('process identity ownership', () => {
     });
 
     it('does not admit a stale parent edge learned before a fresh-census identity change', () => {
-        const thirdStart = 'Wed Nov 11 10:00:00 2026';
+        const thirdStart = '2026-11-11T10:00:00.000Z';
         const firstRows = [
             row(100, 1, 100, 1, false, originalStart),
             row(200, 100, 200, 2, false, replacementStart),
@@ -2382,7 +2759,7 @@ describe('process identity ownership', () => {
 
     it('does not retire tracked processes when the census has no snapshot starts', () => {
         const rows = [row(100, 1, 100, 1)];
-        const { host } = fixture(rows, []);
+        const { host } = fixture(rows, [[100, originalStart]]);
         const tracked = new Map([
             [100, originalStart],
             [200, replacementStart],
@@ -2397,7 +2774,7 @@ describe('process identity ownership', () => {
 
     it('retains tracked processes that are the root, present, referenced, or probe-unknown', () => {
         const rows = [row(200, 1, 200, 2, false, originalStart), row(501, 500, 500, 8, false, originalStart)];
-        const { host } = fixture(rows, [], new Map([[300, 'EPERM']]));
+        const { host } = fixture(rows, [[500, originalStart]], new Map([[300, 'EPERM']]));
         const tracked = new Map([
             [100, originalStart],
             [200, originalStart],
@@ -2476,7 +2853,7 @@ describe('process identity ownership', () => {
     });
 
     it('does not enlist an unrelated PID recycled after retirement', () => {
-        const thirdStart = 'Thu Nov 12 10:00:00 2026';
+        const thirdStart = '2026-11-12T10:00:00.000Z';
         const absentRows = [row(100, 1, 100, 1, false, originalStart)];
         const unrelatedRows = [row(100, 1, 100, 1, false, originalStart), row(300, 1, 300, 4, false, thirdStart)];
         const probeErrors = new Map<number, string>([[300, 'ESRCH']]);
@@ -2509,7 +2886,7 @@ describe('process identity ownership', () => {
     });
 
     it('binds a legitimately reappearing child to its new snapshot start after retirement', () => {
-        const thirdStart = 'Thu Nov 12 10:00:00 2026';
+        const thirdStart = '2026-11-12T10:00:00.000Z';
         const absentRows = [row(100, 1, 100, 1, false, originalStart)];
         const reappearedRows = [row(100, 1, 100, 1, false, originalStart), row(300, 100, 300, 4, false, thirdStart)];
         const probeErrors = new Map<number, string>([[300, 'ESRCH']]);
@@ -2540,7 +2917,7 @@ describe('process identity ownership', () => {
     });
 
     it('binds a retired PID first observed in the fresh census to its snapshot start', () => {
-        const thirdStart = 'Wed Nov 11 10:00:00 2026';
+        const thirdStart = '2026-11-11T10:00:00.000Z';
         const firstRows = [row(100, 1, 100, 1, false, originalStart), row(200, 100, 200, 2, false, replacementStart)];
         const freshRows = [
             row(100, 1, 100, 1, false, originalStart),
@@ -2715,7 +3092,8 @@ describe('process identity ownership', () => {
     });
 
     it('preserves identity-scoped retirement and fresh bindings across reservation RSS reconstruction', () => {
-        const { host } = fixture([row(200, 1, 200, 2), row(201, 200, 200, 4)], [[201, replacementStart]]);
+        const rows = [row(200, 1, 200, 2), row(201, 200, 200, 4)];
+        const { host } = fixture(rows, [[201, replacementStart]]);
         const owner = {
             token: 'fixture',
             pid: 900,
@@ -2739,9 +3117,18 @@ describe('process identity ownership', () => {
             trackedProcesses: [{ pid: 200, startedAt: replacementStart }],
             pendingProcesses: [],
         };
-        expect(reservationRssBytes(reboundOwner, host)).toBe(6);
+        const reboundHost: ProcessTreeHost = {
+            ...host,
+            processStartedAt: (pid) => (pid === 200 ? replacementStart : host.processStartedAt(pid)),
+        };
+        expect(reservationRssBytes(reboundOwner, reboundHost)).toBe(6);
         const legacyOwner = { ...owner, invalidatedProcesses: undefined, pendingProcesses: undefined };
-        expect(reservationRssBytes(legacyOwner, host)).toBe(6);
+        const originalHost: ProcessTreeHost = {
+            ...host,
+            processStartedAt: (pid) => (pid === 200 ? originalStart : host.processStartedAt(pid)),
+        };
+        expect(reservationRssBytes(legacyOwner, originalHost)).toBe(6);
+        expect(reservationRssBytes(legacyOwner, host)).toBeUndefined();
     });
 
     function partialLeaseOwner() {
@@ -2773,14 +3160,14 @@ describe('process identity ownership', () => {
     });
 
     it.each([
-        { name: 'matching', startedAt: originalStart },
-        { name: 'unreadable', startedAt: undefined },
-    ])('retains a recorded child that remains $name in a partial lease', ({ startedAt }) => {
+        { name: 'matching', startedAt: originalStart, rss: 30 },
+        { name: 'unreadable', startedAt: undefined, rss: undefined },
+    ])('retains a recorded child that remains $name in a partial lease', ({ startedAt, rss }) => {
         const { host } = fixture([row(200, 1, 200, 30)], startedAt === undefined ? [] : [[200, startedAt]]);
         const owner = { ...partialLeaseOwner(), trackedProcesses: [] };
 
         expect({ rss: reservationRssBytes(owner, host), live: reservationIsLive(owner, host) }).toEqual({
-            rss: 30,
+            rss,
             live: true,
         });
     });

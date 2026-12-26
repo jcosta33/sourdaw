@@ -538,7 +538,10 @@ export function createGuardStorage(input: {
 }): {
     tempDirectory: string;
     markSpawning: () => void;
-    recordProcesses: (child: StorageProcessIdentity | undefined, tracked: Map<number, string>) => void;
+    recordProcesses: (
+        child: StorageProcessIdentity | undefined,
+        tracked: ReadonlyMap<number, string | undefined>
+    ) => void;
     release: (treeStopped: boolean) => Promise<boolean>;
     // Where the payload is now: its own path, or under the claim a partly failed release left it in.
     payloadPath: () => string;
@@ -577,7 +580,9 @@ export function createGuardStorage(input: {
         recordProcesses: (child, tracked) => {
             const nextOwner: StorageOwner = {
                 ...owner,
-                tracked: Array.from(tracked, ([pid, startedAt]) => ({ pid, startedAt })),
+                tracked: Array.from(tracked).flatMap(([pid, startedAt]) =>
+                    startedAt === undefined ? [] : [{ pid, startedAt }]
+                ),
             };
             if (child !== undefined) {
                 nextOwner.child = child;
