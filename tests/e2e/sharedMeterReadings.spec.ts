@@ -151,7 +151,6 @@ test('Mixer Master and Out show real in-clip C4 playback without consuming each 
     await expect(page.getByRole('button', { name: 'Close Fermenter', exact: true })).toBeVisible({ timeout: 45_000 });
     await page.getByRole('button', { name: 'Close Fermenter', exact: true }).click();
     await browser.getByRole('tab', { name: 'Effects', exact: true }).click();
-    await browser.getByRole('button', { name: /^Audio FX/ }).click();
     await browser.getByRole('button', { name: /^Dynamics/ }).click();
     await browser.getByRole('button', { name: /^Crust/ }).click();
     await expect(page.getByRole('slider', { name: 'Input gain', exact: true })).toBeVisible();

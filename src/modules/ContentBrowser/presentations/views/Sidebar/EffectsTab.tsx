@@ -14,6 +14,7 @@ import { BrowserRouteBody, BrowserRouteFooter, BrowserRouteSection } from '../..
 import { EmptyState } from '../../components/Sidebar/EmptyState';
 import { InstrumentCard } from '../../components/Sidebar/InstrumentCard';
 import { PresetItem } from '../../components/Sidebar/PresetItem';
+import { RouteGroup } from '../../components/Sidebar/RouteGroup';
 import { SearchSummary } from '../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../hooks/usePreviewAudio';
 
@@ -23,13 +24,13 @@ import {
     EFFECT_GROUPS,
     addDeviceThroughAction,
     type EffectPlugin,
-    Waves,
     Music2,
 } from './effectsTabHelpers';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
 
 const YEAST_DESCRIPTION = 'Arpeggiator · Chord Generator · Scale Quantizer';
 const FX_PRESET_CATEGORIES = new Set(['fx', 'vocal']);
+const PLAY_DOUGH_DEVICE_IDS = ['dutch-oven', 'gluten', 'grinder', 'bacteria', 'crust', 'proof'];
 
 type EffectsTabProps = {
     plugins: readonly PluginDescriptor[];
@@ -108,7 +109,6 @@ export const EffectsTab = ({
     }
 
     const visibleEffectGroups = EFFECT_GROUPS.filter((g) => (groupedEffects.get(g.id)?.length ?? 0) > 0);
-    const totalAudioFx = effects.length;
 
     const renderPremiumCard = (id: string) => {
         switch (id) {
@@ -230,6 +230,12 @@ export const EffectsTab = ({
     const midiDevices = [{ id: 'yeast', search: `Yeast MIDI FX ${YEAST_DESCRIPTION}` }];
     const matches = midiDevices.filter((device) => device.search.toLowerCase().includes(query));
     const midiCards = matches.map(({ id }) => <Fragment key={id}>{renderPremiumCard(id)}</Fragment>);
+
+    // The Play Dough cards keep this order whatever the catalog order is, and
+    // a device absent from today's effects list shows no card.
+    const playDoughCards = PLAY_DOUGH_DEVICE_IDS.filter((id) => effects.some((plugin) => plugin.id === id)).map(
+        (id) => <Fragment key={id}>{renderPremiumCard(id)}</Fragment>
+    );
 
     if (query) {
         const filteredFxPresets = fxPresets.filter(
@@ -355,80 +361,54 @@ export const EffectsTab = ({
         );
     }
 
-    if (currentRoute.id === 'effects-audiofx') {
-        return (
-            <BrowserRouteBody>
-                <div className="flex flex-col gap-[5px]">
-                    {visibleEffectGroups.map((group) => {
-                        const count = (groupedEffects.get(group.id) ?? []).length;
-                        return (
-                            <NavCard
-                                key={group.id}
-                                icon={group.icon}
-                                label={group.label}
-                                description={group.description}
-                                count={count}
-                                onClick={() => pushRoute({ id: `effects-audiofx-${group.id}`, title: group.label })}
-                            />
-                        );
-                    })}
-                    {uncategorized.length > 0 ? (
-                        <NavCard
-                            icon={EFFECT_GROUPS[4]!.icon}
-                            label="Other"
-                            description="Miscellaneous"
-                            count={uncategorized.length}
-                            onClick={() => pushRoute({ id: 'effects-audiofx-other', title: 'Other' })}
-                        />
-                    ) : null}
-                </div>
-                <BrowserRouteFooter>
-                    <PluginBrowser selectedTrackId={selectedTrackId} searchQuery={searchQuery} />
-                </BrowserRouteFooter>
-            </BrowserRouteBody>
-        );
-    }
-
     return (
         <BrowserRouteBody>
-            <BrowserRouteSection
-                label="Seeds & Spores"
-                labelClassName="font-bold text-[var(--color-accent-orange)]"
-                lineClassName="bg-[var(--color-accent-orange)]/15"
+            {playDoughCards.length > 0 ? (
+                <RouteGroup
+                    heading="Play Dough"
+                    headingClassName="text-[var(--color-browser-heading-play-dough)]"
+                    cardGapClassName="gap-[7px]"
+                >
+                    {playDoughCards}
+                </RouteGroup>
+            ) : null}
+            <RouteGroup
+                heading="Standard Grain"
+                headingClassName="pt-[13px] text-[var(--color-browser-row-meta)]"
+                cardGapClassName="gap-[5px]"
             >
-                <NavCard
-                    icon={Waves}
-                    label="Audio FX"
-                    description="EQ, dynamics, tone, delay & space"
-                    count={totalAudioFx}
-                    onClick={() => pushRoute({ id: 'effects-audiofx', title: 'Audio FX' })}
-                />
-
+                {visibleEffectGroups.map((group) => (
+                    <NavCard
+                        key={group.id}
+                        icon={group.icon}
+                        label={group.label}
+                        description={group.description}
+                        onClick={() => pushRoute({ id: `effects-audiofx-${group.id}`, title: group.label })}
+                    />
+                ))}
+                {uncategorized.length > 0 ? (
+                    <NavCard
+                        icon={EFFECT_GROUPS[4]!.icon}
+                        label="Other"
+                        description="Miscellaneous"
+                        onClick={() => pushRoute({ id: 'effects-audiofx-other', title: 'Other' })}
+                    />
+                ) : null}
                 {fxPresets.length > 0 ? (
                     <NavCard
                         icon={Sparkles}
-                        label="FX Chain Presets"
-                        description="Vocal strips, mastering chains"
-                        count={fxPresets.length}
-                        onClick={() => pushRoute({ id: 'effects-fxpresets', title: 'FX Chain Presets' })}
+                        label="Effect Chains"
+                        description="Vocals & mastering"
+                        onClick={() => pushRoute({ id: 'effects-fxpresets', title: 'Effect Chains' })}
                     />
                 ) : null}
-            </BrowserRouteSection>
-
-            <BrowserRouteSection
-                label="Control & Routing"
-                labelClassName="text-muted-foreground/50"
-                lineClassName="bg-border/15"
-            >
                 <NavCard
                     icon={Music2}
-                    label="MIDI FX"
-                    description="Yeast arpeggiator, chords and scales"
-                    count={midiCards.length}
-                    onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI FX' })}
+                    label="MIDI Effects"
+                    description="Arps, chords & scales"
+                    onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI Effects' })}
                 />
-            </BrowserRouteSection>
-
+            </RouteGroup>
             <BrowserRouteFooter>
                 <PluginBrowser selectedTrackId={selectedTrackId} searchQuery={searchQuery} />
             </BrowserRouteFooter>
