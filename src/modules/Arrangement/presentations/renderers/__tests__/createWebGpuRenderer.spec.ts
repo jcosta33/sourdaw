@@ -4142,9 +4142,11 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         ]);
     });
 
-    // A dark theme's ring is the lit light brought down, or back towards it on a body as bright as this.
+    // A ring token too dim for the body is brought towards the lit light, which neither token then is.
     it('rings a selected white clip in its own ring ink, not the lit light, in the dark theme', async () => {
         applyShippedTheme('dark');
+        document.documentElement.style.setProperty('--color-clip-ring', '#5a4a30');
+        resetResolvedTokenCache();
         const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, color: '#ffffff' });
 
         const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
