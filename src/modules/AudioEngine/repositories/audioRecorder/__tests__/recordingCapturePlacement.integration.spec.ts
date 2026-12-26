@@ -70,6 +70,7 @@ import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { nativeLiveGraphSession } from '../../../useCases/livePlayback/nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from '../../../useCases/livePlayback/nativeRecordingCaptureClock';
+import { type startNativeLiveGraphSession } from '../../../useCases/livePlayback/startNativeLiveGraphSession';
 import { scheduleTrackClips } from '../../../useCases/offlineRender/scheduleTrackClips';
 import { startAudioRecording } from '../recording';
 import { activeSessions } from '../recordingSession';
@@ -166,39 +167,57 @@ const audioEngine = {
     }),
     setTransportInfo: vi.fn(),
 } as unknown as AudioEngine;
-vi.mock('#/modules/AudioEngine/useCases', async (original) => {
-    const real = await original<typeof import('#/modules/AudioEngine/useCases')>();
-    return {
-        ...real,
-        getCurrentTime: () => hardware.now,
-        ensureTrackStrip: () => ({ gainNode: {} }),
-        createBufferSource: () => ({
-            connect: vi.fn(),
-            disconnect: vi.fn(),
-            playbackRate: { value: 1 },
-            start: (when: number, sourceSeconds: number, durationSeconds: number) => {
-                hardware.sourceStarts.push({ when, sourceSeconds, durationSeconds });
-            },
-            stop: (when: number) => hardware.sourceStops.push(when),
-        }),
-        resumeEngine: () => Promise.resolve(),
-        nativeLiveGraphSessionOffered: () => true,
-        startNativeLiveGraphSession: async (): Promise<
-            Awaited<ReturnType<typeof real.startNativeLiveGraphSession>>
-        > => {
-            hardware.rollStarts++;
-            await hardware.rollGate;
-            return { outcome: 'started', runtimeRevision: 1, reports: [] };
+vi.mock('../../../useCases/scheduling/getCurrentTime', () => ({
+    getCurrentTime: () => hardware.now,
+}));
+vi.mock('../../../useCases/engineAccess/ensureTrackStrip', () => ({
+    ensureTrackStrip: () => ({ gainNode: {} }),
+}));
+vi.mock('../../../useCases/scheduling/createBufferSource', () => ({
+    createBufferSource: () => ({
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        playbackRate: { value: 1 },
+        start: (when: number, sourceSeconds: number, durationSeconds: number) => {
+            hardware.sourceStarts.push({ when, sourceSeconds, durationSeconds });
         },
-        getCompensationDelay: () => 0,
-        stopAllScheduled: vi.fn(),
-        refreshSidechainAlignment: vi.fn(),
-        scheduleAdjustmentLayers: vi.fn(),
-        cancelTrackAutomationRamps: vi.fn(),
-        stopNativeLiveGraphSession: () => Promise.resolve(),
-        readNativeEnginePlayheadSeconds: () => null,
-    };
-});
+        stop: (when: number) => hardware.sourceStops.push(when),
+    }),
+}));
+vi.mock('../../../useCases/engineAccess/resumeEngine', () => ({
+    resumeEngine: () => Promise.resolve(),
+}));
+vi.mock('../../../useCases/livePlayback/nativeLiveGraphSessionOffered', () => ({
+    nativeLiveGraphSessionOffered: () => true,
+}));
+vi.mock('../../../useCases/livePlayback/startNativeLiveGraphSession', () => ({
+    startNativeLiveGraphSession: async (): Promise<Awaited<ReturnType<typeof startNativeLiveGraphSession>>> => {
+        hardware.rollStarts++;
+        await hardware.rollGate;
+        return { outcome: 'started', runtimeRevision: 1, reports: [] };
+    },
+}));
+vi.mock('../../../useCases/latencyCompensation/compensation/getCompensationDelay', () => ({
+    getCompensationDelay: () => 0,
+}));
+vi.mock('../../../useCases/scheduling/stopAllScheduled', () => ({
+    stopAllScheduled: vi.fn(),
+}));
+vi.mock('../../../useCases/engineAccess/refreshSidechainAlignment', () => ({
+    refreshSidechainAlignment: vi.fn(),
+}));
+vi.mock('../../../useCases/adjustmentLayer/scheduleAdjustmentLayers', () => ({
+    scheduleAdjustmentLayers: vi.fn(),
+}));
+vi.mock('../../../useCases/trackAudioControls/cancelTrackAutomationRamps', () => ({
+    cancelTrackAutomationRamps: vi.fn(),
+}));
+vi.mock('../../../useCases/livePlayback/stopNativeLiveGraphSession', () => ({
+    stopNativeLiveGraphSession: () => Promise.resolve(),
+}));
+vi.mock('../../../useCases/livePlayback/readNativeEnginePlayheadSeconds', () => ({
+    readNativeEnginePlayheadSeconds: () => null,
+}));
 vi.mock('#/modules/Arrangement/useCases', async (original) => {
     const real = await original<typeof import('#/modules/Arrangement/useCases')>();
     return {

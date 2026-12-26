@@ -10,8 +10,10 @@ import { createTrack } from '../../models/Track';
 import { activeRecordingRef } from '../../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../../stores/clipDragPreviewRef';
 import { inlineMidiNotePreviewRef } from '../../stores/inlineMidiNotePreviewRef';
+import { defaultSoloModeState, soloModeStore } from '../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../stores/timelineEditingStore';
 import { buildTimelineRenderModel } from '../buildTimelineRenderModel';
+import { readLiveAudibility } from '../readLiveAudibility';
 import { toggleInlineAutomation } from '../timelineEditing/toggleInlineAutomation';
 import { hitTestClip } from '../timelineInteractions/hitTestClip/hitTestClip';
 
@@ -100,6 +102,10 @@ const {
     })(),
 }));
 
+vi.mock('../readLiveAudibility', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../readLiveAudibility')>();
+    return { readLiveAudibility: vi.fn(actual.readLiveAudibility) };
+});
 vi.mock('../../stores/trackStore', async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
     return { ...actual, trackStore: trackStoreMock };
@@ -276,38 +282,34 @@ describe('buildTimelineRenderModel', () => {
         expect(timeline.beatAtSeconds(2)).toBe(4);
     });
 
-    it('keeps the shared track fixture reactive through both read channels', async () => {
-        const [{ trackStore: definingTrackStore }, { trackStore: barrelTrackStore }] = await Promise.all([
-            import('../../stores/trackStore'),
-            import('#/modules/Arrangement/stores'),
-        ]);
-        const previous = definingTrackStore.value;
+    it('keeps the shared track fixture reactive across subscribers, value, and getSnapshot', async () => {
+        const { trackStore } = await import('../../stores/trackStore');
+        const previous = trackStore.value;
         const subscriber = vi.fn();
         const reactSubscriber = vi.fn();
-        const unsubscribe = definingTrackStore.subscribe(subscriber);
-        const unsubscribeReact = definingTrackStore.subscribeReact(reactSubscriber);
+        const unsubscribe = trackStore.subscribe(subscriber);
+        const unsubscribeReact = trackStore.subscribeReact(reactSubscriber);
         const next: TrackStoreState = { tracks: [], selectedTrackId: null, ghostClips: [] };
 
         try {
-            expect(barrelTrackStore).toBe(definingTrackStore);
-            definingTrackStore.set(next);
+            trackStore.set(next);
             expect(subscriber).toHaveBeenCalledOnce();
             expect(subscriber).toHaveBeenCalledWith(next);
             expect(reactSubscriber).toHaveBeenCalledOnce();
-            expect(barrelTrackStore.getSnapshot()).toBe(next);
-            expect(barrelTrackStore.value).toBe(next);
+            expect(trackStore.getSnapshot()).toBe(next);
+            expect(trackStore.value).toBe(next);
 
             unsubscribe();
             unsubscribeReact();
-            barrelTrackStore.set(previous);
+            trackStore.set(previous);
             expect(subscriber).toHaveBeenCalledOnce();
             expect(reactSubscriber).toHaveBeenCalledOnce();
-            expect(definingTrackStore.getSnapshot()).toBe(previous);
-            expect(definingTrackStore.value).toBe(previous);
+            expect(trackStore.getSnapshot()).toBe(previous);
+            expect(trackStore.value).toBe(previous);
         } finally {
             unsubscribe();
             unsubscribeReact();
-            definingTrackStore.set(previous);
+            trackStore.set(previous);
         }
     });
 
@@ -1736,5 +1738,111 @@ describe('buildTimelineRenderModel — drag preview offsets', () => {
         const second = buildTimelineRenderModel();
         expect(second.tracks).not.toBe(firstTracks);
         expect(second.tracks[0]!.clips[0]!.warp).toBe(updatedWarp);
+    });
+});
+
+describe('buildTimelineRenderModel — solo dimming', () => {
+    function audioTrack(
+        id: string,
+        overrides: Partial<TrackStoreState['tracks'][number]> = {}
+    ): TrackStoreState['tracks'][number] {
+        return { ...createTrack({ id, name: id, kind: 'audio' }), ...overrides };
+    }
+
+    function drawnMuted(): Record<string, boolean> {
+        return Object.fromEntries(buildTimelineRenderModel().tracks.map((track) => [track.id, track.muted]));
+    }
+
+    it('draws the tracks a solo silences as muted and leaves the soloed track as it was', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ lead: false, other: true });
+    });
+
+    it('leaves a solo-safe track and a track routed into a soloed bus as they were', () => {
+        seedStores({
+            tracks: [
+                { ...createTrack({ id: 'group', name: 'Group', kind: 'bus' }), soloed: true },
+                audioTrack('feeder', { outputId: 'group' }),
+                audioTrack('safe', { soloSafe: true }),
+                audioTrack('other'),
+            ],
+        });
+
+        expect(drawnMuted()).toEqual({ group: false, feeder: false, safe: false, other: true });
+    });
+
+    it('dims the others when the soloed track is not visible', () => {
+        seedStores({ tracks: [audioTrack('hidden-lead', { soloed: true, hidden: true }), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ other: true });
+    });
+
+    it('restores the others when the solo is taken off', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+        expect(drawnMuted()).toEqual({ lead: false, other: true });
+
+        seedStores({ tracks: [audioTrack('lead'), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ lead: false, other: false });
+    });
+
+    it('keeps a muted track muted without a solo and a soloed muted track muted in SIP', () => {
+        seedStores({ tracks: [audioTrack('quiet', { muted: true }), audioTrack('other')] });
+        expect(drawnMuted()).toEqual({ quiet: true, other: false });
+
+        seedStores({ tracks: [audioTrack('quiet', { muted: true, soloed: true }), audioTrack('other')] });
+
+        expect(drawnMuted()).toEqual({ quiet: true, other: true });
+    });
+
+    it('dims the tracks outside a soloed VCA group and leaves its member as it was', () => {
+        seedStores({
+            tracks: [
+                { ...createTrack({ id: 'vca', name: 'VCA', kind: 'vca' }), soloed: true },
+                audioTrack('member', { vcaGroupId: 'vca' }),
+                audioTrack('other'),
+            ],
+        });
+
+        expect(drawnMuted()).toMatchObject({ member: false, other: true });
+    });
+
+    it('does not dim a soloed track for the mute of its VCA group', () => {
+        seedStores({
+            tracks: [
+                { ...createTrack({ id: 'vca', name: 'VCA', kind: 'vca' }), muted: true },
+                audioTrack('member', { soloed: true, vcaGroupId: 'vca' }),
+            ],
+        });
+
+        expect(drawnMuted().member).toBe(false);
+    });
+
+    it('rebuilds the model when only the solo mode changes', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+        try {
+            const sip = buildTimelineRenderModel();
+
+            soloModeStore.set({ soloMode: 'pfl' });
+
+            expect(buildTimelineRenderModel()).not.toBe(sip);
+        } finally {
+            soloModeStore.set(defaultSoloModeState);
+        }
+    });
+
+    it('does not derive the solo again for a rebuild caused only by scrolling', () => {
+        seedStores({ tracks: [audioTrack('lead', { soloed: true }), audioTrack('other')] });
+        vi.mocked(readLiveAudibility).mockClear();
+        const first = buildTimelineRenderModel();
+        expect(readLiveAudibility).toHaveBeenCalledTimes(1);
+
+        timelineViewStoreMock.value = { pixelsPerBeat: 12, scrollX: 240, scrollY: 0 };
+        const scrolled = buildTimelineRenderModel();
+
+        expect(scrolled).not.toBe(first);
+        expect(scrolled.tracks.map((track) => track.muted)).toEqual([false, true]);
+        expect(readLiveAudibility).toHaveBeenCalledTimes(1);
     });
 });

@@ -22,7 +22,7 @@ import {
 import { buildProjectData } from '#/modules/Project/useCases';
 import { type AgentRenderReceipt } from '#/utils/agentRenderReceipt';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
 import { createTrack } from '../../createTrack';
 import { admitAgentRenderReceipt, type AgentRenderArtifactSnapshot } from '../admitAgentRenderReceipt';
 
