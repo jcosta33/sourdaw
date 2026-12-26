@@ -721,6 +721,7 @@ describe('resource admission', () => {
             const previous = process.env[RESOURCE_SESSION_ENV];
             let held: Awaited<ReturnType<typeof enterResourceSession>> | undefined;
             let samples = 0;
+            const errorLog = vi.spyOn(console, 'error');
             try {
                 delete process.env[RESOURCE_SESSION_ENV];
                 held = await enterResourceSession({ root, availableMemoryBytes: abundantMemoryBytes });
@@ -743,7 +744,12 @@ describe('resource admission', () => {
                     },
                 });
                 expect(result.code).toBe(0);
+                // Only the inherited recheck prints this: a fresh admission waits in the admission loop instead.
+                expect(errorLog).toHaveBeenCalledWith(
+                    'waiting for validation capacity: memory changed during admission'
+                );
             } finally {
+                errorLog.mockRestore();
                 held?.release();
                 if (previous === undefined) {
                     delete process.env[RESOURCE_SESSION_ENV];
