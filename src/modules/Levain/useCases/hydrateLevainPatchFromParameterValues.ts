@@ -94,9 +94,37 @@ export function hydrateLevainPatchFromParameterValues({
         max: 9,
     });
 
+    const releaseDuration = readEngineParameter({
+        parameterValues,
+        engineParameterName: 'release_triggers_duration_scale_max',
+        fallback: patch.releaseTriggers.durationScaleMax,
+        min: 0,
+        max: Number.MAX_VALUE,
+    });
+
     return {
         ...patch,
         masterGain: readLevainMasterGain(parameterValues, patch.masterGain),
+        releaseTriggers: {
+            ...patch.releaseTriggers,
+            enabled:
+                readEngineParameter({
+                    parameterValues,
+                    engineParameterName: 'release_triggers_enabled',
+                    fallback: patch.releaseTriggers.enabled ? 1 : 0,
+                    min: 0,
+                    max: 1,
+                }) > 0.5,
+            dynamicScale:
+                readEngineParameter({
+                    parameterValues,
+                    engineParameterName: 'release_triggers_dynamic_scale',
+                    fallback: patch.releaseTriggers.dynamicScale ? 1 : 0,
+                    min: 0,
+                    max: 1,
+                }) > 0.5,
+            durationScaleMax: releaseDuration > 0 ? releaseDuration : patch.releaseTriggers.durationScaleMax,
+        },
         legato: {
             ...patch.legato,
             enabled:

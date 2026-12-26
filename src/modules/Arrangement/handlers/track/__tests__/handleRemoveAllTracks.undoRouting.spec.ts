@@ -69,13 +69,23 @@ vi.mock('../../../stores/clipSatelliteState', () => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     clearReportedLatency: vi.fn(),
     getTrackStrip: vi.fn(),
+    hostsPadOutputs: vi.fn(() => false),
     rearmCommittedTrackInputMonitoring: vi.fn(),
+    setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 vi.mock('#/modules/Automation/useCases', () => ({
+    isExactAutomationLaneSnapshots: vi.fn(),
     restoreAutomationLanes: vi.fn(),
     restoreTrackModulationReferences: vi.fn(),
 }));
-vi.mock('#/modules/MIDI/useCases', () => ({ replaceFrozenMidiTakeRow: vi.fn(), restoreMidiClipData: vi.fn() }));
+vi.mock('#/modules/MIDI/useCases', () => ({
+    decodeMidiClipDataSnapshots: vi.fn(),
+    replaceFrozenMidiTakeRow: vi.fn(),
+    restoreMidiClipData: vi.fn(),
+}));
 vi.mock('#/modules/Routing/useCases', () => ({
     ensureBusStrip: vi.fn(),
     getAllSidechainRoutes: () => [],

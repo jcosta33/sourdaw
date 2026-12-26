@@ -33,16 +33,10 @@ type CreateOfflineTrackStripOptions = Pick<
      */
     honorMuted?: boolean;
     /**
-     * The track's VCA group master, as a plain multiplier (`1` when the track
-     * belongs to no group). Live folds this into every fader write — the VCA
-     * writer sends `trackGain * groupGain` and the gain-automation branch sends
-     * `dbToGain(value) * groupGain` — so a strip seeded from the raw stored
-     * gain bounces a VCA-member track at a different level than it plays.
-     *
-     * The multiply happens *before* the fader clamp, matching live, where the
-     * clamp lives inside `TrackNode` and therefore sees the product. Clamping
-     * first and multiplying after is a different number whenever the product
-     * crosses unity.
+     * The track's post-fader VCA multiplier (`1` when the track belongs to no
+     * VCA). Applied on a dedicated `vcaGainNode` wired in series after
+     * `faderNode` and before `postFaderGain`, leaving `faderNode` at the
+     * track's own clamped base gain and pre-fader sends invariant.
      */
     vcaMultiplier?: number;
     /** The export's user-visible warning channel, for degraded devices. */
@@ -79,14 +73,13 @@ export async function createOfflineTrackStrip(
 
     const faderNode = offlineCtx.createGain();
     // FX-7: the live fader clamps to `[0, FADER_MAX_GAIN]` — the `+6 dB` of
-    // headroom `TrackNode.setGain` allows, not unity. This path clamped only the
-    // floor, so a stored gain above that ceiling — which importers and older
-    // projects can carry — rendered louder on export than it ever played back.
-    // The two runtimes must apply the same level law.
-    //
-    // The VCA group master multiplies in first, then the pair is clamped
-    // together — the order live composes in.
-    faderNode.gain.value = clampFaderGain(track.gain * vcaMultiplier);
+    // headroom `TrackNode.setGain` allows, not unity. VCA gain lives in its
+    // own dedicated `vcaGainNode` in series after `faderNode`, so the member's
+    // base fader is never overwritten or double-clamped with VCA.
+    faderNode.gain.value = clampFaderGain(track.gain);
+
+    const vcaGainNode = offlineCtx.createGain();
+    vcaGainNode.gain.value = Number.isFinite(vcaMultiplier) && vcaMultiplier >= 0 ? vcaMultiplier : 1;
 
     const postFaderGain = offlineCtx.createGain();
     // Mixdown bakes mute into the strip; stem exports opt out so muted
@@ -101,7 +94,8 @@ export async function createOfflineTrackStrip(
     outputNode.gain.value = 1;
 
     preFaderTap.connect(faderNode);
-    faderNode.connect(postFaderGain);
+    faderNode.connect(vcaGainNode);
+    vcaGainNode.connect(postFaderGain);
     postFaderGain.connect(panNode);
     panNode.connect(outputNode);
 
@@ -121,6 +115,7 @@ export async function createOfflineTrackStrip(
         inputNode,
         preFaderTap,
         faderNode,
+        vcaGainNode,
         postFaderGain,
         panNode,
         outputNode,

@@ -64,6 +64,7 @@ describe('Grand Boule morph gesture', () => {
         } as Store<GrandBouleState>;
         const engine = {
             setParam: vi.fn(),
+            setMorphParameters: vi.fn(),
             isReady: () => true,
         } as unknown as GrandBouleEngineHandle;
 

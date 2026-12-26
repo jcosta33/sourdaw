@@ -2,7 +2,6 @@ import { isExactAutomationLaneSnapshots } from '#/modules/Automation/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ClipAutomationLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
-import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { buildRestoredTracks } from '../buildRestoredTracks';
 import { mergeTakeLane } from '../comping/mergeTakeLane';
 import { decodeRestoredTrackRows, type DecodedRestoredTrackRows } from '../decodeRestoredTrackRows';
@@ -18,9 +17,8 @@ function applyRestoredRows(options: {
     readonly restored: DecodedRestoredTrackRows;
     readonly automationLanes: readonly ClipAutomationLaneSnapshot[];
     readonly nextTrackIds: readonly string[];
-    readonly liveClipIds: ReadonlySet<string>;
 }): Pick<ShiftedOwnerState, 'clips' | 'lanes' | 'takeLanes'> {
-    const { state, restored, automationLanes, nextTrackIds, liveClipIds } = options;
+    const { state, restored, automationLanes, nextTrackIds } = options;
     let clips = state.clips;
     if (restored.track.clips.length > 0) {
         clips = insertRestoredClips(state.clips, restored.track.id, 0, restored.track.clips, nextTrackIds);
@@ -29,7 +27,7 @@ function applyRestoredRows(options: {
     const lanes = [...state.lanes, ...automationLanes.filter((lane) => !liveLaneIds.has(lane.id))];
     const takeLanes = structuredClone([...state.takeLanes]);
     for (const lane of restored.takeLanes) {
-        mergeTakeLane(takeLanes, lane, liveClipIds);
+        mergeTakeLane(takeLanes, lane, null);
     }
     return { clips, lanes, takeLanes };
 }
@@ -56,13 +54,11 @@ function projectNullTracksRestore(options: {
         return null;
     }
     const nextTrackIds = [...presentTrackIds, restored.track.id];
-    const rowLiveClipIds = new Set([...occupiedClipIds, ...restored.ownClipIds]);
     const updated = applyRestoredRows({
         state,
         restored,
         automationLanes,
         nextTrackIds,
-        liveClipIds: rowLiveClipIds,
     });
     return { ...state, tracks: null, ...updated };
 }
@@ -92,7 +88,6 @@ export function projectTrackRestore(
     }
     const tracks = buildRestoredTracks(state.tracks, action.payload, restored.track);
     const nextTrackIds = tracks.map((track) => track.id);
-    const liveClipIds = collectLiveClipIds(tracks);
-    const updated = applyRestoredRows({ state, restored, automationLanes, nextTrackIds, liveClipIds });
+    const updated = applyRestoredRows({ state, restored, automationLanes, nextTrackIds });
     return { ...state, tracks, ...updated };
 }

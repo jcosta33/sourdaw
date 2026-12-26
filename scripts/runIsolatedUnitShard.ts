@@ -38,7 +38,6 @@ const sequentialGuardSpecs = [
 ] as const;
 
 const helperName = 'scripts/runIsolatedUnitShard.ts';
-const nightlyUnitShardCount = 6;
 
 function unusedUid(ports: UnitIsolationPorts, uid: number): void {
     const output = requireSuccess(ports.run('/usr/bin/ps', ['-axo', 'pid=,uid=']), 'process census');
@@ -236,16 +235,16 @@ export function runUnitPhase(
         );
     }
     const reportsCoverage = phase === 'coverage-shard';
-    const runsShard = phase === 'shard' || reportsCoverage;
-    if (phase !== 'install' && phase !== 'browsers' && !runsShard) {
+    if (phase !== 'install' && phase !== 'browsers' && !reportsCoverage) {
         throw new Error('unit isolation phase is invalid');
     }
-    const shardCount = reportsCoverage ? unitCoverageShardCount : nightlyUnitShardCount;
-    if (runsShard && !isValidUnitShard(shard, shardCount)) {
-        throw new Error(`unit ${phase} requires a shard index from 1 through ${shardCount} with count ${shardCount}`);
+    if (reportsCoverage && !isValidUnitShard(shard, unitCoverageShardCount)) {
+        throw new Error(
+            `unit ${phase} requires a shard index from 1 through ${unitCoverageShardCount} with count ${unitCoverageShardCount}`
+        );
     }
     const options = { cwd: context.workspace, env: safeEnvironment(context), inheritOutput: true };
-    if (runsShard) {
+    if (reportsCoverage) {
         console.info(
             `unit isolation admitted: uid=${context.uid} gid=${context.gid} groups=empty caps=empty no-new-privs=1 phase=storage`
         );
@@ -333,7 +332,7 @@ async function main(args: string[], ports: MonitoredUnitIsolationPorts): Promise
     if (mode === 'execute') {
         return runUnitPhase(parseContext(argument(args, '--context-json')), argument(args, '--phase'), shard, ports);
     }
-    if (mode === 'install' || mode === 'browsers' || mode === 'shard' || mode === 'coverage-shard') {
+    if (mode === 'install' || mode === 'browsers' || mode === 'coverage-shard') {
         return await launchMonitoredUnitPhase(argument(args, '--context'), mode, shard, ports);
     }
     throw new Error('unit isolation command is invalid');

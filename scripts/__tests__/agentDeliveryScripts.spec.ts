@@ -20,6 +20,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { parseDocument } from 'yaml';
 
 import { runAcceptReviewCli } from '../acceptReview.ts';
+import { checkTrustedSnapshotClosures } from '../checkTrustedSnapshotClosure.ts';
 import { runConfirmReviewRepairsCli } from '../confirmReviewRepairs.ts';
 import {
     DeliveryMergeRejectedError,
@@ -66,8 +67,6 @@ import {
     resolveTrustedLauncherBinding,
     resolveTrustedExecutable,
     runTrustedGithubWriteCommand,
-    snapshotComputedDynamicSpecifiers,
-    snapshotImportSpecifiers,
     trustedDependencyGraphs,
     trustedDependencyPaths,
     trustedGitReadEnv,
@@ -1130,7 +1129,7 @@ describe('package scripts and gitignore', () => {
             'only the gate job may emit the stable Gate summary check name'
         );
         expect(gate.if).toBe(REQUIRED_GATE_CONDITION);
-        expect(workflowArrayAt(gate, 'needs')).toEqual(['scope', 'validation', 'codeql']);
+        expect(workflowArrayAt(gate, 'needs')).toEqual(['scope', 'validation']);
         const gateStep = workflowStep(gate, 'Require selected checks to succeed');
         expect(gateStep.if).toBe(REQUIRED_GATE_CONDITION);
         expect(workflowRecordAt(gateStep, 'env')).toEqual({
@@ -1142,8 +1141,7 @@ describe('package scripts and gitignore', () => {
         expect(gateStep.run).toContain('.scope.result == "success"');
         expect(gateStep.run).toContain('.validation.result == "success"');
         expect(gateStep.run).not.toContain('affected');
-        expect(gateStep.run).toContain('.codeql.result == "success"');
-        expect(gateStep.run).toContain('.codeql.result == "skipped"');
+        expect(gateStep.run).not.toMatch(/codeql/i);
     });
 
     it('runs full CodeQL only in the nightly lane', () => {
@@ -1188,6 +1186,7 @@ describe('package scripts and gitignore', () => {
         const files = [
             'openLane.ts',
             'publishLane.ts',
+            'pullRequestReadiness.ts',
             'prepareReview.ts',
             'publishReview.ts',
             'recoverPublishReviewLock.ts',
@@ -1206,6 +1205,8 @@ describe('package scripts and gitignore', () => {
             'installCleanupLanes.ts',
             'laneActivity.ts',
             'laneOperationProbe.ts',
+            'laneRemovalOwnership.ts',
+            'laneRemovalOwnershipStore.ts',
             'resolveThread.ts',
             'recoverDeliveryLock.ts',
             'deliveryLockLegacyIncidents.ts',
@@ -1257,6 +1258,8 @@ describe('package scripts and gitignore', () => {
             'scripts/laneActivity.ts',
             'scripts/laneOperationProbe.ts',
             'scripts/laneRemovalFetch.ts',
+            'scripts/laneRemovalOwnership.ts',
+            'scripts/laneRemovalOwnershipStore.ts',
             'scripts/lintLedgerCrossing.ts',
             'scripts/pnpmModulesPreflight.ts',
             'scripts/prContract.ts',
@@ -1268,18 +1271,15 @@ describe('package scripts and gitignore', () => {
             'scripts/recoverDeliveryLock.ts',
             'scripts/removeLane.ts',
             'scripts/resourceGuard.ts',
-            'scripts/resourceGuardDarwinFileProof.ts',
+            'scripts/resourceGuardAdmissionRoot.ts',
+            'scripts/resourceGuardBudgets.ts',
+            'scripts/resourceGuardCgroup.ts',
             'scripts/resourceGuardDisk.ts',
             'scripts/resourceGuardE2eStop.ts',
-            'scripts/resourceGuardLsofCensus.ts',
-            'scripts/resourceGuardLsofDiagnostics.ts',
-            'scripts/resourceGuardLsofRefusals.ts',
+            'scripts/resourceGuardLintRecovery.ts',
             'scripts/resourceGuardProcessStart.ts',
             'scripts/resourceGuardProcessTree.ts',
-            'scripts/resourceGuardProofReasons.ts',
             'scripts/resourceGuardStorage.ts',
-            'scripts/resourceGuardStorageCursor.ts',
-            'scripts/resourceGuardStorageProcessProof.ts',
             'scripts/reviewBundleLocator.ts',
             'scripts/reviewPolicyMarker.ts',
             'scripts/reviewDiffSummary.ts',
@@ -1291,6 +1291,7 @@ describe('package scripts and gitignore', () => {
             'scripts/reviewDossierViews.ts',
             'scripts/reviewRiskPolicy.ts',
             'scripts/savedProjectStatePaths.ts',
+            'scripts/supersessionReceipt.ts',
             'scripts/trackerIssueReconciliation.ts',
             'scripts/wasm-artifacts.ts',
             'scripts/wasmToolchainPins.ts',
@@ -1448,6 +1449,8 @@ describe('package scripts and gitignore', () => {
                     'scripts/laneActivity.ts',
                     'scripts/laneOperationProbe.ts',
                     'scripts/laneRemovalFetch.ts',
+                    'scripts/laneRemovalOwnership.ts',
+                    'scripts/laneRemovalOwnershipStore.ts',
                     'scripts/lintLedgerCrossing.ts',
                     'scripts/pnpmModulesPreflight.ts',
                     'scripts/prContract.ts',
@@ -1459,18 +1462,15 @@ describe('package scripts and gitignore', () => {
                     'scripts/recoverDeliveryLock.ts',
                     'scripts/removeLane.ts',
                     'scripts/resourceGuard.ts',
-                    'scripts/resourceGuardDarwinFileProof.ts',
+                    'scripts/resourceGuardAdmissionRoot.ts',
+                    'scripts/resourceGuardBudgets.ts',
+                    'scripts/resourceGuardCgroup.ts',
                     'scripts/resourceGuardDisk.ts',
                     'scripts/resourceGuardE2eStop.ts',
-                    'scripts/resourceGuardLsofCensus.ts',
-                    'scripts/resourceGuardLsofDiagnostics.ts',
-                    'scripts/resourceGuardLsofRefusals.ts',
+                    'scripts/resourceGuardLintRecovery.ts',
                     'scripts/resourceGuardProcessStart.ts',
                     'scripts/resourceGuardProcessTree.ts',
-                    'scripts/resourceGuardProofReasons.ts',
                     'scripts/resourceGuardStorage.ts',
-                    'scripts/resourceGuardStorageCursor.ts',
-                    'scripts/resourceGuardStorageProcessProof.ts',
                     'scripts/reviewBundleLocator.ts',
                     'scripts/reviewPolicyMarker.ts',
                     'scripts/reviewDiffSummary.ts',
@@ -1482,6 +1482,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/reviewDossierViews.ts',
                     'scripts/reviewRiskPolicy.ts',
                     'scripts/savedProjectStatePaths.ts',
+                    'scripts/supersessionReceipt.ts',
                     'scripts/trackerIssueReconciliation.ts',
                     'scripts/wasm-artifacts.ts',
                     'scripts/wasmToolchainPins.ts',
@@ -1722,7 +1723,10 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
+                    'scripts/syncParentFailureAccounting.ts',
+                    'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
+                    'scripts/pullRequestReadiness.ts',
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
@@ -1730,8 +1734,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
-                    'scripts/testInstructions.ts',
-                    'scripts/testInstructionVocabulary.ts',
+                    'scripts/testInstructionValidation.ts',
                     ...stackSummarySources,
                 ],
             },
@@ -1987,727 +1990,9 @@ describe('package scripts and gitignore', () => {
         );
     });
 
-    /**
-     * A dynamic module load whose specifier is computed — `import(expr)`, `require(expr)`, or
-     * `createRequire(...)(expr)` — is not a literal the graph can check, and the snapshot writes only
-     * the declared sources, so it resolves nothing at delivery time. The graph assertion must refuse
-     * it, naming the file and the shape, rather than silently skipping it while reporting coverage it
-     * does not have.
-     */
-    it.each([
-        {
-            label: 'a computed dynamic import',
-            poisoned: "const specifier = './unchecked.ts';\nawait import(specifier);",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a computed require',
-            poisoned: "const specifier = './unchecked.ts';\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a computed createRequire specifier',
-            poisoned: "import { createRequire } from 'node:module';\ncreateRequire(import.meta.url)(someVariable);",
-            shape: 'createRequire(...)(...)',
-        },
-        {
-            label: 'a computed require.resolve',
-            poisoned: "const specifier = './unchecked.ts';\nrequire.resolve(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a dynamic import template with a substitution',
-            poisoned: "const name = 'unchecked';\nawait import(`./${name}.ts`);",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a concatenated dynamic import specifier',
-            poisoned: "const suffix = '.bak';\nawait import('./canonicalRecord.ts' + suffix);",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a member-called dynamic import specifier',
-            poisoned: "await import('./canonicalRecord.ts'.replace('.ts', '.bak'));",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a parenthesised literal concatenated with a suffix',
-            poisoned: "const suffix = '.bak';\nawait import(('./canonicalRecord.ts') + suffix);",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a concatenated require specifier',
-            poisoned: "const suffix = '.bak';\nrequire('./canonicalRecord.ts' + suffix);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a member-called require specifier',
-            poisoned: "require('./canonicalRecord.ts'.replace('.ts', '.bak'));",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a concatenated createRequire specifier',
-            poisoned:
-                "import { createRequire } from 'node:module';\nconst suffix = '.bak';\ncreateRequire(import.meta.url)('./canonicalRecord.ts' + suffix);",
-            shape: 'createRequire(...)(...)',
-        },
-        {
-            label: 'a member-called createRequire specifier',
-            poisoned:
-                "import { createRequire } from 'node:module';\ncreateRequire(import.meta.url)('./canonicalRecord.ts'.replace('.ts', '.bak'));",
-            shape: 'createRequire(...)(...)',
-        },
-        {
-            label: 'a require call whose argument is an object literal',
-            poisoned: 'require({ specifier });',
-            shape: 'require(...)',
-        },
-    ])('refuses $label in the graph assertion', async ({ poisoned, shape }) => {
-        expect(await snapshotRefusalFor(poisoned)).toContain(
-            `scripts/deliverPullRequest.ts loads a module through a computed ${shape} specifier, which the trusted snapshot cannot resolve`
-        );
-    });
-
-    /**
-     * The four shapes #4818 reproduces, refused through the same graph assertion every executed
-     * source passes. Each one is decided by a separate rule, so each carries its own reproduction:
-     * a statement-position regex after a control header's `)` or after `else` swallowed the rest of
-     * the file behind the apostrophe it opened; `(0, require)` and `(require)` are the `require`
-     * callee wrapped rather than spelled; a name bound to a created require or to an aliased
-     * `createRequire` reaches the same loader; an operand-position object literal's `}` divides
-     * rather than opening a regex that swallows the call; and a regex holding `}` or `]` sitting in a
-     * binding pattern made the argument list look like a parameter list. Three boundary cases pin the
-     * two rules narrowed afterwards: a `{` after an arrow's `=>` or after a generic list is a block
-     * body, not an operand-position object literal, so its `}` keeps the statement-end reading, and
-     * `else` is the keyword only when no `.`, `#`, or identifier character precedes it.
-     */
-    it.each([
-        {
-            label: 'a statement-position regex after a control header',
-            poisoned: "if (ok) /don't/.test(line);\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a statement-position regex after an else',
-            poisoned: "if (x) run(); else /don't/.test(line);\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a statement-position regex after an arrow body',
-            poisoned: "const f = () => {}\n/don't/.test(line);\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a statement-position regex after a generic class body',
-            poisoned: "class Registry<T> { value!: T }\n/don't/.test(line);\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a division after a private else member',
-            poisoned:
-                'class Gauge {\n    #else = 2;\n    ratio() {\n        return this.#else / require(specifier) / 2;\n    }\n}',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a statement-position regex before a dynamic import',
-            poisoned: "if (ok) /don't/.test(line);\nawait import(specifier);",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a comma-sequence require callee',
-            poisoned: '(0, require)(specifier);',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a parenthesised require callee',
-            poisoned: '(require)(specifier);',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a name bound to a created require',
-            poisoned: 'const load = createRequire(import.meta.url);\nload(specifier);',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a name bound to an aliased createRequire import',
-            poisoned:
-                "import { createRequire as makeRequire } from 'node:module';\nmakeRequire(import.meta.url)(specifier);",
-            shape: 'createRequire(...)(...)',
-        },
-        {
-            label: 'a load after an operand-position object literal divided by it',
-            poisoned: 'const r = {} / import(specifier) / 2;',
-            shape: 'import(...)',
-        },
-        {
-            label: 'a load after a declaration object literal divided by it',
-            poisoned: 'const r = {} / require(specifier) / 2;',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a load after a type alias type literal at statement position',
-            poisoned: "type T = { a: number }\n/don't/.test(line);\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a load after an intersection type literal at statement position',
-            poisoned: "type T = A & { b: number }\n/don't/.test(line);\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a division through a private member named after a control keyword',
-            poisoned:
-                'class Gauge {\n    #while(n) { return n; }\n    ratio() {\n        return this.#while(1) / require(specifier) / 2;\n    }\n}',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a load reached through a bound name beside a nested declaration of it',
-            poisoned: 'const load = require;\nfunction outer(s) { return s; }\nload(specifier);',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a load after an object literal divided in a return',
-            poisoned: 'function f() { return {} / require(specifier) / 2; }',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a regex brace in the argument list',
-            poisoned: "const specifier = 'yaml';\nrequire({ a: /}:/, b: specifier }['b']);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a regex bracket in an array binding pattern',
-            poisoned: "const specifier = 'yaml';\nrequire([/]:/, specifier]['1']);",
-            shape: 'require(...)',
-        },
-    ])('refuses $label as a computed load', async ({ poisoned, shape }) => {
-        expect(await snapshotRefusalFor(poisoned)).toContain(
-            `scripts/deliverPullRequest.ts loads a module through a computed ${shape} specifier, which the trusted snapshot cannot resolve`
-        );
-    });
-
-    /**
-     * The computed-load refusal must never fire when the first argument is a literal the snapshot can
-     * resolve, whatever follows it: a second options argument, an options object on `require.resolve`,
-     * an `as` cast, or a trailing comma all leave the specifier static, and `snapshotImportSpecifiers`
-     * already collects that literal. Refusing here would split one specifier across the two scanners —
-     * the graph check would reject a source the import scan declares resolved.
-     */
-    it.each([
-        {
-            label: 'a static dynamic import with a second argument',
-            source: "await import('./checked.ts', { with: { type: 'json' } });",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static require.resolve with an options object',
-            source: "require.resolve('./checked.ts', { paths: ['/tmp'] });",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with an as-expression',
-            source: "await import('./checked.ts' as string);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with as-const',
-            source: "await import('./checked.ts' as const);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a satisfies-expression',
-            source: "await import('./checked.ts' satisfies string);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a chained as-cast',
-            source: "await import('./checked.ts' as unknown as string);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a generic cast type',
-            source: "await import('./checked.ts' as Record<string, unknown>);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with as-const then satisfies a generic',
-            source: "await import('./checked.ts' as const satisfies Record<string, unknown>);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with an array cast type',
-            source: "await import('./checked.ts' as string[]);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a generic named cast type',
-            source: "await import('./checked.ts' as Foo<Bar>);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a function cast type',
-            source: "await import('./checked.ts' as (a: string) => void);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a tuple cast type',
-            source: "await import('./checked.ts' as [string]);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a union cast type',
-            source: "await import('./checked.ts' as A | B);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with an object cast type',
-            source: "await import('./checked.ts' as { x: number });",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import narrowed with a typeof cast type',
-            source: "await import('./checked.ts' as typeof Foo);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a parenthesised literal dynamic import',
-            source: "await import(('./checked.ts'));",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a parenthesised literal require',
-            source: "require(('./checked.ts'));",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a parenthesised literal createRequire specifier',
-            source: "import { createRequire } from 'node:module';\ncreateRequire(import.meta.url)(('./checked.ts'));",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import with a trailing comma',
-            source: "await import('./checked.ts',);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a require specifier narrowed with a leading angle-bracket assertion',
-            source: "require(<string>'./checked.ts');",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a dynamic import specifier narrowed with a leading angle-bracket assertion',
-            source: "await import(<string>'./checked.ts');",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a createRequire specifier narrowed with a leading angle-bracket assertion',
-            source: "createRequire(import.meta.url)(<string>'./checked.ts');",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a parenthesised literal require with a non-null assertion',
-            source: "require(('./checked.ts')!);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a literal require with a non-null assertion',
-            source: "require('./checked.ts'!);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a parenthesised literal require narrowed and non-null asserted',
-            source: "require(<string>('./checked.ts')!);",
-            specifier: './checked.ts',
-        },
-    ])('admits $label as a static specifier, never a computed load', ({ source, specifier }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual([]);
-        expect(snapshotImportSpecifiers(source)).toContain(specifier);
-    });
-
-    /**
-     * The erased wrappers above are admitted only around a literal specifier. The same wrappers on a
-     * computed operand — an angle-bracket assertion or non-null assertion applied to a variable — must
-     * stay refused, because the value is still computed.
-     */
-    it('keeps angle-bracket and non-null assertions on a computed operand refused', () => {
-        expect(snapshotComputedDynamicSpecifiers('require(<string>specifier)')).toEqual(['require(...)']);
-        expect(snapshotComputedDynamicSpecifiers('require(specifier!)')).toEqual(['require(...)']);
-        expect(snapshotComputedDynamicSpecifiers('await import(<string>specifier)')).toEqual(['import(...)']);
-        expect(snapshotComputedDynamicSpecifiers('createRequire(import.meta.url)(<string>specifier)')).toEqual([
-            'createRequire(...)(...)',
-        ]);
-    });
-
-    /**
-     * A comparison inside a cast type — `'./checked.ts' as string < 'y' ? … : …` — is a value
-     * comparison whose result selects the specifier, not a generic argument list. Read as a type, the
-     * `<` opens a generic level that never closes, swallowing the whole ternary and missing the
-     * computed load. The `<` is a type-argument opener only when its level closes before the cast
-     * ends; otherwise the cast ends at the `<` and the remainder is expression syntax again.
-     */
-    it.each([
-        {
-            label: 'a comparison inside a cast type selecting the import specifier',
-            source: "await import('./checked.ts' as string < 'y' ? './other.ts' : './checked.ts');",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a comparison inside a cast type selecting the require specifier',
-            source: "require('./checked.ts' as string < 'y' ? './other.ts' : './checked.ts');",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a comparison inside a cast type selecting the createRequire specifier',
-            source: "createRequire(import.meta.url)('./checked.ts' as string < 'y' ? './other.ts' : './checked.ts');",
-            shape: 'createRequire(...)(...)',
-        },
-    ])('refuses $label as a computed load', ({ source, shape }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual([shape]);
-    });
-
-    /**
-     * A value operator after a completed cast type is value syntax, not part of the erased type, so a
-     * specifier built from it is computed. Word operators (`&&`, `||`, `instanceof`, `in`) and a
-     * `+`/`-` directly before a digit all follow the type and must end the cast; otherwise the
-     * scanner swallows the operator and its right operand as type syntax and reports a static load
-     * the source never performs. The comparison case above ends the cast at the `<`; these end it at
-     * the operator itself.
-     */
-    it.each([
-        {
-            label: 'a word-and operator after a cast type building the require specifier',
-            source: "const loaded = require('./checked.ts' as string && './other.ts');",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a binary plus after a cast type building the require specifier',
-            source: "const loaded = require('./checked.ts' as string +2);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a word-or operator after a conditional cast type building the require specifier',
-            source: "const loaded = require('./checked.ts' as A extends string ? R : never || './other.ts');",
-            shape: 'require(...)',
-        },
-    ])('refuses $label as a computed load', ({ source, shape }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual([shape]);
-    });
-
-    /**
-     * A cast type may carry type-only syntax that a value operator would mimic: a conditional type
-     * (`A extends B ? C : D`, including nested conditional types and a function type's return type)
-     * whose `?` and `:` are type syntax once an `extends` precedes them at the same level, and a
-     * numeric literal type (`-1`) with a leading sign. These are erased at run time, so the specifier
-     * stays the literal and the cast is admitted rather than reported as a computed load. The
-     * value-ternary guard is the comparison case above: without `extends`, a `?` still ends the cast.
-     * Each case asserts both halves of admission — no computed shape and the literal still collected —
-     * so a scanner that stopped refusing the computed load without collecting the literal would fail.
-     */
-    it.each([
-        {
-            label: 'a static dynamic import cast to a conditional type',
-            source: "await import('./checked.ts' as A extends B ? C : D);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import cast to a function type returning a conditional type',
-            source: "await import('./checked.ts' as () => A extends B ? C : D);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import cast to a negative literal type',
-            source: "await import('./checked.ts' as -1);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import cast to a conditional type with a function-returning-conditional extends type',
-            source: "await import('./checked.ts' as A extends () => B extends C ? D : E ? F : G);",
-            specifier: './checked.ts',
-        },
-        {
-            label: 'a static dynamic import cast to a function type returning a conditional with a function-returning-conditional extends type',
-            source: "await import('./checked.ts' as () => A extends () => B extends C ? D : E ? F : G);",
-            specifier: './checked.ts',
-        },
-    ])('admits $label as a static specifier, never a computed load', ({ source, specifier }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual([]);
-        expect(snapshotImportSpecifiers(source)).toContain(specifier);
-    });
-
-    // Pins the unarmed `?` arm of `skipTypeExpression`: a top-level `?` with no armed `extends` is a
-    // value ternary, so the cast ends before it and the specifier is computed.
-    it('refuses a plain value ternary after a cast type as a computed load', () => {
-        expect(snapshotComputedDynamicSpecifiers("require('./checked.ts' as string ? './a.ts' : './b.ts')")).toEqual([
-            'require(...)',
-        ]);
-    });
-
-    // Pins the word-operator arm of `skipTypeExpression`: `instanceof` and `in` are never type
-    // syntax, so the cast ends before them and the specifier is computed.
-    it('refuses instanceof and in after a cast type as a computed load', () => {
-        expect(snapshotComputedDynamicSpecifiers("await import('./checked.ts' as string instanceof Foo)")).toEqual([
-            'import(...)',
-        ]);
-        expect(snapshotComputedDynamicSpecifiers("await import('./checked.ts' as string in obj)")).toEqual([
-            'import(...)',
-        ]);
-    });
-
-    // Pins the leading-sign arm of `skipTypeExpression`: a `-` before a digit is the sign of a
-    // numeric literal type only where a type atom begins; after a completed type it is a value
-    // operator, so the cast ends before it and the specifier is computed.
-    it('refuses a minus before a digit after a cast type as a computed load', () => {
-        expect(snapshotComputedDynamicSpecifiers("require('./checked.ts' as string -2)")).toEqual(['require(...)']);
-    });
-
-    // Pins the union/intersection and arrow resets of `skipTypeExpression`: `|`, `&`, and `=>` clear
-    // the type-atom marker, so the `-1` after either is the sign of a new numeric literal type and
-    // the cast stays a type, admitting the literal with its specifier still collected.
-    it('admits a cast whose union or arrow reset reopens a literal type, with the literal collected', () => {
-        expect(snapshotComputedDynamicSpecifiers("await import('./checked.ts' as A | -1)")).toEqual([]);
-        expect(snapshotImportSpecifiers("await import('./checked.ts' as A | -1)")).toContain('./checked.ts');
-        expect(snapshotComputedDynamicSpecifiers("await import('./checked.ts' as () => -1)")).toEqual([]);
-        expect(snapshotImportSpecifiers("await import('./checked.ts' as () => -1)")).toContain('./checked.ts');
-    });
-
-    /**
-     * A real call is admitted as a declaration when the rule reads the single token after the closing
-     * parenthesis instead of the enclosing construct. `flag ? require(spec) : undefined`,
-     * `case require(spec):`, `class X extends require(spec) {}`, and a statement-start call before an
-     * ASI block all close the parenthesis with `{` or `:` and are calls. The declaration-context rule
-     * reads the name's position — `function`, a method position, or a parameter position — and refuses
-     * them. The block case pins the statement-start form; a call inside a brace a statement block
-     * provably opens (`function load() { require(spec)\n{ run(); } }`) is refused by the same rule
-     * since #4835, while a brace after a `:` or an `=>` stays undecided there: a labeled block, an
-     * arrow body, and a type literal at an annotation or an arrow's return type all put a member
-     * behind it.
-     */
-    it.each([
-        {
-            label: 'a require call in a ternary consequent',
-            source: "const spec = './unchecked.ts';\nconst loaded = flag ? require(spec) : undefined;",
-        },
-        {
-            label: 'a require call in a switch case',
-            source: 'switch (mode) {\n  case require(spec):\n    break;\n}',
-        },
-        {
-            label: 'a require call in a class heritage clause',
-            source: 'class Loaded extends require(spec) {}',
-        },
-        {
-            label: 'a statement-start require call before an asi block',
-            source: 'require(spec)\n{ run(); }',
-        },
-        {
-            label: 'a require call after a line comment ending in a brace',
-            source: "const spec = './unchecked.ts';\nconst loaded = flag ? // {\nrequire(spec) : undefined;",
-        },
-        {
-            label: 'a require call after a line comment ending in a parenthesis',
-            source: "const spec = './unchecked.ts';\nconst loaded = flag ? // (\nrequire(spec) : undefined;",
-        },
-        {
-            label: 'a require call after a line comment ending in a comma',
-            source: "const spec = './unchecked.ts';\nconst loaded = flag ? // ,\nrequire(spec) : undefined;",
-        },
-    ])('refuses $label as a computed load', ({ source }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual(['require(...)']);
-    });
-
-    /**
-     * A dot-ending line comment and a spread's three dots are not member access, so a load behind
-     * either is still refused as computed: `isPrecededByDotAccess` walks back over whitespace and
-     * comments to decide whether `import`, `require`, or `createRequire` is a member call, and a `.`
-     * that ends a line comment or belongs to a `...` spread must not hide the load from the scan.
-     * Without the line-comment walk the comment's final `.` is read as the member-access dot; without
-     * the spread rule the third dot of `...` is.
-     */
-    it.each([
-        {
-            label: 'a require load after a dot-ending line comment',
-            source: "const specifier = './unchecked.ts';\n// Fall back to the plugin entry.\nrequire(specifier);",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a dynamic import after a dot-ending line comment',
-            source: "const specifier = './unchecked.ts';\n// Fall back to the plugin entry.\nimport(specifier);",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a createRequire load after a dot-ending line comment',
-            source: "import { createRequire } from 'node:module';\n// Fall back to the plugin entry.\ncreateRequire(import.meta.url)(specifier);",
-            shape: 'createRequire(...)(...)',
-        },
-        {
-            label: 'a require load spread into an array',
-            source: "const specifier = './unchecked.ts';\n[...require(specifier)];",
-            shape: 'require(...)',
-        },
-        {
-            label: 'a dynamic import spread into an array',
-            source: "const specifier = './unchecked.ts';\n[...import(specifier)];",
-            shape: 'import(...)',
-        },
-        {
-            label: 'a createRequire load spread into an array',
-            source: "import { createRequire } from 'node:module';\n[...createRequire(import.meta.url)(specifier)];",
-            shape: 'createRequire(...)(...)',
-        },
-    ])('refuses $label as a computed load', ({ source, shape }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual([shape]);
-    });
-
-    /**
-     * A `//` inside a regex literal is a character class, not a comment opener, so the line-comment
-     * walk must not read it as one. `const re = /[.//]/;` ends with a `;` whose preceding `.` belongs
-     * to the regex body; without skipping the regex the back-walk jumps over the `;` to that `.` and
-     * reads the following `require`, `import`, or `createRequire` as a member call, hiding the
-     * computed load.
-     */
-    it.each([
-        {
-            label: 'a require load after a regex literal whose body holds a dot and slashes',
-            source: 'const re = /[.//]/;\nrequire(specifier);',
-            shape: 'require(...)',
-        },
-        {
-            label: 'a dynamic import after a regex literal whose body holds a dot and slashes',
-            source: 'const re = /[.//]/;\nimport(specifier);',
-            shape: 'import(...)',
-        },
-        {
-            label: 'a createRequire load after a regex literal whose body holds a dot and slashes',
-            source: "import { createRequire } from 'node:module';\nconst re = /[.//]/;\ncreateRequire(import.meta.url)(specifier);",
-            shape: 'createRequire(...)(...)',
-        },
-    ])('refuses $label as a computed load', ({ source, shape }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual([shape]);
-    });
-
-    /**
-     * A parenthesized list whose first argument is a parameter list — `name: type`, `name?: type`,
-     * `...args: type`, or a destructuring pattern followed by a type — is a TypeScript declaration,
-     * never a call: no module specifier can take that shape, so it must not be read as a computed
-     * load. An object-literal argument (`require({ specifier })`) has no type annotation and stays a
-     * computed load. The scan decides by shape, not by one `identifier :` spelling, so optional,
-     * empty, rest, destructured, and comment-or-whitespace-separated parameter lists all pass.
-     */
-    it.each([
-        {
-            label: 'a require-typed object member',
-            source: 'type Sandbox = { require(specifier: string): unknown };',
-        },
-        {
-            label: 'a require-named call-signature parameter',
-            source: 'declare function load(require(specifier): unknown): void;',
-        },
-        {
-            label: 'a require-named ambient function declaration',
-            source: 'declare function require(moduleName: string): unknown;',
-        },
-        {
-            label: 'a require-named ambient declaration with an optional parameter',
-            source: 'declare function require(moduleName?: string): unknown;',
-        },
-        {
-            label: 'a require-named ambient declaration with no parameters',
-            source: 'declare function require(): unknown;',
-        },
-        {
-            label: 'a require-named ambient declaration with a rest parameter',
-            source: 'declare function require(...args: unknown[]): unknown;',
-        },
-        {
-            label: 'a require-named ambient declaration with a destructured parameter',
-            source: 'declare function require({ resolve }: { resolve: unknown }): unknown;',
-        },
-        {
-            label: 'a require-named parameter list with a comment before the type annotation',
-            source: 'declare function require(moduleName /* optional */ : string): unknown;',
-        },
-        {
-            label: 'a require-named function declaration with an untyped parameter',
-            source: 'function require(name) {}',
-        },
-        {
-            label: 'a require-named object method with a default-valued parameter',
-            source: "const o = { require(name = 'x') { return name; } }",
-        },
-        {
-            label: 'a require-named class method with an untyped parameter',
-            source: 'class C { require(name) {} }',
-        },
-        {
-            label: 'a require-named function declaration with a destructured parameter',
-            source: 'function require({ specifier }) { return specifier; }',
-        },
-        {
-            label: 'a require-named ambient overload with a typed parameter',
-            source: 'declare function require(name: string);',
-        },
-        {
-            label: 'a require-named ambient overload with an optional parameter',
-            source: 'declare function require(name?: string);',
-        },
-        {
-            label: 'a require-named static class method',
-            source: 'class ModuleLoader { static require(specifier: string) { return specifier; } }',
-        },
-        {
-            label: 'a require-named async class method',
-            source: 'class ModuleLoader { async require(specifier: string) { return specifier; } }',
-        },
-        {
-            label: 'a require-named public class method',
-            source: 'class ModuleLoader { public require(specifier: string) { return specifier; } }',
-        },
-        {
-            label: 'a require-named protected class method',
-            source: 'class ModuleLoader { protected require(specifier: string) { return specifier; } }',
-        },
-        {
-            label: 'a require-named class getter',
-            source: 'class ModuleLoader { get require() { return undefined; } }',
-        },
-        {
-            label: 'a require-named class setter',
-            source: 'class ModuleLoader { set require(value: string) {} }',
-        },
-        {
-            label: 'a require-named abstract class method',
-            source: 'abstract class ModuleLoader { abstract require(specifier: string): unknown; }',
-        },
-        {
-            label: 'a require-named generator class method',
-            source: 'class ModuleLoader { *require() { yield 1; } }',
-        },
-        {
-            label: 'a require-named async generator class method',
-            source: 'class ModuleLoader { async *require() { yield 1; } }',
-        },
-        {
-            label: 'a require-named generator function declaration',
-            source: 'function* require() { yield 1; }',
-        },
-        {
-            label: 'a require-named class method after a preceding class method',
-            source: 'class ModuleLoader { load() {} require(specifier: string) { return specifier; } }',
-        },
-        {
-            label: 'a require-named class method after a preceding class method with an untyped parameter',
-            source: 'class ModuleLoader { load() {} require(name) {} }',
-        },
-        {
-            label: 'a require-named interface member after a preceding property',
-            source: 'interface Loader { version: string; require(specifier: string): unknown }',
-        },
-        {
-            label: 'a require-named type-literal member after a preceding property',
-            source: 'type Loader = { version: string; require(specifier: string): unknown }',
-        },
-    ])('admits $label that names require without loading anything', ({ source }) => {
-        expect(snapshotComputedDynamicSpecifiers(source)).toEqual([]);
+    it('passes the TypeScript AST computed-specifier check across every trusted snapshot closure', () => {
+        const repositoryRoot = join(import.meta.dirname, '../..');
+        expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
     });
 
     /**
@@ -2743,6 +2028,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',
@@ -2750,8 +2036,7 @@ describe('package scripts and gitignore', () => {
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
-            'scripts/testInstructions.ts',
-            'scripts/testInstructionVocabulary.ts',
+            'scripts/testInstructionValidation.ts',
             ...stackSummarySources,
         ]);
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-trusted-package-'));

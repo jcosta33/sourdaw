@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { type WorkspaceState } from '#/modules/WorkspaceShell/models/WorkspaceState';
-import { workspaceStore } from '#/modules/WorkspaceShell/stores/workspaceStore';
-import { toggleDualView } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles';
+import { type WorkspaceState } from '../../../../models/WorkspaceState';
+import { workspaceStore } from '../../../../stores/workspaceStore';
+import { toggleDualView } from '../toggleDualView';
 
 const mocks = vi.hoisted(() => ({
     updateWorkspaceState: vi.fn<(...args: unknown[]) => void>(),

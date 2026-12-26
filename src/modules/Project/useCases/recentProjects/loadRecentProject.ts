@@ -5,6 +5,7 @@ import { projectDirectoryBinding } from '../../repositories/project/projectDirec
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
 import { writeProjectJson } from '../../repositories/project/writeProjectJson';
 import { projectStore } from '../../stores/projectStore';
+import { forgetPreviousProjectFolder } from '../projectPersistence/helpers/forgetPreviousProjectFolder';
 import { isHydratableProjectData } from '../projectPersistence/helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../projectPersistence/helpers/normalizeLegacyProjectData';
 import { replaceProjectData } from '../projectPersistence/helpers/replaceProjectData';
@@ -17,8 +18,7 @@ import { prepareProjectDirectoryRead } from '../projectPersistence/projectDirect
 
 import type { OutgoingProjectDisposition } from '../projectPersistence/helpers/resetCrdtProjectWithTransportStopped';
 
-const { bindProjectDirectoryRoot, clearLastProjectDirectoryBinding, loadProjectDirectoryBinding } =
-    projectDirectoryBinding;
+const { bindProjectDirectoryRoot, loadProjectDirectoryBinding } = projectDirectoryBinding;
 
 /**
  * Why a recent-project load ended the way it did. Callers must distinguish
@@ -196,7 +196,10 @@ export async function loadRecentProject(
     }
 
     if (result.status === 'committed') {
-        await clearLastProjectDirectoryBinding(data.meta.projectId);
+        await forgetPreviousProjectFolder(
+            data.meta.projectId,
+            'Project opened, but this browser could not update its startup folder.'
+        );
         return requireDurable && !result.durable ? 'failed' : 'committed';
     }
     if (result.status === 'failed') {

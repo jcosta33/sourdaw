@@ -31,7 +31,7 @@ const LOAD_TOKEN = 1;
 const ONSET_THRESHOLD = 1e-6;
 const wasmModule = new WebAssembly.Module(readFileSync(resolve('public/wasm/daw-dsp/daw_dsp_bg.wasm')));
 
-function loadNeutralBank(send: Deliver, layered: boolean): void {
+function loadNeutralBank(send: Deliver, layered: boolean, sampleFrames = SAMPLE_FRAMES): void {
     send({ type: 'beginSampleBank', bankKey: 'event-timing', instrumentId: 'marimba', loadToken: LOAD_TOKEN });
     let zones = [WIDE_ZONE];
     if (layered) {
@@ -46,7 +46,7 @@ function loadNeutralBank(send: Deliver, layered: boolean): void {
             type: 'beginSample',
             loadToken: LOAD_TOKEN,
             sampleId,
-            frameCount: SAMPLE_FRAMES,
+            frameCount: sampleFrames,
             channels: 1,
             sampleRate: SAMPLE_RATE,
         });
@@ -54,8 +54,9 @@ function loadNeutralBank(send: Deliver, layered: boolean): void {
             type: 'sampleChunk',
             loadToken: LOAD_TOKEN,
             sampleId,
+            floatOffset: 0,
             data: Float32Array.from(
-                { length: SAMPLE_FRAMES },
+                { length: sampleFrames },
                 (_, frame) => Math.cos(frame * (sampleId === 0 ? 0.05 : 0.17)) * 0.5
             ),
         });
@@ -73,7 +74,7 @@ function loadNeutralBank(send: Deliver, layered: boolean): void {
                     rrLen: 1,
                     loopMode: 'none',
                     loopStart: 0,
-                    loopEnd: SAMPLE_FRAMES,
+                    loopEnd: sampleFrames,
                     loopCrossfade: 0,
                     gainDb: 0,
                     attack: 0.005,
@@ -94,7 +95,10 @@ function loadNeutralBank(send: Deliver, layered: boolean): void {
     }
 }
 
-async function loadProcessor(layered = false): Promise<{ processor: LevainProcessorLike; send: Deliver }> {
+async function loadProcessor(
+    layered = false,
+    sampleFrames = SAMPLE_FRAMES
+): Promise<{ processor: LevainProcessorLike; send: Deliver }> {
     vi.resetModules();
     const { registry } = installWorkletGlobals<LevainProcessorLike>();
     await import('../levainProcessor');
@@ -109,7 +113,7 @@ async function loadProcessor(layered = false): Promise<{ processor: LevainProces
     }
     const send: Deliver = (data) => receive({ data });
     send({ type: 'init' });
-    loadNeutralBank(send, layered);
+    loadNeutralBank(send, layered, sampleFrames);
     expect(processor.port.postMessage).toHaveBeenCalledWith({ type: 'sampleBankLoaded', loadToken: LOAD_TOKEN });
     return { processor, send };
 }
@@ -415,6 +419,78 @@ describe('shipped LevainProcessor event timing', () => {
         expect(firstStereoDifferences(stock, held)).toEqual([releaseQuantumStart, releaseQuantumStart]);
         expect(firstStereoDifferences(stock, split)).toEqual([-1, -1]);
     });
+
+    it.each(['pedal-up-before-stop', 'pedal-up-after-replay'] as const)(
+        'keeps the replay sounding past the old sustain deadline and releases on note-off: %s',
+        async (order) => {
+            async function measure(
+                release: boolean,
+                clean = false
+            ): Promise<{ held: number[]; early: number[]; tail: number[] }> {
+                const { processor, send } = await loadProcessor(false, 8192);
+                const output = makeChannels(2, QUANTUM);
+                let frame = 0;
+                const block = (): number[] => {
+                    vi.stubGlobal('currentFrame', frame);
+                    expect(processor.process([], [output])).toBe(true);
+                    frame += QUANTUM;
+                    return output.map((channel) => {
+                        const meanSquare = channel.reduce((sum, value) => sum + value * value, 0) / QUANTUM;
+                        return Math.sqrt(meanSquare);
+                    });
+                };
+                const cc = (value: number): void => send({ type: 'cc', cc: 64, value, sampleFrame: frame });
+                vi.stubGlobal('currentFrame', frame);
+                if (!clean) {
+                    cc(127);
+                    send({ ...noteOn(frame), note: NOTE - 2 });
+                    send(noteOn(frame));
+                    block();
+                    send({ ...noteOff(frame), note: NOTE - 2 });
+                    send(noteOff(frame));
+                    block();
+                    if (order === 'pedal-up-before-stop') {
+                        cc(0);
+                        block();
+                    }
+                    send({ type: 'allNotesOff' });
+                }
+                send(noteOn(frame));
+                block();
+                if (!clean && order === 'pedal-up-after-replay') {
+                    cc(0);
+                }
+                for (let i = 0; i < 23; i++) {
+                    block();
+                }
+                const held = block();
+                if (release) {
+                    send(noteOff(frame));
+                }
+                for (let i = 0; i < 4; i++) {
+                    block();
+                }
+                const early = block();
+                for (let i = 0; i < 19; i++) {
+                    block();
+                }
+                return { held, early, tail: block() };
+            }
+
+            const released = await measure(true);
+            const control = await measure(false);
+            const clean = await measure(false, true);
+            for (let channel = 0; channel < 2; channel++) {
+                expect(clean.held[channel]!).toBeGreaterThan(0.01);
+                expect(released.held[channel]!).toBeGreaterThan(clean.held[channel]! * 0.75);
+                expect(control.held[channel]!).toBeGreaterThan(clean.held[channel]! * 0.75);
+                expect(released.early[channel]!).toBeGreaterThan(control.early[channel]! * 0.2);
+                expect(released.early[channel]!).toBeLessThan(control.early[channel]! * 0.8);
+                expect(control.tail[channel]!).toBeGreaterThan(0.01);
+                expect(released.tail[channel]!).toBeLessThan(control.tail[channel]! * 0.3);
+            }
+        }
+    );
 
     it('applies both releases at their own frames, including the final queued event', async () => {
         const firstReleaseFrame = 42;

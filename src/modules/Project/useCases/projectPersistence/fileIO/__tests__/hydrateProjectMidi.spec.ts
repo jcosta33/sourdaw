@@ -152,6 +152,33 @@ describe('hydrateProjectMidi', () => {
         ]);
     });
 
+    it('preserves noteStartOnly across save and reopen and omits it when absent or false', () => {
+        const withSwitchRows: MidiStoreState = {
+            ...midi,
+            pitchBendByClipId: {
+                'clip-1': [
+                    { id: 'sw-master', value: 0, beat: 2, channel: 0, noteStartOnly: true },
+                    { id: 'sw-ch2', value: -1024, beat: 2, channel: 2, channelScoped: true, noteStartOnly: true },
+                    { id: 'ordinary', value: 512, beat: 3, channel: 0, noteStartOnly: false },
+                ],
+            },
+        };
+
+        const saved = serializeProjectMidi(withSwitchRows);
+        const reopened = hydrateProjectMidi(saved);
+
+        expect(saved.pitchBendByClipId['clip-1']).toStrictEqual([
+            { beat: 2, value: 0, channel: 0, noteStartOnly: true },
+            { beat: 2, value: -1024, channel: 2, channelScoped: true, noteStartOnly: true },
+            { beat: 3, value: 512, channel: 0 },
+        ]);
+        expect(reopened.pitchBendByClipId['clip-1']).toStrictEqual([
+            { id: 'pb-clip-1-0', value: 0, beat: 2, channel: 0, noteStartOnly: true },
+            { id: 'pb-clip-1-1', value: -1024, beat: 2, channel: 2, channelScoped: true, noteStartOnly: true },
+            { id: 'pb-clip-1-2', value: 512, beat: 3, channel: 0 },
+        ]);
+    });
+
     it('opens a bend saved before bends were scoped as unscoped, bending the whole track as it did', () => {
         const reopened = hydrateProjectMidi({
             notesByClipId: {},

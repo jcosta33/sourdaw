@@ -23,6 +23,7 @@ import {
     selectActivePendingsOnAbsentHydrate,
     settleSupersededPendingsOnAbsentHydrate,
 } from './partitionAbsentSlotPendings';
+import { canonicalProjectionKey, projectionPreservesRawValue } from './projectionPreservesRawValue';
 import {
     isSupersededUnscopedPending,
     rebaseAdapterPendingWrites,
@@ -31,6 +32,7 @@ import {
     type RebaseAuthoritySnapshot,
 } from './rebaseAdapterPendingWrites';
 import { type CrdtEntityIdentityByField, type CrdtSlotPresence, reconcileCrdtSlot } from './reconcileCrdtSlot';
+import { canUseSameHeadsStorageFastPath, createSameHeadsBaselineTracker } from './reconcileSameHeadsSlot';
 import { runMetadataMutation, type MetadataMutation } from './runMetadataMutation';
 import { type AutomergeStorageRebasePendingInput, type StorageAdapter, type StorageHydrateOptions } from './types';
 
@@ -203,6 +205,8 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     resolveConflicts?: (values: readonly TData[]) => TData;
     /** Reconcile raw concurrent CRDT values before domain decoding when tombstones or schema metadata matter. */
     resolveCrdtConflicts?: (values: readonly unknown[]) => TData;
+    /** Read raw concurrent CRDT values for a slot (e.g. when conflicts live nested under sub-keys). */
+    readRawCrdtValues?: (document: AutomergeStorageReadableDoc, key: string) => readonly unknown[] | undefined;
     /**
      * Mutate a CRDT slot in place so domain entities retain causal identity.
      * Overrides the default in-place reconciliation entirely; a store supplies
@@ -392,8 +396,10 @@ type PendingAutomergeStorageWrite = {
 
 type ClaimedAutomergeStorageWrite = Omit<PendingAutomergeStorageWrite, 'claim'> & {
     readonly didCommit: () => void;
+    readonly didCommitSameHeads?: () => boolean;
     readonly didConflict: () => void;
     readonly isCurrent: () => boolean;
+    readonly markSameHeadsCommit?: () => void;
     readonly prepare: () => PendingWritePreparation;
     readonly releaseClaim: () => void;
 };
@@ -580,60 +586,8 @@ function getInboundSanitizerKey(docId: string, key: string): string {
     return `${docId}\u0000${key}`;
 }
 
-/**
- * Whether `projected` still contains everything the raw slot held.
- *
- * Array containment is order-insensitive: inbound sanitizers legitimately
- * normalize row order (the automation sanitizer sorts each lane's points by
- * beat on entry, since `AutomationPoint` carries no id and the CRDT
- * reconciler whole-array-replaces such rows), and order is not content — the
- * detector's contract is content loss, not positional drift. Every raw item
- * must still be contained by a DISTINCT projected item, so a raw duplicate
- * with no second projected counterpart is a loss; extras in `projected` never
- * are.
- */
-function projectionPreservesRawValue(raw: unknown, projected: unknown): boolean {
-    if (Object.is(raw, projected)) {
-        return true;
-    }
-    if (Array.isArray(raw)) {
-        return (
-            Array.isArray(projected) &&
-            projected.length >= raw.length &&
-            projectionContainsDistinctItems(raw, projected)
-        );
-    }
-    if (typeof raw !== 'object' || raw === null || typeof projected !== 'object' || projected === null) {
-        return false;
-    }
-    const projectedRecord = projected as Readonly<Record<string, unknown>>;
-    return Object.entries(raw).every(
-        ([key, value]) =>
-            Object.hasOwn(projectedRecord, key) && projectionPreservesRawValue(value, projectedRecord[key])
-    );
-}
-
 function isScalar(value: unknown): boolean {
     return typeof value !== 'object' || value === null;
-}
-
-/**
- * Deterministic identity for the exact-content pre-pass: a recursively
- * key-sorted serialization, so equal content lands in one bucket regardless
- * of key order. Cost is linear in the value's size.
- */
-function canonicalProjectionKey(value: unknown): string {
-    if (typeof value !== 'object' || value === null) {
-        return JSON.stringify(value) ?? 'undefined';
-    }
-    if (Array.isArray(value)) {
-        return `[${value.map(canonicalProjectionKey).join(',')}]`;
-    }
-    const record = value as Readonly<Record<string, unknown>>;
-    return `{${Object.keys(record)
-        .toSorted()
-        .map((key) => `${JSON.stringify(key)}:${canonicalProjectionKey(record[key])}`)
-        .join(',')}}`;
 }
 
 function sameDurableValue(left: unknown, right: unknown): boolean {
@@ -641,114 +595,6 @@ function sameDurableValue(left: unknown, right: unknown): boolean {
         return Object.is(left, right);
     }
     return canonicalProjectionKey(left) === canonicalProjectionKey(right);
-}
-
-/**
- * Containment of every raw item in a DISTINCT projected item, decided exactly.
- *
- * The check recurs synchronously on every document-origin projection (sync,
- * load, merge, branch switch), and sanitized output is quarantined rather
- * than written back, so the raw slot never converges to projected order —
- * the cost is paid again on every projection. Two passes shape it:
- *
- * The exact pre-pass claims without probing: projected items are bucketed by
- * canonical key and each raw item consumes one bucketed twin. Serialization
- * is linear in serialized content, so a slot whose rows the sanitizer
- * rebuilds into canonical twins of the raw rows pays a small multiple of one
- * positional walk, however many rows it holds — automation points, trim
- * points, ghost points routinely hold thousands. Only the containment
- * predicate decides the contract, so a claimed twin is one the predicate
- * confirms; serialization alone can collide (NaN and null both serialize as
- * `null`). A confirmed twin is deep-equal content, and containment is
- * transitive, so claiming it never turns a matchable remainder unmatchable.
- *
- * The ambiguous residue — raw items with no twin left — runs a complete
- * matching against the unclaimed projected items. Greedy first-fit is not
- * enough there: a narrow raw item can waste the only projected item wide
- * enough for a later one even though a distinct assignment exists. The
- * matching's cost rides on residue size times pool size times probe cost,
- * and each probe is linear in row size. Dropping or adding a key preserves
- * containment but changes the canonical key, so a row-rebuilding sanitizer
- * sends every deviant row to the residue — and a document whose row shapes
- * drifted across builds can send all of them, degrading the pass toward the
- * product of both array lengths. Canonical sort-and-compare of whole arrays
- * would also be too strict: per-item containment tolerates keys `projected`
- * gained.
- */
-function projectionContainsDistinctItems(raw: readonly unknown[], projected: readonly unknown[]): boolean {
-    const unclaimedTwinsByKey = new Map<string, unknown[]>();
-    for (const item of projected) {
-        const key = canonicalProjectionKey(item);
-        const twins = unclaimedTwinsByKey.get(key);
-        if (twins) {
-            twins.push(item);
-        } else {
-            unclaimedTwinsByKey.set(key, [item]);
-        }
-    }
-    const ambiguousRaw: unknown[] = [];
-    for (const item of raw) {
-        const twins = unclaimedTwinsByKey.get(canonicalProjectionKey(item));
-        // Bucket occupancy, not the popped value, decides whether a twin
-        // exists: `undefined` is a representable value and must be claimable.
-        if (twins !== undefined && twins.length > 0) {
-            const twin = twins.pop();
-            if (projectionPreservesRawValue(item, twin)) {
-                continue;
-            }
-            twins.push(twin);
-        }
-        ambiguousRaw.push(item);
-    }
-    if (ambiguousRaw.length === 0) {
-        return true;
-    }
-    return projectionMatchesAmbiguousItems(ambiguousRaw, [...unclaimedTwinsByKey.values()].flat());
-}
-
-/**
- * Identity sentinel for a projected slot no raw item has claimed. `undefined`
- * cannot serve: it is a representable value in `unknown[]`, and a matched raw
- * row of `undefined` would read the slot as free again.
- */
-const unclaimedProjectedSlot = Symbol('unclaimedProjectedSlot');
-
-/**
- * Complete bipartite matching over the containment relation between the
- * ambiguous raw items and the projected items the exact pre-pass left
- * unclaimed, via Kuhn's augmenting paths: every ambiguous raw item is
- * matched to a distinct unclaimed projected item that recursively contains
- * it, or the set is reported unmatchable.
- */
-function projectionMatchesAmbiguousItems(
-    ambiguousRaw: readonly unknown[],
-    unclaimedProjected: readonly unknown[]
-): boolean {
-    const matchedRawByProjected: unknown[] = Array.from(
-        { length: unclaimedProjected.length },
-        () => unclaimedProjectedSlot
-    );
-    const tryMatch = (item: unknown, visited: Uint8Array): boolean => {
-        for (let candidateIndex = 0; candidateIndex < unclaimedProjected.length; candidateIndex += 1) {
-            if (visited[candidateIndex] === 1) {
-                continue;
-            }
-            if (!projectionPreservesRawValue(item, unclaimedProjected[candidateIndex])) {
-                continue;
-            }
-            // Only a candidate the probe accepted is visited: a rejected
-            // candidate is no edge for this item, and marking it would block
-            // a free candidate an outer item still has an edge to.
-            visited[candidateIndex] = 1;
-            const owner = matchedRawByProjected[candidateIndex];
-            if (owner === unclaimedProjectedSlot || tryMatch(owner, visited)) {
-                matchedRawByProjected[candidateIndex] = item;
-                return true;
-            }
-        }
-        return false;
-    };
-    return ambiguousRaw.every((item) => tryMatch(item, new Uint8Array(unclaimedProjected.length)));
 }
 
 /**
@@ -1641,6 +1487,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
          * below, so the two always describe the same moment.
          */
         baseDocumentPresence: CrdtSlotPresence | undefined;
+        baseDocumentHeads: readonly string[] | null;
         baseValue: TData | null;
         /**
          * Whether the base fails to describe the document this write will
@@ -1677,8 +1524,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     let committedCacheRevision = 0;
     let absencePresentation: 'null' | 'default' = 'null';
     let committedSlotPresent = false;
+    const sameHeads = createSameHeadsBaselineTracker(canUseSameHeadsStorageFastPath(options));
     let projectionGeneration = 0;
     let acceptedAuthorityEpoch = 0;
+    type InFlightCommittedLocal = {
+        readonly execution: ClaimedAutomergeStorageWrite;
+        readonly pending: AdapterPendingWrite;
+        readonly generation: number;
+        readonly projectionEpoch: number;
+    };
+    let inFlightCommittedLocal: InFlightCommittedLocal | null = null;
     let inboundProjector:
         ((input: { value: TData | null; purpose: 'baseline' | 'visible' }) => TData | null) | undefined;
     const previewIdentity = Object.freeze({});
@@ -1690,18 +1545,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             // projection while the declared-head CRDT value is being decoded.
             context.values.set(previewIdentity, cachedValue);
             const document = context.documents.get(docId);
-            const rawValue = document?.[key];
+            const rawValues = document ? readRawDocumentValues(document) : undefined;
             let initialValue: TData | null = null;
-            if (rawValue !== undefined) {
-                let rawValues: readonly unknown[] = [rawValue];
-                if (document && (resolveConflicts || resolveCrdtConflicts)) {
-                    const conflicts = getConflicts(document, key);
-                    if (conflicts) {
-                        rawValues = Object.entries(conflicts)
-                            .sort(([leftActor], [rightActor]) => leftActor.localeCompare(rightActor))
-                            .map(([, conflictValue]) => conflictValue);
-                    }
-                }
+            if (rawValues !== undefined) {
                 const clonedValues = clonePreviewValue(rawValues);
                 const normalizedValues = fromCrdt
                     ? clonedValues.map((value) => fromCrdt(value as TData))
@@ -1831,6 +1677,56 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const captureBaseDocumentPresence = (): CrdtSlotPresence | undefined =>
         captureCrdtSlotPresence(getAutomergeStoragePort()?.getDoc(docId), key, toDocSafe);
 
+    const captureDocHeadsSnapshot = (): readonly string[] | null =>
+        sameHeads.captureHeads(() => getAutomergeStoragePort()?.getDocHeads?.(docId));
+
+    const narrowToCrdt = (candidate: TData | null): Partial<TData> | null =>
+        candidate !== null && toCrdt ? toCrdt(candidate) : candidate;
+
+    const reconcileSlot = (
+        doc: AutomergeStorageMutableDoc,
+        baseValue: unknown,
+        value: unknown,
+        documentPresence?: CrdtSlotPresence
+    ): void =>
+        reconcileCrdtSlot({
+            doc,
+            key,
+            baseValue,
+            value: toDocSafe(value),
+            identityByField: crdtEntityIdentity,
+            documentPresence,
+            trustedJsonDesiredAndPresence: documentPresence !== undefined,
+        });
+
+    const runMetadataSlotMutation = (args: {
+        handler: NonNullable<typeof mutateCrdtWithMetadata>;
+        doc: AutomergeStorageMutableDoc;
+        crdtValue: Partial<TData> | null;
+        crdtBaseValue: Partial<TData> | null;
+        metadata: TWriteMetadata | null;
+        baseDocumentPresence?: CrdtSlotPresence;
+    }): void =>
+        runMetadataMutation(
+            args.handler,
+            () => decodeDocumentValue(args.doc) ?? null,
+            () => ({
+                doc: args.doc,
+                key,
+                baseValue: args.crdtBaseValue,
+                value: args.crdtValue === null ? null : toDocSafe(args.crdtValue as TData),
+                metadata: args.metadata,
+                reconcile: (nextValue, nextBaseValue) => {
+                    const nextCrdtValue = narrowToCrdt(nextValue);
+                    if (nextCrdtValue === null) {
+                        delete args.doc[key];
+                        return;
+                    }
+                    reconcileSlot(args.doc, nextBaseValue, nextCrdtValue, args.baseDocumentPresence);
+                },
+            })
+        );
+
     const createMutation = (
         value: TData | null,
         baseValue: TData | null,
@@ -1838,22 +1734,19 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         snapshotTransaction?: object,
         execution?: ClaimedAutomergeStorageWrite,
         metadata: TWriteMetadata | null = null,
-        baseDocumentPresence?: CrdtSlotPresence
+        baseDocumentPresence?: CrdtSlotPresence,
+        baseDocumentHeads: readonly string[] | null = null,
+        flushBaseUnknown = false
     ): AutomergeStorageMutationInput | null => {
         const port = getAutomergeStoragePort();
-        if (!port) {
+        if (!port || !port.hasDoc(docId)) {
             return null;
         }
-
-        if (!port.hasDoc(docId)) {
-            return null;
-        }
-
-        const crdtValue = value !== null && toCrdt ? toCrdt(value) : value;
+        const crdtValue = narrowToCrdt(value);
         // The base is narrowed the same way the value is, so the two describe
         // the same fields and a deletion can be told from a field this writer
         // never carried.
-        const crdtBaseValue = baseValue !== null && toCrdt ? toCrdt(baseValue) : baseValue;
+        const crdtBaseValue = narrowToCrdt(baseValue);
 
         return {
             docId,
@@ -1861,32 +1754,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             changeFn: (doc) => {
                 validateBeforeMutation?.({ doc, key, metadata });
                 if (mutateCrdtWithMetadata) {
-                    runMetadataMutation(
-                        mutateCrdtWithMetadata,
-                        () => decodeDocumentValue(doc) ?? null,
-                        () => ({
-                            doc,
-                            key,
-                            baseValue: crdtBaseValue,
-                            value: crdtValue === null ? null : toDocSafe(crdtValue as TData),
-                            metadata,
-                            reconcile: (nextValue, nextBaseValue) => {
-                                const nextCrdtValue = nextValue !== null && toCrdt ? toCrdt(nextValue) : nextValue;
-                                if (nextCrdtValue === null) {
-                                    delete doc[key];
-                                    return;
-                                }
-                                reconcileCrdtSlot({
-                                    doc,
-                                    key,
-                                    baseValue: nextBaseValue,
-                                    value: toDocSafe(nextCrdtValue),
-                                    identityByField: crdtEntityIdentity,
-                                    documentPresence: baseDocumentPresence,
-                                });
-                            },
-                        })
-                    );
+                    const args = { handler: mutateCrdtWithMetadata, doc, crdtValue, crdtBaseValue, metadata };
+                    runMetadataSlotMutation({ ...args, baseDocumentPresence });
                     return;
                 }
                 if (crdtValue === null) {
@@ -1894,22 +1763,31 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     return;
                 }
                 if (mutateCrdt) {
-                    mutateCrdt({
-                        doc,
-                        key,
-                        baseValue: crdtBaseValue,
-                        value: toDocSafe(crdtValue as TData),
-                    });
+                    mutateCrdt({ doc, key, baseValue: crdtBaseValue, value: toDocSafe(crdtValue as TData) });
                     return;
                 }
-                reconcileCrdtSlot({
-                    doc,
-                    key,
-                    baseValue: crdtBaseValue,
-                    value: toDocSafe(crdtValue),
-                    identityByField: crdtEntityIdentity,
-                    documentPresence: baseDocumentPresence,
-                });
+                if (
+                    execution &&
+                    sameHeads.canReconcile({
+                        inPreview: activeAutomergeStoragePreview !== null,
+                        scoped: execution.scoped,
+                        hasObservedDocumentAuthority,
+                        committedCacheIsDeferred,
+                        committedSlotPresent,
+                        flushBaseUnknown,
+                        key,
+                        doc,
+                        value,
+                        baseValue,
+                        baseMatchesCommitted: baseValue === committedCacheValue,
+                        baseDocumentHeads,
+                        currentHeads: port.getDocHeads?.(docId),
+                    })
+                ) {
+                    execution.markSameHeadsCommit?.();
+                    return;
+                }
+                reconcileSlot(doc, crdtBaseValue, crdtValue, baseDocumentPresence);
             },
             message,
             snapshotTransaction,
@@ -1924,6 +1802,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const readRawDocumentValues = (document: AutomergeStorageReadableDoc): readonly unknown[] | undefined => {
+        if (options?.readRawCrdtValues) {
+            return options.readRawCrdtValues(document, key);
+        }
         const rawValue = document[key];
         if (rawValue === undefined) {
             return undefined;
@@ -2017,12 +1898,30 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         };
     };
 
+    const authoredBaseDocumentHeads = (frozen: {
+        authoredWithDocumentAuthority: boolean;
+        baseDocumentHeads: readonly string[] | null;
+    }): readonly string[] | null => {
+        if (!frozen.authoredWithDocumentAuthority) {
+            return null;
+        }
+        return frozen.baseDocumentHeads;
+    };
+
     const preparePendingWrite = (
         pending: AdapterPendingWrite,
         execution: ClaimedAutomergeStorageWrite,
         frozen: Pick<
             AdapterPendingWrite,
-            'baseDocumentPresence' | 'baseValue' | 'message' | 'metadata' | 'revision' | 'value'
+            | 'authoredWithDocumentAuthority'
+            | 'baseDocumentHeads'
+            | 'baseDocumentPresence'
+            | 'baseValue'
+            | 'flushBaseUnknown'
+            | 'message'
+            | 'metadata'
+            | 'revision'
+            | 'value'
         >
     ): PendingWritePreparation => {
         if (pendingWritesByOwner.get(pending.write.commitOwner) !== pending || pending.claimedExecution !== execution) {
@@ -2078,7 +1977,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             pending.write.snapshotTransaction,
             execution,
             frozen.metadata,
-            frozen.baseDocumentPresence
+            frozen.baseDocumentPresence,
+            authoredBaseDocumentHeads(frozen),
+            frozen.flushBaseUnknown
         );
         if (!mutation) {
             return { status: 'defer' };
@@ -2172,6 +2073,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         committedCacheValue = pending.value;
         committedCacheIsDeferred = true;
         committedAuthorityDocument = undefined;
+        sameHeads.clear();
         committedCacheRevision = pending.revision;
         forgetLastHydratedDocument();
     };
@@ -2227,6 +2129,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (visiblePending) {
             visiblePending.value = value;
         } else {
+            if (!Object.is(committedCacheValue, value)) {
+                sameHeads.clear();
+            }
             committedCacheValue = value;
             absencePresentation = value === null ? 'null' : 'default';
         }
@@ -2393,6 +2298,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         hasObservedDocumentAuthority = true;
         committedCacheValue = projected;
         committedAuthorityDocument = document;
+        sameHeads.clear();
         committedCacheIsDeferred = false;
         committedSlotPresent = slotPresent;
         if (slotPresent) {
@@ -2400,6 +2306,18 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
         forgetLastHydratedDocument();
         acceptedAuthorityEpoch += 1;
+    };
+
+    const resolveConflictLocalRuntimeSource = (): TData | null => {
+        if (
+            inFlightCommittedLocal !== null &&
+            inFlightCommittedLocal.execution.isCurrent() &&
+            inFlightCommittedLocal.generation === projectionGeneration &&
+            inFlightCommittedLocal.projectionEpoch === acceptedAuthorityEpoch
+        ) {
+            return inFlightCommittedLocal.pending.value;
+        }
+        return committedCacheValue;
     };
 
     const recordWriteConflictAuthority = (pending: AdapterPendingWrite, claimRevision: number): void => {
@@ -2431,8 +2349,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!isCurrentProjection()) {
             return;
         }
-        if (preserveLocalRuntimeStateOnRecompute && projected !== null && committedCacheValue !== null) {
-            projected = keepLocalRuntimeState(projected, committedCacheValue, { keepLocalRuntimeState: true });
+        const conflictLocalSource = resolveConflictLocalRuntimeSource();
+        if (preserveLocalRuntimeStateOnRecompute && projected !== null && conflictLocalSource !== null) {
+            projected = keepLocalRuntimeState(projected, conflictLocalSource, { keepLocalRuntimeState: true });
         }
         if (!isCurrentProjection()) {
             return;
@@ -2458,11 +2377,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         });
     };
 
-    const recordCommittedWrite = (pending: AdapterPendingWrite, claimRevision: number): void => {
-        const execution = pending.claimedExecution;
-        if (!execution || !execution.isCurrent()) {
-            return;
-        }
+    const recordCurrentCommittedWrite = (
+        pending: AdapterPendingWrite,
+        claimRevision: number,
+        committedValue: TData | null,
+        execution: ClaimedAutomergeStorageWrite
+    ): void => {
         const projectionEpoch = acceptedAuthorityEpoch;
         const generation = projectionGeneration;
         const isCurrentProjection = (): boolean =>
@@ -2475,8 +2395,36 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             settleStaleCommittedWrite(pending, claimRevision);
             return;
         }
+        const documentHeads = captureDocHeadsSnapshot();
         committedSetRevision = Math.max(committedSetRevision, claimRevision);
         releaseUnclaimedSupersededPendings(committedSetRevision);
+
+        if (
+            execution.didCommitSameHeads?.() &&
+            sameHeads.enabled &&
+            pending.revision === claimRevision &&
+            pending.revision === cachedRevision &&
+            Object.is(pending.value, committedValue) &&
+            pendingWritesByOwner.size === 1 &&
+            pendingWritesByOwner.get(pending.write.commitOwner) === pending
+        ) {
+            const guardedSameHeads = guardInboundValue(committedValue, 'visible');
+            if (!isCurrentProjection()) {
+                settleStaleCommittedWrite(pending, claimRevision);
+                return;
+            }
+            if (Object.is(guardedSameHeads, committedValue) && releasePendingWrite(pending)) {
+                const visibleBefore = cachedValue;
+                committedCacheRevision = Math.max(committedCacheRevision, claimRevision);
+                committedSetRevision = Math.max(committedSetRevision, claimRevision);
+                releaseUnclaimedSupersededPendings(committedSetRevision);
+                const headsUnchanged = sameHeads.matchesHeads(documentHeads, captureDocHeadsSnapshot());
+                acceptAuthorityBaseline(document, guardedSameHeads, true);
+                sameHeads.recordBaseline(headsUnchanged ? documentHeads : null, headsUnchanged);
+                recomputeAndNotify(visibleBefore);
+                return;
+            }
+        }
 
         const decoded = decodeDocumentValue(document);
         if (!isCurrentProjection()) {
@@ -2517,6 +2465,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         committedSetRevision = Math.max(committedSetRevision, claimRevision);
         releaseUnclaimedSupersededPendings(committedSetRevision);
         acceptAuthorityBaseline(document, projected, decoded !== undefined);
+        sameHeads.acceptDecoded({
+            document,
+            key,
+            headsBefore: documentHeads,
+            currentHeads: captureDocHeadsSnapshot() ?? undefined,
+            decodedPresent: decoded !== undefined,
+            matchesDecoded: Object.is(projected, decoded),
+        });
         const authorityEpoch = acceptedAuthorityEpoch;
         const isCurrentAuthority = (): boolean =>
             projectionGeneration === generation && acceptedAuthorityEpoch === authorityEpoch;
@@ -2532,6 +2488,29 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return;
         }
         recomputeAndNotify(visibleBefore);
+    };
+
+    const recordCommittedWrite = (
+        pending: AdapterPendingWrite,
+        claimRevision: number,
+        committedValue: TData | null
+    ): void => {
+        const execution = pending.claimedExecution;
+        if (!execution || !execution.isCurrent()) {
+            return;
+        }
+        const previousInFlightCommittedLocal = inFlightCommittedLocal;
+        inFlightCommittedLocal = {
+            execution,
+            pending,
+            generation: projectionGeneration,
+            projectionEpoch: acceptedAuthorityEpoch,
+        };
+        try {
+            recordCurrentCommittedWrite(pending, claimRevision, committedValue, execution);
+        } finally {
+            inFlightCommittedLocal = previousInFlightCommittedLocal;
+        }
     };
 
     const createPendingWrite = (
@@ -2568,27 +2547,35 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     return null;
                 }
                 const frozen = {
+                    authoredWithDocumentAuthority: current.authoredWithDocumentAuthority,
+                    baseDocumentHeads: current.baseDocumentHeads,
                     baseDocumentPresence: current.baseDocumentPresence,
                     // A pending whose base no longer describes the target
                     // document flushes as a full-value write: null here means
                     // "every field is this writer's delta", never "the writer
                     // saw an empty document".
                     baseValue: current.flushBaseUnknown ? null : current.baseValue,
+                    flushBaseUnknown: current.flushBaseUnknown,
                     message: current.message,
                     metadata: current.metadata === null ? null : metadataJournal.freeze(current.metadata),
                     revision: current.revision,
                     value: current.value,
                 };
+                let committedSameHeads = false;
                 const execution: ClaimedAutomergeStorageWrite = {
                     abort: () => abortPendingWrite(current),
                     commitOwner: context.commitOwner,
-                    didCommit: () => recordCommittedWrite(current, frozen.revision),
+                    didCommit: () => recordCommittedWrite(current, frozen.revision, frozen.value),
+                    didCommitSameHeads: () => committedSameHeads,
                     didConflict: () => recordWriteConflictAuthority(current, frozen.revision),
                     didDefer: () => deferPendingWrite(current),
                     docId,
                     isCurrent: () =>
                         pendingWritesByOwner.get(current.write.commitOwner) === current &&
                         current.claimedExecution === execution,
+                    markSameHeadsCommit: () => {
+                        committedSameHeads = true;
+                    },
                     prepare: () => preparePendingWrite(current, execution, frozen),
                     releaseClaim: () => {
                         if (current.claimedExecution === execution) {
@@ -2614,6 +2601,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         };
         pending = {
             authoredWithDocumentAuthority: hasObservedDocumentAuthority,
+            baseDocumentHeads: captureDocHeadsSnapshot(),
             baseDocumentPresence: captureBaseDocumentPresence(),
             baseValue: cachedValue,
             // A base derived from a retained deferred baseline describes no
@@ -2806,6 +2794,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         hasObservedDocumentAuthority = true;
         committedCacheValue = defaultValue;
         committedAuthorityDocument = undefined;
+        sameHeads.clear();
         committedCacheIsDeferred = false;
         committedSlotPresent = false;
         committedCacheRevision = ++nextRevision;
@@ -2862,6 +2851,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 writeMetadata ||
                 resolveConflicts ||
                 resolveCrdtConflicts ||
+                options?.readRawCrdtValues ||
                 rebasePending ||
                 isLocalRuntimeStateUpdate ||
                 projectCommittedLocalState ||
@@ -3122,6 +3112,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             ) {
                 return;
             }
+            if (!Object.is(committedCacheValue, guardedBaseline)) {
+                sameHeads.clear();
+            }
             committedCacheValue = guardedBaseline;
         },
 
@@ -3197,6 +3190,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
          * here — give a new sanitizer the accept path and keep it that way.
          */
         setProjected(value: TData | null): void {
+            if (activeAutomergeStoragePreview) {
+                activeAutomergeStoragePreview.values.set(previewIdentity, clonePreviewValue(value));
+                return;
+            }
             projectCachedValue(value, true);
         },
 
@@ -3288,6 +3285,15 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 }
                 committedCacheValue = acceptedValue;
                 committedAuthorityDocument = doc;
+                const rawSnapshot = sameHeads.captureHeads(() => heads);
+                sameHeads.acceptDecoded({
+                    document: doc,
+                    key,
+                    headsBefore: rawSnapshot,
+                    currentHeads: rawSnapshot ?? undefined,
+                    decodedPresent: true,
+                    matchesDecoded: rawValues.length === 1 && Object.is(acceptedValue, crdtData),
+                });
                 committedCacheIsDeferred = false;
                 committedSlotPresent = true;
                 committedCacheRevision = authorityRevision;
@@ -3363,6 +3369,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 const visibleUnchanged =
                     activePendings.length === 0 && visibleBeforeJson === JSON.stringify(missingValue);
                 committedAuthorityDocument = doc;
+                sameHeads.clear();
                 committedCacheIsDeferred = false;
                 committedSlotPresent = false;
                 forgetLastHydratedDocument();
@@ -3396,6 +3403,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
             if (isCurrentProjection()) {
                 committedSlotPresent = false;
+                sameHeads.clear();
                 if (committedCacheValue === null) {
                     committedCacheIsDeferred = false;
                     committedAuthorityDocument = doc;

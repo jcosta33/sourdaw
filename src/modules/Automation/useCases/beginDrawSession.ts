@@ -3,17 +3,18 @@ import { automationStore } from '../stores/automationStore';
 import { automationDrawModeState } from './automationDrawMode';
 
 /**
- * Begin a draw-mode painting session.
+ * Begin a draw-mode painting session. Returns false when the lane is missing
+ * or follows another automation lane.
  */
-export function beginDrawSession(laneId: string, gridResolution: number, constrainHorizontal: boolean): void {
+export function beginDrawSession(laneId: string, gridResolution: number, constrainHorizontal: boolean): boolean {
     const state = automationStore.value;
     if (!state) {
-        return;
+        return false;
     }
 
     const lane = state.lanes.find((candidateLane) => candidateLane.id === laneId);
-    if (!lane) {
-        return;
+    if (!lane || Boolean(lane.linkedLaneId)) {
+        return false;
     }
 
     automationDrawModeState.activeSession = {
@@ -26,4 +27,5 @@ export function beginDrawSession(laneId: string, gridResolution: number, constra
         pendingState: null,
         rafId: null,
     };
+    return true;
 }

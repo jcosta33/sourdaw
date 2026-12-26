@@ -1,9 +1,6 @@
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
-
 import { readVibeRunCandidates } from './readVibeRunCandidates';
-import { withBriefRoleContext } from './withBriefRoleContext';
 
 /**
  * How many batches the authored recipes would plan for these characters on this project, before
@@ -13,6 +10,5 @@ import { withBriefRoleContext } from './withBriefRoleContext';
 export function countVibeRunCandidateBatches(
     input: Parameters<typeof readVibeRunCandidates>[0] & { prompt: string }
 ): number {
-    const protections = readExplicitProtections(input.prompt, withBriefRoleContext(input.context, input.brief));
-    return readVibeRunCandidates(input, getMixRecipeCatalog(), protections.protectedTrackIds).plan.batches.length;
+    return readVibeRunCandidates(input, getMixRecipeCatalog(), []).plan.batches.length;
 }
