@@ -144,10 +144,11 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 name: element.getAttribute('aria-label') ?? element.textContent.trim(),
                 rect: copy(box(element).getBoundingClientRect()),
             }));
-        const cutOff = Array.from(footer ? [footer, ...footer.querySelectorAll<HTMLElement>('*')] : [])
-            .filter((element) => !element.closest('.sr-only') && element.clientWidth > 0)
-            .filter((element) => element.scrollWidth > element.clientWidth)
-            .map((element) => element.getAttribute('aria-label') ?? element.textContent.trim());
+        const drawn = Array.from(footer ? [footer, ...footer.querySelectorAll<HTMLElement>('*')] : []).filter(
+            (element) => !element.closest('.sr-only') && element.clientWidth > 0
+        );
+        const overflowing = drawn.filter((element) => element.scrollWidth > element.clientWidth);
+        const cutOff = overflowing.map((element) => element.getAttribute('aria-label') ?? element.textContent.trim());
         const meter = meterLabel?.nextElementSibling;
         const row = footer?.firstElementChild;
         const collaboration = footer?.querySelector('[data-testid="toggle-collaboration"]');

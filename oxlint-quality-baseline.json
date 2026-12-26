@@ -15271,14 +15271,6 @@
             "count": 1
         }
     },
-    "src/modules/Routing/presentations/views/RoutingGraph.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Routing/presentations/views/RoutingMatrix.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2

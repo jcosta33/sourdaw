@@ -7,7 +7,6 @@ import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
-import tokenSource from '#/styles/tokens.css?raw';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DawCompactCheckbox } from './DawCompactCheckbox';
@@ -19,6 +18,7 @@ import { DawPluginLed } from './DawPluginLed';
 import { DawPluginToggle } from './DawPluginToggle';
 import { DawSwatchRow } from './DawSwatchRow';
 import { DawTransportCluster } from './DawTransportCluster';
+import { DesignTokenGallery } from './DesignTokenGallery';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
 import { LED } from './LED';
@@ -92,35 +92,6 @@ const LIT_LATCHES = [
     { variant: 'play', label: 'O', name: 'Latched monitor' },
 ] as const;
 const CHIP_SHAPES = ['pill', 'soft'] as const;
-
-type DesignToken = { name: string; darkValue: string | undefined; lightValue: string | undefined };
-
-function readDesignTokenBlock(block: string): [string, string][] {
-    return Array.from(block.matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm), (match) => {
-        const name = match[1];
-        const value = match[2];
-        if (name === undefined || value === undefined) {
-            throw new Error('Expected a complete design token declaration');
-        }
-        return [name, value.trim()];
-    });
-}
-
-function readDesignTokens(source: string): DesignToken[] {
-    const uncommented = source.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
-    const darkBlock = /^@theme\s*\{([^}]*)\}/mu.exec(uncommented)?.[1] ?? '';
-    const lightBlock = /^:root\.light\s*\{([^}]*)\}/mu.exec(uncommented)?.[1] ?? '';
-    const tokens = new Map<string, DesignToken>();
-    for (const [name, darkValue] of readDesignTokenBlock(darkBlock)) {
-        tokens.set(name, { name, darkValue, lightValue: undefined });
-    }
-    for (const [name, lightValue] of readDesignTokenBlock(lightBlock)) {
-        tokens.set(name, { name, darkValue: tokens.get(name)?.darkValue, lightValue });
-    }
-    return Array.from(tokens.values());
-}
-
-const DEFAULT_DESIGN_TOKENS = readDesignTokens(tokenSource);
 
 function GallerySection({ title, children }: { title: string; children: ReactNode }): ReactElement {
     const headingId = `control-gallery-${title.toLowerCase().replaceAll(' ', '-')}`;
@@ -569,42 +540,7 @@ function DisplayGallery(): ReactElement {
     );
 }
 
-function DesignTokenGallery({ tokens }: { tokens: DesignToken[] }): ReactElement {
-    return (
-        <section aria-labelledby="design-tokens-heading" className="rounded-md border border-border bg-bg-panel p-4">
-            <h2 id="design-tokens-heading" className="mb-3 text-sm font-semibold">
-                Design tokens ({tokens.length})
-            </h2>
-            <p className="mb-3 text-xs text-text-secondary">
-                Names and values are parsed from <code>src/styles/tokens.css</code>.
-            </p>
-            <ul aria-label="Design tokens" className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
-                {tokens.map(({ name, darkValue, lightValue }) => (
-                    <li
-                        key={name}
-                        data-token-name={name}
-                        className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 rounded border border-border/50 px-2 py-1 text-xs"
-                    >
-                        <code className="truncate text-text-primary">{name}</code>
-                        <div className="flex min-w-0 flex-col gap-1 text-text-secondary">
-                            <span className="truncate" title={darkValue}>
-                                Dark <code data-theme-value="dark">{darkValue ?? '—'}</code>
-                            </span>
-                            {lightValue !== undefined ? (
-                                <span className="truncate" title={lightValue}>
-                                    Light <code data-theme-value="light">{lightValue}</code>
-                                </span>
-                            ) : null}
-                        </div>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }): ReactElement {
-    const designTokens = tokenCss === tokenSource ? DEFAULT_DESIGN_TOKENS : readDesignTokens(tokenCss);
+export function ControlGallery({ tokenCss }: { tokenCss?: string }): ReactElement {
     return (
         <main className="min-h-screen bg-bg-app p-6 text-text-primary">
             <div className="mx-auto flex max-w-6xl flex-col gap-6">
@@ -633,7 +569,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <LedGallery />
                 <MeterGallery />
                 <DisplayGallery />
-                <DesignTokenGallery tokens={designTokens} />
+                <DesignTokenGallery tokenCss={tokenCss} />
             </div>
         </main>
     );

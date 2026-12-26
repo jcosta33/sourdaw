@@ -26,7 +26,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { createTrack, type Track } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
-import { setArrangementEventBus } from '../../../useCases';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { handleSetDeviceParameter } from '../handleSetDeviceParameter';
 

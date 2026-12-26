@@ -34,7 +34,7 @@ import { getYeastHandlers } from '#/modules/Yeast/useCases';
 
 import { createTrack, type Track } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
-import { setArrangementEventBus } from '../../../useCases';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));

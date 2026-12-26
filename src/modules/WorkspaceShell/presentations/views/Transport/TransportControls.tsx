@@ -31,7 +31,7 @@ type TransportControlsProps = {
     readouts?: ReactNode;
 };
 
-const getStatusAnnouncement = (isPlaying: boolean, isRecording: boolean): string => {
+const getStatusAnnouncement = ({ isPlaying, isRecording }: { isPlaying: boolean; isRecording: boolean }): string => {
     if (isRecording) {
         return 'Recording';
     }
@@ -81,7 +81,7 @@ export const TransportControls = ({
     return (
         <Row shrink={false} className="transport-bar__keys" role="group" aria-label="Playback controls">
             <span className="sr-only" aria-live="polite" role="status">
-                {getStatusAnnouncement(isPlaying, isRecording)}
+                {getStatusAnnouncement({ isPlaying, isRecording })}
             </span>
             <TransportPrimaryKeys
                 isPlaying={isPlaying}

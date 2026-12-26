@@ -41,22 +41,23 @@ const mocks = vi.hoisted(() => ({
 
 // Physical persistent nodes are fixtures. Both topology classification and the
 // native mirror, session queue, edit observer and MIDI writer are production code.
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+vi.mock('../../applyRuntimeGraphDelta', () => ({
+    applyRuntimeGraphDelta: mocks.applyRuntimeGraphDelta,
+}));
+vi.mock('../../deviceControls/updateDeviceParam', () => ({
+    updateDeviceParam: vi.fn(),
+}));
+vi.mock('../../getRuntimeGraphRevision', () => ({
+    getRuntimeGraphRevision: () => 7,
+}));
+vi.mock('../../engineAccess/getTrackStrip', () => ({
+    getTrackStrip: () => mocks.strip,
+}));
+vi.mock('../../matchesRuntimeDeviceChainTopology', async () => {
     const { matchesRuntimeDeviceChainTopology } = await import('../../../services/matchesRuntimeDeviceChainTopology');
-    const { mirrorDeviceChainDelta } = await import('../mirrorDeviceChainDelta');
-    const { createRuntimeGraphTopologyFingerprint } =
-        await import('../../../services/createRuntimeGraphTopologyFingerprint');
     return {
-        ...actual,
-        applyRuntimeGraphDelta: mocks.applyRuntimeGraphDelta,
-        updateDeviceParam: vi.fn(),
-        getRuntimeGraphRevision: () => 7,
-        getTrackStrip: () => mocks.strip,
         matchesRuntimeDeviceChainTopology: (expected: RuntimeGraphDeltaNode) =>
             matchesRuntimeDeviceChainTopology(mocks.strip, expected),
-        mirrorDeviceChainDelta,
-        createRuntimeGraphTopologyFingerprint,
     };
 });
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({

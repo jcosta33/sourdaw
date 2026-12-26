@@ -34,8 +34,8 @@ export function getChordDisplayName(rootName: string, quality: ChordQuality): st
 }
 
 /** A chord's whole shown name, which its accessible names and announcements start with. */
-export function getChordEventName(event: Pick<ChordTrackEvent, 'root' | 'quality'>): string {
-    return getChordDisplayName(formatChordName({ root: event.root, quality: 'major' }), event.quality);
+export function getChordEventName(event: ChordTrackEvent): string {
+    return getChordDisplayName(formatChordName({ ...event, quality: 'major' }), event.quality);
 }
 
 type ChordNameParts = {

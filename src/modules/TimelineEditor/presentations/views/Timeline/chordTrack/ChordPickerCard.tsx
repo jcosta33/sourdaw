@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactElement, type RefObject, useLayoutEffect, useRef } from 'react';
+
 import { createPortal } from 'react-dom';
 
 import { ChordPickerPopover } from './ChordTrackMenu';
