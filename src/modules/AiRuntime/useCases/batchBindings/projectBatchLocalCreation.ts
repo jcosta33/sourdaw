@@ -49,18 +49,16 @@ function createProjectedTrack(
     projection: Extract<BatchLocalCreationProjection, { kind: 'track' }>,
     kind: BatchLocalCreatedTrackKind
 ): ProjectContextTrack {
-    const devices =
-        kind === 'midi' && projection.initialDeviceId !== undefined
-            ? [
-                  {
-                      id: projection.initialDeviceId,
-                      name: 'Synth',
-                      type: 'builtin-synth',
-                      bypassed: false,
-                      parameters: [],
-                  },
-              ]
-            : [];
+    const devices = [];
+    if (kind === 'midi' && projection.initialDeviceId !== undefined) {
+        devices.push({
+            id: projection.initialDeviceId,
+            name: 'Synth',
+            type: 'builtin-synth',
+            bypassed: false,
+            parameters: [],
+        });
+    }
     return {
         id: projection.createdId,
         name: projection.name,
@@ -120,10 +118,10 @@ function projectCreatedDevice(
             if (track.id !== projection.parentTrackId) {
                 return track;
             }
-            const insertionIndex =
-                projection.afterDeviceId === undefined
-                    ? track.devices.length
-                    : track.devices.findIndex((device) => device.id === projection.afterDeviceId) + 1;
+            let insertionIndex = track.devices.length;
+            if (projection.afterDeviceId !== undefined) {
+                insertionIndex = track.devices.findIndex((device) => device.id === projection.afterDeviceId) + 1;
+            }
             if (insertionIndex <= 0 && projection.afterDeviceId !== undefined) {
                 return track;
             }
@@ -132,7 +130,7 @@ function projectCreatedDevice(
                 bypassed: false,
                 id: projection.createdId,
                 name: projection.name,
-                parameters: projection.parameters.map((parameter) => ({ ...parameter })),
+                parameters: projection.parameters.map((parameter) => structuredClone(parameter)),
                 type: projection.deviceType,
             });
             return { ...track, devices, deviceCount: devices.length };
@@ -145,10 +143,10 @@ function projectCreatedAutomationLane(
     context: ProjectContext,
     projection: Extract<BatchLocalCreationProjection, { kind: 'automation-lane' }>
 ): ProjectContext {
-    const law =
-        projection.parameterId === 'gain'
-            ? gainLaneLevelLaw({ minValue: projection.minValue, maxValue: projection.maxValue })
-            : null;
+    let law = null;
+    if (projection.parameterId === 'gain') {
+        law = gainLaneLevelLaw({ minValue: projection.minValue, maxValue: projection.maxValue });
+    }
     const lane: ProjectContextAutomationLane = {
         id: projection.createdId,
         trackId: projection.parentTrackId,

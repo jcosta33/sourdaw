@@ -4,9 +4,12 @@ import { type CreativeEditDimension, type CreativeRequestAuthority } from '../..
 import { type ProjectContext } from '../../models/ProjectContext';
 import { isMidiNoteEditProposal } from '../../transformers/isMidiNoteEditProposal';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
+import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
+import {
+    GENERATED_BATCH_LOCAL_ID_PREFIXES,
+    PLAN_CREATED_OBJECT_COMMANDS,
+} from '../batchBindings/batchLocalBindingProducers';
 
-import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
-import { GENERATED_BATCH_LOCAL_ID_PREFIXES, PLAN_CREATED_OBJECT_COMMANDS } from './batchLocalBindingProducers';
 import { CREATIVE_AUTHORITY_REASON_PREFIX, getSpentCreationBudgetReason } from './creativeAuthorityReasons';
 
 type ExecutableAppActionEffect = NonNullable<ReturnType<typeof getExecutableAppActionEffect>>;

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { proposalCommandShape } from '../../useCases/agentReference/proposalCommandShape';
+import { proposalCommandShape } from '../../useCases/proposalShape/proposalCommandShape';
 import { diffProposalCommands } from '../diffProposalCommands';
 
 type Proposal = Parameters<typeof diffProposalCommands>[0];

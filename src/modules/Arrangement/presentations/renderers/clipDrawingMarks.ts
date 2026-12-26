@@ -98,7 +98,7 @@ export function drawClipLoopMarkers(drawn: DrawnCanvasClip): void {
 const fadeLine: FadeLine = { fromX: 0, fromY: 0, toX: 0, toY: 0 };
 
 /** The wedge above `fadeLine` and the line itself, from its height at the left end to the right. */
-function drawFade({ ctx, ink, palette, left, right, dpr, top }: DrawnCanvasClip, alpha: number): void {
+function drawFade({ ctx, ink, fade, palette, left, right, dpr, top }: DrawnCanvasClip, alpha: number): void {
     const leftX = Math.max(fadeLine.fromX, left / dpr);
     const rightX = Math.min(fadeLine.toX, right / dpr);
     if (rightX < leftX) {
@@ -107,7 +107,7 @@ function drawFade({ ctx, ink, palette, left, right, dpr, top }: DrawnCanvasClip,
     const leftY = lineYAt(leftX, fadeLine);
     const rightY = lineYAt(rightX, fadeLine);
 
-    ctx.globalAlpha = alpha * FADE_WEDGE_ALPHA;
+    ctx.globalAlpha = fade.wedge * FADE_WEDGE_ALPHA;
     ctx.fillStyle = palette.lane.css;
     ctx.beginPath();
     ctx.moveTo(leftX, top);

@@ -52,6 +52,38 @@ const trackKindRules: ReadonlyMap<string, (kind: string) => boolean> = new Map([
     ['vca-group', (kind: string) => kind === 'vca'],
 ]);
 
+const clipCapabilities: ReadonlySet<string> = new Set([
+    'clip',
+    'editable-clip',
+    'editable-audio-clip',
+    'editable-midi-clip',
+    'writable-midi-clip',
+]);
+
+function matchesClipCapability(input: { capability: string; context: ProjectContext; id: string }): boolean {
+    if (!clipCapabilities.has(input.capability)) {
+        return false;
+    }
+    const owningTrack = input.context.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === input.id));
+    const clip = owningTrack?.clips.find((candidate) => candidate.id === input.id);
+    if (!clip) {
+        return false;
+    }
+    if (input.capability === 'clip') {
+        return true;
+    }
+    if (clip.locked === true) {
+        return false;
+    }
+    if (input.capability === 'editable-audio-clip') {
+        return clip.type === 'audio';
+    }
+    if (input.capability === 'writable-midi-clip') {
+        return clip.type === 'midi' && owningTrack !== undefined && owningTrack.frozen !== true;
+    }
+    return input.capability !== 'editable-midi-clip' || (clip.type === 'midi' && clip.noteCount > 0);
+}
+
 /** Applies the canonical target-capability contract to one immutable-context ID. */
 export function isAgentReferenceCapabilityCandidate(input: {
     capability: string;
@@ -95,27 +127,5 @@ export function isAgentReferenceCapabilityCandidate(input: {
     if (input.capability === 'automation-lane') {
         return (input.context.automationLanes ?? []).some((lane) => lane.id === input.id);
     }
-    const owningTrack = input.context.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === input.id));
-    const clip = owningTrack?.clips.find((candidate) => candidate.id === input.id);
-    if (
-        !clip ||
-        !['clip', 'editable-clip', 'editable-audio-clip', 'editable-midi-clip', 'writable-midi-clip'].includes(
-            input.capability
-        )
-    ) {
-        return false;
-    }
-    if (input.capability === 'clip') {
-        return true;
-    }
-    if (clip.locked === true) {
-        return false;
-    }
-    if (input.capability === 'editable-audio-clip') {
-        return clip.type === 'audio';
-    }
-    if (input.capability === 'writable-midi-clip') {
-        return clip.type === 'midi' && owningTrack !== undefined && owningTrack.frozen !== true;
-    }
-    return input.capability !== 'editable-midi-clip' || (clip.type === 'midi' && clip.noteCount > 0);
+    return matchesClipCapability(input);
 }
