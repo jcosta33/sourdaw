@@ -785,7 +785,7 @@ print('fixture passed')
             expect(existsSync(join(observer, 'stop'))).toBe(true);
             expect(existsSync(directory)).toBe(true);
             if (!(caught instanceof AggregateError)) {
-                throw new Error('expected aggregate failure');
+                throw new TypeError('expected aggregate failure');
             }
             expect(caught.errors[0]).toBe(original);
             expect(caught.errors[1]).toEqual(new Error('observer did not stop; fixture retained'));
