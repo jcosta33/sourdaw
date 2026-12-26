@@ -172,7 +172,7 @@ operation device-manifest grand-boule descriptor-v1:893a5e52 available
 operation device-manifest grinder descriptor-v1:2772d80e available
 operation device-manifest knead descriptor-v1:f8e350da available
 operation device-manifest levain descriptor-v1:4cd5b078 available
-operation device-manifest native-scoring descriptor-v1:f9dad315 available
+operation device-manifest native-scoring descriptor-v1:52d4d0f1 available
 operation device-manifest proof descriptor-v1:0f484ceb available
 operation device-manifest toaster descriptor-v1:4badfeb2 available
 operation device-manifest transient-shaper descriptor-v1:f506c7b5 available
