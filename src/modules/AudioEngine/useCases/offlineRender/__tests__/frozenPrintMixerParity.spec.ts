@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { adjustmentLayerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import * as synthVoices from '#/modules/Synth/useCases';
 import { gainToDb } from '#/utils/audioLevelLaw';
 
@@ -597,5 +597,36 @@ describe('frozen print / replay mixer parity', () => {
         expect(gainToDb(printed.right)).toBeCloseTo(gainToDb(expected.right), 4);
         expect(gainToDb(printed.right) - gainToDb(printed.left)).toBeCloseTo(0, 4);
         expect(printed.left).toBeCloseTo(Math.SQRT1_2, 4);
+    });
+
+    it('skips target adjustment layers when targetMixer is bake and includeAutomation is false (#9015)', async () => {
+        adjustmentLayerStore.set({
+            layers: [
+                {
+                    id: 'layer-1',
+                    name: 'Lift',
+                    effectType: 'volume',
+                    parameters: [{ name: 'Gain', value: 6, min: -24, max: 24, unit: 'dB' }],
+                    affectedTrackIds: [],
+                    insertionIndex: 1,
+                    regions: [],
+                    enabled: true,
+                    mix: 1,
+                    color: '#ff0000',
+                },
+            ],
+        });
+        try {
+            const track = makeTrack({ gain: 0.6, pan: -25 });
+            const print = await runRender({ track, targetMixer: 'bake', includeAutomation: false });
+            const printed = measureLevel({ from: print.preFaderTap, destination: print.destination });
+
+            // The +6 dB volume layer stays live on replay, so the print must remain
+            // at unity (Math.SQRT1_2 mono-to-stereo centre) instead of ~1.41.
+            expect(printed.left).toBeCloseTo(Math.SQRT1_2, 4);
+            expect(printed.right).toBeCloseTo(Math.SQRT1_2, 4);
+        } finally {
+            adjustmentLayerStore.set({ layers: [] });
+        }
     });
 });

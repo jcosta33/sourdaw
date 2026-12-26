@@ -267,11 +267,11 @@ export async function renderTrackSubgraphOffline({
     });
 
     // One snapshot of the adjustment-layer stack, and each track's composition
-    // over the exact span this render covers. A freeze with `keepLive` mixer
-    // disposition is the exception below: its buffer replays through the live
-    // strip, which keeps applying the layers itself, so baking them would
-    // apply them twice — the same rule `projectStripTrack` applies to the
-    // fader and panner those layers compose onto.
+    // over the exact span this render covers. Both `keepLive` and
+    // `!includeAutomation` leave the target's strip live on replay, which keeps
+    // applying the layers itself, so baking them would apply them twice (and
+    // `scheduleOfflineAdjustmentCurves` uses `track.gain`/`track.pan`, which
+    // would also bake the live fader).
     const adjustmentLayers = readAdjustmentLayers(captured);
     const allTrackIds = projectTracks.map((track) => track.id);
     const compositionsByTrackId = new Map(
@@ -287,7 +287,7 @@ export async function renderTrackSubgraphOffline({
         ])
     );
     const trackReceivesAdjustmentLayers = (trackId: string): boolean =>
-        !(trackId === targetTrackId && targetMixer === 'keepLive');
+        !(trackId === targetTrackId && (targetMixer === 'keepLive' || !includeAutomation));
     const adjustmentBusesByTrackId = new Map<string, OfflineAdjustmentBus[]>();
     let warnedMovingDsp = false;
     for (const track of renderTracks) {

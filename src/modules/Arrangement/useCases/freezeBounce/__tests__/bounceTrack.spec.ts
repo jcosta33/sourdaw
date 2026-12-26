@@ -1070,6 +1070,41 @@ describe('bounceTrack', () => {
             expect(mocks.removeAutomationLane).not.toHaveBeenCalled();
         });
 
+        it('treats a silent bounce with gain 0 and an unbaked pre-fader send as a silent bake (#9015)', async () => {
+            const sourceTrack = createAudioTrack({
+                gain: 0,
+                pan: 0,
+                clips: [createAudioClip({})],
+                sends: [{ busId: 'return-bus', level: 0.75, preFader: true }],
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onScheduled?: (tally: {
+                        scheduledNotes: number;
+                        scheduledBuffers: string[];
+                        withheldDeviceTypes: string[];
+                    }) => void;
+                };
+                opts.onScheduled?.({ scheduledNotes: 1, scheduledBuffers: [], withheldDeviceTypes: [] });
+                return createTestAudioBuffer();
+            });
+
+            const didWrite = await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+            });
+
+            // Because the unbaked pre-fader send forces keepLive (bakedFaderGain: 1),
+            // track.gain === 0 must not suppress silent-bake detection.
+            expect(didWrite).toBe(false);
+            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('silent'), 'error');
+        });
+
         it('keeps fader, pan, sends, and clones mixer automation onto new track when an unbaked pre-fader send is present (#9015)', async () => {
             const fullLane = (id: string, trackId: string, parameterId: string, clipId?: string) => {
                 const lane: LaneFixture & {

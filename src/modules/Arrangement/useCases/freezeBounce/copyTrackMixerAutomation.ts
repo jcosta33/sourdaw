@@ -21,7 +21,7 @@ export type CopiedMixerAutomation = {
  */
 export function copyTrackMixerAutomation(sourceTrackId: string, targetTrackId: string): CopiedMixerAutomation {
     const sourceLanes = readTrackMixerAutomationLanes(sourceTrackId);
-    const copiedLanes = cloneTrackAutomationLanes(sourceLanes, targetTrackId);
+    const copiedLanes = structuredClone(cloneTrackAutomationLanes(sourceLanes, targetTrackId));
     const copiedIds = new Set(copiedLanes.map((lane) => lane.id));
 
     return {
