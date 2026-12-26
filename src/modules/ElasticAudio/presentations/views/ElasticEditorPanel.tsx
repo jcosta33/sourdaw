@@ -417,7 +417,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                             key={tool.id}
                             variant={elasticState.tool === tool.id ? 'default' : 'ghost'}
                             size="xs"
-                            className="h-6 px-2 text-[10px]"
+                            className="h-6 px-2"
                             aria-pressed={elasticState.tool === tool.id}
                             data-testid={`elastic-tool-${tool.id}`}
                             onClick={() => handleToolClick(tool.id)}
@@ -450,7 +450,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                 <Button
                     variant="default"
                     size="xs"
-                    className="h-6 px-2 text-[10px]"
+                    className="h-6 px-2"
                     data-testid="elastic-detect-button"
                     onClick={handleDetect}
                 >
@@ -459,7 +459,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                 <Button
                     variant="default"
                     size="xs"
-                    className="h-6 px-2 text-[10px]"
+                    className="h-6 px-2"
                     data-testid="elastic-quantize-button"
                     onClick={handleQuantize}
                     disabled={quantizeDisabled}

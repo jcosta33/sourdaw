@@ -107,7 +107,7 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
     state !== undefined && state !== false && state !== 'false';
 
 /** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
-const SEGMENT_LABEL = 'text-xs font-[450] rounded-md';
+const SEGMENT_LABEL = 'text-xs rounded-md';
 
 /** A row that can be chosen is dim while another one is. A row with no chosen state is an action, so it is bright. */
 function rowClassName(selected: boolean, props: ComponentProps<'button'>): string {
