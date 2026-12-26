@@ -713,7 +713,9 @@ print('fixture passed')
                     env: environment,
                     timeout: SPAWN_CEILING_MS,
                 });
-                expect(existsSync(join(observer, 'done')), 'observer did not stop; fixture retained').toBe(true);
+                if (!existsSync(join(observer, 'done'))) {
+                    throw new Error('observer did not stop; fixture retained');
+                }
             }
             rmSync(directory, { recursive: true, force: true });
         }
