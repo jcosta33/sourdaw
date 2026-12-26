@@ -1,9 +1,11 @@
 import { useId, type ReactElement } from 'react';
 
-import { FolderPlus, Search, Star } from 'lucide-react';
+import { Plus, Search, Star } from 'lucide-react';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type LibraryBrowserToolbarProps = {
     folderAvailable: boolean;
@@ -15,6 +17,23 @@ type LibraryBrowserToolbarProps = {
     onToggleMap: () => void;
     onToggleFavorites: () => void;
 };
+
+const KEY_CLASS_NAME = `h-6 min-w-6 shrink-0 rounded px-1.5 flex items-center justify-center gap-1 text-[11px] transition-colors disabled:cursor-not-allowed disabled:text-muted-foreground/40 ${FOCUS_ROW_CLASS_NAME} ${FORCED_EDGE_CLASS_NAME}`;
+
+function keyStateClassName(pressed: boolean): string {
+    return pressed ? 'bg-white/10 text-foreground' : 'text-muted-foreground/60 hover:text-foreground';
+}
+
+/** The sound map key: three dots, one of them lit. */
+function SoundMapIcon(): ReactElement {
+    return (
+        <svg viewBox="0 0 16 16" className="size-3.5" fill="currentColor" aria-hidden="true">
+            <circle cx="4" cy="11" r="1.6" />
+            <circle cx="8" cy="5" r="1.6" />
+            <circle cx="12" cy="10" r="1.6" />
+        </svg>
+    );
+}
 
 export const LibraryBrowserToolbar = ({
     folderAvailable,
@@ -29,20 +48,8 @@ export const LibraryBrowserToolbar = ({
     const reasonId = useId();
     return (
         <Row gap={1} shrink={false} className="px-1 pb-1">
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-foreground/70 hover:text-foreground hover:bg-white/[0.06] transition-colors"
-                disabled={!folderAvailable}
-                aria-describedby={folderAvailable ? undefined : reasonId}
-                onClick={onConnectFolder}
-            >
-                <FolderPlus className="size-3" />
-                Connect Folder
-            </Button>
             {!folderAvailable ? (
-                <span id={reasonId} className="text-[10px] text-muted-foreground">
+                <span id={reasonId} className="min-w-0 truncate text-[10px] text-muted-foreground">
                     This browser lacks folder access. Try the desktop app.
                 </span>
             ) : null}
@@ -51,45 +58,50 @@ export const LibraryBrowserToolbar = ({
                 variant="bare"
                 size="bare"
                 type="button"
+                aria-label="Connect Folder"
+                title="Connect Folder"
+                disabled={!folderAvailable}
+                aria-describedby={folderAvailable ? undefined : reasonId}
+                className={`${KEY_CLASS_NAME} text-muted-foreground/60 hover:text-foreground`}
+                onClick={onConnectFolder}
+            >
+                <Plus className="size-3" aria-hidden="true" />
+            </Button>
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
                 aria-label="Search library"
                 aria-pressed={showSearch}
-                className={`size-5 rounded flex items-center justify-center transition-colors ${
-                    showSearch ? 'bg-white/10 text-foreground' : 'text-muted-foreground/50 hover:text-foreground'
-                }`}
-                onClick={onToggleSearch}
                 title="Search library"
+                className={`${KEY_CLASS_NAME} ${keyStateClassName(showSearch)}`}
+                onClick={onToggleSearch}
             >
-                <Search className="size-3" />
+                <Search className="size-3" aria-hidden="true" />
             </Button>
-
             <Button
                 variant="bare"
                 size="bare"
                 type="button"
                 aria-label="Timbral spatial map"
                 aria-pressed={showMap}
-                className={`size-5 rounded flex items-center justify-center transition-colors ${
-                    showMap ? 'bg-accent-cyan/20 text-accent-cyan' : 'text-muted-foreground/50 hover:text-foreground'
-                }`}
-                onClick={onToggleMap}
                 title="Timbral Spatial Map (G3)"
+                className={`${KEY_CLASS_NAME} ${showMap ? 'bg-accent-cyan/20 text-accent-cyan' : 'text-muted-foreground/60 hover:text-foreground'}`}
+                onClick={onToggleMap}
             >
-                <span className="text-[8px] font-bold">MAP</span>
+                <SoundMapIcon />
             </Button>
-
             <Button
                 variant="bare"
                 size="bare"
                 type="button"
                 aria-label="Show favorites only"
                 aria-pressed={favoritesOnly}
-                className={`size-5 rounded flex items-center justify-center transition-colors ${
-                    favoritesOnly ? 'bg-amber-500/20 text-amber-400' : 'text-muted-foreground/50 hover:text-foreground'
-                }`}
-                onClick={onToggleFavorites}
                 title="Show favorites only"
+                className={`${KEY_CLASS_NAME} ${favoritesOnly ? 'bg-amber-500/20 text-amber-400' : 'text-muted-foreground/60 hover:text-foreground'}`}
+                onClick={onToggleFavorites}
             >
-                <Star className="size-3" />
+                <Star className="size-3" aria-hidden="true" />
             </Button>
         </Row>
     );

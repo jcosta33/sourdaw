@@ -64,7 +64,7 @@ describe('LibraryRootCard — status text branches', () => {
         expect(screen.getByText('Scanning...')).toBeInTheDocument();
     });
 
-    it('shows "Click to restore access" when status is permission_required', () => {
+    it('shows "Access needed" when status is permission_required', () => {
         render(
             <LibraryRootCard
                 root={makeRoot({ status: 'permission_required' })}
@@ -74,10 +74,10 @@ describe('LibraryRootCard — status text branches', () => {
                 onRemove={vi.fn()}
             />
         );
-        expect(screen.getByText('Click to restore access')).toBeInTheDocument();
+        expect(screen.getByText('Access needed')).toBeInTheDocument();
     });
 
-    it('shows "Offline" for unknown status', () => {
+    it('shows "Offline" with the files known for unknown status', () => {
         render(
             <LibraryRootCard
                 root={makeRoot({ status: 'offline' as never })}
@@ -87,7 +87,7 @@ describe('LibraryRootCard — status text branches', () => {
                 onRemove={vi.fn()}
             />
         );
-        expect(screen.getByText('Offline')).toBeInTheDocument();
+        expect(screen.getByText('Offline, 42 files known')).toBeInTheDocument();
     });
 
     it('aria-label includes folder name and status text', () => {
@@ -130,18 +130,23 @@ describe('LibraryRootCard — aria-pressed', () => {
     });
 });
 
-describe('LibraryRootCard — action buttons', () => {
-    it('calls onRescan when rescan button clicked', () => {
+function chooseOption(name: string) {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Options for My Drive' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name }));
+}
+
+describe('LibraryRootCard — options menu', () => {
+    it('calls onRescan when Rescan is chosen from the options menu', () => {
         const { onRescan, onSelect } = renderCard();
-        fireEvent.click(screen.getByRole('button', { name: /rescan/i }));
+        chooseOption('Rescan');
         expect(onRescan).toHaveBeenCalledTimes(1);
-        // stopPropagation: card onClick must NOT fire
+        // The menu sits outside the select button: choosing an item must NOT select the folder
         expect(onSelect).not.toHaveBeenCalled();
     });
 
-    it('calls onRemove when disconnect button clicked', () => {
+    it('calls onRemove when Disconnect is chosen from the options menu', () => {
         const { onRemove, onSelect } = renderCard();
-        fireEvent.click(screen.getByRole('button', { name: /disconnect/i }));
+        chooseOption('Disconnect');
         expect(onRemove).toHaveBeenCalledTimes(1);
         expect(onSelect).not.toHaveBeenCalled();
     });

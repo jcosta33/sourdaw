@@ -7,6 +7,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { basename_from_path } from '#/utils/path-basename';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
 import { setActiveRoot, setCurrentFolder, setSearchQuery } from '../../../stores/libraryStore';
@@ -121,7 +122,7 @@ export function EmptyLibrary({ folderAvailable, onConnectFolder }: EmptyLibraryP
                     ? 'Connect a folder from your computer to browse and search your samples.'
                     : 'Open the desktop app to connect a sample folder.'
             }
-            summary="Local folders only. No upload, no account, and your files stay on your machine."
+            summary="Your samples stay on this computer. Nothing is uploaded."
             action={
                 folderAvailable ? (
                     <Button
@@ -256,13 +257,17 @@ export function LibraryFoldersList({
                         key={subPath}
                         type="button"
                         aria-label={`Open folder ${name}, ${resultCountLabel(count, 'file')}`}
-                        className="w-full flex items-center gap-2 px-2 py-0.5 rounded hover:bg-white/[0.04] text-left group"
+                        className={`w-full flex items-start gap-2 px-2 py-1.5 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
                         onClick={() => setCurrentFolder(subPath)}
                     >
-                        <Folder className="size-3 shrink-0 text-amber-500/60" aria-hidden="true" />
-                        <span className="flex-1 min-w-0 text-[10px] text-foreground truncate">{name}</span>
-                        <span className="text-[8px] text-muted-foreground/40 tabular-nums">{count}</span>
-                        <ChevronRight className="size-3 shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/60 transition-colors" />
+                        <Folder className="mt-0.5 size-3.5 shrink-0 text-amber-500/60" aria-hidden="true" />
+                        <span className="grid flex-1 min-w-0 gap-px">
+                            <span className="truncate text-xs text-foreground">{name}</span>
+                            <span className="truncate text-[11px] text-muted-foreground/60">
+                                {resultCountLabel(count, 'file')}
+                            </span>
+                        </span>
+                        <ChevronRight className="mt-1 size-3 shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/60 transition-colors" />
                     </Button>
                 );
             })}
