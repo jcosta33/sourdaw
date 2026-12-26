@@ -174,16 +174,17 @@
     --color-text-disabled: #5f5a55;
 
     /* Recess and lift constants: the lip under a recess, the line round it, its inner shadow and the drop
-       shadow of floating surfaces. */
+       shadow of floating surfaces. Menus take their edge from --color-edge-menu, which is the sheet edge here
+       and transparent in light, where the menu's shadow ring draws the line instead. */
     --color-light-edge: rgba(255, 238, 214, 0.055);
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
     --color-edge-sheet: rgba(255, 238, 214, 0.055);
+    --color-edge-menu: var(--color-edge-sheet);
     --color-recess-cut: #000000;
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
-    /* Drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
-    --shadow-sheet-menu:
-        0 4.63px 3.61px 0.78px rgba(0, 0, 0, 0.72), 0 5.2px 2.34px 0.26px rgba(0, 0, 0, 0.379),
-        0 0.67px 9.79px 0.52px rgba(0, 0, 0, 0.242);
+    /* Drop shadows of menus, dialogs and tooltips. A menu is a 1px ring and a 3px offset, so it reads as a
+       flat sheet; dialogs and tooltips keep the fitted blur. */
+    --shadow-sheet-menu: 0 0 0 1px #000, 0 3px 0 #000;
     --shadow-sheet-dialog:
         0 8.68px 11.22px 0.22px rgba(0, 0, 0, 0.51), 0 12.17px 3.99px 0.24px rgba(0, 0, 0, 0.571),
         0 3.77px 11.34px -1px rgba(0, 0, 0, 0.447);
@@ -553,11 +554,10 @@
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
     --color-edge-sheet: rgba(61, 50, 42, 0.14);
+    --color-edge-menu: transparent;
     --color-recess-cut: rgba(70, 55, 40, 0.34);
     --color-cast-shadow: rgba(70, 55, 40, 0.28);
-    --shadow-sheet-menu:
-        0 4.63px 3.61px 0.78px rgba(58, 44, 30, 0.104), 0 5.2px 2.34px 0.26px rgba(58, 44, 30, 0.029),
-        0 0.67px 9.79px 0.52px rgba(58, 44, 30, 0.034);
+    --shadow-sheet-menu: 0 0 0 1px rgb(70 55 40 / 0.34), 0 3px 0 rgb(70 55 40 / 0.3);
     --shadow-sheet-dialog:
         0 8.68px 11.22px 0.22px rgba(58, 44, 30, 0.007), 0 12.17px 3.99px 0.24px rgba(58, 44, 30, 0.078),
         0 3.77px 11.34px -1px rgba(58, 44, 30, 0.1);

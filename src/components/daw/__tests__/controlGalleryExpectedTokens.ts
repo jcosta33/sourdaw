@@ -187,14 +187,13 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-light-edge', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(255, 255, 255, 0.65)' },
     { name: '--color-shadow-edge', darkValue: 'rgba(0, 0, 0, 0.75)', lightValue: 'rgba(70, 55, 40, 0.24)' },
     { name: '--color-edge-sheet', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(61, 50, 42, 0.14)' },
+    { name: '--color-edge-menu', darkValue: 'var(--color-edge-sheet)', lightValue: 'transparent' },
     { name: '--color-recess-cut', darkValue: '#000000', lightValue: 'rgba(70, 55, 40, 0.34)' },
     { name: '--color-cast-shadow', darkValue: 'rgba(0, 0, 0, 0.8)', lightValue: 'rgba(70, 55, 40, 0.28)' },
     {
         name: '--shadow-sheet-menu',
-        darkValue:
-            '0 4.63px 3.61px 0.78px rgba(0, 0, 0, 0.72), 0 5.2px 2.34px 0.26px rgba(0, 0, 0, 0.379),\n        0 0.67px 9.79px 0.52px rgba(0, 0, 0, 0.242)',
-        lightValue:
-            '0 4.63px 3.61px 0.78px rgba(58, 44, 30, 0.104), 0 5.2px 2.34px 0.26px rgba(58, 44, 30, 0.029),\n        0 0.67px 9.79px 0.52px rgba(58, 44, 30, 0.034)',
+        darkValue: '0 0 0 1px #000, 0 3px 0 #000',
+        lightValue: '0 0 0 1px rgb(70 55 40 / 0.34), 0 3px 0 rgb(70 55 40 / 0.3)',
     },
     {
         name: '--shadow-sheet-dialog',

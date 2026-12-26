@@ -11,7 +11,7 @@ test.describe('panel tooltip in compact transport', () => {
     test('panel tooltip stays dismissed after popover Escape until a new hover', async ({ page }) => {
         const panelTrigger = page.getByRole('button', { name: 'View and panel controls' });
         const panelDialog = page.getByRole('dialog', { name: 'View and panel controls' });
-        const moreDialog = page.getByRole('dialog', { name: 'More transport controls' });
+        const optionsDialog = page.getByRole('dialog', { name: 'Playback options' });
         const tooltip = page.getByRole('tooltip').filter({ hasText: 'View and panel controls' });
 
         await panelTrigger.click();
@@ -22,8 +22,8 @@ test.describe('panel tooltip in compact transport', () => {
         await expect(panelTrigger).toBeFocused();
         await expect(tooltip).toHaveCount(0);
 
-        await page.getByRole('button', { name: 'More transport controls' }).click();
-        await expect(moreDialog).toBeVisible();
+        await page.getByRole('button', { name: 'Playback options' }).click();
+        await expect(optionsDialog).toBeVisible();
     });
 
     test('panel tooltip remains readable on hover and returns on fresh keyboard focus', async ({ page }) => {

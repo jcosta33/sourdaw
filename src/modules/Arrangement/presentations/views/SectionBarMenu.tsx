@@ -31,7 +31,7 @@ type SectionColorSwatchesProps = {
 };
 
 const SectionColorSwatches = ({ shownColor, onPick, onClose }: SectionColorSwatchesProps): ReactElement => (
-    <Row align="stretch" gap={1} className="px-2 pb-1.5">
+    <Row align="stretch" gap={1} className="pl-[26px] pr-2 pb-1.5">
         {SECTION_COLORS.map((color) => (
             <DawSwatchButton
                 key={color}
@@ -107,17 +107,17 @@ export const SectionBarMenu = ({
                     <DawMenuButton onClick={() => choose(() => rehearseSection(menu.sectionId, true))}>
                         Loop Section
                     </DawMenuButton>
-                    <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton onClick={() => choose(() => onRename(menu.sectionId, menu.fromKeyboard))}>
                         Rename
                     </DawMenuButton>
-                    <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
+                    <DawMenuMutedRow>Color</DawMenuMutedRow>
                     <SectionColorSwatches
                         shownColor={shownColor}
                         onPick={(color) => setSectionColor(menu.sectionId, color)}
                         onClose={onClose}
                     />
-                    <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton
                         disabled={resolveSectionReorderPair(sections, menu.sectionId, 'left') === null}
                         onClick={() => choose(() => reorderSection(menu.sectionId, 'left'))}
@@ -130,7 +130,7 @@ export const SectionBarMenu = ({
                     >
                         Move Right
                     </DawMenuButton>
-                    <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+                    <DawMenuSeparator />
                     <DawMenuButton
                         tone="danger"
                         onClick={() => choose(() => onDelete(menu.sectionId, menu.fromKeyboard))}

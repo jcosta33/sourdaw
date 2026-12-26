@@ -32,7 +32,10 @@ function sortTimeSignatureChanges(changes: readonly TimeSignatureChange[]): read
  * is mathematically an exact multiple can compute a hair above or below it.
  * Without the tolerance a bar line resolves one whole bar out.
  */
-const GRID_EPSILON = 1e-9;
+export const GRID_EPSILON = 1e-9;
+
+/** Position resolution: the ticks one metrical beat holds. */
+export const TICKS_PER_BEAT = 480;
 
 export function createTimeSignatureChange(beat: number, numerator: number, denominator: number): TimeSignatureChange {
     return {
@@ -235,7 +238,7 @@ export function getBarBeatAtPosition(
     const quartersIntoBar = remainingQuarters % quarterNotesPerBar;
     const beatInBar = Math.floor(quartersIntoBar / beatUnit) + 1;
     const quartersIntoBeat = quartersIntoBar % beatUnit;
-    const tick = Math.floor((quartersIntoBeat / beatUnit) * 480);
+    const tick = Math.floor((quartersIntoBeat / beatUnit) * TICKS_PER_BEAT);
 
     return { bar, beat: beatInBar, tick };
 }

@@ -1,6 +1,9 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { type ReactElement } from 'react';
+
+import { act, render as renderInDom, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { runAiActionWithToast } from '#/modules/AiRuntime/useCases';
 import { detectTempo } from '#/modules/AudioAnalysis/useCases';
@@ -18,6 +21,13 @@ import { ClipContextMenu } from '../ClipContextMenu';
 
 type TrackStoreSubscribe = (typeof import('../../../stores/trackStore'))['trackStore']['subscribe'];
 type TrackStoreSubscribeReact = (typeof import('../../../stores/trackStore'))['trackStore']['subscribeReact'];
+
+// The global setup stub drops tooltip content. This file asserts the real Radix tooltip, so every
+// render sits under a provider with no open delay.
+vi.unmock('#/components/ui/tooltip');
+
+const render = (ui: ReactElement, options?: RenderOptions) =>
+    renderInDom(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>, options);
 
 // useStore reads via getSnapshot(); clipSelectionStore must reflect clipSelectionStore.set() in tests.
 vi.mock('#/infra/store/useStore', () => ({
@@ -200,13 +210,38 @@ vi.mock('#/components/daw/DawContextMenuSurface', () => ({
 }));
 
 vi.mock('#/components/daw/DawMenuParts', () => ({
-    DawMenuButton: ({ children, onClick, disabled, shortcut, id, 'aria-describedby': ariaDescribedBy }: any) => (
+    // Forwards the ref, the description and the handlers a tooltip trigger attaches, so the
+    // trigger still reaches the button; the caller's role is left to the explicit props above.
+    DawMenuButton: ({
+        ref,
+        children,
+        onClick,
+        disabled,
+        shortcut,
+        id,
+        'aria-describedby': ariaDescribedBy,
+        'data-slot': dataSlot,
+        'data-state': dataState,
+        onFocus,
+        onBlur,
+        onPointerDown,
+        onPointerMove,
+        onPointerLeave,
+    }: any) => (
         <button
+            ref={ref}
             onClick={onClick}
             disabled={disabled}
             id={id}
             aria-describedby={ariaDescribedBy}
             data-shortcut={shortcut}
+            data-slot={dataSlot}
+            data-state={dataState}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerLeave={onPointerLeave}
         >
             {children}
         </button>
@@ -361,17 +396,54 @@ describe('ClipContextMenu', () => {
         expect(heading).not.toHaveAttribute('class');
     });
 
-    it('describes the MIDI export item with its song-position and pitch-bend disclosure', () => {
+    it('describes the MIDI export item with its song-position and pitch-bend disclosure', async () => {
         const disclosure =
             'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
 
         render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
 
         const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
-        const disclosureRow = screen.getByText(disclosure);
+        expect(exportItem).toHaveAccessibleName('Export as MIDI…');
         expect(exportItem).toHaveAccessibleDescription(disclosure);
-        expect(disclosureRow).toBeVisible();
-        expect(exportItem.previousElementSibling).toBe(disclosureRow);
+        expect(exportItem).not.toHaveTextContent(disclosure);
+        for (const copy of screen.queryAllByText(disclosure)) {
+            expect(copy).not.toBeVisible();
+        }
+        const describedBy = (exportItem.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+        expect(describedBy).toHaveLength(1);
+
+        fireEvent.pointerMove(exportItem, { pointerType: 'mouse' });
+        await waitFor(() => {
+            expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent(disclosure);
+        });
+    });
+
+    it('gives the MIDI export item exactly one description while its tooltip is open', async () => {
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
+        act(() => exportItem.focus());
+        await waitFor(() => {
+            expect(document.querySelector('[data-slot="tooltip-content"]')).toBeInTheDocument();
+        });
+
+        const describedBy = (exportItem.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+        expect(describedBy).toHaveLength(1);
+        expect(document.getElementById(describedBy[0] ?? '')).toHaveTextContent(
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.'
+        );
+    });
+
+    it('shows the MIDI export disclosure as the tooltip on keyboard focus', async () => {
+        const disclosure =
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
+
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        act(() => screen.getByRole('button', { name: 'Export as MIDI…' }).focus());
+        await waitFor(() => {
+            expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent(disclosure);
+        });
     });
 
     it('exports the menu clip as MIDI and closes the menu', () => {
@@ -986,7 +1058,7 @@ describe('ClipContextMenu', () => {
 
         const swatchRow = screen.getByRole('button', { name: 'Default color' }).parentElement;
 
-        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+        expect(swatchRow?.parentElement).toHaveClass('pl-[26px]', 'pr-2', 'pt-1', 'pb-1.5');
     });
 
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {
