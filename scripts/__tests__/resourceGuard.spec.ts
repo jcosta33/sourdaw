@@ -569,7 +569,8 @@ describe('resource admission', () => {
             return record;
         };
         const admissionOrder: string[] = [];
-        // 'queued' returns no memory, 'admit-then-fail' admits A and fails its recheck, 'admit' lets A through.
+        // A's memory plan: 'queued' reports no memory, 'admit-then-fail' admits A once, 'fail-recheck' fails
+        // its recheck and returns to 'queued', and 'admit' lets A through.
         let aPlan: 'queued' | 'admit-then-fail' | 'fail-recheck' | 'admit' = 'queued';
         let aSamplesAfterFlip = 0;
         let bMemoryBytes = 0;
@@ -640,10 +641,13 @@ describe('resource admission', () => {
             expect(requeuedA.sequence).toBe(firstA.sequence);
 
             // B fits, but A is still ahead of it in the queue; B is admitted only after A.
+            const samplesBeforeMemory = bSamples;
             bMemoryBytes = abundantMemoryBytes;
-            await vi.waitFor(() => expect(admissionOrder.includes('B') || bSamples >= 3).toBe(true), {
-                timeout: 10_000,
-            });
+            await vi.waitFor(
+                () => expect(admissionOrder.includes('B') || bSamples >= samplesBeforeMemory + 3).toBe(true),
+                { timeout: 10_000 }
+            );
+            expect(admissionOrder).toEqual([]);
             aPlan = 'admit';
 
             const [resultA, sessionB] = await Promise.all([commandRun, promiseB]);
