@@ -59,7 +59,7 @@ export const DawUtilityListRow = ({
         <>
             {startSlot ? <div className="shrink-0">{startSlot}</div> : null}
             <div className="min-w-0 flex-1">
-                <div className={cn('truncate text-caption', active ? 'font-medium' : '', titleClassName)}>{title}</div>
+                <div className={cn('truncate text-caption', titleClassName)}>{title}</div>
                 {subtitle ? (
                     <div className={cn('text-caption text-text-tertiary', subtitleClassName)}>{subtitle}</div>
                 ) : null}

@@ -17,7 +17,9 @@ const inputVariants = cva('', {
             /** Text edited in place: the parent supplies the surface, so only focus and invalid draw a line. */
             inline: [
                 'h-full min-h-5 w-full min-w-0 border-b border-transparent bg-transparent p-0 text-[11px] text-inherit outline-none selection:bg-lit/30 selection:text-text-primary placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:text-text-secondary',
-                'focus-visible:not-aria-invalid:border-current',
+                'focus-visible:not-aria-invalid:border-ring',
+                // Forced colours paint the transparent border at rest too, so focus needs a mark of its own.
+                'focus-visible:daw-forced-focus',
                 // Focus doubles the red line with an inset shadow, which moves no text and no parent can clip.
                 'aria-invalid:border-destructive focus-visible:aria-invalid:shadow-[inset_0_-1px_0_var(--color-destructive)]',
             ],
