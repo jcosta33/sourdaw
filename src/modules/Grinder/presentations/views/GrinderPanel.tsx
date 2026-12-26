@@ -920,16 +920,14 @@ function LabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
 
 function BrowserRail({
     deviceId,
-    patch,
-    basePatch,
+    state: { patch, basePatch },
     replacePatch,
     query,
     category,
     setCategory,
 }: {
     deviceId: string;
-    patch: GrinderPatch;
-    basePatch: GrinderPatch;
+    state: GrinderState;
     replacePatch: (next: GrinderPatch) => void;
     query: string;
     category: string;
@@ -2169,8 +2167,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                 <div hidden={section !== 'browse'}>
                     <BrowserRail
                         deviceId={deviceId}
-                        patch={patch}
-                        basePatch={state.basePatch}
+                        state={state}
                         replacePatch={replacePatch}
                         query={query}
                         category={category}
