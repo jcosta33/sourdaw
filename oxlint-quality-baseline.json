@@ -8567,7 +8567,7 @@
     },
     "src/modules/AudioEngine/worklets/proofChamberProcessor.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-params": {
             "count": 1
@@ -13700,7 +13700,7 @@
     },
     "src/modules/Project/presentations/views/__tests__/RecentProjectsMenu.spec.tsx": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Project/presentations/views/__tests__/TemplateChooser.spec.tsx": {
@@ -13815,9 +13815,6 @@
         }
     },
     "src/modules/Project/useCases/arrangement/switchArrangement.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
