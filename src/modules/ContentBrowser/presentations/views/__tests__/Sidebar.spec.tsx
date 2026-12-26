@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
+import { libraryStore } from '#/modules/SampleLibrary/stores';
+import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { Sidebar } from '../Sidebar';
@@ -89,7 +91,7 @@ vi.mock('../Sidebar/EffectsTab', () => ({
 }));
 
 vi.mock('../Sidebar/SamplesTab', () => ({
-    SamplesTab: () => <div data-testid="samples-tab">Samples</div>,
+    SamplesTab: ({ samples }: { samples: unknown[] }) => <div data-testid="samples-tab">{samples.length} samples</div>,
 }));
 
 vi.mock('../Sidebar/MacrosPanel', () => ({
@@ -136,6 +138,69 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     decodeAudioFile: audioEngineMocks.decodeAudioFileMock,
     openCachedAudioBufferHold: audioEngineMocks.openCachedAudioBufferHold,
 }));
+
+describe('Sidebar panel search on the Library Folders view', () => {
+    const panelField = (): HTMLElement => screen.getByPlaceholderText(/Search/);
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        act(() => {
+            searchSamples('');
+        });
+    });
+
+    it('sends what is typed in the one field to the library search', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        expect(libraryStore.value?.searchQuery).toBe('kick');
+        expect(panelField()).toHaveValue('kick');
+    });
+
+    it('shows a query the library search receives from elsewhere in the field', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+
+        act(() => {
+            searchSamples('loop');
+        });
+
+        expect(panelField()).toHaveValue('loop');
+    });
+
+    it('clears the library search when the field is cleared with Escape', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        fireEvent.keyDown(panelField(), { key: 'Escape' });
+
+        expect(libraryStore.value?.searchQuery).toBe('');
+        expect(panelField()).toHaveValue('');
+    });
+
+    it('keeps the other tabs search separate from the library search', () => {
+        render(<Sidebar />);
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        fireEvent.change(panelField(), { target: { value: 'kick' } });
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        expect(panelField()).toHaveValue('');
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute(
+            'data-plugin-names',
+            'Reverb Hall|Delay Line|Grain Synth'
+        );
+
+        fireEvent.change(panelField(), { target: { value: 'DELAY' } });
+        expect(screen.getByTestId('effects-tab')).toHaveAttribute('data-plugin-names', 'Delay Line');
+        expect(libraryStore.value?.searchQuery).toBe('kick');
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+        expect(panelField()).toHaveValue('kick');
+    });
+});
 
 describe('Sidebar', () => {
     const importedOpusFile = (name: string): File =>

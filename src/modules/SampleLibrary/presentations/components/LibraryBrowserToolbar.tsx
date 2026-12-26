@@ -1,96 +1,87 @@
-import { useId, type ReactElement } from 'react';
+import { useId, type ReactElement, type ReactNode } from 'react';
 
-import { FolderPlus, Search, Star } from 'lucide-react';
+import { Plus, Star } from 'lucide-react';
 
+import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 
 type LibraryBrowserToolbarProps = {
+    /** The crumb row's title, on the left of the keys: "Folders", or the path inside a folder. */
+    title: ReactNode;
     folderAvailable: boolean;
-    showSearch: boolean;
     showMap: boolean;
     favoritesOnly: boolean;
     onConnectFolder: () => void;
-    onToggleSearch: () => void;
     onToggleMap: () => void;
     onToggleFavorites: () => void;
 };
 
+/** The sound map key: three dots. */
+function SoundMapIcon(): ReactElement {
+    return (
+        <svg viewBox="0 0 16 16" className="size-3.5" fill="currentColor" aria-hidden="true">
+            <circle cx="4" cy="11" r="1.6" />
+            <circle cx="8" cy="5" r="1.6" />
+            <circle cx="12" cy="10" r="1.6" />
+        </svg>
+    );
+}
+
 export const LibraryBrowserToolbar = ({
+    title,
     folderAvailable,
-    showSearch,
     showMap,
     favoritesOnly,
     onConnectFolder,
-    onToggleSearch,
     onToggleMap,
     onToggleFavorites,
 }: LibraryBrowserToolbarProps): ReactElement => {
     const reasonId = useId();
     return (
-        <Row gap={1} shrink={false} className="px-1 pb-1">
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-foreground/70 hover:text-foreground hover:bg-white/[0.06] transition-colors"
-                disabled={!folderAvailable}
-                aria-describedby={folderAvailable ? undefined : reasonId}
-                onClick={onConnectFolder}
-            >
-                <FolderPlus className="size-3" />
-                Connect Folder
-            </Button>
+        <>
+            <Row gap={1} shrink={false} className="px-1 pb-1">
+                <div className="flex min-w-0 flex-1 items-center pr-1">{title}</div>
+                <div className="flex shrink-0 items-center gap-0.5">
+                    <LatchButton
+                        size="sm"
+                        active={showMap}
+                        aria-label="Timbral spatial map"
+                        aria-pressed={showMap}
+                        title="Timbral Spatial Map (G3)"
+                        className="min-w-7 gap-[5px]"
+                        onClick={onToggleMap}
+                    >
+                        <SoundMapIcon />
+                    </LatchButton>
+                    <LatchButton
+                        size="sm"
+                        active={favoritesOnly}
+                        aria-label="Show favorites only"
+                        aria-pressed={favoritesOnly}
+                        title="Show favorites only"
+                        className="min-w-7 gap-[5px]"
+                        onClick={onToggleFavorites}
+                    >
+                        <Star className="size-3" aria-hidden="true" />
+                    </LatchButton>
+                    <LatchButton
+                        size="sm"
+                        aria-label="Connect Folder"
+                        title="Connect Folder"
+                        disabled={!folderAvailable}
+                        aria-describedby={folderAvailable ? undefined : reasonId}
+                        className="min-w-7"
+                        onClick={onConnectFolder}
+                    >
+                        <Plus className="size-3" aria-hidden="true" />
+                    </LatchButton>
+                </div>
+            </Row>
             {!folderAvailable ? (
-                <span id={reasonId} className="text-[10px] text-muted-foreground">
+                <span id={reasonId} className="block px-2 pb-1 text-[10px] text-muted-foreground">
                     This browser lacks folder access. Try the desktop app.
                 </span>
             ) : null}
-            <div className="flex-1" />
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                aria-label="Search library"
-                aria-pressed={showSearch}
-                className={`size-5 rounded flex items-center justify-center transition-colors ${
-                    showSearch ? 'bg-white/10 text-foreground' : 'text-muted-foreground/50 hover:text-foreground'
-                }`}
-                onClick={onToggleSearch}
-                title="Search library"
-            >
-                <Search className="size-3" />
-            </Button>
-
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                aria-label="Timbral spatial map"
-                aria-pressed={showMap}
-                className={`size-5 rounded flex items-center justify-center transition-colors ${
-                    showMap ? 'bg-accent-cyan/20 text-accent-cyan' : 'text-muted-foreground/50 hover:text-foreground'
-                }`}
-                onClick={onToggleMap}
-                title="Timbral Spatial Map (G3)"
-            >
-                <span className="text-[8px] font-bold">MAP</span>
-            </Button>
-
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                aria-label="Show favorites only"
-                aria-pressed={favoritesOnly}
-                className={`size-5 rounded flex items-center justify-center transition-colors ${
-                    favoritesOnly ? 'bg-amber-500/20 text-amber-400' : 'text-muted-foreground/50 hover:text-foreground'
-                }`}
-                onClick={onToggleFavorites}
-                title="Show favorites only"
-            >
-                <Star className="size-3" />
-            </Button>
-        </Row>
+        </>
     );
 };

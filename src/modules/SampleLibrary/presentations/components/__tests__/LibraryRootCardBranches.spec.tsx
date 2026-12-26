@@ -1,7 +1,13 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { LibraryRootCard } from '../LibraryRootCard';
+
+const confirmUserMock = vi.hoisted(() => vi.fn<(options: unknown) => Promise<boolean>>());
+
+vi.mock('#/utils/Notification/confirmUser', () => ({
+    confirmUser: confirmUserMock,
+}));
 
 import type { LibraryRoot } from '../../../models/LibraryTypes';
 
@@ -64,7 +70,7 @@ describe('LibraryRootCard — status text branches', () => {
         expect(screen.getByText('Scanning...')).toBeInTheDocument();
     });
 
-    it('shows "Click to restore access" when status is permission_required', () => {
+    it('shows "Access needed" when status is permission_required', () => {
         render(
             <LibraryRootCard
                 root={makeRoot({ status: 'permission_required' })}
@@ -74,10 +80,10 @@ describe('LibraryRootCard — status text branches', () => {
                 onRemove={vi.fn()}
             />
         );
-        expect(screen.getByText('Click to restore access')).toBeInTheDocument();
+        expect(screen.getByText('Access needed')).toBeInTheDocument();
     });
 
-    it('shows "Offline" for unknown status', () => {
+    it('shows "Offline" with the files known for unknown status', () => {
         render(
             <LibraryRootCard
                 root={makeRoot({ status: 'offline' as never })}
@@ -87,7 +93,7 @@ describe('LibraryRootCard — status text branches', () => {
                 onRemove={vi.fn()}
             />
         );
-        expect(screen.getByText('Offline')).toBeInTheDocument();
+        expect(screen.getByText('Offline, 42 files known')).toBeInTheDocument();
     });
 
     it('aria-label includes folder name and status text', () => {
@@ -130,18 +136,53 @@ describe('LibraryRootCard — aria-pressed', () => {
     });
 });
 
-describe('LibraryRootCard — action buttons', () => {
-    it('calls onRescan when rescan button clicked', () => {
+function chooseOption(name: string) {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Options for My Drive' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('menuitem', { name }));
+}
+
+describe('LibraryRootCard — options menu', () => {
+    it('calls onRescan when Rescan is chosen from the options menu', () => {
         const { onRescan, onSelect } = renderCard();
-        fireEvent.click(screen.getByRole('button', { name: /rescan/i }));
+        chooseOption('Rescan');
         expect(onRescan).toHaveBeenCalledTimes(1);
-        // stopPropagation: card onClick must NOT fire
+        // The menu sits outside the select button: choosing an item must NOT select the folder
         expect(onSelect).not.toHaveBeenCalled();
     });
 
-    it('calls onRemove when disconnect button clicked', () => {
+    it('does not remove the folder when Disconnect is chosen until it is confirmed', async () => {
+        confirmUserMock.mockReturnValue(new Promise(() => {}));
         const { onRemove, onSelect } = renderCard();
-        fireEvent.click(screen.getByRole('button', { name: /disconnect/i }));
+        chooseOption('Disconnect…');
+        await act(async () => {});
+        expect(confirmUserMock).toHaveBeenCalledTimes(1);
+        expect(confirmUserMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                confirmLabel: 'Disconnect',
+                cancelLabel: 'Cancel',
+                variant: 'danger',
+                message: expect.stringContaining('The files stay on your disk.'),
+            })
+        );
+        expect(onRemove).not.toHaveBeenCalled();
+        expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('removes nothing when the Disconnect confirmation is cancelled', async () => {
+        confirmUserMock.mockResolvedValue(false);
+        const { onRemove, onSelect } = renderCard();
+        chooseOption('Disconnect…');
+        await act(async () => {});
+        expect(confirmUserMock).toHaveBeenCalledTimes(1);
+        expect(onRemove).not.toHaveBeenCalled();
+        expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('removes the folder once when the Disconnect confirmation is accepted', async () => {
+        confirmUserMock.mockResolvedValue(true);
+        const { onRemove, onSelect } = renderCard();
+        chooseOption('Disconnect…');
+        await act(async () => {});
         expect(onRemove).toHaveBeenCalledTimes(1);
         expect(onSelect).not.toHaveBeenCalled();
     });

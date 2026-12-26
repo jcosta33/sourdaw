@@ -1,15 +1,15 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Upload } from 'lucide-react';
-
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
-import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
+import { Stack } from '#/components/layout';
 import { ScrollArea } from '#/components/ui/scroll-area';
+import { useStore } from '#/infra/store/useStore';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
 import { LibraryBrowser, LibrarySourceBpmDraftsProvider } from '#/modules/SampleLibrary/presentations/views';
+import { defaultLibraryState, libraryStore } from '#/modules/SampleLibrary/stores';
+import { searchSamples } from '#/modules/SampleLibrary/useCases';
 import { AUDIO_ACCEPT_ATTRIBUTE, isAudioFile } from '#/utils/audioFileExtensions';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -49,6 +49,14 @@ type SidebarProps = {
 /** User-imported samples only — no placeholder data */
 const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
 
+/** Reads a duration as m:ss, the way the library rows do. */
+function formatClockDuration(seconds: number): string {
+    const totalSeconds = Math.round(seconds);
+    const minutes = Math.floor(totalSeconds / 60);
+    const remainder = totalSeconds % 60;
+    return `${minutes}:${remainder.toString().padStart(2, '0')}`;
+}
+
 const TAB_ITEMS = [
     { id: 'instruments', label: 'Instruments' },
     { id: 'effects', label: 'Effects' },
@@ -66,11 +74,38 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
+type LibrarySubTab = 'mine' | 'find' | 'folders';
+
+/**
+ * The empty library state and the Imported list fill the panel's height: the list scrolls in its own
+ * region and the drop hint sits at the bottom. The scroll viewport's inner wrapper has no definite
+ * height, so those cases render outside it.
+ */
+function libraryPanelFillsHeight({
+    activeTab,
+    routeId,
+    libSubTab,
+    rootCount,
+}: {
+    activeTab: string;
+    routeId: string;
+    libSubTab: LibrarySubTab;
+    rootCount: number;
+}): boolean {
+    if (activeTab !== 'library' || routeId !== 'library') {
+        return false;
+    }
+    if (libSubTab === 'mine') {
+        return true;
+    }
+    return libSubTab === 'folders' && rootCount === 0;
+}
+
 const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
-    const [libSubTab, setLibSubTab] = useState<'mine' | 'find' | 'folders'>('folders');
+    const [libSubTab, setLibSubTab] = useState<LibrarySubTab>('folders');
     const [navStacks, setNavStacks] = useState<Record<string, SidebarRoute[]>>({
         library: [{ id: 'library', title: 'Library' }],
         instruments: [{ id: 'instruments', title: 'Instruments' }],
@@ -84,10 +119,10 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     const currentRoute = currentStack[currentStack.length - 1] as SidebarRoute;
 
     const pushRoute = (route: SidebarRoute) => {
-        setNavStacks((prev) => ({
-            ...prev,
-            [activeTab]: [...(prev[activeTab] ?? []), route],
-        }));
+        setNavStacks((prev) => {
+            const stack = prev[activeTab] ?? [];
+            return { ...prev, [activeTab]: [...stack, route] };
+        });
     };
 
     const popRoute = () => {
@@ -101,6 +136,18 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     };
 
     const [searchQuery, setSearchQuery] = useState('');
+    // On the Library Folders view the one field drives the library's own search, the store every
+    // other writer (the agent's searchSamples action included) also uses.
+    const libraryState = useStore(libraryStore, defaultLibraryState);
+    const isLibraryFolders = activeTab === 'library' && libSubTab === 'folders';
+    const fieldQuery = isLibraryFolders ? libraryState.searchQuery : searchQuery;
+    const handleSearchChange = (query: string): void => {
+        if (isLibraryFolders) {
+            searchSamples(query);
+            return;
+        }
+        setSearchQuery(query);
+    };
     const [userSamples, setUserSamples] = useState<UserSample[]>([]);
     const [favorites, setFavorites] = useState<Set<string>>(loadSidebarFavorites);
     const { tracks, selectedTrackId } = useTracks();
@@ -131,7 +178,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                         id: `user-${bufferId}`,
                         name,
                         category: 'Imported',
-                        duration: `${buffer.duration.toFixed(1)}s`,
+                        duration: formatClockDuration(buffer.duration),
                         audioBufferId: bufferId,
                         durationSeconds: buffer.duration,
                     },
@@ -170,45 +217,40 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         (param) => !searchQuery.trim() || param.name.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
-    const selectedTrack = selectedTrackId ? (tracks.find((time) => time.id === selectedTrackId) ?? null) : null;
+    const selectedTrack = tracks.find((track) => track.id === selectedTrackId) ?? null;
+    const libraryFillsPanel = libraryPanelFillsHeight({
+        activeTab,
+        routeId: currentRoute.id,
+        libSubTab,
+        rootCount: libraryState.roots.length,
+    });
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
-                <div className="px-1 flex-1 min-h-0">
+                <div className="flex h-full min-h-0 flex-col">
                     <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
         }
         if (libSubTab === 'mine') {
             return (
-                <div className="px-2">
-                    <Row justify="between" className="pb-1">
-                        <span className="text-[9px] text-muted-foreground">{filteredSamples.length} samples</span>
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            className="h-5 gap-1 text-[10px]"
-                            onClick={() => fileInputRef.current?.click()}
-                        >
-                            <Upload className="size-3" aria-hidden="true" />
-                            Import
-                        </Button>
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept={AUDIO_ACCEPT_ATTRIBUTE}
-                            multiple
-                            className="hidden"
-                            onChange={(event) => {
-                                void handleFileImport(event.target.files);
-                                event.target.value = '';
-                            }}
-                        />
-                    </Row>
+                <div className="flex min-h-0 flex-1 flex-col px-2">
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept={AUDIO_ACCEPT_ATTRIBUTE}
+                        multiple
+                        className="hidden"
+                        onChange={(event) => {
+                            void handleFileImport(event.target.files);
+                            event.target.value = '';
+                        }}
+                    />
                     <SamplesTab
                         samples={filteredSamples}
                         favorites={favorites}
                         onToggleFavorite={toggleFavorite}
+                        onImport={() => fileInputRef.current?.click()}
                         preview={preview}
                     />
                 </div>
@@ -234,7 +276,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
-                    className="shrink-0 px-2 pb-2"
+                    className="shrink-0 pb-2"
                     scrollerClassName="gap-1"
                     size="browser"
                     equalWidth
@@ -244,6 +286,53 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
             </>
         );
     };
+
+    const renderTabBody = (): ReactElement => (
+        <>
+            {currentRoute.id.startsWith('instruments') ? (
+                <InstrumentsTab
+                    selectedTrackId={selectedTrackId}
+                    searchQuery={searchQuery}
+                    selectedTrack={selectedTrack}
+                    favorites={favorites}
+                    onToggleFavorite={toggleFavorite}
+                    preview={preview}
+                    currentRoute={currentRoute}
+                    pushRoute={pushRoute}
+                    panelActions={panelActions}
+                />
+            ) : null}
+
+            {currentRoute.id.startsWith('effects') ? (
+                <EffectsTab
+                    plugins={filteredPlugins}
+                    selectedTrackId={selectedTrackId}
+                    searchQuery={searchQuery}
+                    currentRoute={currentRoute}
+                    pushRoute={pushRoute}
+                    panelActions={panelActions}
+                    favorites={favorites}
+                    onToggleFavorite={toggleFavorite}
+                    preview={preview}
+                />
+            ) : null}
+
+            {activeTab === 'macros' ? <MacrosPanel /> : null}
+            {activeTab === 'project' ? <ProjectTab /> : null}
+        </>
+    );
+
+    const browserPanel = (
+        <div
+            role="tabpanel"
+            id={browserPanelId}
+            aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
+            className={libraryFillsPanel ? 'flex min-h-0 flex-1 flex-col' : 'h-full pr-1.5'}
+        >
+            {renderLibraryTab()}
+            {renderTabBody()}
+        </div>
+    );
 
     return (
         <Stack
@@ -271,8 +360,8 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                 equalWidth
             />
             <DawSearchInput
-                value={searchQuery}
-                onChange={setSearchQuery}
+                value={fieldQuery}
+                onChange={handleSearchChange}
                 placeholder="Search"
                 aria-label="Search browser"
                 data-testid="browser-search"
@@ -287,47 +376,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                     iconColor={currentRoute.iconColor}
                 />
             ) : null}
-            <ScrollArea className="-mr-1.5 flex-1">
-                <div
-                    role="tabpanel"
-                    id={browserPanelId}
-                    aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-                    className="h-full pr-1.5"
-                >
-                    {renderLibraryTab()}
-
-                    {currentRoute.id.startsWith('instruments') ? (
-                        <InstrumentsTab
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            selectedTrack={selectedTrack}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                            currentRoute={currentRoute}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                        />
-                    ) : null}
-
-                    {currentRoute.id.startsWith('effects') ? (
-                        <EffectsTab
-                            plugins={filteredPlugins}
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            currentRoute={currentRoute}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                        />
-                    ) : null}
-
-                    {activeTab === 'macros' ? <MacrosPanel /> : null}
-                    {activeTab === 'project' ? <ProjectTab /> : null}
-                </div>
-            </ScrollArea>
+            {libraryFillsPanel ? browserPanel : <ScrollArea className="-mr-1.5 flex-1">{browserPanel}</ScrollArea>}
         </Stack>
     );
 };

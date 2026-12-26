@@ -3,7 +3,7 @@ import { type ReactElement, type RefObject, useRef, useState } from 'react';
 import { Stack } from '#/components/layout';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
+import { type SampleRecord } from '../../../models/LibraryTypes';
 import { setFavoritesOnly, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
 import { canConnectFolder } from '../../../useCases/connectFolder/canConnectFolder';
 import { connectFolder } from '../../../useCases/connectFolder/connectFolder';
@@ -19,11 +19,11 @@ import { startSampleDrag } from '../startSampleDrag';
 import { buildFileCountIndex, deriveVisibleLibraryEntries, type VisibleLibraryEntries } from './catalog';
 import {
     EmptyLibrary,
-    LibraryBreadcrumb,
+    LibraryCrumbTitle,
     LibraryFoldersList,
     LibraryRootsSection,
     LibraryScanProgress,
-    LibrarySearchBar,
+    LibrarySamplesHeader,
     SpatialMapSection,
     LibraryStatusLine,
 } from './LibraryBrowserSections';
@@ -227,7 +227,6 @@ function LibrarySampleList({
 }
 
 type ActiveLibraryPanelProps = {
-    activeRoot: LibraryRoot;
     rootSamples: SampleRecord[];
     visible: VisibleLibraryEntries;
     shownFiles: SampleRecord[];
@@ -235,7 +234,8 @@ type ActiveLibraryPanelProps = {
     listCursor: number;
     auditionCandidate: SampleRecord | undefined;
     searchQuery: string;
-    currentFolder: string | null;
+    /** True inside a folder with no search: the folder's own "Samples" header replaces the status line. */
+    folderView: boolean;
     showMap: boolean;
     showBrowserDecodeWarnings: boolean;
     preview: LibraryPreview;
@@ -246,7 +246,6 @@ type ActiveLibraryPanelProps = {
 };
 
 function ActiveLibraryPanel({
-    activeRoot,
     rootSamples,
     visible,
     shownFiles,
@@ -254,7 +253,7 @@ function ActiveLibraryPanel({
     listCursor,
     auditionCandidate,
     searchQuery,
-    currentFolder,
+    folderView,
     showMap,
     showBrowserDecodeWarnings,
     preview,
@@ -273,12 +272,13 @@ function ActiveLibraryPanel({
                     }}
                 />
             ) : null}
-            {currentFolder ? <LibraryBreadcrumb rootName={activeRoot.name} currentFolder={currentFolder} /> : null}
-            <LibraryStatusLine
-                searchQuery={searchQuery}
-                fileCount={visible.files.length}
-                subfolderCount={visible.subfolders.length}
-            />
+            {folderView ? null : (
+                <LibraryStatusLine
+                    searchQuery={searchQuery}
+                    fileCount={visible.files.length}
+                    subfolderCount={visible.subfolders.length}
+                />
+            )}
             <LibraryAuditionSection
                 preview={preview}
                 candidate={auditionCandidate}
@@ -286,6 +286,7 @@ function ActiveLibraryPanel({
             />
             <div className="flex-1 overflow-y-auto px-1">
                 <LibraryFoldersList subfolders={visible.subfolders} fileCountIndex={fileCountIndex} />
+                {folderView ? <LibrarySamplesHeader fileCount={visible.files.length} /> : null}
                 <LibrarySampleList
                     shownFiles={shownFiles}
                     listCursor={listCursor}
@@ -310,7 +311,6 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
     // The visible rows derive from the current library snapshot and the
     // preview controller, not from values the compiler can see change.
     'use no memo';
-    const [showSearch, setShowSearch] = useState(false);
     const [showMap, setShowMap] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
@@ -335,19 +335,19 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
 
     return (
         <Stack className="h-full">
-            <LibraryBrowserToolbar
-                folderAvailable={folderAvailable}
-                showSearch={showSearch}
-                showMap={showMap}
-                favoritesOnly={favoritesOnly}
-                onConnectFolder={() => {
-                    void connectFolder();
-                }}
-                onToggleSearch={() => setShowSearch(!showSearch)}
-                onToggleMap={() => setShowMap(!showMap)}
-                onToggleFavorites={() => setFavoritesOnly(!favoritesOnly)}
-            />
-            {showSearch ? <LibrarySearchBar searchQuery={searchQuery} /> : null}
+            {roots.length > 0 ? (
+                <LibraryBrowserToolbar
+                    title={<LibraryCrumbTitle activeRoot={activeRoot} currentFolder={currentFolder} />}
+                    folderAvailable={folderAvailable}
+                    showMap={showMap}
+                    favoritesOnly={favoritesOnly}
+                    onConnectFolder={() => {
+                        void connectFolder();
+                    }}
+                    onToggleMap={() => setShowMap(!showMap)}
+                    onToggleFavorites={() => setFavoritesOnly(!favoritesOnly)}
+                />
+            ) : null}
             {scanning ? <LibraryScanProgress scanProgress={scanProgress} /> : null}
             {roots.length === 0 ? (
                 <EmptyLibrary
@@ -357,10 +357,11 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     }}
                 />
             ) : null}
-            {roots.length > 0 ? <LibraryRootsSection roots={roots} activeRootId={activeRootId} /> : null}
+            {roots.length > 0 && currentFolder === null ? (
+                <LibraryRootsSection roots={roots} activeRootId={activeRootId} />
+            ) : null}
             {activeRoot ? (
                 <ActiveLibraryPanel
-                    activeRoot={activeRoot}
                     rootSamples={rootSamples}
                     visible={visible}
                     shownFiles={shownFiles}
@@ -368,7 +369,7 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
                     listCursor={listCursor}
                     auditionCandidate={auditionCandidate}
                     searchQuery={searchQuery}
-                    currentFolder={currentFolder}
+                    folderView={currentFolder !== null && !searchQuery.trim()}
                     showMap={showMap}
                     showBrowserDecodeWarnings={!nativeRuntimeAvailable}
                     preview={preview}

@@ -203,24 +203,25 @@ describe('LibraryBrowser', () => {
         setSearchQuery('');
     });
 
-    it('hides the empty-library picker and disables the toolbar without folder access', () => {
+    it('hides the empty-library picker and the toolbar without folder access', () => {
         vi.stubGlobal('showDirectoryPicker', undefined);
         try {
             render(<LibraryBrowser preview={mocks.preview} />);
-            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeDisabled();
+            expect(screen.queryByRole('button', { name: 'Connect Folder' })).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: 'Connect Sample Folder' })).not.toBeInTheDocument();
             expect(screen.getByText('Open the desktop app to connect a sample folder.')).toBeVisible();
+            expect(screen.queryByText('Folders')).not.toBeInTheDocument();
         } finally {
             vi.unstubAllGlobals();
         }
     });
 
-    it('offers both desktop folder controls without a browser picker', () => {
+    it('offers the desktop empty-library picker without a browser picker', () => {
         vi.stubGlobal('showDirectoryPicker', undefined);
         vi.stubGlobal('sourdaw', {});
         try {
             render(<LibraryBrowser preview={mocks.preview} />);
-            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeEnabled();
+            expect(screen.queryByRole('button', { name: 'Connect Folder' })).not.toBeInTheDocument();
             expect(screen.getByRole('button', { name: 'Connect Sample Folder' })).toBeEnabled();
             expect(screen.queryByText(/browser.*folder access/i)).not.toBeInTheDocument();
         } finally {
@@ -228,12 +229,11 @@ describe('LibraryBrowser', () => {
         }
     });
 
-    it('enables the toolbar and opens the picker from an empty library with folder access', () => {
+    it('opens the picker from the empty-library key with folder access', () => {
         const picker = vi.fn().mockRejectedValue(new DOMException('cancel', 'AbortError'));
         vi.stubGlobal('showDirectoryPicker', picker);
         try {
             render(<LibraryBrowser preview={mocks.preview} />);
-            expect(screen.getByRole('button', { name: 'Connect Folder' })).toBeEnabled();
             fireEvent.click(screen.getByRole('button', { name: 'Connect Sample Folder' }));
             expect(picker).toHaveBeenCalledOnce();
         } finally {
@@ -667,6 +667,60 @@ describe('LibraryBrowser', () => {
         ]);
     });
 
+    it('inside a folder hides the root list and its back control steps one level up', () => {
+        const state = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Users/jose/Samples',
+            relativePath: 'Drums/Kits/Kick.wav',
+            displayName: 'Kick',
+        });
+        state.samples[0]!.folder = 'Drums/Kits';
+        state.currentFolder = 'Drums/Kits';
+        mocks.libraryState = state;
+
+        const { unmount } = render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        const back = screen.getByRole('button', { name: 'Back to Drums' });
+        expect(back).toHaveTextContent('Kits');
+        expect(back).toHaveAttribute('title', 'Samples/Drums/Kits');
+        fireEvent.click(back);
+        const afterBack = libraryStore.value;
+        if (!afterBack) {
+            throw new Error('library store is empty after back navigation');
+        }
+        expect(afterBack.currentFolder).toBe('Drums');
+        unmount();
+
+        state.currentFolder = 'Drums';
+        const topFolder = render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.queryByRole('button', { name: /^Library folder Samples,/ })).toBeNull();
+        const rootBack = screen.getByRole('button', { name: 'Back to Samples' });
+        expect(rootBack).toHaveTextContent('Drums');
+        fireEvent.click(rootBack);
+        const afterRootBack = libraryStore.value;
+        if (!afterRootBack) {
+            throw new Error('library store is empty after root back navigation');
+        }
+        expect(afterRootBack.currentFolder).toBeNull();
+        topFolder.unmount();
+
+        state.currentFolder = null;
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        expect(screen.getByRole('button', { name: /^Library folder Samples,/ })).toBeInTheDocument();
+        const folderListBack = screen.getByRole('button', { name: 'Back to Folders' });
+        expect(folderListBack).toHaveTextContent('Samples');
+        fireEvent.click(folderListBack);
+        const afterFolderListBack = libraryStore.value;
+        if (!afterFolderListBack) {
+            throw new Error('library store is empty after folder list back navigation');
+        }
+        expect(afterFolderListBack.activeRootId).toBeNull();
+    });
+
     it('should not show the browser risky-format warning in the native runtime', async () => {
         const file = new File(['audio'], 'Texture.flac', { type: 'audio/flac' });
         mocks.isNativeSampleLibraryRuntimeAvailable.mockReturnValue(true);
@@ -972,11 +1026,9 @@ describe('LibraryBrowser', () => {
 
         render(<LibraryBrowser preview={mocks.preview} />);
 
-        // The breadcrumb draws the open folder as chosen, and the root above it as not.
-        expect(screen.getByRole('button', { name: 'Drums' })).toHaveClass('bg-choice-fill', 'daw-forced-on');
-        for (const rootButton of screen.getAllByRole('button', { name: 'Factory Samples' })) {
-            expect(rootButton).not.toHaveClass('daw-forced-on');
-        }
+        // Inside a root, the crumb names the open folder as a back control to the root, and the root list is hidden.
+        expect(screen.getByRole('button', { name: 'Back to Factory Samples' })).toHaveTextContent('Drums');
+        expect(screen.queryByRole('button', { name: /^Library folder Factory Samples,/ })).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Play Kick' }));
 

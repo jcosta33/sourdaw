@@ -1,20 +1,19 @@
 import { type ReactElement } from 'react';
 
-import { ChevronRight, Folder, FolderPlus, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Folder } from 'lucide-react';
 
-import { DawBlockedState } from '#/components/daw/DawBlockedState';
-import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
+import { LatchButton } from '#/components/daw/LatchButton';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
 import { basename_from_path } from '#/utils/path-basename';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
-import { setActiveRoot, setCurrentFolder, setSearchQuery } from '../../../stores/libraryStore';
+import { setActiveRoot, setCurrentFolder } from '../../../stores/libraryStore';
 import { disconnectLibraryRoot } from '../../../useCases/connectFolder/disconnectLibraryRoot';
 import { rescanRoot } from '../../../useCases/connectFolder/rescanRoot';
 import { requestPermission } from '../../../useCases/requestPermission';
-import { LibraryRootCard } from '../../components/LibraryRootCard';
+import { LIBRARY_FOLDER_ICON_CLASS, LibraryRootCard } from '../../components/LibraryRootCard';
 import { SpatialMapRenderer } from '../SpatialMapRenderer';
 
 import { formatLibraryStatus, resultCountLabel, UMAP_UNAVAILABLE_LABEL } from './catalog';
@@ -26,33 +25,6 @@ function rootPermissionHandler(root: LibraryRoot): (() => void) | undefined {
         };
     }
     return undefined;
-}
-
-export function LibrarySearchBar({ searchQuery }: { searchQuery: string }): ReactElement {
-    return (
-        <Row gap={1} shrink={false} className="h-7 px-2 pb-1">
-            <Search className="size-3 text-muted-foreground/40 shrink-0" />
-            <Input
-                type="text"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search samples..."
-                variant="inline"
-                autoFocus
-            />
-            {searchQuery ? (
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    className="size-3 text-muted-foreground/40 hover:text-foreground"
-                    onClick={() => setSearchQuery('')}
-                >
-                    <X className="size-3" />
-                </Button>
-            ) : null}
-        </Row>
-    );
 }
 
 export function LibraryScanProgress({ scanProgress }: { scanProgress: number }): ReactElement {
@@ -86,7 +58,7 @@ export function LibraryRootsSection({
     activeRootId: string | null;
 }): ReactElement {
     return (
-        <Stack gap={0.5} shrink={false} className="px-1 pb-1">
+        <Stack gap={0.5} shrink={false} className="pb-1">
             {roots.map((root) => (
                 <LibraryRootCard
                     key={root.id}
@@ -113,30 +85,19 @@ type EmptyLibraryProps = {
 
 export function EmptyLibrary({ folderAvailable, onConnectFolder }: EmptyLibraryProps): ReactElement {
     return (
-        <DawBlockedState
-            eyebrow="Sample Library"
-            icon={<FolderPlus className="size-8" />}
-            title="No folders connected"
-            description={
-                folderAvailable
-                    ? 'Connect a folder from your computer to browse and search your samples.'
-                    : 'Open the desktop app to connect a sample folder.'
-            }
-            summary="Local folders only. No upload, no account, and your files stay on your machine."
-            action={
-                folderAvailable ? (
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="rounded-md bg-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-white/[0.12]"
-                        onClick={onConnectFolder}
-                    >
-                        Connect Sample Folder
-                    </Button>
-                ) : null
-            }
-        />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 text-center">
+            <p className="text-sm text-foreground">No folders connected</p>
+            <p className="text-[11px] text-muted-foreground">
+                Your samples stay on this computer. Nothing is uploaded.
+            </p>
+            {folderAvailable ? (
+                <LatchButton size="md" className="px-3.5 text-[11px]" onClick={onConnectFolder}>
+                    Connect Sample Folder
+                </LatchButton>
+            ) : (
+                <p className="text-[11px] text-muted-foreground/60">Open the desktop app to connect a sample folder.</p>
+            )}
+        </div>
     );
 }
 
@@ -177,46 +138,73 @@ export function SpatialMapSection({
     );
 }
 
-export function LibraryBreadcrumb({
-    rootName,
-    currentFolder,
+/** The folder one level up, or null for the root's top level. */
+function parentFolderPath(folderPath: string): string | null {
+    const separatorIndex = folderPath.lastIndexOf('/');
+    return separatorIndex === -1 ? null : folderPath.slice(0, separatorIndex);
+}
+
+function LibraryBackControl({
+    label,
+    ariaLabel,
+    title,
+    onClick,
 }: {
-    rootName: string;
-    currentFolder: string;
+    label: string;
+    ariaLabel: string;
+    title: string;
+    onClick: () => void;
 }): ReactElement {
     return (
-        <Row wrap gap={1} shrink={false} className="px-2 py-1 border-b border-border/10">
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className="text-[9px] text-muted-foreground/50 hover:text-foreground transition-colors"
-                onClick={() => setCurrentFolder(null)}
-            >
-                {rootName}
-            </Button>
-            {currentFolder.split('/').map((part, index, parts) => {
-                const partPath = parts.slice(0, index + 1).join('/');
-                return (
-                    <Row as="span" gap={1} key={partPath}>
-                        <span className="text-[9px] text-muted-foreground/30">/</span>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className={`text-[9px] transition-colors ${
-                                index === parts.length - 1
-                                    ? `rounded-sm ${PICK_ONE_ROW_CLASS_NAMES.selected}`
-                                    : 'text-muted-foreground/50 hover:text-foreground'
-                            }`}
-                            onClick={() => setCurrentFolder(partPath)}
-                        >
-                            {part}
-                        </Button>
-                    </Row>
-                );
-            })}
-        </Row>
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            aria-label={ariaLabel}
+            title={title}
+            className="flex min-w-0 max-w-full items-center gap-1 text-[12px] text-foreground transition-colors"
+            onClick={onClick}
+        >
+            <ChevronLeft className="size-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{label}</span>
+        </Button>
+    );
+}
+
+/**
+ * The crumb row's title. At the top it reads "Folders". Inside a root it is one back control naming the
+ * current level ("‹ Loops", or the root's name at its top level); back goes one level up, and from the
+ * root's top level back to the folder list. The full path is kept in the title.
+ */
+export function LibraryCrumbTitle({
+    activeRoot,
+    currentFolder,
+}: {
+    activeRoot: LibraryRoot | undefined;
+    currentFolder: string | null;
+}): ReactElement {
+    if (!activeRoot) {
+        return <span className="truncate text-[12px] text-foreground">Folders</span>;
+    }
+    if (!currentFolder) {
+        return (
+            <LibraryBackControl
+                label={activeRoot.name}
+                ariaLabel="Back to Folders"
+                title={activeRoot.name}
+                onClick={() => setActiveRoot(null)}
+            />
+        );
+    }
+    const parentPath = parentFolderPath(currentFolder);
+    const parentName = parentPath === null ? activeRoot.name : basename_from_path(parentPath);
+    return (
+        <LibraryBackControl
+            label={basename_from_path(currentFolder)}
+            ariaLabel={`Back to ${parentName}`}
+            title={`${activeRoot.name}/${currentFolder}`}
+            onClick={() => setCurrentFolder(parentPath)}
+        />
     );
 }
 
@@ -235,6 +223,15 @@ export function LibraryStatusLine({
                 {formatLibraryStatus({ searchQuery, fileCount, subfolderCount })}
             </span>
         </div>
+    );
+}
+
+export function LibrarySamplesHeader({ fileCount }: { fileCount: number }): ReactElement {
+    return (
+        <Row justify="between" className="px-1 pt-1.5 pb-0.5">
+            <span className="text-[11px] text-muted-foreground">Samples</span>
+            <span className="font-sans tabular-nums text-[11px] text-text-tertiary">{fileCount}</span>
+        </Row>
     );
 }
 
@@ -257,13 +254,13 @@ export function LibraryFoldersList({
                         key={subPath}
                         type="button"
                         aria-label={`Open folder ${name}, ${resultCountLabel(count, 'file')}`}
-                        className="w-full flex items-center gap-2 px-2 py-0.5 rounded hover:bg-white/[0.04] text-left group"
+                        className={`w-full flex items-center gap-2 px-1 h-7 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
                         onClick={() => setCurrentFolder(subPath)}
                     >
-                        <Folder className="size-3 shrink-0 text-amber-500/60" aria-hidden="true" />
-                        <span className="flex-1 min-w-0 text-[10px] text-foreground truncate">{name}</span>
-                        <span className="text-[8px] text-muted-foreground/40 tabular-nums">{count}</span>
-                        <ChevronRight className="size-3 shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/60 transition-colors" />
+                        <Folder className={`size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
+                        <span className="shrink-0 font-sans tabular-nums text-[11px] text-text-tertiary">{count}</span>
+                        <ChevronRight className="size-3 shrink-0 text-text-tertiary group-hover:text-foreground transition-colors" />
                     </Button>
                 );
             })}

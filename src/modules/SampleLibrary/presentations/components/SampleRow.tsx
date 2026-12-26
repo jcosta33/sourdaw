@@ -3,12 +3,13 @@
  */
 import { type ReactElement, useId } from 'react';
 
-import { File, Star, SearchCode, AlertTriangle, Plus } from 'lucide-react';
+import { Star, SearchCode, AlertTriangle, Plus } from 'lucide-react';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTypes';
 
@@ -43,14 +44,9 @@ function formatDuration(sec?: number): string {
     if (!sec) {
         return '';
     }
-    if (sec < 1) {
-        return `${(sec * 1000).toFixed(0)}ms`;
-    }
-    if (sec < 60) {
-        return `${sec.toFixed(1)}s`;
-    }
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
+    const totalSeconds = Math.round(sec);
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
@@ -92,8 +88,8 @@ const SampleRowPreviewButton = ({
         aria-label={isPlaying ? `Stop ${displayName}` : `Play ${displayName}`}
         aria-describedby={!isPlaying ? descriptionId : undefined}
         className={cn(
-            'size-4 rounded flex items-center justify-center shrink-0 transition-colors',
-            isPlaying ? 'bg-white/10 text-foreground' : 'text-muted-foreground/40 hover:text-foreground'
+            'size-3.5 mr-1 rounded flex items-center justify-start shrink-0 transition-colors',
+            isPlaying ? 'text-[var(--color-accent-peach)]' : 'text-muted-foreground/40 hover:text-foreground'
         )}
         onClick={(e) => {
             e.stopPropagation();
@@ -106,6 +102,59 @@ const SampleRowPreviewButton = ({
     >
         {isPlaying ? <span className="text-[8px] font-bold">■</span> : <span className="text-[8px]">▶</span>}
     </Button>
+);
+
+type SampleRowMetadataProps = {
+    sample: SampleRecord;
+    showBrowserDecodeWarnings: boolean;
+};
+
+/**
+ * Two right-aligned lines: tempo and key over the duration. They take a fixed width, so they show in the
+ * narrowest sidebar; extension and size are the optional items a narrow row drops. The decode warning always
+ * shows. On hover/focus the cluster gives way to the action overlay so the actions never reserve row width.
+ */
+const SampleRowMetadata = ({ sample, showBrowserDecodeWarnings }: SampleRowMetadataProps): ReactElement => (
+    <span className="flex shrink-0 flex-col items-end leading-tight group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
+        <span className="flex items-center gap-1">
+            <span className="hidden @[14.5rem]:inline text-[8px] text-muted-foreground/30 uppercase shrink-0">
+                {sample.ext}
+            </span>
+
+            {sample.sync.sizeBytes ? (
+                <span className="hidden @[19.5rem]:inline text-[11px] font-sans tabular-nums text-text-tertiary shrink-0">
+                    {formatSize(sample.sync.sizeBytes)}
+                </span>
+            ) : null}
+
+            {/* Format-unsupported badge: in the browser, flag extensions the platform
+            commonly cannot decode (AIFF/FLAC/AAC/M4A) so a failed preview is
+            explained up front. The native build decodes these, so it is hidden there. */}
+            {showBrowserDecodeWarnings && isBrowserDecodeRisky(sample.ext) ? (
+                <span title={`${sample.ext.toUpperCase()} may not preview in your browser`} className="shrink-0">
+                    <AlertTriangle className="size-2.5 text-amber-500/70" />
+                </span>
+            ) : null}
+
+            {/* BPM & Key metadata (G1) */}
+            {sample.analysis?.bpm ? (
+                <span className="text-[11px] font-sans tabular-nums text-foreground shrink-0">
+                    {Math.round(sample.analysis.bpm)}
+                </span>
+            ) : null}
+            {sample.analysis?.key ? (
+                <span className="text-[11px] font-sans tabular-nums text-foreground shrink-0">
+                    {sample.analysis.key}
+                </span>
+            ) : null}
+        </span>
+
+        {sample.format.durationSec ? (
+            <span className="text-[11px] font-sans tabular-nums text-text-tertiary shrink-0">
+                {formatDuration(sample.format.durationSec)}
+            </span>
+        ) : null}
+    </span>
 );
 
 export const SampleRow = ({
@@ -131,8 +180,10 @@ export const SampleRow = ({
         <Row
             gap={1}
             className={cn(
-                'rounded px-1.5 py-0.5 hover:bg-choice-fill-hover focus:bg-choice-fill relative cursor-grab active:cursor-grabbing group',
-                FOCUS_ROW_CLASS_NAME
+                'h-7 rounded px-1 hover:bg-choice-fill-hover relative cursor-grab active:cursor-grabbing group',
+                isPlaying && 'bg-choice-fill',
+                FOCUS_ROW_CLASS_NAME,
+                FORCED_EDGE_CLASS_NAME
             )}
             role="option"
             aria-selected={tabIndex === 0}
@@ -175,50 +226,8 @@ export const SampleRow = ({
                 onStop={onStop}
             />
 
-            <File className="size-3 text-muted-foreground/40 shrink-0" />
-            <span className="min-w-16 flex-1 text-[10px] text-foreground truncate">{sample.displayName}</span>
-            {/* Every optional metadata item is shown whole or hidden by a container-width
-            threshold (size, duration, extension, key, then BPM); the cluster never
-            shrinks or clips. The decode warning always shows. On hover/focus the
-            cluster gives way to the action overlay so the actions never reserve row width. */}
-            <span className="flex shrink-0 items-center gap-1 group-hover:invisible group-has-[button:focus-visible]:invisible group-has-[[data-sample-row-action]:focus]:invisible">
-                {/* BPM & Key metadata (G1) */}
-                {sample.analysis?.bpm ? (
-                    <span className="hidden @[10.5rem]:inline text-[8px] text-accent-cyan/60 font-mono shrink-0 px-1">
-                        {Math.round(sample.analysis.bpm)}
-                    </span>
-                ) : null}
-                {sample.analysis?.key ? (
-                    <span className="hidden @[12.25rem]:block text-[8px] text-accent-gold/60 font-mono shrink-0 w-[24px] text-center">
-                        {sample.analysis.key}
-                    </span>
-                ) : null}
-
-                <span className="hidden @[14.5rem]:inline text-[8px] text-muted-foreground/30 uppercase shrink-0">
-                    {sample.ext}
-                </span>
-
-                {/* Format-unsupported badge: in the browser, flag extensions the platform
-                commonly cannot decode (AIFF/FLAC/AAC/M4A) so a failed preview is
-                explained up front. The native build decodes these, so it is hidden there. */}
-                {showBrowserDecodeWarnings && isBrowserDecodeRisky(sample.ext) ? (
-                    <span title={`${sample.ext.toUpperCase()} may not preview in your browser`} className="shrink-0">
-                        <AlertTriangle className="size-2.5 text-amber-500/70" />
-                    </span>
-                ) : null}
-
-                {sample.format.durationSec ? (
-                    <span className="text-[8px] text-muted-foreground/40 font-mono shrink-0 w-[32px] text-right hidden @[17rem]:block">
-                        {formatDuration(sample.format.durationSec)}
-                    </span>
-                ) : null}
-
-                {sample.sync.sizeBytes ? (
-                    <span className="text-[8px] text-muted-foreground/30 font-mono shrink-0 w-[32px] text-right hidden @[19.5rem]:block">
-                        {formatSize(sample.sync.sizeBytes)}
-                    </span>
-                ) : null}
-            </span>
+            <span className="min-w-16 flex-1 text-xs text-foreground truncate">{sample.displayName}</span>
+            <SampleRowMetadata sample={sample} showBrowserDecodeWarnings={showBrowserDecodeWarnings} />
 
             {/* Hover/focus actions float over the metadata at the row's right edge instead
             of reserving width. Hidden, they take no pointer hits (so the metadata beneath keeps
