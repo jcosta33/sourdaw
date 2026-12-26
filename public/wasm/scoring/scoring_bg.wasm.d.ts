@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:10bac82536662c26d89349856d8eee567522579d0f25edc2a1c013d2c8918cc1
+// @wasm-bindgen-dts crate-source: sha256:c172e0b3a7bef0bc805685b1d1d0c0ce7e8dab1c80dea9bc85e1c2c296e82de9
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -22,6 +22,7 @@ export const scoringinstance_is_active: (a: number) => number;
 export const scoringinstance_is_poly_string_active: (a: number, b: number) => number;
 export const scoringinstance_new: (a: number) => number;
 export const scoringinstance_process: (a: number, b: number) => number;
+export const scoringinstance_reset_analysis: (a: number) => void;
 export const scoringinstance_scale_description: (a: number) => [number, number];
 export const scoringinstance_set_param: (a: number, b: number, c: number, d: number) => void;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;

@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:10bac82536662c26d89349856d8eee567522579d0f25edc2a1c013d2c8918cc1
+// @wasm-bindgen-dts crate-source: sha256:c172e0b3a7bef0bc805685b1d1d0c0ce7e8dab1c80dea9bc85e1c2c296e82de9
 /* tslint:disable */
 /* eslint-disable */
 
@@ -49,6 +49,7 @@ export class ScoringInstance {
     is_poly_string_active(idx: number): boolean;
     constructor(sample_rate: number);
     process(frames: number): number;
+    reset_analysis(): void;
     scale_description(): string;
     set_param(name: string, value: number): void;
 }
@@ -85,6 +86,7 @@ export interface InitOutput {
     readonly scoringinstance_is_poly_string_active: (a: number, b: number) => number;
     readonly scoringinstance_new: (a: number) => number;
     readonly scoringinstance_process: (a: number, b: number) => number;
+    readonly scoringinstance_reset_analysis: (a: number) => void;
     readonly scoringinstance_scale_description: (a: number) => [number, number];
     readonly scoringinstance_set_param: (a: number, b: number, c: number, d: number) => void;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

@@ -158,6 +158,24 @@ impl PolyStringTracker {
             .collect();
     }
 
+    pub(crate) fn reset_analysis(&mut self) {
+        for filter in &mut self.filters {
+            filter.reset();
+        }
+        for buffer in &mut self.buffers {
+            buffer.fill(0.0);
+        }
+        self.buf_positions.fill(0);
+        self.hop_counter = 0;
+        self.next_string = 0;
+        for result in &mut self.results {
+            result.cents = 0.0;
+            result.confidence = 0.0;
+            result.active = false;
+            result.freq = 0.0;
+        }
+    }
+
     /// Feed one audio sample and optionally run analysis.
     pub fn process_sample(&mut self, sample: f32) {
         if !self.enabled || self.strings.is_empty() {

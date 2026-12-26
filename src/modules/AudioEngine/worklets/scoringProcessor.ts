@@ -42,6 +42,8 @@ type ScoringMsg =
     | { type: 'import-scala'; id: string; text: string }
     | { type: 'import-tun'; id: string; text: string };
 
+const MAX_PROCESS_FRAMES = 1024;
+
 /**
  * Per-string triplets the slot publishes past the scalar header. Matches
  * engine/telemetryAllocator.ts's SCORING_IDX.polyCount / polyBase and
@@ -79,6 +81,8 @@ class ScoringProcessor extends AudioWorkletProcessor {
      * no reader benefit.
      */
     _telemetryStale = false;
+    // Detector history needs a reset even when no telemetry slot exists.
+    _hasAnalysis = false;
     _frameCount = 0;
     _telemetryInterval = 4; // send telemetry every N process calls (~21ms at 128 samples/48kHz)
     _sabView: Float32Array | null = null;
@@ -171,10 +175,35 @@ class ScoringProcessor extends AudioWorkletProcessor {
         }
     }
 
+    _clearTelemetry(): void {
+        if (this._telemetryStale && this._sabView && this._sabSeqView) {
+            beginTelemetryPublish(this._sabSeqView);
+            this._sabView[0] = 0;
+            this._sabView[POLY_COUNT_IDX] = 0;
+            endTelemetryPublish(this._sabSeqView);
+            this._telemetryStale = false;
+        }
+    }
+
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const input = inputs[0];
         const output = outputs[0];
+
+        const in0 = input?.[0];
+        if (!in0 || in0.length === 0) {
+            this._clearTelemetry();
+            if (this._hasAnalysis && this._instance && !this._faulted) {
+                try {
+                    this._instance.reset_analysis();
+                    this._hasAnalysis = false;
+                } catch {
+                    this._faulted = true;
+                    reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
+                }
+            }
+            return true;
+        }
 
         // Bypassed, the tuner does nothing: no analysis, no telemetry, and the
         // dry signal reaches the output unchanged (the sibling shape — see
@@ -194,26 +223,13 @@ class ScoringProcessor extends AudioWorkletProcessor {
             // Published under the same seqlock bracket as a real frame so a
             // concurrent poll cannot read the cleared flag beside a stale
             // frequency.
-            if (this._telemetryStale && this._sabView && this._sabSeqView) {
-                beginTelemetryPublish(this._sabSeqView);
-                this._sabView[0] = 0;
-                // The poly string count joins the mono flag: a bypassed tuner
-                // must not keep advertising the strings it saw before bypass.
-                this._sabView[POLY_COUNT_IDX] = 0;
-                endTelemetryPublish(this._sabSeqView);
-                this._telemetryStale = false;
-            }
+            this._clearTelemetry();
             return true;
         }
-        const in0 = input?.[0];
-        if (!in0 || !output || output.length === 0) {
+        if (!output || output.length === 0) {
             return true;
         }
         const frames = in0.length;
-        if (frames === 0) {
-            return true;
-        }
-        this._telemetryStale = true;
 
         const inst = this._instance;
         const rightIn = input[1] ?? in0;
@@ -222,7 +238,12 @@ class ScoringProcessor extends AudioWorkletProcessor {
         if (!inst || !out0) {
             return true;
         }
-        if (frames > 1024 || rightIn.length < frames || out0.length < frames || (out1 && out1.length < frames)) {
+        if (
+            frames > MAX_PROCESS_FRAMES ||
+            rightIn.length < frames ||
+            out0.length < frames ||
+            (out1 && out1.length < frames)
+        ) {
             this._faulted = true;
             this._passthrough(input, output);
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'invalid-span');
@@ -244,6 +265,8 @@ class ScoringProcessor extends AudioWorkletProcessor {
             }
 
             inst.process(frames);
+            this._telemetryStale = true;
+            this._hasAnalysis = true;
 
             // Re-read the live buffer AFTER process(): a Rust-side allocation can
             // grow the linear memory mid-call and detach the previous buffer, so the
