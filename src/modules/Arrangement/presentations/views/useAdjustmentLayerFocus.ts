@@ -41,7 +41,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         rowsRef.current.get(layerId)?.focus({ preventScroll: true });
     };
     const heldLayer = layers.find((layer) => layer.id === heldLayerId);
-    const heldRegions = [...(heldLayer?.regions ?? [])].sort((first, second) => first.startBeat - second.startBeat);
+    const heldRegions = (heldLayer?.regions ?? []).toSorted((first, second) => first.startBeat - second.startBeat);
 
     // After useItemFocus, so that a requested focus lands before a lost one is looked for; and the
     // regions before the layers, whose rows take what no region can.
@@ -62,6 +62,16 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         focusItem: focusRow,
         focusAfterLast: () => focusAfterCollapse?.(),
     });
+
+    const removeHeldRegion = async (layerId: string, regionId: string, byKey: boolean): Promise<void> => {
+        await removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
+            executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
+        );
+        // A menu a key opened hands the focus back to the region, and the layer with it.
+        if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
+            layerFocus.releaseFocusOf(layerId);
+        }
+    };
 
     return {
         requestedRegionId,
@@ -102,14 +112,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
             );
         },
         removeRegion: (layerId: string, regionId: string, byKey: boolean): void => {
-            void removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
-                executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
-            ).then(() => {
-                // A menu a key opened hands the focus back to the region, and the layer with it.
-                if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
-                    layerFocus.releaseFocusOf(layerId);
-                }
-            });
+            void removeHeldRegion(layerId, regionId, byKey);
         },
     };
 };
