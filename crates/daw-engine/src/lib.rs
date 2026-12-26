@@ -2093,6 +2093,15 @@ pub fn capture_lifecycle_fixture(
     capacity: usize,
     refuse_input: bool,
 ) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
+    capture_lifecycle_fixture_at_rate(capacity, refuse_input, 48_000.0)
+}
+
+#[cfg(feature = "command-capture-fixture")]
+pub fn capture_lifecycle_fixture_at_rate(
+    capacity: usize,
+    refuse_input: bool,
+    sample_rate: f32,
+) -> Result<(EngineHandle, CaptureLifecycleDriver), EngineStartError> {
     let (command_tx, commands) = RingBuffer::new(capacity);
     let (retired_tx, retired_rx) = RingBuffer::new(scheduler::RETIREMENT_QUEUE_CAPACITY);
     let (retired_adoption_tx, retired_adoptions) = std::sync::mpsc::channel();
@@ -2104,7 +2113,7 @@ pub fn capture_lifecycle_fixture(
     let scheduler = scheduler::AudioScheduler::with_rt_diagnostics(
         commands,
         retired_tx,
-        48_000.0,
+        sample_rate,
         midi_tx,
         timeline_tx,
         progress_tx,
@@ -2118,6 +2127,7 @@ pub fn capture_lifecycle_fixture(
         retired_adoptions,
         refuse_input,
         capture_clock,
+        sample_rate,
     )?;
     let (_output_events, output_events) = engine_event_channel();
     let mut engine = engine_handle_fixture(
@@ -2134,6 +2144,7 @@ pub fn capture_lifecycle_fixture(
         audio_thread::new_render_liveness(),
         audio_thread::new_output_stream_fault_slot(),
     )?;
+    engine.sample_rate = sample_rate;
     engine.capture_clock = capture_clock;
     engine.audio_thread = parts.handle;
     engine.capture_period = parts.period;
