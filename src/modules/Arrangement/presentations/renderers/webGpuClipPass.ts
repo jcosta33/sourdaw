@@ -119,7 +119,7 @@ function outlineBox({ dpr }: ClipPass, { box, selected }: DrawnClip): BoxEdges |
 
 function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
     const { batch, palette, now } = pass;
-    const { ink, selected, muted } = drawn;
+    const { ink, selected } = drawn;
     const pulse = generatingBodyAlpha(now);
     batch.gradient(ink.mark.rgba, ink.mark.rgba, pulse);
     bodyBand(pass, drawn, 0, pulse);
@@ -133,7 +133,8 @@ function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
     if (selected) {
         drawSelection(pass, drawn.box, ink.ring.rgba);
     }
-    const fill = palette.clipNameInk(muted).css;
+    // Never faded, on a muted clip either: a faded name cannot be read across the pulse.
+    const fill = palette.clipName.css;
     addName(pass, drawn, { text: 'Generating...', font: WEBGPU_GENERATING_LABEL_FONT, fill });
 }
 

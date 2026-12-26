@@ -122,11 +122,11 @@ import {
     provideMetricGoalWindowBuffers,
     readMetricPublication,
 } from '../useCases/__tests__/metricGoalWorkflowFixture';
-import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/agentReference/batchLocalBindingProducers';
 import { materializePromptCommandPlan } from '../useCases/agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
 import { agentWorkBudget } from '../useCases/agentWorkBudget';
 import { appendUserChatMessage } from '../useCases/appendUserChatMessage';
+import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/batchBindings/batchLocalBindingProducers';
 import { cancelPendingChatActions } from '../useCases/cancelPendingChatActions';
 import { clearChatThread } from '../useCases/clearChatThread';
 import { confirmPendingChatActions } from '../useCases/confirmPendingChatActions';

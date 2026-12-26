@@ -10,11 +10,11 @@ import { getCanonicalTrackRole } from '#/modules/Project/useCases';
 import { type CreativeInterpretationCatalog, type CreativeTargetCandidate } from '../../models/CreativeInterpretation';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
-import { resolveWorkflowTrackIds } from '../agentReference/resolveWorkflowTrackIds';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
+import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 
 registerDeviceEnginePorts();
 

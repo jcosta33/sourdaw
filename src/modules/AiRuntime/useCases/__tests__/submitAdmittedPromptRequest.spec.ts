@@ -26,9 +26,7 @@ import {
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { preparedStemImportCleanup } from '../agentReference/discardPreparedStemImportResources';
 import { readExplicitProtections } from '../agentReference/readExplicitProtections';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
     AGENT_RUN_COMPLETION_PERSISTENCE_WARNING,
@@ -43,6 +41,8 @@ import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { describeNoAiBackendRemedy } from '../describeNoAiBackendRemedy';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { readChatThreadContext } from '../readChatThreadContext';
+import { preparedStemImportCleanup } from '../stemImport/discardPreparedStemImportResources';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 
 registerDeviceEnginePorts();

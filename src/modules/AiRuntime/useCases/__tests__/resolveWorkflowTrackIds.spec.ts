@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getCanonicalTrackRole } from '#/modules/Project/useCases';
 
-import { type ProjectContext, type ProjectContextTrack } from '../../../models/ProjectContext';
+import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { resolveWorkflowTrackIds } from '../resolveWorkflowTrackIds';
 
 // The canonical role is what the real classifier derives from the name, exactly as the context
@@ -30,7 +30,7 @@ function createTrack(id: string, name: string): ProjectContextTrack {
     };
 }
 
-function createContext(tracks: ProjectContextTrack[]): ProjectContext {
+function createProjectContext(tracks: ProjectContextTrack[]): ProjectContext {
     return {
         tempo: 120,
         timeSignature: [4, 4],
@@ -56,7 +56,7 @@ function createContext(tracks: ProjectContextTrack[]): ProjectContext {
 
 describe('resolveWorkflowTrackIds roleFamily drums', () => {
     it('selects drum abbreviations, hats and kit mics and leaves out a Hat Trick track', () => {
-        const context = createContext([
+        const projectContext = createProjectContext([
             createTrack('track-oh', 'OH'),
             createTrack('track-bd', 'BD'),
             createTrack('track-hats', 'Hats'),
@@ -65,7 +65,7 @@ describe('resolveWorkflowTrackIds roleFamily drums', () => {
             createTrack('track-room-tone', 'Room'),
         ]);
 
-        expect(resolveWorkflowTrackIds(context, 'drums', { all: [{ roleFamily: 'drums' }] })).toEqual([
+        expect(resolveWorkflowTrackIds(projectContext, 'drums', { all: [{ roleFamily: 'drums' }] })).toEqual([
             'track-oh',
             'track-bd',
             'track-hats',
