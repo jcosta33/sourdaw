@@ -681,6 +681,7 @@ describe('StatusBar', () => {
                 typeOnFocused(' ');
 
                 expect(toggleUndoHistoryMock).not.toHaveBeenCalled();
+                expect(executeUserAppActionMock).not.toHaveBeenCalled();
                 expect(audioCard()).toBeInTheDocument();
             } finally {
                 clearHandlerRegistry();
@@ -718,6 +719,57 @@ describe('StatusBar', () => {
             typeOnFocused('Enter');
 
             expect(audioCard()).not.toBeInTheDocument();
+            expect(toggleCollaborationPanelMock).not.toHaveBeenCalled();
+            expect(statusFooter()).toHaveFocus();
+        });
+
+        it.each([
+            ['Shift alone', { key: 'Shift', shiftKey: true }],
+            ['Meta alone, as at the start of Cmd+Tab', { key: 'Meta', metaKey: true }],
+            ['Control alone', { key: 'Control', ctrlKey: true }],
+            ['Space', { key: ' ' }],
+            ['Tab with Cmd', { key: 'Tab', metaKey: true }],
+            ['Tab with Ctrl', { key: 'Tab', ctrlKey: true }],
+            ['Tab with Alt', { key: 'Tab', altKey: true }],
+        ])('keeps a mouse opening a mouse use through %s', async (_keys, press) => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            const card = screen.getByRole('dialog', { name: 'Audio status' });
+
+            fireEvent.keyDown(card, press);
+            fireEvent.keyDown(card, { key: 'Escape' });
+
+            await waitFor(() => expect(statusFooter()).toHaveFocus());
+            expect(audioCard()).not.toBeInTheDocument();
+        });
+
+        it('keeps Shift+Tab from the card itself inside the card, on its last control', () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            const card = screen.getByRole('dialog', { name: 'Audio status' });
+
+            const unclaimed = fireEvent.keyDown(card, { key: 'Tab', shiftKey: true });
+
+            // Left to the browser, the same press would move on from wherever the focus was put.
+            expect(unclaimed).toBe(false);
+            expect(within(card).getByRole('link', { name: 'Report a bug' })).toHaveFocus();
+            expect(audioCard()).toBeInTheDocument();
+        });
+
+        it('keeps the status bar focusable through a window switch, until focus really leaves it', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
+            await waitFor(() => expect(statusFooter()).toHaveFocus());
+
+            // A window switch blurs the footer and leaves it the active element.
+            fireEvent.blur(statusFooter());
+
+            expect(statusFooter()).toHaveAttribute('tabindex', '-1');
+
+            act(() => collaborationKey().focus());
+
+            expect(statusFooter()).not.toHaveAttribute('tabindex');
         });
 
         it('leaves focus on what was pressed outside the card', async () => {
