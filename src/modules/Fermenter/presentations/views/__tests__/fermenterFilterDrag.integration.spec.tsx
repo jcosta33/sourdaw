@@ -567,4 +567,60 @@ describe('Fermenter filter picture drag', () => {
         await expectValues(1000, 1);
         expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
     });
+
+    it('takes nothing from a second pointer pressed on a held picture, and the first drags on', async () => {
+        const picture = startDrag();
+        await expectValues(1995, 3);
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+
+        fireEvent.pointerDown(picture, { clientX: 100, clientY: 50, pointerId: 7 });
+        fireEvent.pointerMove(picture, { clientX: 150, clientY: 20, pointerId: 7 });
+        fireEvent.pointerUp(picture, { clientX: 150, clientY: 20, pointerId: 7 });
+
+        expect(queued).not.toHaveBeenCalled();
+        fireEvent.pointerMove(picture, { clientX: 350, clientY: 60, pointerId: 1 });
+        fireEvent.pointerUp(picture, { clientX: 350, clientY: 60, pointerId: 1 });
+        await expectValues(3981, 5);
+    });
+
+    it.each([
+        ['move', (target: HTMLElement) => fireEvent.pointerMove(target, { clientX: 400, clientY: 40, pointerId: 1 })],
+        ['release', (target: HTMLElement) => fireEvent.pointerUp(target, { clientX: 400, clientY: 40, pointerId: 1 })],
+        ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
+    ])('writes nothing into another project on a %s under a held picture', async (_how, goOn) => {
+        const picture = startDrag();
+        await expectValues(1995, 3);
+        // The other project holds just what the drag stored, so no value on screen tells the two apart.
+        const install = await loadOtherProject({ filterCutoff: 1995, filterResonance: 3 });
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+        act(install);
+        const before = structuredClone(trackStore.value?.tracks[0]?.devices[0]);
+
+        const shown = screen.queryByRole('img', { name: /^Filter response/u });
+        for (const target of new Set([picture, shown ?? picture])) {
+            goOn(target);
+        }
+        await act(async () => {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        });
+
+        expect(queued).not.toHaveBeenCalled();
+        expect(trackStore.value?.tracks[0]?.devices[0]).toEqual(before);
+    });
+
+    it('lands the last value of a release that comes while a frame is still queued', async () => {
+        const picture = startDrag();
+        await expectValues(1995, 3);
+
+        act(() => {
+            fireEvent.pointerMove(picture, { clientX: 350, clientY: 60, pointerId: 1 });
+            fireEvent.pointerUp(picture, { clientX: 400, clientY: 40, pointerId: 1 });
+        });
+
+        // The project has taken neither yet.
+        expect(projectValues()?.filterCutoff).toBe(1995);
+        await expectValues(7943, 7);
+    });
 });
