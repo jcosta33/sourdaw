@@ -12,11 +12,16 @@ test.describe('Prompt bar and AI action history', () => {
         const toggle = page.getByRole('button', { name: 'Toggle AI action history', exact: true });
         const close = page.getByRole('button', { name: 'Close action history', exact: true });
 
+        // The toggle is in the command field's opened window, which choosing it closes.
+        const input = page.getByRole('combobox', { name: 'Prompt command input', exact: true });
+
         await expect(close).toHaveCount(0);
+        await input.click();
         await toggle.click();
         await expect(close).toBeVisible();
         await expect(page.getByText('No actions yet', { exact: true })).toBeVisible();
 
+        await input.click();
         await toggle.click();
         await expect(close).toHaveCount(0);
         await expect(page.getByText('No actions yet', { exact: true })).toHaveCount(0);
@@ -76,6 +81,7 @@ test.describe('Prompt bar and AI action history', () => {
         await expect(close).toHaveCount(0);
 
         const toggle = page.getByRole('button', { name: 'Toggle AI action history', exact: true });
+        await input.click();
         await toggle.click();
         await expect(close).toBeVisible();
         await expect(page.getByText('No actions yet', { exact: true })).toHaveCount(0);
@@ -83,6 +89,7 @@ test.describe('Prompt bar and AI action history', () => {
         const historyPanel = page.locator('[data-slot="header-band"]').filter({ has: close }).locator('..');
         await expect(historyPanel.getByText(lastAction, { exact: true })).toBeVisible();
 
+        await input.click();
         await toggle.click();
         await expect(close).toHaveCount(0);
     });
