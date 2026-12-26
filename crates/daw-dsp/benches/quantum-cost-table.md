@@ -429,8 +429,8 @@ to avoid.
 
 ProofChamber and Scoring are measured natively by `crates/proof-chamber/tests/quantum_cost.rs` and
 `crates/scoring/tests/quantum_cost.rs` rather than as rows of `daw-dsp`'s bench: making them rows
-would pull their sources into `daw-dsp`'s wasm crate-source hash, so editing a reverb would
-invalidate the DSP crate's committed artifacts.
+would pull their sources into `daw-dsp`'s WASM input closure, so editing a reverb would require
+rebuilding the DSP crate's committed artifacts.
 
 ## What survives, and should stay prominent
 
@@ -503,8 +503,8 @@ pnpm guard --profile broad --max-rss-mib 5632 -- env CARGO_PROFILE_RELEASE_LTO=f
 
 `CARGO_PROFILE_BENCH_LTO=false` is required, not tidiness: the workspace release profile sets
 `lto = true`, which conflicts with the `-C embed-bitcode=no` criterion's build passes. **Do not fix
-that by editing `[profile.release]`** — that profile is hashed into all four wasm crate-source
-fingerprints, and editing it invalidates every committed wasm artifact.
+that by editing `[profile.release]`** — that profile is part of all four WASM input closures, and
+editing it puts every committed wasm artifact in scope for the required rebuild-and-compare gate.
 
 `--test quantum_cost` is also required: those two crates' _unit_ tests do not build in release,
 because `assert_no_alloc`'s `disable_release` feature configures `AllocDisabler` out and their
@@ -513,4 +513,5 @@ because `assert_no_alloc`'s `disable_release` feature configures `AllocDisabler`
 
 Nothing here rebuilds wasm. The browser leg loads the **committed** `public/wasm/*_bg.wasm` binaries
 and the committed polyfilled glue under `src/modules/AudioEngine/wasm/`, so it measures the artifact
-production ships. `pnpm wasm:verify` proves those committed pairs and their manifest remain coherent.
+production ships. `pnpm wasm:verify` proves those committed pairs and their manifest remain coherent;
+the required PR rebuild-and-compare gate proves they match their crate inputs.

@@ -38,6 +38,15 @@ export function hostedWasmTriggerPaths(): string[] {
     ].sort();
 }
 
+/**
+ * Inputs for the required PR WASM freshness check: the same path set the hosted
+ * workflow triggers on, plus the validation helper itself so a change to the
+ * check always runs it.
+ */
+export function wasmFreshnessTriggerPaths(): string[] {
+    return [...new Set([...hostedWasmTriggerPaths(), 'scripts/wasmFreshness.ts'])].sort();
+}
+
 function readHostedWasmWorkflowMapping(candidate: unknown): Record<string, unknown> {
     if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
         throw new Error('Invalid hosted WASM workflow mapping');

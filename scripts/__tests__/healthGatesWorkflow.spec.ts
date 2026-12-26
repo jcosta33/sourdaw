@@ -25,7 +25,7 @@ import {
     type WorkflowSnapshot,
 } from '../healthGateWorkflowContract.ts';
 import { assertHostedQuantumMeasurementWorkflow } from '../hostedQuantumMeasurementWorkflowContract.ts';
-import { assertHostedWasmWorkflow } from '../hostedWasmWorkflowContract.ts';
+import { assertHostedWasmWorkflow, wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract.ts';
 import {
     assertLedgerMeasurementOutsideGate,
     assertLedgerMeasurementWorkflow,
@@ -314,6 +314,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 code: 'true',
                 tooling: 'true',
                 guard: 'false',
+                wasm: 'false',
             },
         },
         static: { result: 'success' },
@@ -322,6 +323,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         'tooling-unit': { result: 'success' },
         build: { result: 'success' },
         rust: { result: 'skipped' },
+        'wasm-freshness': { result: 'skipped' },
         'native-macos': { result: 'skipped' },
         'native-windows': { result: 'skipped' },
         'native-linux': { result: 'skipped' },
@@ -678,6 +680,143 @@ describe('health-gate workflow contracts', () => {
                 encoding: 'utf8',
             });
             expect(validationCancelled.status).not.toBe(0);
+        });
+
+        it('selects and requires the WASM rebuild freshness job, and refuses skipped results when it should run', () => {
+            expect(wasmFreshnessTriggerPaths()).toContain('scripts/wasmFreshness.ts');
+            expect(wasmFreshnessTriggerPaths()).toContain('scripts/buildWasmPackage.ts');
+
+            const decide = getJob(workflows, 'validation.yml', 'decide');
+            const outputs = toObject(decide.outputs, 'decide outputs');
+            expect(outputs.wasm).toBe('${{ steps.scope.outputs.wasm }}');
+            const workflowCall = toObject(
+                toObject(workflows['validation.yml'], 'validation.yml').on,
+                'validation.yml on'
+            );
+            expect(
+                toObject(toObject(workflowCall.workflow_call, 'workflow_call').outputs, 'workflow_call outputs').wasm
+            ).toEqual({
+                description: 'Whether the head touches WASM generation inputs.',
+                value: '${{ jobs.decide.outputs.wasm }}',
+            });
+
+            const decideSteps = toArray(decide.steps, 'decide steps').map((step) => toObject(step, 'decide step'));
+            const filterStep = decideSteps.find((step) => step.name === 'Filter changed paths');
+            expect(filterStep).toBeDefined();
+            const filterText = toObject(filterStep?.with, 'filter with').filters;
+            expect(typeof filterText).toBe('string');
+            const filters = toObject(parseDocument(String(filterText)).toJS(), 'filters');
+            expect(toArray(filters.wasm, 'wasm filter').map(String).sort()).toEqual(wasmFreshnessTriggerPaths().sort());
+
+            const job = getJob(workflows, 'validation.yml', 'wasm-freshness');
+            expect(job.name).toBe('WASM artifact freshness');
+            expect(job.needs).toEqual('decide');
+            expect(job.if).toBe("(needs.decide.outputs.wasm == 'true')");
+            const steps = toArray(job.steps, 'wasm freshness steps').map((step) =>
+                toObject(step, 'wasm freshness step')
+            );
+            const checkout = steps.find((step) => step.name === 'Checkout');
+            expect(toObject(checkout?.with, 'wasm checkout with')).toEqual({
+                ref: '${{ github.event.pull_request.head.sha }}',
+                'fetch-depth': 0,
+                'persist-credentials': false,
+            });
+            const pins = steps.find((step) => step.name === 'Resolve pinned WASM toolchain');
+            expect(pins?.id).toBe('wasm-pins');
+            expect(pins?.run).toBe('node scripts/wasmFreshness.ts pins');
+            const check = steps.find((step) => step.name === 'Verify WASM artifact freshness');
+            expect(check?.run).toBe('node scripts/wasmFreshness.ts check');
+            expect(toObject(check?.env, 'wasm check env')).toEqual({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            expect(steps.find((step) => step.name === 'Add the WASM compilation target')?.run).toBe(
+                'rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"'
+            );
+            expect(steps.find((step) => step.name === 'Install pinned wasm-pack')?.run).toBe(
+                'cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked'
+            );
+            expect(steps.find((step) => step.name === 'Install the pinned Rust toolchain')?.run).toBe(
+                'bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"'
+            );
+
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('wasm-freshness');
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).toContain('.["wasm-freshness"].result == selected(.decide.outputs.wasm)');
+
+            const runGate = (results: string): number | null =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...process.env, PULL_REQUEST: 'true', RESULTS: results },
+                    encoding: 'utf8',
+                }).status;
+            const base = JSON.parse(makeValidationResults()) as Record<
+                string,
+                { result: string; outputs?: Record<string, string> }
+            >;
+            expect(runGate(JSON.stringify(base))).toBe(0);
+            const required = structuredClone(base);
+            required.decide!.outputs!.wasm = 'true';
+            required['wasm-freshness']!.result = 'success';
+            expect(runGate(JSON.stringify(required))).toBe(0);
+            const skippedRequired = structuredClone(required);
+            skippedRequired['wasm-freshness']!.result = 'skipped';
+            expect(runGate(JSON.stringify(skippedRequired))).not.toBe(0);
+            const unselectedSuccess = structuredClone(base);
+            unselectedSuccess['wasm-freshness']!.result = 'success';
+            expect(runGate(JSON.stringify(unselectedSuccess))).not.toBe(0);
+
+            const resolveScope = toArray(decide.steps, 'decide steps')
+                .map((step) => toObject(step, 'decide step'))
+                .find((step) => step.name === 'Resolve scope');
+            const run = resolveScope?.run;
+            expect(typeof run).toBe('string');
+            const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-wasm-scope-'));
+            try {
+                const output = join(temporary, 'outputs');
+                writeFileSync(output, '');
+                const scopeRun = spawnSync('bash', ['-c', String(run)], {
+                    env: {
+                        ...process.env,
+                        EVENT: 'pull_request',
+                        PROFILE: 'broad',
+                        RUST: 'false',
+                        SERVER: 'false',
+                        E2E: 'false',
+                        WEB: 'false',
+                        GUARD: 'false',
+                        WASM: 'true',
+                        UNCLASSIFIED: 'false',
+                        GITHUB_OUTPUT: output,
+                    },
+                    encoding: 'utf8',
+                });
+                expect(scopeRun.status, scopeRun.stderr).toBe(0);
+                const scopeOutput = readFileSync(output, 'utf8');
+                expect(scopeOutput).toContain('wasm=true\n');
+                expect(scopeOutput).toContain('code=true\n');
+                writeFileSync(output, '');
+                const docsRun = spawnSync('bash', ['-c', String(run)], {
+                    env: {
+                        ...process.env,
+                        EVENT: 'pull_request',
+                        PROFILE: 'docs',
+                        RUST: 'false',
+                        SERVER: 'false',
+                        E2E: 'false',
+                        WEB: 'false',
+                        GUARD: 'false',
+                        WASM: 'true',
+                        UNCLASSIFIED: 'false',
+                        GITHUB_OUTPUT: output,
+                    },
+                    encoding: 'utf8',
+                });
+                expect(docsRun.status, docsRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('wasm=false\n');
+            } finally {
+                rmSync(temporary, { recursive: true, force: true });
+            }
         });
 
         it('rejects weakening Gate, repointing validation, or dropping validation-gate steps or needs', () => {

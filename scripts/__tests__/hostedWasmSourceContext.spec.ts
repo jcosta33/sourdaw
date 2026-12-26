@@ -81,7 +81,6 @@ const packages = Object.fromEntries(
         spec.id,
         {
             crate: spec.crateDir,
-            crateSourceHash: wasmArtifacts.hashCrateClosure(spec.crateDir),
             schemaHash: 'fixture',
             artifacts: {},
         },
@@ -194,7 +193,7 @@ describe('hosted WASM source context CLI', () => {
         );
     }, 60_000);
 
-    it('selects source-context shared input and a narrow generator from actual source hashes', async () => {
+    it('selects source-context shared input and a narrow generator from Git closure inputs', async () => {
         const shared = await createCheckouts();
         writeFileSync(join(shared.source, 'scripts', 'hostedWasmSourceContext.ts'), 'control-only helper changed\n');
         commit(shared.source, 'fixture shared context input');

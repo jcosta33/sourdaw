@@ -299,17 +299,19 @@ for affected inventory pins. PR CI owns full inventory validation.
 ### Committed WASM
 
 For committed wasm artifacts, consult `scripts/wasm-artifacts.ts` for package and build-script
-names; they cannot be derived from crate names. Any non-test edit in a package's
-path-dependency closure, including comments, changes its hash: rebuild the package, rewrite the
-manifest, stage artifacts, then verify after staging. Exception: root `Cargo.toml` contributes
-only canonical profile tables, the workspace package table, patch/replace tables, the resolver
-line, and closure-resolved workspace dependencies; new members, comments, and unrelated
-dependencies do not. `wasm:manifest` retains hashes for packages without rebuild evidence, so
-rebuilding the wrong package can match a manifest over stale artifacts. Identify every affected
-package from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts
-must change, then rewrite and verify the manifest. PR CI checks committed WASM freshness; do not run
-`pnpm wasm:all` as a broad local fallback. Clean rebases can leave wasm stale; only
-`pnpm wasm:verify` proves freshness after generation or staging.
+names; they cannot be derived from crate names. Any non-test edit in a package's path-dependency
+closure, including comments, puts it in scope for the required PR rebuild-and-compare freshness
+gate: rebuild the package when its generated artifacts change, rewrite the manifest, stage
+artifacts, then verify after staging. Exception: root `Cargo.toml` contributes only canonical
+profile tables, the workspace package table, patch/replace tables, the resolver line, and
+closure-resolved workspace dependencies; new members, comments, and unrelated dependencies do
+not. The manifest is a pure function of current artifacts and toolchain pins, so regenerating it
+cannot hide stale artifacts; it records no crate-source hash. Identify every affected package
+from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts must
+change, then rewrite and verify the manifest. `pnpm wasm:verify` checks artifact/schema/toolchain
+integrity, not source freshness; PR CI's required WASM artifact freshness job rebuilds affected
+packages and compares the output with committed artifacts. Do not run `pnpm wasm:all` as a broad
+local fallback.
 
 ### Agent evidence manifest and release tracked sets
 

@@ -44,7 +44,8 @@ Narrow the measurement census to the source inputs that determine grand_boule co
 bench-harness files, `crates/daw-dsp/src/grand_boule/**`, `crates/daw-dsp/src/primitives/**`,
 `crates/daw-dsp/src/lib.rs`, `crates/daw-dsp/Cargo.toml`, and the toolchain pins
 (`rust-toolchain.toml` and the `pinnedToolchain` block in `scripts/wasm-artifacts.ts`). The
-whole-crate wasm digest leaves the census; artifact freshness remains pinned by `wasm:verify`.
+whole-crate wasm digest leaves the census; artifact freshness remains pinned by the required WASM
+rebuild-and-compare validation gate (`wasm:verify` proves artifact integrity only).
 Move the whole-mix `referenceProject` budget assertion out of the grand-boule admission into a
 separately named whole-engine capability gate, so no surviving assertion claims provenance over
 bytes the census no longer pins. One migration re-measurement on the reference machine re-baselines

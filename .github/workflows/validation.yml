@@ -40,6 +40,9 @@ on:
       guard:
         description: Whether the head touches the resource guard storage census closure or its test configuration.
         value: ${{ jobs.decide.outputs.guard }}
+      wasm:
+        description: Whether the head touches WASM generation inputs.
+        value: ${{ jobs.decide.outputs.wasm }}
 
 permissions:
   contents: read
@@ -62,6 +65,7 @@ jobs:
       code: ${{ steps.scope.outputs.code }}
       tooling: ${{ steps.scope.outputs.tooling }}
       guard: ${{ steps.scope.outputs.guard }}
+      wasm: ${{ steps.scope.outputs.wasm }}
     steps:
       # Both callers run only on pull_request. With the default token and inline filters,
       # paths-filter lists files through the API; no repository checkout is needed.
@@ -157,6 +161,36 @@ jobs:
               - '.github/workflows/validation.yml'
               - '.github/workflows/nightly.yml'
               - '.github/workflows/health-gates.yml'
+            wasm:
+              - .cargo/config.toml
+              - .github/workflows/wasm-artifacts.yml
+              - Cargo.lock
+              - Cargo.toml
+              - crates/daw-dsp/**
+              - crates/daw-io/**
+              - crates/daw-wasm-decoder/**
+              - crates/proof-chamber/**
+              - crates/scoring/**
+              - package.json
+              - pnpm-lock.yaml
+              - public/wasm/manifest.json
+              - rust-toolchain.toml
+              - scripts/buildWasmPackage.ts
+              - scripts/gen-daw-dsp-worklet.ts
+              - scripts/gen-proof-chamber-worklet.ts
+              - scripts/gen-scoring-worklet.ts
+              - scripts/gen-wasm-manifest.ts
+              - scripts/hostedWasmArtifacts.ts
+              - scripts/hostedWasmSourceContext.ts
+              - scripts/hostedWasmZip.ts
+              - scripts/markWasmPackageInternal.ts
+              - scripts/strictJson.ts
+              - scripts/verify-wasm-artifacts.ts
+              - scripts/wasm-artifacts.ts
+              - scripts/wasmFreshness.ts
+              - scripts/wasmToolchainPins.ts
+              - scripts/workletPolyfills.ts
+              - scripts/workspaceManifestFingerprint.ts
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -291,6 +325,36 @@ jobs:
               - '.github/workflows/validation.yml'
               - '.github/workflows/nightly.yml'
               - '.github/workflows/health-gates.yml'
+            wasm:
+              - .cargo/config.toml
+              - .github/workflows/wasm-artifacts.yml
+              - Cargo.lock
+              - Cargo.toml
+              - crates/daw-dsp/**
+              - crates/daw-io/**
+              - crates/daw-wasm-decoder/**
+              - crates/proof-chamber/**
+              - crates/scoring/**
+              - package.json
+              - pnpm-lock.yaml
+              - public/wasm/manifest.json
+              - rust-toolchain.toml
+              - scripts/buildWasmPackage.ts
+              - scripts/gen-daw-dsp-worklet.ts
+              - scripts/gen-proof-chamber-worklet.ts
+              - scripts/gen-scoring-worklet.ts
+              - scripts/gen-wasm-manifest.ts
+              - scripts/hostedWasmArtifacts.ts
+              - scripts/hostedWasmSourceContext.ts
+              - scripts/hostedWasmZip.ts
+              - scripts/markWasmPackageInternal.ts
+              - scripts/strictJson.ts
+              - scripts/verify-wasm-artifacts.ts
+              - scripts/wasm-artifacts.ts
+              - scripts/wasmFreshness.ts
+              - scripts/wasmToolchainPins.ts
+              - scripts/workletPolyfills.ts
+              - scripts/workspaceManifestFingerprint.ts
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -335,12 +399,13 @@ jobs:
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
           WEB: ${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}
           GUARD: ${{ steps.filter-retry.outputs.guard || steps.filter.outputs.guard }}
+          WASM: ${{ steps.filter-retry.outputs.wasm || steps.filter.outputs.wasm }}
           UNCLASSIFIED: ${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}
         run: |
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$GUARD" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$GUARD" "$WASM" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -357,12 +422,14 @@ jobs:
           e2e=$E2E
           web=$WEB
           guard=$GUARD
+          wasm=$WASM
           if [ "$UNCLASSIFIED" = "true" ]; then
             rust=true
             server=true
             e2e=true
             web=true
             guard=true
+            wasm=true
           fi
           tooling=false
           if [ "$EVENT" = "pull_request" ]; then
@@ -373,6 +440,7 @@ jobs:
                 e2e=false
                 web=false
                 guard=false
+                wasm=false
                 if [ "$PROFILE" = "tooling" ]; then tooling=true; fi
                 ;;
             esac
@@ -384,7 +452,7 @@ jobs:
           # even when no path filter claims the change (a non-Markdown file under
           # docs/, say); lint and boundaries must never skip it.
           code=false
-          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$guard" = "true" ]; then
+          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$guard" = "true" ] || [ "$wasm" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
@@ -398,6 +466,7 @@ jobs:
             printf 'code=%s\n' "$code"
             printf 'tooling=%s\n' "$tooling"
             printf 'guard=%s\n' "$guard"
+            printf 'wasm=%s\n' "$wasm"
           } >> "$GITHUB_OUTPUT"
 
   # The fast lane is three concurrent jobs rather than one serial one. Measured
@@ -438,9 +507,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Cheap and unconditional. `wasm:verify` rebuilds nothing — it compares
-      # recorded hashes — and a stale committed artifact is exactly what a path
-      # filter would hide.
+      # Cheap and unconditional. `wasm:verify` rebuilds nothing — it checks
+      # recorded artifact hashes and schema/toolchain integrity — and a
+      # tampered committed artifact is exactly what a path filter would hide.
+      # The required WASM freshness job below rebuilds affected packages.
       - name: Artifact freshness
         run: pnpm wasm:verify
 
@@ -767,6 +837,68 @@ jobs:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: node --run health:server:full
+
+  wasm-freshness:
+    name: WASM artifact freshness
+    needs: decide
+    if: (needs.decide.outputs.wasm == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # Rebuild from the exact PR head, not the merged test commit, so the
+      # comparison observes the same tree whose committed artifacts gate.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Resolve pinned WASM toolchain
+        id: wasm-pins
+        run: node scripts/wasmFreshness.ts pins
+
+      - name: Restore pinned Rust toolchain
+        id: pinned-toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.rustup/toolchains
+          key: pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain
+        run: bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"
+
+      - name: Add the WASM compilation target
+        env:
+          RUST_TOOLCHAIN: ${{ steps.wasm-pins.outputs.rust-toolchain }}
+        run: rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"
+
+      - name: Install pinned wasm-pack
+        env:
+          WASM_PACK_VERSION: ${{ steps.wasm-pins.outputs.wasm-pack }}
+        run: cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked
+
+      - name: Verify WASM artifact freshness
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/wasmFreshness.ts check
 
   native-macos:
     name: Native audio backend (macOS)
@@ -1407,6 +1539,7 @@ jobs:
       - tooling-unit
       - build
       - rust
+      - wasm-freshness
       - native-macos
       - native-windows
       - native-linux
@@ -1429,14 +1562,15 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "wasm-freshness", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard, .wasm] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.code) and
             .["tooling-unit"].result == selected(.decide.outputs.tooling) and
             .build.result == selected(.decide.outputs.web) and
             .rust.result == selected(if .decide.outputs.rust == "true" or .decide.outputs.server == "true" then "true" else "false" end) and
+            .["wasm-freshness"].result == selected(.decide.outputs.wasm) and
             .["native-macos"].result == selected(.decide.outputs.rust) and
             .["native-windows"].result == selected(.decide.outputs.rust) and
             .["native-linux"].result == selected(.decide.outputs.rust) and

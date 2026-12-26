@@ -275,7 +275,7 @@ function assertSourceAdmission(named: (name: string) => UnknownRecord): void {
     requireRunDigest(source, COMMAND_DIGESTS.sourceAdmission, 'canonical exact-head and clean-tree admission');
     const wasm = named('Verify committed WASM artifacts');
     requireWorkingDirectory(wasm, 'source');
-    requireEqual(wasm.run, 'pnpm wasm:verify', 'WASM freshness admission');
+    requireEqual(wasm.run, 'pnpm wasm:verify', 'WASM artifact integrity admission');
 }
 
 function assertMeasurement(named: (name: string) => UnknownRecord): void {

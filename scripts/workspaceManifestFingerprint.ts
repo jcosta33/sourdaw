@@ -2,10 +2,10 @@
  * Canonical TOML line-scanning for the parts of a Cargo workspace manifest
  * that actually reach a compiled wasm cdylib.
  *
- * #3473: `hashCrateClosure` (`wasm-artifacts.ts`) used to hash the raw bytes
+ * #3473: the WASM crate closure hash used to hash the raw bytes
  * of the workspace-root `Cargo.toml`, so an edit anywhere in it — a new
  * `[workspace].members` entry, a comment, reflowed whitespace — moved every
- * wasm package's recorded hash for no byte change in any cdylib.
+ * wasm package's closure hash for no byte change in any cdylib.
  * `workspaceManifestFingerprintInput` renders only the root manifest's
  * `[profile*]` tables, its `[workspace.package]` table, any `[patch*]` or
  * `[replace]` table (they redirect dependency sources), the `resolver` line
@@ -282,8 +282,8 @@ function isFingerprintedWorkspaceManifestLine(
  * crate's compiled cdylib (see `isFingerprintedWorkspaceManifestLine` for the
  * exact scope). `[workspace].members`, comments, `[workspace.lints*]`,
  * `[workspace.metadata]`, and any workspace dependency the closure never
- * resolves are not part of the rendering, so editing them cannot move
- * `hashCrateClosure`'s output.
+ * resolves are not part of the rendering, so editing them cannot move the
+ * crate closure hash.
  */
 export function workspaceManifestFingerprintInput(
     manifestText: string,

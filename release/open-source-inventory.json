@@ -1408,14 +1408,10 @@
                 "rust 1.99.1",
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
-                "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54",
-                "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
-                "proof-chamber sha256:f877ed630dabc825a53134f49cc80f1851c08d1fcfcda019606353580bd71191",
-                "scoring sha256:8a0377c1c47be63323aa168e18543de279e3b575032381e59bc9a917b21d440d"
+                "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6:public/wasm/manifest.json"
+                "sha256:6846e8695a9b4f7cca88ff8d721f0c31275d15646217d4a294bb84c7a71d7984:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1426,7 +1422,7 @@
                 "desktop webview DSP"
             ],
             "evidence": [
-                "The WASM gate binds every artifact to its crate closure and pinned toolchain."
+                "The WASM verify gate proves schema, artifact digest, toolchain and metadata integrity; the required PR validation job rebuilds affected packages and compares the result with committed artifacts."
             ],
             "obligations": [
                 "Keep generated hashes, package metadata, Apache-2.0 project licensing, and third-party notices aligned."
@@ -1971,7 +1967,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6"
+            "sha256": "6846e8695a9b4f7cca88ff8d721f0c31275d15646217d4a294bb84c7a71d7984"
         }
     ],
     "externalReferences": [

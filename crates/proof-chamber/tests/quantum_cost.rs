@@ -13,15 +13,15 @@
 //! # Why this is a `tests/` file and not a criterion bench
 //!
 //! Because criterion would have to be a dev-dependency of this crate, and a
-//! dev-dependency is a `Cargo.toml` edit. `Cargo.toml` is hashed into the
-//! crate-source fingerprint that `pnpm wasm:verify` pins, so adding one
-//! invalidates the committed `proof_chamber_bg.wasm` provenance and forces a
-//! manifest regeneration for a measurement change. `tests/` is excluded from
-//! that hash, and `std::time::Instant` needs no dependency at all.
+//! dev-dependency is a `Cargo.toml` edit. `Cargo.toml` is part of this crate's
+//! WASM input closure, so adding one puts the committed `proof_chamber_bg.wasm`
+//! artifacts in scope for the required PR rebuild-and-compare gate; a
+//! measurement change would force a rebuild. `tests/` is outside that closure,
+//! and `std::time::Instant` needs no dependency at all.
 //!
 //! For the same reason ProofChamber is not a row in `daw-dsp`'s bench: making
-//! it one would pull this crate's sources into `daw-dsp`'s wasm hash, so that
-//! editing a reverb would invalidate the DSP crate's artifacts.
+//! it one would pull this crate's sources into `daw-dsp`'s WASM input closure,
+//! so editing a reverb would require rebuilding the DSP crate's artifacts.
 //!
 //! # Running it
 //!

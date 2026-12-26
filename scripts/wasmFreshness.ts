@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+/**
+ * The required PR WASM freshness check: rebuild only the packages whose inputs
+ * changed against the PR merge-base, then compare the generated output with the
+ * committed artifacts.
+ *
+ * Selection reads both the changed paths and the per-package input closures
+ * from Git objects. It never reads crate-source hashes from the manifest; the
+ * manifest is a pure record of the artifacts and toolchain pins. Freshness is
+ * proven here by regenerating the affected packages with the pinned toolchain
+ * and requiring the working tree to stay unchanged.
+ */
+
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { selectWasmPackagesForRebuild } from './hostedWasmArtifacts.ts';
+import { wasmArtifacts, type WasmPackageSpec } from './wasm-artifacts.ts';
+
+const manifestPath = 'public/wasm/manifest.json';
+const shaPattern = /^[a-f0-9]{40}$/;
+
+export type StaleWasmArtifact = {
+    packageId: string | null;
+    path: string;
+};
+
+function packageSpec(id: string): WasmPackageSpec {
+    const spec = wasmArtifacts.packages.find((candidate) => candidate.id === id);
+    if (spec === undefined) {
+        throw new Error(`Unknown WASM package: ${id}`);
+    }
+    return spec;
+}
+
+/**
+ * The changed paths after regeneration, attributed to their package. The shared
+ * manifest has no single owner; any other unexpected path is reported too.
+ */
+export function staleWasmArtifacts(input: {
+    selected: readonly string[];
+    changedPaths: readonly string[];
+}): StaleWasmArtifact[] {
+    const owners = new Map<string, string>();
+    for (const id of input.selected) {
+        for (const artifact of packageSpec(id).artifacts) {
+            owners.set(artifact, id);
+        }
+    }
+    return [...new Set(input.changedPaths)]
+        .map((path) => ({ packageId: owners.get(path) ?? null, path }))
+        .sort((left, right) => left.path.localeCompare(right.path));
+}
+
+export function formatStaleWasmArtifacts(
+    stale: readonly StaleWasmArtifact[],
+    selected: readonly string[],
+    headSha: string
+): string {
+    const lines = [
+        `✗ WASM artifacts are stale after rebuilding ${selected.join(', ')} from ${headSha}:`,
+        ...stale.map(({ packageId, path }) => `  • ${packageId === null ? path : `${packageId}: ${path}`}`),
+        '',
+        'The sanctioned route is the Hosted WASM artifacts workflow and its verified qualified artifact, or a',
+        'local rebuild with the matching `pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the',
+        'regenerated files and re-run `pnpm wasm:verify`.',
+    ];
+    if (stale.some(({ path }) => path === manifestPath)) {
+        lines.push('', `${manifestPath} is a shared generated file; do not edit it by hand.`);
+    }
+    return lines.join('\n');
+}
+
+type Capture = (command: string, args: string[]) => string;
+
+function captureAt(root: string): Capture {
+    return (command, args) => execFileSync(command, args, { cwd: root, encoding: 'utf8' }).trimEnd();
+}
+
+function changedWorktreePaths(capture: Capture): string[] {
+    return [
+        capture('git', ['diff', '--name-only', '-z', 'HEAD']),
+        capture('git', ['ls-files', '--others', '--exclude-standard', '-z']),
+    ].flatMap((output) => output.split('\0').filter(Boolean));
+}
+
+function writePins(): void {
+    const output = process.env.GITHUB_OUTPUT;
+    if (!output) {
+        throw new Error('Missing GitHub step output path');
+    }
+    appendFileSync(
+        output,
+        `rust-toolchain=${wasmArtifacts.rustToolchainChannel()}\nwasm-pack=${wasmArtifacts.pinnedToolchain.wasmPack}\n`
+    );
+}
+
+function check(): void {
+    const root = wasmArtifacts.repoRoot;
+    const { BASE_SHA: base, HEAD_SHA: head } = process.env;
+    if (!base || !head || !shaPattern.test(base) || !shaPattern.test(head)) {
+        throw new Error('WASM freshness check requires immutable BASE_SHA and HEAD_SHA revisions');
+    }
+    const capture = captureAt(root);
+    if (capture('git', ['rev-parse', 'HEAD']) !== head) {
+        throw new Error('WASM freshness check requires a checkout of the PR head');
+    }
+    if (changedWorktreePaths(capture).length > 0) {
+        throw new Error('WASM freshness check requires a clean source checkout');
+    }
+    const mergeBase = capture('git', ['merge-base', base, head]);
+    if (!shaPattern.test(mergeBase)) {
+        throw new Error('Cannot resolve the PR merge base');
+    }
+    const changedPaths = capture('git', ['diff', '--name-only', '-z', mergeBase, head]).split('\0').filter(Boolean);
+    const closureChanged = wasmArtifacts.changedWasmCrateClosures(mergeBase, head, root);
+    const selected = selectWasmPackagesForRebuild(
+        { changedPaths, closureChanged },
+        wasmArtifacts.packages.map((spec) => spec.id)
+    );
+    if (selected.length === 0) {
+        console.log(`No WASM inputs changed between ${mergeBase} and ${head}; nothing to rebuild.`);
+        return;
+    }
+
+    console.log(`Rebuilding ${selected.join(', ')} from ${head}`);
+    for (const id of selected) {
+        const script = packageSpec(id).buildScript;
+        console.log(`Running pnpm ${script}`);
+        execFileSync('pnpm', [script], { cwd: root, stdio: 'inherit' });
+    }
+    execFileSync('pnpm', ['wasm:manifest'], { cwd: root, stdio: 'inherit' });
+    execFileSync('pnpm', ['wasm:verify'], { cwd: root, stdio: 'inherit' });
+
+    const regenerated = changedWorktreePaths(capture);
+    const stale = staleWasmArtifacts({ selected, changedPaths: regenerated });
+    if (stale.length === 0) {
+        console.log(`✓ WASM artifacts match a rebuild of ${selected.join(', ')} from ${head}.`);
+        return;
+    }
+    console.error(formatStaleWasmArtifacts(stale, selected, head));
+    process.exitCode = 1;
+}
+
+function main(): void {
+    const mode = process.argv[2];
+    if (process.argv.length !== 3 || (mode !== 'check' && mode !== 'pins')) {
+        throw new Error('Usage: wasmFreshness.ts check|pins');
+    }
+    if (mode === 'pins') {
+        writePins();
+        return;
+    }
+    check();
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    main();
+}

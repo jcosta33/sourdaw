@@ -18,10 +18,10 @@
 //! # Why this is a `tests/` file and not a criterion bench
 //!
 //! Criterion would be a dev-dependency, which is a `Cargo.toml` edit, and
-//! `Cargo.toml` is hashed into the crate-source fingerprint `pnpm wasm:verify`
-//! pins — so adding one would invalidate the committed `scoring_bg.wasm`
-//! provenance for a measurement change. `tests/` is excluded from that hash and
-//! `std::time::Instant` needs no dependency.
+//! `Cargo.toml` is part of this crate's WASM input closure — so adding one
+//! would put the committed `scoring_bg.wasm` artifacts in scope for the
+//! required PR rebuild-and-compare gate for a measurement change. `tests/` is
+//! outside that closure and `std::time::Instant` needs no dependency.
 //!
 //! # Running it
 //!
