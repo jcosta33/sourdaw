@@ -59,7 +59,7 @@ const DRAWINGS: { name: string; drawing: ReactElement; fonts: string[] }[] = [
     },
     {
         name: 'OscillatorWaveform',
-        drawing: <OscillatorWaveform waveform="sine" detune={7} />,
+        drawing: <OscillatorWaveform waveform="sine" osc2Waveform="square" osc2Mix={0.5} />,
         fonts: [MONO, SANS],
     },
     { name: 'ReverbDecay', drawing: <ReverbDecay size={0.5} decay={1.2} damping={0.3} predelay={20} />, fonts: [MONO] },
