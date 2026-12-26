@@ -2249,11 +2249,13 @@ struct FixtureCaptureStream {
     capture: CaptureFn,
     _errors: StreamErrorFn,
     qualification: Option<crate::device::SourceQualification>,
+    channels: usize,
     sample_rate: f32,
 }
 
 #[cfg(feature = "command-capture-fixture")]
 thread_local! {
+    static FIXTURE_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static FIXTURE_STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -2264,6 +2266,7 @@ struct RefusedFixtureInput;
 #[cfg(feature = "command-capture-fixture")]
 struct FixtureOpenInput {
     rate: f32,
+    channels: usize,
     qualification: Option<crate::device::SourceQualification>,
 }
 
@@ -2273,6 +2276,7 @@ impl InputBackend for FixtureInput {
     fn open_default_input(request: InputOpenRequest) -> Result<Self::Open, InputOpenRefusal> {
         Ok(FixtureOpenInput {
             rate: request.engine_sample_rate,
+            channels: 2,
             qualification: None,
         })
     }
@@ -2284,12 +2288,20 @@ impl InputBackend for FixtureInput {
         static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
         let stream_epoch = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
         let anchor = match endpoint {
-            "first" => 100,
-            "second" | "missing" | "degraded" | "foreign" => 200,
+            "first" | "wide-first" => 100,
+            "second" | "wide-second" | "missing" | "degraded" | "foreign" => 200,
             _ => return Err(InputOpenRefusal::UnqualifiedClock),
         };
+        FIXTURE_OPENS.with(|count| count.set(count.get() + 1));
         Ok(FixtureOpenInput {
             rate: request.engine_sample_rate,
+            channels: if endpoint.starts_with("wide-") {
+                32
+            } else if endpoint == "missing" {
+                2
+            } else {
+                3
+            },
             qualification: if endpoint == "missing" {
                 None
             } else {
@@ -2318,7 +2330,7 @@ impl OpenInput for FixtureOpenInput {
     fn negotiated(&self) -> crate::device::NegotiatedInput {
         crate::device::NegotiatedInput {
             sample_rate: self.rate,
-            channels: if self.qualification.is_some() { 3 } else { 2 },
+            channels: self.channels,
             period_frames: 512,
         }
     }
@@ -2335,6 +2347,7 @@ impl OpenInput for FixtureOpenInput {
             capture,
             _errors: on_error,
             qualification: self.qualification,
+            channels: self.channels,
             sample_rate: self.rate,
         })
     }
@@ -2391,6 +2404,10 @@ impl CaptureLifecycleDriver {
         }
     }
 
+    pub fn fixture_open_count(&self) -> usize {
+        FIXTURE_OPENS.with(std::cell::Cell::get)
+    }
+
     pub fn fixture_start_count(&self) -> usize {
         FIXTURE_STARTS.with(std::cell::Cell::get)
     }
@@ -2438,7 +2455,7 @@ impl CaptureLifecycleDriver {
             first_frame: stamp.source_frame,
             valid: stamp.valid,
         });
-        (stream.capture)(data, 3, block);
+        (stream.capture)(data, stream.channels, block);
         Ok(())
     }
 
@@ -2457,7 +2474,7 @@ impl CaptureLifecycleDriver {
             .ok_or(CaptureFixtureError::InputNotOpen)?;
         (stream.capture)(
             data,
-            3,
+            stream.channels,
             Some(crate::device::SourceBlock {
                 domain_id: 1,
                 engine_epoch,
@@ -3095,6 +3112,41 @@ mod capture_seam_tests {
                 "fixture shutdown stops its actual renderer before completion teardown"
             );
         }
+    }
+
+    #[cfg(all(feature = "command-capture-fixture", debug_assertions))]
+    #[test]
+    fn grouped_qualified_callback_does_not_allocate() {
+        let (mut engine, mut driver) = crate::capture_lifecycle_fixture(64, false).unwrap();
+        let epoch = engine.instance_id();
+        let ticket = engine
+            .request_grouped_project_take(crate::GroupedProjectTakeRequest {
+                first_frame: 12,
+                frame_count: 128,
+                routes: (0..32)
+                    .map(|channel| crate::GroupedProjectTakeRoute {
+                        track_id: format!("track-{channel}"),
+                        endpoint: "wide-first".into(),
+                        selection: crate::ProjectTakeSelection::Mono(channel),
+                    })
+                    .collect(),
+            })
+            .unwrap();
+        driver.service_owner_commands();
+        let stream = driver.project_stream_epoch(0).unwrap();
+        let input = [0.75; 128 * 32];
+        assert_no_alloc::assert_no_alloc(|| {
+            driver
+                .deliver_project_input(0, 100, &input, epoch, stream)
+                .unwrap()
+        });
+        driver.service_owner_commands();
+        let take = ticket.wait().unwrap();
+        assert_eq!(take.tracks.len(), 32);
+        assert!(take
+            .tracks
+            .iter()
+            .all(|track| track.channels[0] == vec![0.75; 128]));
     }
 
     #[test]
@@ -5606,11 +5658,11 @@ mod tests {
         let active = Arc::new(AtomicBool::new(true));
         handle
             .request_project_take(crate::project_take::PendingProjectTake {
-                request: crate::ProjectTakeRequest {
+                request: crate::project_take::PendingRequest::Legacy(crate::ProjectTakeRequest {
                     first_frame: 0,
                     frame_count: 1,
                     endpoints: vec![],
-                },
+                }),
                 engine_epoch: 1,
                 result,
                 cancel: Arc::new(AtomicBool::new(false)),
@@ -5688,15 +5740,17 @@ mod tests {
             let active = Arc::new(AtomicBool::new(true));
             handle
                 .request_project_take(crate::project_take::PendingProjectTake {
-                    request: crate::ProjectTakeRequest {
-                        first_frame: 0,
-                        frame_count: 1,
-                        endpoints: vec![crate::ProjectTakeEndpoint {
-                            endpoint: "first".into(),
-                            left: 0,
-                            right: 1,
-                        }],
-                    },
+                    request: crate::project_take::PendingRequest::Legacy(
+                        crate::ProjectTakeRequest {
+                            first_frame: 0,
+                            frame_count: 1,
+                            endpoints: vec![crate::ProjectTakeEndpoint {
+                                endpoint: "first".into(),
+                                left: 0,
+                                right: 1,
+                            }],
+                        },
+                    ),
                     engine_epoch: 1,
                     result,
                     cancel: Arc::new(AtomicBool::new(false)),

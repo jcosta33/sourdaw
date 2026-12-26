@@ -227,7 +227,7 @@ function legacySlotToRack(value: unknown): RackCrdtState {
 type YeastDecoderState = {
     readonly decodedRacks: Map<string, RackCrdtState>;
     readonly reconciledSlotState: YeastSlotCrdtState | null;
-    readonly projectedDeviceId: string | null | undefined;
+    readonly projectedView: { readonly deviceId: string | null } | undefined;
 };
 
 export type YeastAutomergeStorageInput = {
@@ -289,7 +289,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     const { getLocalState, getActiveDeviceId, isActiveDeviceChangeDeferred, resolveFirstYeastDeviceId } = input;
     /** The device the view reflects: the one a write authored now is for. */
     function authoringDeviceId(): string | null {
-        return projectedDeviceId === undefined ? getActiveDeviceId() : projectedDeviceId;
+        return projectedView === undefined ? getActiveDeviceId() : projectedView.deviceId;
     }
 
     /** The device-addressed rack write being authored, read by the write-metadata capture. */
@@ -349,13 +349,22 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     // Device the view last projected (`undefined` = never). A decode keeps it inside a store batch, where the deferred
     // notification will call `setActiveDevice` and moving early lays the old device's pending value over the new rack;
     // outside one the view follows the active device live, and a preview, whose writes never notify, must follow it too.
-    let projectedDeviceId: string | null | undefined;
+    // Returning to a device after another view is a new activation.
+    let projectedView: { readonly deviceId: string | null } | undefined;
+
+    function rememberProjectedDevice(deviceId: string | null): boolean {
+        if (projectedView !== undefined && projectedView.deviceId === deviceId) {
+            return false;
+        }
+        projectedView = { deviceId };
+        return true;
+    }
 
     function projectionForDecode(): string | null {
-        if (projectedDeviceId === undefined || !isActiveDeviceChangeDeferred()) {
-            projectedDeviceId = getActiveDeviceId();
+        if (projectedView === undefined || !isActiveDeviceChangeDeferred()) {
+            rememberProjectedDevice(getActiveDeviceId());
         }
-        return projectedDeviceId;
+        return authoringDeviceId();
     }
 
     /** Parse a slot value into per-device rack states, parking any legacy single rack. */
@@ -525,11 +534,11 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     const rawStorage = createAutomergeStorage<YeastState, readonly RackWriteIntent[]>('root', 'yeast', {
         // All three are replaced, never mutated, so a captured snapshot stays valid.
         decoderState: {
-            capture: () => ({ decodedRacks, reconciledSlotState, projectedDeviceId }),
+            capture: () => ({ decodedRacks, reconciledSlotState, projectedView }),
             restore: (state: YeastDecoderState) => {
                 decodedRacks = state.decodedRacks;
                 reconciledSlotState = state.reconciledSlotState;
-                projectedDeviceId = state.projectedDeviceId;
+                projectedView = state.projectedView;
             },
         },
         fromCrdt: (value) => {
@@ -618,6 +627,22 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
                 mutateRackSlot({ doc, key, deviceId, processors });
             });
         },
+        pendingView: {
+            readActivation: () => projectedView,
+            project: (groups) => {
+                const deviceId = authoringDeviceId();
+                const baseline = resolveRackFor(deviceId);
+                if (deviceId === null) {
+                    return buildViewState(baseline);
+                }
+                const authored = pendingRackWrites(groups).filter((intent) => intent.deviceId === deviceId);
+                const intents = rebaseRackWriteIntents(authored, () => decodeProcessors(baseline));
+                const processors = lastDeviceRackWrite(intents, deviceId);
+                const view = buildViewState(processors ? encodeRack(processors) : baseline);
+                const local = getLocalState();
+                return local && valuesEqual(local, view) ? local : view;
+            },
+        },
         rebasePending: rebasePendingYeastState,
     });
 
@@ -632,10 +657,9 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // Decode the preview's own document slot before comparing or projecting.
             rawStorage.get();
             const activeDeviceId = getActiveDeviceId();
-            if (activeDeviceId === projectedDeviceId) {
+            if (!rememberProjectedDevice(activeDeviceId)) {
                 return;
             }
-            projectedDeviceId = activeDeviceId;
             rawStorage.setProjected?.(buildStoredViewState(activeDeviceId));
         } finally {
             syncingPreviewDevice = false;
@@ -680,13 +704,10 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * action's `await`) they are every owner's, which also survives a later write that journals nothing
      * becoming the visible one.
      */
-    function pendingRackWrites(): readonly RackWriteIntent[] {
+    function pendingRackWrites(groups = rawStorage.readPendingWriteMetadata()): readonly RackWriteIntent[] {
         // The storage orders journals by each owner's latest revision, so one owner's older write can sort
         // after another's newer one; the authoring sequence restores the order the writes happened in.
-        return rawStorage
-            .readPendingWriteMetadata()
-            .flat()
-            .toSorted((left, right) => left.sequence - right.sequence);
+        return groups.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
     /** The rack the newest pending write put under `deviceId`, if one is still pending. */
@@ -715,10 +736,9 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // decoded rack — the storage layer's `setProjected` replaces the
             // visible pending's value (its sanitizer contract), silently
             // reverting the edit.
-            if (deviceId === projectedDeviceId) {
+            if (!rememberProjectedDevice(deviceId)) {
                 return;
             }
-            projectedDeviceId = deviceId;
             // `setProjected` replaces the visible value without authoring a
             // write and notifies the store's subscribers when it changed.
             // The view moves to the device's rack as it stands with its pending writes, so a later `set`

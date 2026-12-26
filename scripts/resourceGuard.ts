@@ -43,6 +43,7 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import { createAdmissionPriority } from './resourceGuardAdmissionPriority.ts';
 import {
     RESOURCE_ROOT_ENV,
     resolveAdmissionRoot,
@@ -808,6 +809,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     let waitReported = false;
     let admissionChangeReported = false;
     let recoveryStartedAt: number | undefined;
+    const priority = createAdmissionPriority(input.onWait);
 
     while (true) {
         const previousRecoveryStartedAt = recoveryStartedAt;
@@ -840,23 +842,21 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                 throw new Error('available memory could not be measured');
             }
             const reservations = liveReservations(reservationsRoot, processHost);
-            let activeHeadroomBytes = 0;
-            for (const reservation of reservations) {
-                const rssBytes = sampleActiveRss(reservation.owner);
-                if (rssBytes === undefined) {
-                    if (!existsSync(reservation.path)) {
-                        continue;
-                    }
-                    activeHeadroomBytes += reservation.owner.reservedRssBytes;
-                    continue;
-                }
-                activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
-            }
-            const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
+            const requiredAvailableBytes = priority.requiredBytes({
+                root: reservationsRoot,
+                owner,
+                reserveBytes,
+                availableBytes,
+                reservations,
+                host: processHost,
+                sample: sampleActiveRss,
+                exists: existsSync,
+            });
             let admissionWithdrawn = false;
             if (availableBytes >= requiredAvailableBytes) {
                 writeReservation(reservationPath, owner);
                 if (confirmReservation(input.confirmAdmission, reservationPath)) {
+                    priority.consume(reservationsRoot, token);
                     return {
                         root,
                         reservationPath,

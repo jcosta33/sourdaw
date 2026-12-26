@@ -220,6 +220,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/resolveThread.ts',
     'scripts/sharedGitConfig.ts',
     'scripts/resourceGuard.ts',
+    'scripts/resourceGuardAdmissionPriority.ts',
     'scripts/resourceGuardAdmissionRoot.ts',
     'scripts/resourceGuardBudgets.ts',
     'scripts/resourceGuardCgroup.ts',
