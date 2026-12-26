@@ -17,11 +17,14 @@ Orchestrators may create their own work items. Issues are a backlog for future w
 task cards for work already underway; do not create issues only to represent current session work.
 
 The native GitHub Issue.status is canonical for real issues. The project `Status` is a view of it:
-when the project's issue-status sync is on, GitHub keeps the two aligned and a change to a
-well-named built-in `Status` option updates the native status per GitHub's documentation because the
-option names match — that is a native issue change, not a board-only edit. `Done` and `Not planned`
-can close or reopen an issue. `issue:claim`, `issue:release` and `issue:handback` apply only to real
-issues. A draft has no native status, so its Project `Status` is its only state.
+when the project's issue-status sync is on, GitHub keeps the two aligned by matching option names
+per GitHub's documentation — a board move is a native issue change, not a board-only edit. Moving an
+open issue's item to `Done` or `Not planned` closes it; moving a closed issue's item to an open
+status (`Backlog`, `Todo`, `In progress`, `In review`) reopens it. The project `Duplicate` option
+does not change native status from a board move (closing as duplicate needs the duplicate issue),
+and the enabled `Auto-close issue` workflow can close an issue on `Done`. `issue:claim`,
+`issue:release` and `issue:handback` apply only to real issues. A draft has no native status, so
+its Project `Status` is its only state.
 
 Session-board commands send no issue or status-field mutation of their own, but adding an issue is
 not inert. GitHub's `Item added to project` workflow sets the item's Project Status; with sync on,
@@ -50,6 +53,16 @@ Template contents:
   filter-based `Auto-add to project` workflow exists.
 - The template short description begins `Template:`. Its README has no mutable counts.
 
+The CLI reads project workflows before mutating: `open` reads the template's workflows and
+`add-issues` reads the target board's. Both refuse before any mutation when a workflow named exactly
+`Auto-add sub-issues to project` is enabled; the same workflow with `enabled: false` is allowed. This
+protects ordering mistakes as well as the operator upgrade procedure: adding Draft/Duplicate to the
+template without removing that workflow is refused by the CLI until the workflow is removed.
+Pre-repair boards still carry that workflow and the older option set, so this guard and the Status
+coverage check refuse them until the operator upgrade; they are the follow-up adoption set and are
+not edited here. GraphQL does not expose the repository-filter `Auto-add to project` workflow at
+all, so the guard cannot see it; the copy path never carries it.
+
 `pnpm session-board open` copies the template with `copyProjectV2`, then sets the new board's short
 description to the session-board marker, links it back to `jcosta33/sourdaw` and adds the requested
 items. The copy stays a private user-level project; no command makes a board public.
@@ -58,8 +71,10 @@ Copies keep all fields (including select option identity), views, filters, visib
 configuration and the five enabled built-in workflows. They do not keep the repository link, short
 description, README or public visibility, which is why `open` re-links and marks the board.
 `copyProjectV2` does not copy the automatic repository-filter `Auto-add to project` workflow, so a
-copy has no automatic intake. Membership is explicit. Nothing selects issues, creates issues or adds
-an auto-add workflow.
+copy has no automatic intake. For boards copied from the repaired template, membership is explicit:
+nothing selects issues, creates issues or adds an auto-add workflow. Pre-repair boards retain the
+old Status options and workflows and are refused by the new preflight and workflow guard until the
+operator upgrade; they are the follow-up adoption set and must not be edited here.
 
 ### Operator-only issue-status sync
 
@@ -103,9 +118,15 @@ Before the copy, `open` also reads the repository's live planning statuses and t
 `Status` options. Every live planning status must have a matching option, or it refuses. Each
 `--issue` must then have a non-null native status that matches a template option; an unset or
 unmatched native status is refused before the copy because, with issue-status sync on, GitHub's
-`Item added to project` workflow could otherwise write a native status. Names match conservatively:
-trim, lowercase and collapse runs of whitespace only; punctuation, full-width variants and emoji
-differences do not match, so coverage or the issue check refuses them.
+`Item added to project` workflow could otherwise write a native status. The CLI's normalizer is
+deliberately conservative: it trims, lowercases and collapses runs of whitespace only. GitHub's
+documented sync matching also ignores case, extra spaces and emoji, so the CLI's refusal of a name
+such as `🚀 Todo` is safety margin, not GitHub's matching rule. Punctuation, full-width variants and
+emoji differences are refused by the coverage and issue checks.
+
+`open` also reads the template's workflows before the copy and refuses an enabled `Auto-add
+sub-issues to project` workflow (see Template). The workflow list is read through the project's
+paginated `workflows` connection and malformed or partial data fails closed.
 
 A fully draft-only session:
 
@@ -129,7 +150,9 @@ that is already on the board returns success; the add is idempotent. Repeated nu
 invocation are refused. `add-issues` applies the same preflight as `open` against the board's own
 `Status` options: every live planning status must be covered and every issue must have a non-null
 native status matching an option before any item is added. `add-pr` only accepts a pull request, not
-an issue number. `add-draft` creates a project-only draft, with an optional body. `list` is
+an issue number. `add-issues` also reads the target board's workflows and refuses an enabled
+`Auto-add sub-issues to project` workflow before any add. `add-draft` creates a project-only draft,
+with an optional body. `list` is
 read-only and prints number, state (open or closed), title and URL for every project whose short
 description starts with `Sourdaw session board`; it shows open and closed session boards and never
 lists the template or legacy boards.
@@ -167,3 +190,12 @@ a mutation. Never mass-retire boards without explicit operator go-ahead.
   Their own GraphQL sends no status-field or issue mutation; GitHub's workflows and sync can still
   write a Project or native status when an issue is added or an issue-backed item's Status is
   moved (see above), which the coverage and native-status checks bound.
+
+## Known limits
+
+- The configured fallback option of the `Item added to project` workflow is not readable through the
+  API; the preflight relies on GitHub's documented fallback rather than reading that setting.
+- Status, option and workflow reads are a point-in-time snapshot; a concurrent change between the
+  preflight and the add is not observed.
+- The board's `Status` field is found by its exact name `Status`; a differently named single-select
+  field is refused by the missing-field check.

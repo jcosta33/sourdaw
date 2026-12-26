@@ -29,6 +29,7 @@ import {
     readOwnerProjects,
     readProjectRepositories,
     readProjectStatusOptions,
+    readProjectWorkflows,
     readRepositoryId,
     requireIssue,
     requireOpenSessionBoard,
@@ -37,6 +38,7 @@ import {
     resolveTemplateProject,
     setSessionBoardMarker,
     type Gh,
+    type SessionBoardWorkflow,
 } from './sessionBoardGithub.ts';
 
 export {
@@ -284,6 +286,20 @@ function assertIssueStatusMatched(
     }
 }
 
+export const AUTO_ADD_SUB_ISSUES_WORKFLOW = 'Auto-add sub-issues to project';
+
+function assertNoAutoAddSubIssuesWorkflow(workflows: readonly SessionBoardWorkflow[], boardLabel: string): void {
+    const autoAddSubIssues = workflows.find(
+        (workflow) => workflow.name === AUTO_ADD_SUB_ISSUES_WORKFLOW && workflow.enabled
+    );
+    if (autoAddSubIssues !== undefined) {
+        fail(
+            `${boardLabel} has the enabled workflow "${AUTO_ADD_SUB_ISSUES_WORKFLOW}"; remove that workflow before ` +
+                'adding issues: it can auto-add unlisted sub-issues outside the board membership'
+        );
+    }
+}
+
 export function openSessionBoard(
     input: { title: string; issues: number[]; drafts: string[] },
     gh: Gh,
@@ -306,6 +322,7 @@ export function openSessionBoard(
                 'refusing to copy an unlinked template'
         );
     }
+    assertNoAutoAddSubIssuesWorkflow(readProjectWorkflows(gh, template.number), `template project #${template.number}`);
     const liveStatusNames = readLivePlanningStatusNames(gh);
     const templateStatusOptions = readProjectStatusOptions(gh, template.number);
     assertStatusOptionCoverage(templateStatusOptions, liveStatusNames, `template project #${template.number}`);
@@ -349,6 +366,7 @@ export function addSessionBoardIssues(
     log: (message: string) => void
 ): void {
     const board = requireOpenSessionBoard(gh, boardNumber);
+    assertNoAutoAddSubIssuesWorkflow(readProjectWorkflows(gh, board.number), `session board #${board.number}`);
     const liveStatusNames = readLivePlanningStatusNames(gh);
     const boardStatusOptions = readProjectStatusOptions(gh, board.number);
     assertStatusOptionCoverage(boardStatusOptions, liveStatusNames, `session board #${board.number}`);

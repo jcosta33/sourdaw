@@ -30,6 +30,7 @@ const ISSUE_QUERY = `query($number:Int!){repository(owner:"${SESSION_BOARD_OWNER
 const PULL_REQUEST_QUERY = `query($number:Int!){repository(owner:"${SESSION_BOARD_OWNER}",name:"${repositoryName}"){pullRequest(number:$number){id}}}`;
 const PLANNING_STATUSES_QUERY = `query($cursor:String){repository(owner:"${SESSION_BOARD_OWNER}",name:"${repositoryName}"){planningStatuses(first:50,after:$cursor){nodes{name} pageInfo{hasNextPage endCursor}}}}`;
 const PROJECT_STATUS_FIELDS_QUERY = `query($number:Int!,$cursor:String){user(login:"${SESSION_BOARD_OWNER}"){projectV2(number:$number){fields(first:60,after:$cursor){nodes{... on ProjectV2SingleSelectField{name options{name}}} pageInfo{hasNextPage endCursor}}}}}`;
+const PROJECT_WORKFLOWS_QUERY = `query($number:Int!,$cursor:String){user(login:"${SESSION_BOARD_OWNER}"){projectV2(number:$number){workflows(first:50,after:$cursor){nodes{name enabled} pageInfo{hasNextPage endCursor}}}}}`;
 const COPY_PROJECT_MUTATION = `mutation($templateId:ID!,$ownerId:ID!,$title:String!,$includeDraftIssues:Boolean!){copyProjectV2(input:{projectId:$templateId,ownerId:$ownerId,title:$title,includeDraftIssues:$includeDraftIssues}){projectV2{id number url title}}}`;
 const SET_DESCRIPTION_MUTATION = `mutation($projectId:ID!,$shortDescription:String!){updateProjectV2(input:{projectId:$projectId,shortDescription:$shortDescription}){projectV2{id number shortDescription url}}}`;
 const LINK_REPOSITORY_MUTATION = `mutation($projectId:ID!,$repositoryId:ID!){linkProjectV2ToRepository(input:{projectId:$projectId,repositoryId:$repositoryId}){repository{id nameWithOwner}}}`;
@@ -270,6 +271,38 @@ export function readProjectStatusOptions(gh: Gh, projectNumber: number): string[
                 return fail(`project #${projectNumber} has no single-select Status field`);
             }
             return statusOptions;
+        }
+        if (pageInfo.endCursor === null || pageInfo.endCursor.length === 0) {
+            return fail(`${label} returned malformed data`);
+        }
+        cursor = pageInfo.endCursor;
+    }
+    return fail(`${label} spans more than ${MAX_PAGES} pages; refusing an incomplete list`);
+}
+
+export type SessionBoardWorkflow = { name: string; enabled: boolean };
+
+export function readProjectWorkflows(gh: Gh, projectNumber: number): SessionBoardWorkflow[] {
+    const label = `project #${projectNumber} workflows`;
+    const workflows: SessionBoardWorkflow[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+        const variables: GraphqlVariables =
+            cursor === undefined ? { number: projectNumber } : { number: projectNumber, cursor };
+        const data = graphqlData(gh(graphqlArgs(PROJECT_WORKFLOWS_QUERY, variables)), label);
+        const user = record(data.user, label);
+        const project = record(user.projectV2, label);
+        const connection = record(project.workflows, label);
+        for (const node of projectNodes(connection, label)) {
+            const workflow = record(node, label);
+            workflows.push({
+                name: stringField(workflow, 'name', label),
+                enabled: booleanField(workflow, 'enabled', label),
+            });
+        }
+        const pageInfo = projectPageInfo(connection, label);
+        if (!pageInfo.hasNextPage) {
+            return workflows;
         }
         if (pageInfo.endCursor === null || pageInfo.endCursor.length === 0) {
             return fail(`${label} returned malformed data`);
