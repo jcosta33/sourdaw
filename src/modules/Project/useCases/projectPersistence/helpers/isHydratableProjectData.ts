@@ -399,7 +399,11 @@ function isFreezeState(value: unknown): boolean {
         // Optional: absent means the buffer predates the field, which is the
         // documented meaning of version 0. Validating it keeps a hand-edited or
         // foreign `.sdaw` from smuggling a non-numeric version past hydration.
-        hasOptionalType({ record: value.renderSettings, keys: ['bakeVersion'], type: 'number' })
+        hasOptionalType({ record: value.renderSettings, keys: ['bakeVersion'], type: 'number' }) &&
+        (value.renderSettings.printedLatencySeconds === undefined ||
+            (typeof value.renderSettings.printedLatencySeconds === 'number' &&
+                Number.isFinite(value.renderSettings.printedLatencySeconds) &&
+                value.renderSettings.printedLatencySeconds >= 0))
     );
 }
 

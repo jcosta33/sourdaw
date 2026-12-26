@@ -7,6 +7,7 @@ import {
     readdirSync,
     readFileSync,
     readlinkSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -18,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 import { cruise, type IConfiguration, type IRegularForbiddenRuleType } from 'dependency-cruiser';
 import extractDepcruiseConfig from 'dependency-cruiser/config-utl/extract-depcruise-config';
+import extractTSConfig from 'dependency-cruiser/config-utl/extract-ts-config';
 import {
     createSourceFile,
     parseJsonConfigFileContent,
@@ -725,6 +727,106 @@ describe('check-dependency-boundaries', () => {
         ],
     ])('should report a value import of %s under its one boundary rule', (_name, from, to, expected) => {
         expect(rulesReportingEdge(mainConfig, { from, to, dependencyTypes: ALIASED_VALUE_EDGE })).toEqual(expected);
+    });
+
+    it('enforces no-internal-barrel-import at error severity in the tests cruise', () => {
+        const ruleConfig = requiredRule(testConfig, 'no-internal-barrel-import');
+        expect(ruleConfig.severity).toBe('error');
+    });
+
+    it.each([
+        ['an own module-root barrel', 'src/modules/Foo/index.ts', ['no-internal-barrel-import']],
+        ['the own stores contract barrel', 'src/modules/Foo/stores/index.ts', ['no-internal-barrel-import']],
+        ['the own useCases contract barrel', 'src/modules/Foo/useCases/index.ts', ['no-internal-barrel-import']],
+        ['the own events contract barrel', 'src/modules/Foo/events/index.ts', ['no-internal-barrel-import']],
+        ['the own ports contract barrel', 'src/modules/Foo/ports/index.ts', ['no-internal-barrel-import']],
+        [
+            'the own presentations/views contract barrel',
+            'src/modules/Foo/presentations/views/index.ts',
+            ['no-internal-barrel-import'],
+        ],
+        ['an own nested barrel', 'src/modules/Foo/useCases/grid/index.ts', ['no-internal-barrel-import']],
+        ['a foreign contract barrel', 'src/modules/Bar/useCases/index.ts', []],
+        ['a same-module defining file', 'src/modules/Foo/stores/trackStore.ts', []],
+    ])('should handle a module spec import of %s on the tests cruise', (_name, to, expected) => {
+        const from = 'src/modules/Foo/useCases/__tests__/run.spec.ts';
+        expect(rulesReportingEdge(testConfig, { from, to, dependencyTypes: ALIASED_VALUE_EDGE })).toEqual(expected);
+    });
+
+    it('flags own-barrel imports and vi.mock() targets via cruise() on the tests config', async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'no-internal-barrel-tests-')));
+        try {
+            mkdirSync(join(root, 'src/modules/Foo/stores'), { recursive: true });
+            mkdirSync(join(root, 'src/modules/Foo/useCases/__tests__'), { recursive: true });
+            mkdirSync(join(root, 'src/modules/Bar/useCases'), { recursive: true });
+
+            writeFixtureFiles(root, {
+                'tsconfig.json': JSON.stringify({
+                    compilerOptions: {
+                        baseUrl: '.',
+                        paths: { '#/*': ['src/*'] },
+                        module: 'esnext',
+                        moduleResolution: 'bundler',
+                        target: 'esnext',
+                    },
+                    include: ['src/**/*'],
+                }),
+                'src/modules/Foo/stores/trackStore.ts': 'export const trackStore = 1;\n',
+                'src/modules/Foo/stores/index.ts': "export { trackStore } from './trackStore';\n",
+                'src/modules/Foo/useCases/run.ts': 'export const fooRun = 1;\n',
+                'src/modules/Foo/useCases/index.ts': "export { fooRun } from './run';\n",
+                'src/modules/Bar/useCases/run.ts': 'export const barRun = 1;\n',
+                'src/modules/Bar/useCases/index.ts': "export { barRun } from './run';\n",
+                'src/modules/Foo/useCases/__tests__/run.spec.ts': [
+                    "import { barRun } from '#/modules/Bar/useCases';",
+                    "import { trackStore } from '../../stores/trackStore';",
+                    "import { trackStore as badStore } from '#/modules/Foo/stores';",
+                    "vi.mock('#/modules/Foo/useCases', () => ({ fooRun: 2 }));",
+                    'void barRun;',
+                    'void trackStore;',
+                    'void badStore;',
+                ],
+            });
+
+            const tsConfigPath = join(root, 'tsconfig.json');
+            const result = await cruise(
+                ['src/modules/Foo/useCases/__tests__/run.spec.ts'],
+                {
+                    ...testConfig.options,
+                    baseDir: root,
+                    outputType: 'json',
+                    ruleSet: { forbidden: testConfig.forbidden },
+                    tsConfig: { fileName: tsConfigPath },
+                    validate: true,
+                },
+                undefined,
+                { tsConfig: extractTSConfig(tsConfigPath) }
+            );
+
+            if (typeof result.output !== 'string') {
+                throw new TypeError('Expected dependency-cruiser JSON');
+            }
+            const parsed: {
+                summary: {
+                    violations: Array<{ from: string; to: string; rule: { name: string; severity: string } }>;
+                };
+            } = JSON.parse(result.output);
+
+            const violations = parsed.summary.violations.filter(
+                (violation) => violation.rule.name === 'no-internal-barrel-import'
+            );
+            expect(violations.every((violation) => violation.rule.severity === 'error')).toBe(true);
+            expect(violations.some((violation) => violation.to === 'src/modules/Foo/stores/index.ts')).toBe(true);
+            expect(violations.some((violation) => violation.to === 'src/modules/Foo/useCases/index.ts')).toBe(true);
+            expect(
+                parsed.summary.violations.some((violation) => violation.to === 'src/modules/Bar/useCases/index.ts')
+            ).toBe(false);
+            expect(
+                parsed.summary.violations.some((violation) => violation.to === 'src/modules/Foo/stores/trackStore.ts')
+            ).toBe(false);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it.each([

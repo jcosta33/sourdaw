@@ -17,5 +17,6 @@ export const SIGNAL_TINT_CLASS = `bg-[linear-gradient(180deg,color-mix(in_oklab,
 export const SIGNAL_SHEER_TINT_CLASS =
     'bg-[linear-gradient(180deg,color-mix(in_oklab,var(--signal)_26%,transparent),transparent)]';
 
-/** Drawn as an inset shadow so the line takes no layout space. */
-export const SIGNAL_TOP_LINE_CLASS = 'shadow-[inset_0_1.5px_0_var(--signal)]';
+/** Drawn as an inset shadow so the line takes no layout space. Each theme says how far it keeps the colour. */
+export const SIGNAL_TOP_LINE_CLASS =
+    'shadow-[inset_0_1.5px_0_color-mix(in_oklab,var(--signal)_var(--signal-top-line-mix),var(--color-timeline-section-line))]';

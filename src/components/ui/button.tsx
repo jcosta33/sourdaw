@@ -3,6 +3,7 @@ import { type ComponentProps } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
 
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { cn } from '#/utils/Styles/cn';
 
 /** One of several (`role="radio"`): no lamp, and the label says which one is chosen. */
@@ -18,7 +19,7 @@ const ON_TEXT = 'active:text-text-primary';
 const KEY_LABEL =
     'text-(--key-text) [--key-text:var(--color-text-secondary)] hover:[--key-text:var(--color-text-primary)] active:[--key-text:var(--color-text-primary)] aria-pressed:[--key-text:var(--color-text-primary)] aria-checked:[--key-text:var(--color-text-primary)] aria-selected:[--key-text:var(--color-text-primary)]';
 const NEUTRAL_KEY = `${KEY_LABEL} ${KEY_SURFACE}`;
-/** A `secondary` key that has something open is pressed in too, with no lamp or line. */
+/** A `default` key that has something open is pressed in too, with no lamp or line. */
 const OPEN_KEY = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
@@ -28,37 +29,37 @@ const ON_LINE =
 
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
-const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
+const KEY_VARIANTS = ['default', 'destructive'] as const;
 /** The variants drawn with no border, the brass and ghost keys among them: a key turned on keeps its width. */
-const FLAT_VARIANTS = [...KEY_VARIANTS, 'ghost', 'primary'] as const;
+const FLAT_VARIANTS = [...KEY_VARIANTS, 'ghost', 'ghost-danger', 'primary'] as const;
 /** The variants that can be on or off, so can carry a lamp. The brass main key never does. */
 const LAMP_VARIANTS = [...KEY_VARIANTS, 'ghost'] as const;
+/** The variants whose disabled look is the one in `main.css` (`daw-key-quiet`). The brass key has its own. */
+const QUIET_VARIANTS = [...KEY_VARIANTS, 'segment', 'row', 'ghost', 'ghost-danger', 'link'] as const;
 
 const buttonVariants = cva(
     'inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-fast cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-0 [&_svg]:pointer-events-none [&_svg]:shrink-0 select-none',
     {
         variants: {
             variant: {
-                default: NEUTRAL_KEY,
+                default: `${NEUTRAL_KEY} ${OPEN_KEY}`,
+                /** One choice in a `DawKeySlot`, and meaningless outside one; `Button` adds both of its looks. */
+                segment: '',
+                /** A full-width line in a list; its selected and resting looks are added by `Button`. */
+                row: `w-full justify-start text-left whitespace-normal focus-visible:ring-0 focus-visible:outline-solid ${FOCUS_ROW_CLASS_NAME}`,
+                'ghost-danger': `daw-ghost-edge text-text-secondary hover:text-state-danger active:text-state-danger ${ON_SURFACE}`,
                 primary:
-                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed enabled:aria-pressed:daw-brass-pressed disabled:daw-flush disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100',
+                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed enabled:aria-pressed:daw-brass-pressed disabled:daw-flush disabled:bg-surface-inset disabled:bg-none disabled:text-label-unavailable disabled:opacity-100',
                 destructive: DANGER_KEY,
-                outline: NEUTRAL_KEY,
-                secondary: `${NEUTRAL_KEY} ${OPEN_KEY}`,
                 ghost: `daw-ghost-edge ${FLAT}`,
-                link: 'text-accent-cyan underline-offset-4 hover:underline',
-
-                // --- DAW Specific Custom Variants ---
-                surface: NEUTRAL_KEY,
-                transport: NEUTRAL_KEY,
-                danger: DANGER_KEY,
+                link: 'text-text-secondary underline decoration-text-tertiary underline-offset-2 hover:text-text-primary hover:decoration-current',
                 bare: '',
             },
             size: {
                 default: 'h-7 px-3.5 text-xs rounded-sm',
+                inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
-                lg: 'h-10 rounded-md px-6 text-sm',
                 icon: 'size-8 rounded-sm',
                 'icon-xs':
                     "size-5 flex items-center justify-center rounded-micro p-0 [&_svg:not([class*='size-'])]:size-3",
@@ -67,21 +68,27 @@ const buttonVariants = cva(
                 'icon-transport': 'size-6 flex items-center justify-center rounded-sm p-0',
                 /** The normal key with an icon in it. */
                 'icon-wide': 'h-[26px] w-[34px] flex items-center justify-center rounded-sm p-0',
-                'icon-lg': 'size-10 flex items-center justify-center rounded-md p-0',
                 bare: '',
             },
+            fullWidth: { true: 'w-full' },
+            /** Take an equal share of the free space in a flex parent. */
+            grow: { true: 'min-w-0 flex-1' },
         },
         compoundVariants: [
+            { variant: [...QUIET_VARIANTS], class: 'daw-key-quiet disabled:opacity-100' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
-            { variant: [...FLAT_VARIANTS], size: 'lg', class: 'px-[25px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'lg'], class: 'daw-lamp' },
-            { variant: [...LAMP_VARIANTS], size: ['icon', 'icon-lg'], class: 'daw-lamp-over' },
+            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm'], class: 'daw-lamp' },
+            { variant: [...LAMP_VARIANTS], size: 'icon', class: 'daw-lamp-over' },
             {
                 variant: [...LAMP_VARIANTS],
                 size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide'],
                 class: ON_LINE,
             },
+            // A row's content can take two lines, so its sizes set a floor rather than a height.
+            { variant: 'row', size: 'default', className: 'h-auto min-h-7 py-1' },
+            { variant: 'row', size: 'sm', className: 'h-auto min-h-6 py-0.5' },
+            { variant: 'row', size: 'xs', className: 'h-auto min-h-5 py-0.5' },
         ],
         defaultVariants: {
             variant: 'default',
@@ -90,14 +97,62 @@ const buttonVariants = cva(
     }
 );
 
+type AriaState = ComponentProps<'button'>['aria-pressed'];
+
+const isOn = (state: AriaState): boolean => state === true || state === 'true';
+
+const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
+    state !== undefined && state !== false && state !== 'false';
+
+/** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
+const SEGMENT_LABEL = 'text-xs rounded-md';
+
+/** A row that can be chosen is dim while another one is. A row with no chosen state is an action, so it is bright. */
+function rowClassName(selected: boolean, props: ComponentProps<'button'>): string {
+    if (selected || isCurrent(props['aria-current'])) {
+        return PICK_ONE_ROW_CLASS_NAMES.selected;
+    }
+
+    const states = [props['aria-pressed'], props['aria-checked'], props['aria-selected'], props['aria-current']];
+    const label = states.some((state) => state !== undefined) ? PICK_ONE_ROW_CLASS_NAMES.idle : 'text-text-primary';
+    return cn(label, HOVER_ROW_CLASS_NAME);
+}
+
+/** The looks of `segment` and `row` that depend on whether the button is the selected one. */
+function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
+    const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
+    if (variant === 'segment') {
+        return cn(
+            SEGMENT_LABEL,
+            selected
+                ? 'bg-choice-fill daw-forced-on text-choice'
+                : 'text-choice-idle hover:bg-choice-fill-hover hover:text-text-secondary active:bg-choice-fill active:text-choice'
+        );
+    }
+    if (variant === 'row') {
+        return rowClassName(selected, props);
+    }
+    return undefined;
+}
+
+type ButtonStyle = VariantProps<typeof buttonVariants>;
+
+/** The `inline` size has no padding, so a boxed look would put its label against the edges: only `link` takes it. */
+type ButtonLook =
+    | { variant: 'link'; size?: ButtonStyle['size'] }
+    | { variant?: ButtonStyle['variant']; size?: Exclude<ButtonStyle['size'], 'inline'> };
+
 function Button({
     className,
     variant = 'default',
     size = 'default',
     asChild = false,
+    fullWidth,
+    grow,
     ...props
 }: ComponentProps<'button'> &
-    VariantProps<typeof buttonVariants> & {
+    ButtonLook &
+    Pick<ButtonStyle, 'fullWidth' | 'grow'> & {
         asChild?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
@@ -107,7 +162,11 @@ function Button({
             data-slot="button"
             data-variant={variant}
             data-size={size}
-            className={cn(buttonVariants({ variant, size, className }))}
+            className={cn(
+                buttonVariants({ variant, size, fullWidth, grow }),
+                selectionClassName(variant, props),
+                className
+            )}
             {...props}
         />
     );

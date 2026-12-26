@@ -8,7 +8,7 @@ import { getRenderedTrackExtent, VARIATION_LANE_HEIGHT } from '../../models/Time
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { thinMarkPixels } from './clipAppearance';
-import { CLIP_LABEL_ASCENT_CSS_PX, WEBGPU_LABEL_FONT } from './clipLabel';
+import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_FONT } from './clipLabel';
 import { type ClipLabelTexture, createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
 import { getPlayheadShape } from './playheadShape';
@@ -174,7 +174,7 @@ function drawRows(
         if (track.id === hintTrackId) {
             addLabel({
                 text: EMPTY_TRACK_HINT,
-                font: WEBGPU_LABEL_FONT,
+                font: CLIP_LABEL_FONT,
                 fill: palette.textTertiary.css,
                 xCssPx: 8,
                 baselineYCssPx: topCss + track.height / 2 + 4,
@@ -191,7 +191,7 @@ function drawRows(
             batch.rect(0, laneBottom - thinMarkPixels(dpr), width, laneBottom);
             addLabel({
                 text: lane.name,
-                font: WEBGPU_LABEL_FONT,
+                font: CLIP_LABEL_FONT,
                 fill: palette.textTertiary.css,
                 xCssPx: 4,
                 baselineYCssPx: laneTop / dpr + 16,
@@ -255,7 +255,7 @@ function forEachPlayheadColumn(
     column(x, thickness, null);
 }
 
-/** The line and its glow only: the ruler above draws the head. */
+/** The line and its glow in screen space. */
 function drawPlayhead(batch: QuadBatch, model: TimelineRenderModel, palette: TimelinePalette, size: FrameSize): void {
     forEachPlayheadColumn(model, size, (left, columnWidth, glowShare) => {
         const ink = glowShare === null ? palette.playhead : palette.playheadGlow;
@@ -357,8 +357,8 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         });
 
         // ─── Clip label (text) pipeline ───────────────────────────────────
-        // WebGPU draws no text of its own; labels are rasterised to an
-        // OffscreenCanvas 2D context, uploaded as textures and composited here
+        // WebGPU draws no text of its own; labels are rasterised to a hidden
+        // canvas's 2D context, uploaded as textures and composited here
         // as one quad each. Alpha is premultiplied by the upload, so the source
         // factor is `one` rather than `src-alpha`.
         const textShaderModule = device.createShaderModule({ code: WGSL_TEXT_SHADER });

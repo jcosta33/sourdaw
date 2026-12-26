@@ -1,17 +1,18 @@
 import { type IntentResult } from '../../models/IntentResult';
 import { type RetainedCompilation } from '../../models/RetainedCompilation';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
+import { unionPerceptualConstraintReadings } from '../../transformers/unionPerceptualConstraintReadings';
 import { validateRefinedProposalActions } from '../../validators/admitProposalRefinement';
-import { freezeWorkflowNativeLiteralUses } from '../agentReference/freezeWorkflowNativeLiteralUses';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
-import { proposalProtection } from '../agentReference/proposalProtection';
 import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { readStoredCardRemoval } from '../agentReference/readStoredCardRemoval';
 import { compilePreviewMeasurementProposal } from '../compilePreviewMeasurementProposal';
 import { digestCommandBatchContent } from '../digestCommandBatchContent';
+import { freezeWorkflowNativeLiteralUses } from '../freezeWorkflowNativeLiteralUses';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
+import { proposalProtection } from '../proposalShape/proposalProtection';
 
 import { promptPlanningResults } from './promptPlanningResults';
 
@@ -185,7 +186,10 @@ function buildMetricGoalSteps(
             revision: projectRevision ?? '',
             runId: streamIdentity?.runId ?? 'prompt-preview',
             creativeAuthority,
-            recordedConstraints: refinedProtections?.perceptualConstraints,
+            recordedConstraints: unionPerceptualConstraintReadings(
+                refinedProtections?.perceptualConstraints,
+                proposal.proposedConstraints
+            ),
         });
         if (prefix.status !== 'compiled') {
             continue;
@@ -357,6 +361,12 @@ export function groundPromptProposal(
     }
     if (refinedProtections !== undefined) {
         groundInput.refinementProtections = refinedProtections;
+    }
+    if (proposal.proposedConstraints.constraints.length > 0 || proposal.proposedConstraints.unsupported.length > 0) {
+        groundInput.recordedConstraints = unionPerceptualConstraintReadings(
+            refinedProtections?.perceptualConstraints,
+            proposal.proposedConstraints
+        );
     }
     const grounded = groundCompiledCommandBatch(groundInput);
     if (grounded.status === 'rejected') {

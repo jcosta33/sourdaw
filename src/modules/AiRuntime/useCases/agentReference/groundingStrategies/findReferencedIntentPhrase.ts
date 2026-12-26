@@ -1,9 +1,9 @@
-import { words } from '../../perceptualConstraints/words';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 import { TRACK_KIND_NOUNS } from '../protectionObjectForms';
 
-import { escapeRegExp } from './escapeRegExp';
 import { POLITE_COMMAND_PREFIX_SOURCE } from './getPoliteCommandPrefixLength';
 import { normalizePromptText } from './normalizePromptText';
+import { words } from './words';
 
 export type ReferencedIntentPhraseMatch = {
     /** Where the phrase starts in the clause's normalized text. */

@@ -19,6 +19,7 @@ import { type ThreadContext } from '../models/ThreadContext';
 import { type WorkflowCapabilityId } from '../models/WorkflowCapability';
 import { containsMidiNoteEditCall } from '../transformers/containsMidiNoteEditCall';
 import { type ToolCallResult } from '../transformers/toolCallParser';
+import { unionPerceptualConstraintReadings } from '../transformers/unionPerceptualConstraintReadings';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
 import { captureMidiNoteEditGuard } from './actionStateGuards/captureMidiNoteEditGuard';
@@ -26,11 +27,9 @@ import { type MaterializeActionStateGuardsOptions } from './actionStateGuards/Ma
 import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmToolCalls';
 import { composeVerifiedProviderProposalScope } from './agentReference/composeVerifiedProviderProposalScope';
 import { getApplicationProtectedObjects } from './agentReference/getApplicationProtectedObjects';
-import { materializeBatchLocalActionIdentities } from './agentReference/materializeBatchLocalActionIdentities';
-import { proposalCommandShape } from './agentReference/proposalCommandShape';
-import { proposalGroundingBasis, unionProposalProtectionFacts } from './agentReference/proposalGroundingBasis';
 import { readExplicitProtections } from './agentReference/readExplicitProtections';
 import { readMidiToneProtectionPrompt } from './agentReference/readMidiToneProtectionPrompt';
+import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { deriveMatchSelectorPredicates } from './deriveMatchSelectorPredicates';
@@ -39,8 +38,9 @@ import { type ProjectContext } from './getProjectContext';
 import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
-import { readRequestPerceptualConstraints } from './perceptualConstraints/readRequestPerceptualConstraints';
 import { promptPlanningResults } from './promptPlanning/promptPlanningResults';
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
+import { proposalGroundingBasis, unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { readPlanningMarkerSignatures } from './readPlanningMarkerSignatures';
 import { validateActions } from './validateActions';
 import { withProtectedTargets } from './withProtectedTargets';
@@ -520,13 +520,11 @@ export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInpu
     // Refused here, inside planning, so the provider can answer with a batch that leaves the
     // excluded dimension alone; compilation refuses it again for every route that skips the loop.
     // A refinement is held to the constraints its card recorded, whichever route grounds it.
-    const constraints =
-        input.recordedConstraints ??
-        readRequestPerceptualConstraints({
-            prompt: input.prompt,
-            context: input.context,
-            recorded: input.refinementProtections?.perceptualConstraints,
-        });
+    const constraints = unionPerceptualConstraintReadings(
+        input.recordedConstraints,
+        input.refinementProtections?.perceptualConstraints,
+        input.requestProtections?.facts.perceptualConstraints
+    );
     const excludedEdit = findExcludedDimensionEdit({
         constraints: constraints.constraints,
         actions: guarded.actions,

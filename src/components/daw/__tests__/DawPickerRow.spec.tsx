@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { DawPickerRow } from '../DawPickerRow';
+import { PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
 
 describe('DawPickerRow', () => {
     describe('element-type selection', () => {
@@ -71,6 +72,9 @@ describe('DawPickerRow', () => {
             expect(button).not.toHaveClass('daw-forced-on');
             expect(button).not.toHaveClass('text-choice');
             expect(button).not.toHaveClass('daw-recess');
+            for (const selected of PICK_ONE_ROW_CLASS_NAMES.selected.split(' ')) {
+                expect(button).not.toHaveClass(selected);
+            }
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {

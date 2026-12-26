@@ -82,7 +82,9 @@ describe('CrustMeteringStrip — true peak LED', () => {
         render(<CrustMeteringStrip {...defaultProps()} />);
 
         const reset = screen.getByRole('button', { name: 'Reset true peak indicator' });
-        expect(reset).toHaveClass('size-6');
+        expect(reset.parentElement).toHaveClass('size-6');
+        expect(reset).toHaveClass('w-full');
+        expect(reset.firstElementChild).toHaveClass('size-6');
         expect(reset.querySelector('[data-testid="true-peak-status-light"]')).toHaveClass('size-2');
     });
 });

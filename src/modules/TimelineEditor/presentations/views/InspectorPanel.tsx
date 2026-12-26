@@ -118,13 +118,14 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
         }
         return (
             <Row justify="center" className="h-full p-6">
-                <DawBlockedState
-                    eyebrow="Inspector"
-                    className="max-w-64"
-                    title="No track selected"
-                    description="Pick a track, clip, or device to inspect its details."
-                    summary="The inspector follows the current selection and switches between track, clip, and device detail."
-                />
+                <div className="max-w-64">
+                    <DawBlockedState
+                        eyebrow="Inspector"
+                        title="No track selected"
+                        description="Pick a track, clip, or device to inspect its details."
+                        summary="The inspector follows the current selection and switches between track, clip, and device detail."
+                    />
+                </div>
             </Row>
         );
     };

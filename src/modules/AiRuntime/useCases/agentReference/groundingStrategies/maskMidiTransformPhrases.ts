@@ -1,6 +1,6 @@
 import { getMidiTransformDescriptors } from '#/modules/Command/stores';
 
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 /** Phrases that name a thing other than a chord to add, though they hold the word chord. No command adds one. */
 const NON_CHORD_PHRASES = ['chord track', 'chord tracks'];

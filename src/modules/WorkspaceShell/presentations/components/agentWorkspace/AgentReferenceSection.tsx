@@ -33,7 +33,7 @@ export const AgentReferenceSection = ({
             <Button
                 type="button"
                 size="xs"
-                variant="secondary"
+                variant="default"
                 disabled={loading}
                 className="motion-reduce:transition-none"
                 onClick={onLoad}

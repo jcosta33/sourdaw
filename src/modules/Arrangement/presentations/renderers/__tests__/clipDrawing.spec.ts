@@ -238,6 +238,27 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(mockCtx.stroke.mock.invocationCallOrder.filter((order: number) => order > noteTraced)).toEqual([]);
         });
 
+        describe('the edge between touching notes', () => {
+            beforeEach(applyTimelineTestTokens);
+            afterEach(removeTimelineTestTokens);
+
+            it('is the lane’s ink on a muted clip and the clip’s edge ink otherwise', () => {
+                const palette = readTimelinePalette();
+                const midiNotes = [{ id: 'n1', startBeat: 0, duration: 1, pitch: 60, velocity: 100 }];
+                const edges: string[] = [];
+                mockCtx.fillRect.mockImplementation((_x: number, _y: number, width: number) => {
+                    if (width === 1) {
+                        edges.push(mockCtx.fillStyle);
+                    }
+                });
+
+                drawClip(mockCtx, inlineClip({ midiNotes, muted: true }), create_test_model(), 0, 80);
+                drawClip(mockCtx, inlineClip({ midiNotes }), create_test_model(), 0, 80);
+
+                expect(edges).toEqual([palette.lane.css, palette.clipInk('#000', 'rest').edge.css]);
+            });
+        });
+
         it('keeps a note of a crowded pitch window a device pixel tall', () => {
             const midiNotes = [0, 119].map((pitch) => ({
                 id: `n${pitch}`,
@@ -1367,12 +1388,12 @@ describe('drawClip outlines and names', () => {
         expect(strokes.at(-1)?.alpha).toBe(1);
     });
 
-    it('fades the generating name on a muted track once, by its ink', () => {
+    it('writes the generating name on a muted track in the unfaded name ink', () => {
         const { ctx, texts } = recording_ctx();
 
         drawClip(ctx, clip_of({ generating: true }), create_test_model(), 0, 40, true);
 
-        const ink = readTimelinePalette().clipNameInk(true).css;
+        const ink = readTimelinePalette().clipName.css;
         expect(texts).toEqual([{ text: 'Generating...', color: ink, alpha: 1 }]);
     });
 });
@@ -1855,7 +1876,7 @@ describe('drawClip under a name in a short row', () => {
     });
 
     it.each([
-        { case: 'muted', changes: { muted: true }, variant: 'muted' as const, share: 0.17 },
+        { case: 'muted', changes: { muted: true }, variant: 'muted' as const, share: 0.13 },
         { case: 'ghost', changes: { isGhost: true }, variant: 'rest' as const, share: 0.6 },
     ])('thins a $case waveform to its own share, and paints none of it whole', ({ changes, variant, share }) => {
         const { painted, gradients } = draw(24, changes);

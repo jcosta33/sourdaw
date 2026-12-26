@@ -3,8 +3,7 @@ import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef, u
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Grid } from '#/components/layout';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -425,24 +424,17 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         menuInnerContent = (
             <div className="p-2">
                 <DawMenuMutedRow className="mb-1.5 px-0 py-0">Track Color</DawMenuMutedRow>
-                <Grid cols={5} gap={1}>
-                    {TRACK_COLOR_PRESETS.map((color) => (
-                        <DawSwatchButton
-                            key={color}
-                            color={color}
-                            active={track.color === color}
-                            className={cn('size-5 transition-transform hover:scale-110')}
-                            onClick={() => {
-                                void executeUserAppAction({
-                                    type: 'setTrackColor',
-                                    payload: { trackId: track.id, color },
-                                });
-                                close();
-                            }}
-                            aria-label={`Set color`}
-                        />
-                    ))}
-                </Grid>
+                <DawSwatchRow
+                    colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
+                    value={track.color}
+                    onChange={(color) => {
+                        void executeUserAppAction({
+                            type: 'setTrackColor',
+                            payload: { trackId: track.id, color },
+                        });
+                        close();
+                    }}
+                />
             </div>
         );
     } else if (showInputMon) {

@@ -206,7 +206,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     <DropdownMenuItem className={ITEM_CLASS} onSelect={handleSave}>
                         <Save className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span>Save</span>
-                        <DawKeycap compact className="ml-auto h-4 border-transparent bg-transparent px-0 py-0">
+                        <DawKeycap compact className="ml-auto h-4 px-0 py-0">
                             ⌘S
                         </DawKeycap>
                     </DropdownMenuItem>
@@ -214,7 +214,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     <DropdownMenuItem className={ITEM_CLASS} onSelect={handleExportAudio}>
                         <Music className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span>Export Audio…</span>
-                        <DawKeycap compact className="ml-auto h-4 border-transparent bg-transparent px-0 py-0">
+                        <DawKeycap compact className="ml-auto h-4 px-0 py-0">
                             ⌘⇧E
                         </DawKeycap>
                     </DropdownMenuItem>

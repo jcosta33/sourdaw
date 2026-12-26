@@ -92,6 +92,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getMasterAnalyser: vi.fn(() => null),
@@ -142,8 +143,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -164,8 +163,10 @@ import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { setDeviceStateCopiers } from '../../../useCases/device/deviceStateCopiers';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { handleDuplicateTrack } from '../duplicateTrack';

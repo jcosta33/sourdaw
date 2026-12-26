@@ -5,7 +5,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,7 +28,10 @@ import { type AppAction } from '#/utils/handlerContract';
 import { handleSlipClipContent } from '../../../handlers/clip/handleSlipClipContent';
 import { handleTrimClipStart } from '../../../handlers/clip/handleTrimClipStart';
 import { createTrack } from '../../../models/Track';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { trimClipStart } from '../trimClipStart';
+
+import type { Clip } from '../../../stores/trackStore';
 
 /**
  * #5512 — a slip whose undo rides the trim undo on a duration-derived loop.

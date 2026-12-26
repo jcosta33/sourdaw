@@ -5578,6 +5578,7 @@ const schemaDefinitions = [
             bakeVersion: 0,
             bitDepth: 0,
             channelCount: 0,
+            printedLatencySeconds: 0,
             sampleRate: 0,
             tailLengthSeconds: 0,
         },

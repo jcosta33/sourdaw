@@ -4,16 +4,20 @@ import { Plus } from 'lucide-react';
 
 import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
+import { Input } from '#/components/ui/input';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 import tokenSource from '#/styles/tokens.css?raw';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
+import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
+import { DawKeySlot } from './DawKeySlot';
 import { DawMeterBar } from './DawMeterBar';
 import { DawPluginChip } from './DawPluginChip';
 import { DawPluginLed } from './DawPluginLed';
 import { DawPluginToggle } from './DawPluginToggle';
+import { DawSwatchRow } from './DawSwatchRow';
 import { DawTransportCluster } from './DawTransportCluster';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
@@ -52,20 +56,16 @@ const LED_TONES = [
     'copper',
 ] as const;
 const KNOB_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
-const BUTTON_VARIANTS = [
-    'default',
-    'primary',
-    'secondary',
-    'surface',
-    'transport',
-    'outline',
-    'ghost',
-    'danger',
-    'destructive',
-    'link',
+const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'default'] as const;
+const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
+const SWATCHES = [
+    { value: 'var(--color-text-primary)', label: 'Text colour' },
+    { value: 'var(--color-bg-app)', label: 'App colour' },
+    { value: 'var(--color-accent-amber)', label: 'Amber' },
+    { value: 'var(--color-accent-indigo)', label: 'Indigo' },
 ] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;
-const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon', 'icon-lg'] as const;
+const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon'] as const;
 const LATCH_SIZES = [
     { size: 'xs', label: 'XS' },
     { size: 'sm', label: 'SM' },
@@ -80,6 +80,10 @@ const TRANSPORT_LATCHES = [
     { size: 'transport-play', label: 'Play' },
     { size: 'transport-toggle', label: 'Loop' },
 ] as const;
+const LATCH_ROWS = [
+    { row: 'Latch sizes', sizes: LATCH_SIZES },
+    { row: 'Transport latches', sizes: TRANSPORT_LATCHES },
+];
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
 const LIT_LATCHES = [
     { variant: 'solo', label: 'S', name: 'Latched solo' },
@@ -220,6 +224,47 @@ function ToggleGallery(): ReactElement {
     );
 }
 
+const CHOICE_BOX_STATES = [
+    { state: 'Unchecked', checked: false, disabled: false },
+    { state: 'Checked', checked: true, disabled: false },
+    { state: 'Disabled', checked: false, disabled: true },
+    { state: 'Disabled checked', checked: true, disabled: true },
+] as const;
+
+function markMixed(node: HTMLInputElement | null): void {
+    if (node) {
+        node.indeterminate = true;
+    }
+}
+
+function ChoiceBoxGallery(): ReactElement {
+    return (
+        <GallerySection title="Checkbox and radio">
+            {(['checkbox', 'radio'] as const).map((type) => (
+                <div key={type} className="flex flex-wrap items-center gap-4 text-[11px] text-text-secondary">
+                    {CHOICE_BOX_STATES.map(({ state, checked, disabled }) => (
+                        <label key={state} className="flex items-center gap-1.5">
+                            <DawCompactCheckbox
+                                type={type}
+                                name={disabled ? undefined : `gallery-${type}`}
+                                defaultChecked={checked}
+                                disabled={disabled}
+                            />
+                            {`${state} ${type}`}
+                        </label>
+                    ))}
+                    {type === 'checkbox' ? (
+                        <label className="flex items-center gap-1.5" htmlFor="gallery-mixed-checkbox">
+                            <DawCompactCheckbox id="gallery-mixed-checkbox" ref={markMixed} />
+                            Mixed checkbox
+                        </label>
+                    ) : null}
+                </div>
+            ))}
+        </GallerySection>
+    );
+}
+
 function ButtonGallery(): ReactElement {
     return (
         <GallerySection title="Button">
@@ -246,6 +291,85 @@ function ButtonGallery(): ReactElement {
                     </Button>
                 ))}
             </div>
+            <p className="text-[11px] text-text-secondary">
+                A downloaded model stays in storage until you{' '}
+                <Button variant="link" size="inline">
+                    remove it
+                </Button>
+                .
+            </p>
+        </GallerySection>
+    );
+}
+
+function KeySlotGallery(): ReactElement {
+    const [choice, setChoice] = useState<string>('Left');
+    return (
+        <GallerySection title="Key slot">
+            {[false, true].map((fullWidth) => (
+                <DawKeySlot
+                    key={String(fullWidth)}
+                    fullWidth={fullWidth}
+                    role="group"
+                    aria-label={fullWidth ? 'Full width slot' : 'Fitted slot'}
+                >
+                    {SLOT_CHOICES.map((label) => (
+                        <Button
+                            key={label}
+                            variant="segment"
+                            size="sm"
+                            aria-pressed={choice === label}
+                            disabled={label === 'Right'}
+                            onClick={() => setChoice(label)}
+                        >
+                            {label}
+                        </Button>
+                    ))}
+                </DawKeySlot>
+            ))}
+        </GallerySection>
+    );
+}
+
+function RowGallery(): ReactElement {
+    return (
+        <GallerySection title="Row">
+            <div className="flex w-64 flex-col gap-1">
+                <Button variant="row">Row at rest</Button>
+                <Button variant="row" aria-current="true">
+                    Row selected
+                </Button>
+                <Button variant="row">
+                    <span className="flex flex-col">
+                        <span>Two-line row</span>
+                        <span className="text-[11px] text-text-secondary">A second line of detail</span>
+                    </span>
+                </Button>
+                <Button variant="row" disabled>
+                    Row disabled
+                </Button>
+            </div>
+        </GallerySection>
+    );
+}
+
+function InlineInputGallery(): ReactElement {
+    return (
+        <GallerySection title="Inline input">
+            <Input variant="inline" aria-label="Gallery inline input" defaultValue="Rename me" />
+            <Input variant="inline" aria-label="Gallery invalid inline input" defaultValue="Invalid" aria-invalid />
+            <Input variant="inline" aria-label="Gallery disabled inline input" defaultValue="Disabled" disabled />
+        </GallerySection>
+    );
+}
+
+function SwatchGallery(): ReactElement {
+    const [lightChoice, setLightChoice] = useState('var(--color-text-primary)');
+    const [darkChoice, setDarkChoice] = useState('var(--color-bg-app)');
+    return (
+        <GallerySection title="Swatch row">
+            <DawSwatchRow colors={SWATCHES} value={lightChoice} onChange={setLightChoice} />
+            <DawSwatchRow colors={SWATCHES} value={darkChoice} onChange={setDarkChoice} />
         </GallerySection>
     );
 }
@@ -261,20 +385,15 @@ function LatchGallery(): ReactElement {
                     </LatchButton>
                 ))}
             </div>
-            <div role="group" aria-label="Latch sizes" className="flex items-center gap-2">
-                {LATCH_SIZES.map(({ size, label }) => (
-                    <LatchButton key={size} size={size} title={`size ${size}`}>
-                        {label}
-                    </LatchButton>
-                ))}
-            </div>
-            <div role="group" aria-label="Transport latches" className="flex items-center gap-2">
-                {TRANSPORT_LATCHES.map(({ size, label }) => (
-                    <LatchButton key={size} size={size} title={`size ${size}`}>
-                        {label}
-                    </LatchButton>
-                ))}
-            </div>
+            {LATCH_ROWS.map(({ row, sizes }) => (
+                <div key={row} role="group" aria-label={row} className="flex items-center gap-2">
+                    {sizes.map(({ size, label }) => (
+                        <LatchButton key={size} size={size} title={`size ${size}`}>
+                            {label}
+                        </LatchButton>
+                    ))}
+                </div>
+            ))}
             {LATCH_VARIANTS.map((variant) => (
                 <div key={variant} className="flex items-center gap-2">
                     <LatchButton variant={variant}>{variant}</LatchButton>
@@ -339,7 +458,9 @@ function SliderGallery(): ReactElement {
             <Slider className="w-48" value={level} onValueChange={setLevel} aria-label="Gallery level slider" />
             <Slider className="w-48" value={[60]} disabled aria-label="Gallery disabled slider" />
             <Slider orientation="vertical" value={[70]} aria-label="Gallery vertical slider" />
-            <BipolarSlider className="w-48" value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
+            <div className="w-48">
+                <BipolarSlider value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
+            </div>
         </GallerySection>
     );
 }
@@ -358,12 +479,12 @@ function ReadoutGallery(): ReactElement {
                 </DawPluginLed>
             ))}
             <DawTransportCluster tone="strip">
-                <Button variant="transport" size="sm">
+                <Button variant="default" size="sm">
                     Strip cluster
                 </Button>
             </DawTransportCluster>
             <DawTransportCluster tone="well">
-                <Button variant="transport" size="sm">
+                <Button variant="default" size="sm">
                     Well cluster
                 </Button>
             </DawTransportCluster>
@@ -490,7 +611,12 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <KnobGallery />
                 <FaderGallery />
                 <ToggleGallery />
+                <ChoiceBoxGallery />
                 <ButtonGallery />
+                <KeySlotGallery />
+                <RowGallery />
+                <InlineInputGallery />
+                <SwatchGallery />
                 <LatchGallery />
                 <ChipGallery />
                 <SwitchGallery />

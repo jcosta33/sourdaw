@@ -73,6 +73,7 @@ import {
     type AgentRunPlanAudibleImpact,
 } from '../models/AgentRun';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
+import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type PlanningOutcome } from '../models/PlanningOutcome';
 import { type ProjectContext } from '../models/ProjectContext';
 import { THREAD_CONTEXT_MAX_TURNS } from '../models/ThreadContext';
@@ -122,11 +123,11 @@ import {
     provideMetricGoalWindowBuffers,
     readMetricPublication,
 } from '../useCases/__tests__/metricGoalWorkflowFixture';
-import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/agentReference/batchLocalBindingProducers';
 import { materializePromptCommandPlan } from '../useCases/agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
 import { agentWorkBudget } from '../useCases/agentWorkBudget';
 import { appendUserChatMessage } from '../useCases/appendUserChatMessage';
+import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/batchBindings/batchLocalBindingProducers';
 import { cancelPendingChatActions } from '../useCases/cancelPendingChatActions';
 import { clearChatThread } from '../useCases/clearChatThread';
 import { confirmPendingChatActions } from '../useCases/confirmPendingChatActions';
@@ -434,8 +435,13 @@ type ProposeCompiledTurn = { kind: 'propose-compiled'; compiledCallIds: string[]
 /** A whole-project vibe request's intake: the brief branch, recording project intent with no acoustic objective. */
 type BriefIntakeTurn = { kind: 'intake'; intent: 'brief' };
 
-/** One `brief.compile` call: the vision and the mix-intent descriptors the request names, from the published catalogue. */
-type BriefCompileTurn = { kind: 'brief-compile'; vision: string; descriptors: string[] };
+/** One `brief.compile` call: the vision, mix-intent descriptors, and optional structured constraints. */
+type BriefCompileTurn = {
+    kind: 'brief-compile';
+    vision: string;
+    descriptors: string[];
+    constraints?: PerceptualConstraintReading;
+};
 
 /**
  * The proposal adopting the compiled brief. It targets nothing and protects exactly the fixture
@@ -983,16 +989,20 @@ const briefIntakeTurn: ScriptedTurn = (userMessage, providerView) => {
 };
 
 function briefCompileCall(turn: BriefCompileTurn): ProviderCall & { id: string } {
+    const args: Record<string, unknown> = {
+        vision: turn.vision,
+        mixIntent: {
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: turn.descriptors,
+        },
+    };
+    if (turn.constraints !== undefined) {
+        args.constraints = turn.constraints;
+    }
     return {
         id: 'brief-compile',
         name: 'brief.compile',
-        arguments: {
-            vision: turn.vision,
-            mixIntent: {
-                catalogId: getBriefMixIntentCatalog().catalogId,
-                requestedDescriptors: turn.descriptors,
-            },
-        },
+        arguments: args,
     };
 }
 

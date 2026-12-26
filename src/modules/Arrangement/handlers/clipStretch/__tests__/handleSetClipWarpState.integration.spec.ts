@@ -5,8 +5,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { getStoredWarpState, trackStore, warpStateStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,6 +27,9 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
+import { getStoredWarpState, warpStateStore } from '../../../stores/warpStates';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 
 type SetClipWarpStateAction = Extract<AppAction, { type: 'setClipWarpState' }>;
 type RawWarpRoot = { warpStates?: { states: Record<string, unknown> } };

@@ -75,6 +75,7 @@ import {
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { storageIdentityState } from '../resourceGuardStorageProcessProof';
+import { parseWaiter, type WaiterRecord } from '../resourceGuardWaiterQueue';
 import { parseArgs as parseLintArgs } from '../runLint';
 
 import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
@@ -83,6 +84,44 @@ import { readSignalAcknowledgement, startSignalFixture } from './fixtures/resour
 function fixtureRoot(label: string): string {
     return mkdtempSync(join(tmpdir(), `sourdaw-resource-${label}-`));
 }
+
+type QueuedRun = {
+    promise: ReturnType<typeof enterResourceSession>;
+    waits: string[];
+    samples: () => number;
+};
+
+// Starts a 2 GiB-reserve run that records its admission in admissionOrder.
+function startQueuedRun(
+    root: string,
+    label: string,
+    admissionOrder: string[],
+    input: { requiredRssBytes: number; available: () => number; activeRssSampler?: () => number }
+): QueuedRun {
+    const GiB = 1024 ** 3;
+    const waits: string[] = [];
+    let samples = 0;
+    const promise = enterResourceSession({
+        root,
+        requiredRssBytes: input.requiredRssBytes,
+        memoryReserveBytes: 2 * GiB,
+        totalMemoryBytes: 24 * GiB,
+        memorySampler: () => {
+            samples += 1;
+            return input.available();
+        },
+        activeRssSampler: input.activeRssSampler,
+        waitIntervalMs: 10,
+        onWait: (message) => waits.push(message),
+    }).then((session) => {
+        admissionOrder.push(label);
+        return session;
+    });
+    return { promise, waits, samples: () => samples };
+}
+
+// The guard's pass window: a waiter older than this holds the line whatever memory is free.
+const passWindowMs = 10 * 60_000;
 
 const abundantMemoryBytes = 128 * 1024 ** 3;
 const enforcementAdmissionRoot = fixtureRoot('enforcement');
@@ -292,78 +331,442 @@ describe('resource admission', () => {
         }
     });
 
-    it('admits waiters in FIFO arrival order so a smaller job cannot starve a larger one', async () => {
-        const root = fixtureRoot('fifo-queue');
-        const GiB = 1024 ** 3;
-        const queueRoot = join(root, 'sourdaw-validation.queue');
-        let availableBytes = 6 * GiB;
-        let aSamples = 0;
-        let bSamples = 0;
-        let bAdmitted = false;
-        const aWaits: string[] = [];
-        const bWaits: string[] = [];
-        const admissionOrder: string[] = [];
-        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
-        let promiseB: ReturnType<typeof enterResourceSession> | undefined;
-        try {
-            promiseA = enterResourceSession({
-                root,
-                requiredRssBytes: 8 * GiB,
-                memoryReserveBytes: 2 * GiB,
-                totalMemoryBytes: 24 * GiB,
-                memorySampler: () => {
-                    aSamples += 1;
-                    return availableBytes;
-                },
-                waitIntervalMs: 10,
-                onWait: (message) => aWaits.push(message),
-            }).then((session) => {
-                admissionOrder.push('A');
-                return session;
-            });
+    it(
+        'past the pass window the older, bigger run still goes first',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async () => {
+            const root = fixtureRoot('pass-window-queue');
+            const GiB = 1024 ** 3;
+            const queueRoot = join(root, 'sourdaw-validation.queue');
+            const queuedAt = Date.parse('2026-12-26T10:00:00Z');
+            const admissionOrder: string[] = [];
+            let availableBytes = 6 * GiB;
+            const runs: QueuedRun[] = [];
+            try {
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(queuedAt);
+                const runA = startQueuedRun(root, 'A', admissionOrder, {
+                    requiredRssBytes: 8 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runA);
+                await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
+                expect(runA.waits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
 
-            await vi.waitFor(() => expect(aSamples).toBeGreaterThanOrEqual(1));
-            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
-            expect(aWaits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
+                // vi.waitFor advances the frozen clock, so the clock is set again right before B starts.
+                vi.setSystemTime(queuedAt + passWindowMs);
+                const runB = startQueuedRun(root, 'B', admissionOrder, {
+                    requiredRssBytes: 2 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runB);
+                await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
+                expect(admissionOrder).toEqual([]);
+                expect(runB.waits).toEqual([
+                    'waiting for validation queue: 1 older waiter(s) ahead (oldest needs 10240 MiB, 6144 MiB available)',
+                ]);
 
-            promiseB = enterResourceSession({
-                root,
-                requiredRssBytes: 2 * GiB,
-                memoryReserveBytes: 2 * GiB,
-                totalMemoryBytes: 24 * GiB,
-                memorySampler: () => {
-                    bSamples += 1;
-                    return availableBytes;
-                },
-                waitIntervalMs: 10,
-                onWait: (message) => bWaits.push(message),
-            }).then((session) => {
-                bAdmitted = true;
-                admissionOrder.push('B');
-                return session;
-            });
-
-            await vi.waitFor(() => expect(bSamples >= 3 || bAdmitted).toBe(true));
-            expect(bAdmitted).toBe(false);
-            expect(bWaits).toEqual([
-                'waiting for validation queue: 1 older waiter(s) ahead (oldest needs 10240 MiB, 6144 MiB available)',
-            ]);
-
-            availableBytes = 12 * GiB;
-            const [sessionA, sessionB] = await Promise.all([promiseA, promiseB]);
-            expect(admissionOrder).toEqual(['A', 'B']);
-            expect(readdirSync(queueRoot)).toEqual([]);
-            sessionA.release();
-            sessionB.release();
-        } finally {
-            availableBytes = 24 * GiB;
-            await Promise.allSettled([
-                promiseA?.then((session) => session.release()),
-                promiseB?.then((session) => session.release()),
-            ]);
-            rmSync(root, { recursive: true, force: true });
+                availableBytes = 12 * GiB;
+                const sessions = await Promise.all(runs.map((run) => run.promise));
+                expect(admissionOrder).toEqual(['A', 'B']);
+                expect(readdirSync(queueRoot)).toEqual([]);
+                for (const session of sessions) {
+                    session.release();
+                }
+            } finally {
+                vi.useRealTimers();
+                availableBytes = 24 * GiB;
+                await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+                rmSync(root, { recursive: true, force: true });
+            }
         }
-    });
+    );
+
+    it(
+        'within the pass window a younger run that fits starts while the older one cannot',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async () => {
+            const root = fixtureRoot('within-window-queue');
+            const GiB = 1024 ** 3;
+            const queueRoot = join(root, 'sourdaw-validation.queue');
+            const admissionOrder: string[] = [];
+            let availableBytes = 6 * GiB;
+            const runs: QueuedRun[] = [];
+            try {
+                const runA = startQueuedRun(root, 'A', admissionOrder, {
+                    requiredRssBytes: 8 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runA);
+                await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
+
+                const runB = startQueuedRun(root, 'B', admissionOrder, {
+                    requiredRssBytes: 2 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runB);
+                await vi.waitFor(() => expect(admissionOrder).toEqual(['B']), { timeout: 10_000 });
+
+                availableBytes = 12 * GiB;
+                const sessions = await Promise.all(runs.map((run) => run.promise));
+                expect(admissionOrder).toEqual(['B', 'A']);
+                expect(readdirSync(queueRoot)).toEqual([]);
+                for (const session of sessions) {
+                    session.release();
+                }
+            } finally {
+                availableBytes = 24 * GiB;
+                await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it.each([
+        ['one millisecond inside the window', passWindowMs - 1, ['B'], ['B', 'A']],
+        ['exactly at the window', passWindowMs, [], ['A', 'B']],
+        // Twice the window, so vi.waitFor's clock drift (about 50 ms a check) cannot carry it back inside.
+        ['with the clock stepped back two windows', -2 * passWindowMs, [], ['A', 'B']],
+    ])(
+        'a fitting younger run passes an older waiter queued %s',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async (_label, offsetFromQueuedMs, orderBeforeRise, orderAtEnd) => {
+            const root = fixtureRoot('pass-window-boundary');
+            const GiB = 1024 ** 3;
+            const queueRoot = join(root, 'sourdaw-validation.queue');
+            const queuedAt = Date.parse('2026-12-26T10:00:00Z');
+            const admissionOrder: string[] = [];
+            let availableBytes = 6 * GiB;
+            const runs: QueuedRun[] = [];
+            try {
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(queuedAt);
+                const runA = startQueuedRun(root, 'A', admissionOrder, {
+                    requiredRssBytes: 8 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runA);
+                await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
+
+                vi.setSystemTime(queuedAt + offsetFromQueuedMs);
+                const runB = startQueuedRun(root, 'B', admissionOrder, {
+                    requiredRssBytes: 2 * GiB,
+                    available: () => availableBytes,
+                });
+                runs.push(runB);
+                await vi.waitFor(() => expect(admissionOrder.includes('B') || runB.samples() >= 3).toBe(true), {
+                    timeout: 10_000,
+                });
+                expect(admissionOrder).toEqual(orderBeforeRise);
+
+                availableBytes = 12 * GiB;
+                const sessions = await Promise.all(runs.map((run) => run.promise));
+                expect(admissionOrder).toEqual(orderAtEnd);
+                expect(readdirSync(queueRoot)).toEqual([]);
+                for (const session of sessions) {
+                    session.release();
+                }
+            } finally {
+                vi.useRealTimers();
+                availableBytes = 24 * GiB;
+                await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it(
+        'inside the pass window an older waiter that could start now keeps its place',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async () => {
+            const root = fixtureRoot('could-start-queue');
+            const GiB = 1024 ** 3;
+            const queueRoot = join(root, 'sourdaw-validation.queue');
+            const admissionOrder: string[] = [];
+            // A sees 6 GiB and stays queued; B's own view of 12 GiB is what makes A able to start.
+            let aAvailableBytes = 6 * GiB;
+            const bAvailableBytes = 12 * GiB;
+            const runs: QueuedRun[] = [];
+            try {
+                const runA = startQueuedRun(root, 'A', admissionOrder, {
+                    requiredRssBytes: 8 * GiB,
+                    available: () => aAvailableBytes,
+                });
+                runs.push(runA);
+                await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
+
+                const runB = startQueuedRun(root, 'B', admissionOrder, {
+                    requiredRssBytes: 2 * GiB,
+                    available: () => bAvailableBytes,
+                });
+                runs.push(runB);
+                await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
+                expect(admissionOrder).toEqual([]);
+                expect(runB.waits[0]).toMatch(/^waiting for validation queue: 1 older waiter\(s\) ahead/);
+
+                aAvailableBytes = 12 * GiB;
+                const sessionA = await runA.promise;
+                expect(admissionOrder).toEqual(['A']);
+                sessionA.release();
+                const sessionB = await runB.promise;
+                sessionB.release();
+                expect(readdirSync(queueRoot)).toEqual([]);
+            } finally {
+                aAvailableBytes = 24 * GiB;
+                await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it(
+        'counts running commands headroom when deciding whether an older waiter could start',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async () => {
+            const root = fixtureRoot('could-start-headroom');
+            const GiB = 1024 ** 3;
+            const admissionOrder: string[] = [];
+            const availableBytes = 11 * GiB;
+            const noActiveRss = () => 0;
+            let held: Awaited<ReturnType<typeof enterResourceSession>> | undefined;
+            const runs: QueuedRun[] = [];
+            try {
+                // Holds 2 GiB with zero measured RSS, so 2 GiB of headroom counts against the waiter.
+                held = await enterResourceSession({
+                    root,
+                    requiredRssBytes: 2 * GiB,
+                    memoryReserveBytes: 2 * GiB,
+                    availableMemoryBytes: 24 * GiB,
+                    totalMemoryBytes: 24 * GiB,
+                    activeRssSampler: noActiveRss,
+                });
+
+                // A needs 8 + 2 + 2 headroom = 12 GiB, more than the 11 GiB available, so it cannot start.
+                const runA = startQueuedRun(root, 'A', admissionOrder, {
+                    requiredRssBytes: 8 * GiB,
+                    available: () => availableBytes,
+                    activeRssSampler: noActiveRss,
+                });
+                runs.push(runA);
+                await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
+
+                // B needs 2 + 2 + 2 = 6 GiB, so it fits and passes A.
+                const runB = startQueuedRun(root, 'B', admissionOrder, {
+                    requiredRssBytes: 2 * GiB,
+                    available: () => availableBytes,
+                    activeRssSampler: noActiveRss,
+                });
+                runs.push(runB);
+                await vi.waitFor(() => expect(admissionOrder).toEqual(['B']), { timeout: 10_000 });
+
+                const sessionB = await runB.promise;
+                sessionB.release();
+                held.release();
+                held = undefined;
+                const sessionA = await runA.promise;
+                expect(admissionOrder).toEqual(['B', 'A']);
+                sessionA.release();
+            } finally {
+                held?.release();
+                await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it(
+        'a run whose recheck fails keeps its queue place while a fitting run waits behind it',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async () => {
+            const root = fixtureRoot('recheck-keeps-queue-place');
+            const queueRoot = join(root, 'sourdaw-validation.queue');
+            const reservationsRoot = join(root, 'sourdaw-validation.reservations');
+            const queuedAt = Date.parse('2026-12-26T10:00:00Z');
+            const aCommand = [process.execPath, '-e', 'process.exit(0)'].join(' ');
+            const bCommand = 'competing-run';
+            const waiterRecords = (): WaiterRecord[] => {
+                if (!existsSync(queueRoot)) {
+                    return [];
+                }
+                return readdirSync(queueRoot)
+                    .filter((name) => name.endsWith('.json'))
+                    .map((name) => {
+                        const parsed = parseWaiter(readFileSync(join(queueRoot, name), 'utf8'));
+                        if (parsed.status !== 'valid') {
+                            throw new Error(`invalid waiter record ${name}: ${parsed.reason}`);
+                        }
+                        return parsed.waiter;
+                    });
+            };
+            const waiterFor = (command: string): WaiterRecord => {
+                const record = waiterRecords().find((entry) => entry.command === command);
+                if (record === undefined) {
+                    throw new Error(`no waiter record for ${command}`);
+                }
+                return record;
+            };
+            const admissionOrder: string[] = [];
+            // The orphan grace A's reservation carries when it is finally admitted, read at the recheck after it.
+            const commandTimeoutMs = 60_000;
+            let admittedOrphanUntil = 0;
+            const reservationOrphanUntil = (): number => {
+                const content = readdirSync(reservationsRoot)
+                    .map((name) => readFileSync(join(reservationsRoot, name), 'utf8'))
+                    .find((text) => text.includes(`"command": ${JSON.stringify(aCommand)}`));
+                const orphanUntil = /"orphanUntil": (\d+)/.exec(content ?? '')?.[1];
+                if (orphanUntil === undefined) {
+                    throw new Error('the admitted reservation has no orphanUntil');
+                }
+                return Number(orphanUntil);
+            };
+            // A's memory plan: 'queued' reports no memory, 'admit-then-fail' admits A once, 'fail-recheck' fails
+            // its recheck and returns to 'queued', and 'admit' lets A through.
+            let aPlan: 'queued' | 'admit-then-fail' | 'fail-recheck' | 'admit' = 'queued';
+            let aSamplesAfterFlip = 0;
+            let bMemoryBytes = 0;
+            let bSamples = 0;
+            let commandRun: ReturnType<typeof runGuardedCommand> | undefined;
+            let promiseB: ReturnType<typeof enterResourceSession> | undefined;
+            try {
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(queuedAt);
+                commandRun = runGuardedCommand({
+                    storageRoot: join(root, 'storage'),
+                    admissionRoot: root,
+                    command: process.execPath,
+                    args: ['-e', 'process.exit(0)'],
+                    profile: 'focused',
+                    admissionWaitIntervalMs: 10,
+                    timeoutMs: commandTimeoutMs,
+                    memorySampler: () => {
+                        if (aPlan === 'admit-then-fail') {
+                            aPlan = 'fail-recheck';
+                            return abundantMemoryBytes;
+                        }
+                        if (aPlan === 'fail-recheck') {
+                            // Ten minutes pass between the failed recheck and the next attempt.
+                            aPlan = 'queued';
+                            vi.setSystemTime(queuedAt + passWindowMs);
+                            return 0;
+                        }
+                        if (aPlan === 'admit') {
+                            // The admission sample is followed by the recheck, which marks A as admitted.
+                            aSamplesAfterFlip += 1;
+                            if (aSamplesAfterFlip === 2) {
+                                admissionOrder.push('A');
+                                admittedOrphanUntil = reservationOrphanUntil();
+                            }
+                            return abundantMemoryBytes;
+                        }
+                        return 0;
+                    },
+                });
+                const firstA = await vi.waitFor(() => waiterFor(aCommand), { timeout: 10_000 });
+
+                promiseB = enterResourceSession({
+                    root,
+                    command: bCommand,
+                    requiredRssBytes: 2 * 1024 ** 3,
+                    memoryReserveBytes: 2 * 1024 ** 3,
+                    totalMemoryBytes: 24 * 1024 ** 3,
+                    memorySampler: () => {
+                        bSamples += 1;
+                        return bMemoryBytes;
+                    },
+                    waitIntervalMs: 10,
+                }).then((session) => {
+                    admissionOrder.push('B');
+                    return session;
+                });
+                const firstB = await vi.waitFor(() => waiterFor(bCommand), { timeout: 10_000 });
+                expect(firstB.sequence).toBeGreaterThan(firstA.sequence);
+
+                // B has ample memory from here on, while A is admitted once and its recheck fails.
+                bMemoryBytes = abundantMemoryBytes;
+                aPlan = 'admit-then-fail';
+                await vi.waitFor(
+                    () => {
+                        expect(aPlan).toBe('queued');
+                    },
+                    { timeout: 10_000 }
+                );
+
+                // A has no memory now and holds its queue place, so B must stay held behind it.
+                const samplesAtFailure = bSamples;
+                await vi.waitFor(
+                    () => expect(admissionOrder.includes('B') || bSamples >= samplesAtFailure + 3).toBe(true),
+                    { timeout: 10_000 }
+                );
+                expect(admissionOrder).toEqual([]);
+                expect(existsSync(reservationsRoot) ? readdirSync(reservationsRoot) : []).toEqual([]);
+                const heldA = waiterFor(aCommand);
+                expect(heldA.sequence).toBe(firstA.sequence);
+                expect(heldA.enqueuedAt).toBe(queuedAt);
+
+                aPlan = 'admit';
+                const [resultA, sessionB] = await Promise.all([commandRun, promiseB]);
+                expect(resultA.code).toBe(0);
+                expect(admissionOrder).toEqual(['A', 'B']);
+                expect(admittedOrphanUntil).toBeGreaterThanOrEqual(queuedAt + passWindowMs + commandTimeoutMs);
+                sessionB.release();
+                expect(waiterRecords()).toEqual([]);
+            } finally {
+                vi.useRealTimers();
+                aPlan = 'admit';
+                bMemoryBytes = abundantMemoryBytes;
+                await Promise.allSettled([commandRun, promiseB?.then((session) => session.release())]);
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
+
+    it(
+        'an inherited session still rechecks capacity before its command runs',
+        { timeout: GUARDED_CASE_TIMEOUT_MS },
+        async () => {
+            const root = fixtureRoot('inherited-recheck');
+            const previous = process.env[RESOURCE_SESSION_ENV];
+            let held: Awaited<ReturnType<typeof enterResourceSession>> | undefined;
+            let samples = 0;
+            const errorLog = vi.spyOn(console, 'error');
+            try {
+                delete process.env[RESOURCE_SESSION_ENV];
+                held = await enterResourceSession({ root, availableMemoryBytes: abundantMemoryBytes });
+                process.env[RESOURCE_SESSION_ENV] = held.token;
+                const result = await runGuardedCommand({
+                    storageRoot: join(root, 'storage'),
+                    admissionRoot: root,
+                    command: process.execPath,
+                    args: ['-e', 'process.exit(0)'],
+                    profile: 'focused',
+                    admissionWaitIntervalMs: 1,
+                    memorySampler: () => {
+                        samples += 1;
+                        // Two low samples: the inherited recheck fails and waits, so a recheck that is skipped
+                        // would instead run the command on the low sample and report a pressure stop.
+                        if (samples <= 2) {
+                            return 0;
+                        }
+                        return abundantMemoryBytes;
+                    },
+                });
+                expect(result.code).toBe(0);
+                // Only the inherited recheck prints this: a fresh admission waits in the admission loop instead.
+                expect(errorLog).toHaveBeenCalledWith(
+                    'waiting for validation capacity: memory changed during admission'
+                );
+            } finally {
+                errorLog.mockRestore();
+                held?.release();
+                if (previous === undefined) {
+                    delete process.env[RESOURCE_SESSION_ENV];
+                } else {
+                    process.env[RESOURCE_SESSION_ENV] = previous;
+                }
+                rmSync(root, { recursive: true, force: true });
+            }
+        }
+    );
 
     it('reaps a dead waiter so it does not block subsequent admissions', async () => {
         const root = fixtureRoot('dead-waiter');
@@ -4617,6 +5020,54 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             args: ['cargo:test', '--package', 'daw-dsp', 'some_filter'],
             expected: 5632 * 1024 ** 2,
         },
+        {
+            profile: 'focused' as const,
+            command: '/opt/homebrew/bin/pnpm',
+            args: ['test:e2e'],
+            expected: 8 * 1024 ** 3,
+        },
+        {
+            profile: 'focused' as const,
+            command: '/usr/local/bin/pnpm',
+            args: ['--config.verify-deps-before-run=false', 'run', 'typecheck:test'],
+            expected: 10240 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pnpm.cmd',
+            args: ['--filter', 'sourdaw', 'cargo:test', '--package', 'daw-dsp'],
+            expected: 5632 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: '/tmp/not-pnpm',
+            args: ['test:e2e'],
+            expected: 4 * 1024 ** 3,
+        },
+        {
+            profile: 'focused' as const,
+            command: './pnpm',
+            args: ['test:e2e'],
+            expected: 4 * 1024 ** 3,
+        },
+        {
+            profile: 'focused' as const,
+            command: '/opt/homebrew/bin/pnpm',
+            args: ['install', '--offline', '--frozen-lockfile'],
+            expected: 2304 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: '/opt/homebrew/bin/pnpm',
+            args: ['test:run', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: '/opt/homebrew/bin/pnpm',
+            args: ['exec', 'vitest', 'run', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
     ])('resolves $profile/$command/$args to $expected bytes', ({ profile, command, args, expected }) => {
         expect(resolveDefaultMaxRssBytes({ profile, command, args })).toBe(expected);
     });
@@ -4745,12 +5196,82 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         }
     });
 
+    it('preserves and reserves measured script budgets for absolute pnpm launchers only', async () => {
+        const root = fixtureRoot('absolute-pnpm-budget');
+        try {
+            const pnpmShim = join(root, 'pnpm');
+            const notPnpmShim = join(root, 'not-pnpm');
+            writeFileSync(pnpmShim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+            writeFileSync(notPnpmShim, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+            const observeReservation = (admissionRoot: string) => {
+                let memorySamples = 0;
+                let reservedRssBytes: number | undefined;
+                const memorySampler = () => {
+                    memorySamples += 1;
+                    if (memorySamples === 2) {
+                        const reservationsRoot = join(admissionRoot, 'sourdaw-validation.reservations');
+                        const reservation = readdirSync(reservationsRoot).find((name) => name.endsWith('.json'));
+                        if (reservation !== undefined) {
+                            const owner: unknown = JSON.parse(
+                                readFileSync(join(reservationsRoot, reservation), 'utf8')
+                            );
+                            if (
+                                typeof owner === 'object' &&
+                                owner !== null &&
+                                'reservedRssBytes' in owner &&
+                                typeof owner.reservedRssBytes === 'number'
+                            ) {
+                                reservedRssBytes = owner.reservedRssBytes;
+                            }
+                        }
+                    }
+                    return abundantMemoryBytes;
+                };
+                return { memorySampler, getReservedRssBytes: () => reservedRssBytes };
+            };
+
+            const pnpmAdmissionRoot = join(root, 'pnpm-admission');
+            mkdirSync(pnpmAdmissionRoot, { recursive: true });
+            const pnpmObservation = observeReservation(pnpmAdmissionRoot);
+            const pnpmResult = await runGuardedCommand({
+                command: pnpmShim,
+                args: ['typecheck'],
+                profile: 'focused',
+                cwd: root,
+                admissionRoot: pnpmAdmissionRoot,
+                storageRoot: join(pnpmAdmissionRoot, 'storage'),
+                memorySampler: pnpmObservation.memorySampler,
+            });
+            expect(pnpmResult.code).toBe(0);
+            expect(pnpmResult.maxRssBytes).toBe(4864 * 1024 ** 2);
+            expect(pnpmObservation.getReservedRssBytes()).toBe(4864 * 1024 ** 2);
+
+            const notPnpmAdmissionRoot = join(root, 'not-pnpm-admission');
+            mkdirSync(notPnpmAdmissionRoot, { recursive: true });
+            const notPnpmObservation = observeReservation(notPnpmAdmissionRoot);
+            const notPnpmResult = await runGuardedCommand({
+                command: notPnpmShim,
+                args: ['typecheck'],
+                profile: 'focused',
+                cwd: root,
+                admissionRoot: notPnpmAdmissionRoot,
+                storageRoot: join(notPnpmAdmissionRoot, 'storage'),
+                memorySampler: notPnpmObservation.memorySampler,
+            });
+            expect(notPnpmResult.code).toBe(0);
+            expect(notPnpmResult.maxRssBytes).toBe(4 * 1024 ** 3);
+            expect(notPnpmObservation.getReservedRssBytes()).toBe(4 * 1024 ** 3);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('resolves Vitest budget directly with and without subcommand handling', () => {
         expect(resolveVitestBudgetBytes(['src/x.spec.ts'])).toBe(3072 * 1024 ** 2);
         expect(resolveVitestBudgetBytes(['run', 'src/x.spec.ts'], { allowSubcommand: true })).toBe(3072 * 1024 ** 2);
         expect(resolveVitestBudgetBytes(['watch', 'src/x.spec.ts'], { allowSubcommand: true })).toBe(7680 * 1024 ** 2);
     });
-
     it('reserves the resolved exec budget during memory admission', async () => {
         const root = fixtureRoot('exec-budget-reservation');
         try {
@@ -4825,6 +5346,84 @@ describe('pnpmScriptName', () => {
         { command: 'pnpm', args: ['--filter', 'sourdaw'], expected: undefined },
         { command: 'pnpm', args: ['--'], expected: undefined },
         { command: 'node', args: ['--config.foo=bar', 'typecheck:test'], expected: undefined },
+        // POSIX absolute launchers
+        { command: '/opt/homebrew/bin/pnpm', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '/usr/local/bin/pnpm', args: ['run', 'typecheck:test'], expected: 'typecheck:test' },
+        {
+            command: '/usr/local/bin/pnpm',
+            args: ['--config.verify-deps-before-run=false', 'run', 'typecheck:test'],
+            expected: 'typecheck:test',
+        },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--filter', 'sourdaw', 'test:e2e'], expected: 'test:e2e' },
+        {
+            command: '/Volumes/Development/sourdaw/node_modules/.bin/pnpm',
+            args: ['-F', 'sourdaw', '--silent', 'cargo:test'],
+            expected: 'cargo:test',
+        },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--dir', '/tmp', 'exec', 'eslint'], expected: 'exec' },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--filter-prod=sourdaw', 'lint'], expected: 'lint' },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--silent'], expected: undefined },
+        { command: '/opt/homebrew/bin/pnpm', args: ['--'], expected: undefined },
+        // Windows absolute launchers
+        { command: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\pnpm.cmd', args: ['test:e2e'], expected: 'test:e2e' },
+        {
+            command: 'C:\\Program Files\\nodejs\\PNPM.CMD',
+            args: ['--config.verify-deps-before-run=false', 'run', 'typecheck:test'],
+            expected: 'typecheck:test',
+        },
+        { command: 'C:/tools/pnpm.exe', args: ['--filter', 'sourdaw', 'cargo:test'], expected: 'cargo:test' },
+        {
+            command: 'C:\\Users\\dev\\AppData\\Local\\pnpm\\pnpm',
+            args: ['run', 'deps:validate'],
+            expected: 'deps:validate',
+        },
+        { command: '\\\\server\\share\\tools\\pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\server\\share\\pnpm.cmd', args: ['lint'], expected: 'lint' },
+        // Negative controls
+        { command: './pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '../bin/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: 'bin/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: 'node_modules/.bin/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: 'C:pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: 'pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: 'pnpm.exe', args: ['test:e2e'], expected: undefined },
+        { command: '/opt/homebrew/bin/pnpm/', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.cmd\\', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\share', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/not-pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/my-pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/pnpm-wrapper', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/pnpm.cjs', args: ['test:e2e'], expected: undefined },
+        { command: '/tmp/pnpm.sh', args: ['test:e2e'], expected: undefined },
+        { command: '/opt/homebrew/bin/PNPM', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.sh', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.bat', args: ['test:e2e'], expected: undefined },
+        { command: 'C:\\tools\\pnpm.cjs', args: ['test:e2e'], expected: undefined },
+        // Windows forward-slash UNC and extended-length paths
+        { command: '//server/share/pnpm.cmd', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '//server/share/pnpm.exe', args: ['lint'], expected: 'lint' },
+        { command: '//server/share/pnpm', args: ['deps:validate'], expected: 'deps:validate' },
+        { command: '//?/C:/tools/pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\?\\C:\\tools\\pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\?\\UNC\\server\\share\\pnpm.cmd', args: ['lint'], expected: 'lint' },
+        { command: '//?/UNC/server/share/pnpm.exe', args: ['cargo:test'], expected: 'cargo:test' },
+        // Windows device, malformed UNC, and traversal negative controls
+        { command: '\\\\.\\pipe\\pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\pipe\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//./pipe/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\pipe\\pnpm.exe', args: ['test:e2e'], expected: undefined },
+        { command: '//?/pipe/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\C:\\tools\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//./C:/tools/pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\UNC\\server\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//?/UNC/server/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\UNC\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\..\\share\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\..\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\..\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\.\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\/server/share/pnpm.cmd', args: ['test:e2e'], expected: undefined },
     ])('resolves script name for $command with $args to $expected', ({ command, args, expected }) => {
         expect(pnpmScriptName(command, args)).toBe(expected);
     });

@@ -1,5 +1,6 @@
 import { type ButtonHTMLAttributes, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
@@ -40,12 +41,12 @@ export const DawMenuMutedRow = ({
     </div>
 );
 
-type DawMenuDisabledRowProps = HTMLAttributes<HTMLDivElement> & {
+type DawMenuDisabledRowProps = ClosedProps<HTMLAttributes<HTMLDivElement>> & {
     icon?: ReactNode;
 };
 
-export const DawMenuDisabledRow = ({ icon, className, children, ...props }: DawMenuDisabledRowProps): ReactElement => (
-    <Row gap={2} className={cn('cursor-not-allowed px-3 py-2 opacity-50', className)} aria-disabled="true" {...props}>
+export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabledRowProps): ReactElement => (
+    <Row gap={2} aria-disabled="true" {...props} className="cursor-not-allowed px-3 py-2 opacity-50">
         {icon}
         <span className="text-caption text-text-tertiary">{children}</span>
     </Row>
@@ -79,7 +80,7 @@ export const DawMenuButton = ({
             tone === 'danger'
                 ? 'text-destructive hover:bg-destructive/10'
                 : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground',
-            active ? 'bg-lit/10 font-medium text-lit' : '',
+            active ? 'bg-lit/10 daw-forced-on text-lit' : '',
             className
         )}
         {...props}

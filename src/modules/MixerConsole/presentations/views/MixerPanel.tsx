@@ -180,7 +180,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
                         <div className="relative">
                             <Button
-                                variant={isSnapshotListOpen ? 'secondary' : 'ghost'}
+                                variant={isSnapshotListOpen ? 'default' : 'ghost'}
                                 aria-expanded={isSnapshotListOpen}
                                 size="icon-xs"
                                 aria-label="Recall mixer snapshot"
@@ -223,10 +223,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                                 />
                                             ) : (
                                                 <Button
-                                                    variant="bare"
-                                                    size="bare"
+                                                    variant="row"
+                                                    size="sm"
                                                     type="button"
-                                                    className="flex-1 rounded px-2 py-1 text-left text-[10px] hover:bg-accent"
+                                                    grow
                                                     onClick={() => handleRecallSnapshot(snap.id)}
                                                 >
                                                     {snap.name}
@@ -292,14 +292,15 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
                     {channelTracks.length === 0 ? (
                         <Row grow justify="center">
-                            <DawBlockedState
-                                compact
-                                eyebrow="Mixer"
-                                className="max-w-64"
-                                title="No tracks in the oven yet"
-                                description="Add a few channels to start shaping the mix."
-                                summary="Channel strips, meters, and send levels appear here once the session has tracks."
-                            />
+                            <div className="max-w-64">
+                                <DawBlockedState
+                                    compact
+                                    eyebrow="Mixer"
+                                    title="No tracks in the oven yet"
+                                    description="Add a few channels to start shaping the mix."
+                                    summary="Channel strips, meters, and send levels appear here once the session has tracks."
+                                />
+                            </div>
                         </Row>
                     ) : null}
                 </Row>

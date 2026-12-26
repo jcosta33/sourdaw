@@ -77,6 +77,7 @@ export type FreezeStateSnapshot = {
             readonly bitDepth: number;
             readonly channelCount: number;
             readonly tailLengthSeconds: number;
+            readonly printedLatencySeconds?: number;
             readonly bakeVersion?: number;
         };
         readonly compensationSeconds?: number;

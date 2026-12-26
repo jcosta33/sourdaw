@@ -1,7 +1,6 @@
-import { DETERMINER, POSSESSIVE_DETERMINER } from '../../perceptualConstraints/constraintClauseWords';
-import { words } from '../../perceptualConstraints/words';
-
 import { ARTICLES } from './classifyPromptDecibelFigures';
+import { DETERMINER, POSSESSIVE_DETERMINER } from './groundingClauseWords';
+import { words } from './words';
 
 export const ARTICLE = words(Array.from(ARTICLES));
 

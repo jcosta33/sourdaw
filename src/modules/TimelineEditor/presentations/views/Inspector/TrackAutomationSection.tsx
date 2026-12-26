@@ -229,7 +229,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                             sideOffset={4}
                             role="menu"
                             aria-label="Add automation lane"
-                            className="daw-floating-surface w-48 p-0 py-1 rounded-md"
+                            className="daw-floating-surface w-48 p-0 py-1"
                         >
                             <DawMenuSectionLabel>Track</DawMenuSectionLabel>
                             {parameterButton('gain', 'Gain')}
@@ -331,12 +331,13 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                     })}
                 </div>
             ) : (
-                <DawEmptyState
-                    compact
-                    className="mx-1"
-                    title="No automation lanes yet"
-                    description="Add gain, pan, or device automation from the + menu."
-                />
+                <div className="mx-1">
+                    <DawEmptyState
+                        compact
+                        title="No automation lanes yet"
+                        description="Add gain, pan, or device automation from the + menu."
+                    />
+                </div>
             )}
             {unsupportedClipLanes.length > 0 ? (
                 <div className="mt-2 space-y-1" aria-label="Unavailable clip automation">

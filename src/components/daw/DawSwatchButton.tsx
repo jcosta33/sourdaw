@@ -23,7 +23,7 @@ export const DawSwatchButton = ({
             'rounded-full border border-white/14 transition-all',
             size === 'sm' ? 'size-3.5' : 'size-4.5',
             active
-                ? 'ring-2 ring-white/85 ring-offset-1 ring-offset-black/20'
+                ? 'ring-2 ring-swatch-ring ring-offset-1 ring-offset-(--surface-plate-top)'
                 : 'hover:ring-1 hover:ring-foreground/30',
             className
         )}

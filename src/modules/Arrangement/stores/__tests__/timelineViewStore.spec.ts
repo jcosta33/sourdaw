@@ -164,6 +164,29 @@ describe('timelineViewStore view helpers', () => {
         expect(timelineViewStore.value?.scrollY).toBe(80);
     });
 
+    // The canvas takes what the strip under it leaves, and the clamp works from the canvas.
+    it.each([
+        { strip: 'the compact overview', stripHeight: 18 },
+        { strip: 'a tall overview', stripHeight: 160 },
+        { strip: 'the plain scrollbar', stripHeight: 10 },
+    ])('scrolls the last track fully above $strip, and clamps again when the strip goes', ({ stripHeight }) => {
+        const columnHeight = 300;
+        trackStore.set({
+            tracks: ['a', 'b', 'c', 'd'].map((id) => makeTrack({ id, kind: 'audio', height: 100 })),
+            selectedTrackId: null,
+        });
+        setTimelineViewportHeight(columnHeight - stripHeight);
+
+        setScrollY(10_000);
+
+        const lastTrackBottom = 400 - (timelineViewStore.value?.scrollY ?? 0);
+        expect(lastTrackBottom).toBe(columnHeight - stripHeight);
+
+        setTimelineViewportHeight(columnHeight);
+
+        expect(timelineViewStore.value?.scrollY).toBe(100);
+    });
+
     it('should not write viewport height when the store is null', () => {
         timelineViewStore.set(null);
         setTimelineViewportHeight(50);

@@ -8,10 +8,11 @@ import {
     useState,
 } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-type ValueFieldProps = {
+type ValueFieldProps = ClosedProps<{
     value: number;
     onChange: (val: number) => void;
     min?: number;
@@ -41,7 +42,6 @@ type ValueFieldProps = {
      */
     ariaDescribedBy?: string;
     onReset?: () => void;
-    className?: string;
     /**
      * When true the field is a readout only: dragging, keyboard adjustment and
      * double-click reset do nothing. Use it where the underlying value exists but
@@ -57,7 +57,7 @@ type ValueFieldProps = {
      * history entry per pixel of drag is not a history.
      */
     commitMode?: 'live' | 'release';
-};
+}>;
 
 /**
  * Snap to the nearest step, without the binary-float residue the bare
@@ -90,7 +90,6 @@ export const ValueField = ({
     ariaLabel,
     ariaDescribedBy,
     onReset,
-    className,
     readOnly = false,
     commitMode = 'live',
 }: ValueFieldProps): ReactElement => {
@@ -394,7 +393,7 @@ export const ValueField = ({
     const roundedValue = Math.round(displayValue * 100) / 100;
 
     return (
-        <div className={cn('flex flex-col items-center gap-0.5 group', className)}>
+        <div className="flex flex-col items-center gap-0.5 group">
             {label ? (
                 <span className="mb-0.5 text-[11px] leading-[13.5px] font-semibold uppercase text-text-disabled">
                     {label}

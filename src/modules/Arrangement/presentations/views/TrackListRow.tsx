@@ -144,7 +144,7 @@ export function TrackListRow({
                     ))}
                 </div>
             </TooltipTrigger>
-            <TooltipContent side="right" align="start" sideOffset={4} className="max-w-72 wrap-anywhere">
+            <TooltipContent side="right" align="start" sideOffset={4}>
                 <span className="block">{track.name}</span>
                 <span className="block text-muted-foreground">Double-click to rename</span>
             </TooltipContent>

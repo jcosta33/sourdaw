@@ -628,23 +628,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // call. It slices and verifies immutable Command metadata; no device
         // or AudioEngine write occurs here.
         'src/modules/AiRuntime/useCases/prepareMetricGoalPreview.ts': 5,
-        // Count provenance: new file, measured 1 — the declaration of the pure
-        // perceptual-constraint reader, which turns request text into excluded
-        // dimensions and hold goals. It holds no device or AudioEngine write.
-        'src/modules/AiRuntime/useCases/perceptualConstraints/compilePerceptualConstraints.ts': 1,
-        // Count provenance: new file, measured 3 — that reader's imported name,
-        // its module path and its one call. No device or AudioEngine write.
-        'src/modules/AiRuntime/useCases/perceptualConstraints/readRequestPerceptualConstraints.ts': 3,
-        // Count provenance: new file entry, measured 3 — the perceptual-constraint
-        // reader's imported name, its module path and its one call, which reads the
-        // request's protective clauses as brief hard constraints. No device or
-        // AudioEngine write.
-        'src/modules/AiRuntime/useCases/executeBriefCompile.ts': 3,
-        // Count provenance: measured 3 — the perceptual-constraint reader's imported
-        // name, its module path and its one call, through which the brief card reads
-        // the request's unmeasured perceptual clauses through the pure text reader.
-        // It holds no device or AudioEngine write.
-        'src/modules/AiRuntime/useCases/describePendingActionConfirmation.ts': 3,
         // Pending-effect continuation records keep only command-envelope types;
         // their two matches are type imports and type projections, never device IO.
         'src/modules/AiRuntime/useCases/createAgentRunPendingEffectContinuation.ts': 2,
@@ -1041,23 +1024,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // call that measures a batch preview. Measurement compiles a versioned
         // Command envelope over an isolated projection; no device hydration or write.
         'src/modules/AiRuntime/useCases/vibeRun/compileVibeBatchMetricState.ts': 4,
-        // Count provenance: new file entry, measured 3 — the
-        // `compilePerceptualConstraints` import, its module path and one call
-        // that reads the request's constraint clauses while planning the
-        // schedule. Pure prompt reading; no device hydration or write.
-        'src/modules/AiRuntime/useCases/vibeRun/planVibeRunSchedule.ts': 3,
-        // Count provenance: new file entry, measured 3 — the
-        // `compilePerceptualConstraints` import, its module path and one call
-        // that blanks the clauses the constraint reader consumed before the
-        // literal label's quality words are read. Pure prompt reading; no
-        // device hydration or write.
-        'src/modules/AiRuntime/useCases/readUnaccountedQualityWord.ts': 3,
-        // Count provenance: new file entry, measured 3 — the
-        // `compilePerceptualConstraints` import, its module path and one call
-        // that blanks the clauses the constraint reader consumed while keeping
-        // their leading polarity word before unmatched whole-mix qualities are
-        // read. Pure prompt reading; no device hydration or write.
-        'src/modules/AiRuntime/useCases/vibeRun/readUnmatchedMixQualities.ts': 3,
         // Arrangement: compileAddDeviceAction / compileReorderDevicesAction /
         // compileLoadPresetActions / compileTrackStripInitializationSnapshot.
         // Compilers, barrel re-exports, the loadPreset handler, and

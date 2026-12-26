@@ -36,10 +36,6 @@ vi.mock('../../hooks/useTrackMuteToggle', () => ({
     useTrackMuteToggle: () => vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../MiniMasterSpectrum', () => ({
-    MiniMasterSpectrum: () => null,
-}));
-
 vi.mock('../TrackHeader/InlineTrackName', () => ({
     InlineTrackName: ({ track }: { track: Track }) => <span>{track.name}</span>,
 }));

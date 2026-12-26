@@ -1,4 +1,4 @@
-import { posix } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 export type ResourceProfile = 'focused' | 'broad' | 'extended';
 
@@ -61,6 +61,27 @@ export const largestGrantableRssBytes = Math.max(
 );
 
 const pnpmOptionsWithArgument = new Set(['-C', '--dir', '-F', '--filter', '--filter-prod', '--reporter', '--loglevel']);
+
+const WINDOWS_DRIVE_PATH = /^(?:(?:\\\\|\/\/)\?[\\/])?[A-Za-z]:[\\/]/;
+const WINDOWS_UNC_PATH =
+    /^(?:\\\\|\/\/)(?:\?[\\/]UNC[\\/])?(?![.?][\\/])(?!\.\.[\\/])[^\\/]+[\\/](?!\.\.?[\\/])[^\\/]+[\\/]/i;
+const WINDOWS_PNPM_LAUNCHERS = new Set(['pnpm', 'pnpm.cmd', 'pnpm.exe']);
+
+function isPnpmLauncher(command: string): boolean {
+    if (command === 'pnpm') {
+        return true;
+    }
+    if (command.length === 0 || command.endsWith('/') || command.endsWith('\\')) {
+        return false;
+    }
+    if (WINDOWS_DRIVE_PATH.test(command) || WINDOWS_UNC_PATH.test(command)) {
+        return WINDOWS_PNPM_LAUNCHERS.has(win32.basename(command).toLowerCase());
+    }
+    if (!command.startsWith('//') && posix.isAbsolute(command)) {
+        return posix.basename(command) === 'pnpm';
+    }
+    return false;
+}
 
 const heavyVitestLongFlags = new Set([
     '--coverage',
@@ -186,7 +207,7 @@ function pnpmScriptCommand(
     command: string,
     args: readonly string[]
 ): { script: string; scriptArgs: readonly string[] } | undefined {
-    if (command !== 'pnpm') {
+    if (!isPnpmLauncher(command)) {
         return undefined;
     }
     let index = 0;
