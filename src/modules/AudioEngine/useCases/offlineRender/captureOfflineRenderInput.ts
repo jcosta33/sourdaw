@@ -57,10 +57,14 @@ export function captureOfflineRenderInput(
                     nativeSampleBankKey: sink.nativeSampleBankKey,
                     nativeModAssignments: sink.nativeModAssignments,
                     projectNativeDeviceState: (input) => {
-                        if (capturesNativeCalibration(input.deviceType)) {
-                            return runtime.calibrationByDevice.get(input.deviceId) ?? null;
+                        if (!capturesNativeCalibration(input.deviceType)) {
+                            return sink.projectNativeDeviceState(input);
                         }
-                        return sink.projectNativeDeviceState(input);
+                        const calibration = runtime.calibrationByDevice.get(input.deviceId) ?? null;
+                        if (project === undefined) {
+                            return calibration;
+                        }
+                        return sink.projectNativeDeviceState({ ...input, projectOnly: true, calibration });
                     },
                 })
             );

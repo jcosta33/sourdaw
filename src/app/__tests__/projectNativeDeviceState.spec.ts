@@ -318,6 +318,24 @@ describe('projectNativeDeviceState', () => {
         expect(projected).toBeNull();
     });
 
+    it('uses only explicit calibration for a supplied chunkless device', () => {
+        const deviceId = 'grand-boule-supplied-chunkless';
+        const state = createDefaultGrandBouleState();
+        createGrandBouleStore(deviceId).set({
+            ...state,
+            midiCalibration: { ...state.midiCalibration, sustainThreshold: 0.6, ccSmoothingMs: 40 },
+        });
+        const input = { deviceId, deviceType: 'grand-boule', deviceState: undefined, projectOnly: true };
+
+        expect(projectNativeDeviceState({ ...input, calibration: null })).toBeNull();
+        expect(
+            projectNativeDeviceState({
+                ...input,
+                calibration: { sustain_threshold: 0.61, cc_smoothing_ms: 41, tone_color: 0.9 },
+            })
+        ).toEqual({ sustain_threshold: 0.61, cc_smoothing_ms: 41 });
+    });
+
     it('projects exactly the calibration keys for a calibrated store with no chunk', () => {
         // The chunkless branch must carry the calibration alone. Folding the
         // five default voicing keys into it stays green across every chunked

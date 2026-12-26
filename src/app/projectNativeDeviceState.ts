@@ -21,6 +21,8 @@ export type ProjectNativeDeviceStateInput = {
      * alone, whatever live per-device state shares its id.
      */
     projectOnly?: boolean;
+    /** Null is an explicitly absent calibration; omission resolves it normally. */
+    calibration?: Readonly<Record<string, number>> | null;
 };
 
 /**
@@ -37,6 +39,7 @@ type ProjectDeviceState = (input: {
     deviceId: string;
     deviceState: DeviceStateChunk | undefined;
     projectOnly: boolean;
+    calibration?: Readonly<Record<string, number>> | null;
 }) => Readonly<Record<string, number>> | null;
 
 /**
@@ -106,11 +109,24 @@ const NATIVE_DEVICE_STATE_PROJECTIONS: Record<NativeDspDeviceType, ProjectDevice
     // and never the live store, which may belong to the live device it
     // rewrote; its calibration, never project state, is the live store's or a
     // fresh store's.
-    'grand-boule': ({ deviceId, deviceState, projectOnly }) => {
+    'grand-boule': ({ deviceId, deviceState, projectOnly, calibration: capturedCalibration }) => {
         if (deviceState === undefined) {
+            if (capturedCalibration !== undefined) {
+                return captureOfflineGrandBoule({
+                    deviceId,
+                    deviceState,
+                    projectOnly,
+                    calibration: capturedCalibration,
+                }).calibration;
+            }
             return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
         }
-        const { morph, calibration, voicing } = captureOfflineGrandBoule({ deviceId, deviceState, projectOnly });
+        const { morph, calibration, voicing } = captureOfflineGrandBoule({
+            deviceId,
+            deviceState,
+            projectOnly,
+            calibration: capturedCalibration,
+        });
         const patch: Record<string, number> = {
             ...projectGrandBouleMorphToNativePatch(morph),
             temperament: voicing.temperament,
@@ -178,5 +194,6 @@ export function projectNativeDeviceState(
         deviceId: input.deviceId,
         deviceState: input.deviceState,
         projectOnly: input.projectOnly === true,
+        calibration: input.calibration,
     });
 }

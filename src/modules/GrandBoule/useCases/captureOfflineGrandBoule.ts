@@ -1,3 +1,4 @@
+import { GRAND_BOULE_CALIBRATION_DSP_PARAM_NAMES } from '../models/GrandBouleCalibrationDspParamNames';
 import {
     type GrandBoulePersistedState,
     type TemperamentIndex,
@@ -47,7 +48,18 @@ function captureVoicing(
 
 function captureCalibration({ deviceId, calibration, projectOnly = false }: CaptureOfflineGrandBouleInput) {
     if (calibration !== undefined) {
-        return calibration;
+        if (calibration === null) {
+            return null;
+        }
+        const { sustainThreshold, ccSmoothingMs } = GRAND_BOULE_CALIBRATION_DSP_PARAM_NAMES;
+        const result: Record<string, number> = {};
+        if (calibration[sustainThreshold] !== undefined) {
+            result[sustainThreshold] = calibration[sustainThreshold];
+        }
+        if (calibration[ccSmoothingMs] !== undefined) {
+            result[ccSmoothingMs] = calibration[ccSmoothingMs];
+        }
+        return result;
     }
     return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
 }
