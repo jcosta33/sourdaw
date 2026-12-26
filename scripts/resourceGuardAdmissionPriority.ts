@@ -105,9 +105,9 @@ function priorityReporter(onWait: ((message: string) => void) | undefined): Repo
     };
 }
 
-function admissionHeadroom<T extends Owner>(
-    reservations: Array<{ owner: T; path: string }>,
-    sample: (owner: T) => number | undefined,
+function admissionHeadroom<ReservationOwner extends Owner>(
+    reservations: Array<{ owner: ReservationOwner; path: string }>,
+    sample: (owner: ReservationOwner) => number | undefined,
     exists: (path: string) => boolean
 ): number {
     let headroom = 0;
@@ -209,14 +209,14 @@ export function createAdmissionPriority(onWait: ((message: string) => void) | un
     const startedWaitingAt = performance.now();
     const reportFailure = priorityReporter(onWait);
     return {
-        requiredBytes<T extends Owner>(input: {
+        requiredBytes<ReservationOwner extends Owner>(input: {
             root: string;
             owner: Owner;
             reserveBytes: number;
             availableBytes: number;
-            reservations: Array<{ owner: T; path: string }>;
+            reservations: Array<{ owner: ReservationOwner; path: string }>;
             host: ProcessTreeHost;
-            sample: (owner: T) => number | undefined;
+            sample: (owner: ReservationOwner) => number | undefined;
             exists: (path: string) => boolean;
         }): number {
             const activeHeadroomBytes = admissionHeadroom(input.reservations, input.sample, input.exists);
