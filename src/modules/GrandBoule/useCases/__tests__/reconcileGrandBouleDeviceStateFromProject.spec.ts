@@ -59,14 +59,16 @@ describe('reconcileGrandBouleDeviceStateFromProject', () => {
         expect(mocks.syncMidiCalibrationToEngine).toHaveBeenCalledWith({ engine: mocks.engine, store });
     });
 
-    it('does not sync calibration or voicing when the engine is not ready', () => {
+    it('syncs voicing but not calibration when the engine is not ready', () => {
         mocks.hydrate.mockReturnValue(morph);
         mocks.engine.isReady.mockReturnValue(false);
+        const store = {};
+        mocks.createGrandBouleStore.mockReturnValue(store);
 
         reconcileGrandBouleDeviceStateFromProject('grand-3');
 
         expect(mocks.apply).toHaveBeenCalledWith(mocks.engine, morph);
-        expect(mocks.syncVoicing).not.toHaveBeenCalled();
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store });
         expect(mocks.syncMidiCalibrationToEngine).not.toHaveBeenCalled();
     });
 

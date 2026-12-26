@@ -53,9 +53,42 @@ import { createDisconnectedGrandBouleEngineHandle } from '../../repositories/gra
 import { createGrandBouleStore, resetGrandBouleStores } from '../../stores/grandBouleStore';
 import { loadGrandBoulePreset } from '../loadGrandBoulePreset';
 
-vi.mock('../resolveGrandBouleEngine', async () => {
-    const { createDisconnectedGrandBouleEngineHandle } = await import('../../repositories/grandBouleEngineHandle');
-    return { resolveGrandBouleEngine: createDisconnectedGrandBouleEngineHandle };
+const engineBoundary = vi.hoisted(() => ({
+    ready: false,
+    targetSetParam: vi.fn<(name: string, value: number) => void>(),
+    neighborSetParam: vi.fn<(name: string, value: number) => void>(),
+    writeNative: vi.fn<(trackId: string, deviceId: string, parameters: Record<string, number>) => void>(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const getStrip = () => ({
+        deviceNodes: [
+            {
+                deviceId: 'grand-boule',
+                grandBouleControls: {
+                    ready: engineBoundary.ready,
+                    setParam: engineBoundary.targetSetParam,
+                    setTemperament: vi.fn(),
+                },
+            },
+            {
+                deviceId: 'neighbor',
+                grandBouleControls: {
+                    ready: engineBoundary.ready,
+                    setParam: engineBoundary.neighborSetParam,
+                    setTemperament: vi.fn(),
+                },
+            },
+        ],
+        analyserNode: null,
+    });
+    return {
+        ...original,
+        ensureTrackStrip: getStrip,
+        getTrackStrip: getStrip,
+        writeNativeBuiltinParameters: engineBoundary.writeNative,
+    };
 });
 
 registerKernelPorts();
@@ -79,6 +112,13 @@ const NEIGHBOR = {
 const TRACK_ID = 'piano';
 const DEFAULT = createDefaultGrandBoulePersistedState();
 const WARM_VOICING = { hammerHardness: -0.35, velocityCurve: 1.2, stereoWidth: 0.45, toneTilt: -0.3 };
+const WARM_ENGINE = { hammer_hardness: -0.35, tone_tilt: -0.3, stereo_width: 0.45, velocity_curve: 1.2 };
+const NEUTRAL_ENGINE = {
+    hammer_hardness: DEFAULT.parameters.hammerHardness,
+    tone_tilt: DEFAULT.parameters.toneTilt,
+    stereo_width: DEFAULT.parameters.stereoWidth,
+    velocity_curve: DEFAULT.parameters.velocityCurve,
+};
 const WARM = toGrandBouleDeviceState({ ...DEFAULT, parameters: WARM_VOICING });
 const EXPLICIT_NEUTRAL = toGrandBouleDeviceState(DEFAULT);
 const SPARSE_NON_DEFAULT = {
@@ -192,6 +232,10 @@ describe('Grand Boule preset history through production Command and document sto
         setNotificationEventBus(createEventBus<NotificationEvents>());
     });
     beforeEach(async () => {
+        engineBoundary.ready = false;
+        engineBoundary.targetSetParam.mockClear();
+        engineBoundary.neighborSetParam.mockClear();
+        engineBoundary.writeNative.mockClear();
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         clearUndoHistory();
@@ -214,6 +258,47 @@ describe('Grand Boule preset history through production Command and document sto
     });
     afterAll(async () => {
         await indexedDb.dispose();
+    });
+
+    it.each([true, false])('reconciles saved preset voicing through history with Worker ready=%s', async (ready) => {
+        engineBoundary.ready = ready;
+        seed();
+        engineBoundary.writeNative.mockClear();
+        engineBoundary.targetSetParam.mockClear();
+        engineBoundary.neighborSetParam.mockClear();
+
+        async function expectVoicing(expected: typeof WARM_ENGINE): Promise<void> {
+            await vi.waitFor(() => {
+                expect(engineBoundary.writeNative).toHaveBeenCalledWith(TRACK_ID, DEVICE.id, expected);
+            });
+            expect(engineBoundary.writeNative).not.toHaveBeenCalledWith(TRACK_ID, NEIGHBOR.id, WARM_ENGINE);
+            for (const [key, value] of Object.entries(expected)) {
+                if (ready) {
+                    expect(engineBoundary.targetSetParam).toHaveBeenCalledWith(key, value);
+                } else {
+                    expect(engineBoundary.targetSetParam).not.toHaveBeenCalledWith(key, value);
+                }
+            }
+            for (const [key, value] of Object.entries(WARM_ENGINE)) {
+                expect(engineBoundary.neighborSetParam).not.toHaveBeenCalledWith(key, value);
+            }
+            engineBoundary.writeNative.mockClear();
+            engineBoundary.targetSetParam.mockClear();
+            engineBoundary.neighborSetParam.mockClear();
+        }
+
+        pickPreset('grand-boule-warm');
+        await expect.poll(() => undoStore.value?.past.length).toBe(1);
+        expectChunk(WARM);
+        await expectVoicing(WARM_ENGINE);
+
+        await undo();
+        expectChunk(null);
+        await expectVoicing(NEUTRAL_ENGINE);
+
+        await redo();
+        expectChunk(WARM);
+        await expectVoicing(WARM_ENGINE);
     });
 
     it('keeps Classic a no-op and restores the absent chunk before the previous rename', async () => {

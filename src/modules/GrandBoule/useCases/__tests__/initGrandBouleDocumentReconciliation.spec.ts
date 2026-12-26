@@ -249,7 +249,7 @@ describe('initGrandBouleDocumentReconciliation', () => {
         expect(createGrandBouleStore(DEVICE_B).value?.temperament).toBe(0);
     });
 
-    it('applies morph while leaving voicing and calibration gated on readiness', async () => {
+    it('applies morph and voicing while leaving calibration gated on readiness', async () => {
         mocks.isReady.mockReturnValue(false);
         seedStaleStore(DEVICE_A);
         mocks.trackStore.value = projectWith(grandBouleDevice(DEVICE_A, CHUNK_AT_5));
@@ -263,7 +263,10 @@ describe('initGrandBouleDocumentReconciliation', () => {
             { isReady: mocks.isReady },
             readGrandBouleDeviceState(CHUNK_AT_5).morph
         );
-        expect(mocks.syncVoicing).not.toHaveBeenCalled();
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({
+            engine: { isReady: mocks.isReady },
+            store: createGrandBouleStore(DEVICE_A),
+        });
         expect(mocks.syncMidiCalibration).not.toHaveBeenCalled();
     });
 

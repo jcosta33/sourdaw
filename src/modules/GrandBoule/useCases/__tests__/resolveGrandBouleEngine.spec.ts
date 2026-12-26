@@ -131,6 +131,29 @@ describe('resolveGrandBouleEngine', () => {
         });
     });
 
+    it('writes saved preset voicing to native when the strip is absent', () => {
+        mocks.stripAvailable = false;
+        const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
+
+        engine.setPresetVoicing({ hammerHardness: -0.35, toneTilt: -0.3, stereoWidth: 0.45, velocityCurve: 1.2 });
+
+        expect(mocks.writeNativeBuiltinParameters).toHaveBeenCalledExactlyOnceWith('track-1', 'grand-1', {
+            hammer_hardness: -0.35,
+            tone_tilt: -0.3,
+            stereo_width: 0.45,
+            velocity_curve: 1.2,
+        });
+        expect(mocks.controls.setParam).not.toHaveBeenCalled();
+    });
+
+    it('does not write saved preset voicing for an unknown device', () => {
+        const engine = resolveGrandBouleEngine({ deviceId: 'no-such-device' });
+
+        engine.setPresetVoicing({ hammerHardness: -0.35, toneTilt: -0.3, stereoWidth: 0.45, velocityCurve: 1.2 });
+
+        expect(mocks.writeNativeBuiltinParameters).not.toHaveBeenCalled();
+    });
+
     it('does not send nonfinite morph values to either carrier', () => {
         const engine = resolveGrandBouleEngine({ deviceId: 'grand-1' });
         applyGrandBouleMorphState(engine, {

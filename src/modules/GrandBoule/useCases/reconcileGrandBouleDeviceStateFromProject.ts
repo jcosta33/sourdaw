@@ -7,7 +7,7 @@ import { resolveGrandBouleEngine } from './resolveGrandBouleEngine';
 import { syncGrandBouleVoicingToEngine } from './syncGrandBouleVoicingToEngine';
 
 /**
- * Apply project morph to both carriers; sync other state when the Web engine is ready.
+ * Apply project morph and preset voicing to both carriers; sync calibration when ready.
  *
  * The per-device store is the calibration's single source of truth for every
  * Grand Boule body: `hydrateGrandBouleMorphStateFromProject` already stood one
@@ -31,9 +31,9 @@ export function reconcileGrandBouleDeviceStateFromProject(deviceId: string): voi
     }
     const engine = resolveGrandBouleEngine({ deviceId });
     applyGrandBouleMorphState(engine, morph);
+    const store = createGrandBouleStore(deviceId);
+    syncGrandBouleVoicingToEngine({ engine, store });
     if (engine.isReady()) {
-        const store = createGrandBouleStore(deviceId);
-        syncGrandBouleVoicingToEngine({ engine, store });
         syncMidiCalibrationToEngine({ engine, store });
     }
 }
