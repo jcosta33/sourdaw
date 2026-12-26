@@ -468,12 +468,11 @@ export function executeBriefCompile(input: {
     if (parsed.status === 'invalid') {
         return failure('invalid-tool-arguments', parsed.reason, true);
     }
-    const { mixIntent, alternatives } = parsed;
+    const { mixIntent, alternatives, constraints: constraintReading } = parsed;
     const before = projectStore.value?.productionBrief;
     if (before === undefined || before.revision !== input.context.productionBrief?.revision) {
         return failure('stale-production-brief', 'The production brief changed while this request was planned.', false);
     }
-    const constraintReading = parsed.constraints;
     const composed = composeProductionBriefUpdate({
         brief: before,
         update: { ...parsed.update, hardConstraints: readRequestHardConstraints(constraintReading) },

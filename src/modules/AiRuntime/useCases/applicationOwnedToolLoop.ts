@@ -1501,23 +1501,22 @@ function withCumulative(preview: PreviewCompilation, cumulative?: CumulativePrev
 }
 
 function retainedCompilationOf(executed: ExecutedRead, retainable: RetainedCommandSet): RetainedCompilation {
-    if (
-        executed.briefChangeLines !== undefined &&
-        executed.briefChangeLines !== null &&
-        executed.composedBrief !== undefined &&
-        executed.composedBrief !== null &&
-        executed.mixIntent !== undefined &&
-        executed.mixIntent !== null
-    ) {
-        return {
+    const { briefChangeLines, composedBrief, mixIntent, mixAlternatives, constraintReading } = executed;
+    if (briefChangeLines != null && composedBrief != null && mixIntent != null) {
+        const compiled: Extract<RetainedCompilation, { kind: 'brief' }> = {
             kind: 'brief',
             ...retainable,
-            changeLines: executed.briefChangeLines,
-            brief: executed.composedBrief,
-            mixIntent: executed.mixIntent,
-            ...(executed.mixAlternatives === undefined ? {} : { mixAlternatives: executed.mixAlternatives }),
-            ...(executed.constraintReading === undefined ? {} : { constraintReading: executed.constraintReading }),
+            changeLines: briefChangeLines,
+            brief: composedBrief,
+            mixIntent,
         };
+        if (mixAlternatives !== undefined) {
+            compiled.mixAlternatives = mixAlternatives;
+        }
+        if (constraintReading !== undefined) {
+            compiled.constraintReading = constraintReading;
+        }
+        return compiled;
     }
     if (executed.measuredPreview !== undefined && executed.measuredPreview !== null) {
         const { measuredPreview, cumulative } = executed;

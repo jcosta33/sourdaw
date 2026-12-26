@@ -165,15 +165,15 @@ function mixIntentWith(alternatives: unknown, requestedDescriptors: readonly str
 }
 
 function compileTurn(mixIntent: unknown, constraints?: unknown): ScriptedPlanningTurn {
+    const args: Record<string, unknown> = { vision: 'A warmer mix', mixIntent };
+    if (constraints !== undefined) {
+        args.constraints = constraints;
+    }
     return () => [
         {
             id: 'brief-compile',
             name: 'brief.compile',
-            arguments: {
-                vision: 'A warmer mix',
-                mixIntent,
-                ...(constraints === undefined ? {} : { constraints }),
-            },
+            arguments: args,
         },
     ];
 }
@@ -414,15 +414,18 @@ describe('a single selection whose characters oppose', () => {
     const OPPOSING_SELECTION = mixIntentWith(undefined, OPPOSING_CHARACTERS);
 
     function compileOpposing(characters: readonly string[], prompt: string, runId: string, constraints?: unknown) {
+        const args: Record<string, unknown> = {
+            vision: 'A tight, warm vocal',
+            mixIntent: mixIntentWith(undefined, characters),
+        };
+        if (constraints !== undefined) {
+            args.constraints = constraints;
+        }
         return executeBriefCompile({
             call: {
                 id: 'brief-compile',
                 name: 'brief.compile',
-                arguments: {
-                    vision: 'A tight, warm vocal',
-                    mixIntent: mixIntentWith(undefined, characters),
-                    ...(constraints === undefined ? {} : { constraints }),
-                },
+                arguments: args,
             },
             callId: 'brief-compile',
             turn: 2,
@@ -697,15 +700,15 @@ describe('the rules a reading list must meet', () => {
         sourceRunId: string | null = createLiveRun(),
         constraints?: unknown
     ) {
+        const args: Record<string, unknown> = { vision: 'A warmer mix', mixIntent };
+        if (constraints !== undefined) {
+            args.constraints = constraints;
+        }
         return executeBriefCompile({
             call: {
                 id: 'brief-compile',
                 name: 'brief.compile',
-                arguments: {
-                    vision: 'A warmer mix',
-                    mixIntent,
-                    ...(constraints === undefined ? {} : { constraints }),
-                },
+                arguments: args,
             },
             callId: 'brief-compile',
             turn: 2,

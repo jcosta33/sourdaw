@@ -499,12 +499,14 @@ function lookupExact<Type extends AppActionType>(
  */
 function describeUnmeasuredBriefClauses(
     actions: readonly AppAction[],
-    perceptualConstraints: PerceptualConstraintReading | undefined
+    perceptualConstraints: PerceptualConstraintReading | undefined,
+    requestProtectionFacts: ProposalProtectionFacts | undefined
 ): string {
     if (!actions.some((action) => action.type === 'setProductionBrief')) {
         return '';
     }
-    return (perceptualConstraints?.unsupported ?? [])
+    const reading = perceptualConstraints ?? requestProtectionFacts?.perceptualConstraints;
+    return (reading?.unsupported ?? [])
         .map(({ clause }) => `\n\nNot measured: “${clause}” — nothing the application measures shows that it holds.`)
         .join('');
 }
@@ -560,10 +562,7 @@ export function describePendingActionConfirmation({
     const affectedSummary = affectedIds.join(', ');
     const riskReason = risk.reason ? ` — ${risk.reason}` : '';
     const protectedLine = protectedSummary ? `\n\nProtected unchanged: ${protectedSummary}` : '';
-    const unmeasuredLines = describeUnmeasuredBriefClauses(
-        actions,
-        perceptualConstraints ?? requestProtectionFacts?.perceptualConstraints
-    );
+    const unmeasuredLines = describeUnmeasuredBriefClauses(actions, perceptualConstraints, requestProtectionFacts);
     const content = `This prompt requires confirmation before execution.\n\nRisk: ${risk.level}${riskReason}\n\nIntended changes:\n${intendedChanges}\n\nAffected IDs: ${affectedSummary}${protectedLine}${unmeasuredLines}`;
     return { actionLabels, affectedIds, risk, protectedUnchanged, content };
 }

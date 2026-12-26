@@ -989,17 +989,20 @@ const briefIntakeTurn: ScriptedTurn = (userMessage, providerView) => {
 };
 
 function briefCompileCall(turn: BriefCompileTurn): ProviderCall & { id: string } {
+    const args: Record<string, unknown> = {
+        vision: turn.vision,
+        mixIntent: {
+            catalogId: getBriefMixIntentCatalog().catalogId,
+            requestedDescriptors: turn.descriptors,
+        },
+    };
+    if (turn.constraints !== undefined) {
+        args.constraints = turn.constraints;
+    }
     return {
         id: 'brief-compile',
         name: 'brief.compile',
-        arguments: {
-            vision: turn.vision,
-            mixIntent: {
-                catalogId: getBriefMixIntentCatalog().catalogId,
-                requestedDescriptors: turn.descriptors,
-            },
-            ...(turn.constraints === undefined ? {} : { constraints: turn.constraints }),
-        },
+        arguments: args,
     };
 }
 
