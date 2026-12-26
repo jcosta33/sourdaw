@@ -36,7 +36,7 @@ import {
     fillUndoReplayPreparationPort,
     fillUndoRecordingSettlementPort,
 } from '../../__tests__/fillRegisteredPorts';
-import { clearHandlerRegistry } from '../../stores';
+import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
 import {
     registerInMemoryCommandBatchIdempotency,

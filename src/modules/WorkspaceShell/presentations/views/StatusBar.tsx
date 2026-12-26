@@ -203,20 +203,20 @@ export const StatusBar = (): ReactElement => {
     const renderAiModelValue = (): ReactElement => {
         if (llmStatus.state === 'generating') {
             return (
-                <span className="animate-pulse font-mono text-[10px] text-[var(--color-accent-lavender)]">active</span>
+                <span className="animate-pulse font-mono text-[11px] text-[var(--color-accent-lavender)]">active</span>
             );
         }
         if (llmStatus.state === 'loading') {
             return (
-                <span className="font-mono text-[10px] text-[var(--color-state-warning)]">
+                <span className="font-mono text-[11px] text-[var(--color-state-warning)]">
                     {Math.round(llmStatus.progress * 100)}%
                 </span>
             );
         }
         if (llmStatus.state === 'ready') {
-            return <span className="font-mono text-[10px] text-[var(--color-state-success)]/70">ready</span>;
+            return <span className="font-mono text-[11px] text-[var(--color-state-success)]">ready</span>;
         }
-        return <span className="font-mono text-[10px] text-muted-foreground/50">idle</span>;
+        return <span className="font-mono text-[11px] text-muted-foreground">idle</span>;
     };
 
     const renderMeterMetrics = (): ReactElement => (
@@ -225,42 +225,41 @@ export const StatusBar = (): ReactElement => {
                 carries audio-thread deadline health, so this stays explicitly qualified. */}
             <DawMetricCluster
                 aria-hidden="true"
-                className="shrink-0 whitespace-nowrap"
                 label="UI CPU"
                 title="Main-thread load estimate (idle time and frame overrun). Not audio-thread load — see the engine dot for missed render deadlines."
-                meter={<DawMeterBar className="w-10" fillRef={cpuBarRef} />}
+                meter={
+                    // The tick toggles the fill's colour class, so the fill must start on one of the three it owns.
+                    <DawMeterBar className="w-10" fillClassName="bg-[var(--color-state-success)]" fillRef={cpuBarRef} />
+                }
                 value={
-                    <span ref={cpuTextRef} className="w-7 text-right font-mono text-[10px] text-muted-foreground">
+                    <span ref={cpuTextRef} className="w-7 text-right font-mono text-[11px] text-muted-foreground">
                         0%
                     </span>
                 }
             />
-            <DawMetricCluster
-                ref={memContainerRef}
-                aria-hidden="true"
-                className="shrink-0 whitespace-nowrap"
-                label="JS MEM"
-                title="Renderer JavaScript heap (performance.memory.usedJSHeapSize). Not total process usage — excludes native audio, plugins, sample pools, workers, and GPU memory."
-                style={{ display: 'none' }}
-                value={
-                    <span ref={memTextRef} className="font-mono text-[10px] text-muted-foreground">
-                        0 MB
-                    </span>
-                }
-            />
+            <div ref={memContainerRef} className="shrink-0" style={{ display: 'none' }}>
+                <DawMetricCluster
+                    aria-hidden="true"
+                    label="JS MEM"
+                    title="Renderer JavaScript heap (performance.memory.usedJSHeapSize). Not total process usage — excludes native audio, plugins, sample pools, workers, and GPU memory."
+                    value={
+                        <span ref={memTextRef} className="font-mono text-[11px] text-muted-foreground">
+                            0 MB
+                        </span>
+                    }
+                />
+            </div>
             {/* This is the local LLM engine state, not GPU utilisation. */}
             <DawMetricCluster
-                className="shrink-0 whitespace-nowrap"
                 label="AI Model"
                 title="Local AI model state — not GPU utilisation."
                 value={renderAiModelValue()}
             />
             {activeRenderCount > 0 ? (
                 <DawMetricCluster
-                    className="shrink-0 whitespace-nowrap"
                     label="AI Render"
                     value={
-                        <span className="animate-pulse font-mono text-[10px] text-[var(--color-accent-cyan)]">
+                        <span className="animate-pulse font-mono text-[11px] text-[var(--color-accent-cyan)]">
                             {String(activeRenderCount)} active
                         </span>
                     }
@@ -268,19 +267,12 @@ export const StatusBar = (): ReactElement => {
             ) : null}
             <DawMetricCluster
                 aria-hidden="true"
-                className="shrink-0 whitespace-nowrap"
                 label="Out"
-                meter={
-                    <DawMeterBar
-                        className="w-16"
-                        fillRef={masterLevelBarRef}
-                        fillClassName="h-full rounded-full bg-[var(--color-state-success)] transition-[width] duration-75"
-                    />
-                }
+                meter={<DawMeterBar className="w-16" fillRef={masterLevelBarRef} fillClassName="duration-75" />}
                 value={
                     <span
                         ref={masterLevelTextRef}
-                        className="w-[9ch] text-right font-mono text-[10px] text-muted-foreground"
+                        className="w-[9ch] text-right font-mono text-[11px] text-muted-foreground"
                     >
                         {/* Before the first meter tick, no output level has been measured. */}
                         n/a
@@ -431,7 +423,7 @@ export const StatusBar = (): ReactElement => {
                             <Button
                                 ref={moreTriggerRef}
                                 variant="ghost"
-                                size="icon-sm"
+                                size="icon-transport"
                                 className="shrink-0"
                                 aria-label="More application status"
                             >

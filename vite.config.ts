@@ -18,6 +18,7 @@ import {
 } from './scripts/e2eServerIdentity.ts';
 import { sourdawE2eStartupDiagnosticsPlugin } from './scripts/e2eStartupDiagnostics.ts';
 import { sourdawE2eUncachedResponsesPlugin } from './scripts/e2eUncachedResponses.ts';
+import { encodedSamplePaths } from './scripts/encodedSamplePaths.ts';
 import { packagedDecoderAssets } from './scripts/packagedDecoderAssets.ts';
 import { createPrUnitCoverageSequencer, PR_UNIT_COVERAGE_SHARD_ENV } from './scripts/prUnitCoverageSequencer.ts';
 import { unitCoverageExclude, unitCoverageInclude } from './scripts/unitCoveragePaths.ts';
@@ -213,6 +214,7 @@ export default defineConfig({
         sourdawE2eServingCheckoutPlugin(),
         sourdawE2eStartupDiagnosticsPlugin(),
         sourdawE2eUncachedResponsesPlugin(),
+        encodedSamplePaths(),
         sourdawE2ePersistenceEntryPlugin(),
         sourdawAutomergeStreamingEntryPlugin(),
     ],

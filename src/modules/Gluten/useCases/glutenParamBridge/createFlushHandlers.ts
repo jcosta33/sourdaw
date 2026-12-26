@@ -24,7 +24,11 @@ export function createFlushHandlers(deps: BridgeDeps): CreateFlushHandlersOutput
             return;
         }
 
-        deps.updateDeviceParam(target.trackId, target.deviceId, entry.key, entry.value);
+        const linkedWrites = entry.linked ?? [];
+        const writes = [{ paramId: entry.key, engine: entry.value }, ...linkedWrites];
+        for (const { paramId, engine } of writes) {
+            deps.updateDeviceParam(target.trackId, target.deviceId, paramId, engine);
+        }
     }
 
     function flushParam(_compositeKey: string, entry: GlutenBatchEntry): void {

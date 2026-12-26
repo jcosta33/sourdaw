@@ -1,7 +1,54 @@
-import { fireEvent, render } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { SpectralBinEditor } from '../SpectralBinEditor';
+
+const STABLE_BIN_VALUES: number[] = [];
+
+function canvas2d(): CanvasRenderingContext2D {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) {
+        throw new Error('expected the 2d canvas stub');
+    }
+    return ctx;
+}
+
+describe('SpectralBinEditor — font after fonts load', () => {
+    afterEach(() => {
+        document.documentElement.style.removeProperty('--font-mono');
+        resetResolvedTokenCache();
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    it('repaints its frequency labels in the app mono font once fonts finish loading', () => {
+        document.documentElement.style.setProperty('--font-mono', 'Made Up Mono');
+        resetResolvedTokenCache();
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const ctx = canvas2d();
+        render(
+            <SpectralBinEditor
+                width={100}
+                height={64}
+                binValues={STABLE_BIN_VALUES}
+                onBinValuesChange={vi.fn()}
+                mode="gate"
+            />
+        );
+        expect(ctx.font).toContain('Made Up Mono');
+
+        document.documentElement.style.setProperty('--font-mono', 'Later Mono');
+        resetResolvedTokenCache();
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+
+        expect(ctx.font).toContain('Later Mono');
+    });
+});
 
 function mockRect(canvas: HTMLElement): void {
     canvas.getBoundingClientRect = () => ({

@@ -17,20 +17,6 @@ export { LEDGER_MEASUREMENT_JOB_NAME };
 /** The file `deliver` looks for runs of, so the contract and the admission cannot name different files. */
 export const LEDGER_MEASUREMENT_WORKFLOW_FILE = LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length);
 
-export const LEDGER_MEASUREMENT_STEPS = [
-    'Require the pair branch',
-    'Checkout the measured main',
-    'Require the measured commit on main',
-    'Set up pnpm',
-    'Set up Node',
-    'Merge the head into the measured main',
-    'Install dependencies',
-    'Lint',
-    'Size baseline only shrinks',
-    'Validate the dependency graph',
-    'Ledger consistency specs',
-] as const;
-
 const RUN_NAME = `${LEDGER_MEASUREMENT_RUN_NAME_PREFIX}\${{ inputs.head }}`;
 const CONCURRENCY = { group: 'ledger-measurement-${{ inputs.head }}', 'cancel-in-progress': true };
 
@@ -96,9 +82,13 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: 'runs boundary scanners and dependency cruises against temporary fixtures without opening a merged-tree ledger',
     },
-    'scripts/__tests__/resourceGuard.spec.ts': {
+    'scripts/__tests__/resourceGuardLintRecovery.spec.ts': {
         kind: 'excluded',
-        reason: "imports runLint.ts's argument parser only; opens no ledger",
+        reason: 'writes temporary oxlint config fixtures to test guard lint recovery; opens no repository ledger',
+    },
+    'scripts/__tests__/reportPeakHeap.spec.ts': {
+        kind: 'excluded',
+        reason: "imports runLint.ts's environment builder only; opens no ledger",
     },
     'scripts/__tests__/evidenceClosure.spec.ts': {
         kind: 'excluded',
@@ -256,7 +246,7 @@ const PINNED_STEPS: ReadonlyArray<{ readonly name: string; readonly env?: Unknow
     { name: 'Install dependencies', run: 'pnpm install --frozen-lockfile' },
     {
         name: 'Lint',
-        env: { SOURDAW_LINT_CONCURRENCY: 'auto', SOURDAW_LINT_THREADS: '0' },
+        env: { SOURDAW_LINT_CONCURRENCY: 'off', SOURDAW_LINT_THREADS: '0' },
         run: 'pnpm lint:full',
     },
     { name: 'Size baseline only shrinks', run: 'node scripts/checkSizeBaselineShrinks.ts' },

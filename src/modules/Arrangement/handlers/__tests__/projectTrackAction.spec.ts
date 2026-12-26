@@ -43,18 +43,23 @@ describe('projectTrackAction', () => {
         const marking = markingEntries.map(([type]) => type).sort();
         expect(marking).toEqual(
             [
+                'armTrack',
+                'clearSolos',
                 'discardDuplicatedClip',
                 'lockClip',
                 'muteClip',
                 'nudgeClip',
                 'removeClip',
                 'renameClip',
+                'restoreClip',
+                'restoreTrack',
                 'setClipColor',
                 'setClipFade',
                 'slipClipContent',
                 'trimClipEnd',
                 'trimClipStart',
                 'setTrackGain',
+                'setTrackVca',
                 'renameTrack',
                 'setTrackColor',
                 'setTrackPan',
@@ -74,6 +79,7 @@ describe('projectTrackAction', () => {
                 'setTrackHeight',
                 'zoomTracksVertical',
                 'restoreTrackHeights',
+                'restoreTrackSoloStates',
                 'freezeTrack',
                 'unfreezeTrack',
             ].sort()
@@ -212,6 +218,156 @@ describe('projectTrackAction', () => {
 
         it('leaves the track alone when it does not hold the clip', () => {
             expect(projectRemoval({ clipId: 'absent', ripple: true })).toEqual(withClips);
+        });
+    });
+
+    describe('restoreClip', () => {
+        function createAudioClip(overrides: Partial<Clip>): Clip {
+            return {
+                ...clipAt('clip-id', 0.8),
+                ...overrides,
+            };
+        }
+
+        function createRestoreClipAction(
+            overrides: Partial<Extract<AppAction, { type: 'restoreClip' }>['payload']> = {}
+        ): Extract<AppAction, { type: 'restoreClip' }> {
+            const removed = createAudioClip({ id: 'a', startBeat: 0, endBeat: 4 });
+            return {
+                type: 'restoreClip',
+                payload: {
+                    clipId: removed.id,
+                    trackId: 't',
+                    clipSnapshot: removed,
+                    clipIndex: 0,
+                    clipOrder: ['a', 'b'],
+                    ripplePlan: null,
+                    midiNotesSnapshot: null,
+                    midiCcSnapshot: null,
+                    midiPitchBendSnapshot: null,
+                    retiredTakeLanes: [],
+                    ...overrides,
+                },
+            };
+        }
+
+        it('restores a clip with ripplePlan, un-shifting neighbor clip bounds, loopOriginBeat, and audio source fields', () => {
+            const removed = createAudioClip({ id: 'a', startBeat: 0, endBeat: 4 });
+            const shiftedAfterRemoval = createAudioClip({
+                id: 'b',
+                startBeat: 0,
+                endBeat: 4,
+                loopOriginBeat: 0,
+                audioOffsetSeconds: 1.5,
+                audioLoopPassOriginBeat: 2,
+            });
+            const track: Track = { ...structuredClone(base), clips: [shiftedAfterRemoval] };
+            const action = createRestoreClipAction({
+                ripplePlan: {
+                    removedClips: [removed],
+                    shiftedClips: [{ clipId: 'b', origStartBeat: 4, origEndBeat: 8, automationDelta: -4 }],
+                    clipSatellites: [],
+                    clipAutomationLanes: [],
+                },
+            });
+
+            projectTrackAction(track, action);
+
+            expect(track.clips.map((clip) => clip.id)).toEqual(['a', 'b']);
+            expect(track.clips[0]).toEqual(removed);
+            expect(track.clips[1]).toMatchObject({
+                id: 'b',
+                startBeat: 4,
+                endBeat: 8,
+                loopOriginBeat: 4,
+                audioOffsetSeconds: 1.5,
+                audioLoopPassOriginBeat: 6,
+            });
+        });
+
+        it('leaves projected.clips unchanged on wrong track, duplicate clip, or mismatched snapshot', () => {
+            const existing = createAudioClip({ id: 'a', startBeat: 0, endBeat: 4 });
+            const trackWithA: Track = { ...structuredClone(base), clips: [existing] };
+
+            const wrongTrack = structuredClone(trackWithA);
+            projectTrackAction(
+                wrongTrack,
+                createRestoreClipAction({
+                    trackId: 'other-track',
+                    clipId: 'b',
+                    clipSnapshot: createAudioClip({ id: 'b', trackId: 'other-track' }),
+                })
+            );
+            expect(wrongTrack.clips).toEqual([existing]);
+
+            const duplicate = structuredClone(trackWithA);
+            projectTrackAction(duplicate, createRestoreClipAction());
+            expect(duplicate.clips).toEqual([existing]);
+
+            const mismatchedSnapshot = structuredClone(trackWithA);
+            projectTrackAction(
+                mismatchedSnapshot,
+                createRestoreClipAction({
+                    clipId: 'b',
+                    clipSnapshot: createAudioClip({ id: 'b', trackId: 'other-track' }),
+                })
+            );
+            expect(mismatchedSnapshot.clips).toEqual([existing]);
+        });
+    });
+
+    describe('restoreTrack', () => {
+        function createRestoreTrackAction(
+            overrides: Partial<Extract<AppAction, { type: 'restoreTrack' }>['payload']> = {}
+        ): Extract<AppAction, { type: 'restoreTrack' }> {
+            const restored = createTrack({ id: 'gone', kind: 'bus', name: 'Gone' });
+            return {
+                type: 'restoreTrack',
+                payload: {
+                    trackId: restored.id,
+                    trackSnapshot: restored,
+                    trackName: restored.name,
+                    trackKind: restored.kind,
+                    trackGain: restored.gain,
+                    trackParentId: restored.parentId,
+                    trackIndex: 1,
+                    wasSelected: false,
+                    routingPatches: [
+                        {
+                            trackId: 't',
+                            expected: { outputId: 'master', sends: base.sends },
+                            replacement: {
+                                outputId: 'gone',
+                                sends: [{ busId: 'gone', level: 0.75, preFader: true }],
+                            },
+                        },
+                    ],
+                    automationLaneSnapshots: [],
+                    clipSatellites: [],
+                    midiNotesByClipId: {},
+                    midiCcByClipId: {},
+                    midiPitchBendByClipId: {},
+                    takeLaneSnapshots: [],
+                    sidechainRouteSnapshots: [],
+                    ownedModulatorSnapshots: [],
+                    incomingModulationMappingSnapshots: [],
+                    ...overrides,
+                },
+            };
+        }
+
+        it('applies routingPatches onto the projected track and skips when batchRestoreTracks includes it', () => {
+            const patched = project([createRestoreTrackAction()]);
+            expect(patched.outputId).toBe('gone');
+            expect(patched.sends).toEqual([{ busId: 'gone', level: 0.75, preFader: true }]);
+
+            const skipped = project([
+                createRestoreTrackAction({
+                    batchRestoreTracks: [{ trackId: 't', trackIndex: 0 }],
+                }),
+            ]);
+            expect(skipped.outputId).toBe('master');
+            expect(skipped.sends).toEqual(base.sends);
         });
     });
 });

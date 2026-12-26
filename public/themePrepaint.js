@@ -240,7 +240,7 @@
     root.style.colorScheme = theme;
     document
         .querySelector('meta[name="theme-color"]')
-        ?.setAttribute('content', theme === 'light' ? '#ded8cf' : '#020100');
+        ?.setAttribute('content', theme === 'light' ? '#d8d1c7' : '#000000');
     const reveal = () => {
         root.style.visibility = 'visible';
     };

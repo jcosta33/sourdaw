@@ -2,7 +2,10 @@ import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission'
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected, type TrackNode } from '../../engine/TrackNode';
-import { matchesRuntimeDeviceChainTopology } from '../../services/matchesRuntimeDeviceChainTopology';
+import {
+    matchesRuntimeDeviceChainTopology,
+    projectPersistentRuntimeDevices,
+} from '../../services/matchesRuntimeDeviceChainTopology';
 
 import { admitRuntimeGraphDelta, type RuntimeGraphAdmissionPorts } from './admitRuntimeGraphDelta';
 import { needsRuntimeGraphReconciliation } from './needsRuntimeGraphReconciliation';
@@ -95,12 +98,17 @@ function addPlannedDevices(
     noticeWithheldDevice: (deviceType: string) => void,
     addedDeviceIds: string[]
 ): void {
-    for (const device of sourcePlan.devices) {
+    for (const device of projectPersistentRuntimeDevices(sourcePlan.devices)) {
         const added = node.addDevice(device.id, device.type, device.externalInstanceId, undefined, device.parameterIds);
         if (added) {
             addedDeviceIds.push(device.id);
         } else if (!isDeviceReleaseAdmitted(device.type)) {
             noticeWithheldDevice(device.type);
+        } else {
+            throw new RuntimeGraphMutationRejected(
+                `Track ${node.trackId} could not construct admitted device ${device.id} (${device.type})`,
+                device
+            );
         }
     }
 }

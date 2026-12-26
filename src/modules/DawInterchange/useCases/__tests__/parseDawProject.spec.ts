@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
  * gap; the Worker lifecycle itself is covered by
  * `extractDawProjectZipEntries.spec.ts`.
  */
-vi.mock('../extractDawProjectZipEntries', async () => {
+vi.mock('../../repositories/extractDawProjectZipEntries', async () => {
     const { extractDawProjectZipEntriesInProcess } = await import('../../testing/extractDawProjectZipEntriesInProcess');
     return { extractDawProjectZipEntries: extractDawProjectZipEntriesInProcess };
 });

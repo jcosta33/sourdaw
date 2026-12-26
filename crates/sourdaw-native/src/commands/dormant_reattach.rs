@@ -21,7 +21,9 @@
 
 use crate::commands::plugins::{attach_dormant_plugins, AttachedPlugin};
 use crate::events::{EventSink, EventSinkExt};
-use crate::host::dormant_attach_wake::wait_for_owed_reattach;
+use crate::host::dormant_attach_wake::{
+    note_hold_released, owe_reattach, release_counts, wait_for_owed_reattach, AttachHold,
+};
 use crate::host::plugin_host_requests::registered_ui_thread;
 use crate::host::ui_thread::{release_on_ui_thread, UiThread};
 use crate::state::{locked_or_poisoned, AppState};
@@ -163,12 +165,18 @@ pub(crate) fn reattach_dormant_plugins(state: &AppState, events: &dyn EventSink)
     );
 }
 
+fn notify_render_recovered() {
+    note_hold_released(AttachHold::RenderStall);
+}
+
 /// The pass, holding what `apply_graph_commands` holds around its own.
 ///
-/// No engine, or one that has stopped rendering, takes nothing: the next batch
-/// starts or restarts it and attaches the dormant instances itself, as it
-/// always has, and an attach onto a ring nobody drains would hand the engine a
-/// plugin it never renders.
+/// With no engine, nothing is taken and nothing is owed: the next batch boots
+/// an engine and attaches the dormant instances itself. When an engine exists
+/// but has stopped rendering, an attach onto a ring nobody drains would hand
+/// the engine a plugin it never renders, so this pass installs a recovery
+/// observer and owes [`AttachHold::RenderStall`] to wake once callbacks
+/// resume.
 ///
 /// Read under the registry guard, a closed re-attach takes nothing: see
 /// [`close_dormant_reattach`].
@@ -188,10 +196,14 @@ fn attach_under_batch_guarantees(state: &AppState) -> Result<Vec<AttachedPlugin>
     if dormant_plugin_count == 0 {
         return Ok(Vec::new());
     }
-    let rendering = locked_or_poisoned(&state.engine)
-        .as_ref()
-        .is_some_and(daw_engine::EngineHandle::is_rendering);
-    if !rendering {
+    let releases_before = release_counts();
+    let stalled = match locked_or_poisoned(&state.engine).as_ref() {
+        None => return Ok(Vec::new()),
+        Some(engine) if engine.is_rendering() => false,
+        Some(engine) => !engine.observe_render_recovery(notify_render_recovered),
+    };
+    if stalled {
+        owe_reattach([AttachHold::RenderStall], releases_before);
         return Ok(Vec::new());
     }
     // The count is the limit, as in the batch: an instance parked after this
@@ -241,12 +253,14 @@ mod tests {
     /// The production loop, run against one test's state until stopped.
     struct WorkerUnderTest {
         stop: Arc<AtomicBool>,
+        passes: Receiver<()>,
         thread: JoinHandle<()>,
     }
 
     impl WorkerUnderTest {
         fn start(state: &Arc<AppState>) -> (Self, Receiver<(String, Value)>) {
             let (sender, receiver) = channel();
+            let (passes_tx, passes_rx) = channel();
             let sink = ChannelEventSink(Mutex::new(sender));
             let stop = Arc::new(AtomicBool::new(false));
             let worker_state = Arc::clone(state);
@@ -257,10 +271,31 @@ mod tests {
                         return ControlFlow::Break(());
                     }
                     reattach_dormant_plugins(&worker_state, &sink);
+                    let _ = passes_tx.send(());
                     ControlFlow::Continue(())
                 });
             });
-            (Self { stop, thread }, receiver)
+            (
+                Self {
+                    stop,
+                    passes: passes_rx,
+                    thread,
+                },
+                receiver,
+            )
+        }
+
+        fn wait_for_pass(&self) {
+            self.passes
+                .recv_timeout(EVENT_DEADLINE)
+                .expect("the worker runs a re-attach pass");
+        }
+
+        fn assert_no_pass_within(&self, window: Duration) {
+            assert!(
+                self.passes.recv_timeout(window).is_err(),
+                "the worker must not run a spurious re-attach pass within {window:?}"
+            );
         }
 
         fn stop(self) {
@@ -987,5 +1022,136 @@ mod tests {
         let flow = pass_on_upgraded_owner(&weak, None, |_| panic!("no owner, no pass"));
 
         assert!(flow.is_break());
+    }
+
+    #[test]
+    fn a_reattach_owed_during_a_render_stall_attaches_once_the_stream_recovers() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, _rings) = state_with_engine();
+        let instance_id = "reattach-after-render-stall";
+        park_dormant_plugin(&state, instance_id);
+        let lease = block_on_test(lock_plugin_lifecycle(instance_id));
+
+        let result = apply_a_batch(&state);
+        assert_refused_by_the_batch(&state, &result, instance_id);
+        take_due_reattach_wake();
+
+        let (worker, events) = WorkerUnderTest::start(&state);
+        locked_or_poisoned(&state.engine)
+            .as_ref()
+            .expect("the engine is running")
+            .mark_render_stalled(Some(
+                daw_engine::engine_events::StreamErrorKind::DeviceChanged,
+            ));
+
+        drop(lease);
+        worker.wait_for_pass();
+        assert!(events.try_recv().is_err(), "nothing attaches while stalled");
+        assert!(
+            locked_or_poisoned(&state.plugins).contains_key(instance_id),
+            "the instance stays dormant while stalled"
+        );
+        assert!(locked_or_poisoned(&state.engine_plugins).is_empty());
+        worker.assert_no_pass_within(Duration::from_millis(50));
+
+        locked_or_poisoned(&state.engine)
+            .as_ref()
+            .expect("the engine is running")
+            .mark_render_recovered();
+        assert_reattached(&state, &events, instance_id);
+
+        // Drain the pass that just attached before checking a later recovery
+        // with nothing dormant does not wake the worker again.
+        worker.wait_for_pass();
+        locked_or_poisoned(&state.engine)
+            .as_ref()
+            .expect("the engine is running")
+            .mark_render_stalled(None);
+        locked_or_poisoned(&state.engine)
+            .as_ref()
+            .expect("the engine is running")
+            .mark_render_recovered();
+        worker.assert_no_pass_within(Duration::from_millis(50));
+        worker.stop();
+    }
+
+    #[test]
+    fn retiring_a_stalled_engine_with_an_owed_reattach_attaches_nothing() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let (state, _rings) = state_with_engine();
+        let instance_id = "reattach-retired-stalled-engine";
+        park_dormant_plugin(&state, instance_id);
+        let lease = block_on_test(lock_plugin_lifecycle(instance_id));
+
+        let result = apply_a_batch(&state);
+        assert_refused_by_the_batch(&state, &result, instance_id);
+        take_due_reattach_wake();
+
+        let (worker, events) = WorkerUnderTest::start(&state);
+        locked_or_poisoned(&state.engine)
+            .as_ref()
+            .expect("the engine is running")
+            .mark_render_stalled(Some(
+                daw_engine::engine_events::StreamErrorKind::DeviceChanged,
+            ));
+
+        drop(lease);
+        worker.wait_for_pass();
+
+        let retired = block_on_test(crate::commands::engine_lifecycle::retire_native_engine(
+            &state,
+            &CrumbsState::default(),
+            &crate::host::plugin_window::NoWindowHost,
+        ));
+        assert_eq!(
+            retired.outcome,
+            crate::commands::engine_lifecycle::RetireOutcome::Retired
+        );
+        assert!(locked_or_poisoned(&state.engine).is_none());
+        assert!(locked_or_poisoned(&state.plugins).contains_key(instance_id));
+        assert!(locked_or_poisoned(&state.engine_plugins).is_empty());
+        assert!(events.try_recv().is_err());
+
+        note_hold_released(AttachHold::RenderStall);
+        worker.assert_no_pass_within(Duration::from_millis(50));
+
+        raise_reattach_wake();
+        worker.wait_for_pass();
+        assert!(events.try_recv().is_err());
+        assert!(locked_or_poisoned(&state.plugins).contains_key(instance_id));
+        assert!(locked_or_poisoned(&state.engine_plugins).is_empty());
+        worker.stop();
+    }
+
+    #[test]
+    fn a_ring_room_reattach_owed_across_a_render_stall_attaches_once_the_stream_recovers() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let instance_id = "reattach-ring-room-after-stall";
+        let (state, (mut command_rx, _adoptions)) =
+            state_with_free_slots(8, 8 - attach_command_headroom(1));
+        park_dormant_plugin(&state, instance_id);
+        interleave_until_the_ring_is_full(&state);
+        take_due_reattach_wake();
+
+        let (sender, initial_events) = channel();
+        reattach_dormant_plugins(&state, &ChannelEventSink(Mutex::new(sender)));
+        assert!(locked_or_poisoned(&state.plugins).contains_key(instance_id));
+        assert!(initial_events.try_recv().is_err());
+
+        locked_or_poisoned(&state.engine)
+            .as_ref()
+            .expect("the engine is running")
+            .mark_render_stalled(None);
+        let (worker, events) = WorkerUnderTest::start(&state);
+        worker.wait_for_pass();
+        worker.assert_no_pass_within(Duration::from_millis(50));
+
+        while command_rx.pop().is_ok() {}
+        locked_or_poisoned(&state.engine)
+            .as_ref()
+            .expect("the engine is running")
+            .mark_render_recovered();
+        assert_reattached(&state, &events, instance_id);
+        worker.stop();
     }
 }

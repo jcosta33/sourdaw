@@ -60,7 +60,7 @@ export const AudioDevicePicker = (): ReactElement => {
                         value={state?.selectedOutputId ?? ''}
                         onChange={(event) => handleOutputChange(event.target.value)}
                         tone="inset"
-                        size="sm"
+                        size="md"
                         className="flex-1"
                         aria-label="Audio output device"
                         disabled={loading}
@@ -91,7 +91,7 @@ export const AudioDevicePicker = (): ReactElement => {
                     value={state?.selectedInputId ?? ''}
                     onChange={(event) => handleInputChange(event.target.value)}
                     tone="inset"
-                    size="sm"
+                    size="md"
                     className="w-full"
                     aria-label="Audio input device"
                     disabled={loading}
@@ -105,7 +105,7 @@ export const AudioDevicePicker = (): ReactElement => {
                 </DawCompactSelect>
             </Stack>
             {loading ? (
-                <DawInlineHint className="animate-pulse justify-start px-0 py-0 text-[10px] text-muted-foreground/70">
+                <DawInlineHint className="animate-pulse justify-start px-0 py-0 text-[11px]">
                     Detecting devices...
                 </DawInlineHint>
             ) : null}

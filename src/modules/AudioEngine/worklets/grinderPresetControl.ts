@@ -9,11 +9,18 @@ import { type GrinderInstance } from '../wasm/daw_dsp.js';
 
 import { type GrinderPresetAutomation } from './grinderPresetAutomation';
 
+// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts`;
+// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
 const MAX_NEURAL_CONV_LAYERS = 10;
+const NEURAL_CONV_WEIGHTS_PER_LAYER = 3;
+const NEURAL_MODEL_MODE_KEY = 'neuralModelMode';
+const NEURAL_MODEL_SLOT_KEY = 'neuralModelSlot';
+const NEURAL_CUSTOM_TIER_KEY = 'neuralCustomTier';
+const NEURAL_CONV_WEIGHT_PARAM_PREFIX = 'neuralCustomConvWeight';
 type UnknownRecord = Record<string, unknown>;
 
 type GrinderNeuralPatch =
-    | { neuralModelMode: 'builtin' }
+    | { neuralModelMode: 'builtin'; neuralModelSlot?: number }
     | {
           neuralModelMode: 'imported';
           profile: {
@@ -34,6 +41,8 @@ type GrinderNeuralPatch =
 /** The digest of the model the worklet has already parsed and loaded. */
 export type LoadedNeuralModelDigest = { current: string | null };
 
+// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts` (`GRINDER_NEURAL_TIER_INDEX`);
+// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
 const NEURAL_TIER_INDEX: Record<string, number> = {
     standard: 0,
     lite: 1,
@@ -63,6 +72,9 @@ export function applyNeuralPatch(
     patch: GrinderNeuralPatch,
     loadedModelDigest: LoadedNeuralModelDigest
 ): void {
+    if (patch.neuralModelMode === 'imported' && patch.modelJson === undefined && instance.has_loaded_neural_model()) {
+        applyNeuralControls(instance, { neuralModelMode: 'builtin' }, loadedModelDigest);
+    }
     loadPatchNeuralModel(instance, patch, loadedModelDigest);
     applyNeuralControls(instance, patch, loadedModelDigest);
 }
@@ -81,6 +93,8 @@ function loadPatchNeuralModel(
     }
 }
 
+// Worklet isolation: restated from `src/utils/grinderNeuralParameterLaw.ts` (`GRINDER_NEURAL_PROFILE_SCALAR_FIELDS`);
+// pinned by `src/modules/AudioEngine/worklets/__tests__/grinderPresetControlLawParity.spec.ts`.
 const NEURAL_MODEL_CONTROLS = [
     ['inputDrive', 'neuralCustomInputDrive'],
     ['asymmetry', 'neuralCustomAsymmetry'],
@@ -97,22 +111,25 @@ function applyNeuralControls(
 ): void {
     if (patch.neuralModelMode === 'builtin') {
         loadedModelDigest.current = null;
-        instance.set_param('neuralModelMode', 0);
+        instance.set_param(NEURAL_MODEL_MODE_KEY, 0);
+        if (patch.neuralModelSlot !== undefined) {
+            instance.set_param(NEURAL_MODEL_SLOT_KEY, patch.neuralModelSlot);
+        }
         return;
     }
 
     const { profile } = patch;
     const tier = NEURAL_TIER_INDEX[profile.preferredTier ?? 'standard'] ?? 0;
-    applyNeuralProfileParameter(instance, 'neuralCustomTier', tier, overrides);
+    applyNeuralProfileParameter(instance, NEURAL_CUSTOM_TIER_KEY, tier, overrides);
     for (const [field, parameter] of NEURAL_MODEL_CONTROLS) {
         applyNeuralProfileParameter(instance, parameter, profile[field], overrides);
     }
     for (const [layer, [first, second, third]] of (profile.convWeights ?? []).entries()) {
-        applyNeuralProfileParameter(instance, `neuralCustomConvWeight${layer}_0`, first, overrides);
-        applyNeuralProfileParameter(instance, `neuralCustomConvWeight${layer}_1`, second, overrides);
-        applyNeuralProfileParameter(instance, `neuralCustomConvWeight${layer}_2`, third, overrides);
+        applyNeuralProfileParameter(instance, `${NEURAL_CONV_WEIGHT_PARAM_PREFIX}${layer}_0`, first, overrides);
+        applyNeuralProfileParameter(instance, `${NEURAL_CONV_WEIGHT_PARAM_PREFIX}${layer}_1`, second, overrides);
+        applyNeuralProfileParameter(instance, `${NEURAL_CONV_WEIGHT_PARAM_PREFIX}${layer}_2`, third, overrides);
     }
-    instance.set_param('neuralModelMode', 1);
+    instance.set_param(NEURAL_MODEL_MODE_KEY, 1);
 }
 
 function applyNeuralProfileParameter(
@@ -134,7 +151,7 @@ function isFiniteNumber(value: unknown): value is number {
 function isWeightTriple(value: unknown): boolean {
     return (
         Array.isArray(value) &&
-        value.length === 3 &&
+        value.length === NEURAL_CONV_WEIGHTS_PER_LAYER &&
         isFiniteNumber(value[0]) &&
         isFiniteNumber(value[1]) &&
         isFiniteNumber(value[2])
@@ -172,12 +189,21 @@ function isGrinderNeuralProfile(profile: UnknownRecord): boolean {
     );
 }
 
+function isBuiltinNeuralPatch(value: UnknownRecord): boolean {
+    if (value.neuralModelSlot === undefined) {
+        return hasOnlyKeys(value, ['neuralModelMode']);
+    }
+    return (
+        hasOnlyKeys(value, ['neuralModelMode', 'neuralModelSlot']) && isNonNegativeSafeInteger(value.neuralModelSlot)
+    );
+}
+
 export function isGrinderNeuralPatch(value: unknown): value is GrinderNeuralPatch {
     if (!isRecord(value)) {
         return false;
     }
     if (value.neuralModelMode === 'builtin') {
-        return Object.keys(value).length === 1;
+        return isBuiltinNeuralPatch(value);
     }
     const payloadKeys = ['neuralModelMode', 'profile'];
     if (value.modelJson !== undefined) {
@@ -325,9 +351,10 @@ function applyBuiltinModelSlot(instance: GrinderInstance, preset: RuntimeGrinder
         return;
     }
     const slot =
-        findPresetValue(preset.overrides, 'neuralModelSlot') ?? findPresetValue(preset.parameters, 'neuralModelSlot');
+        findPresetValue(preset.overrides, NEURAL_MODEL_SLOT_KEY) ??
+        findPresetValue(preset.parameters, NEURAL_MODEL_SLOT_KEY);
     if (slot !== undefined) {
-        instance.set_param('neuralModelSlot', slot);
+        instance.set_param(NEURAL_MODEL_SLOT_KEY, slot);
     }
 }
 
@@ -344,8 +371,8 @@ function applyPresetScalars(
     for (const parameter of preset.parameters) {
         if (
             parameter.parameterId === 'neuralEnabled' ||
-            parameter.parameterId === 'neuralModelMode' ||
-            parameter.parameterId === 'neuralModelSlot'
+            parameter.parameterId === NEURAL_MODEL_MODE_KEY ||
+            parameter.parameterId === NEURAL_MODEL_SLOT_KEY
         ) {
             continue;
         }

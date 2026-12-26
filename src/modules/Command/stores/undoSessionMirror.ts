@@ -1,8 +1,9 @@
+import { createRawSessionStorage } from '#/infra/store/storage/createRawSessionStorage';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ActionUndoEntry, isActionEntry, type UndoEntry, type UndoSource } from '../models/UndoEntry';
 
-const UNDO_SESSION_KEY = 'sourdaw-undo-session';
+const undoSessionStorage = createRawSessionStorage('sourdaw-undo-session');
 const MAX_UNDO_PERSIST = 100;
 
 /**
@@ -351,11 +352,10 @@ function readStoredWitness(value: Record<string, unknown>): string | undefined {
     return typeof witness === 'string' && witness.length > 0 ? witness : undefined;
 }
 
-function readStoredStacks(serialized?: string | null): UndoSessionStacks {
+function readStoredStacks(serialized: string | null): UndoSessionStacks {
     try {
-        const raw = serialized === undefined ? sessionStorage.getItem(UNDO_SESSION_KEY) : serialized;
-        if (raw) {
-            const parsed: unknown = JSON.parse(raw);
+        if (serialized) {
+            const parsed: unknown = JSON.parse(serialized);
             if (isRecord(parsed) && Array.isArray(parsed.past) && Array.isArray(parsed.future)) {
                 return {
                     past: sanitizeReachableEntries(parsed.past, false),
@@ -384,7 +384,7 @@ export function captureSessionMirror(actionContracts: Iterable<SessionActionCont
     let projectId: string | undefined;
     let witness: string | undefined;
     try {
-        serialized = sessionStorage.getItem(UNDO_SESSION_KEY);
+        serialized = undoSessionStorage.get();
         const parsed: unknown = serialized === null ? null : JSON.parse(serialized);
         if (isRecord(parsed)) {
             projectId = readStoredProjectId(parsed);
@@ -420,7 +420,7 @@ function serializeSessionStacks(stacks: PersistableUndoStacks, limit: number): s
 
 function trySetSessionMirror(stacks: PersistableUndoStacks, limit: number): boolean {
     try {
-        sessionStorage.setItem(UNDO_SESSION_KEY, serializeSessionStacks(stacks, limit));
+        undoSessionStorage.set(serializeSessionStacks(stacks, limit));
         return true;
     } catch {
         return false;
@@ -429,7 +429,7 @@ function trySetSessionMirror(stacks: PersistableUndoStacks, limit: number): bool
 
 function discardSessionMirror(): void {
     try {
-        sessionStorage.removeItem(UNDO_SESSION_KEY);
+        undoSessionStorage.remove();
     } catch {
         /* storage is unreachable, so hydration will not read one either */
     }

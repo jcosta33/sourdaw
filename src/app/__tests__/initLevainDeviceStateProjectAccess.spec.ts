@@ -5,15 +5,15 @@ import { createCrdtDoc, mutateCrdtDoc, removeCrdtDoc } from '#/modules/CrdtDocum
 
 import { initLevainDeviceStateProjectAccess } from '../initLevainDeviceStateProjectAccess';
 
-import type { configureLevainDeviceStateProjectAccess } from '#/modules/Levain/useCases';
+import type { configureLevainDeviceStateProjectAccess } from '#/modules/Levain/ports';
 
 type ProjectAccess = NonNullable<Parameters<typeof configureLevainDeviceStateProjectAccess>[0]>;
 const registration = vi.hoisted(() => ({
     configure: vi.fn<(next: ProjectAccess | null) => void>(),
     subscribe: vi.fn<(listener: (docId?: string) => void) => void>(),
 }));
-vi.mock('#/modules/Levain/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Levain/useCases')>()),
+vi.mock('#/modules/Levain/ports', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Levain/ports')>()),
     configureLevainDeviceStateProjectAccess: registration.configure,
 }));
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {

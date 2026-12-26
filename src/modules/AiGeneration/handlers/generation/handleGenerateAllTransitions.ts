@@ -58,5 +58,6 @@ export const handleGenerateAllTransitions = createHandler<'generateAllTransition
             label: 'Generate All Transitions',
             buildPlan: buildTransitionsPlan,
         }),
+    canReportConflict: true,
     undoable: true,
 });

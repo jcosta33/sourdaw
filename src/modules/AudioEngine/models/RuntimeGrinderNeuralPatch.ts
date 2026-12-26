@@ -22,7 +22,7 @@ export type RuntimeGrinderNeuralPatch = Readonly<{
 }>;
 
 export type RuntimeGrinderNeuralPatchPayload =
-    | Readonly<{ neuralModelMode: 'builtin' }>
+    | Readonly<{ neuralModelMode: 'builtin'; neuralModelSlot?: number }>
     | Readonly<{
           neuralModelMode: 'imported';
           profile: Readonly<{
