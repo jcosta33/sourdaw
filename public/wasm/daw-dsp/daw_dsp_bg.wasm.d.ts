@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:e99e589590572ceb75abe56f1af115037160e4a293795cd36cbbecc3f65f0cea
+// @wasm-bindgen-dts crate-source: sha256:56eaecf789dba82ff2e2c715ccec6d90ce78317ef4dba4b5e7722171fc38e28a
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
