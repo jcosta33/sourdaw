@@ -181,12 +181,6 @@ if (typeof FinalizationRegistry === 'undefined') {
  * WASM-exported Bacteria instance for AudioWorklet.
  */
 export class BacteriaInstance {
-    static __wrap(ptr) {
-        const obj = Object.create(BacteriaInstance.prototype);
-        obj.__wbg_ptr = ptr;
-        BacteriaInstanceFinalization.register(obj, obj.__wbg_ptr, obj);
-        return obj;
-    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -342,14 +336,6 @@ export class BacteriaInstance {
         const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.bacteriainstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
-    }
-    /**
-     * @param {number} sample_rate
-     * @returns {BacteriaInstance}
-     */
-    static with_corrected_linear_crossover(sample_rate) {
-        const ret = wasm.bacteriainstance_with_corrected_linear_crossover(sample_rate);
-        return BacteriaInstance.__wrap(ret);
     }
 }
 if (Symbol.dispose) BacteriaInstance.prototype[Symbol.dispose] = BacteriaInstance.prototype.free;
