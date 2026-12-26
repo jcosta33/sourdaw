@@ -16,6 +16,7 @@ import { clearHandlerRegistry, registerHandlerMap } from '../../../stores/handle
 import { macroStore } from '../../../stores/macroStore';
 import { formatMacroStepRefusal } from '../formatMacroStepRefusal';
 import { playMacro } from '../playback';
+import * as rollbackMacroModule from '../rollbackMacroAppliedSteps';
 
 registerKernelPorts();
 
@@ -1728,6 +1729,42 @@ describe('playMacro', () => {
             await expect(playMacro('play-1')).rejects.toThrow(
                 'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) failed: Recording is in progress'
             );
+        });
+
+        it('propagates reported when a step conflict is reported and rollback succeeds', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Already shown.', { reported: true }));
+
+            await expect(playMacro('play-1')).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reported: true,
+            });
+        });
+
+        it('clears reported when a step conflict is reported and rollback fails', async () => {
+            vi.spyOn(rollbackMacroModule, 'rollbackMacroAppliedSteps').mockResolvedValueOnce(
+                'Step 1: no inverse command to replay'
+            );
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Already shown.', { reported: true }));
+
+            await expect(playMacro('play-1')).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reported: false,
+            });
+        });
+
+        it('leaves reported false when a step conflict is not reported', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Transient detection was cancelled'));
+
+            await expect(playMacro('play-1')).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reported: false,
+            });
         });
 
         it('formats machine-code reasons, admission refusals, and rollback failures truthfully', () => {

@@ -85,6 +85,8 @@ export type HandlerExecutionResult = {
     reason?: string;
     /** With `conflict`: the refusal reflects a transient runtime state, not a diverged document, so undo and redo keep the entry in place and step over nothing. */
     blocked?: true;
+    /** With `conflict`: the handler already showed this refusal to the user, so callers must not show a second notification. */
+    reported?: true;
     /** Only a written project result may supply a commit guard. */
     commitValidation?: HandlerCommitValidation;
 } & HandlerDeferredEffects;

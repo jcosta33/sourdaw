@@ -456,4 +456,42 @@ describe('createAutomergeStorage deferred pending baseline', () => {
 
         expect(doc.state).toEqual({ count: 7 });
     });
+
+    it('keeps a deferred durable baseline across a local-runtime update before a genuine write', () => {
+        type State = { value: number; other: number; selected: boolean };
+        const originalDoc = { state: { value: 1, other: 1 } };
+        const { port } = createTestPort(originalDoc);
+        configureAutomergeStoragePort(port);
+        const storage = createAutomergeStorage<State>('root', 'state', {
+            toCrdt: ({ value, other }) => ({ value, other }),
+            fromCrdt: (raw) => ({ value: raw.value, other: raw.other, selected: false }),
+            isLocalRuntimeStateUpdate: ({ currentValue, nextValue }) =>
+                currentValue.value === nextValue.value && currentValue.other === nextValue.other,
+            projectCommittedLocalState: ({ authorityValue, localValue }) => ({
+                ...authorityValue,
+                selected: localValue.selected,
+            }),
+            preserveLocalRuntimeStateOnRecompute: true,
+        });
+        expect(storage.hydrate?.()).toBe(true);
+        expect(storage.get()).toEqual({ value: 1, other: 1, selected: false });
+
+        configureAutomergeStoragePort(null);
+        storage.set({ value: 2, other: 2, selected: false });
+        flushAutomergeStorageWrites();
+        expect(storage.get()).toEqual({ value: 2, other: 2, selected: false });
+
+        // Local-runtime-only update: durable fields unchanged, `selected` flips.
+        storage.set({ value: 2, other: 2, selected: true });
+        expect(storage.get()).toEqual({ value: 2, other: 2, selected: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+
+        configureAutomergeStoragePort(port);
+        // Genuine write: leaves value=2 (the deferred baseline value), changes other.
+        storage.set({ value: 2, other: 3, selected: true });
+        flushAutomergeStorageWrites();
+
+        expect(storage.get()).toEqual({ value: 2, other: 3, selected: true });
+        expect(originalDoc.state).toEqual({ value: 2, other: 3 });
+    });
 });

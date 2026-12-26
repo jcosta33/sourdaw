@@ -10,11 +10,11 @@ import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
 import { createAutomationLane, type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { insertAutomationPointAtBeat } from '../../services/insertAutomationPointAtBeat';
 import { automationParameterRangePort } from '../../useCases/automation/automationParameterRangeDependencies';
+import { findFollowerLaneRefusal } from '../../useCases/automation/findFollowerLaneRefusal';
 import { transformAutomationPoints } from '../../useCases/automation/transformAutomationPoints';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
 import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
-import { findFollowerLaneRefusal } from './followerLaneRefusal';
 import { isRestorableAutomationPointSet } from './validateRangeWriteSessionEntries';
 
 type GuardedTransformAction = {

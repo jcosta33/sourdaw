@@ -7,6 +7,7 @@ import {
     createAutomergeStorage,
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
     type AutomergeStoragePreview,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
@@ -714,5 +715,145 @@ describe('yeastStore', () => {
             },
         });
         expect(document.yeast).not.toHaveProperty('uiLevel');
+    });
+
+    it('restores the committed rack when a document validator rejects a rack write', () => {
+        yeastStore.set({ processors: [processor('saved')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [processor('rejected')], uiLevel: 1 });
+        });
+        transaction.validateDocument('root', () => 'reject commit');
+
+        expect(() => transaction.commit()).toThrow('reject commit');
+        transaction.abort();
+
+        expect(Object.keys(persistedRack(DEVICE_ID))).toEqual(['saved']);
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['saved']);
+        expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['saved']);
+
+        yeastStore.set({ processors: [processor('saved'), processor('after')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+
+        expect(Object.keys(persistedRack(DEVICE_ID)).sort()).toEqual(['after', 'saved']);
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['saved', 'after']);
+    });
+
+    it('invalidates the hydrate dedupe when abort re-decoding adopts a peer move on another device', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [processor('chord-a')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [processor('arp-b')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        const notifications: unknown[] = [];
+        const unsubscribe = yeastStore.subscribe(() => notifications.push(yeastStore.value));
+        const beforeEstablish = notifications.length;
+        yeastStore.hydrate();
+        expect(notifications.length - beforeEstablish).toBe(1);
+        expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['arp-b']);
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [processor('chord-a'), processor('pending-a')], uiLevel: 1 });
+        });
+
+        const beforePeerMove = document;
+        document = change(document, (draft) => {
+            const slot = (
+                draft as unknown as {
+                    yeast: { racks: Record<string, { processors: Record<string, unknown> }> };
+                }
+            ).yeast;
+            const rack = slot.racks[SECOND_DEVICE_ID];
+            if (!rack) {
+                throw new Error('Expected the second device rack');
+            }
+            rack.processors['peer-b'] = {
+                deleted: false,
+                order: 1,
+                value: { id: 'peer-b', type: 'groove', name: 'peer-b', bypassed: false },
+            };
+        });
+
+        transaction.abort();
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['chord-a']);
+
+        document = beforePeerMove;
+        const beforeRevert = notifications.length;
+        yeastStore.hydrate();
+
+        expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['arp-b']);
+        expect(notifications.length - beforeRevert).toBe(1);
+        unsubscribe();
+    });
+
+    it('re-projects the viewed rack after a deferred baseline and a device round-trip', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [processor('chord-a')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [processor('arp-b')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        configureAutomergeStoragePort(null);
+        yeastStore.set({ processors: [processor('chord-a'), processor('deferred-a')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort({
+            getDoc: () => document,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+            },
+        });
+
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [processor('arp-b'), processor('pending-b')], uiLevel: 1 });
+        });
+        setActiveYeastDevice(DEVICE_ID);
+        transaction.abort();
+
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['chord-a']);
+        expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['chord-a']);
+        expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['arp-b']);
+    });
+
+    it('retires a deferred baseline when the view switches while a scoped write is pending', () => {
+        seedYeastDevices(DEVICE_ID, SECOND_DEVICE_ID);
+        setActiveYeastDevice(DEVICE_ID);
+        yeastStore.set({ processors: [processor('chord-a')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        yeastStore.set({ processors: [processor('arp-b')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(DEVICE_ID);
+
+        configureAutomergeStoragePort(null);
+        yeastStore.set({ processors: [processor('chord-a'), processor('deferred-a')], uiLevel: 1 });
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort({
+            getDoc: () => document,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                document = change(document, (draft) => changeFn(draft as unknown as Record<string, unknown>));
+            },
+        });
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({ processors: [processor('chord-a'), processor('pending-a')], uiLevel: 1 });
+        });
+        setActiveYeastDevice(SECOND_DEVICE_ID);
+        transaction.abort();
+
+        expect(yeastStore.value?.processors.map((entry) => entry.id)).toEqual(['arp-b']);
+        expect(readYeastRack(SECOND_DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['arp-b']);
+        expect(readYeastRack(DEVICE_ID).processors.map((entry) => entry.id)).toEqual(['chord-a']);
     });
 });

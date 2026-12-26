@@ -45,13 +45,6 @@ vi.mock('#/utils/platformCapabilities', () => ({
     DISABLED_REASONS: { pluginScanning: 'Plugin scanning requires desktop app' },
 }));
 
-// Mock Tooltip components
-vi.mock('#/components/ui/tooltip', () => ({
-    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-
 const { useStore } = await import('#/infra/store/useStore');
 const { startPluginScan, addPluginFolder, removePluginFolder, refreshPluginFolderGrants, removeScanPath } =
     await import('#/modules/PluginHost/useCases');
@@ -207,7 +200,7 @@ describe('PluginScanSettings', () => {
     it('should show desktop-only notice when plugin scanning not available', () => {
         (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning: false });
         render(<PluginScanSettings />);
-        expect(screen.getByText('Desktop app required')).toBeInTheDocument();
+        expect(screen.getByText('Plugin scanning requires desktop app')).toBeInTheDocument();
     });
 
     // ── branch coverage: handler guards and success-badge short-circuits ──────

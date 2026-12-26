@@ -4586,11 +4586,11 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// The names that must land on a Levain before every other entry in its patch:
 /// none.
 ///
-/// Every other body's law exists because one of its names rewrites another the
-/// same record may carry. No arm of `LevainEngine::set_param`
-/// (`crates/daw-dsp/src/levain/engine.rs`) does that. Each one stores, clamps
-/// or scales the one field it names: `humanize` writes the humanizer's
-/// `amount` and none of the `humanize_*_max` config fields it scales
+/// No arm of `LevainEngine::set_param`
+/// (`crates/daw-dsp/src/levain/engine.rs`) makes one record name overwrite
+/// another's input. Each stores, clamps or scales the field it names, or
+/// re-derives derived state from an input it holds: `humanize` writes the
+/// humanizer's `amount` and none of the `humanize_*_max` config fields it scales
 /// (`Humanizer::set_amount`, `levain/humanize.rs`); `attack` and `release`
 /// each write their own half of the envelope scaling and then push the pair
 /// recomposed from both halves rather than from the half just written
@@ -4600,19 +4600,10 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
-/// One pair does read across rather than write across: `vibrato_depth` derives
-/// the LFO's depth and rate from the `expression_vibrato_*` config fields three
-/// other names write (`VibratoLfo::set_depth_cc`, `levain/expression.rs`), so a
-/// record carrying both settles on whichever the reader draws first. Both patch
-/// routes already draw it the right way round and neither needs a law for it:
-/// the mapper reads a record's keys in name order (`name_ordered_keys`,
-/// `crates/sourdaw-native/src/commands/graph.rs`), which sorts every
-/// `expression_vibrato_*` name ahead of `vibrato_depth`, and the web host's
-/// patch projection carries those config names and leaves the macro to the
-/// panel (`projectLevainPatchToEngineParameters`,
-/// `src/modules/Levain/useCases/`). So a record builds the same device whatever
-/// order a `HashMap` draws it in, and [`precedence_first`] with this empty law
-/// is the identity over it.
+/// The `expression_vibrato_*` range names re-derive the active depth and rate
+/// from the depth control `vibrato_depth` and CC2 store
+/// (`VibratoLfo::apply_depth_control`, `levain/expression.rs`), so a record's
+/// range and control compose in whatever order they arrive.
 ///
 /// Kept as a law rather than special-cased at the call site so the record build
 /// stays one code path with the other bodies': a Levain name that does come to
