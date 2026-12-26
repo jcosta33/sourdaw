@@ -23,16 +23,16 @@
     },
     "proof-chamber": {
       "crate": "crates/proof-chamber",
-      "crateSourceHash": "sha256:f877ed630dabc825a53134f49cc80f1851c08d1fcfcda019606353580bd71191",
+      "crateSourceHash": "sha256:44c9c6a2db0f765a664e6e63195515a95e8144e7924c52f37cfb67a049754942",
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
         "public/wasm/proof-chamber/proof_chamber.js": "sha256:1dedc400a05daeb642f580fc7792be27a4110fecd8aeb3cb0e6e087db81adbb2",
-        "public/wasm/proof-chamber/proof_chamber_bg.wasm": "sha256:c6efc1d6685945deb52d34f8460a3465a1a683c53aff71720308cb054e4dcde2",
-        "public/wasm/proof-chamber/proof_chamber.d.ts": "sha256:09ac1f2b36332f43b6152a1ac2c5a5fc798be9ec6ddba324fbcd2d04ebc18ee3",
-        "public/wasm/proof-chamber/proof_chamber_bg.wasm.d.ts": "sha256:fff91cc530f214fda6393c91dd06da632b18c4c1b38a08f86b303cd71f48a456",
+        "public/wasm/proof-chamber/proof_chamber_bg.wasm": "sha256:241793db27ba3a34d7abd70fc94cda77c9149e42cf115d814b981f41003e6a2d",
+        "public/wasm/proof-chamber/proof_chamber.d.ts": "sha256:2fd3cbaa68848df411085f31cdda2f6f7311ff7fe9fc367dbfe68d8a41b45832",
+        "public/wasm/proof-chamber/proof_chamber_bg.wasm.d.ts": "sha256:6a5fd10da8a26c40e2790673a6a6c722f744d6ce291577a49039ac2c5dfe6377",
         "public/wasm/proof-chamber/package.json": "sha256:471aaa2241867add74165e63ee00ba9b88f50747255948b6957fd8201680e565",
         "src/modules/AudioEngine/wasm/proof_chamber.js": "sha256:2cd37245f03dc721bebd9692436bc890561dabc35b2bc7138c8be0a4d10d54f0",
-        "src/modules/AudioEngine/wasm/proof_chamber.d.ts": "sha256:09ac1f2b36332f43b6152a1ac2c5a5fc798be9ec6ddba324fbcd2d04ebc18ee3"
+        "src/modules/AudioEngine/wasm/proof_chamber.d.ts": "sha256:2fd3cbaa68848df411085f31cdda2f6f7311ff7fe9fc367dbfe68d8a41b45832"
       }
     },
     "scoring": {
