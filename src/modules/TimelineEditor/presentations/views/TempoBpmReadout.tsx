@@ -44,15 +44,17 @@ export const TempoBpmReadout = ({ time }: { time: TempoEditorState }): ReactElem
                     surfaceRef.current?.focus();
                 }}
                 onEscapeKeyDown={(event) => {
+                    // An Escape that ends a composition belongs to the input method.
+                    if (event.isComposing) {
+                        event.preventDefault();
+                        return;
+                    }
                     // Escape first gives up an open tempo-change edit, and only then closes.
                     if (time.editingChangeId === null) {
                         return;
                     }
                     event.preventDefault();
-                    // An Escape that ends a composition belongs to the input method.
-                    if (!event.isComposing) {
-                        time.cancelEditChange();
-                    }
+                    time.cancelEditChange();
                 }}
             >
                 <h3 className="mb-1.5 text-xs font-semibold text-foreground">Tempo</h3>

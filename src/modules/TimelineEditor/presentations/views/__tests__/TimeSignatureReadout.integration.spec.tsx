@@ -94,11 +94,95 @@ describe('time signature popover', () => {
         fireEvent.click(trigger);
 
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-        fireEvent.keyDown(screen.getByLabelText('Time signature numerator'), { key: 'Escape' });
+        const numerator = screen.getByLabelText('Time signature numerator');
+        fireEvent.change(numerator, { target: { value: '7' } });
+        fireEvent.keyDown(numerator, { key: 'Escape' });
 
         await waitFor(() => {
             expect(screen.queryByRole('dialog', { name: 'Time signature' })).not.toBeInTheDocument();
         });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each(['outside press', 'Enter', 'readout'])(
+        'writes nothing when the signature changes elsewhere and the untouched popover is left by %s',
+        async (way) => {
+            const { trigger, numerator } = openFields();
+            act(() => {
+                transportStore.set({ ...defaultTransportState, timeSignatureNumerator: 7 });
+            });
+
+            if (way === 'Enter') {
+                fireEvent.keyDown(numerator, { key: 'Enter' });
+            }
+            if (way === 'readout') {
+                fireEvent.click(trigger);
+            }
+            await waitFor(() => {
+                // The dismiss layer starts listening a task after it mounts, so press until it has.
+                if (way === 'outside press') {
+                    fireEvent.pointerDown(document.body, { button: 0 });
+                    fireEvent.click(document.body);
+                }
+                expect(screen.queryByRole('dialog', { name: 'Time signature' })).not.toBeInTheDocument();
+            });
+
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(trigger).toHaveAccessibleName('Time signature: 7/4. Click to edit.');
+        }
+    );
+
+    it('writes once and stays closed when the readout is pressed from the denominator', async () => {
+        const { trigger } = openFields();
+        const listen = vi.spyOn(document, 'addEventListener');
+        const denominator = screen.getByLabelText('Time signature denominator');
+        // The dismiss layer starts listening a task after it mounts.
+        await waitFor(() => expect(listen).toHaveBeenCalledWith('pointerdown', expect.any(Function)));
+        listen.mockRestore();
+
+        fireEvent.change(denominator, { target: { value: '8' } });
+        act(() => denominator.focus());
+        // A real press: the button takes the focus between the mouse going down and the click.
+        fireEvent.pointerDown(trigger, { button: 0 });
+        fireEvent.mouseDown(trigger, { button: 0 });
+        act(() => trigger.focus());
+        fireEvent.click(trigger);
+
+        expect(screen.queryByRole('dialog', { name: 'Time signature' })).not.toBeInTheDocument();
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setTimeSignature',
+            payload: { numerator: 4, denominator: 8 },
+        });
+    });
+
+    it('commits once on Enter from the denominator and returns focus to the readout', async () => {
+        const { trigger } = openFields();
+        const denominator = screen.getByLabelText('Time signature denominator');
+
+        act(() => denominator.focus());
+        fireEvent.change(denominator, { target: { value: '8' } });
+        fireEvent.keyDown(denominator, { key: 'Enter' });
+
+        await expectClosedWithFocusOn(trigger);
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setTimeSignature',
+            payload: { numerator: 4, denominator: 8 },
+        });
+    });
+
+    it.each(['numerator', 'denominator'])('ignores Enter and Escape while the %s is composing', (part) => {
+        openFields();
+        const field = screen.getByLabelText(`Time signature ${part}`);
+        fireEvent.change(screen.getByLabelText('Time signature numerator'), { target: { value: '7' } });
+
+        fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+        fireEvent.keyDown(field, { key: 'Escape', isComposing: true });
+
+        expect(screen.getByRole('dialog', { name: 'Time signature' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Time signature numerator')).toHaveValue(7);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('cancels on Escape without writing and returns focus to the readout', async () => {
@@ -121,12 +205,16 @@ describe('time signature popover', () => {
             expect(screen.queryByRole('dialog', { name: 'Time signature' })).not.toBeInTheDocument();
         });
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'setTimeSignature',
+            payload: { numerator: 3, denominator: 4 },
+        });
     });
 
-    it('stays open on an invalid numerator and still lets Escape out from outside', async () => {
+    it.each(['', '33'])('stays open on the numerator "%s" and still lets Escape out from outside', async (value) => {
         const { trigger, numerator } = openFields();
 
-        fireEvent.change(numerator, { target: { value: '' } });
+        fireEvent.change(numerator, { target: { value } });
         fireEvent.click(trigger);
 
         expect(screen.getByRole('dialog', { name: 'Time signature' })).toBeInTheDocument();

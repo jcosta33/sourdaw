@@ -345,6 +345,17 @@ describe('TransportBar', () => {
             </TooltipProvider>
         );
 
+    // The position's text colours are measured against the recess floor, so this is the surface it needs.
+    it.each([VIEWPORT_FULL_WIDTH, VIEWPORT_COMPACT_WIDTH])(
+        'draws the position in a recessed well at %i wide',
+        (width) => {
+            setViewportWidth(width);
+            renderTransportBar();
+
+            expect(screen.getByTestId('playhead-display').closest('.daw-recess')).not.toBeNull();
+        }
+    );
+
     it('holds the output meter from 1320 wide and not below', () => {
         setViewportWidth(1320);
         renderTransportBar();

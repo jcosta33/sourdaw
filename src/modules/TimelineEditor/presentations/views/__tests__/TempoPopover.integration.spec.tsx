@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -240,9 +240,9 @@ describe('Tempo popover dismissal', () => {
         expectNoOpenEditAfterReopening(trigger);
     });
 
-    it('drops an invalid open edit when the popover closes', async () => {
+    it.each(['19', '1000'])('drops the open edit "%s" when the popover closes', async (value) => {
         const trigger = openTempo();
-        openEdit('5000');
+        openEdit(value);
 
         fireEvent.click(trigger);
 
@@ -251,5 +251,59 @@ describe('Tempo popover dismissal', () => {
         });
         expect(executeUserAppAction).not.toHaveBeenCalled();
         expectNoOpenEditAfterReopening(trigger);
+    });
+
+    it.each(['outside press', 'Enter', 'readout'])(
+        'writes nothing when the change is edited elsewhere and the untouched row is left by %s',
+        async (way) => {
+            const trigger = openTempo();
+            fireEvent.click(screen.getByRole('button', { name: ROW }));
+            const edit = screen.getByRole('spinbutton', { name: EDIT });
+            act(() => {
+                tempoMapStore.set({ changes: [{ id: 'c1', beat: 4, tempo: 160, curve: 'instant' }] });
+            });
+
+            if (way === 'outside press') {
+                await pressOutsideUntilClosed();
+                fireEvent.click(trigger);
+            }
+            if (way === 'Enter') {
+                fireEvent.keyDown(edit, { key: 'Enter' });
+            }
+            if (way === 'readout') {
+                fireEvent.click(trigger);
+                await waitFor(() => {
+                    expect(popover()).not.toBeInTheDocument();
+                });
+                fireEvent.click(trigger);
+            }
+
+            expect(screen.queryByRole('spinbutton', { name: EDIT })).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: '160 BPM at beat 4. Click to edit.' })).toBeInTheDocument();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        }
+    );
+
+    it('ignores Enter and Escape while the row edit is composing', () => {
+        openTempo();
+        const edit = openEdit('150');
+
+        fireEvent.keyDown(edit, { key: 'Enter', isComposing: true });
+        fireEvent.keyDown(edit, { key: 'Escape', isComposing: true });
+
+        expect(popover()).toBeInTheDocument();
+        expect(screen.getByRole('spinbutton', { name: EDIT })).toHaveValue(150);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('stays open on a composing Escape with no edit open', () => {
+        openTempo();
+
+        fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'New tempo change beat' }), {
+            key: 'Escape',
+            isComposing: true,
+        });
+
+        expect(popover()).toBeInTheDocument();
     });
 });
