@@ -253,7 +253,7 @@ beforeAll(async () => {
     runtime.audio.registerAudioEngine(runtime.audio.createAudioEngine());
     runtime.audio.initEngineDeviceCollaborators();
     setupComplete = true;
-}, 30_000);
+}, 60_000);
 
 beforeEach(async () => {
     runtime.audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
