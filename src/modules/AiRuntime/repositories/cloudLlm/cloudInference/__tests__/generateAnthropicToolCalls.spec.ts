@@ -755,7 +755,7 @@ describe('generateAnthropicToolCalls', () => {
             const declineTool = body.tools.find((wireTool) => wireTool.name === declineWireName);
             expect(proposeTool).toBeDefined();
             expect(declineTool).toBeDefined();
-            // `command.batch.propose` alone carries 36 optional parameters — more than the
+            // `command.batch.propose` alone carries 39 optional parameters — more than the
             // whole request's 24-parameter budget — so it must be sent non-strict.
             expect(proposeTool?.strict).toBeUndefined();
             expect(declineTool?.strict).toBe(true);

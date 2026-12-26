@@ -271,7 +271,8 @@ export const AGENT_PLAN_UNCERTAINTY = [
     'capability-mismatch',
 ] as const;
 
-export type AgentPlanUncertainty = (typeof AGENT_PLAN_UNCERTAINTY)[number];
+/** `unspecified` stands for wording outside the advertised values; it is never advertised itself. */
+export type AgentPlanUncertainty = (typeof AGENT_PLAN_UNCERTAINTY)[number] | 'unspecified';
 
 /**
  * Provider-authored intent evidence. It is inert until application-owned scope,

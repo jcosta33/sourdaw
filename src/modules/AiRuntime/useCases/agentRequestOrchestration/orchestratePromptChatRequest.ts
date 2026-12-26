@@ -5,6 +5,7 @@ import {
     settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
 
+import { AgentPlanScopeMismatchError } from '../../errors/AgentPlanScopeMismatchError';
 import { AiProposalInvalidatedError } from '../../errors/AiProposalInvalidatedError';
 import { isAiRuntimeConfigurationChangedError } from '../../errors/AiRuntimeConfigurationChangedError';
 import { createAiRuntimeError } from '../../errors/AiRuntimeError';
@@ -994,8 +995,14 @@ async function mapPromptFailure(input: {
     let promptAssistantFailureContent = 'Failed to execute prompt command.';
     if (configurationChanged) {
         promptAssistantFailureContent = 'Prompt cancelled because the AI configuration changed.';
-    } else if (settlementWarning) {
-        promptAssistantFailureContent = `Failed to execute prompt command.\n\n_${settlementWarning}_`;
+    } else {
+        if (error instanceof AgentPlanScopeMismatchError) {
+            promptAssistantFailureContent =
+                "Command not executed: the plan's stated scope did not match its commands. Nothing was changed.";
+        }
+        if (settlementWarning) {
+            promptAssistantFailureContent = `${promptAssistantFailureContent}\n\n_${settlementWarning}_`;
+        }
     }
     if (state.assistantMessageId) {
         updateChatMessage(state.assistantMessageId, {
