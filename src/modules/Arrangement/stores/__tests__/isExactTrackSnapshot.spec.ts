@@ -164,6 +164,7 @@ describe('isExactTrackSnapshot', () => {
                     bitDepth: 32,
                     channelCount: 2,
                     tailLengthSeconds: 1,
+                    printedLatencySeconds: 0.006,
                     bakeVersion: 2,
                 },
             },
@@ -204,6 +205,36 @@ describe('isExactTrackSnapshot', () => {
             isExactTrackSnapshot({
                 ...base,
                 devices: [{ ...base.devices[0]!, externalPluginId: '' }],
+            })
+        ).toBe(false);
+        expect(
+            isExactTrackSnapshot({
+                ...base,
+                freezeState: {
+                    status: 'frozen',
+                    renderSettings: {
+                        sampleRate: 48000,
+                        bitDepth: 32,
+                        channelCount: 2,
+                        tailLengthSeconds: 1,
+                        printedLatencySeconds: -0.001,
+                    },
+                },
+            })
+        ).toBe(false);
+        expect(
+            isExactTrackSnapshot({
+                ...base,
+                freezeState: {
+                    status: 'frozen',
+                    renderSettings: {
+                        sampleRate: 48000,
+                        bitDepth: 32,
+                        channelCount: 2,
+                        tailLengthSeconds: 1,
+                        printedLatencySeconds: Number.NaN,
+                    },
+                },
             })
         ).toBe(false);
         expect(

@@ -30,6 +30,7 @@ import {
     MASK_GLYPH,
     MIX_PRONOUN,
     MODAL_VERB_NEGATION,
+    MOVE_LEAD_ADVERB,
     MOVE_LEAD_VERB,
     NEGATION,
     NO,
@@ -58,6 +59,7 @@ import {
     NOUN_VERB_HEAD,
     SPLIT_VERB_HEAD_WORD,
     SPLIT_VERB_PARTICLE_WORD,
+    UNMEASURED_COMPARATIVE,
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
@@ -143,7 +145,7 @@ function protectiveClause(heldTerms: string): RegExp {
  * does rather than holding what it names.
  */
 const PREVENTED_MOVE = new RegExp(
-    String.raw`\b${FROM}\s+(?:(?:${CAUSING_VERB}|${MOVE_LEAD_VERB})\s+)?(?:${DEGREE_WORD}\s+)?${MOVE_WORD}`,
+    String.raw`\b${FROM}\s+${MOVE_LEAD_ADVERB}(?:(?:${CAUSING_VERB}|${MOVE_LEAD_VERB})\s+)?(?:${DEGREE_WORD}\s+)?${MOVE_WORD}`,
     'iu'
 );
 /**
@@ -166,9 +168,12 @@ const COMPARISON = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
  * The joiner is tried first, so the comma is never read as a boundary of its own.
  */
 const BOUNDARY = new RegExp(
-    String.raw`(?<joiner>(?:,\s*)?\b${SEGMENT_JOINER}\b|${CLAUSE_JOINING_AMPERSAND}|${SPACED_AMPERSAND})|${CLAUSE_PUNCTUATION}|(?<separator>${CLAUSE_SEPARATOR})|\b${HARD_BOUNDARY_WORD}\b`,
+    String.raw`(?<joiner>(?:,\s*)?\b${SEGMENT_JOINER}\b|${CLAUSE_JOINING_AMPERSAND}|${SPACED_AMPERSAND})|(?<comma>,)|${CLAUSE_PUNCTUATION}|(?<separator>${CLAUSE_SEPARATOR})|\b${HARD_BOUNDARY_WORD}\b`,
     'giu'
 );
+const UNMEASURED_LIST_END = new RegExp(String.raw`(?:^|\s)${UNMEASURED_COMPARATIVE}\s*$`, 'iu');
+const UNMEASURED_LIST_ITEM = new RegExp(String.raw`^\s*(?:${DEGREE_WORD}\s+)?${UNMEASURED_COMPARATIVE}\s*$`, 'iu');
+const MEASURED_LIST_ITEM = new RegExp(String.raw`^\s*(?:${OPENING_DEGREE_WORD}\s+)?${DIRECTION}\b`, 'iu');
 /** The words a joined clause may open with and still continue the protection before it. */
 const CONTINUES = new RegExp(
     String.raw`^\s*(?:(?:${DETERMINER}|${POSSESSIVE_DETERMINER}|${MIX_PRONOUN}|${OPENING_DEGREE_WORD})${WORD_END}|${MASK_GLYPH}|${SCOPE_WORD}\b|${DIRECTION})`,
@@ -195,20 +200,22 @@ const UNREAD_REASON =
     'The application reads no measured bound or hold in these words, so nothing it measures shows that they hold.';
 
 /** A segment between boundaries: whether a joining word or a separator opens it. */
-type Segment = { start: number; end: number; joined: boolean; separated: boolean };
+type Segment = { start: number; end: number; joined: boolean; separated: boolean; comma: boolean };
 
 function segmentsOf(masked: string): Segment[] {
     const segments: Segment[] = [];
     let start = 0;
     let joined = false;
     let separated = false;
+    let comma = false;
     for (const boundary of matchesOf(BOUNDARY, masked)) {
-        segments.push({ start, end: boundary.index, joined, separated });
+        segments.push({ start, end: boundary.index, joined, separated, comma });
         start = boundary.index + boundary[0].length;
         joined = boundary.groups?.joiner !== undefined;
         separated = boundary.groups?.separator !== undefined;
+        comma = boundary.groups?.comma !== undefined;
     }
-    segments.push({ start, end: masked.length, joined, separated });
+    segments.push({ start, end: masked.length, joined, separated, comma });
     return segments;
 }
 
@@ -227,7 +234,7 @@ type Governed = { start: number; end: number; holds: boolean; stops: boolean };
  * may continue it, which only an opening that governed a measured word or a reader's clause allows,
  * so "without making it harsh and the drums louder" continues nothing.
  */
-type Chain = { start: number; holds: boolean; stops: boolean; continuable: boolean };
+type Chain = { start: number; holds: boolean; stops: boolean; continuable: boolean; unmeasuredList?: boolean };
 
 type ChainStep = { chain: Chain; governed: Governed };
 
@@ -278,6 +285,37 @@ function overlapsConsumed(governed: Governed, consumed: readonly ConsumedSpan[])
     return consumed.some((span) => span.start < governed.end && governed.start < span.end);
 }
 
+function unmeasuredListStep(segment: Segment, chain: Chain | null, text: string, end: number): ChainStep | null {
+    if (chain?.unmeasuredList !== true || chain.continuable || !(segment.joined || segment.comma)) {
+        return null;
+    }
+    if (UNMEASURED_LIST_ITEM.test(text)) {
+        return { chain, governed: { start: segment.start, end, holds: false, stops: false } };
+    }
+    if (MEASURED_LIST_ITEM.test(text)) {
+        return {
+            chain: { ...chain, continuable: true, unmeasuredList: false },
+            governed: { start: segment.start, end, holds: false, stops: false },
+        };
+    }
+    return null;
+}
+
+function continuedStep(segment: Segment, chain: Chain | null, text: string, end: number): ChainStep | null {
+    if (chain?.continuable === true && segment.joined && continuesChain(text)) {
+        return { chain, governed: { start: segment.start, end, holds: chain.holds, stops: chain.stops } };
+    }
+    const listStep = unmeasuredListStep(segment, chain, text, end);
+    if (listStep !== null) {
+        return listStep;
+    }
+    if (chain !== null && !chain.continuable && (segment.separated || segment.joined) && DANGLING_REST.test(text)) {
+        const governed = { start: segment.start, end, holds: false, stops: false };
+        return { chain: { ...chain, holds: false, stops: false, continuable: true }, governed };
+    }
+    return null;
+}
+
 /**
  * A joined segment may continue an open chain, and a separated or joined one the rest of a protection
  * that governed nothing before the separator or joiner ("keep Keys & from getting wider"); any other
@@ -286,12 +324,9 @@ function overlapsConsumed(governed: Governed, consumed: readonly ConsumedSpan[])
 function chainStep(segment: Segment, chain: Chain | null, request: NetRequest): ChainStep | null {
     const text = request.masked.slice(segment.start, segment.end);
     const end = segment.start + governedEnd(text, 0);
-    if (chain?.continuable === true && segment.joined && continuesChain(text)) {
-        return { chain, governed: { start: segment.start, end, holds: chain.holds, stops: chain.stops } };
-    }
-    if (chain !== null && !chain.continuable && (segment.separated || segment.joined) && DANGLING_REST.test(text)) {
-        const governed = { start: segment.start, end, holds: false, stops: false };
-        return { chain: { ...chain, holds: false, stops: false, continuable: true }, governed };
+    const continued = continuedStep(segment, chain, text, end);
+    if (continued !== null) {
+        return continued;
     }
     const governed = readProtection(segment, request.masked.slice(0, segment.end), request.protective);
     if (governed === null) {
@@ -299,7 +334,12 @@ function chainStep(segment: Segment, chain: Chain | null, request: NetRequest): 
     }
     const continuable =
         governedWords(request.masked, governed).length > 0 || overlapsConsumed(governed, request.consumed);
-    return { chain: { start: segment.start, holds: governed.holds, stops: governed.stops, continuable }, governed };
+    const unmeasuredList =
+        !governed.holds && !governed.stops && UNMEASURED_LIST_END.test(text.slice(0, end - segment.start));
+    return {
+        chain: { start: segment.start, holds: governed.holds, stops: governed.stops, continuable, unmeasuredList },
+        governed,
+    };
 }
 
 function isConsumed(index: number, consumed: readonly ConsumedSpan[]): boolean {

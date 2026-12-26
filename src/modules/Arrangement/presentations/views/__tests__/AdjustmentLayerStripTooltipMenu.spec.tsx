@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LONG_PRESS_MS } from '#/components/daw/useLongPress';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 
 import { adjustmentLayerStore } from '../../../stores/adjustmentLayer';
 import { AdjustmentLayerStrip } from '../AdjustmentLayerStrip';

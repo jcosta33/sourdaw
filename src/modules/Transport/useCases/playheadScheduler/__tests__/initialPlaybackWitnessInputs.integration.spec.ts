@@ -38,14 +38,11 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultMidiStoreState, midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
-import {
-    defaultTransportState,
-    tempoMapStore,
-    timeSignatureMapStore,
-    transportStore,
-} from '#/modules/Transport/stores';
 
 import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
+import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
+import { defaultTransportState, transportStore } from '../../../stores/transportStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 import { schedulerTimingDiagnostics } from '../../playheadScheduler/schedulerTimingDiagnostics';

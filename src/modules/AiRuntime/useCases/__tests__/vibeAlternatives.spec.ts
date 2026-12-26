@@ -42,6 +42,7 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { toggleChat } from '../aiPanelActions/toggleChat';
 import { agentRunCancellation } from '../cancelAgentRun';
+import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { chooseVibeBriefReading } from '../chooseVibeBriefReading';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { executeBriefCompile } from '../executeBriefCompile';
@@ -1069,6 +1070,29 @@ describe('choosing one reading of the brief card', () => {
         const lines = cardContent(rePreviewed).split('\n');
         const start = lines.indexOf(recorded[0] ?? '');
         expect(lines.slice(start, start + recorded.length)).toEqual(recorded);
+    });
+
+    it('preserves an unmatched quality notice on the readings card, chosen reading card, and final summary', async () => {
+        const { card } = await ask(mixIntentWith(THREE_READINGS), 'make it louder and warmer or darker');
+        expect(card.approvalSnapshot.briefReadings?.unmatchedQualities).toEqual(['louder']);
+        expect(cardContent(card)).toContain('No recipe for "louder": nothing was planned for it.');
+
+        await chooseVibeBriefReading({ confirmationId: card.id, readingId: readingIdOf(card, 'Darker top end') });
+        const replacement = requireOnlyProposedCard();
+        expect(cardContent(replacement)).toContain('No recipe for "louder": nothing was planned for it.');
+
+        await expect(confirmPendingChatActions({ confirmationId: replacement.id })).resolves.toEqual({
+            status: 'executed',
+        });
+        const firstBatch = requireOnlyProposedCard();
+        await expect(cancelPendingChatActions({ confirmationId: firstBatch.id })).resolves.toEqual({
+            status: 'cancelled',
+        });
+
+        const summary = (chatStore.value?.messages ?? []).findLast((message) =>
+            message.content.startsWith('The vibe run ')
+        )?.content;
+        expect(summary).toContain('No recipe for "louder": nothing was planned for it.');
     });
 
     it('applies nothing: the brief, devices, undo history and revision are as they were', async () => {

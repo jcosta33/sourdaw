@@ -14,8 +14,8 @@ function useMeter(changes: { id: string; beat: number; numerator: number; denomi
 }
 
 afterEach(() => {
-    transportStore.set(previousTransport!);
-    timeSignatureMapStore.set(previousMeterMap!);
+    transportStore.set(previousTransport);
+    timeSignatureMapStore.set(previousMeterMap);
 });
 
 const strongBeats = (lines: ReturnType<typeof getTimelineGridLines>) =>

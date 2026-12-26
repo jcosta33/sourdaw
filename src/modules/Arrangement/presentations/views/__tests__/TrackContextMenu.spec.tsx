@@ -41,11 +41,12 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { takeLaneStore, trackStore, type Track } from '../../../stores';
-import { getArrangementHandlers } from '../../../useCases';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
 import { addClip } from '../../../useCases/clip/addClip';
 import { bounceTrack } from '../../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../../useCases/freezeBounce/cancelFreezeTrack';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { getTrackStoreState } from '../../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../../useCases/importMidiFile';
@@ -59,6 +60,7 @@ import { useTracks } from '../../hooks/useTracks';
 import { TrackContextMenu } from '../TrackContextMenu';
 
 import type { actionHistoryStore } from '#/modules/CrdtDocument/stores';
+import type { Track } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

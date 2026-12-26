@@ -95,8 +95,8 @@ const nameToken = (): string => {
     const context = document.createElement('canvas').getContext('2d')!;
     let nameColour = '';
     const textSpy = vi.spyOn(context, 'fillText').mockImplementation((text) => {
-        if (text === 'Verse') {
-            nameColour = String(context.fillStyle);
+        if (text === 'Verse' && typeof context.fillStyle === 'string') {
+            nameColour = context.fillStyle;
         }
     });
     const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);

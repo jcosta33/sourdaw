@@ -80,6 +80,7 @@ export type TrackStripsPorts = Readonly<{
     deviceCollaborators: EngineDeviceCollaborators;
     readTransportBuffer: () => SharedArrayBuffer | null;
     getAdjustmentBusForTrack: (trackId: string) => AudioNode | null;
+    onTrackStripRemoved?: (trackId: string) => void;
 }>;
 
 type StripState = TrackStripsPorts &
@@ -205,6 +206,7 @@ function removeTrackStripFromGraph(
     if (trackNodes.get(trackId) === node) {
         trackNodes.delete(trackId);
     }
+    state.onTrackStripRemoved?.(trackId);
     hooks.onRetire?.();
     hooks.markChanged();
     if (teardown === 'track-removed') {

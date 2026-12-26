@@ -79,6 +79,15 @@ describe('ChordTrackControls', () => {
         expect(getOptionsKey(false)).not.toHaveClass('daw-lamp-line');
     });
 
+    it.each([
+        ['draws the following dot while the picker is closed', false, 1],
+        ['draws no following dot while the picker keeps the key shown', true, 0],
+    ])('%s', (_name, showAddMenu, dots) => {
+        const { container } = render(controls(0, true, vi.fn(), showAddMenu));
+
+        expect(container.querySelectorAll('span.rounded-full[aria-hidden="true"]')).toHaveLength(dots);
+    });
+
     it('keeps the focus out of an open picker when the options menu closes by Escape', async () => {
         render(controls(0, false, vi.fn(), true));
         openOptions();

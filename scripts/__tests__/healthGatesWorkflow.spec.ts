@@ -529,6 +529,42 @@ function loadWorkflow(fileName: string): { document: ReturnType<typeof parseDocu
     return { document, parsed: asRecord(document.toJS(), fileName) };
 }
 
+function loadCompositeActions(rootDir: string): Record<string, UnknownRecord> {
+    const actionsDir = join(rootDir, '.github/actions');
+    const actions: Record<string, UnknownRecord> = {};
+    const visit = (dir: string, prefix: string): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+            const fullPath = join(dir, entry.name);
+            const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+            if (entry.isDirectory()) {
+                if (entry.name === 'node_modules') {
+                    continue;
+                }
+                visit(fullPath, relPath);
+                continue;
+            }
+            if (!entry.isFile() || (entry.name !== 'action.yml' && entry.name !== 'action.yaml')) {
+                continue;
+            }
+            const label = `.github/actions/${relPath}`;
+            const document = parseDocument(readFileSync(fullPath, 'utf8'));
+            if (document.errors.length > 0) {
+                throw new Error(
+                    `${label} is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`
+                );
+            }
+            actions[relPath] = asRecord(document.toJS(), label);
+        }
+    };
+    visit(actionsDir, '');
+    if (!Object.hasOwn(actions, 'setup-pnpm/action.yml')) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must exist');
+    }
+    return actions;
+}
+
+const compositeActions = loadCompositeActions(repositoryRoot);
+
 const isolationScriptSource = readFileSync(join(repositoryRoot, DEPLOY_WEB_ISOLATION_SCRIPT), 'utf8');
 
 const { document: workflowDocument, parsed: workflow } = loadWorkflow('health-gates.yml');
@@ -615,8 +651,27 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
-    if (checkout['fetch-depth'] !== 0 || checkout['persist-credentials'] !== false) {
-        throw new Error('required scope must read complete history without persisted credentials');
+    if (checkout['fetch-depth'] !== 2 || checkout['persist-credentials'] !== false) {
+        throw new Error('required scope must bootstrap depth-2 checkout without persisted credentials');
+    }
+    const fetchHistory = stepNamed(scope, 'Fetch planning history');
+    const fetchHistoryRun = typeof fetchHistory.run === 'string' ? fetchHistory.run : '';
+    const fetchHistoryEnv = recordAt(fetchHistory, 'env');
+    if (
+        fetchHistory.if !== undefined ||
+        fetchHistory['continue-on-error'] !== undefined ||
+        fetchHistory['timeout-minutes'] !== 4 ||
+        fetchHistoryEnv.BASE_SHA !== '${{ github.event.pull_request.base.sha }}' ||
+        fetchHistoryEnv.HEAD_SHA !== '${{ github.event.pull_request.head.sha }}' ||
+        !fetchHistoryRun.includes('http.lowSpeedLimit=1000') ||
+        !fetchHistoryRun.includes('http.lowSpeedTime=60') ||
+        !fetchHistoryRun.includes('--no-tags') ||
+        !fetchHistoryRun.includes('--no-recurse-submodules') ||
+        !fetchHistoryRun.includes('merge-base')
+    ) {
+        throw new Error(
+            'required scope must block on bounded planning-history fetch using immutable revisions and ancestry checks'
+        );
     }
     if (stepNamed(scope, 'Enable Corepack').run !== 'corepack enable') {
         throw new Error('required scope must enable the pinned package manager');
@@ -638,6 +693,8 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     }
     const steps = scope.steps;
     const setupOrder = [
+        'Checkout',
+        'Fetch planning history',
         'Enable Corepack',
         'Set up pnpm',
         'Set up Node',
@@ -651,6 +708,10 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const indexes = setupOrder.map((name) =>
         steps.findIndex((step: unknown) => asRecord(step, 'scope step').name === name)
     );
+    const [checkoutIndex, fetchHistoryIndex] = indexes;
+    if (checkoutIndex === undefined || fetchHistoryIndex === undefined || fetchHistoryIndex !== checkoutIndex + 1) {
+        throw new Error('required scope must fetch planning history immediately after Checkout');
+    }
     let previous = -1;
     for (const index of indexes) {
         if (index <= previous) {
@@ -1435,6 +1496,9 @@ function assertScopeTimeBudgets(candidate: UnknownRecord): void {
     const checkoutStep = stepNamed(scopeJob, 'Checkout');
     if (stepTimeoutMinutes(scopeJob, 'Checkout') < 5) {
         throw new Error('scope checkout must declare timeout-minutes >= 5');
+    }
+    if (stepTimeoutMinutes(scopeJob, 'Fetch planning history') > 4) {
+        throw new Error('Fetch planning history timeout-minutes must be <= 4');
     }
     const env = recordAt(checkoutStep, 'env');
     if (env.GIT_HTTP_LOW_SPEED_LIMIT !== '1000' || env.GIT_HTTP_LOW_SPEED_TIME !== '60') {
@@ -2415,6 +2479,7 @@ type WorkflowSet = {
     hostedWasm: UnknownRecord;
     desktopPackageSmoke: UnknownRecord;
     ledgerMeasurement: UnknownRecord;
+    compositeActions: Record<string, UnknownRecord>;
 };
 
 function workflowSet(): WorkflowSet {
@@ -2429,6 +2494,7 @@ function workflowSet(): WorkflowSet {
         hostedWasm,
         desktopPackageSmoke,
         ledgerMeasurement,
+        compositeActions,
     };
 }
 
@@ -2445,6 +2511,12 @@ function cloneWorkflows(label: string): WorkflowSet {
         hostedWasm: asRecord(clone.hostedWasm, `${label} hosted WASM`),
         desktopPackageSmoke: asRecord(clone.desktopPackageSmoke, `${label} desktop package smoke`),
         ledgerMeasurement: asRecord(clone.ledgerMeasurement, `${label} ledger measurement`),
+        compositeActions: Object.fromEntries(
+            Object.entries(clone.compositeActions).map(([name, action]) => [
+                name,
+                asRecord(action, `${label} composite action ${name}`),
+            ])
+        ),
     };
 }
 
@@ -2547,6 +2619,43 @@ function assertNoContinueOnError(set: WorkflowSet): void {
                     throw new Error(`${label} must not continue on error`);
                 }
             }
+        }
+    }
+    const setupPnpmAction = set.compositeActions['setup-pnpm/action.yml'];
+    if (setupPnpmAction === undefined) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must exist in compositeActions');
+    }
+    const setupPnpmRuns = asRecord(setupPnpmAction.runs, '.github/actions/setup-pnpm/action.yml runs');
+    if (
+        setupPnpmRuns.using !== 'composite' ||
+        !Array.isArray(setupPnpmRuns.steps) ||
+        setupPnpmRuns.steps.length === 0
+    ) {
+        throw new Error('.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps');
+    }
+    for (const [key, candidate] of Object.entries(set.compositeActions)) {
+        const actionLabel = `.github/actions/${key}`;
+        const runs = asRecord(candidate.runs, `${actionLabel} runs`);
+        if (key !== 'setup-pnpm/action.yml' && runs.using !== 'composite' && runs.steps === undefined) {
+            continue;
+        }
+        if (!Array.isArray(runs.steps)) {
+            throw new TypeError(`${actionLabel} must define a steps array`);
+        }
+        for (const [index, stepValue] of runs.steps.entries()) {
+            const step = asRecord(stepValue, `${actionLabel} step ${index}`);
+            if (step['continue-on-error'] === undefined) {
+                continue;
+            }
+            let stepName = '<unnamed>';
+            if (typeof step.name === 'string') {
+                stepName = step.name;
+            } else if (typeof step.id === 'string') {
+                stepName = step.id;
+            } else if (typeof step.uses === 'string') {
+                stepName = step.uses;
+            }
+            throw new Error(`${actionLabel} step ${index} (${stepName}) must not continue on error`);
         }
     }
 }
@@ -5131,6 +5240,26 @@ describe('health gates workflow contract', () => {
             1
         );
         expect(() => assertRequiredScopePlan(missing)).toThrow();
+
+        for (const depth of [0, 1]) {
+            const badDepth = asRecord(structuredClone(workflow), 'bad depth');
+            recordAt(stepNamed(jobAt(badDepth, 'scope'), 'Checkout'), 'with')['fetch-depth'] = depth;
+            expect(() => assertRequiredScopePlan(badDepth)).toThrow(
+                'required scope must bootstrap depth-2 checkout without persisted credentials'
+            );
+        }
+        const softenedFetch = asRecord(structuredClone(workflow), 'softened fetch');
+        stepNamed(jobAt(softenedFetch, 'scope'), 'Fetch planning history')['continue-on-error'] = true;
+        expect(() => assertRequiredScopePlan(softenedFetch)).toThrow(
+            'required scope must block on bounded planning-history fetch'
+        );
+        const missingFetch = asRecord(structuredClone(workflow), 'missing fetch');
+        const fetchSteps = arrayAt(jobAt(missingFetch, 'scope'), 'steps');
+        fetchSteps.splice(
+            fetchSteps.findIndex((step) => asRecord(step, 'step').name === 'Fetch planning history'),
+            1
+        );
+        expect(() => assertRequiredScopePlan(missingFetch)).toThrow();
     });
 
     it('keeps the required scope and full nightly train separate', () => {
@@ -7028,8 +7157,15 @@ describe('health gates workflow contract', () => {
             'Check changed files early timeout-minutes must be <= 2'
         );
 
+        const slowFetchHistory = structuredClone(health);
+        stepNamed(jobAt(slowFetchHistory, 'scope'), 'Fetch planning history')['timeout-minutes'] = 5;
+        jobAt(slowFetchHistory, 'scope')['timeout-minutes'] = 37;
+        expect(() => assertScopeTimeBudgets(slowFetchHistory)).toThrow(
+            'Fetch planning history timeout-minutes must be <= 4'
+        );
+
         const tightScopeJob = structuredClone(health);
-        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 27;
+        jobAt(tightScopeJob, 'scope')['timeout-minutes'] = 31;
         expect(() => assertScopeTimeBudgets(tightScopeJob)).toThrow(
             'scope job must include >= 4 minutes of runner/cleanup headroom above step budgets'
         );
@@ -7266,6 +7402,86 @@ describe('health gates workflow contract', () => {
         expect(() => assertNoHealthGateJobPermissions(widenedValidation.health)).toThrow(
             'the validation job must inherit read-only workflow permissions'
         );
+    });
+
+    it('sweeps every local composite action step for continue-on-error', () => {
+        expect(() => assertNoContinueOnError(workflowSet())).not.toThrow();
+
+        const setupPnpmStepAt = (set: WorkflowSet, index: number): UnknownRecord => {
+            const action = recordAt(set.compositeActions, 'setup-pnpm/action.yml');
+            const steps = arrayAt(asRecord(action.runs, 'setup-pnpm runs'), 'steps');
+            return asRecord(steps[index], `setup-pnpm step ${index}`);
+        };
+
+        for (const [index, expectedName] of [
+            [0, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'],
+            [1, '<unnamed>'],
+            [2, 'install'],
+        ] as const) {
+            const softened = cloneWorkflows(`softened setup-pnpm step ${index}`);
+            setupPnpmStepAt(softened, index)['continue-on-error'] = true;
+            expect(() => assertNoContinueOnError(softened)).toThrow(
+                `.github/actions/setup-pnpm/action.yml step ${index} (${expectedName}) must not continue on error`
+            );
+        }
+
+        const explicitFalse = cloneWorkflows('setup-pnpm step with continue-on-error: false');
+        setupPnpmStepAt(explicitFalse, 2)['continue-on-error'] = false;
+        expect(() => assertNoContinueOnError(explicitFalse)).toThrow(
+            '.github/actions/setup-pnpm/action.yml step 2 (install) must not continue on error'
+        );
+
+        const cachedSetupNode = cloneWorkflows('setup-pnpm setup-node with cache and continue-on-error');
+        const setupNodeStep = setupPnpmStepAt(cachedSetupNode, 0);
+        recordAt(setupNodeStep, 'with').cache = 'pnpm';
+        setupNodeStep['continue-on-error'] = true;
+        expect(() => assertNoContinueOnError(cachedSetupNode)).toThrow(
+            '.github/actions/setup-pnpm/action.yml step 0 (actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1) must not continue on error'
+        );
+
+        const softenedGuestArchive = cloneWorkflows('softened guest-kernel-archives step');
+        const guestAction = recordAt(softenedGuestArchive.compositeActions, 'guest-kernel-archives/action.yml');
+        const guestSteps = arrayAt(asRecord(guestAction.runs, 'guest-kernel-archives runs'), 'steps');
+        asRecord(guestSteps[0], 'guest-kernel-archives step 0')['continue-on-error'] = true;
+        expect(() => assertNoContinueOnError(softenedGuestArchive)).toThrow(
+            '.github/actions/guest-kernel-archives/action.yml step 0 (Resolve the guest archive identity) must not continue on error'
+        );
+
+        const missingSetupPnpm = cloneWorkflows('missing setup-pnpm composite action');
+        delete missingSetupPnpm.compositeActions['setup-pnpm/action.yml'];
+        expect(() => assertNoContinueOnError(missingSetupPnpm)).toThrow(
+            '.github/actions/setup-pnpm/action.yml must exist in compositeActions'
+        );
+
+        const nonCompositeSetupPnpm = cloneWorkflows('non-composite setup-pnpm action');
+        const nonCompositeAction = recordAt(nonCompositeSetupPnpm.compositeActions, 'setup-pnpm/action.yml');
+        asRecord(nonCompositeAction.runs, 'setup-pnpm runs').using = 'node20';
+        expect(() => assertNoContinueOnError(nonCompositeSetupPnpm)).toThrow(
+            '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
+        );
+
+        const tempRoot = mkdtempSync(join(tmpdir(), 'sourdaw-composite-actions-'));
+        try {
+            mkdirSync(join(tempRoot, '.github/actions/setup-pnpm'), { recursive: true });
+            mkdirSync(join(tempRoot, '.github/actions/nested/sub'), { recursive: true });
+            writeFileSync(
+                join(tempRoot, '.github/actions/setup-pnpm/action.yml'),
+                'runs:\n  using: composite\n  steps:\n    - run: echo ok\n'
+            );
+            writeFileSync(
+                join(tempRoot, '.github/actions/nested/sub/action.yaml'),
+                'runs:\n  using: composite\n  steps:\n    - name: Softened\n      continue-on-error: true\n      run: echo bad\n'
+            );
+            const loaded = loadCompositeActions(tempRoot);
+            expect(Object.keys(loaded)).toEqual(['nested/sub/action.yaml', 'setup-pnpm/action.yml']);
+            const withNested = cloneWorkflows('nested action.yaml');
+            withNested.compositeActions = loaded;
+            expect(() => assertNoContinueOnError(withNested)).toThrow(
+                '.github/actions/nested/sub/action.yaml step 0 (Softened) must not continue on error'
+            );
+        } finally {
+            rmSync(tempRoot, { recursive: true, force: true });
+        }
     });
 
     it('requires exact-head native sensitivity after the warm baseline and preserves failed evidence', () => {
@@ -7695,7 +7911,10 @@ describe('health gates workflow contract', () => {
             /\.ya?ml$/.test(file)
         )) {
             const candidate = loadWorkflow(file).parsed;
-            callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
+            callers += assertVerifiedPnpmCallers(
+                candidate,
+                file === 'wasm-artifacts.yml' || file === 'quantum-measurements.yml'
+            );
         }
         expect(callers).toBe(25);
 
@@ -7714,6 +7933,16 @@ describe('health gates workflow contract', () => {
         const sourceAction = structuredClone(hostedWasm);
         stepNamed(jobAt(sourceAction, 'build-artifacts'), PNPM_SETUP_STEP).uses = './source/.github/actions/setup-pnpm';
         expect(() => assertVerifiedPnpmCallers(sourceAction, true)).toThrow('verified pnpm acquisition');
+
+        for (const uses of ['./.github/actions/setup-pnpm', './source/.github/actions/setup-pnpm']) {
+            const mutatedMeasurement = structuredClone(hostedQuantumMeasurement);
+            stepNamed(jobAt(mutatedMeasurement, 'measure'), PNPM_SETUP_STEP).uses = uses;
+            expect(() => assertVerifiedPnpmCallers(mutatedMeasurement, true)).toThrow('verified pnpm acquisition');
+        }
+        const controlManifest = structuredClone(hostedQuantumMeasurement);
+        recordAt(stepNamed(jobAt(controlManifest, 'measure'), PNPM_SETUP_STEP), 'with').package_json_file =
+            'control/package.json';
+        expect(() => assertVerifiedPnpmCallers(controlManifest, true)).toThrow('must select the source pnpm manifest');
     });
 
     it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly job', () => {

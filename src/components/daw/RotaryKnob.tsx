@@ -550,7 +550,8 @@ export const RotaryKnob = ({
                     <div
                         className="absolute top-0 left-1/2 -translate-x-1/2 bg-cap-pointer forced-colors:bg-[CanvasText]"
                         style={{
-                            width: px >= 72 ? 3 : 1.5,
+                            // The browser rounds a fraction of a pixel up or down with the knob's position, so 1.5 would show unequal pointers.
+                            width: px >= 72 ? 3 : 2,
                             height: px >= 72 ? '25%' : '34%',
                         }}
                     />

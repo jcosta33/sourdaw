@@ -6,7 +6,11 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
-import { getMasterAnalyser, getTrackAnalyser, getAudioSampleRate } from '#/modules/AudioEngine/useCases';
+import {
+    getMasterSpectrumAnalyser,
+    getTrackSpectrumAnalyser,
+    getAudioSampleRate,
+} from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
@@ -24,6 +28,8 @@ type SpectrumAnalyzerProps = {
 const FREQ_GRID_MARKS = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 const FREQ_LABEL_MARKS = [100, 1000, 10000];
 const DB_MARKS = [-72, METER_FLOOR_DB, -48, -36, -24, -12, 0];
+const MIN_DISPLAY_HZ = 20;
+const MAX_DISPLAY_HZ = 22_000;
 
 /** Height of one 11px label line: dB labels are centred on their line and kept this far apart. */
 const LABEL_LINE_PX = 11;
@@ -93,28 +99,74 @@ const drawLabels = (ctx: Canvas2D, plot: ScreenPlot, maxFreq: number): void => {
     ctx.textAlign = 'left';
 };
 
+const clampSpectrumDb = (rawDb: number): number => {
+    if (Number.isNaN(rawDb)) {
+        return -80;
+    }
+    return Math.max(-80, rawDb);
+};
+
+/**
+ * Anchors the left edge at 20 Hz only when two non-DC bins straddle it;
+ * never extrapolates from DC bin 0 on coarser FFTs.
+ */
+const interpolateMinDisplayDb = (bins: Float32Array<ArrayBuffer>, hzPerBin: number): number | null => {
+    const lowBin = Math.floor(MIN_DISPLAY_HZ / hzPerBin);
+    if (lowBin < 1 || lowBin + 1 >= bins.length || lowBin * hzPerBin >= MIN_DISPLAY_HZ) {
+        return null;
+    }
+    const low = bins[lowBin];
+    const high = bins[lowBin + 1];
+    if (low === undefined || high === undefined) {
+        return null;
+    }
+    const lowDb = clampSpectrumDb(low);
+    const highDb = clampSpectrumDb(high);
+    const fraction = (MIN_DISPLAY_HZ - lowBin * hzPerBin) / hzPerBin;
+    return lowDb + fraction * (highDb - lowDb);
+};
+
 /** Builds the tilted spectrum path once and strokes it wide then sharp. */
 const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceColor: string): void => {
-    const fftSize = spectrum.bins.length;
+    const binCount = spectrum.bins.length;
+    if (binCount <= 1 || !Number.isFinite(spectrum.sampleRate) || spectrum.sampleRate <= 0) {
+        return;
+    }
 
-    ctx.beginPath();
-    for (let index = 1; index < fftSize; index++) {
-        const freq = (index / fftSize) * (spectrum.sampleRate / 2);
-        if (freq < 20 || freq > 22000) {
-            continue;
-        }
+    const hzPerBin = spectrum.sampleRate / 2 / binCount;
+    let started = false;
 
+    const plotPoint = (freq: number, rawDb: number): void => {
         const x = freqToLogX(freq, plot.width, spectrum.maxFreq);
-        const db = Math.max(-80, spectrum.bins[index]!);
+        const db = clampSpectrumDb(rawDb);
         // Perceptual tilt: +3dB/octave above 1kHz
         const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
         const y = dbToY(tiltedDb, plot.plotHeight);
 
-        if (index === 1) {
+        if (!started) {
             ctx.moveTo(x, y);
+            started = true;
         } else {
             ctx.lineTo(x, y);
         }
+    };
+
+    ctx.beginPath();
+    const startDb = interpolateMinDisplayDb(spectrum.bins, hzPerBin);
+    if (startDb !== null) {
+        plotPoint(MIN_DISPLAY_HZ, startDb);
+    }
+
+    for (let index = 1; index < binCount; index++) {
+        const freq = index * hzPerBin;
+        if (freq < MIN_DISPLAY_HZ || freq > MAX_DISPLAY_HZ) {
+            continue;
+        }
+        const value = spectrum.bins[index];
+        if (value === undefined) {
+            continue;
+        }
+        plotPoint(freq, value);
     }
 
     ctx.strokeStyle = traceColor;
@@ -153,7 +205,10 @@ export const SpectrumAnalyzer = ({
         let rafId = 0;
 
         const draw = (): void => {
-            const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
+            let analyser = getMasterSpectrumAnalyser();
+            if (trackId) {
+                analyser = getTrackSpectrumAnalyser(trackId) ?? analyser;
+            }
 
             const fftSize = analyser.frequencyBinCount;
             if (spectrum.bins.length !== fftSize) {

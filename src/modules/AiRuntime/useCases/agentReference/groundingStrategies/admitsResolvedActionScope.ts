@@ -4,6 +4,7 @@ import { answersCoordinatedTargets } from './answersCoordinatedTargets';
 import { canonicalJson } from './canonicalJson';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 import { refusesExpandedLevelCall } from './refusesExpandedLevelCall';
+import { refusesUnansweredDecibelTrackLevel } from './refusesUnansweredDecibelTrackLevel';
 
 type ClauseSpan = PromptClause & {
     end: number;
@@ -56,6 +57,7 @@ function callsShareLevelArguments(calls: readonly Readonly<Record<string, unknow
  * states another change.
  */
 export function admitsResolvedActionScope(input: {
+    actionName: string;
     appliesOneScopeToExpansion: boolean;
     assertedArguments: Readonly<Record<string, unknown>>;
     calls: readonly Readonly<Record<string, unknown>>[];
@@ -89,6 +91,20 @@ export function admitsResolvedActionScope(input: {
         input.decibelLevelForms.length > 0 &&
         input.calls.length > 1 &&
         !callsShareLevelArguments(input.calls)
+    ) {
+        return false;
+    }
+    if (
+        refusesUnansweredDecibelTrackLevel({
+            actionName: input.actionName,
+            calls: input.calls,
+            clauses: input.clauses,
+            context: input.context,
+            decibelLevelForms: input.decibelLevelForms,
+            prompt: input.prompt,
+            scope: input.selectedScope,
+            targetRules: input.targetRules,
+        })
     ) {
         return false;
     }

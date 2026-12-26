@@ -98,12 +98,17 @@ describe('Switch', () => {
     });
 
     it('keeps the bulb lit, and on apart from off, while it cannot be used', () => {
-        const { track, cap } = drawn(true);
-        const off = render(<Switch checked={false} onCheckedChange={vi.fn()} aria-label="Loop" disabled />);
-        const offTrack = off.getByRole('switch', { name: 'Loop' });
+        render(
+            <>
+                <Switch checked onCheckedChange={vi.fn()} aria-label="Snap" disabled />
+                <Switch checked={false} onCheckedChange={vi.fn()} aria-label="Loop" disabled />
+            </>
+        );
+        const onTrack = screen.getByRole('switch', { name: 'Snap' });
+        const offTrack = screen.getByRole('switch', { name: 'Loop' });
 
-        expect(track).toHaveClass('before:daw-bulb');
-        expect(cap).toHaveClass('translate-x-4');
+        expect(onTrack).toHaveClass('before:daw-bulb');
+        expect(onTrack.firstElementChild).toHaveClass('translate-x-4');
         expect(offTrack).not.toHaveClass('before:daw-bulb');
         expect(offTrack.firstElementChild).not.toHaveClass('translate-x-4');
     });

@@ -236,6 +236,8 @@ struct OpenedEditor {
     /// Whether the user may drag this window's edges. Unknowable before the
     /// open: both formats answer it through a view that does not exist yet.
     can_resize: bool,
+    /// Optional aspect ratio (`width / height`) to preserve while resizing.
+    aspect_ratio: Option<f64>,
 }
 
 /// How long an editor call waits on the RT seam once it holds the control gate,
@@ -581,6 +583,7 @@ async fn open_editor_in_new_window(
     let OpenedEditor {
         size: (width, height),
         can_resize,
+        aspect_ratio,
     } = match gui_size_result {
         Ok(opened) => opened,
         Err(error) => {
@@ -607,6 +610,7 @@ async fn open_editor_in_new_window(
                 // Before the window is shown, so a fixed-size editor never
                 // appears with edges the user can drag and the plugin refuses.
                 plugin_window.set_resizable(can_resize);
+                plugin_window.set_aspect_ratio(aspect_ratio);
                 plugin_window.set_size(width, height);
                 plugin_window.show_and_focus();
             },
@@ -687,6 +691,7 @@ fn open_editor_reporting_resizability(
     Ok(OpenedEditor {
         size,
         can_resize: plugin.editor_can_resize(),
+        aspect_ratio: plugin.editor_aspect_ratio(),
     })
 }
 
@@ -1870,6 +1875,11 @@ mod tests {
                 Some(editor_resizable),
                 "the window must be told the plugin's own answer"
             );
+            assert_eq!(
+                windows.editor_aspect_ratio(),
+                Some(None),
+                "the window must be told the plugin's aspect ratio answer on open"
+            );
         }
     }
 
@@ -1893,11 +1903,12 @@ mod tests {
     /// for every plugin.
     #[test]
     fn an_opened_editor_reports_the_plugins_own_resize_answer() {
-        for can_resize in [true, false] {
+        for (can_resize, aspect_ratio) in [(true, Some(16.0 / 9.0)), (true, None), (false, None)] {
             let mut plugin = RecordingPlugin {
                 opens: Some((640, 480)),
                 calls: Vec::new(),
                 can_resize,
+                aspect_ratio,
                 editor_window: None,
             };
 
@@ -1915,6 +1926,10 @@ mod tests {
             assert_eq!(
                 opened.can_resize, can_resize,
                 "the opened editor must report the plugin's own answer"
+            );
+            assert_eq!(
+                opened.aspect_ratio, aspect_ratio,
+                "the opened editor must report the plugin's own aspect ratio"
             );
         }
     }
@@ -1949,6 +1964,7 @@ mod tests {
             opens: Some((640, 480)),
             calls: Vec::new(),
             can_resize: false,
+            aspect_ratio: None,
             editor_window: None,
         };
 
@@ -2892,6 +2908,10 @@ mod tests {
             self.inner.set_resizable(resizable);
         }
 
+        fn set_aspect_ratio(&self, aspect_ratio: Option<f64>) {
+            self.inner.set_aspect_ratio(aspect_ratio);
+        }
+
         fn show_and_focus(&self) {
             self.inner.show_and_focus();
         }
@@ -3665,6 +3685,7 @@ mod tests {
         /// What this plugin answers when asked whether its editor accepts a
         /// host-chosen size.
         can_resize: bool,
+        aspect_ratio: Option<f64>,
         /// The window the open handed it, where its later asks are answered.
         editor_window: Option<SharedEditorWindow>,
     }
@@ -3676,6 +3697,10 @@ mod tests {
 
         fn editor_can_resize(&self) -> bool {
             self.can_resize
+        }
+
+        fn editor_aspect_ratio(&self) -> Option<f64> {
+            self.aspect_ratio
         }
 
         fn process(&mut self, _: &[&[f32]], _: &mut [&mut [f32]], _: usize) {}
@@ -3722,6 +3747,7 @@ mod tests {
             opens: None,
             calls: Vec::new(),
             can_resize: false,
+            aspect_ratio: None,
             editor_window: None,
         };
 
@@ -3743,6 +3769,7 @@ mod tests {
             opens: Some((640, 480)),
             calls: Vec::new(),
             can_resize: false,
+            aspect_ratio: None,
             editor_window: None,
         };
 

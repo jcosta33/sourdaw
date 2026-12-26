@@ -434,15 +434,15 @@ describe('createClipLabelTextureCache', () => {
         expect(handles.destroyedTextures).toEqual(['tex-2']);
     });
 
-    it('keys the cache so a different width and a text that starts with a digit cannot collide', () => {
+    it('keys the cache so digits cannot shift between dpr and width and collide', () => {
         install_offscreen_canvas_stub(() => ({ width: 1 }));
         const cache = makeCache();
 
-        // Concatenating dpr, width and text without a separator makes these two
-        // the same key: "1" + "23" + "foo" and "1" + "2" + "3foo". The second
-        // clip would then be served the first clip's raster.
+        // With the same ink and text, concatenating dpr and width without a
+        // separator makes these two the same key: "1" + "23" and "12" + "3".
+        // The second clip would then be served the first clip's raster.
         cache.acquire({ ...INK, text: 'foo', maxWidthCssPx: 23, dpr: 1 });
-        cache.acquire({ ...INK, text: '3foo', maxWidthCssPx: 2, dpr: 1 });
+        cache.acquire({ ...INK, text: 'foo', maxWidthCssPx: 3, dpr: 12 });
 
         expect(handles.device.createTexture).toHaveBeenCalledTimes(2);
         expect(new Set(handles.bindGroups).size).toBe(2);

@@ -58,16 +58,18 @@ function admits(
     prompt: string,
     calls: readonly Readonly<Record<string, unknown>>[],
     options?: {
+        actionName?: string;
         appliesOneScopeToExpansion?: boolean;
         continuationStarts?: readonly number[];
         decibelLevelForms?: readonly ('absolute-decibel' | 'relative-decibel')[];
         referenceSlots?: number;
+        scopeIndex?: number;
         targetRules?: readonly { argument: string }[];
     }
 ) {
     const maskedPrompt = maskProjectReferences(prompt, context);
     const clauses = getPromptClauses(prompt, maskedPrompt);
-    const scope = clauses[0];
+    const scope = clauses[options?.scopeIndex ?? 0];
     if (!scope) {
         throw new Error(`Expected at least one clause for "${prompt}"`);
     }
@@ -79,6 +81,7 @@ function admits(
         referenceSlots: options?.referenceSlots,
     };
     return admitsResolvedActionScope({
+        actionName: options?.actionName ?? 'setTrackGain',
         appliesOneScopeToExpansion: options?.appliesOneScopeToExpansion ?? true,
         assertedArguments: calls[0] ?? {},
         calls,
@@ -187,5 +190,23 @@ describe('admitsResolvedActionScope single-scope level uniformity', () => {
                 { continuationStarts: [33], referenceSlots: 2 }
             )
         ).toBe(false);
+    });
+
+    it('refuses a single-scope setTrackGain expansion that leaves a decibel track clause unanswered', () => {
+        expect(
+            admits('-3 dB on Drums then set the volume to 75% for Vocals', [{ trackId: vocals.id, gain: 0.75 }], {
+                scopeIndex: 1,
+            })
+        ).toBe(false);
+    });
+
+    it('does not refuse non-setTrackGain actions over an unanswered decibel track clause', () => {
+        expect(
+            admits('-3 dB on Drums then add send to Reverb on Vocals', [{ trackId: vocals.id, busId: reverb.id }], {
+                actionName: 'addSend',
+                scopeIndex: 1,
+                targetRules: [{ argument: 'trackId' }, { argument: 'busId' }],
+            })
+        ).toBe(true);
     });
 });

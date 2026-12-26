@@ -352,10 +352,11 @@ export function createClipLabelTextureCache({
 
             // Quantise the width so sub-pixel zoom jitter does not rasterise a
             // fresh texture on every frame of a drag. The delimiter matters:
-            // concatenating the parts raw makes dpr 1 / width 23 / "foo"
-            // and dpr 1 / width 2 / "3foo" the same key, which serves one clip
-            // the other's raster. NUL is the delimiter because it is the one
-            // character a clip name cannot smuggle past the name field.
+            // concatenating the parts raw makes dpr 1 / width 23 and
+            // dpr 12 / width 3 the same key for the same ink and text, which
+            // serves one clip the other's raster. NUL is the delimiter because
+            // it is the one character a clip name cannot smuggle past the name
+            // field.
             // The same whole width `fitClipLabel` cuts at.
             const quantisedWidth = wholeLabelWidth(maxWidthCssPx);
             const key = `${dpr}\u0000${quantisedWidth}\u0000${font}\u0000${fill}\u0000${text}`;

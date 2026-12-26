@@ -17,6 +17,7 @@ import { getProviderRouteView } from './getProviderRouteView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { OBJECTIVE_METRIC_LABELS, OBJECTIVE_METRIC_UNITS } from './objectiveMetricProjection';
 import { readConfirmationAdoptedRecipes } from './readConfirmationAdoptedRecipes';
+import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 import { readVibeBatchSkipAvailability } from './readVibeBatchSkipAvailability';
 import { readVibeBriefReadingAvailability } from './readVibeBriefReadingAvailability';
 import { validateAgentRiskApproval } from './validateAgentRiskApproval';
@@ -194,6 +195,14 @@ function toApprovalDestructiveChange(change: SemanticDestructiveChange): Approva
     };
 }
 
+function readRetiredApprovalActionRefusal(confirmation: PendingAppActionConfirmation): string | null {
+    return readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: confirmation.approvalSnapshot.actions,
+        commandBatch: confirmation.approvalSnapshot.commandBatch,
+    });
+}
+
 function getFreshness(confirmation: PendingAppActionConfirmation): ApprovalFreshness {
     const { agentApproval, commandBatch } = confirmation.approvalSnapshot;
     let currentRevision: string;
@@ -212,6 +221,18 @@ function getFreshness(confirmation: PendingAppActionConfirmation): ApprovalFresh
     if (confirmation.status !== 'proposed' || !commandBatch || !agentApproval) {
         return { status: 'settled', currentRevision };
     }
+    const retiredActionRefusal = readRetiredApprovalActionRefusal(confirmation);
+    if (retiredActionRefusal !== null) {
+        return { status: 'mismatched', reason: retiredActionRefusal, currentRevision };
+    }
+    return readValidatedFreshness(confirmation, commandBatch, agentApproval);
+}
+
+function readValidatedFreshness(
+    confirmation: PendingAppActionConfirmation,
+    commandBatch: NonNullable<ApprovalSnapshot['commandBatch']>,
+    agentApproval: NonNullable<ApprovalSnapshot['agentApproval']>
+): ApprovalFreshness {
     try {
         // Confirm validates against the same revision, so the card never disables a Confirm the
         // route would run, nor offers one it would refuse.
@@ -254,6 +275,10 @@ function getRePreviewAvailability(
 ): { available: boolean; reason: string | null } {
     if (confirmation.status !== 'proposed' || confirmation.supersededBy !== null) {
         return { available: false, reason: rePreviewRefusalReason(confirmation) };
+    }
+    const retiredActionRefusal = readRetiredApprovalActionRefusal(confirmation);
+    if (retiredActionRefusal !== null) {
+        return { available: false, reason: retiredActionRefusal };
     }
     if (!confirmation.approvalSnapshot.commandBatch) {
         return { available: false, reason: 'The confirmation has no approved command batch to re-preview.' };

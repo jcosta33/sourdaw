@@ -204,6 +204,9 @@ async function expectNothingPressedAbove(row: Locator, above: Locator): Promise<
 async function expectRenameFieldInside(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
     // The field replaces the name `row` was found by, so hold the row by its id while it is open.
     const id = await row.getAttribute('data-track-id');
+    if (id === null) {
+        throw new Error('the row carries no track id');
+    }
     const held = app.locator(`[data-track-id="${id}"]`);
     await row.getByText(trackName, { exact: true }).dblclick({ position: { x: 4, y: 4 } });
     const editor = app.getByRole('textbox', { name: `Rename track ${trackName}`, exact: true });
@@ -791,7 +794,7 @@ async function squeezeTrackList(page: Page, app: FrameLocator): Promise<void> {
         await page.setViewportSize({ width, height: 560 });
         await app
             .getByTestId('app-shell')
-            .evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+            .evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const shown = Number(await handle.getAttribute('aria-valuenow'));
         if (shown >= 124 && shown <= 133) {
             return;

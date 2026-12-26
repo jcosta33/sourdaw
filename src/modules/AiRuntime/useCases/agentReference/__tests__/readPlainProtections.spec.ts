@@ -124,10 +124,10 @@ describe('the plain list protect or preserve names', () => {
         expect(reading.unreadHeldClauses).toEqual([]);
     });
 
-    it('adds nothing for a list "unchanged" closes, beside the protection a closing word states', () => {
+    it('protects both tracks when a closed protect clause follows an open keep clause', () => {
         const reading = readExplicitProtections('keep the Drums and protect the Vocals unchanged', context);
 
-        expect(reading.protectedTrackIds).toEqual([drums.id]);
+        expect(reading.protectedTrackIds.toSorted()).toEqual([drums.id, vocals.id].toSorted());
     });
 
     it('leaves a control protection after another instruction as it reads', () => {

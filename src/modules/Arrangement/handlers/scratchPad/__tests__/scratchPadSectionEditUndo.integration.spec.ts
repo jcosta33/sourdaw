@@ -5,8 +5,6 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore, scratchPadStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -41,6 +39,11 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type ScratchPadSection } from '../../../models/ScratchPadSection';
+import { markerStore } from '../../../stores/markerStore';
+import { scratchPadStore } from '../../../stores/scratchPadStore';
+import { defaultTrackState } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();

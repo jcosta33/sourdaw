@@ -654,6 +654,8 @@ export type ProjectFreezeState = {
         bitDepth: number;
         channelCount: number;
         tailLengthSeconds: number;
+        /** Printed latency baked at the buffer's head, in seconds; absent on older freezes. */
+        printedLatencySeconds?: number;
         /**
          * Which set of freeze rules printed this buffer (`FREEZE_BAKE_VERSION`).
          * Absent means it predates the field. Declared here so a future
