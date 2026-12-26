@@ -25,6 +25,7 @@ import {
 } from '#/modules/Project/useCases';
 import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
+import { openAllProjectsDialog } from '../../useCases/dialogs/openAllProjectsDialog';
 import { openExportDialog } from '../../useCases/dialogs/openExportDialog';
 import { openPreferencesDialog } from '../../useCases/dialogs/openPreferencesDialog';
 import { nativeApplicationMenu } from '../../useCases/nativeApplicationMenu';
@@ -54,7 +55,7 @@ const allClipIds = (): string[] =>
 
 type OutgoingProjectChoice = Awaited<ReturnType<typeof saveProjectBeforeReplacement>>;
 
-const settleOutgoingProject = async (): Promise<OutgoingProjectChoice> => {
+const settleOutgoingProject = async (targetRecentKey?: string): Promise<OutgoingProjectChoice> => {
     // The shared guard asks whether to leave without saving after a failed
     // save or one that resolved with the project still dirty (issue #3694).
     // A clean save additionally stays while an identity transition is still
@@ -62,7 +63,9 @@ const settleOutgoingProject = async (): Promise<OutgoingProjectChoice> => {
     // mid-transition and only a successful save's receipt clears it, so a
     // pending flag after a clean save means a transition raced this save's
     // tail. Don't Save drops the open project whatever its save left behind.
-    const outgoingProject = await saveProjectBeforeReplacement();
+    const outgoingProject = await saveProjectBeforeReplacement(
+        targetRecentKey !== undefined ? { targetRecentKey } : undefined
+    );
     if (outgoingProject === 'save-closed-takes' && projectStore.value?.identityPersistencePending === true) {
         return 'stay';
     }
@@ -97,7 +100,7 @@ const openRecentProject = async (recentKey: string): Promise<void> => {
         return;
     }
     const isStillChosen = pendingProjectReplacements.capture();
-    const outgoingProject = await settleOutgoingProject();
+    const outgoingProject = await settleOutgoingProject(recentKey);
     if (outgoingProject !== 'stay' && isStillChosen()) {
         await loadRecentProject(recentKey, { outgoingProject, shouldProceed: isStillChosen });
     }
@@ -111,6 +114,30 @@ const createNewProject = async (): Promise<void> => {
         await newProject(undefined, { outgoingProject, shouldProceed: isStillChosen });
     }
 };
+
+const SIMPLE_MENU_ACTIONS = {
+    'project:open-all': openAllProjectsDialog,
+    'project:export-audio': openExportDialog,
+    'view:preferences': openPreferencesDialog,
+    'view:toggle-sidebar': toggleSidebar,
+    'view:toggle-mixer': toggleMixer,
+    'view:toggle-inspector': toggleInspector,
+    'view:toggle-track-list': toggleTrackList,
+    'view:toggle-virtual-keyboard': toggleVirtualKeyboard,
+    'view:toggle-automation': toggleAutomationPanel,
+    'view:toggle-chat': toggleChatPanel,
+    'view:zoom-fit': zoomToFit,
+    'view:zoom-selection': zoomToSelection,
+    'view:zoom-in': () => zoomTimelineBy(4),
+    'view:zoom-out': () => zoomTimelineBy(-4),
+    'edit:deselect-all': clearClipSelection,
+    'help:show-tour': startOnboardingTour,
+} as const satisfies Partial<Record<NativeMenuIntent['action'], () => void>>;
+
+type SimpleMenuAction = keyof typeof SIMPLE_MENU_ACTIONS;
+
+const isSimpleMenuAction = (action: NativeMenuIntent['action']): action is SimpleMenuAction =>
+    Object.hasOwn(SIMPLE_MENU_ACTIONS, action);
 
 const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
     const { action } = intent;
@@ -133,6 +160,10 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         if (document.activeElement?.closest(DOM_EDIT_OWNER_SELECTOR)) {
             return;
         }
+    }
+    if (isSimpleMenuAction(action)) {
+        SIMPLE_MENU_ACTIONS[action]();
+        return;
     }
     switch (action) {
         case 'project:new':
@@ -193,41 +224,8 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
         case 'project:import-midi':
             await executeUserAppAction({ type: 'importMidiFile' });
             return;
-        case 'project:export-audio':
-            openExportDialog();
-            return;
         case 'project:export-file':
             await exportProjectFile();
-            return;
-        case 'view:preferences':
-            openPreferencesDialog();
-            return;
-        case 'view:toggle-sidebar':
-            toggleSidebar();
-            return;
-        case 'view:toggle-mixer':
-            toggleMixer();
-            return;
-        case 'view:toggle-inspector':
-            toggleInspector();
-            return;
-        case 'view:toggle-track-list':
-            toggleTrackList();
-            return;
-        case 'view:toggle-virtual-keyboard':
-            toggleVirtualKeyboard();
-            return;
-        case 'view:toggle-automation':
-            toggleAutomationPanel();
-            return;
-        case 'view:toggle-chat':
-            toggleChatPanel();
-            return;
-        case 'view:zoom-fit':
-            zoomToFit();
-            return;
-        case 'view:zoom-selection':
-            zoomToSelection();
             return;
         case 'edit:undo':
             void undo();
@@ -246,18 +244,6 @@ const runMenuAction = async (intent: NativeMenuIntent): Promise<void> => {
             return;
         case 'edit:select-all':
             selectAllClips(allClipIds);
-            return;
-        case 'edit:deselect-all':
-            clearClipSelection();
-            return;
-        case 'view:zoom-in':
-            zoomTimelineBy(4);
-            return;
-        case 'view:zoom-out':
-            zoomTimelineBy(-4);
-            return;
-        case 'help:show-tour':
-            startOnboardingTour();
             return;
         default:
             return;

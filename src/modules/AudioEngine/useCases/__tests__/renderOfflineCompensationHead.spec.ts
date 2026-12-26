@@ -196,6 +196,7 @@ function makeStrip(trackId: string): OfflineTrackStrip {
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
+        vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
         panNode: {
             connect: vi.fn(),
@@ -261,6 +262,7 @@ function makeContext(tracks: readonly Track[]): OfflineRenderContext {
         changes: [],
         startBeat: 0,
         durationSeconds: REGION_SECONDS,
+        regionEndSeconds: REGION_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,

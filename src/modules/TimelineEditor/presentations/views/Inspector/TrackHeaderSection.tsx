@@ -4,6 +4,7 @@ import { Snowflake, Zap, AlertCircle, RefreshCw } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawMeterBar } from '#/components/daw/DawMeterBar';
+import { RECESSED_SURFACE_CLASS_NAME } from '#/components/daw/recessedSurface';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
@@ -13,8 +14,8 @@ import { cn } from '#/utils/Styles/cn';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { InsetPanel } from '../../components/Inspector/InsetPanel';
 import { MetaText } from '../../components/Inspector/MetaText';
+import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
 type TrackHeaderSectionProps = {
     track: Track;
@@ -64,7 +65,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
             return (
                 <Stack gap={1.5} className="min-w-32">
                     <Row justify="between">
-                        <span className="text-[9px] font-bold text-primary animate-pulse uppercase tracking-wider">
+                        <span className="text-[9px] font-bold text-lit animate-pulse uppercase tracking-wider">
                             Freezing...
                         </span>
                         <span className="text-[10px] text-muted-foreground tabular-nums">
@@ -74,7 +75,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     <DawMeterBar
                         value={(track.freezeState.renderProgress ?? 0) * 100}
                         size="sm"
-                        fillClassName="bg-primary"
+                        fillClassName="bg-lit"
                     />
                     <Button
                         variant="ghost"
@@ -104,7 +105,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     </Tooltip>
                 ) : null}
                 <Button
-                    variant={track.frozen || isStale ? 'secondary' : 'ghost'}
+                    variant={track.frozen || isStale ? 'default' : 'ghost'}
                     size="xs"
                     className={cn(
                         'h-6 gap-1.5 px-2',
@@ -126,14 +127,14 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     aria-pressed={track.frozen || isStale}
                 >
                     {freezeButtonIcon()}
-                    <span className="text-[10px] font-medium">{freezeButtonLabel()}</span>
+                    <span className="font-medium">{freezeButtonLabel()}</span>
                 </Button>
             </>
         );
     };
 
     const renderFreezeControls = (): ReactElement | null => {
-        if (track.kind === 'folder') {
+        if (track.kind === 'folder' || track.kind === 'vca') {
             return null;
         }
         return <Row gap={2}>{renderFreezeStatus()}</Row>;
@@ -141,7 +142,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
 
     return (
         <Stack>
-            <InsetPanel tone="framed" className="space-y-3">
+            <SurfaceCard className="space-y-3">
                 <div>
                     <MetaText className="mb-1 block">Name</MetaText>
                     {editingName ? (
@@ -163,7 +164,11 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         <Button
                             variant="ghost"
                             size="xs"
-                            className="w-full justify-start font-normal h-7 bg-surface-overlay border border-transparent hover:border-border/50"
+                            className={cn(
+                                'w-full justify-start font-normal h-7 border border-transparent hover:border-border/50',
+                                RECESSED_SURFACE_CLASS_NAME,
+                                'hover:bg-bg-recess'
+                            )}
                             onClick={() => {
                                 setEditingName(true);
                                 setNameValue(track.name);
@@ -177,7 +182,14 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                 <Row justify="between" gap={2}>
                     <Row gap={2}>
                         <MetaText>Kind:</MetaText>
-                        <span className="text-[10px] font-medium text-foreground capitalize">{track.kind}</span>
+                        <span
+                            className={cn(
+                                'text-[10px] font-medium text-foreground',
+                                track.kind !== 'vca' && 'capitalize'
+                            )}
+                        >
+                            {track.kind === 'vca' ? 'VCA' : track.kind}
+                        </span>
                     </Row>
 
                     {renderFreezeControls()}
@@ -210,7 +222,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         ))}
                     </Row>
                 </Stack>
-            </InsetPanel>
+            </SurfaceCard>
         </Stack>
     );
 };

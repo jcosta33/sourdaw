@@ -1,24 +1,95 @@
-import { getTrackStrip, rearmCommittedTrackInputMonitoring } from '#/modules/AudioEngine/useCases';
+import {
+    getTrackStrip,
+    rearmCommittedTrackInputMonitoring,
+    setTrackVcaMultiplier as engineSetTrackVcaMultiplier,
+} from '#/modules/AudioEngine/useCases';
 import { restoreAutomationLanes, restoreTrackModulationReferences } from '#/modules/Automation/useCases';
 import { restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { ensureBusStrip, restoreSidechainRoutes, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
-import { type TakeLane } from '../../models/TakeLane';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
-import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
-import { decodeTrackSnapshot, type Track } from '../../stores/trackStore';
+import { takeLaneStore } from '../../stores/takeLaneStore';
+import { type Track } from '../../stores/trackStore';
+import { buildRestoredTracks } from '../../useCases/buildRestoredTracks';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { insertTakeLane } from '../../useCases/comping/insertTakeLane';
+import { decodeRestoredTrackRows } from '../../useCases/decodeRestoredTrackRows';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
+import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdFromAction';
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
+import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
-import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPriorBatchActions';
+import { applySoloLogic } from '../../useCases/toggleTrackState/applySoloLogic';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
+
+import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
+
+function restoreTrackSatellitesAndMidi(
+    payload: Extract<AppAction, { type: 'restoreTrack' }>['payload'],
+    restoredTakeLanes: ReturnType<typeof decodeRestoredTrackRows> extends infer R
+        ? R extends { takeLanes: infer L }
+            ? L
+            : never
+        : never
+): void {
+    const {
+        automationLaneSnapshots,
+        clipSatellites,
+        midiNotesByClipId,
+        midiCcByClipId,
+        midiPitchBendByClipId,
+        listOrder,
+    } = payload;
+    if (automationLaneSnapshots.length > 0) {
+        restoreAutomationLanes(automationLaneSnapshots, listOrder?.automationLaneIds);
+    }
+    for (const entry of clipSatellites) {
+        writeClipSatelliteEntry(entry);
+    }
+    const midiClipIds = new Set([
+        ...Object.keys(midiNotesByClipId),
+        ...Object.keys(midiCcByClipId),
+        ...Object.keys(midiPitchBendByClipId),
+    ]);
+    for (const clipId of midiClipIds) {
+        restoreMidiClipData({
+            clipId,
+            notesSnapshot: midiNotesByClipId[clipId] ?? null,
+            controlChangeSnapshot: midiCcByClipId[clipId] ?? null,
+            pitchBendSnapshot: midiPitchBendByClipId[clipId] ?? null,
+        });
+    }
+    for (const lane of restoredTakeLanes) {
+        const laneIds = takeLaneStore.value?.lanes.map(({ id }) => id) ?? [];
+        insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds), {
+            preserveCliplessTakes: true,
+        });
+    }
+}
+
+function appendRestoredVcaEffects(
+    effects: Array<() => void | Promise<void>>,
+    restoredTrack: Track,
+    allTracks: readonly Track[]
+): void {
+    if (restoredTrack.kind !== 'vca') {
+        return;
+    }
+    const multiplier = restoredTrack.disabled ? 1 : restoredTrack.gain;
+    for (const member of allTracks) {
+        if (member.kind !== 'vca' && member.vcaGroupId === restoredTrack.id) {
+            effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
+        }
+    }
+    effects.push(() => applySoloLogic());
+}
 
 /**
  * Inverse-action handler for `removeTrack`. Replays snapshot data carried in the
@@ -27,8 +98,10 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../tr
  * `undoable: false` — invoked only by undo machinery; must not create new undo entries.
  */
 export const handleRestoreTrack = createHandler<'restoreTrack'>({
+    canReportConflict: true,
+    validateSessionActionArguments: isRestoreTrackSessionPayload,
     canReapplyAfterDivergence: () => true,
-    // The removal this undoes recorded the plugin state a save captured after the snapshot was taken.
+    // The removal this undoes recorded plugin state that may be newer than the snapshot.
     materializeCommandArguments: (action, context) => {
         if (context?.undoEntryId !== undefined) {
             overlayDiscardedPluginStates(context.undoEntryId, [action.payload]);
@@ -39,50 +112,21 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
         const {
             trackKind,
             trackParentId,
-            trackIndex,
-            batchRestoreTracks = [],
             wasSelected,
             routingPatches,
-            automationLaneSnapshots,
-            clipSatellites,
-            midiNotesByClipId,
-            midiCcByClipId,
-            midiPitchBendByClipId,
             sidechainRouteSnapshots,
             ownedModulatorSnapshots,
             incomingModulationMappingSnapshots,
+            listOrder,
         } = alpha.payload;
 
         const state = getTrackStoreState();
-        const restored = decodeRestoredRows(alpha.payload);
+        const restored = decodeRestoredTrackRows(alpha.payload);
         if (!state || !restored || !restoreStateMatches(alpha)) {
             return { status: 'conflict' };
         }
-        const batchRestoreTrackIds = new Set(batchRestoreTracks.map((track) => track.trackId));
-        if (!liveRoutingMatches(state.tracks, routingPatches, batchRestoreTrackIds)) {
-            return { status: 'conflict' };
-        }
-        const routingPatchById = new Map(routingPatches.map((patch) => [patch.trackId, patch]));
-        const tracks = state.tracks.map((track) => {
-            const patch = routingPatchById.get(track.id);
-            if (!patch || batchRestoreTrackIds.has(track.id)) {
-                return track;
-            }
-            return {
-                ...track,
-                outputId: patch.replacement.outputId,
-                sends: patch.replacement.sends.map((send) => ({ ...send })),
-            };
-        });
-        const missingEarlierSiblingCount = batchRestoreTracks.filter(
-            (candidate) =>
-                candidate.trackId !== alpha.payload.trackId &&
-                candidate.trackIndex < trackIndex &&
-                !state.tracks.some((track) => track.id === candidate.trackId)
-        ).length;
-        const insertionIndex = Math.min(Math.max(trackIndex - missingEarlierSiblingCount, 0), tracks.length);
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
-        tracks.splice(insertionIndex, 0, restored.track);
+        const tracks = buildRestoredTracks(state.tracks, alpha.payload, restored.track);
         let selectedTrackId = state.selectedTrackId;
         if (wasSelected && selectedTrackId === null) {
             selectedTrackId = alpha.payload.trackId;
@@ -93,44 +137,16 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             selectedTrackId,
         });
 
-        if (automationLaneSnapshots.length > 0) {
-            restoreAutomationLanes(automationLaneSnapshots);
-        }
-
-        for (const entry of clipSatellites) {
-            writeClipSatelliteEntry(entry);
-        }
-
-        const midiClipIds = new Set([
-            ...Object.keys(midiNotesByClipId),
-            ...Object.keys(midiCcByClipId),
-            ...Object.keys(midiPitchBendByClipId),
-        ]);
-        for (const clipId of midiClipIds) {
-            restoreMidiClipData({
-                clipId,
-                notesSnapshot: midiNotesByClipId[clipId] ?? null,
-                controlChangeSnapshot: midiCcByClipId[clipId] ?? null,
-                pitchBendSnapshot: midiPitchBendByClipId[clipId] ?? null,
-            });
-        }
-
-        if (restored.takeLanes.length > 0) {
-            // Merge each captured lane through the shared insert instead of
-            // appending: a projection may have given the track a lane while it
-            // was absent, and a second lane for one track is dead state that
-            // `getTakeLaneForTrack` and the comp resolver never read (#4527).
-            for (const lane of restored.takeLanes) {
-                insertTakeLane(lane, takeLaneStore.value?.lanes.length ?? 0);
-            }
-        }
+        restoreTrackSatellitesAndMidi(alpha.payload, restored.takeLanes);
 
         restoreTrackModulationReferences({
             ownedModulators: ownedModulatorSnapshots,
             incomingMappings: incomingModulationMappingSnapshots,
+            capturedModulatorOrder: listOrder?.modulatorIds,
         });
         const finalizeSidechainRestore = restoreSidechainRoutes(sidechainRouteSnapshots, {
             deferRuntimeEffect: true,
+            capturedRouteOrder: listOrder?.sidechainRouteIds,
         });
         const undoEntryId = context?.undoEntryId;
         return {
@@ -155,6 +171,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
+                appendRestoredVcaEffects(effects, restored.track, tracks);
                 effects.push(
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
@@ -191,6 +208,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
+                appendRestoredVcaEffects(effects, committedTrack, committedState.tracks);
                 for (const patch of routingPatches) {
                     if (committedState.tracks.some((track) => track.id === patch.trackId)) {
                         effects.push(() => {
@@ -216,140 +234,114 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
     undoable: false,
 });
 
-type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
-
-/**
- * The payload's contract types name only identities; the capture writes whole
- * store rows. Decoding them through the stores' own row laws restores exactly
- * what the store held, and refuses a payload that is not a row of this track.
- */
-function decodeRestoredRows(
-    payload: RestoreTrackPayload
-): { track: Track; takeLanes: TakeLane[]; ownClipIds: ReadonlySet<string> } | null {
-    const track = decodeTrackSnapshot(payload.trackSnapshot);
-    const takeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
-    if (track?.id !== payload.trackId) {
-        return null;
+function addOccupiedClipForTrack(occupiedByTrack: Map<string, Set<string>>, trackId: string, clipId: string): void {
+    let clips = occupiedByTrack.get(trackId);
+    if (!clips) {
+        clips = new Set<string>();
+        occupiedByTrack.set(trackId, clips);
     }
-    const ownClipIds = new Set(getHeldClips(track).map((clip) => clip.id));
-    if (
-        !holdsOnlyOwnClips(track) ||
-        !describesRow(payload, track) ||
-        !keysOnlyOwnClips(payload, ownClipIds) ||
-        payload.automationLaneSnapshots.some((lane) => lane.trackId !== payload.trackId) ||
-        !modulationBelongsToTrack(payload) ||
-        !takeLanes ||
-        takeLanes.some((lane) => lane.trackId !== payload.trackId)
-    ) {
-        return null;
+    clips.add(clipId);
+}
+
+function removeOccupiedClipId(occupiedByTrack: Map<string, Set<string>>, clipId: string): void {
+    for (const clips of occupiedByTrack.values()) {
+        clips.delete(clipId);
     }
-    return { track, takeLanes, ownClipIds };
 }
 
-// The capture copies kind and parent from the row it snapshots; a decoded row
-// holds `parentId: null` where the payload may carry it absent.
-function describesRow(payload: RestoreTrackPayload, track: Track): boolean {
-    return payload.trackKind === track.kind && (payload.trackParentId ?? null) === track.parentId;
+function addRestoredTrackOccupiedClips(
+    action: Extract<AppAction, { type: 'restoreTrack' }>,
+    occupiedByTrack: Map<string, Set<string>>
+): void {
+    const decoded = decodeRestoredTrackRows(action.payload);
+    if (!decoded) {
+        return;
+    }
+    for (const clipId of decoded.ownClipIds) {
+        addOccupiedClipForTrack(occupiedByTrack, action.payload.trackId, clipId);
+    }
 }
 
-// The capture keys MIDI data and satellites by the clips the row holds: its
-// own clips and each inactive alternative's. The active alternative's stored
-// copy is stale and may name a clip since moved to another track, so a key
-// naming it, or any other clip, would overwrite another track's clip data.
-function keysOnlyOwnClips(payload: RestoreTrackPayload, ownClipIds: ReadonlySet<string>): boolean {
-    return [
-        ...Object.keys(payload.midiNotesByClipId),
-        ...Object.keys(payload.midiCcByClipId),
-        ...Object.keys(payload.midiPitchBendByClipId),
-        ...payload.clipSatellites.map((entry) => entry.clipId),
-    ].every((clipId) => ownClipIds.has(clipId));
+function addRestoredClipOccupiedClips(
+    action: Extract<AppAction, { type: 'restoreClip' }>,
+    occupiedByTrack: Map<string, Set<string>>
+): void {
+    const clips = action.payload.ripplePlan?.removedClips ?? [{ id: action.payload.clipId }];
+    for (const clip of clips) {
+        addOccupiedClipForTrack(occupiedByTrack, action.payload.trackId, clip.id);
+    }
 }
 
-// The capture takes the modulators the track owns, whose own mappings may
-// target any track, and only the mappings other tracks' modulators aim at the
-// track. Restoring appends each mapping to the live modulator it names and
-// adds each owned modulator under the payload's track, so a mapping aimed
-// elsewhere or a modulator owned elsewhere would write into another track's
-// modulation.
-function modulationBelongsToTrack(payload: RestoreTrackPayload): boolean {
-    return (
-        payload.ownedModulatorSnapshots.every((modulator) => modulator.trackId === payload.trackId) &&
-        payload.incomingModulationMappingSnapshots.every((entry) => entry.mapping.targetTrackId === payload.trackId)
-    );
-}
-
-function collectLiveHeldClipIds(liveTracks: readonly Track[]): ReadonlySet<string> {
-    return new Set(liveTracks.flatMap((track) => getHeldClips(track).map((clip) => clip.id)));
-}
-
-// A clip id names one clip project-wide: MIDI data and satellites are keyed by
-// it. Both sides count held clips, so the active alternative's stored copy,
-// which a cross-track move leaves stale, never collides with the moved clip.
-function reusesLiveHeldClipId(row: Track, liveHeldClipIds: ReadonlySet<string>): boolean {
-    return getHeldClips(row).some((clip) => liveHeldClipIds.has(clip.id));
-}
-
-// The capture takes every automation lane of the track. A clip lane rides one
-// of the row's held clips, or a clip no track holds any more: deleting an
-// alternative drops its clips and leaves their lanes behind. A lane on a clip a
-// live track holds, including one only the row's stale active copy still
-// names, would retarget that clip's automation. The contract type names only
-// the lane's identity, so a captured `clipId` is narrowed from the snapshot.
-function lanesSpareLiveClips(
-    payload: RestoreTrackPayload,
-    ownClipIds: ReadonlySet<string>,
-    liveHeldClipIds: ReadonlySet<string>
+function applyTrackPresencePrefixAction(
+    prior: AppAction,
+    presentTrackIds: Set<string>,
+    occupiedByTrack: Map<string, Set<string>>
 ): boolean {
-    return payload.automationLaneSnapshots.every(
-        (lane) =>
-            !('clipId' in lane) ||
-            (typeof lane.clipId === 'string' && (ownClipIds.has(lane.clipId) || !liveHeldClipIds.has(lane.clipId)))
-    );
+    if (prior.type === 'removeTrack' || prior.type === 'discardCreatedTrack') {
+        presentTrackIds.delete(prior.payload.trackId);
+        occupiedByTrack.delete(prior.payload.trackId);
+        return true;
+    }
+    if (prior.type === 'removeAllTracks') {
+        presentTrackIds.clear();
+        occupiedByTrack.clear();
+        return true;
+    }
+    if (prior.type === 'restoreTrack') {
+        presentTrackIds.add(prior.payload.trackId);
+        addRestoredTrackOccupiedClips(prior, occupiedByTrack);
+        return true;
+    }
+    const createdId = readCreatedTrackIdFromAction(prior);
+    if (createdId !== undefined) {
+        presentTrackIds.add(createdId);
+        return true;
+    }
+    return false;
 }
 
-// Every clip a track holds, live or in a stored alternative copy, names that
-// track: moves, paste and duplication rewrite `trackId`, and switching or
-// deleting an alternative refuses a clip that names another track.
-function holdsOnlyOwnClips(track: Track): boolean {
-    return [track.clips, ...track.alternatives.map((alternative) => alternative.clips)].every((clips) =>
-        clips.every((clip) => clip.trackId === track.id)
-    );
-}
-
-type RoutingPatch = RestoreTrackPayload['routingPatches'][number];
-
-function liveRoutingMatches(
-    tracks: readonly Track[],
-    routingPatches: readonly RoutingPatch[],
-    batchRestoreTrackIds: ReadonlySet<string>
-): boolean {
-    return routingPatches.every((patch) => {
-        if (batchRestoreTrackIds.has(patch.trackId)) {
-            return true;
+function applyClipPresencePrefixAction(prior: AppAction, occupiedByTrack: Map<string, Set<string>>): void {
+    if (prior.type === 'restoreClip') {
+        addRestoredClipOccupiedClips(prior, occupiedByTrack);
+        return;
+    }
+    if (prior.type === 'removeClip' || prior.type === 'discardDuplicatedClip' || prior.type === 'discardDrawnClip') {
+        removeOccupiedClipId(occupiedByTrack, prior.payload.clipId);
+        return;
+    }
+    if (prior.type === 'restoreClipSplitState') {
+        if (!prior.payload.replacement.rightClip) {
+            removeOccupiedClipId(occupiedByTrack, prior.payload.rightClipId);
+            return;
         }
-        const current = tracks.find((track) => track.id === patch.trackId);
-        return current !== undefined && hasExpectedRoutingState(current, patch.expected);
-    });
+        addOccupiedClipForTrack(occupiedByTrack, prior.payload.replacement.trackId, prior.payload.rightClipId);
+        return;
+    }
+    if (prior.type === 'addClip' && 'id' in prior.payload && typeof prior.payload.id === 'string') {
+        addOccupiedClipForTrack(occupiedByTrack, prior.payload.trackId, prior.payload.id);
+    }
 }
 
-type RoutingState = {
-    readonly outputId: string;
-    readonly sends: readonly { readonly busId: string; readonly level: number; readonly preFader: boolean }[];
-};
-
-function hasExpectedRoutingState(current: RoutingState, expected: RoutingState): boolean {
-    if (current.outputId !== expected.outputId || current.sends.length !== expected.sends.length) {
-        return false;
+function resolveRestorePrefixState(
+    liveTracks: readonly Track[],
+    context: HandlerValidationContext
+): { presentTrackIds: ReadonlySet<string>; occupiedClipIds: ReadonlySet<string> } {
+    const presentTrackIds = new Set<string>(liveTracks.map((track) => track.id));
+    const occupiedByTrack = new Map<string, Set<string>>(
+        liveTracks.map((track) => [track.id, new Set(getHeldClips(track).map((clip) => clip.id))])
+    );
+    for (const prior of context.actions.slice(0, context.actionIndex)) {
+        if (!applyTrackPresencePrefixAction(prior, presentTrackIds, occupiedByTrack)) {
+            applyClipPresencePrefixAction(prior, occupiedByTrack);
+        }
     }
-    return current.sends.every((send, index) => {
-        const expectedSend = expected.sends[index];
-        return (
-            expectedSend !== undefined &&
-            send.busId === expectedSend.busId &&
-            send.level === expectedSend.level &&
-            send.preFader === expectedSend.preFader
-        );
-    });
+    const occupiedClipIds = new Set<string>();
+    for (const clips of occupiedByTrack.values()) {
+        for (const clipId of clips) {
+            occupiedClipIds.add(clipId);
+        }
+    }
+    return { presentTrackIds, occupiedClipIds };
 }
 
 /**
@@ -357,44 +349,39 @@ function hasExpectedRoutingState(current: RoutingState, expected: RoutingState):
  * `restoreTrack` whose `removeTrack` member committed LAST validates first,
  * against the live state that member's reconciliation produced — the plain
  * live read is then exact. A sibling CAN precede it when a later group member
- * edited a surviving track's routing (its own inverse — `setTrackOutput` is
- * self-inverse — runs before this restore): the preflight must read that
- * sibling's projected effect, or a group the sequential execution would
- * cleanly replay refuses here on every retry, wedging the group. Siblings
- * that do not touch the patched track project it unchanged.
+ * edited a surviving track's routing or removed another track that was restored
+ * earlier in the inverse batch: the preflight must read that sibling's planned
+ * state, or a group the sequential execution would cleanly replay refuses here
+ * on every retry, wedging the group. Siblings that do not touch the patched
+ * track project it unchanged.
  */
-function projectedRoutingState(track: Track, context: HandlerValidationContext | undefined): RoutingState {
-    if (!context) {
-        return track;
-    }
-    return projectTrackThroughPriorBatchActions(track, context);
-}
-
 function restoreStateMatches(
     action: Extract<AppAction, { type: 'restoreTrack' }>,
     context?: HandlerValidationContext
 ): boolean {
     const state = getTrackStoreState();
-    const restored = decodeRestoredRows(action.payload);
-    if (!state || !restored || state.tracks.some((track) => track.id === action.payload.trackId)) {
+    const restored = decodeRestoredTrackRows(action.payload);
+    if (!state || !restored) {
         return false;
     }
-    const liveHeldClipIds = collectLiveHeldClipIds(state.tracks);
-    if (
-        reusesLiveHeldClipId(restored.track, liveHeldClipIds) ||
-        !lanesSpareLiveClips(action.payload, restored.ownClipIds, liveHeldClipIds)
-    ) {
-        return false;
+    if (!context) {
+        return restoreTrackMatchesState({
+            payload: action.payload,
+            restored,
+            tracks: state.tracks,
+        });
     }
-    const batchRestoreTrackIds = new Set(action.payload.batchRestoreTracks?.map((track) => track.trackId) ?? []);
-    return action.payload.routingPatches.every((patch) => {
-        if (batchRestoreTrackIds.has(patch.trackId)) {
-            return true;
-        }
-        const current = state.tracks.find((track) => track.id === patch.trackId);
-        if (current === undefined) {
-            return false;
-        }
-        return hasExpectedRoutingState(projectedRoutingState(current, context), patch.expected);
+    const { presentTrackIds, occupiedClipIds } = resolveRestorePrefixState(state.tracks, context);
+    return restoreTrackMatchesState({
+        payload: action.payload,
+        restored,
+        tracks: state.tracks,
+        presentTrackIds,
+        occupiedClipIds,
+        resolvePatchTargetRouting: (trackId) => getPlannedTrackState(context, trackId) ?? undefined,
+        resolvePatchTargetVcaGroupId: (trackId) => {
+            const planned = getPlannedTrackState(context, trackId);
+            return planned ? (planned.vcaGroupId ?? null) : undefined;
+        },
     });
 }

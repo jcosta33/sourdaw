@@ -46,19 +46,19 @@ export type NativeOfflineHostedRuntime = Readonly<{
     /** Instance ids with a loaded parameter snapshot, as `buildDeviceChain` reads them. */
     loadedInstanceIds: ReadonlySet<string>;
     onDesktopRuntime: boolean;
-    /** What the plugin scan recorded a plugin id as, or `null` when it holds no record of it. */
-    pluginKind: (externalPluginId: string) => HostedPluginKind | null;
+    /** What the plugin scan recorded a device's plugin as, or `null` when it holds no record of it. */
+    pluginKind: (device: Pick<Device, 'externalPluginId' | 'externalPluginPortableId'>) => HostedPluginKind | null;
 }>;
 
 export type NativeOfflineHostedVerdict = 'not-loaded' | 'effect' | 'instrument' | 'unknown';
 
 export function classifyNativeOfflineHostedDevice(
-    device: Pick<Device, 'type' | 'externalPluginId' | 'externalInstanceId'>,
+    device: Pick<Device, 'type' | 'externalPluginId' | 'externalPluginPortableId' | 'externalInstanceId'>,
     runtime: NativeOfflineHostedRuntime
 ): NativeOfflineHostedVerdict {
     if (!isEngineHostedPluginDeviceType(device.type) || !isHostedPluginInstanceLoaded(device, runtime)) {
         return 'not-loaded';
     }
-    const kind = device.externalPluginId === undefined ? null : runtime.pluginKind(device.externalPluginId);
+    const kind = device.externalPluginId === undefined ? null : runtime.pluginKind(device);
     return kind ?? 'unknown';
 }

@@ -125,11 +125,14 @@ export type HandlerValidationContext = {
 };
 
 /**
- * What `isNoop` may read about its dispatch: whether it replays recorded history. A handler whose
- * no-op answer depends on the rule that resolves its target (fresh request or replay) reads it here;
- * a missing context means the stricter replay reading.
+ * What `isNoop` may read about its dispatch: whether it replays recorded history, and during
+ * atomic-batch preflight the batch `actions`, `actionIndex`, and `signal` so `isNoop` can project
+ * the same prefix state as `describe`. Execution-time and single-dispatch calls omit `actions`
+ * and `actionIndex` so `isNoop` reads live state. A missing context means the stricter replay
+ * reading.
  */
-export type HandlerNoopContext = Pick<HandlerValidationContext, 'replaysRecordedHistory'>;
+export type HandlerNoopContext = Pick<HandlerValidationContext, 'replaysRecordedHistory'> &
+    Partial<Pick<HandlerValidationContext, 'actions' | 'actionIndex' | 'signal'>>;
 
 export type HandlerMaterializationContext = Pick<
     HandlerValidationContext,
@@ -137,6 +140,8 @@ export type HandlerMaterializationContext = Pick<
 > & {
     /** Previously prepared actions; the full raw caller batch remains in `actions`. */
     readonly preparedPrefix?: readonly AppAction[];
+    /** True when the dispatch authenticates a caller-supplied command envelope digest. */
+    readonly hasCommandEnvelope?: boolean;
 };
 
 /** Neutral persisted-history shape supplied to an owning handler after Command

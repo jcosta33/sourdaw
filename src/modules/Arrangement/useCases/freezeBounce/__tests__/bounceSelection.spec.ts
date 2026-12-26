@@ -213,6 +213,27 @@ vi.mock('#/modules/MIDI/useCases', () => ({
         }
         midiMocks.state.value = { ...s, notesByClipId, ccByClipId, pitchBendByClipId };
     },
+    snapshotMidiClipData: (
+        state: {
+            notesByClipId: Record<string, Array<Record<string, unknown>>>;
+            ccByClipId: Record<string, Array<Record<string, unknown>>>;
+            pitchBendByClipId: Record<string, Array<Record<string, unknown>>>;
+        },
+        clipId: string
+    ) => ({
+        notes: {
+            present: Object.hasOwn(state.notesByClipId, clipId),
+            value: structuredClone(state.notesByClipId[clipId] ?? []),
+        },
+        controlChanges: {
+            present: Object.hasOwn(state.ccByClipId, clipId),
+            value: structuredClone(state.ccByClipId[clipId] ?? []),
+        },
+        pitchBends: {
+            present: Object.hasOwn(state.pitchBendByClipId, clipId),
+            value: structuredClone(state.pitchBendByClipId[clipId] ?? []),
+        },
+    }),
     splitMidiNotesAtBeat: midiMocks.splitMidiNotesAtBeat,
 }));
 
@@ -466,7 +487,7 @@ describe('bounceSelection', () => {
             // The selection bounce now watches what the render scheduled, so it
             // can refuse to delete the MIDI in exchange for a silent clip.
             // The bounced clip is placed at the selection start, so the print is put back on the timeline.
-            { onScheduled: expect.any(Function), cropPrintedLatency: true }
+            { onScheduled: expect.any(Function), onRenderedEdge: expect.any(Function), cropPrintedLatency: true }
         );
         expect(mocks.cacheAudioBuffer).toHaveBeenCalledWith({ buffer: renderedBuffer, bufferId: expectedBufferId });
 
@@ -662,6 +683,98 @@ describe('bounceSelection', () => {
         const splitCall = midiMocks.splitMidiNotesAtBeat.mock.calls[0]?.[0];
         expect(splitCall?.sourceClipId).toBe('clip-span-midi');
         expect(splitCall?.newClipId.startsWith('clip-bsel-')).toBe(true);
+    });
+
+    describe.each(['audio', 'midi'] as const)('fades of the pieces kept from a %s clip', (type) => {
+        async function bounceFadedClip(
+            clip: Pick<Clip, 'startBeat' | 'endBeat' | 'fadeInBeats' | 'fadeOutBeats'>,
+            selection: { startBeat: number; endBeat: number }
+        ) {
+            const source = createAudioClip({ ...clip, id: 'faded', type });
+            setTrackStoreState({
+                tracks: [createAudioTrack({ kind: type, clips: [source] })],
+                selectedTrackId: 'track-1',
+            });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            expect(await bounceSelection('track-1', selection.startBeat, selection.endBeat)).toBe(true);
+
+            return mocks.trackStore.value!.tracks[0]!.clips.map(
+                ({ startBeat, endBeat, fadeInBeats, fadeOutBeats }) => ({
+                    startBeat,
+                    endBeat,
+                    fadeInBeats,
+                    fadeOutBeats,
+                })
+            );
+        }
+
+        it('removes both fades at the cuts when the selection is inside the clip', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 0, endBeat: 10, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 3, endBeat: 7 }
+            );
+
+            expect(clips).toEqual([
+                { startBeat: 0, endBeat: 3, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                { startBeat: 7, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                { startBeat: 3, endBeat: 7, fadeInBeats: 0, fadeOutBeats: 0 },
+            ]);
+        });
+
+        it('removes the fade-out of the piece kept left of the selection', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 0, endBeat: 10, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 6, endBeat: 12 }
+            );
+
+            expect(clips).toEqual([
+                { startBeat: 0, endBeat: 6, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                { startBeat: 6, endBeat: 12, fadeInBeats: 0, fadeOutBeats: 0 },
+            ]);
+        });
+
+        it('removes the fade-in of the piece kept right of the selection', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 4, endBeat: 14, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 2, endBeat: 7 }
+            );
+
+            expect(clips).toEqual([
+                { startBeat: 7, endBeat: 14, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                { startBeat: 2, endBeat: 7, fadeInBeats: 0, fadeOutBeats: 0 },
+            ]);
+        });
+
+        it('slices audio outer fades to the cut edge and keeps MIDI outer fades at full length', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 0, endBeat: 10, fadeInBeats: 4, fadeOutBeats: 3 },
+                { startBeat: 2, endBeat: 8 }
+            );
+            const expected = {
+                audio: [
+                    { startBeat: 0, endBeat: 2, fadeInBeats: 2, fadeOutBeats: 0 },
+                    { startBeat: 8, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 2 },
+                    { startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 },
+                ],
+                midi: [
+                    { startBeat: 0, endBeat: 2, fadeInBeats: 4, fadeOutBeats: 0 },
+                    { startBeat: 8, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 3 },
+                    { startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 },
+                ],
+            };
+
+            expect(clips).toEqual(expected[type]);
+        });
+
+        it('keeps no piece and no fade when the selection covers the whole clip', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 2, endBeat: 8, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 2, endBeat: 8 }
+            );
+
+            expect(clips).toEqual([{ startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 }]);
+        });
     });
 
     function keptFragment(): Clip {
@@ -1368,6 +1481,77 @@ describe('bounceSelection', () => {
                 'Cannot redo "Bounce Selection": project state has changed',
                 'warning'
             );
+        });
+
+        it('wires onRenderedEdge into bouncedClip micro-fade flags and clears cut-edge flags on kept fragments', async () => {
+            const spanning = createAudioClip({
+                id: 'span-1',
+                startBeat: 0,
+                endBeat: 10,
+                skipMicroFadeIn: true,
+                skipMicroFadeOut: true,
+            });
+            const sourceTrack = createAudioTrack({ clips: [spanning] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                const data = Float32Array.from([0.5, 0.5, 0.5, 0.5]);
+                return {
+                    sampleRate: 48000,
+                    length: data.length,
+                    duration: data.length / 48000,
+                    numberOfChannels: 1,
+                    getChannelData: () => data,
+                } as unknown as AudioBuffer;
+            });
+
+            expect(await bounceSelection('track-1', 2, 6)).toBe(true);
+            const clips = mocks.trackStore.value?.tracks[0]?.clips ?? [];
+            const left = clips.find((clip) => clip.id === 'span-1');
+            const right = clips.find((clip) => clip.name.endsWith('(R)'));
+            const bounced = clips.find((clip) => clip.id.startsWith('bounced-sel-'));
+            expect(left?.skipMicroFadeIn).toBe(true);
+            expect(Object.hasOwn(left!, 'skipMicroFadeOut')).toBe(false);
+            expect(Object.hasOwn(right!, 'skipMicroFadeIn')).toBe(false);
+            expect(right?.skipMicroFadeOut).toBe(true);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeOut')).toBe(false);
+        });
+
+        it('slices partial fade endpoints onto kept left and right fragments when consolidating inside fades', async () => {
+            const spanning = createAudioClip({
+                id: 'span-fade',
+                startBeat: 0,
+                endBeat: 10,
+                fadeInBeats: 4,
+                fadeOutBeats: 4,
+            });
+            const sourceTrack = createAudioTrack({ clips: [spanning] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async () => {
+                const data = Float32Array.from([0.5, 0.5, 0.5, 0.5]);
+                return {
+                    sampleRate: 48000,
+                    length: data.length,
+                    duration: data.length / 48000,
+                    numberOfChannels: 1,
+                    getChannelData: () => data,
+                } as unknown as AudioBuffer;
+            });
+
+            expect(await bounceSelection('track-1', 2, 8)).toBe(true);
+            const clips = mocks.trackStore.value?.tracks[0]?.clips ?? [];
+            const left = clips.find((clip) => clip.id === 'span-fade');
+            const right = clips.find((clip) => clip.name.endsWith('(R)'));
+            expect(left?.fadeInBeats).toBeCloseTo(2, 10);
+            expect(left?.fadeInEndGain).toBeCloseTo(0.5, 10);
+            expect(left?.fadeOutBeats).toBe(0);
+            expect(right?.fadeInBeats).toBe(0);
+            expect(right?.fadeOutBeats).toBeCloseTo(2, 10);
+            expect(right?.fadeOutStartGain).toBeCloseTo(0.5, 10);
         });
     });
 });

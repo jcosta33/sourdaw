@@ -37,7 +37,10 @@ test.describe('Bus track — device add lands on the bus chain', () => {
     test('adding Gluten to the bus creates a Bypass Gluten toggle on the bus chain', async ({ page }) => {
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
         // Select the bus row so the inspector targets it.
-        await trackList.getByText('Bus 1', { exact: true }).first().click();
+        await trackList
+            .getByText('Bus 1', { exact: true })
+            .first()
+            .click({ position: { x: 4, y: 6 } });
         await page.waitForTimeout(300);
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });

@@ -22,6 +22,138 @@ const source = (rate: number, seconds: number, amplitude = 0.1) => {
     return { length, sampleRate: rate, numberOfChannels: 1, getChannelData: () => samples };
 };
 
+/** Offset of the `data` chunk's first byte, found by walking the chunks. */
+function dataOffsetOf(bytes: Uint8Array): number {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = 12;
+    while (String.fromCharCode(...bytes.subarray(offset, offset + 4)) !== 'data') {
+        const size = view.getUint32(offset + 4, true);
+        offset += 8 + size + (size % 2);
+    }
+    return offset + 8;
+}
+
+const ascii = (value: string) => new TextEncoder().encode(value);
+
+function join(parts: readonly Uint8Array[]): Uint8Array {
+    const joined = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+    let offset = 0;
+    for (const part of parts) {
+        joined.set(part, offset);
+        offset += part.length;
+    }
+    return joined;
+}
+
+function uint32(value: number): Uint8Array {
+    const bytes = new Uint8Array(4);
+    new DataView(bytes.buffer).setUint32(0, value, true);
+    return bytes;
+}
+
+/** One chunk, with the pad byte RIFF puts after an odd-sized body. */
+function chunk(id: string, body: Uint8Array): Uint8Array {
+    return join([ascii(id), uint32(body.length), body, new Uint8Array(body.length % 2)]);
+}
+
+function riff(chunks: readonly Uint8Array[], sizeError = 0): Uint8Array {
+    const body = join([ascii('WAVE'), ...chunks]);
+    return join([ascii('RIFF'), uint32(body.length + sizeError), body]);
+}
+
+/** A copy with one byte replaced; the original stays intact. */
+function withByte(bytes: Uint8Array, offset: number, value: number): Uint8Array {
+    const copy = bytes.slice();
+    copy[offset] = value;
+    return copy;
+}
+
+function analyse(bytes: Uint8Array, blockSize: number) {
+    const analyzer = createWavLoudnessReportAnalyzer(createIncrementalMd5());
+    for (let offset = 0; offset < bytes.length; offset += blockSize) {
+        analyzer.write(bytes.subarray(offset, offset + blockSize));
+    }
+    return analyzer.finish();
+}
+
+describe('emitted WAV chunk layout', () => {
+    async function floatParts() {
+        const bytes = new Uint8Array(await audioBufferToWav(source(48000, 0.02), 32, undefined, { mode: 'none' }));
+        const view = new DataView(bytes.buffer);
+        const fmt = bytes.slice(12, 20 + view.getUint32(16, true));
+        const data = chunk('data', bytes.slice(dataOffsetOf(bytes)));
+        return { fmt, data, frames: 960 };
+    }
+
+    it.each([1, 7, 4096])('skips an unknown odd-sized chunk before data, fed %i bytes at a time', async (size) => {
+        const { fmt, data, frames } = await floatParts();
+        const bytes = riff([fmt, chunk('junk', new Uint8Array([1, 2, 3])), chunk('fact', uint32(frames)), data]);
+
+        expect(analyse(bytes, size).wav).toMatchObject({
+            encoding: 'IEEE_FLOAT',
+            frames,
+            bytes: bytes.length,
+            md5: createHash('md5').update(bytes).digest('hex'),
+        });
+    });
+
+    it('accepts odd-sized 24-bit data followed by its pad byte, and refuses it without one', async () => {
+        const tone = source(48000, 0.02);
+        const bytes = new Uint8Array(await audioBufferToWav({ ...tone, length: 959 }, 24, undefined, { mode: 'none' }));
+        expect(analyse(bytes, 1).wav).toMatchObject({ frames: 959, bytes: 44 + 959 * 3 + 1 });
+        expect(() => analyse(bytes.subarray(0, bytes.length - 1), 4096)).toThrow('Incomplete WAV');
+    });
+
+    type Parts = Awaited<ReturnType<typeof floatParts>>;
+    const refused: [string, (parts: Parts) => Uint8Array, string][] = [
+        ['data before fmt', ({ fmt, data }) => riff([data, fmt]), 'Missing WAV fmt chunk.'],
+        ['no fmt', ({ data }) => riff([data]), 'Missing WAV fmt chunk.'],
+        ['two fmt chunks', ({ fmt, data }) => riff([fmt, fmt, data]), 'Duplicate WAV fmt chunk.'],
+        // Offsets are into the whole `fmt ` chunk: an 8-byte chunk header, then the body.
+        [
+            'a float fmt with a nonzero extension size',
+            ({ fmt, data }) => riff([withByte(fmt, 24, 2), data]),
+            'Malformed WAV extension.',
+        ],
+        ['a wrong blockAlign', ({ fmt, data }) => riff([withByte(fmt, 20, 8), data]), 'Unsupported WAV report shape.'],
+        ['a wrong byteRate', ({ fmt, data }) => riff([withByte(fmt, 16, 1), data]), 'Unsupported WAV report shape.'],
+        [
+            'a fact chunk that disagrees with data',
+            ({ fmt, data, frames }) => riff([fmt, chunk('fact', uint32(frames + 1)), data]),
+            'WAV fact chunk disagrees with its data.',
+        ],
+        [
+            'two fact chunks',
+            ({ fmt, data, frames }) => riff([fmt, chunk('fact', uint32(frames)), chunk('fact', uint32(frames)), data]),
+            'Malformed WAV fact chunk.',
+        ],
+        [
+            'a fact chunk that is not 4 bytes',
+            ({ fmt, data, frames }) => riff([fmt, chunk('fact', join([uint32(frames), uint32(0)])), data]),
+            'Malformed WAV fact chunk.',
+        ],
+        ['a RIFF size mismatch', ({ fmt, data }) => riff([fmt, data], 2), 'Invalid WAV data length.'],
+        [
+            'bytes after data',
+            ({ fmt, data }) => join([riff([fmt, data]), new Uint8Array(1)]),
+            'WAV carries trailing bytes.',
+        ],
+        ['a truncated file', ({ fmt, data }) => riff([fmt, data]).slice(0, -1), 'Incomplete WAV'],
+        ['a file without data', ({ fmt }) => riff([fmt]), 'Incomplete WAV'],
+        [
+            'a file that is not RIFF',
+            ({ fmt, data }) => join([ascii('FORM'), riff([fmt, data]).slice(4)]),
+            'Malformed WAV report input.',
+        ],
+    ];
+
+    it.each(refused)('refuses %s', async (_case, build, message) => {
+        const bytes = build(await floatParts());
+        expect(() => analyse(bytes, 1)).toThrow(message);
+        expect(() => analyse(bytes, 4096)).toThrow(message);
+    });
+});
+
 describe('emitted WAV loudness analysis', () => {
     const shapes: { rate: number; channels: 1 | 2 }[] = [
         { rate: 44100, channels: 1 },
@@ -77,7 +209,7 @@ describe('emitted WAV loudness analysis', () => {
         truncated.write(bytes.subarray(0, bytes.length - 1));
         expect(() => truncated.finish()).toThrow('Incomplete WAV');
         const nonfinite = bytes.slice();
-        new DataView(nonfinite.buffer).setFloat32(46, Number.NaN, true);
+        new DataView(nonfinite.buffer).setFloat32(dataOffsetOf(nonfinite), Number.NaN, true);
         let nonfiniteError: unknown;
         try {
             createWavLoudnessReportAnalyzer(createIncrementalMd5()).write(nonfinite);
@@ -111,13 +243,14 @@ describe('emitted WAV loudness analysis', () => {
         }
     });
 
-    it('matches independent decoded post-clipping float samples, including the true-peak tail', async () => {
+    it('matches independent decoded float samples above full scale, including the true-peak tail', async () => {
         const pcm = source(96000, 3.2, 1.4);
         const bytes = new Uint8Array(await audioBufferToWav(pcm, 32, undefined, { mode: 'none' }));
         const decoded = new Float32Array(pcm.length);
         const view = new DataView(bytes.buffer);
+        const dataOffset = dataOffsetOf(bytes);
         for (let frame = 0; frame < decoded.length; frame++) {
-            decoded[frame] = view.getFloat32(46 + frame * 4, true);
+            decoded[frame] = view.getFloat32(dataOffset + frame * 4, true);
         }
         const first = createWavLoudnessReportAnalyzer(createIncrementalMd5());
         first.write(bytes);
@@ -149,7 +282,8 @@ describe('emitted WAV loudness analysis', () => {
             })!,
             5
         );
-        expect(Math.max(...decoded.subarray(0, 100))).toBeLessThanOrEqual(1);
+        // The 1.4-amplitude tone keeps its overs in the file.
+        expect(Math.max(...decoded.subarray(0, 100))).toBeCloseTo(1.4, 6);
     });
 
     it('carries the first pass relative gate so a passage over 10 LU quieter leaves the integrated value', async () => {

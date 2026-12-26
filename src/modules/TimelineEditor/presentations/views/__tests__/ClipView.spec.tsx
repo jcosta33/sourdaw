@@ -470,8 +470,8 @@ describe('ClipView', () => {
 
         const waveformButton = screen.getByText('Waveform');
         const pitchButton = screen.getByText('Knead (Pitch)');
-        expect(waveformButton).toHaveAttribute('data-variant', 'secondary');
-        expect(pitchButton).toHaveAttribute('data-variant', 'ghost');
+        expect(waveformButton).toHaveAttribute('aria-pressed', 'true');
+        expect(pitchButton).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(waveformButton);
         expect(screen.getByTestId('waveform-editor')).toBeInTheDocument();
@@ -554,8 +554,30 @@ describe('ClipView', () => {
         const kneadEditor = screen.getByTestId('knead-editor');
         expect(kneadEditor).toHaveAttribute('data-clip-id', 'clip-audio');
         expect(kneadEditor).toHaveAttribute('data-track-id', 'track-1');
-        expect(screen.getByText('Knead (Pitch)')).toHaveAttribute('data-variant', 'secondary');
-        expect(screen.getByText('Waveform')).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.getByText('Knead (Pitch)')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('Waveform')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('announces which editor mode, clip and automation tray are on', () => {
+        const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });
+        clipSelectionStore.set({ selectedClipId: 'clip-b', selectedClipIds: [], marqueeSelection: null });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        expect(screen.getByRole('button', { name: 'Waveform' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Knead (Pitch)' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Clip B' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Knead (Pitch)' }));
+
+        expect(screen.getByRole('button', { name: 'Waveform' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Knead (Pitch)' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('should render the empty state for a track with no clips', () => {
@@ -583,13 +605,98 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        const buttonA = screen.getByText('Clip A');
-        const buttonB = screen.getByText('Clip B');
-        expect(buttonB).toHaveAttribute('data-variant', 'secondary');
-        expect(buttonA).toHaveAttribute('data-variant', 'ghost');
+        const buttonA = screen.getByRole('button', { name: 'Clip A' });
+        const buttonB = screen.getByRole('button', { name: 'Clip B' });
+        expect(buttonB).toHaveAttribute('aria-pressed', 'true');
+        expect(buttonA).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(buttonA);
         expect(selectClip).toHaveBeenCalledWith('clip-a');
+    });
+
+    it('gives each name the strip can cut short its full text as a tooltip', () => {
+        const clipA = makeClip({ id: 'clip-a', name: 'Verse left hand', type: 'audio' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Chorus right hand', type: 'audio' });
+        clipSelectionStore.set({ selectedClipId: 'clip-b', selectedClipIds: [], marqueeSelection: null });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        expect(screen.getByTitle('Track track-1')).toHaveTextContent('Track track-1');
+        expect(screen.getAllByTitle('Chorus right hand').map((element) => element.textContent)).toEqual([
+            '— Chorus right hand',
+            'Chorus right hand',
+        ]);
+        expect(screen.getByTitle('Verse left hand')).toHaveTextContent('Verse left hand');
+    });
+
+    it('lets a header name shrink to a floor and no further, and draws the clip keys small', () => {
+        const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        // The floor is the wrapper's width, which a wrapper that clipped its own overflow would not keep.
+        const name = screen.getByTitle('Track track-1');
+        expect(name).toHaveClass('truncate');
+        expect(name.parentElement).toHaveClass('w-8', 'shrink', 'basis-[max-content]', 'max-w-48');
+        expect(name.parentElement).not.toHaveClass('truncate');
+        // The clip keys give way long before the names do.
+        const switcher = screen.getByRole('button', { name: 'Clip A' }).closest('.w-36');
+        expect(switcher).toHaveClass('shrink-[9999]', 'basis-[max-content]');
+        expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('data-size', 'xs');
+        // A label this wide and the key's padding stay inside the switcher at its floor.
+        const label = screen.getByRole('button', { name: 'Clip A' }).querySelector('[title="Clip A"]');
+        expect(label).toHaveClass('max-w-30', 'truncate');
+    });
+
+    it('lays every clip key out in one line inside a sideways scroller that holds nothing else', () => {
+        const clips = Array.from({ length: 8 }, (_, index) =>
+            makeClip({ id: `clip-${index}`, name: `Take ${index}`, type: 'audio' })
+        );
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        const firstKey = screen.getByRole('button', { name: 'Take 0' });
+        const scroller = firstKey.closest('.overflow-x-auto');
+        expect(scroller).toHaveClass('min-w-0');
+        // The max-content box is what stops the key slot wrapping; jsdom lays nothing out.
+        const line = firstKey.closest('.w-max');
+        expect(scroller).toContainElement(line as HTMLElement);
+        for (const clip of clips) {
+            expect(line).toContainElement(screen.getByRole('button', { name: clip.name }));
+        }
+        expect(scroller).not.toContainElement(screen.getByRole('button', { name: 'Waveform' }));
+        expect(scroller).not.toContainElement(screen.getByRole('button', { name: 'Knead (Pitch)' }));
+    });
+
+    it('scrolls a keyboard-focused clip key fully into view', () => {
+        const scrollIntoView = vi.fn();
+        const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        const key = screen.getByRole('button', { name: 'Clip B' });
+        key.scrollIntoView = scrollIntoView;
+        act(() => key.focus());
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
     });
 
     it('should fall back to the first clip when no selection matches', () => {
@@ -607,7 +714,8 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        expect(screen.getByText('Clip A')).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Clip B' })).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('opens only selected MIDI clips in selection order regardless of track kind', () => {

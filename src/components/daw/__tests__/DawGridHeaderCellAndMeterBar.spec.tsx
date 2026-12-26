@@ -25,14 +25,14 @@ describe('DawGridHeaderCell — accentColor', () => {
         expect(cell.style.borderTopColor).toBe('');
     });
 
-    it('preserves custom style merged with accent', () => {
+    it('sets the height in pixels alongside the accent', () => {
         render(
-            <DawGridHeaderCell accentColor="#00ff00" style={{ color: 'white' }}>
+            <DawGridHeaderCell accentColor="#00ff00" height={24}>
                 A
             </DawGridHeaderCell>
         );
         const cell = screen.getByText('A');
-        expect(cell.style.color).toBe('white');
+        expect(cell.style.height).toBe('24px');
         expect(cell.style.borderTopColor).toBe('rgb(0, 255, 0)');
     });
 });

@@ -5,8 +5,6 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -31,12 +29,17 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { markerStore } from '../../../stores/markerStore';
+import { defaultTrackState } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
+
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
 // Undoing removeMarker re-adds the marker through `addMarker`. Marker array order is
-// project truth (MarkerLane renders and hit-tests in array order), so undo must put the
+// project truth (flags on one beat stack in array order), so undo must put the
 // marker back between its original neighbours, also after a collaborator edited the list.
 // Real handlers, stores, dispatch.
 

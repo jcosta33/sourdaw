@@ -1,8 +1,8 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { collaborationAssetOwnership } from '../../ports/collaborationAssetOwner';
 import { collaborationStore } from '../../stores/collaborationStore';
 
-import { collaborationAssetOwnership } from './getCollaborationAssetOwnerId';
 import { joinAttemptAuthority } from './joinAttemptAuthority';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 

@@ -3,7 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handleSetTrackInput } from '../handleSetTrackInput';
 
 const mocks = vi.hoisted(() => ({
+    getTrackStoreState: vi.fn<() => { tracks: { id: string; inputId: string | null }[] } | null>(),
     setTrackInput: vi.fn(),
+}));
+
+vi.mock('../../../useCases/getTrackStoreState', () => ({
+    getTrackStoreState: mocks.getTrackStoreState,
 }));
 
 vi.mock('../../../useCases/setTrackInput', () => ({
@@ -13,6 +18,7 @@ vi.mock('../../../useCases/setTrackInput', () => ({
 describe('handleSetTrackInput', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.getTrackStoreState.mockReturnValue(null);
     });
 
     it('executes setTrackInput with payload', () => {
@@ -54,6 +60,20 @@ describe('handleSetTrackInput', () => {
             payload: { trackId: 't1', inputId: 'in1' },
         });
         expect(desc.label).toBe('Set track input');
+    });
+
+    it('conflicts without writing when expectedInputId diverges from live inputId', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', inputId: 'in-peer' }] });
+        const action = {
+            type: 'setTrackInput' as const,
+            payload: { trackId: 't1', inputId: 'in-new', expectedInputId: 'in-old' },
+        };
+
+        expect(handleSetTrackInput.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleSetTrackInput.isNoop?.(action)).toBe(false);
+        expect(handleSetTrackInput.canReapplyAfterDivergence?.(action)).toBe(true);
+        expect(handleSetTrackInput.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackInput).not.toHaveBeenCalled();
     });
 
     it('is undoable', () => {

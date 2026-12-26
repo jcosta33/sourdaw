@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { buildMixRecipeCatalog } from '#/modules/Arrangement/repositories/mixRecipes/mixRecipeCatalog';
 import { buildPresetMixRecipes } from '#/modules/Arrangement/services/buildPresetMixRecipes';
-import { getMixRecipeCatalog as getMixRecipeCatalogFromBarrel } from '#/modules/Arrangement/useCases';
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases/getMixRecipeCatalog';
 import { getFactoryPresets } from '#/modules/Arrangement/useCases/soundPresetLibrary';
 
@@ -25,9 +24,5 @@ describe('getMixRecipeCatalog', () => {
         const autoMakeup = limiterStep?.parameters.find((target) => target.paramId === 'lim-auto-makeup');
 
         expect(autoMakeup).toEqual({ paramId: 'lim-auto-makeup', minimum: 1, maximum: 1 });
-    });
-
-    it('is reachable through the module contract barrel', () => {
-        expect(getMixRecipeCatalogFromBarrel).toBe(getMixRecipeCatalog);
     });
 });

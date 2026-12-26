@@ -73,7 +73,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { type AutomationLane, type AutomationPoint } from '../../../models/Automation';
 import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
-import { setAutomationParameterRangeResolver } from '../../../useCases';
+import { setAutomationParameterRangeResolver } from '../../../useCases/automation/automationParameterRangeDependencies';
 import { insertAutomationLanePoints } from '../../../useCases/automation/insertAutomationLanePoints';
 
 beforeEach(() => {

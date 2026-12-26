@@ -222,7 +222,7 @@ async function addMidiTrack(page: Page): Promise<void> {
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
     await page.getByRole('option', { name: 'Add MIDI Track' }).click();
     await expect.poll(() => list.getByRole('row').count()).toBeGreaterThan(before);
-    await list.getByText('MIDI 1', { exact: true }).click();
+    await list.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
 }
 
 async function midiLaneY(page: Page): Promise<number> {

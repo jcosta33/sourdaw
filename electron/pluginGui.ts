@@ -63,9 +63,15 @@ export type CreateEditorWindowRequest = {
     readonly instanceId: string;
 };
 
-/** What `create` answers the addon: a handle, or a reason. */
+/**
+ * What `create` answers the addon: a handle, or a reason.
+ *
+ * `handle` and `error` mirror the addon's `Option` fields, which napi reads only
+ * as an absent or `undefined` property. A `null` is not "none" to it: it is
+ * converted as the inner type and fails the whole open.
+ */
 export type CreateEditorWindowResponse = {
-    readonly handle: Buffer | null;
+    readonly handle?: Buffer;
     readonly parented: boolean;
     /**
      * The display scale the window was created at. The shell is the only side
@@ -73,7 +79,7 @@ export type CreateEditorWindowResponse = {
      * — VST3 on Windows and X11 — cannot be sized correctly without it.
      */
     readonly scaleFactor: number;
-    readonly error: string | null;
+    readonly error?: string;
 };
 
 export type EditorWindowSizeRequest = {
@@ -85,6 +91,11 @@ export type EditorWindowSizeRequest = {
 export type EditorWindowResizableRequest = {
     readonly label: string;
     readonly resizable: boolean;
+};
+
+export type EditorWindowAspectRatioRequest = {
+    readonly label: string;
+    readonly aspectRatio: number;
 };
 
 /** One editor's size in the logical units both sides of the seam speak. */
@@ -131,6 +142,7 @@ export type EditorWindow = {
      * host chose.
      */
     readonly setResizable: (resizable: boolean) => void;
+    readonly setAspectRatio: (aspectRatio: number) => void;
     readonly show: () => void;
     readonly showInactive: () => void;
     readonly focus: () => void;
@@ -170,6 +182,8 @@ export type EditorRunLoopPump = {
 
 export type PluginWindowHostDeps = {
     readonly createWindow: (options: EditorWindowOptions) => EditorWindow;
+    /** Why editors cannot embed on this desktop, or undefined when they can. */
+    readonly editorEmbeddingRefusal: () => string | undefined;
     /** The live DAW window, re-read per create because it is replaced on a renderer crash. */
     readonly getParentWindow: () => BaseWindow | undefined;
     /**
@@ -210,6 +224,7 @@ export type PluginWindowHost = {
     readonly exists: (label: string) => boolean;
     readonly setSize: (request: EditorWindowSizeRequest) => void;
     readonly setResizable: (request: EditorWindowResizableRequest) => void;
+    readonly setAspectRatio: (request: EditorWindowAspectRatioRequest) => void;
     readonly showAndFocus: (label: string) => void;
     readonly destroy: (label: string) => void;
     readonly hide: (label: string) => void;
@@ -217,7 +232,7 @@ export type PluginWindowHost = {
     /**
      * Un-parent every live editor while its window still exists.
      *
-     * The addon's eight callbacks do not include this: it is the shell's answer
+     * The addon's nine callbacks do not include this: it is the shell's answer
      * to owner-destroy, which never raises a stoppable `close` on the children.
      * Each editor is bounded by `DETACH_DEADLINE_MS`, and they run together so
      * two open editors cannot stack that wait.
@@ -246,7 +261,6 @@ const usableScaleFactor = (reported: number): number =>
     Number.isFinite(reported) && reported > 0 ? reported : UNSCALED;
 
 const failure = (error: string): CreateEditorWindowResponse => ({
-    handle: null,
     parented: false,
     scaleFactor: UNSCALED,
     error,
@@ -619,6 +633,11 @@ export const createPluginWindowHost = (deps: PluginWindowHostDeps): PluginWindow
     };
 
     const create = (request: CreateEditorWindowRequest): CreateEditorWindowResponse => {
+        const refusal = deps.editorEmbeddingRefusal();
+        if (refusal !== undefined) {
+            return failure(refusal);
+        }
+
         if (editors.has(request.label)) {
             return failure(`A window labelled ${request.label} already exists`);
         }
@@ -733,7 +752,6 @@ export const createPluginWindowHost = (deps: PluginWindowHostDeps): PluginWindow
                 handle: window.getNativeWindowHandle(),
                 parented,
                 scaleFactor,
-                error: null,
             };
         } catch (error) {
             editors.delete(request.label);
@@ -776,6 +794,12 @@ export const createPluginWindowHost = (deps: PluginWindowHostDeps): PluginWindow
         setResizable: (request) => {
             withEditor(request.label, (window) => {
                 window.setResizable(request.resizable);
+            });
+        },
+        setAspectRatio: (request) => {
+            withEditor(request.label, (window) => {
+                const ratio = Number.isFinite(request.aspectRatio) && request.aspectRatio > 0 ? request.aspectRatio : 0;
+                window.setAspectRatio(ratio);
             });
         },
         showAndFocus: (label) => {
@@ -921,6 +945,7 @@ export type PluginWindowHostCallbacks = {
     readonly editorWindowExists: PluginWindowHost['exists'];
     readonly setEditorWindowSize: PluginWindowHost['setSize'];
     readonly setEditorWindowResizable: PluginWindowHost['setResizable'];
+    readonly setEditorWindowAspectRatio: PluginWindowHost['setAspectRatio'];
     readonly showAndFocusEditorWindow: PluginWindowHost['showAndFocus'];
     readonly destroyEditorWindow: PluginWindowHost['destroy'];
     readonly hideEditorWindow: PluginWindowHost['hide'];
@@ -1064,6 +1089,7 @@ export const registerPluginWindowHost = (
         editorWindowExists: host.exists,
         setEditorWindowSize: host.setSize,
         setEditorWindowResizable: host.setResizable,
+        setEditorWindowAspectRatio: host.setAspectRatio,
         showAndFocusEditorWindow: host.showAndFocus,
         destroyEditorWindow: host.destroy,
         hideEditorWindow: host.hide,
