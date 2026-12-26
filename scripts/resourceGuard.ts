@@ -5,11 +5,9 @@ import { randomUUID } from 'node:crypto';
 import {
     existsSync,
     linkSync,
-    lstatSync,
     mkdirSync,
     readdirSync,
     readFileSync,
-    readlinkSync,
     realpathSync,
     renameSync,
     rmSync,
@@ -58,13 +56,7 @@ import {
     resolveVitestBudgetBytes,
     type ResourceProfile,
 } from './resourceGuardBudgets.ts';
-import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
-import {
-    darwinExternalBorrowers,
-    missedProcessHeirs,
-    processFileSnapshot,
-    readDarwinProcessBirths,
-} from './resourceGuardDarwinFileProof.ts';
+import { cgroupAvailableMemoryBytes } from './resourceGuardCgroup.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
 import {
     doesBaselineAwareLintDischargeReceipt,
@@ -72,8 +64,6 @@ import {
     resolveRecoveryLintCommand,
     type LintTargetReplacement,
 } from './resourceGuardLintRecovery.ts';
-import { parseLsofCensus } from './resourceGuardLsofCensus.ts';
-import { classifyLsofRefusals, type LsofRefusal } from './resourceGuardLsofRefusals.ts';
 import {
     boundedProcessTreeObservation,
     createProcessTreeState,
@@ -90,36 +80,14 @@ import {
     type ProcessTreeState,
 } from './resourceGuardProcessTree.ts';
 import {
-    areTransientProofReasons,
-    describeStorageProofFailure,
-    isDarwinExternalBorrowerProof,
-    storageReleaseFailure,
-} from './resourceGuardProofReasons.ts';
-import {
     createGuardStorage,
     diskStorageFailure,
     resolveGuardStorageRoot,
-    sameUserProcessIds,
-    readStorageOwner,
-    referencesStoragePath,
     DEFAULT_DISK_RESERVE_BYTES,
     DISK_RESERVE_ENV,
+    type StorageProcessIdentity,
+    type StorageRecoveryPorts,
 } from './resourceGuardStorage.ts';
-import {
-    storageIdentityState,
-    storageRecoveryPorts,
-    type StorageRecoveryHost,
-} from './resourceGuardStorageProcessProof.ts';
-import {
-    admissionNeedBytes,
-    blockingWaitersAhead,
-    formatAdmissionWaitMessage,
-    liveWaiters,
-    queueWaiter,
-    removeWaiter,
-    resourceQueueRoot,
-    type WaiterRecord,
-} from './resourceGuardWaiterQueue.ts';
 
 export {
     RESOURCE_ROOT_ENV,
@@ -144,6 +112,7 @@ function errorMessage(error: unknown): string {
 
 export const RESOURCE_SESSION_ENV = 'SOURDAW_RESOURCE_SESSION';
 const PROCESS_SESSION_ENV = 'SOURDAW_PROCESS_SESSION';
+const MAX_CONSECUTIVE_PROCESS_SAMPLER_FAILURES = 12;
 
 type LockOwner = {
     token: string;
@@ -190,17 +159,9 @@ export type GuardedCommandResult = {
     peakRssBytes: number;
     maxRssBytes: number;
     durationMs: number;
-    // Set when the command's process tree was proved exited but the storage census could not prove
-    // its storage free: the storage is kept and a later guarded run reclaims it once provable.
     retainedStorage?: { path: string; reason: string };
-    // The census that left storage retained as a leak, recorded in the guard-failure receipt.
     census?: string;
-    // Set when the process-tree exit or the storage release could not be proved, whatever the
-    // reported reason: an operator interrupt keeps reason 'signal' but must not discharge a proof.
     cleanupUnproved?: true;
-    // Set when disk or memory pressure refused the command before it started (and any created
-    // guard storage was released): nothing ran and nothing leaked, so the refusal is not a
-    // lane-stopping guard failure. Held storage is a leak and keeps its receipt.
     refusedBeforeStart?: true;
     cleanupEvidence?: Omit<GuardOriginalEvidence, 'reason'>;
 };
@@ -227,8 +188,8 @@ type GuardedCommandInput = {
     diskReserveBytes?: number;
     diskSampler?: (path: string) => number | undefined;
     storageFactory?: typeof createGuardStorage;
-    // Test seam for the census host (file-use proof, identity probes).
-    storageHost?: Partial<StorageRecoveryHost>;
+    storageHost?: Partial<StorageRecoveryPorts>;
+    processHost?: ProcessTreeHost;
 };
 
 function isCleanExit(result: GuardedCommandResult): boolean {
@@ -300,19 +261,6 @@ type RecoveryServerObservation = {
     mismatch?: string;
 };
 
-/**
- * The guard's own view of the proof: while the proof command runs, poll the
- * recorded origin and accept only a response whose checkout marker belongs to
- * the recovery checkout AND whose run token is the one this run issued. A file
- * handed to the command tree could be written by the tree itself, so the tree
- * never sees a token file — the guard verifies the server directly, and the
- * token only travels through the tree's environment into the server's marker.
- * Only e2e-mode servers stamp markers, which keeps the accepted proof the same
- * browser-verification server the receipt recorded. The run token binds the
- * observation to this run: a leftover e2e server that binds after the
- * unserved-origin check stamps the checkout root but no token, so it can no
- * longer satisfy the watch without its startup ever running under the guard.
- */
 function observeRecoveryServer(
     origin: string,
     expectedRoot: string,
@@ -355,9 +303,11 @@ function observeRecoveryServer(
             clearInterval(timer);
             await inFlight;
             await poll();
-            return mismatch === undefined || observed
-                ? { observed, ...(mismatch === undefined ? {} : { mismatch }) }
-                : { observed, mismatch };
+            const observation: RecoveryServerObservation = { observed };
+            if (mismatch !== undefined && !observed) {
+                observation.mismatch = mismatch;
+            }
+            return observation;
         },
     };
 }
@@ -408,9 +358,6 @@ function resourceReservationRoot(root: string): string {
     return join(root, reservationName);
 }
 
-// Pin ps lstart to C's fixed 24-character English layout while preserving the
-// inherited timezone and character-set locale. LC_ALL would override LC_TIME, so
-// move its effective character-set value to LC_CTYPE before removing it.
 export function psStartTimeEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
     const { LC_ALL: lcAll, ...env } = source;
     if (lcAll !== undefined && lcAll !== '') {
@@ -603,8 +550,6 @@ type ResourceSessionInput = {
     memoryReserveBytes?: number;
     waitIntervalMs?: number;
     onWait?: (message: string) => void;
-    // Runs under the admission lock once the reservation is written; false withdraws the reservation and
-    // keeps the run waiting in its queue place.
     confirmAdmission?: () => boolean;
     processToken?: string;
     orphanTimeoutMs?: number;
@@ -658,7 +603,6 @@ function writeReservationState(path: string, state: Omit<ReservationState, 'reco
     }
 }
 
-// Drops the reservation unless the caller's check confirms it, including when the check throws.
 function confirmReservation(confirm: (() => boolean) | undefined, reservationPath: string): boolean {
     let confirmed = false;
     try {
@@ -744,29 +688,24 @@ export function reservationIsLive(owner: ReservationRecord, host: ProcessTreeHos
     }
     const tree = reservationProcessTree(owner);
     const rssBytes = reservationTreeRssBytes(owner, tree, host);
-    if (rssBytes === undefined || rssBytes > 0) {
-        return true;
+    if (rssBytes === undefined) {
+        return owner.orphanUntil === undefined ? true : reservationInOrphanGrace(owner);
     }
-    return reservationInOrphanGrace(owner);
+    return rssBytes > 0;
 }
 
-// An admitted command is killed at its timeout and its orphan grace is that same timeout,
-// so no command can hold a reservation longer than two of the longest profile timeouts.
 const longestProfileTimeoutMs = Math.max(...Object.values(profiles).map((profile) => profile.timeoutMs));
 export const staleUnreadableReservationMs = longestProfileTimeoutMs * 2;
 
 type ReservationProbe =
     { status: 'live'; owner: ReservationRecord } | { status: 'dead' } | { status: 'unusable'; reason: string };
 
-// A record that cannot be read, or whose fields make the liveness check throw (for example a
-// non-iterable trackedProcesses), is unusable: its command may still run.
 function probeReservation(path: string, host: ProcessTreeHost): ReservationProbe {
     try {
         const owner = reservationWithState(path);
         if (!reservationIsLive(owner, host)) {
             return { status: 'dead' };
         }
-        // A live owner short-circuits liveness, so validate the tracked list the sampler will iterate.
         reservationProcessTree(owner);
         return { status: 'live', owner };
     } catch (error) {
@@ -788,7 +727,6 @@ function unreadableReservationOwner(path: string): ReservationRecord {
 
 function reservationFileIsStale(path: string): boolean {
     try {
-        // An mtime further ahead than the horizon is clock damage, not a record written by a live command.
         return Math.abs(Date.now() - statSync(path).mtimeMs) > staleUnreadableReservationMs;
     } catch {
         return false;
@@ -800,7 +738,6 @@ function liveReservations(root: string, host: ProcessTreeHost): Array<{ owner: R
     const live: Array<{ owner: ReservationRecord; path: string }> = [];
     for (const entry of readdirSync(root, { withFileTypes: true })) {
         const name = entry.name;
-        // Only regular files are records; anything else here is not ours to read or delete.
         if (!entry.isFile() || !name.endsWith('.json') || name.includes('.state.')) {
             continue;
         }
@@ -811,8 +748,6 @@ function liveReservations(root: string, host: ProcessTreeHost): Array<{ owner: R
         } else if (probe.status === 'dead') {
             removeReservation(path);
         } else if (reservationFileIsStale(path)) {
-            // Records are written atomically, so an unusable one is external damage and its
-            // command may still run: hold the largest budget until the file is provably stale.
             removeReservation(path);
         } else if (existsSync(path)) {
             live.push({ owner: unreadableReservationOwner(path), path });
@@ -846,7 +781,6 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     }
 
     const reservationsRoot = resourceReservationRoot(root);
-    const queueRoot = resourceQueueRoot(root);
     const requiredRssBytes = Math.max(
         input.requiredRssBytes ?? profiles.focused.maxRssBytes,
         minimumCommandBudgetBytes
@@ -858,7 +792,6 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     const waitIntervalMs = input.waitIntervalMs ?? 1_000;
     const token = randomUUID();
     const reservationPath = join(reservationsRoot, `${token}.json`);
-    const waiterPath = join(queueRoot, `${token}.json`);
     const processStart = processStartedAt(process.pid);
     if (processStart === undefined) {
         throw new Error('cannot identify the current process for validation admission');
@@ -871,128 +804,89 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
         startedAt: new Date().toISOString(),
         processStartedAt: processStart,
         reservedRssBytes: requiredRssBytes,
-        ...(input.processToken === undefined ? {} : { processToken: input.processToken }),
-        ...(input.processToken === undefined
-            ? {}
-            : { orphanUntil: Date.now() + (input.orphanTimeoutMs ?? profiles.focused.timeoutMs) }),
     };
-    let selfWaiter: WaiterRecord | undefined;
+    if (input.processToken !== undefined) {
+        owner.processToken = input.processToken;
+        owner.orphanUntil = Date.now() + (input.orphanTimeoutMs ?? profiles.focused.timeoutMs);
+    }
     let waitReported = false;
     let admissionChangeReported = false;
     let recoveryStartedAt: number | undefined;
 
-    try {
-        while (true) {
-            const previousRecoveryStartedAt = recoveryStartedAt;
-            recoveryStartedAt = undefined;
-            let lock: ResourceLock;
-            try {
-                lock = acquireResourceLock({ root, command: 'validation admission' });
-            } catch (error) {
-                if (error instanceof RecoveryContention) {
-                    const now = performance.now();
-                    recoveryStartedAt = previousRecoveryStartedAt ?? now;
-                    if (previousRecoveryStartedAt === undefined) {
-                        input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
-                    }
-                    if (now - recoveryStartedAt >= 30_000) {
-                        throw new Error(
-                            `timed out after 30 seconds waiting for validation lock recovery: ${error.message}`,
-                            {
-                                cause: error,
-                            }
-                        );
-                    }
-                } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
-                    throw error;
+    while (true) {
+        const previousRecoveryStartedAt = recoveryStartedAt;
+        recoveryStartedAt = undefined;
+        let lock: ResourceLock;
+        try {
+            lock = acquireResourceLock({ root, command: 'validation admission' });
+        } catch (error) {
+            if (error instanceof RecoveryContention) {
+                const now = performance.now();
+                recoveryStartedAt = previousRecoveryStartedAt ?? now;
+                if (previousRecoveryStartedAt === undefined) {
+                    input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
                 }
-                await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
-                continue;
-            }
-            try {
-                const availableBytes = readAvailableMemory();
-                if (availableBytes === undefined) {
-                    throw new Error('available memory could not be measured');
+                if (now - recoveryStartedAt >= 30_000) {
+                    throw new Error(
+                        `timed out after 30 seconds waiting for validation lock recovery: ${error.message}`,
+                        { cause: error }
+                    );
                 }
-                const reservations = liveReservations(reservationsRoot, processHost);
-                let activeHeadroomBytes = 0;
-                for (const reservation of reservations) {
-                    const rssBytes = sampleActiveRss(reservation.owner);
-                    if (rssBytes === undefined) {
-                        if (!existsSync(reservation.path)) {
-                            continue;
-                        }
-                        // reservationIsLive keeps an unreadable reservation alive, so an unreadable
-                        // sample is unknown usage: hold its full reservation and keep waiting while
-                        // its owner may still run. A dead owner past its orphan grace never recovers.
-                        if (
-                            !reservationProcessesAlive(reservation.owner, processHost) &&
-                            !reservationInOrphanGrace(reservation.owner)
-                        ) {
-                            throw new Error('active validation memory could not be measured');
-                        }
-                        activeHeadroomBytes += reservation.owner.reservedRssBytes;
-                        continue;
-                    }
-                    activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
-                }
-                const waiters = liveWaiters(queueRoot, processHost);
-                const cgroupLimitBytes = cgroupMemoryLimitBytes();
-                const hostTotalBytes =
-                    cgroupLimitBytes === undefined ? totalmem() : Math.min(totalmem(), cgroupLimitBytes);
-                const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(hostTotalBytes, availableBytes);
-                const moment = { availableBytes, activeHeadroomBytes, now: Date.now() };
-                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes, moment);
-                const requiredAvailableBytes = admissionNeedBytes(reserveBytes, requiredRssBytes, activeHeadroomBytes);
-                let admissionWithdrawn = false;
-                if (blockingWaiters.length === 0 && availableBytes >= requiredAvailableBytes) {
-                    writeReservation(reservationPath, owner);
-                    if (confirmReservation(input.confirmAdmission, reservationPath)) {
-                        if (selfWaiter !== undefined) {
-                            removeWaiter(waiterPath);
-                            selfWaiter = undefined;
-                        }
-                        return {
-                            root,
-                            reservationPath,
-                            token,
-                            owned: true,
-                            release: () => removeReservation(reservationPath),
-                        };
-                    }
-                    admissionWithdrawn = true;
-                    if (input.processToken !== undefined) {
-                        // A re-queued run gets the fresh orphan grace that a new queue entry would have given it.
-                        owner.orphanUntil = Date.now() + (input.orphanTimeoutMs ?? profiles.focused.timeoutMs);
-                    }
-                    if (!admissionChangeReported) {
-                        input.onWait?.('waiting for validation capacity: memory changed during admission');
-                        admissionChangeReported = true;
-                    }
-                }
-                selfWaiter = queueWaiter({
-                    queueRoot,
-                    waiterPath,
-                    token,
-                    owner,
-                    requiredRssBytes,
-                    memoryReserveBytes: reserveBytes,
-                    waiters,
-                    queued: selfWaiter,
-                });
-                if (!waitReported && !admissionWithdrawn) {
-                    input.onWait?.(formatAdmissionWaitMessage(blockingWaiters, availableBytes, requiredAvailableBytes));
-                    waitReported = true;
-                }
-            } finally {
-                lock.release();
+            } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
+                throw error;
             }
             await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
+            continue;
         }
-    } finally {
-        if (selfWaiter !== undefined) {
-            removeWaiter(waiterPath);
+        try {
+            const availableBytes = readAvailableMemory();
+            if (availableBytes === undefined) {
+                throw new Error('available memory could not be measured');
+            }
+            const reservations = liveReservations(reservationsRoot, processHost);
+            let activeHeadroomBytes = 0;
+            for (const reservation of reservations) {
+                const rssBytes = sampleActiveRss(reservation.owner);
+                if (rssBytes === undefined) {
+                    if (!existsSync(reservation.path)) {
+                        continue;
+                    }
+                    activeHeadroomBytes += reservation.owner.reservedRssBytes;
+                    continue;
+                }
+                activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
+            }
+            const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
+            let admissionWithdrawn = false;
+            if (availableBytes >= requiredAvailableBytes) {
+                writeReservation(reservationPath, owner);
+                if (confirmReservation(input.confirmAdmission, reservationPath)) {
+                    return {
+                        root,
+                        reservationPath,
+                        token,
+                        owned: true,
+                        release: () => removeReservation(reservationPath),
+                    };
+                }
+                admissionWithdrawn = true;
+                if (!admissionChangeReported) {
+                    input.onWait?.('waiting for validation capacity: memory changed during admission');
+                    admissionChangeReported = true;
+                }
+            }
+            if (!waitReported && !admissionWithdrawn) {
+                const availableMiB = Math.floor(availableBytes / 1024 ** 2);
+                const requiredMiB = Math.ceil(requiredAvailableBytes / 1024 ** 2);
+                input.onWait?.(
+                    `waiting for validation capacity: ${availableMiB} MiB available, need ${requiredMiB} MiB`
+                );
+                waitReported = true;
+            }
+        } finally {
+            lock.release();
         }
+        await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
     }
 }
 
@@ -1020,16 +914,21 @@ function publishTrackedProcesses(session: ResourceSession, tree: ProcessTreeStat
         if (owner.token !== session.token || !isCurrentProcess(owner)) {
             return false;
         }
-        writeReservationState(session.reservationPath, {
+        const nextState: Omit<ReservationState, 'recordedAt'> = {
             processToken: owner.processToken ?? 'unowned',
-            ...(owner.childPid === undefined ? {} : { childPid: owner.childPid }),
-            ...(owner.childStartedAt === undefined ? {} : { childStartedAt: owner.childStartedAt }),
             trackedProcesses: [...tree.identities].map(([pid, startedAt]) => ({ pid, startedAt })),
             invalidatedProcesses: [...tree.invalidated].flatMap(([pid, starts]) =>
                 [...starts].map((startedAt) => ({ pid, startedAt }))
             ),
             pendingProcesses: [...tree.pending].map(([pid, pending]) => ({ pid, ...pending })),
-        });
+        };
+        if (owner.childPid !== undefined) {
+            nextState.childPid = owner.childPid;
+        }
+        if (owner.childStartedAt !== undefined) {
+            nextState.childStartedAt = owner.childStartedAt;
+        }
+        writeReservationState(session.reservationPath, nextState);
         return true;
     } catch {
         return false;
@@ -1046,8 +945,6 @@ export function availableMemoryBytes(): number | undefined {
         return undefined;
     }
     if (platform() === 'linux') {
-        // freemem() reports MemFree, which the page cache keeps near zero on
-        // busy hosts; MemAvailable is the kernel's reclaimable estimate.
         try {
             const memAvailableBytes = parseMemAvailableBytes(readFileSync('/proc/meminfo', 'utf8'));
             if (memAvailableBytes !== undefined) {
@@ -1068,18 +965,9 @@ export function parseMemAvailableBytes(meminfo: string): number | undefined {
     return match?.[1] === undefined ? undefined : Number(match[1]) * 1024;
 }
 
-// LC_TIME is pinned to C by psStartTimeEnvironment, so lstart is the fixed
-// 24-character English timestamp; keeping it in the same census row as the
-// parent edge makes the process identity and its authority one coherent observation.
 const psColumns = 'pid=,ppid=,pgid=,rss=,lstart=,command=';
 
 export function psSamplingArgs(hostPlatform: NodeJS.Platform, sessionToken: string | undefined): string[] {
-    // BSD `ps` (macOS) accepts the mixed form `eww -axo`, and that is what Darwin keeps,
-    // unchanged. procps-ng 4.x (current Linux) rejects mixing the undashed BSD prefix with
-    // dashed `-axo` — "must set personality to get -x option" — which stopped every
-    // guard-wrapped run with reason 'monitor' on such hosts before a command could start.
-    // The undashed `axo` selects the same every-process set and is accepted by procps 3.x,
-    // 4.x, and BSD alike, so every non-Darwin host samples through it.
     if (sessionToken === undefined) {
         return ['-axo', psColumns];
     }
@@ -1198,24 +1086,55 @@ const processTreeHost: ProcessTreeHost = {
     },
 };
 
+function observeProcessIdentity(identity: StorageProcessIdentity): 'alive' | 'dead' | 'unknown' {
+    if (processIsGone(identity.pid)) {
+        return 'dead';
+    }
+    const startedAt = processStartedAt(identity.pid);
+    if (startedAt === undefined) {
+        return processIsGone(identity.pid) ? 'dead' : 'unknown';
+    }
+    return startedAt === identity.startedAt ? 'alive' : 'dead';
+}
+
+function defaultStoragePorts(override?: Partial<StorageRecoveryPorts>): StorageRecoveryPorts {
+    const identityState = override?.identityState ?? observeProcessIdentity;
+    const sessionState =
+        override?.sessionState ??
+        ((owner) => {
+            if (owner.child !== undefined) {
+                const state = identityState(owner.child);
+                if (state !== 'dead') {
+                    return state;
+                }
+            }
+            for (const tracked of owner.tracked) {
+                const state = identityState(tracked);
+                if (state !== 'dead') {
+                    return state;
+                }
+            }
+            const rows = processTable(owner.token);
+            if (rows === undefined) {
+                return 'unknown';
+            }
+            return rows.some((row) => row.sessionOwned) ? 'alive' : 'dead';
+        });
+    const ports: StorageRecoveryPorts = {
+        identityState,
+        sessionState,
+    };
+    if (override?.localReleaseAllowed !== undefined) {
+        ports.localReleaseAllowed = override.localReleaseAllowed;
+    }
+    return ports;
+}
+
 function boundedPositiveInteger(value: string | undefined, cap: number): string {
     const parsed = value === undefined ? Number.NaN : Number(value);
     return String(Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, cap) : cap);
 }
 
-/**
- * The heap ceiling tracks this run's RSS budget rather than a constant.
- *
- * A fixed ceiling below the budget cannot make the run safer: the RSS monitor
- * already kills anything that exceeds `--max-rss-mib`, so that is the limit
- * that binds. What a lower fixed ceiling does instead is abort commands whose
- * legitimate peak sits between the two — V8 aborts on an OOM mark-compact
- * rather than failing the check the caller asked for, and the caller cannot
- * raise it, because a second `--max-old-space-size` appended by a child wins
- * over this one and silently defeats the guard entirely.
- *
- * A caller asking for less than the budget still gets what it asked for.
- */
 function boundedNodeOptions(value: string | undefined, ceilingMib: number): string {
     const pattern = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/g;
     const limits = [...(value ?? '').matchAll(pattern)].map((match) => Number(match[1]));
@@ -1249,710 +1168,6 @@ function boundedEnvironment(
 
 type ProcessMetadata = Extract<ReturnType<typeof captureProcessGroupSnapshot>, { status: 'available' }>['rows'][number];
 
-const storageRecoveryHost: Omit<StorageRecoveryHost, 'fileState'> = {
-    platform,
-    currentPid: process.pid,
-    identityState: (identity, report) => storageIdentityState(identity, report, processTreeHost),
-    processCensus,
-};
-
-function killedByTimeout(error: Error | undefined): boolean {
-    return error !== undefined && 'code' in error && error.code === 'ETIMEDOUT';
-}
-
-type ScopedFileState =
-    | { kind: 'alive' }
-    | { kind: 'uncovered'; pids: number[]; reason?: string }
-    | { kind: 'expired' }
-    | { kind: 'unavailable'; reason: string };
-
-// Reads only the processes a whole catalog missed. A PID absent from a usable read stays
-// uncovered even when it has exited: it may have forked a storage user after the process
-// lists were taken, so only a fresh observation can cover it. An inspection diagnostic also
-// requires a fresh observation, retaining its stable reason. Other failures leave proof unavailable.
-function scopedDarwinFileState(
-    pids: number[],
-    uid: number,
-    tempDirectories: string[],
-    deadline: number
-): ScopedFileState {
-    const result = spawnSync('lsof', ['-nP', '-F0pfnt', '-a', '-u', String(uid), '-p', pids.join(',')], {
-        encoding: 'utf8',
-        timeout: Math.max(1, deadline - Date.now()),
-        maxBuffer: 16 * 1024 * 1024,
-    });
-    if (killedByTimeout(result.error)) {
-        return { kind: 'expired' };
-    }
-    // lsof exits 1 without diagnostics when a selected PID no longer exists; that PID stays uncovered.
-    if ((result.status !== 0 && result.status !== 1) || result.stderr !== '') {
-        return { kind: 'unavailable', reason: 'lsof-scoped-command-unavailable' };
-    }
-    let parseReason = 'unclassified';
-    const refusals: LsofRefusal[] = [];
-    const census =
-        result.stdout === ''
-            ? { pids: new Set<number>(), files: [] }
-            : parseLsofCensus(result.stdout, (reason, detail, pid) => {
-                  if (reason === 'file-inspection-diagnostic' && detail !== undefined && pid !== undefined) {
-                      refusals.push({ pid, detail });
-                      return;
-                  }
-                  parseReason = reason;
-              });
-    if (census === undefined) {
-        const { liveOrUnknown, departed } =
-            parseReason === 'unclassified' ? classifyLsofRefusals(refusals, uid, deadline) : {};
-        if (liveOrUnknown !== undefined) {
-            return {
-                kind: 'uncovered',
-                pids,
-                reason: `lsof-scoped-fields-unusable:file-inspection-diagnostic:${liveOrUnknown.detail}`,
-            };
-        }
-        if (departed !== undefined) {
-            return { kind: 'uncovered', pids };
-        }
-        return parseReason === 'descriptor-type-missing'
-            ? { kind: 'uncovered', pids }
-            : { kind: 'unavailable', reason: `lsof-scoped-fields-unusable:${parseReason}` };
-    }
-    if ([...census.pids].some((pid) => !pids.includes(pid))) {
-        return { kind: 'unavailable', reason: 'lsof-scoped-unrequested-pid' };
-    }
-    if (census.files.some(({ path }) => referencesStoragePath(path, tempDirectories))) {
-        return { kind: 'alive' };
-    }
-    return { kind: 'uncovered', pids: pids.filter((pid) => !census.pids.has(pid)) };
-}
-
-export function readStorageDescriptor(
-    path: string,
-    ports: {
-        readLink: (path: string) => string;
-        inspectLink: (path: string) => void;
-    } = {
-        readLink: readlinkSync,
-        inspectLink: (path) => {
-            lstatSync(path);
-        },
-    }
-): string | undefined {
-    try {
-        return ports.readLink(path);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw error;
-        }
-        try {
-            ports.inspectLink(path);
-        } catch (inspectionError) {
-            if ((inspectionError as NodeJS.ErrnoException).code !== 'ENOENT') {
-                throw inspectionError;
-            }
-            // Enumerating /proc/self/fd would reopen the enumerator's own slot.
-            // Metadata checks distinguish a closed slot from a lost FD directory.
-            ports.inspectLink(dirname(path));
-            return undefined;
-        }
-        // A recreated or still-present slot cannot grant proof of no file use.
-        throw error;
-    }
-}
-
-type LinuxFileSnapshot = { pid: number; tgid: number; uids: number[]; state: string; threads: number };
-
-export function parseLinuxFileSnapshot(output: string): LinuxFileSnapshot | undefined {
-    if (output.length > 16_384 || !output.endsWith('\n')) {
-        return undefined;
-    }
-    const fields = new Map<string, string>();
-    for (const line of output.split('\n')) {
-        const match = /^(Pid|Tgid|Uid|State|Threads):[\t ]*(.*)$/.exec(line);
-        if (match === null) {
-            continue;
-        }
-        const [, key, value] = match;
-        if (key === undefined || value === undefined || fields.has(key)) {
-            return undefined;
-        }
-        fields.set(key, value.trim());
-    }
-    const state = /^([RSDTtXZPI])(?:[\t ]+\([a-z ]+\))?$/.exec(fields.get('State') ?? '')?.[1];
-    const ids = ['Pid', 'Tgid', 'Threads'].map((key) => {
-        const value = fields.get(key) ?? '';
-        return /^\d+$/.test(value) ? Number(value) : NaN;
-    });
-    const uidField = fields.get('Uid') ?? '';
-    const uids = /^\d+[\t ]+\d+[\t ]+\d+[\t ]+\d+$/.test(uidField) ? uidField.split(/[\t ]+/).map(Number) : [];
-    const [pid, tgid, threads] = ids;
-    if (
-        state === undefined ||
-        pid === undefined ||
-        tgid === undefined ||
-        threads === undefined ||
-        ids.some((value) => !Number.isSafeInteger(value) || value <= 0) ||
-        uids.length !== 4 ||
-        uids.some((value) => !Number.isSafeInteger(value))
-    ) {
-        return undefined;
-    }
-    return { pid, tgid, threads, uids, state };
-}
-
-type LinuxFilePorts = {
-    inspectUid: (pid: number) => number;
-    readCwd: (pid: number) => string;
-    listDescriptors: (pid: number) => string[];
-    readDescriptor: (pid: number, fd: string) => string | undefined;
-    readStatus: (pid: number) => string;
-    isGone: (pid: number) => boolean;
-    startedBeforeSupervisor?: (pid: number) => boolean;
-    now?: () => number;
-    wait?: (milliseconds: number) => void;
-};
-
-function waitSynchronously(milliseconds: number): void {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
-}
-
-// A denied FD list is resampled at this pace inside the proof deadline. The cap equals
-// the deadline at this pace, so termination never depends on the clock port alone.
-const LINUX_EXIT_RESAMPLE_MS = 10;
-const LINUX_EXIT_RESAMPLES = 500;
-
-export function parseLinuxStartTicks(stat: string): number | undefined {
-    // The command name may contain spaces and parentheses; fields resume after its last ')'.
-    const commandEnd = stat.lastIndexOf(') ');
-    if (commandEnd < 0 || stat.length > 4096 || !stat.endsWith('\n')) {
-        return undefined;
-    }
-    // proc(5) field 22, starttime, is the twentieth field after the command name.
-    const startTime = stat
-        .slice(commandEnd + 2)
-        .trimEnd()
-        .split(' ')[19];
-    if (startTime === undefined || !/^\d+$/.test(startTime) || !Number.isSafeInteger(Number(startTime))) {
-        return undefined;
-    }
-    return Number(startTime);
-}
-
-function readLinuxStartTicks(pid: number): number | undefined {
-    return parseLinuxStartTicks(readFileSync(`/proc/${pid}/stat`, 'utf8'));
-}
-
-function currentLinuxStartTicks(): number | undefined {
-    if (platform() !== 'linux') {
-        return undefined;
-    }
-    try {
-        return readLinuxStartTicks(process.pid);
-    } catch {
-        return undefined;
-    }
-}
-
-// The bound is the live supervisor's start when it is given, otherwise the start ticks
-// recorded by the dead supervisor that created the storage. Ticks count from boot, so a
-// record from an earlier boot compares only against processes that cannot descend from it.
-export function linuxFilePorts(
-    supervisorPid?: number,
-    startTicks: (pid: number) => number | undefined = readLinuxStartTicks,
-    ownerStartTicks?: number
-): LinuxFilePorts {
-    return {
-        inspectUid: (pid) => lstatSync(`/proc/${pid}`).uid,
-        readCwd: (pid) => readlinkSync(`/proc/${pid}/cwd`),
-        listDescriptors: (pid) => readdirSync(`/proc/${pid}/fd`),
-        readDescriptor: (pid, fd) => readStorageDescriptor(`/proc/${pid}/fd/${fd}`),
-        readStatus: (pid) => readFileSync(`/proc/${pid}/status`, 'utf8'),
-        isGone: processIsGone,
-        startedBeforeSupervisor: (pid) => {
-            if (supervisorPid === undefined && ownerStartTicks === undefined) {
-                return false;
-            }
-            try {
-                const started = startTicks(pid);
-                const supervisorStarted = supervisorPid === undefined ? ownerStartTicks : startTicks(supervisorPid);
-                return started !== undefined && supervisorStarted !== undefined && started < supervisorStarted;
-            } catch {
-                return false;
-            }
-        },
-    };
-}
-
-function linuxTerminalFilesReleased(snapshot: LinuxFileSnapshot | undefined, pid: number, uid: number): boolean {
-    // Linux drops files/fs before publishing EXIT_ZOMBIE. nr_threads includes
-    // the unreaped leader and drops other threads only after their file release.
-    return (
-        snapshot !== undefined &&
-        snapshot.pid === pid &&
-        snapshot.tgid === pid &&
-        snapshot.uids.every((value) => value === uid) &&
-        snapshot.state === 'Z' &&
-        snapshot.threads === 1
-    );
-}
-
-function linuxInspectionFailure(pid: number, phase: string, error: unknown, snapshot: LinuxFileSnapshot | undefined) {
-    const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    const safeCode = typeof code === 'string' && /^[A-Z][A-Z0-9]{0,15}$/.test(code) ? code : 'unknown';
-    const status =
-        snapshot === undefined
-            ? 'unknown'
-            : `${snapshot.pid}/${snapshot.tgid}/${snapshot.uids.join(',')}/${snapshot.state}/${snapshot.threads}`;
-    return `proc-inspection-unavailable:pid=${pid}:phase=${phase}:error=${safeCode}:pid/tgid/uids/state/threads=${status}`;
-}
-
-export function linuxStorageFileState(
-    pids: number[],
-    uid: number,
-    tempDirectories: string[],
-    deadline: number,
-    report: (reason: string) => void = () => {},
-    ports: LinuxFilePorts = linuxFilePorts()
-): 'alive' | 'dead' | 'unknown' {
-    const unknown = (reason: string): 'unknown' => {
-        report(reason);
-        return 'unknown';
-    };
-    const now = ports.now ?? Date.now;
-    const wait = ports.wait ?? waitSynchronously;
-    const sampleStatus = (pid: number): LinuxFileSnapshot | undefined => {
-        if (now() > deadline) {
-            return undefined;
-        }
-        try {
-            return parseLinuxFileSnapshot(ports.readStatus(pid));
-        } catch {
-            // Diagnostics cannot turn an unavailable inspection into proof.
-            return undefined;
-        }
-    };
-    const filesReleased = (pid: number, zombieProves: boolean, snapshot: LinuxFileSnapshot | undefined) =>
-        ports.isGone(pid) || (zombieProves && now() <= deadline && linuxTerminalFilesReleased(snapshot, pid, uid));
-    let descriptors = 0;
-    for (const pid of pids) {
-        if (now() > deadline) {
-            return unknown('proc-time-bound');
-        }
-        let phase = 'root';
-        try {
-            if (ports.inspectUid(pid) !== uid) {
-                return unknown(`proc-uid-changed:pid=${pid}`);
-            }
-            phase = 'cwd';
-            if (referencesStoragePath(ports.readCwd(pid), tempDirectories)) {
-                return 'alive';
-            }
-            phase = 'fd-list';
-            const fds = ports.listDescriptors(pid);
-            phase = 'fd-link';
-            for (const fd of fds) {
-                if (now() > deadline || ++descriptors > 65_536 || !/^\d+$/.test(fd)) {
-                    return unknown('proc-descriptor-bound');
-                }
-                const path = ports.readDescriptor(pid, fd);
-                if (path !== undefined && referencesStoragePath(path, tempDirectories)) {
-                    return 'alive';
-                }
-            }
-        } catch (error) {
-            if (ports.isGone(pid)) {
-                continue;
-            }
-            const code = (error as NodeJS.ErrnoException).code;
-            if (
-                phase !== 'root' &&
-                (code === 'EACCES' || code === 'EPERM') &&
-                ports.startedBeforeSupervisor?.(pid) === true
-            ) {
-                // A same-UID process this account cannot inspect holds credentials beyond
-                // the guard's, as long-lived session services can. Starting before the
-                // supervisor proves only that it inherited no working directory or descriptor
-                // from the run, not that it never opens the storage path later. An older
-                // same-account process explicitly handed that path is, like a descendant that
-                // changes privilege, outside what this census can prove.
-                continue;
-            }
-            // An exiting task drops its mm before tearing down its address space, closing its
-            // files and turning zombie; from the first step the kernel owns /proc/<pid>/fd as
-            // root. A same-UID exit therefore denies the FD list while its status still reads
-            // live, or zombie with other threads, until it settles. Only a later gone or
-            // single-thread zombie sample proves that the denial was the exit.
-            const exitDenial = code === 'EACCES' && phase === 'fd-list';
-            let snapshot = sampleStatus(pid);
-            let released = filesReleased(pid, code === 'ENOENT' || exitDenial, snapshot);
-            for (let resample = 0; !released && exitDenial && resample < LINUX_EXIT_RESAMPLES; resample++) {
-                if (now() >= deadline) {
-                    break;
-                }
-                wait(LINUX_EXIT_RESAMPLE_MS);
-                snapshot = sampleStatus(pid);
-                released = filesReleased(pid, true, snapshot);
-            }
-            if (released) {
-                continue;
-            }
-            return unknown(linuxInspectionFailure(pid, phase, error, snapshot));
-        }
-    }
-    if (now() > deadline) {
-        return unknown('proc-time-bound');
-    }
-    return 'dead';
-}
-
-// Unrelated same-account work, such as a concurrent census's own `ps`, can be born between
-// any inspection and its re-list. Each such arrival discards the whole observation for a
-// complete replacement until this bound or the original proof deadline runs out.
-const LINUX_CENSUS_OBSERVATIONS = 32;
-
-export function linuxStorageFileCensus(
-    pids: number[],
-    uid: number,
-    tempDirectories: string[],
-    deadline: number,
-    report: (reason: string) => void,
-    ports: {
-        readProcessUsers: () => number[] | string;
-        isGone: (pid: number) => boolean;
-        files?: LinuxFilePorts;
-        now?: () => number;
-    }
-): 'alive' | 'dead' | 'unknown' {
-    const unknown = (reason: string): 'unknown' => {
-        report(reason);
-        return 'unknown';
-    };
-    const now = ports.now ?? Date.now;
-    const files = ports.files ?? linuxFilePorts();
-    const waitForExit = files.wait ?? waitSynchronously;
-    // Processes inspected before a paced exit resample are stale by its end, so an
-    // observation that waited can only lead to a fresh complete one, never to proof.
-    const resamples = { count: 0 };
-    const observedFiles: LinuxFilePorts = {
-        ...files,
-        wait: (milliseconds) => {
-            resamples.count += 1;
-            waitForExit(milliseconds);
-        },
-    };
-    for (let observation = 0; observation < LINUX_CENSUS_OBSERVATIONS; observation++) {
-        resamples.count = 0;
-        const state = linuxStorageFileState(pids, uid, tempDirectories, deadline, report, observedFiles);
-        if (state !== 'dead') {
-            return state;
-        }
-        const currentPids = ports.readProcessUsers();
-        if (typeof currentPids === 'string') {
-            return unknown(currentPids);
-        }
-        const uninspectedPid = currentPids.find((pid) => !pids.includes(pid) && !ports.isGone(pid));
-        if (now() >= deadline) {
-            return unknown('proc-time-bound');
-        }
-        if (uninspectedPid === undefined && resamples.count === 0) {
-            return 'dead';
-        }
-        if (observation === LINUX_CENSUS_OBSERVATIONS - 1) {
-            return unknown(
-                uninspectedPid === undefined ? 'proc-time-bound' : `proc-live-pid-uninspected:pid=${uninspectedPid}`
-            );
-        }
-        // Discard the stale inspection; each replacement covers the whole fresh list.
-        pids = currentPids;
-    }
-    return unknown('file-census-unavailable');
-}
-
-// supervisorPid names the live process that spawned the run, never a later reclaimer:
-// only processes that predate it are known not to have inherited from the run.
-// ownerStartTicks is that supervisor's recorded start, which outlives it for recovery.
-export function storageFileState(
-    tempDirectories: string[],
-    ownedPids: number[],
-    report: (reason: string) => void = () => {},
-    supervisorPid?: number,
-    ownerStartTicks?: number,
-    darwinBirthsBeforeSpawn?: ReadonlyMap<number, number>
-): 'alive' | 'dead' | 'unknown' {
-    // Every inconclusive exit must retain an inspection failure until fresh proof resolves it.
-    let inspectionDiagnostic: string | undefined;
-    const unknown = (reason: string): 'unknown' => {
-        report(inspectionDiagnostic ?? reason);
-        return 'unknown';
-    };
-    const uid = process.getuid?.();
-    if (uid === undefined || process.geteuid?.() !== uid) {
-        return unknown('guard-uid-ambiguous');
-    }
-    const deadline = Date.now() + 5_000;
-    try {
-        // The automatic census covers this account, relying on private owned storage.
-        // It cannot prove safety for a descendant that changes privilege or account.
-        for (const path of new Set(tempDirectories.flatMap((temp) => [temp, dirname(temp)]))) {
-            try {
-                const metadata = lstatSync(path);
-                if (!metadata.isDirectory() || metadata.uid !== uid || (metadata.mode & 0o777) !== 0o700) {
-                    return unknown('storage-not-private-same-uid');
-                }
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-                    return unknown('storage-metadata-unavailable');
-                }
-            }
-        }
-        const readProcessUsers = (): number[] | string => {
-            if (Date.now() >= deadline) {
-                return 'file-census-time-bound';
-            }
-            const users = spawnSync('ps', ['-axo', 'pid=,uid='], {
-                encoding: 'utf8',
-                timeout: Math.max(1, deadline - Date.now()),
-                maxBuffer: 16 * 1024 * 1024,
-            });
-            if (killedByTimeout(users.error)) {
-                return 'file-census-time-bound';
-            }
-            if (users.status !== 0 || users.stderr !== '') {
-                return 'process-users-unavailable';
-            }
-            const pids = sameUserProcessIds(users.stdout, uid, process.pid, ownedPids);
-            if (pids === undefined || pids.length > 8192) {
-                return 'process-users-unusable';
-            }
-            return Date.now() >= deadline ? 'file-census-time-bound' : pids;
-        };
-        let pids = readProcessUsers();
-        if (typeof pids === 'string') {
-            return unknown(pids);
-        }
-        if (platform() === 'darwin') {
-            // Expiry reports the last omission unless an inspection diagnostic stayed unproved.
-            let uncovered = 'file-census-time-bound';
-            let sawHolder = false;
-            const unproved = (reason: string): 'alive' | 'unknown' => (sawHolder ? 'alive' : unknown(reason));
-            const expired = () => unproved(uncovered);
-            for (let observation = 0; Date.now() < deadline; observation += 1) {
-                if (observation > 0) {
-                    pids = readProcessUsers();
-                    if (typeof pids === 'string') {
-                        return pids === 'file-census-time-bound' ? expired() : unproved(pids);
-                    }
-                }
-                let birthsBefore: Map<number, number> | undefined;
-                if (supervisorPid !== undefined && darwinBirthsBeforeSpawn !== undefined) {
-                    birthsBefore = readDarwinProcessBirths(deadline);
-                }
-                const result = spawnSync('lsof', ['-nP', '-F0pfnt', '-a', '-u', String(uid)], {
-                    encoding: 'utf8',
-                    timeout: Math.max(1, deadline - Date.now()),
-                    maxBuffer: 16 * 1024 * 1024,
-                });
-                if (killedByTimeout(result.error)) {
-                    return expired();
-                }
-                if (result.status !== 0 || result.stderr !== '') {
-                    return unproved('lsof-command-unavailable');
-                }
-                let parseReason = 'unclassified';
-                const refusals: LsofRefusal[] = [];
-                const census = parseLsofCensus(result.stdout, (reason, detail, pid) => {
-                    if (reason === 'file-inspection-diagnostic' && detail !== undefined && pid !== undefined) {
-                        refusals.push({ pid, detail });
-                        return;
-                    }
-                    parseReason = reason;
-                });
-                if (census === undefined) {
-                    // A descriptor can close or become uninspectable between lsof's field reads. Discard
-                    // that catalog; only a wholly valid fresh observation can prove safety.
-                    const { liveOrUnknown, departed } =
-                        parseReason === 'unclassified' ? classifyLsofRefusals(refusals, uid, deadline) : {};
-                    if (liveOrUnknown !== undefined) {
-                        inspectionDiagnostic ??= `lsof-fields-unusable:file-inspection-diagnostic:${liveOrUnknown.detail}`;
-                        continue;
-                    }
-                    if (departed !== undefined) {
-                        uncovered = `lsof-inspected-pid-left:${departed.detail}`;
-                        continue;
-                    }
-                    if (parseReason === 'descriptor-type-missing') {
-                        uncovered = `lsof-fields-unusable:${parseReason}`;
-                        continue;
-                    }
-                    return unproved(`lsof-fields-unusable:${parseReason}`);
-                }
-                if (Date.now() >= deadline) {
-                    return expired();
-                }
-                const holders = [
-                    ...new Set(
-                        census.files
-                            .filter(({ path }) => referencesStoragePath(path, tempDirectories))
-                            .map(({ pid }) => pid)
-                    ),
-                ];
-                let borrowerProof: string | undefined;
-                if (holders.length > 0) {
-                    sawHolder = true;
-                    if (
-                        supervisorPid === undefined ||
-                        darwinBirthsBeforeSpawn === undefined ||
-                        birthsBefore === undefined
-                    ) {
-                        return 'alive';
-                    }
-                    const birthsAfter = readDarwinProcessBirths(deadline);
-                    if (birthsAfter === undefined || Date.now() >= deadline) {
-                        return 'alive';
-                    }
-                    borrowerProof = darwinExternalBorrowers(
-                        holders,
-                        ownedPids,
-                        supervisorPid,
-                        darwinBirthsBeforeSpawn,
-                        birthsBefore,
-                        birthsAfter
-                    );
-                    if (borrowerProof === undefined) {
-                        return 'alive';
-                    }
-                }
-                const completeVerdict = (): 'alive' | 'dead' => {
-                    if (borrowerProof === undefined) {
-                        return 'dead';
-                    }
-                    report(borrowerProof);
-                    return 'alive';
-                };
-                // lsof can finish a catalog captured before a new borrower starts.
-                // Require coverage of processes observed on both sides of inspection.
-                const currentPids = readProcessUsers();
-                if (typeof currentPids === 'string') {
-                    return currentPids === 'file-census-time-bound' ? expired() : unproved(currentPids);
-                }
-                const missing = new Map<number, string>();
-                // A missed process found gone after the closing list was taken may have forked a
-                // storage user after it; only a fresh observation, whose lists include any heir,
-                // can cover it. A process that left no heir is simply absent from the fresh lists.
-                const exited: number[] = [];
-                // A missed zombie holds no files, but it may have forked before it exited.
-                const zombies: number[] = [];
-                const closingPids = new Set(currentPids);
-                let onlySameUidPids = true;
-                for (const pid of new Set([...pids, ...currentPids])) {
-                    if (census.pids.has(pid)) {
-                        continue;
-                    }
-                    if (processIsGone(pid)) {
-                        // Gone before the closing list was taken, it left any child in that list.
-                        if (closingPids.has(pid)) {
-                            exited.push(pid);
-                        }
-                        continue;
-                    }
-                    if (Date.now() > deadline) {
-                        return expired();
-                    }
-                    const snapshot = processFileSnapshot(pid, Math.max(1, deadline - Date.now()));
-                    // XNU closes the file table before publishing SZOMB. This only
-                    // proves absence of file use, never release of the PID identity.
-                    if (snapshot?.uid === uid && snapshot.state === 'Z') {
-                        zombies.push(pid);
-                        continue;
-                    }
-                    // Found alive after the closing list was taken, it may have outlived that list.
-                    if (snapshot === undefined && processIsGone(pid)) {
-                        exited.push(pid);
-                        continue;
-                    }
-                    // Any same-UID state, including ps's undetermined `?`, earns inspection, never a skip.
-                    onlySameUidPids &&= snapshot?.uid === uid;
-                    missing.set(pid, `${pid}/${snapshot?.uid ?? 'unknown'}/${snapshot?.state ?? 'unknown'}`);
-                }
-                if (Date.now() >= deadline) {
-                    return expired();
-                }
-                if (missing.size === 0 && exited.length === 0 && zombies.length === 0) {
-                    return completeVerdict();
-                }
-                const describe = (pids: number[]) =>
-                    `lsof-live-pid-missing:count=${pids.length}:pid/uid/state=${pids
-                        .slice(0, 4)
-                        .map((pid) => missing.get(pid))
-                        .join(',')}`;
-                if (!onlySameUidPids) {
-                    return unproved(describe([...missing.keys()]));
-                }
-                if (exited.length > 0) {
-                    // This observation cannot prove release, so it spends no scoped read.
-                    uncovered = `lsof-missed-pid-exited:count=${exited.length}:pid=${exited.slice(0, 4).join(',')}`;
-                    continue;
-                }
-                if (missing.size > 0) {
-                    uncovered = describe([...missing.keys()]);
-                    // lsof can omit a live same-UID process, or finish before one is born. Other
-                    // work keeps starting processes, so read the missed ones directly; coverage
-                    // stays within this observation and is never pooled with earlier catalogs.
-                    const scoped = scopedDarwinFileState([...missing.keys()], uid, tempDirectories, deadline);
-                    if (scoped.kind === 'alive') {
-                        return 'alive';
-                    }
-                    if (scoped.kind === 'uncovered' && scoped.reason !== undefined) {
-                        inspectionDiagnostic ??= scoped.reason;
-                    }
-                    if (scoped.kind === 'expired' || Date.now() >= deadline) {
-                        return expired();
-                    }
-                    if (scoped.kind === 'unavailable') {
-                        return unproved(scoped.reason);
-                    }
-                    if (scoped.pids.length > 0) {
-                        // Discard the whole observation: a fresh catalog must cover what stayed missed.
-                        uncovered = describe(scoped.pids);
-                        continue;
-                    }
-                }
-                // A missed holder read clean, or a zombie, may already have handed storage to a
-                // new process.
-                const heirs = missedProcessHeirs(
-                    [...missing.keys(), ...zombies],
-                    new Set([...pids, ...currentPids]),
-                    uid,
-                    deadline
-                );
-                if (heirs === 'file-census-time-bound' || Date.now() >= deadline) {
-                    return expired();
-                }
-                if (typeof heirs === 'string') {
-                    return unproved(heirs);
-                }
-                if (heirs.length === 0) {
-                    return completeVerdict();
-                }
-                uncovered = `lsof-missed-pid-heir:count=${heirs.length}:pid=${heirs.slice(0, 4).join(',')}`;
-            }
-            return expired();
-        }
-        if (platform() !== 'linux') {
-            return unknown('file-census-platform-unavailable');
-        }
-        return linuxStorageFileCensus(pids, uid, tempDirectories, deadline, report, {
-            readProcessUsers,
-            isGone: processIsGone,
-            files: linuxFilePorts(supervisorPid, readLinuxStartTicks, ownerStartTicks),
-        });
-    } catch {
-        return unknown('file-census-unavailable');
-    }
-}
-
-// An inherited override takes whole MiB, as --disk-reserve-mib does. 1.5 MiB converts to a whole
-// byte count, so the byte check alone would admit it.
 function inheritedDiskReserveBytes(env: NodeJS.ProcessEnv): number {
     const inheritedMib = env[DISK_RESERVE_ENV];
     if (inheritedMib === undefined) {
@@ -1971,22 +1186,6 @@ function resolveDiskReserveBytes(value: number | undefined, env: NodeJS.ProcessE
         throw new Error('disk reserve must be a positive safe integer byte count');
     }
     return bytes;
-}
-
-// A directory whose owner record cannot be read is skipped by every later recovery, so it never reclaims.
-function describeCensus(verdict: string | undefined, reasons: readonly string[]): string {
-    return [verdict ?? 'unobserved', ...reasons].join(' ');
-}
-
-type ObservedStorageOwner = Parameters<ReturnType<typeof storageRecoveryPorts>['sessionState']>[0];
-
-function storageRecordReadable(path: string, token: string, expected?: ObservedStorageOwner): boolean {
-    try {
-        const owner = readStorageOwner(path, token);
-        return owner !== undefined && (expected === undefined || JSON.stringify(owner) === JSON.stringify(expected));
-    } catch {
-        return false;
-    }
 }
 
 export async function runGuardedCommand(input: GuardedCommandInput): Promise<GuardedCommandResult> {
@@ -2024,7 +1223,6 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             orphanTimeoutMs: timeoutMs,
             confirmAdmission: hasRecheckedCapacity,
         });
-        // An owned session was confirmed under the admission lock, so only an inherited one is sampled here.
         if (candidate.owned || hasRecheckedCapacity()) {
             session = candidate;
             break;
@@ -2070,7 +1268,8 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         }
         return result;
     }
-    if (processTable() === undefined) {
+    const baseProcessHost = input.processHost ?? processTreeHost;
+    if (baseProcessHost.processTable() === undefined) {
         if (ownedSession) {
             session.release();
         }
@@ -2086,61 +1285,20 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             cleanupEvidence: { phase: 'unavailable', run: null, process: 'not-started', storage: 'unavailable' },
         };
     }
-    // The last census verdict and its diagnostics, kept per sessionState call so the final release
-    // attempt can tell a proved holder or a stable obstruction from a transient lost proof.
-    const storageProof: {
-        verdict: 'alive' | 'dead' | 'unknown' | undefined;
-        reasons: string[];
-        // The first census of this run that proved a holder or hit a stable obstruction. A later,
-        // weaker census never clears it: the holder may still be running.
-        obstruction: string | undefined;
-        diagnostic: string | undefined;
-        externalBorrowerOwner: ObservedStorageOwner | undefined;
-    } = {
-        verdict: undefined,
-        reasons: [],
-        obstruction: undefined,
-        diagnostic: undefined,
-        externalBorrowerOwner: undefined,
-    };
-    let darwinBirthsBeforeSpawn: Map<number, number> | undefined;
-    if (platform() === 'darwin') {
-        darwinBirthsBeforeSpawn = readDarwinProcessBirths(Date.now() + 1_000);
-    }
-    const storagePorts = storageRecoveryPorts(
-        (reason) => {
-            storageProof.reasons.push(reason);
-        },
-        {
-            ...storageRecoveryHost,
-            fileState: (...args) => storageFileState(...args, darwinBirthsBeforeSpawn),
-            ...input.storageHost,
-        }
-    );
+
+    const storagePorts = defaultStoragePorts(input.storageHost);
     let evidenceVerdict: 'alive' | 'dead' | 'unknown' | undefined;
-    const censusSessionState = storagePorts.sessionState;
-    // localReleaseAllowed reads ports.sessionState at call time, so replacing it observes both paths.
-    storagePorts.sessionState = (...args) => {
-        storageProof.reasons = [];
-        storageProof.verdict = undefined;
-        const verdict = censusSessionState(...args);
-        storageProof.verdict = verdict;
-        const [owner] = args;
-        if (owner.token !== processToken) {
+    const baseSessionState = storagePorts.sessionState;
+    if (baseSessionState !== undefined) {
+        storagePorts.sessionState = (owner, tempDirectory, currentTempDirectory) => {
+            const verdict = baseSessionState(owner, tempDirectory, currentTempDirectory);
+            if (owner.token === processToken) {
+                evidenceVerdict = verdict;
+            }
             return verdict;
-        }
-        evidenceVerdict = verdict;
-        const externalBorrowers = verdict === 'alive' && isDarwinExternalBorrowerProof(storageProof.reasons);
-        if (externalBorrowers) {
-            storageProof.externalBorrowerOwner = owner;
-        }
-        const unstable = verdict === 'unknown' && areTransientProofReasons(storageProof.reasons);
-        if (verdict !== 'dead' && !externalBorrowers && !unstable && storageProof.obstruction === undefined) {
-            storageProof.obstruction = describeCensus(verdict, storageProof.reasons);
-            storageProof.diagnostic = verdict === 'unknown' ? storageProof.reasons[0] : undefined;
-        }
-        return verdict;
-    };
+        };
+    }
+
     let storage: ReturnType<typeof createGuardStorage>;
     try {
         const supervisorStart = processStartedAt(process.pid);
@@ -2150,7 +1308,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         storage = (input.storageFactory ?? createGuardStorage)({
             root: input.storageRoot ?? resolveGuardStorageRoot(cwd),
             token: processToken,
-            owner: { pid: process.pid, startedAt: supervisorStart, startTicks: currentLinuxStartTicks() },
+            owner: { pid: process.pid, startedAt: supervisorStart },
             ports: storagePorts,
         });
     } catch (error) {
@@ -2159,6 +1317,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         }
         throw error;
     }
+
     const cleanupEvidence = (processState: GuardOriginalEvidence['process']): Omit<GuardOriginalEvidence, 'reason'> => {
         const evidence = storage.evidence();
         const owner = evidence.owner;
@@ -2184,16 +1343,14 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     };
     const retainedStorageDiagnostic = '; guard storage retained: ownership or process-tree exit unproved';
     const systemVolume = platform() === 'win32' ? parse(process.env.SystemRoot ?? process.execPath).root : '/';
-    // Only the system volume freezes the machine when it fills; other volumes carry no reserve.
     const diskPaths = [systemVolume];
     const admissionDiskFailure = diskStorageFailure(diskPaths, diskReserveBytes, input.diskSampler);
     if (admissionDiskFailure !== undefined) {
         const removed = await releaseBeforeSpawn();
-        return {
+        const diskResult: GuardedCommandResult = {
             code: null,
             signal: null,
             reason: admissionDiskFailure.reason,
-            ...(admissionDiskFailure.reason === 'pressure' && removed ? { refusedBeforeStart: true as const } : {}),
             output: `${admissionDiskFailure.message}${removed ? '' : retainedStorageDiagnostic}`,
             omittedBytes: 0,
             peakRssBytes: 0,
@@ -2201,17 +1358,22 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             durationMs: 0,
             cleanupEvidence: cleanupEvidence('not-started'),
         };
+        if (admissionDiskFailure.reason === 'pressure' && removed) {
+            diskResult.refusedBeforeStart = true;
+        }
+        return diskResult;
     }
+
     const startedAt = Date.now();
     const tree = createProcessTreeState();
     const tracked = tree.identities;
     const signalFailures: Array<{ pid: number; signal: Parameters<typeof process.kill>[1]; errno: string }> = [];
     let signalFailureCount = 0;
     const commandProcessHost: ProcessTreeHost = {
-        ...processTreeHost,
+        ...baseProcessHost,
         kill: (pid, signal) => {
             try {
-                return process.kill(pid, signal);
+                return baseProcessHost.kill(pid, signal);
             } catch (error) {
                 const errno = processSignalErrno(error);
                 if (signal !== 0 && errno !== 'ESRCH') {
@@ -2228,12 +1390,11 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         storage.markSpawning();
     } catch (error) {
         if (!(await releaseBeforeSpawn())) {
-            throw new Error(`${error instanceof Error ? error.message : String(error)}${retainedStorageDiagnostic}`, {
-                cause: error,
-            });
+            throw new Error(`${errorMessage(error)}${retainedStorageDiagnostic}`, { cause: error });
         }
         throw error;
     }
+
     let child: ReturnType<typeof spawn>;
     try {
         child = spawn(input.command, input.args, {
@@ -2251,18 +1412,17 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         });
     } catch (error) {
         if (!(await releaseBeforeSpawn())) {
-            throw new Error(`${error instanceof Error ? error.message : String(error)}${retainedStorageDiagnostic}`, {
-                cause: error,
-            });
+            throw new Error(`${errorMessage(error)}${retainedStorageDiagnostic}`, { cause: error });
         }
         throw error;
     }
+
     const childCompletion = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
         child.once('error', reject);
         child.once('close', (code, signal) => resolve({ code, signal }));
     });
-    // Setup-error containment may await tree exit before the caller awaits this promise.
     void childCompletion.catch(() => undefined);
+
     let treeObservation: ProcessTreeObservation | undefined;
     let blockingTreeObservation: ProcessTreeObservation | undefined;
     const waitForTreeExit = async (timeout: number): Promise<boolean> => {
@@ -2281,34 +1441,29 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             terminateProcessTree(child.pid, signal, tree, processToken, commandProcessHost);
         }
     };
+
     let storageRemoved = false;
     let treeExitProved = false;
-    let releaseThrew = false;
-    let releaseFailure: ReturnType<typeof storageReleaseFailure> | undefined;
     const cleanupStorage = async (): Promise<boolean> => {
         if (storageRemoved) {
             return true;
         }
         const treeStopped = await waitForTreeExit(2_000);
         treeExitProved = treeStopped;
-        storageProof.verdict = undefined;
-        storageProof.reasons = [];
-        const removed = await storage.release(treeStopped).catch((error: unknown) => {
-            releaseThrew = true;
-            releaseFailure ??= storageReleaseFailure(error, storageProof.verdict);
-            return false;
-        });
+        const removed = await storage.release(treeStopped).catch(() => false);
         if (ownedSession && treeStopped) {
             session.release();
         }
         storageRemoved = removed;
         return removed;
     };
+
     let peakRssBytes = 0;
     let reason: GuardedCommandResult['reason'];
     let interruptedSignal: NodeJS.Signals | undefined;
     let forceKillTimer: NodeJS.Timeout | undefined;
     let processSamplerFailures = 0;
+    let publishFailures = 0;
     let hostSamplerFailures = 0;
     let lastHostPressureSample = 0;
     const stop = (nextReason: NonNullable<GuardedCommandResult['reason']>) => {
@@ -2342,8 +1497,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         terminateTree('SIGTERM');
         forceKillTimer = setTimeout(() => terminateTree('SIGKILL'), 5_000);
     };
-    // Hoisted so the process.on registrations above the spawn-gap comment can name them
-    // before these lines execute; they only ever run on a later loop turn.
+
     function onSigint(): void {
         onInterrupt('SIGINT');
     }
@@ -2358,14 +1512,9 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         interruptedSignal = signal;
         stop('signal');
     }
-    // Handlers must exist before the blocking post-spawn work below (start-time probing,
-    // identity publication): until they are registered, a SIGINT or SIGTERM kills this
-    // process by default disposition — orphaning the just-spawned, detached child this
-    // guard exists to contain. They cannot run before the current synchronous region,
-    // which initializes every binding they read, has finished, because libuv delivers
-    // signals to the event loop, never mid-tick.
     process.on('SIGINT', onSigint);
     process.on('SIGTERM', onSigterm);
+
     if (child.pid !== undefined) {
         const childStartedAt = processStartedAt(child.pid);
         if (childStartedAt !== undefined) {
@@ -2386,7 +1535,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             process.removeListener('SIGINT', onSigint);
             process.removeListener('SIGTERM', onSigterm);
             throw new Error(
-                `validation process identity could not be published${cleaned ? '' : '; guard storage retained: ownership or process-tree exit unproved'}`,
+                `validation process identity could not be published${cleaned ? '' : retainedStorageDiagnostic}`,
                 { cause: error }
             );
         }
@@ -2401,7 +1550,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         const rssBytes = sampleProcessTree(child.pid, tree, processToken, commandProcessHost);
         if (rssBytes === undefined) {
             processSamplerFailures += 1;
-            if (processSamplerFailures >= 3) {
+            if (processSamplerFailures >= MAX_CONSECUTIVE_PROCESS_SAMPLER_FAILURES) {
                 stop('monitor');
             }
             return;
@@ -2415,8 +1564,13 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         if (now - lastHostPressureSample >= (input.hostSampleIntervalMs ?? hostPressureSampleIntervalMs)) {
             lastHostPressureSample = now;
             if (!publishTrackedProcesses(session, tree)) {
-                stop('monitor');
-                return;
+                publishFailures += 1;
+                if (publishFailures >= 3) {
+                    stop('monitor');
+                    return;
+                }
+            } else {
+                publishFailures = 0;
             }
             storage.recordProcesses(undefined, tracked);
             const diskFailure = diskStorageFailure(diskPaths, diskReserveBytes, input.diskSampler);
@@ -2452,16 +1606,11 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         process.removeListener('SIGINT', onSigint);
         process.removeListener('SIGTERM', onSigterm);
         if (!cleaned) {
-            throw new Error(
-                `${error instanceof Error ? error.message : String(error)}; guard storage retained: ownership or process-tree exit unproved`,
-                { cause: error }
-            );
+            throw new Error(`${errorMessage(error)}${retainedStorageDiagnostic}`, { cause: error });
         }
         throw error;
     }
-    // A sampler that throws on a tick cannot reject the caller (the run is already awaited
-    // elsewhere), so it counts as a sampler failure and stops the run under reason 'monitor',
-    // preserving containment instead of crashing the host.
+
     const sampleTick = () => {
         try {
             sample();
@@ -2511,66 +1660,27 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             if (forceKillTimer !== undefined) {
                 clearTimeout(forceKillTimer);
             }
-            // The existing final attempt can prove removal after the first attempt could not.
             await cleanupStorage();
         }
     };
+
     const completion = await completeSpawnedCommand();
     if (!completion.succeeded) {
         if (!storageRemoved) {
-            throw new Error(
-                `${completion.error instanceof Error ? completion.error.message : String(completion.error)}; guard storage retained: ownership or process-tree exit unproved`,
-                { cause: completion.error }
-            );
+            throw new Error(`${errorMessage(completion.error)}${retainedStorageDiagnostic}`, {
+                cause: completion.error,
+            });
         }
         throw completion.error;
     }
-    // A tree that exited with only the storage census unproved is a verdict about the census, not
-    // the command: keeping the storage is the safe outcome and a later guarded run reclaims it.
-    let retainedStorage: GuardedCommandResult['retainedStorage'];
+
     let census: string | undefined;
     if (!storageRemoved) {
-        const transientlyUnproved =
-            storageProof.externalBorrowerOwner === undefined &&
-            storageProof.verdict === 'unknown' &&
-            areTransientProofReasons(storageProof.reasons);
-        const heldOnlyByExternalBorrowers =
-            completion.result.code === 0 &&
-            reason === undefined &&
-            storageProof.verdict === 'alive' &&
-            isDarwinExternalBorrowerProof(storageProof.reasons);
-        if (
-            treeExitProved &&
-            reason !== 'leak' &&
-            !releaseThrew &&
-            storageProof.obstruction === undefined &&
-            (transientlyUnproved || heldOnlyByExternalBorrowers) &&
-            storageRecordReadable(storage.payloadPath(), processToken, storageProof.externalBorrowerOwner)
-        ) {
-            retainedStorage = { path: storage.payloadPath(), reason: storageProof.reasons.join('; ') };
-        } else {
-            census = storageProof.obstruction ?? describeCensus(storageProof.verdict, storageProof.reasons);
-            const finalCensus = describeCensus(storageProof.verdict, storageProof.reasons);
-            if (storageProof.diagnostic !== undefined) {
-                output.append(Buffer.from(`\nguard storage file-use proof unavailable: ${storageProof.diagnostic}\n`));
-            }
-            output.append(
-                Buffer.from(
-                    `\nguard storage retained: process-tree exit or storage ownership could not be proved\nguard storage final census: ${finalCensus}\n`
-                )
-            );
-            const diagnostic = describeStorageProofFailure(
-                storageProof.obstruction,
-                storageProof.diagnostic,
-                storageProof.verdict,
-                storageProof.reasons,
-                releaseFailure
-            );
-            if (diagnostic !== undefined) {
-                output.append(Buffer.from(`\nguard storage diagnostic: ${diagnostic}\n`));
-            }
-            reason ??= 'leak';
-        }
+        census = evidenceVerdict ?? 'unobserved';
+        output.append(
+            Buffer.from('\nguard storage retained: process-tree exit or storage ownership could not be proved\n')
+        );
+        reason ??= 'leak';
     }
     if (child.pid !== undefined && !treeExitProved) {
         let processGroup: ReturnType<typeof captureProcessGroupSnapshot>;
@@ -2612,6 +1722,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             )
         );
     }
+
     const tail = output.result();
     let processState: GuardOriginalEvidence['process'] = 'unknown';
     if (child.pid === undefined) {
@@ -2623,7 +1734,6 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         ...completion.result,
         signal: interruptedSignal ?? completion.result.signal,
         reason,
-        retainedStorage,
         census,
         ...tail,
         peakRssBytes,
@@ -2723,7 +1833,6 @@ export function detectAuthorLane(
         return undefined;
     }
     const { primaryRoot, toplevel, canonicalToplevel, managed } = checkout;
-    // Invalid registration is a refusal. Running without a receipt would bypass recovery.
     const laneName = readCustomLaneId(primaryRoot, canonicalToplevel) ?? (managed ? basename(toplevel) : undefined);
     if (laneName === undefined) {
         return undefined;
@@ -2769,12 +1878,6 @@ function listGuardFailureReceiptClaimPaths(receiptsDir: string, laneName: string
         .map((name) => join(receiptsDir, name));
 }
 
-// Recovery read for a lane whose canonical receipt is absent: a kill between the clear flow's
-// claim rename and its remove or restore strands the receipt bytes under
-// `<receipt>.claim-<uuid>` while nothing reads them (#4514). A single orphan holding this lane's
-// receipt is restored to the canonical path so the lane's stopped obligation is honored instead
-// of silently dropped; anything else found under the claim namespace is refused rather than
-// dropped or guessed at.
 function readGuardFailureReceiptAdoptingOrphans(
     primaryRoot: string,
     laneName: string,
@@ -2825,8 +1928,6 @@ function readGuardFailureReceiptAdoptingOrphans(
 
     const receiptPath = guardFailureReceiptPath(primaryRoot, laneName);
     try {
-        // linkSync refuses an existing target, so a receipt a concurrent writer installs at the
-        // canonical path between the absent read and this link is preserved rather than clobbered.
         link(claimPath, receiptPath);
     } catch (error) {
         if (!isFileSystemError(error, 'EEXIST')) {
@@ -2835,8 +1936,6 @@ function readGuardFailureReceiptAdoptingOrphans(
                 { cause: error }
             );
         }
-        // The canonical receipt is intact, so the obligation is honored from it and the stale
-        // claim may go.
         try {
             remove(claimPath);
         } catch {
@@ -2848,8 +1947,7 @@ function readGuardFailureReceiptAdoptingOrphans(
     try {
         remove(claimPath);
     } catch {
-        // The canonical receipt holds the claimed bytes through the hard link; a leftover claim
-        // file is harmless.
+        // The canonical receipt holds the claimed bytes through the hard link.
     }
     const snapshot = readReceiptSnapshot(receiptPath);
     if (snapshot === undefined || !sameReceiptSnapshot(snapshot, claimedSnapshot)) {
@@ -2857,10 +1955,12 @@ function readGuardFailureReceiptAdoptingOrphans(
     }
     return { snapshot, adoptedFromClaimPath: claimPath };
 }
+
 type CliInput = {
     profile: ResourceProfile;
     explicitProfile: boolean;
     maxRssBytes?: number;
+    timeoutMs?: number;
     diskReserveBytes?: number;
     requireTarget: boolean;
     showOutput: boolean;
@@ -2898,6 +1998,7 @@ function resolveRecoveryCwd(input: {
         input.originalCwd === undefined
             ? undefined
             : canonicalRecoveryDirectory(input.originalCwd, input.invocationCwd, input.laneRoot, '--original-cwd');
+
     if (input.receipt.cwd === undefined) {
         if (attestedCwd === undefined) {
             throw new Error('legacy guard-failure receipt requires --original-cwd to attest its original directory');
@@ -2924,6 +2025,7 @@ export function parseCliArgs(args: string[]): CliInput {
     let profile: ResourceProfile = 'focused';
     let explicitProfile = false;
     let maxRssBytes: number | undefined;
+    let timeoutMs: number | undefined;
     let diskReserveBytes: number | undefined;
     let requireTarget = false;
     let showOutput = false;
@@ -2981,6 +2083,15 @@ export function parseCliArgs(args: string[]): CliInput {
             index += 1;
             continue;
         }
+        if (argument === '--timeout-ms') {
+            const value = Number(args[index + 1]);
+            if (!Number.isSafeInteger(value) || value < 1_000) {
+                throw new Error('--timeout-ms requires an integer of at least 1000');
+            }
+            timeoutMs = value;
+            index += 1;
+            continue;
+        }
         if (argument === '--disk-reserve-mib') {
             const value = Number(args[index + 1]);
             if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(value * 1024 ** 2)) {
@@ -3005,11 +2116,10 @@ export function parseCliArgs(args: string[]): CliInput {
     }
     if (command === undefined) {
         if (recover) {
-            return {
+            const parsed: CliInput = {
                 profile,
                 explicitProfile,
                 maxRssBytes,
-                ...(diskReserveBytes === undefined ? {} : { diskReserveBytes }),
                 requireTarget,
                 showOutput,
                 command: '',
@@ -3018,15 +2128,21 @@ export function parseCliArgs(args: string[]): CliInput {
                 lintTargetReplacements,
                 originalCwd,
             };
+            if (timeoutMs !== undefined) {
+                parsed.timeoutMs = timeoutMs;
+            }
+            if (diskReserveBytes !== undefined) {
+                parsed.diskReserveBytes = diskReserveBytes;
+            }
+            return parsed;
         }
         throw new Error('missing command after --');
     }
     const commandArgs = args.slice(index + 1);
-    return {
+    const parsed: CliInput = {
         profile,
         explicitProfile,
         maxRssBytes,
-        ...(diskReserveBytes === undefined ? {} : { diskReserveBytes }),
         requireTarget,
         showOutput,
         command,
@@ -3035,6 +2151,13 @@ export function parseCliArgs(args: string[]): CliInput {
         lintTargetReplacements,
         originalCwd,
     };
+    if (timeoutMs !== undefined) {
+        parsed.timeoutMs = timeoutMs;
+    }
+    if (diskReserveBytes !== undefined) {
+        parsed.diskReserveBytes = diskReserveBytes;
+    }
+    return parsed;
 }
 
 export async function main(
@@ -3060,14 +2183,6 @@ export async function main(
     try {
         const input = parseCliArgs(argv);
 
-        // Issue #4118 preflight, before anything runs — including a `--recover` re-execution. The
-        // guarded pnpm command is the write event: from a lane whose `node_modules` symlinks into
-        // another checkout, it resolves the link and rewrites that checkout's install metadata,
-        // and the next pnpm run in the real owner aborts every trusted delivery script with
-        // ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY. Refusing here prints the restore steps
-        // instead. The guard is the shared entry every local verification flows through, so this
-        // one check covers the fleet; `trustedGithubWriteBootstrap.ts` stays out of it by design
-        // (see scripts/pnpmModulesPreflight.ts).
         if (input.recover) {
             const lane = detectLane(cwd);
             if (lane === undefined) {
@@ -3118,9 +2233,6 @@ export async function main(
             if (hasExplicitProof && input.lintTargetReplacements.length > 0) {
                 throw new Error('--replace-lint-target cannot be combined with an explicit recovery proof');
             }
-            // A bare recovery of a recorded e2e server re-runs that server itself, so it is
-            // observed under a run token exactly like an explicit proof; a lint-target
-            // replacement keeps its own refusal in resolveRecoveryLintArgs.
             const observesRecordedE2eServer =
                 !hasExplicitProof &&
                 input.lintTargetReplacements.length === 0 &&
@@ -3162,16 +2274,6 @@ export async function main(
             if (hasExplicitProof) {
                 log(`guard: using explicit recovery proof '${recoveryCommand} ${recoveryArgs.join(' ')}'`);
             }
-            // The guard itself watches the recorded origin while the proof runs: the proof
-            // child receives the recorded port and a freshly issued run token, and the
-            // observation accepts only a server stamping both this checkout and that
-            // token. An occupied origin is refused before spawning because the proof's own
-            // server cannot take the port — the run would exercise the occupying server and
-            // prove nothing about this checkout's recovery. The token closes the remaining
-            // window, where a leftover binds between that check and the observation and stamps
-            // the same checkout root without ever running under the guard. The root marker is
-            // compared with the lane root because the e2e server stamps the checkout
-            // root, which a receipt recorded from an in-lane subdirectory is not.
             if (explicitProof !== undefined && (await originAnswers(explicitProof.origin))) {
                 error(
                     `guard: explicit recovery proof requires the recorded origin unserved, but ${explicitProof.origin} already answers; stop that server and retry; lane ${lane.laneName} remains stopped`
@@ -3183,9 +2285,6 @@ export async function main(
                 explicitProof === undefined || runToken === undefined
                     ? undefined
                     : observeRecoveryServer(explicitProof.origin, lane.worktreePath, runToken);
-            // The observer's interval would outlive a throwing proof (one that
-            // cannot even spawn) and hold the event loop open, so it finishes
-            // whether the run resolves or rejects.
             let result: GuardedCommandResult;
             let observationResult: RecoveryServerObservation | undefined;
             const defaultRecoveryMaxRssBytes = resolveDefaultMaxRssBytes({
@@ -3202,24 +2301,24 @@ export async function main(
                 recoveryMaxRssBytes = Math.max(receipt.maxRssBytes, defaultRecoveryMaxRssBytes);
             }
             try {
-                result = await runCommand({
+                const recoveryInput: GuardedCommandInput = {
                     command: recoveryCommand,
                     args: recoveryArgs,
                     profile: resolvedProfile,
                     maxRssBytes: recoveryMaxRssBytes,
+                    timeoutMs: input.timeoutMs,
                     diskReserveBytes: input.diskReserveBytes,
                     showOutput: input.showOutput,
                     cwd: recoveryCwd,
-                    ...(explicitProof === undefined || runToken === undefined
-                        ? {}
-                        : {
-                              env: {
-                                  ...process.env,
-                                  [SOURDAW_E2E_PORT_ENV]: String(explicitProof.port),
-                                  [SOURDAW_E2E_RUN_TOKEN_ENV]: runToken,
-                              },
-                          }),
-                });
+                };
+                if (explicitProof !== undefined && runToken !== undefined) {
+                    recoveryInput.env = {
+                        ...process.env,
+                        [SOURDAW_E2E_PORT_ENV]: String(explicitProof.port),
+                        [SOURDAW_E2E_RUN_TOKEN_ENV]: runToken,
+                    };
+                }
+                result = await runCommand(recoveryInput);
             } finally {
                 observationResult = await observation?.finish();
             }
@@ -3310,6 +2409,7 @@ export async function main(
             args: input.args,
             profile: input.profile,
             maxRssBytes: input.maxRssBytes,
+            timeoutMs: input.timeoutMs,
             diskReserveBytes: input.diskReserveBytes,
             showOutput: input.showOutput,
             cwd: commandCwd,

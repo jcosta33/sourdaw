@@ -1,7 +1,6 @@
 import { realpathSync } from 'node:fs';
 
 import { canonicalPath, containsPath } from './prContract.ts';
-import { parseLsofCensus } from './resourceGuardStorage.ts';
 
 import type { ShellRunner } from './removeLane.ts';
 
@@ -30,11 +29,58 @@ function processIsGone(pid: number): boolean {
     }
 }
 
+function isValidCwdDescriptor(fields: string[]): boolean {
+    const nameFields = fields.filter((field) => field.startsWith('n'));
+    const [nameField] = nameFields;
+    return nameFields.length === 1 && nameField !== undefined && nameField.slice(1).startsWith('/');
+}
+
+function parseLsofPids(output: string): Set<number> | undefined {
+    if (!output.endsWith('\0\n')) {
+        return undefined;
+    }
+    const pids = new Set<number>();
+    let currentPid: number | undefined;
+    let currentDescriptors = 0;
+    for (const rawLine of output.slice(0, -1).split('\n')) {
+        if (!rawLine.endsWith('\0')) {
+            return undefined;
+        }
+        const fields = rawLine.slice(0, -1).split('\0');
+        const first = fields[0];
+        if (first === undefined) {
+            return undefined;
+        }
+        if (first.startsWith('p')) {
+            if (currentPid !== undefined && currentDescriptors === 0) {
+                return undefined;
+            }
+            if (fields.length !== 1 || !/^p[1-9]\d*$/.test(first)) {
+                return undefined;
+            }
+            const pid = Number(first.slice(1));
+            if (!Number.isSafeInteger(pid) || pids.has(pid)) {
+                return undefined;
+            }
+            currentPid = pid;
+            currentDescriptors = 0;
+            pids.add(pid);
+            continue;
+        }
+        if (currentPid === undefined || !first.startsWith('f') || first === 'ferr') {
+            return undefined;
+        }
+        if (first === 'fcwd' && !isValidCwdDescriptor(fields)) {
+            return undefined;
+        }
+        currentDescriptors += 1;
+    }
+    return currentPid !== undefined && currentDescriptors > 0 ? pids : undefined;
+}
+
 function parseSameUserProcesses(output: string, uid: number, supervisorPid: number): SameUserProcesses | undefined {
     const users = new Map<number, { uid: number; defunct: boolean }>();
     for (const line of output.trim().split('\n')) {
-        // macOS ps emits `?` / `?+` for processes in transient fork/exit states;
-        // `stat.startsWith('Z')` is false, so they are treated as live (fail-closed).
         const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z?]\S*)\s*$/.exec(line);
         if (match === null) {
             return undefined;
@@ -82,7 +128,6 @@ function referencesPath(output: string, target: string): boolean {
         .some((field) => field.startsWith('n') && containsPath(target, canonicalPath(field.slice(1), realpathSync)));
 }
 
-/** Splits processes a catalog omitted into those still running and those that have exited. */
 function uncataloged(
     pids: Iterable<number>,
     catalog: ReadonlySet<number>,
@@ -103,7 +148,6 @@ function uncataloged(
     return { live, gone };
 }
 
-/** Catalogs exactly the processes a broader census omitted; each must be observed or have exited. */
 function inspectDirectly(target: string, pids: number[], shell: Shell, omission: string): DirectInspection {
     if (pids.length === 0) {
         return { kind: 'observed', pids: new Set(), gone: [] };
@@ -115,8 +159,7 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
     if (referencesPath(output, target)) {
         return { kind: 'conclusive', active: true };
     }
-    // lsof prints nothing when every selected process exited before it read them.
-    const catalog = output === '' ? new Set<number>() : parseLsofCensus(output)?.pids;
+    const catalog = output === '' ? new Set<number>() : parseLsofPids(output);
     if (catalog === undefined) {
         return { kind: 'inconclusive', reason: INCOMPLETE };
     }
@@ -132,17 +175,15 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
     const output = shell.capture('lsof', ['-nP', '-a', '-u', String(uid), '-F0pftn'], {
         preserveStdout: true,
     });
-    // Any observed reference vetoes deletion, even if an unrelated descriptor makes the full
-    // catalog inconclusive. Only the complete parser below can establish absence.
     if (referencesPath(output, target)) {
         return { kind: 'conclusive', active: true };
     }
-    const census = parseLsofCensus(output);
-    if (census === undefined) {
+    const pids = parseLsofPids(output);
+    if (pids === undefined) {
         return { kind: 'inconclusive', reason: INCOMPLETE };
     }
     const after = sameUserProcesses(shell, uid);
-    const omitted = uncataloged([...before.pids, ...after.pids], census.pids, after.defunct);
+    const omitted = uncataloged([...before.pids, ...after.pids], pids, after.defunct);
     const direct = inspectDirectly(target, omitted.live, shell, 'open-file inspection omitted a live process');
     if (direct.kind !== 'observed') {
         return direct;
@@ -151,9 +192,7 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
     if (missed.size === 0) {
         return { kind: 'conclusive', active: false };
     }
-    // A missed holder can fork and exit before the liveness check. Sample again after proving it
-    // gone, so its heir cannot inherit an absence claim from the earlier process catalog.
-    const observed = new Set([...census.pids, ...direct.pids, ...missed]);
+    const observed = new Set([...pids, ...direct.pids, ...missed]);
     const successorsSample = sameUserProcesses(shell, uid);
     const successors = uncataloged(successorsSample.pids, observed, successorsSample.defunct);
     const heirs = inspectDirectly(
