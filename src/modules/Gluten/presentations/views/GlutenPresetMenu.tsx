@@ -48,9 +48,13 @@ function filterGroups(search: string, category: string): GlutenPresetGroup[] {
     const matchesSearch = (preset: GlutenPreset): boolean =>
         `${preset.name} ${preset.category}`.toLowerCase().includes(searchTerm);
 
-    return GLUTEN_PRESET_GROUPS.filter((group) => category === 'all' || group.category === category)
-        .map((group) => ({ category: group.category, presets: group.presets.filter(matchesSearch) }))
-        .filter((group) => group.presets.length > 0);
+    const groupsInCategory = GLUTEN_PRESET_GROUPS.filter((group) => category === 'all' || group.category === category);
+    const searchedGroups = groupsInCategory.map((group) => ({
+        category: group.category,
+        presets: group.presets.filter(matchesSearch),
+    }));
+
+    return searchedGroups.filter((group) => group.presets.length > 0);
 }
 
 /**
@@ -201,6 +205,29 @@ const PresetGroup = ({ category, ...rows }: PresetRowsProps & { category: string
     );
 };
 
+type PresetSearchProps = { search: string; onSearchChange: (search: string) => void; presetCount: number };
+
+/**
+ * The search field and how many presets it leaves. It reaches and reserves like the list below, so both end
+ * together beside either kind of scrollbar. The one-pixel padding keeps the field's focus ring from being clipped.
+ */
+const PresetSearch = ({ search, onSearchChange, presetCount }: PresetSearchProps): ReactElement => (
+    <div className="-my-px -mr-2 -ml-px shrink-0 overflow-hidden py-px pl-px [scrollbar-gutter:stable]">
+        <Row align="center" gap={2} className="w-[min(100%,100cqi)]">
+            <DawSearchInput
+                value={search}
+                onChange={onSearchChange}
+                placeholder="Search presets"
+                aria-label="Search Gluten presets"
+                className="flex-1"
+            />
+            <span className="w-[4.5rem] shrink-0 text-right text-compact tabular-nums text-muted-foreground">
+                {presetCount} {presetCount === 1 ? 'preset' : 'presets'}
+            </span>
+        </Row>
+    </div>
+);
+
 /** The Presets key and the factory list it opens. The search and category outlast the list being closed. */
 export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; presetName: string }): ReactElement => {
     const [isOpen, setIsOpen] = useState(false);
@@ -229,22 +256,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                     }
                 }}
             >
-                {/* Reaches and reserves like the list below, so both end together beside either kind of scrollbar.
-                    The one-pixel padding keeps the search field's focus ring from being clipped. */}
-                <div className="-my-px -mr-2 -ml-px shrink-0 overflow-hidden py-px pl-px [scrollbar-gutter:stable]">
-                    <Row align="center" gap={2} className="w-[min(100%,100cqi)]">
-                        <DawSearchInput
-                            value={search}
-                            onChange={setSearch}
-                            placeholder="Search presets"
-                            aria-label="Search Gluten presets"
-                            className="flex-1"
-                        />
-                        <span className="w-[4.5rem] shrink-0 text-right text-compact tabular-nums text-muted-foreground">
-                            {presetCount} {presetCount === 1 ? 'preset' : 'presets'}
-                        </span>
-                    </Row>
-                </div>
+                <PresetSearch search={search} onSearchChange={setSearch} presetCount={presetCount} />
                 <DawKeySlot size="panel" keepKeyWidths role="group" aria-label="Preset categories">
                     {CATEGORIES.map((entry) => (
                         <Button

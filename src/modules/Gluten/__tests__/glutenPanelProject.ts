@@ -71,7 +71,7 @@ export function addGlutenDevice(parameterValues: Readonly<Record<string, number>
                             name: 'Gluten',
                             type: 'gluten',
                             bypassed: false,
-                            parameterValues: { ...parameterValues },
+                            parameterValues,
                         },
                     ],
                 },

@@ -223,6 +223,7 @@ export const GLUTEN_PRESETS: readonly GlutenPreset[] = [
 ];
 
 /** The presets by category, as the list shows them: categories in the order they first appear, each in preset order. */
-export const GLUTEN_PRESET_GROUPS: readonly GlutenPresetGroup[] = [
-    ...new Set(GLUTEN_PRESETS.map((preset) => preset.category)),
-].map((category) => ({ category, presets: GLUTEN_PRESETS.filter((preset) => preset.category === category) }));
+export const GLUTEN_PRESET_GROUPS: readonly GlutenPresetGroup[] = Array.from(
+    new Set(GLUTEN_PRESETS.map((preset) => preset.category)),
+    (category) => ({ category, presets: GLUTEN_PRESETS.filter((preset) => preset.category === category) })
+);

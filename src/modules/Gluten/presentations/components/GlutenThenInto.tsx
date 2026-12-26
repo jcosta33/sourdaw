@@ -7,8 +7,8 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
 import { glutenBlendStage, glutenStageTwoOptionGate } from '../../models/GlutenTopologyGating';
-import { keepFocusInDeviceWindow } from '../helpers/keepFocusInDeviceWindow';
 import { TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
+import { keepFocusInDeviceWindow } from '../helpers/keepFocusInDeviceWindow';
 
 /**
  * The second compressor the first one feeds: which type, and how much of it. The menu shows what is running, so a

@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
+
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -297,12 +298,12 @@ describe('the Gluten preset list', () => {
         const groups = within(factoryPresets(list)).getAllByRole('group');
 
         expect(groups).toHaveLength(GROUPED_ROWS.length);
-        GROUPED_ROWS.forEach(([name, names], index) => {
+        for (const [index, [name, names]] of GROUPED_ROWS.entries()) {
             const group = groups[index]!;
             expect(group).toHaveAccessibleName(name);
             expect(rowNames(group)).toEqual(names);
             expect(group).not.toHaveClass('relative', 'absolute', 'sticky');
-        });
+        }
         // Tab follows the document, so this is also the order the keyboard takes.
         expect(rowNames(factoryPresets(list))).toEqual(GROUPED_ROWS.flatMap(([, names]) => names));
     });
