@@ -418,6 +418,22 @@ describe('Inspector device automation target admission', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
         expect(screen.getByRole('menuitem', { name: new RegExp(`Bands.*Unavailable: ${reason}`) })).toBeDisabled();
         expect(screen.getByRole('menuitem', { name: new RegExp(`XOver Mode.*Unavailable: ${reason}`) })).toBeDisabled();
+        const routingReason =
+            'Changing Bacteria routing can change its processing latency, and Sourdaw cannot align this automation yet.';
+        expect(
+            screen.getByRole('menuitem', { name: new RegExp(`Routing.*Unavailable: ${routingReason}`) })
+        ).toBeDisabled();
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'bacteria-1:globalRouting',
+                    parameterName: 'Routing',
+                    laneId: 'refused-routing',
+                },
+            })
+        ).rejects.toThrow(routingReason);
         for (const parameterId of ['bandCount', 'crossoverMode']) {
             await expect(
                 commandUseCases.executeAppAction({
