@@ -84,6 +84,7 @@ const renderBand = () =>
             onFadeDragStart={vi.fn()}
             onKeyDown={vi.fn()}
             onEdgeKeyDown={vi.fn()}
+            buttonRef={{ current: null }}
         />
     );
 
@@ -210,6 +211,7 @@ const layer = {
     affectedTrackIds: [],
     mix: 1,
     order: 0,
+    insertionIndex: 0,
 };
 
 const layerMenus: readonly OpenLayerMenu[] = [
@@ -245,7 +247,7 @@ describe('the layer menu', () => {
     it.each(layerMenus)('starts every item of the $kind menu with an icon, so their text shares one edge', (menu) => {
         renderLayerMenu(menu);
 
-        const items = [...screen.getByRole('menu').querySelectorAll('button')].filter(
+        const items = Array.from(screen.getByRole('menu').querySelectorAll('button')).filter(
             (button) => button.getAttribute('role') !== 'slider'
         );
 
