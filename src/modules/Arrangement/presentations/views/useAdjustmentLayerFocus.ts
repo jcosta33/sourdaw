@@ -41,7 +41,7 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         rowsRef.current.get(layerId)?.focus({ preventScroll: true });
     };
     const heldLayer = layers.find((layer) => layer.id === heldLayerId);
-    const heldRegions = [...(heldLayer?.regions ?? [])].sort((first, second) => first.startBeat - second.startBeat);
+    const heldRegions = (heldLayer?.regions ?? []).toSorted((first, second) => first.startBeat - second.startBeat);
 
     // After useItemFocus, so that a requested focus lands before a lost one is looked for; and the
     // regions before the layers, whose rows take what no region can.

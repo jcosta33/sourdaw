@@ -62,8 +62,12 @@ export const ChordTrackLane = ({
         rowRef,
         chordIds: state.events.map((event) => event.id),
         addRef,
-        ownRemovalRef: controller.ownRemovalRef,
-        onFocusLost,
+        onFocusLost: () => {
+            // A removal the lane asked for says itself where the focus goes.
+            if (!controller.ownRemovalRef.current) {
+                onFocusLost?.();
+            }
+        },
     });
 
     return (
