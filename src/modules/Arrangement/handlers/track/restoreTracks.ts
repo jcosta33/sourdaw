@@ -2,11 +2,9 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerAfterCommit, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
-import { hasRepeatedEntityId } from '../../models/ProjectEntityIds';
-import { trackEntityIds } from '../../models/TrackUsesEntityId';
-import { decodeTrackSnapshot } from '../../stores/trackStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { handleRestoreTrack } from '../restore/handleRestoreTrack';
+import { isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
 
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from './discardedPluginStateCarry';
 
@@ -21,68 +19,44 @@ function batchRestoreTracksFor(ordered: readonly RestoreTrackSnapshot[]): { trac
     return ordered.map((restore) => ({ trackId: restore.trackId, trackIndex: restore.trackIndex }));
 }
 
-function restoreSnapshotsCollide(ordered: readonly RestoreTrackSnapshot[]): boolean {
-    const ids: string[] = [];
-    for (const restore of ordered) {
-        const decoded = decodeTrackSnapshot(restore.trackSnapshot);
-        if (decoded === null) {
-            return true;
-        }
-        ids.push(...trackEntityIds(decoded));
-    }
-    return hasRepeatedEntityId(ids);
-}
-
 function validateRestoreTracks(action: RestoreTracksAction, context: HandlerValidationContext): boolean {
-    const restores = action.payload.restores;
+    const { restores } = action.payload;
     if (restores.length === 0) {
         return true;
     }
+    const state = getTrackStoreState();
+    if (!state || new Set(restores.map((restore) => restore.trackId)).size !== restores.length) {
+        return false;
+    }
     const ordered = sortRestores(restores);
+    if (ordered.some((restore) => state.tracks.some((track) => track.id === restore.trackId))) {
+        return false;
+    }
+    if (!handleRestoreTrack.validate) {
+        return true;
+    }
     const batchRestoreTracks = batchRestoreTracksFor(ordered);
-    for (const restore of ordered) {
-        const subAction: Extract<AppAction, { type: 'restoreTrack' }> = {
-            type: 'restoreTrack',
-            payload: { ...restore, batchRestoreTracks },
-        };
-        if (handleRestoreTrack.validate?.(subAction, context) !== true) {
+    const prefix = context.actions.slice(0, context.actionIndex);
+    const orderedActions: Extract<AppAction, { type: 'restoreTrack' }>[] = ordered.map((restore) => ({
+        type: 'restoreTrack',
+        payload: { ...restore, batchRestoreTracks },
+    }));
+    for (const [index, currentRestore] of orderedActions.entries()) {
+        const priorRestores = orderedActions.slice(0, index);
+        const valid = handleRestoreTrack.validate(currentRestore, {
+            ...context,
+            actions: [...prefix, ...priorRestores, currentRestore],
+            actionIndex: context.actionIndex + index,
+        });
+        if (!valid) {
             return false;
         }
     }
-    return !restoreSnapshotsCollide(ordered);
+    return true;
 }
 
-function executeRestoreMembers(
-    ordered: readonly RestoreTrackSnapshot[],
-    batchRestoreTracks: ReturnType<typeof batchRestoreTracksFor>
-): { afterCommits: HandlerAfterCommit[]; afterAmbiguousCommits: HandlerAfterCommit[] } | null {
-    const afterCommits: HandlerAfterCommit[] = [];
-    const afterAmbiguousCommits: HandlerAfterCommit[] = [];
-    for (const restore of ordered) {
-        const result = handleRestoreTrack.execute({
-            type: 'restoreTrack',
-            payload: { ...restore, batchRestoreTracks },
-        });
-        // `restoreTrack` writes synchronously today. Awaiting here instead would put
-        // an `await` between two CRDT writes, dropping the later ones out of this
-        // action's Automerge transaction — so a thenable is refused loudly rather
-        // than silently splitting the batch across transactions.
-        if (!result || result instanceof Promise) {
-            return null;
-        }
-        if (result.status !== 'written') {
-            return null;
-        }
-        // Collected independently: a restore carrying only one of the two effects
-        // would have both dropped by a combined check.
-        if (result.afterCommit) {
-            afterCommits.push(result.afterCommit);
-        }
-        if (result.afterAmbiguousCommit) {
-            afterAmbiguousCommits.push(result.afterAmbiguousCommit);
-        }
-    }
-    return { afterCommits, afterAmbiguousCommits };
+function canRestoreTracksInContext(action: RestoreTracksAction, context?: HandlerValidationContext): boolean {
+    return validateRestoreTracks(action, context ?? { actions: [action], actionIndex: 0 });
 }
 
 /**
@@ -93,6 +67,10 @@ function executeRestoreMembers(
  * `undoable: false` — invoked only by undo machinery; must not create new undo entries.
  */
 export const handleRestoreTracks = createHandler<'restoreTracks'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: () => true,
+    validateSessionActionArguments: isRestoreTracksSessionPayload,
+    validate: validateRestoreTracks,
     // A redo of a created track: the discard that undid it recorded the plugin state a
     // save captured after the snapshot was taken.
     materializeCommandArguments: (action, context) => {
@@ -100,14 +78,12 @@ export const handleRestoreTracks = createHandler<'restoreTracks'>({
             overlayDiscardedPluginStates(context.undoEntryId, action.payload.restores);
         }
     },
-    validate: (action, context) => validateRestoreTracks(action, context),
     execute: (action, context) => {
         const { restores } = action.payload;
         if (restores.length === 0) {
             return { status: 'no-write' };
         }
-        const validationContext = context ?? { actions: [action], actionIndex: 0 };
-        if (!validateRestoreTracks(action, validationContext)) {
+        if (!canRestoreTracksInContext(action, context)) {
             return { status: 'conflict' };
         }
 
@@ -133,11 +109,32 @@ export const handleRestoreTracks = createHandler<'restoreTracks'>({
         // batch — that track does not exist yet either.
         const batchRestoreTracks = batchRestoreTracksFor(ordered);
 
-        const members = executeRestoreMembers(ordered, batchRestoreTracks);
-        if (members === null) {
-            return { status: 'conflict' };
+        const afterCommits: HandlerAfterCommit[] = [];
+        const afterAmbiguousCommits: HandlerAfterCommit[] = [];
+        for (const restore of ordered) {
+            const result = handleRestoreTrack.execute({
+                type: 'restoreTrack',
+                payload: { ...restore, batchRestoreTracks },
+            });
+            // `restoreTrack` writes synchronously today. Awaiting here instead would put
+            // an `await` between two CRDT writes, dropping the later ones out of this
+            // action's Automerge transaction — so a thenable is refused loudly rather
+            // than silently splitting the batch across transactions.
+            if (!result || result instanceof Promise) {
+                return { status: 'conflict' };
+            }
+            if (result.status !== 'written') {
+                return { status: 'conflict' };
+            }
+            // Collected independently: a restore carrying only one of the two effects
+            // would have both dropped by a combined check.
+            if (result.afterCommit) {
+                afterCommits.push(result.afterCommit);
+            }
+            if (result.afterAmbiguousCommit) {
+                afterAmbiguousCommits.push(result.afterAmbiguousCommit);
+            }
         }
-        const { afterCommits, afterAmbiguousCommits } = members;
 
         const undoEntryId = context?.undoEntryId;
         return {

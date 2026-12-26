@@ -15,10 +15,15 @@ describe('DawDialogSection', () => {
         const body = section.firstElementChild;
 
         expect(section.tagName).toBe('SECTION');
-        expect(section).toHaveClass('overflow-hidden', 'rounded-lg', 'border', 'border-white/8', 'bg-white/[0.03]');
+        expect(section).toHaveClass('shrink-0');
+        expect(section).not.toHaveClass('daw-recess');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('rounded-lg');
+        expect(section).not.toHaveClass('overflow-hidden');
         expect(section.children).toHaveLength(1);
         expect(section.querySelector('.border-b')).not.toBeInTheDocument();
-        expect(body).toHaveClass('body-hook', 'px-3', 'py-3');
+        expect(body).toHaveClass('body-hook', 'py-2');
+        expect(body).not.toHaveClass('px-3');
         expect(body).toHaveTextContent('content');
     });
 
@@ -42,17 +47,19 @@ describe('DawDialogSection', () => {
         const actions = header?.children.item(1);
 
         expect(section.children).toHaveLength(2);
-        expect(header).toHaveClass('flex', 'items-center', 'justify-between', 'gap-3', 'border-b', 'border-white/6');
+        expect(header).toHaveClass('flex', 'items-center', 'justify-between', 'gap-3', 'py-2');
+        expect(header).not.toHaveClass('border-b');
         expect(Array.from(headerContent?.children ?? [], (child) => child.textContent)).toEqual(['Export', 'WAV']);
         expect(actions).toHaveClass('shrink-0');
         expect(actions).toHaveTextContent('Choose');
-        expect(body).toHaveClass('body-hook', 'px-3', 'py-3');
+        expect(body).toHaveClass('body-hook', 'py-2');
+        expect(body).not.toHaveClass('px-3');
         expect(body).toHaveTextContent('Content');
     });
 
-    it('renders every warm tone hook on the section, header, and title', () => {
+    it('renders the title as plain bright text with no warm tint on the section or header', () => {
         render(
-            <DawDialogSection data-testid="dialog-section" tone="warm" title="Danger zone">
+            <DawDialogSection data-testid="dialog-section" title="Danger zone">
                 Content
             </DawDialogSection>
         );
@@ -61,13 +68,13 @@ describe('DawDialogSection', () => {
         const header = section.firstElementChild;
         const title = screen.getByText('Danger zone');
 
-        expect(section).toHaveClass(
-            'border-orange-900/30',
-            'bg-surface-base/50',
-            'shadow-[inset_0_1px_0_rgba(251,146,60,0.05)]'
-        );
-        expect(header).toHaveClass('border-orange-900/25');
-        expect(title).toHaveClass('text-orange-300/85');
+        expect(section).not.toHaveClass('daw-recess');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('border-lit/25');
+        expect(header).not.toHaveClass('border-b');
+        expect(header).not.toHaveClass('border-lit/25');
+        expect(title).toHaveClass('text-foreground');
+        expect(title).not.toHaveClass('text-lit');
     });
 
     it('renders a stable header shape for each individual optional header slot', () => {
@@ -138,8 +145,13 @@ describe('DawDialogSection', () => {
         const body = section.firstElementChild;
 
         expect(section).toHaveClass('overflow-visible', 'rounded-none', 'border-0', 'bg-black');
-        expect(section).not.toHaveClass('overflow-hidden', 'rounded-lg', 'border', 'bg-white/[0.03]');
+        expect(section).not.toHaveClass('overflow-hidden');
+        expect(section).not.toHaveClass('rounded-lg');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('daw-recess');
         expect(body).toHaveClass('body-hook', 'px-6', 'py-5');
-        expect(body).not.toHaveClass('px-3', 'py-3');
+        expect(body).not.toHaveClass('px-3');
+        expect(body).not.toHaveClass('py-3');
+        expect(body).not.toHaveClass('py-2');
     });
 });

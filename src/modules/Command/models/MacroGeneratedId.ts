@@ -18,10 +18,6 @@ function regionIdOf(action: ActionOf<'addAdjustmentRegion'>): string | undefined
     return action.payload.regionId;
 }
 
-function vcaGroupIdOf(action: ActionOf<'createVcaGroup'>): string | undefined {
-    return action.payload.vcaGroupId;
-}
-
 function markerIdOf(action: ActionOf<'addMarker'>): string | undefined {
     return action.payload.markerId;
 }
@@ -48,6 +44,22 @@ function routeIdOf(action: ActionOf<'addSidechainRoute'>): string | undefined {
 
 function scratchPadSectionIdsOf(action: ActionOf<'captureScratchPad'>): readonly string[] | undefined {
     return action.payload?.sectionIds;
+}
+
+function clipIdOf(action: ActionOf<'addClip'>): string | undefined {
+    return action.payload.id;
+}
+
+function targetClipIdOf(
+    action: ActionOf<
+        'duplicateClip' | 'duplicateClipToNextBar' | 'duplicateClipAt' | 'createPatternInstance' | 'glueClips'
+    >
+): string | undefined {
+    return action.payload.targetClipId;
+}
+
+function rightClipIdOf(action: ActionOf<'splitClip'>): string | undefined {
+    return action.payload.rightClipId;
 }
 
 /**
@@ -106,15 +118,15 @@ export const macroGeneratedIdByActionType: {
     setMetronomeEnabled: noGeneratedId,
     restoreLoopRegion: noGeneratedId,
     restoreTimeSignatureChanges: noGeneratedId,
-    addClip: noGeneratedId,
+    addClip: clipIdOf,
     moveClip: noGeneratedId,
     restoreClipPlacement: noGeneratedId,
-    duplicateClip: noGeneratedId,
-    duplicateClipToNextBar: noGeneratedId,
+    duplicateClip: targetClipIdOf,
+    duplicateClipToNextBar: targetClipIdOf,
     duplicateTrack: noGeneratedId,
     removeClip: noGeneratedId,
     renameClip: noGeneratedId,
-    splitClip: noGeneratedId,
+    splitClip: rightClipIdOf,
     restoreClipSplitState: noGeneratedId,
     trimClipStart: noGeneratedId,
     trimClipEnd: noGeneratedId,
@@ -124,7 +136,7 @@ export const macroGeneratedIdByActionType: {
     drawClip: noGeneratedId,
     discardDrawnClip: noGeneratedId,
     restoreDrawnClip: noGeneratedId,
-    duplicateClipAt: noGeneratedId,
+    duplicateClipAt: targetClipIdOf,
     moveClips: noGeneratedId,
     restoreClipMoves: noGeneratedId,
     addDevice: noGeneratedId,
@@ -225,7 +237,7 @@ export const macroGeneratedIdByActionType: {
     relinkClipAudioSources: noGeneratedId,
     reverseClip: noGeneratedId,
     restoreReversedClip: noGeneratedId,
-    glueClips: noGeneratedId,
+    glueClips: targetClipIdOf,
     restoreClipGlueState: noGeneratedId,
     setCompRegion: noGeneratedId,
     removeCompRegion: noGeneratedId,
@@ -346,12 +358,9 @@ export const macroGeneratedIdByActionType: {
     createProjectFromTemplate: noGeneratedId,
     setProductionBrief: noGeneratedId,
     repairProjectData: noGeneratedId,
-    createVcaGroup: vcaGroupIdOf,
-    assignToVca: noGeneratedId,
-    removeFromVca: noGeneratedId,
-    setVcaGain: noGeneratedId,
-    restoreLegacyVcaState: noGeneratedId,
+    setProjectTuning: noGeneratedId,
     setMidiOutput: noGeneratedId,
+    setTrackVca: noGeneratedId,
     clearMidiOutput: noGeneratedId,
     restoreMidiOutput: noGeneratedId,
     addNotes: noGeneratedId,
@@ -379,7 +388,7 @@ export const macroGeneratedIdByActionType: {
     renameScratchPadSection: noGeneratedId,
     reorderScratchPadSection: noGeneratedId,
     setScratchPadSectionColor: noGeneratedId,
-    createPatternInstance: noGeneratedId,
+    createPatternInstance: targetClipIdOf,
     detachPatternInstance: noGeneratedId,
     restorePatternInstanceLink: noGeneratedId,
     startMacroRecording: noGeneratedId,

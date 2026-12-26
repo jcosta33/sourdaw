@@ -1,14 +1,13 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { getSettledProjectId } from '#/modules/Project/stores';
-import { transportStore } from '#/modules/Transport/stores';
-
-import { elasticAudioStore } from '../../stores/elasticAudio';
+import { readTempoAtBeat, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { cancelTransientDetection } from './cancelTransientDetection';
 import { elasticRootIdentityProviderState } from './elasticRootIdentityProviderState';
 import { readProductTransientOnsets } from './readProductTransientOnsets';
 import { transientDetectionLifecycle } from './transientDetectionLifecycle';
+import { MAX_SOURCE_SECONDS, PRODUCT_MAX_CHANNEL_SAMPLES } from './transientSourceLimits';
 
 /** Yield past visible rendering; a hidden page can finish without its suspended animation frame. */
 function waitForCommitFrame(signal: AbortSignal): Promise<boolean> {
@@ -68,6 +67,45 @@ type DetectionLifetime = {
     waitForFrame(): Promise<boolean>;
 };
 
+function findClipStartBeat(clipId: string): number | undefined {
+    for (const track of trackStore.value?.tracks ?? []) {
+        const clip = track.clips.find((entry) => entry.id === clipId && entry.type === 'audio');
+        if (clip) {
+            return clip.startBeat;
+        }
+    }
+    return undefined;
+}
+
+function readClipDetectionTempo(clipId: string): { baseTempo: number; clipTempo: number } | undefined {
+    const baseTempo = transportStore.value?.tempo;
+    if (!baseTempo || !Number.isFinite(baseTempo) || baseTempo <= 0) {
+        return undefined;
+    }
+    const startBeat = findClipStartBeat(clipId);
+    let clipTempo = baseTempo;
+    if (startBeat !== undefined) {
+        clipTempo = readTempoAtBeat({
+            beat: startBeat,
+            clock: { tempo: baseTempo, changes: tempoMapStore.value?.changes ?? [] },
+        });
+    }
+    if (!Number.isFinite(clipTempo) || clipTempo <= 0) {
+        return undefined;
+    }
+    return { baseTempo, clipTempo };
+}
+
+function isTempoCurrent(clipId: string, initialTempo: { baseTempo: number; clipTempo: number } | undefined): boolean {
+    if (!initialTempo) {
+        return false;
+    }
+    return (
+        transportStore.value?.tempo === initialTempo.baseTempo &&
+        readClipDetectionTempo(clipId)?.clipTempo === initialTempo.clipTempo
+    );
+}
+
 function createDetectionAuthority(
     clipId: string,
     controller: AbortController,
@@ -86,18 +124,15 @@ function createDetectionAuthority(
     }
     const projectId = getSettledProjectId();
     const root = captureRootIdentity();
-    const tempo = transportStore.value?.tempo;
-    const editorClip = elasticAudioStore.value?.openClipId;
+    const initialTempo = readClipDetectionTempo(clipId);
     const preference = preferencesStore.value?.elasticTransientSensitivity;
     const unsubscribePreference = preferencesStore.subscribe((state) => {
         if (state?.elasticTransientSensitivity !== preference) {
             abort();
         }
     });
-    let editorChanged = false;
-    const unsubscribe = elasticAudioStore.subscribe((state) => {
-        if (state?.openClipId !== editorClip) {
-            editorChanged = true;
+    const unsubscribeTempoMap = tempoMapStore.subscribe(() => {
+        if (!initialTempo || readClipDetectionTempo(clipId)?.clipTempo !== initialTempo.clipTempo) {
             abort();
         }
     });
@@ -114,24 +149,22 @@ function createDetectionAuthority(
         !controller.signal.aborted &&
         !expired() &&
         transientDetectionLifecycle.owns(clipId, controller) &&
-        !editorChanged &&
-        elasticAudioStore.value?.openClipId === editorClip &&
         preferencesStore.value?.elasticTransientSensitivity === preference &&
         elasticRootIdentityProviderState.captureRootIdentity === captureRootIdentity &&
         captureRootIdentity() === root &&
         getSettledProjectId() === projectId &&
-        transportStore.value?.tempo === tempo;
+        isTempoCurrent(clipId, initialTempo);
     const dispose = (): void => {
         if (deadlineTimer !== undefined) {
             clearTimeout(deadlineTimer);
         }
         window.removeEventListener('pagehide', abort);
         signal?.removeEventListener('abort', abort);
-        unsubscribe();
         unsubscribePreference();
+        unsubscribeTempoMap();
         unsubscribeSource?.();
     };
-    if (!projectId || !tempo || !Number.isFinite(tempo) || tempo <= 0) {
+    if (!projectId || !initialTempo) {
         dispose();
         return undefined;
     }
@@ -142,7 +175,15 @@ function createDetectionAuthority(
         },
         Math.max(0, deadline - performance.now())
     );
-    return { projectId, tempo, expired, isCurrent, dispose, abort, observeSourceOwnership };
+    return {
+        projectId,
+        tempo: initialTempo.clipTempo,
+        expired,
+        isCurrent,
+        dispose,
+        abort,
+        observeSourceOwnership,
+    };
 }
 
 export function detectTransientsForClip(
@@ -181,8 +222,8 @@ export async function detectTransientsForClip<Result>(
             sensitivity,
             projectId,
             isProjectRevisionCurrent: isCurrent,
-            maxSourceSeconds: 600,
-            maxChannelSamples: 12_000_000,
+            maxSourceSeconds: MAX_SOURCE_SECONDS,
+            maxChannelSamples: PRODUCT_MAX_CHANNEL_SAMPLES,
             timeoutMs: 30_000,
             signal: controller.signal,
             onAnalysisStarted: () => undefined,

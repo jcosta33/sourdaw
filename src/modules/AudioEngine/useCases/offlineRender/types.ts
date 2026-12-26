@@ -145,6 +145,7 @@ export type OfflineTrackStrip = {
     inputNode: GainNode;
     preFaderTap: GainNode;
     faderNode: GainNode;
+    vcaGainNode: GainNode;
     postFaderGain: GainNode;
     panNode: StereoPannerNode;
     outputNode: GainNode;
@@ -160,8 +161,14 @@ export type OfflineRenderOptions = {
     onRendered?: (
         source: Pick<AudioBuffer, 'length' | 'numberOfChannels' | 'sampleRate' | 'getChannelData'>
     ) => Promise<void>;
-    /** Stable eligible order, before any stem render or output begins. */
-    onStemPlan?: (trackIds: readonly string[]) => void;
+    /**
+     * Stable eligible order and the shape of each delivered stem, before any stem render or output
+     * begins. Awaited, so a consumer can refuse the export here.
+     */
+    onStemPlan?: (
+        trackIds: readonly string[],
+        shape: { frameCount: number; channelCount: number }
+    ) => void | Promise<void>;
     /** Awaited before the next stem render. The borrowed PCM must not escape this call. */
     onStem?: (
         trackId: string,

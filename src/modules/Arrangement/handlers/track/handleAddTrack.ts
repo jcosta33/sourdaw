@@ -46,8 +46,18 @@ function addTrackCreationIds(action: AddTrackAction): { trackId: string; entityI
 }
 
 function executeAddTrackAction(action: AddTrackAction, context?: HandlerMaterializationContext) {
-    const { entityIds } = addTrackCreationIds(action);
+    const providedId = action.payload.id;
+    if (providedId !== undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === providedId)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
+    const { trackId, entityIds } = addTrackCreationIds(action);
+    if (providedId === undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === trackId)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
     if (hasAnyProjectEntityIdCollision(entityIds)) {
+        pendingCreatedTrackGuards.delete(action);
         return { status: 'conflict' as const };
     }
     const name = ensureTrackName(action, context);
@@ -109,6 +119,7 @@ function createRoutedPadStripEffect(track: Track, projectRoot: string | undefine
 }
 
 export const handleAddTrack = createHandler<'addTrack'>({
+    canReportConflict: true,
     validateSessionEntry: isAddTrackSessionEntry,
     materializeCommandArgumentsAt: 'execution',
     materializeCommandArguments: (action, context) => {
@@ -116,15 +127,23 @@ export const handleAddTrack = createHandler<'addTrack'>({
     },
     validate: (action, context) => {
         ensureTrackName(action, context);
+        const { trackId, entityIds } = addTrackCreationIds(action);
         const state = getTrackStoreState();
-        return state !== null && !hasAnyProjectEntityIdCollision(addTrackCreationIds(action).entityIds, context);
+        return (
+            state !== null &&
+            !state.tracks.some((track) => track.id === trackId) &&
+            !hasAnyProjectEntityIdCollision(entityIds, context)
+        );
     },
     execute: executeAddTrackAction,
     describe: (action, context) => {
         const name = ensureTrackName(action, context);
         const { trackId, entityIds } = addTrackCreationIds(action);
         const state = getTrackStoreState();
-        const collides = state === null || hasAnyProjectEntityIdCollision(entityIds, context);
+        const collides =
+            state === null ||
+            state.tracks.some((track) => track.id === trackId) ||
+            hasAnyProjectEntityIdCollision(entityIds, context);
         if (collides) {
             return {
                 label: `Add ${action.payload.kind} track "${name}"`,
@@ -149,7 +168,10 @@ export const handleAddTrack = createHandler<'addTrack'>({
             },
         };
     },
-    isNoop: (action) => {
+    isNoop: (action, context) => {
+        if (context?.replaysRecordedHistory === true) {
+            return false;
+        }
         const state = getTrackStoreState();
         if (!state) {
             return true;

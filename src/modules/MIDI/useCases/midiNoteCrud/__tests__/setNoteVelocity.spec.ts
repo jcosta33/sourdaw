@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { midiStore } from '../../../stores/midiStore';
 import { setNoteVelocity } from '../setNoteVelocity';
@@ -46,6 +46,18 @@ describe('setNoteVelocity', () => {
 
         setNoteVelocity('c1', 'n2', 63.6);
         expect(midiStore.value?.notesByClipId.c1?.find((node) => node.id === 'n2')?.velocity).toBe(64);
+    });
+
+    it('should not write to midiStore when the note already has the clamped velocity or is missing', () => {
+        const setSpy = vi.spyOn(midiStore, 'set');
+        try {
+            setNoteVelocity('c1', 'n1', 80);
+            setNoteVelocity('c1', 'n1', 80.2);
+            setNoteVelocity('c1', 'missing-note', 64);
+            expect(setSpy).not.toHaveBeenCalled();
+        } finally {
+            setSpy.mockRestore();
+        }
     });
 
     it('should not mutate when the clip or store is missing', () => {

@@ -33,11 +33,13 @@ import {
     decodeBytes,
     deliveryTarget,
     exportBytes,
+    fitSine,
     loadShippedDecoder,
     mean,
     pcmSource,
     psdBandMean,
     ramp,
+    removeSine,
     reportMeasurement,
     rms,
     sine,
@@ -218,7 +220,89 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
         );
     });
 
+    describe('no harmonic distortion', () => {
+        // Math. A least-squares sine fit over N frames at one frequency is a filter of
+        // equivalent noise bandwidth ENBW = fs / N. White noise of one-sided PSD S (units^2/Hz)
+        // therefore shows up in the fitted power (a^2 + b^2) / 2 as S * ENBW (expected value
+        // 2 sigma^2 / N). The floor for each harmonic is the measured error PSD level times the
+        // ENBW of the fit that measured it. A single fit of white noise is exponentially
+        // distributed (it exceeds twice its mean 13% of the time), so the powers of 32
+        // equal segments are averaged: the noise estimate then scatters by about +-1 dB and a
+        // real harmonic more than 3 dB above the floor is not a statistical accident.
+        // The fundamental is fitted over the whole record and subtracted first, so its
+        // rectangular-window leakage cannot masquerade as a harmonic.
+        const FUNDAMENTAL_HZ = 997;
+        const SEGMENTS = 32;
+        const SEGMENT_LENGTH = FRAMES / SEGMENTS;
+
+        it.each([16, 24] as const)(
+            'keeps harmonics 2 to 5 of a -20 dBFS sine within 3 dB of the noise floor (%i-bit)',
+            { timeout: TIMEOUT },
+            async (bitDepth) => {
+                const samples = sine({ amplitude: 0.1, hz: FUNDAMENTAL_HZ, rate: RATE, frames: FRAMES });
+                const decoded = await exportMono({ samples, bitDepth, dither: { mode: 'tpdf', seed: SEED } });
+                const scale = 2 ** (bitDepth - 1);
+                const output = Float64Array.from(decoded, (value) => value * scale);
+                const errorPsd = welchPsd(errorInLsb(samples, decoded, bitDepth), 4096, RATE);
+                const floorPsd = psdBandMean(errorPsd, RATE, 0, RATE / 2);
+                const floorPower = (floorPsd * RATE) / SEGMENT_LENGTH;
+                const fundamental = fitSine({
+                    signal: output,
+                    start: 0,
+                    length: FRAMES,
+                    hz: FUNDAMENTAL_HZ,
+                    rate: RATE,
+                });
+                const residual = removeSine({
+                    signal: output,
+                    hz: FUNDAMENTAL_HZ,
+                    rate: RATE,
+                    sin: fundamental.sin,
+                    cos: fundamental.cos,
+                });
+                const excessDb: number[] = [];
+                for (const harmonic of [2, 3, 4, 5]) {
+                    let total = 0;
+                    for (let segment = 0; segment < SEGMENTS; segment++) {
+                        total += fitSine({
+                            signal: residual,
+                            start: segment * SEGMENT_LENGTH,
+                            length: SEGMENT_LENGTH,
+                            hz: harmonic * FUNDAMENTAL_HZ,
+                            rate: RATE,
+                        }).power;
+                    }
+                    excessDb.push(toDb(total / SEGMENTS / floorPower));
+                }
+                reportMeasurement(
+                    `harmonics ${bitDepth}-bit`,
+                    `H2..H5 above the noise floor (dB)=${excessDb.map((value) => value.toFixed(2)).join(', ')} ` +
+                        `(floor ${floorPower.toExponential(3)} LSB^2 per fit)`
+                );
+                for (const value of excessDb) {
+                    expect(value).toBeLessThanOrEqual(3);
+                }
+            }
+        );
+    });
+
     describe('dither off', () => {
+        it.each([16, 24] as const)(
+            'rounds to the nearest step with no more than 0.5 LSB error (%i-bit)',
+            { timeout: TIMEOUT },
+            async (bitDepth) => {
+                const samples = sine({ amplitude: 0.001, hz: 997, rate: RATE, frames: FRAMES });
+                const decoded = await exportMono({ samples, bitDepth, dither: { mode: 'none' } });
+                const error = errorInLsb(samples, decoded, bitDepth);
+                let worst = 0;
+                for (const value of error) {
+                    worst = Math.max(worst, Math.abs(value));
+                }
+                reportMeasurement(`dither off ${bitDepth}-bit`, `max |error|=${worst.toFixed(6)} LSB`);
+                expect(worst).toBeLessThanOrEqual(0.5);
+            }
+        );
+
         it.each([16, 24] as const)(
             'quantises a static 0.25 LSB input to one constant with zero variance (%i-bit)',
             { timeout: TIMEOUT },

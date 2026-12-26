@@ -12,9 +12,9 @@ import {
     CAPABILITIES_REQUIRING_CONCRETE_DEPENDENCY,
     BATCH_LOCAL_BINDING_PRODUCER_NAMES,
     resolveBatchLocalBindingProducer,
-} from './agentReference/batchLocalBindingProducers';
-import { isAgentReferenceCapabilityCandidate } from './agentReference/isAgentReferenceCapabilityCandidate';
-import { isBatchLocalDeviceParameterTarget } from './agentReference/isBatchLocalDeviceParameterTarget';
+} from './batchBindings/batchLocalBindingProducers';
+import { isAgentReferenceCapabilityCandidate } from './batchBindings/isAgentReferenceCapabilityCandidate';
+import { isBatchLocalDeviceParameterTarget } from './batchBindings/isBatchLocalDeviceParameterTarget';
 import { replayArbitraryCommandListSelectorEvidence } from './commandListEvidenceReplay';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 

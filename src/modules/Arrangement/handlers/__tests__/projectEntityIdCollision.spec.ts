@@ -499,7 +499,7 @@ describe('hasProjectEntityIdCollision', () => {
         expect(hasProjectEntityIdCollision('clip-c2', context)).toBe(false);
         expect(hasProjectEntityIdCollision('alt-c', context)).toBe(false);
         expect(handleAddClip.validate?.(current, context)).toBe(false);
-        expect(handleAddClip.execute(current)).toEqual({ status: 'no-write' });
+        expect(handleAddClip.execute(current)).toEqual({ status: 'conflict' });
         expect(trackStore.value?.tracks[0]?.clips.map((clip) => clip.id)).toEqual(['clip-a1']);
         expect(
             trackStore.value?.tracks[0]?.alternatives

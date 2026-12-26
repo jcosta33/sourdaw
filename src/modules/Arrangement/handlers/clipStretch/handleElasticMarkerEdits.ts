@@ -5,6 +5,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { addManualMarkerToState, removeMarkersFromState, toggleMarkerLockInState } from '../../models/WarpMarkerEdits';
 import { normalizeWarpState } from '../../stores/clipSatelliteState';
 import { getStoredWarpState, getWarpState } from '../../stores/warpStates';
+import { readClipStartTempo } from '../../useCases/warp/readClipStartTempo';
 
 import { handleSetClipWarpState } from './handleSetClipWarpState';
 
@@ -53,7 +54,7 @@ async function execute(action: MarkerAction, context?: HandlerValidationContext)
     const before = normalizeWarpState(getWarpState(clipId));
     let next;
     if (action.type === 'elasticAddMarker') {
-        next = addManualMarkerToState(before, action.payload.localBeat);
+        next = addManualMarkerToState(before, action.payload.localBeat, readClipStartTempo(clipId));
     } else if (action.type === 'elasticRemoveMarker') {
         next = removeMarkersFromState(before, [action.payload.markerId]);
     } else {

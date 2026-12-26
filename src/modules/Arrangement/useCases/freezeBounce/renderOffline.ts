@@ -8,7 +8,7 @@ import { trackStore } from '../../stores/trackStore';
 import { type OfflineRenderSubgraph, selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 /** Seconds of extra render an auto-tail bounce gets before the silence trim. */
-const AUTO_TAIL_SECONDS = 10;
+export const AUTO_TAIL_SECONDS = 10;
 
 /** Default warning sink: this buffer is persisted, so the user has to be told. */
 function reportDroppedDeviceToUser(message: string): void {
@@ -33,6 +33,7 @@ export type RenderOfflineOptions = {
      * scheduled — see `detectSilentBake`.
      */
     onScheduled?: (tally: RenderScheduleTally) => void;
+    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
     abortSignal?: AbortSignal;
     includeInserts?: boolean;
     includeSends?: boolean;
@@ -156,6 +157,7 @@ export async function renderTrackOffline(
         includeSends: options.includeSends ?? true,
         onProgress: options.onProgress,
         onScheduled: options.onScheduled,
+        onRenderedEdge: options.onRenderedEdge,
         onWarning: options.onWarning ?? reportDroppedDeviceToUser,
         abortSignal: options.abortSignal,
         source: options.captured?.source,

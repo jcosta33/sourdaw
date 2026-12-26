@@ -27,6 +27,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         isNativeProgrammeOutputOwned: () => false,
+        setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         AudioEngineToken: {},
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -91,6 +92,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getMasterAnalyser: vi.fn(() => null),
@@ -141,8 +143,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -164,9 +164,12 @@ import { LEGACY_MIDI_PROBABILITY_SEED, midiStore } from '#/modules/MIDI/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { setDeviceStateCopiers } from '../../../useCases/device/deviceStateCopiers';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
+import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { handleDuplicateTrack } from '../duplicateTrack';
 
 beforeEach(() => {
@@ -313,7 +316,7 @@ describe('handleDuplicateTrack atomic integration', () => {
         expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1']);
     });
 
-    it('duplicates into a destination freed by the prefix and undo restores the original track', async () => {
+    it('rejects duplicateTrack in a multi-action batch even when the prefix would free its destination', async () => {
         const originalTarget = TrackDummy.create({
             id: 'track-a',
             name: 'Original A',
@@ -336,15 +339,11 @@ describe('handleDuplicateTrack atomic integration', () => {
             }
         );
 
-        expect(result.status).toBe('committed');
-        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1', 'track-a']);
-        expect(trackStore.value!.tracks.find((track) => track.id === 'track-a')?.name).toBe('Source (copy)');
-
-        await undo();
-
-        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1', 'track-a']);
-        expect(trackStore.value!.tracks.find((track) => track.id === 'track-a')).toEqual(originalTarget);
-        expect(trackStore.value!.tracks.find((track) => track.id === 'track-1')).toEqual(source);
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: 'Action must execute as a singleton batch: duplicateTrack',
+        });
+        expect(trackStore.value!.tracks).toEqual([source, originalTarget]);
     });
 
     it('redoes the exact copy it undid, so a second undo removes it again', async () => {
@@ -405,6 +404,15 @@ describe('handleDuplicateTrack atomic integration', () => {
 
         expect(trackStore.value!.tracks.map((track) => track.id)).toContain(copy.id);
         expect(automationStore.value!.lanes.find((lane) => lane.id === clonedLaneId)!.points).toEqual(divergedPoints);
+    });
+
+    it('undoes the duplicate after its variation lanes were shown', async () => {
+        await duplicateTrack();
+        toggleVariationLanes(copyTrack().id);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['track-1']);
     });
 
     it('still refuses undo after the copy track entity diverges', async () => {

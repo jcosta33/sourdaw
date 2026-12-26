@@ -14,6 +14,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 
+import { isDuplicateTrackSessionEntry } from './isTrackLifecycleSessionEntry';
+
 type DuplicateTrackAction = { payload: { trackId: string; targetTrackId?: string; select?: boolean } };
 const duplicableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder']);
 
@@ -66,10 +68,21 @@ function finalizeDuplicateDescription(pending: PendingDuplicateDescription, comm
 }
 
 export const handleDuplicateTrack = createHandler<'duplicateTrack'>({
+    canReportConflict: true,
+    batchExecution: 'singleton',
+    validateSessionEntry: isDuplicateTrackSessionEntry,
     materializeCommandArguments: (action) => {
         ensureTargetTrackId(action);
     },
     validate: (action, context) => {
+        const tracks = getTrackStoreState()?.tracks;
+        if (!tracks) {
+            return false;
+        }
+        const source = getPlannedTrackState(context, action.payload.trackId);
+        if (!source || !duplicableTrackKinds.has(source.kind)) {
+            return false;
+        }
         const targetTrackId = ensureTargetTrackId(action);
         return !hasProjectEntityIdCollision(targetTrackId, context);
     },
@@ -144,7 +157,10 @@ export const handleDuplicateTrack = createHandler<'duplicateTrack'>({
         pendingDuplicateDescriptions.set(action, { guard: generatedMidiStateGuard, result });
         return result;
     },
-    isNoop: (action) => {
+    isNoop: (action, context) => {
+        if (context?.replaysRecordedHistory === true) {
+            return false;
+        }
         const tracks = getTrackStoreState()?.tracks;
         if (!tracks) {
             return false;

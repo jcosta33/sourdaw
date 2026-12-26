@@ -199,6 +199,25 @@ describe('handleRestoreTracks', () => {
         expect(afterAmbiguousCommitB).toHaveBeenCalledOnce();
     });
 
+    it('validates duplicate track ids and existing live tracks', () => {
+        const restoreA = createRestore('a', 0);
+        const dup = {
+            type: 'restoreTracks' as const,
+            payload: { restores: [restoreA, restoreA] },
+        };
+        const single = {
+            type: 'restoreTracks' as const,
+            payload: { restores: [restoreA] },
+        };
+
+        expect(handleRestoreTracks.canReapplyAfterDivergence?.(single)).toBe(true);
+        expect(handleRestoreTracks.validate?.(dup, { actions: [dup], actionIndex: 0 })).toBe(false);
+        expect(handleRestoreTracks.validate?.(single, { actions: [single], actionIndex: 0 })).toBe(true);
+
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 'a' }] });
+        expect(handleRestoreTracks.validate?.(single, { actions: [single], actionIndex: 0 })).toBe(false);
+    });
+
     it('conflicts when a delegated restore fails after the up-front existence check passed', () => {
         mocks.execute
             .mockReturnValueOnce({ status: 'written', afterCommit: vi.fn(), afterAmbiguousCommit: vi.fn() })

@@ -35,6 +35,19 @@ describe('DawContextMenuSurface', () => {
         expect(screen.getByRole('menu')).toHaveFocus();
     });
 
+    it('draws a keyboard focus ring on the menu surface', () => {
+        render(
+            <DawContextMenuSurface role="menu" x={10} y={20}>
+                <span>Item</span>
+            </DawContextMenuSurface>
+        );
+
+        const menu = screen.getByRole('menu');
+        expect(menu).toHaveClass('focus-visible:outline-1');
+        expect(menu).toHaveClass('focus-visible:-outline-offset-1');
+        expect(menu).toHaveClass('focus-visible:outline-ring');
+    });
+
     it('returns focus to the previously focused element when the menu closes', () => {
         render(<MenuFocusHarness />);
 

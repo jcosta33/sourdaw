@@ -86,7 +86,7 @@ describe('placed and unplaced take origins through a stretched split', () => {
         transportStore.set(structuredClone(defaultTransportState));
     });
 
-    it('keeps the future unplaced entry at 11 seconds on the right clip head', () => {
+    it('keeps the future unplaced entry at 11.5 seconds on the right clip head', () => {
         const { clip, unplaced, right, rightUnplaced } = splitWithUnselectedTakes();
         const before = resolveTakeMedia(unplaced, clip, timeline);
         const after = resolveTakeMedia(rightUnplaced, right, timeline);
@@ -95,8 +95,10 @@ describe('placed and unplaced take origins through a stretched split', () => {
         if (!before || !after) {
             throw new Error('Expected valid unplaced source media');
         }
-        expect(before.offsetAt(18) / 2).toBe(11);
-        expect(after.offsetAt(18) / 2).toBe(11);
+        expect(before.offsetAt(18) / 2).toBe(11.5);
+        expect(after.offsetAt(18) / 2).toBe(11.5);
+        expect(after.offsetAt(19) / 2).toBe(12.5);
+        expect(right.audioUnwrappedOffsetSeconds).toBe(9.5);
     });
 
     it.each([

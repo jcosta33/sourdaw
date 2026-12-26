@@ -24,6 +24,7 @@ function fakeEngine(overrides: Partial<GrandBouleEngineHandle> = {}): {
             noteOff: vi.fn(),
             setParam: vi.fn(),
             setCalibration: vi.fn(),
+            setMorphParameters: vi.fn(),
             setSustain: vi.fn(),
             setUnaCorda: vi.fn(),
             setSostenuto: vi.fn(),

@@ -133,7 +133,7 @@ export async function settleConfirmedBatchOutcome(
             effectsPending
                 ? `Committed with pending external effects: ${confirmation.prompt}`
                 : `Confirmed: ${confirmation.prompt}`,
-            executedLabels.map((entry) => entry.actionType)
+            executedLabels.map((entry) => entry.label)
         );
         updatePendingActionConfirmationStatus({
             confirmationId: confirmation.id,

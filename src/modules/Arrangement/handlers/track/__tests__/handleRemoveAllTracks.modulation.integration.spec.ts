@@ -528,20 +528,15 @@ describe('removeAllTracks modulation lifecycle (#5090)', () => {
             enabled: true,
         } as Modulator;
         const peerTrack = dummyTrack({ id: 'peer-track', kind: 'audio' });
-        const project = getCrdtDoc<Project>('root');
-        if (!project) {
-            throw new Error('Expected the project document');
-        }
-        project.tracks.tracks.push(peerTrack);
-        project.modulation.modulators.push(peerModulator);
-        const liveTracks = trackStore.value?.tracks ?? [];
-        trackStore.set({
-            tracks: [...liveTracks, peerTrack],
-            selectedTrackId: trackStore.value?.selectedTrackId ?? null,
-            ghostClips: [],
+        mutateCrdtDoc<Project>({
+            id: 'root',
+            changeFn: (document) => {
+                document.tracks.tracks.push(peerTrack);
+                document.modulation.modulators.push(peerModulator);
+            },
         });
-        modulationStore.set({ modulators: [...liveModulators(), peerModulator] });
-        flushAutomergeStorageWrites();
+        trackStore.hydrate();
+        modulationStore.hydrate();
 
         await undo();
         flushAutomergeStorageWrites();

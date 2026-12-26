@@ -104,7 +104,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 // the AudioEngine barrel this spec mocks whole, so the one port the note-on
 // route reads is filled here with the calibration the root composes: the
 // played Grand Boule's own store.
-const { applyVelocityCurve, createGrandBouleStore } = await import('#/modules/GrandBoule/stores');
+const { applyVelocityCurve, createDefaultGrandBouleState, createGrandBouleStore } =
+    await import('#/modules/GrandBoule/stores');
 const { velocityCalibration } = await import('../velocityCalibration');
 velocityCalibration.configure({
     calibratedVelocity: (deviceId, velocity) => {
@@ -422,6 +423,89 @@ describe('handleWebMidiNoteOn', () => {
             type: 'midi.noteOn',
             payload: { deviceId: 'gb-1', midiNote: 67, velocity: 100 / 127 },
         });
+    });
+
+    it('calibrates each transformed Grand Boule attack while preserving the raw key and release', async () => {
+        const store = createGrandBouleStore('gb-yeast-calibrated');
+        const initial = createDefaultGrandBouleState();
+        store.set({ ...initial, midiCalibration: { ...initial.midiCalibration, velocityCurveExponent: 2 } });
+
+        const noteOn = vi.fn();
+        const noteOff = vi.fn();
+        const processInput = vi.fn(async (input: RealtimeMidiInput): Promise<TestMidiEvent[]> => {
+            if (input.isNoteOn) {
+                return [{ timeSamples: 96_240, kind: { type: 'noteOn', channel: 3, note: 67, velocity: 64 } }];
+            }
+            return [
+                { timeSamples: 96_480, kind: { type: 'noteOff', channel: 3, note: 67 } },
+                { timeSamples: 96_500, kind: { type: 'noteOn', channel: 3, note: 69, velocity: 32 } },
+                { timeSamples: 96_600, kind: { type: 'noteOff', channel: 3, note: 69 } },
+            ];
+        });
+        const emitted: Array<{ type: string; payload: Record<string, unknown> }> = [];
+        const eventBus = {
+            emit: (type: string, payload: Record<string, unknown>) => {
+                emitted.push({ type, payload });
+                return Promise.resolve();
+            },
+            on: () => () => {},
+        };
+        const getTrackStoreState = () => ({
+            tracks: [
+                {
+                    id: 'track-1',
+                    devices: [
+                        { id: 'yeast-1', type: 'yeast' },
+                        { id: 'gb-yeast-calibrated', type: 'grand-boule' },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track-1',
+        });
+        const noteOffHandler = handleWebMidiNoteOff._factory({
+            ...make_dependencies({ getTrackStoreState, processRealtimeMidiInput: processInput }),
+            getCompensationDelay: () => 0,
+            stepRecordNoteOff: () => {},
+            eventBus,
+        });
+        const fn = handleWebMidiNoteOn._factory(
+            make_dependencies({
+                getTrackStoreState,
+                processRealtimeMidiInput: processInput,
+                handleWebMidiNoteOff: noteOffHandler,
+                eventBus,
+            })
+        );
+        const strip = {
+            gainNode: {},
+            deviceNodes: [
+                {
+                    type: 'grand-boule',
+                    deviceId: 'gb-yeast-calibrated',
+                    grandBouleControls: { ready: true, noteOn, noteOff },
+                },
+            ],
+        };
+        ensure_track_strip.mockReturnValue(strip);
+        get_track_strip.mockReturnValue(strip);
+
+        await fn(3, 60, 100);
+
+        expect(processInput).toHaveBeenCalledWith(expect.objectContaining({ velocity: 100, channel: 3 }));
+        expect(noteOn).toHaveBeenNthCalledWith(1, 67, (64 / 127) ** 2, 96_240, 3);
+        expect(emitted).toContainEqual({
+            type: 'midi.noteOn',
+            payload: { deviceId: 'gb-yeast-calibrated', midiNote: 67, velocity: (64 / 127) ** 2 },
+        });
+        await noteOffHandler(3, 60, 45 / 127);
+        expect(processInput).toHaveBeenLastCalledWith(expect.objectContaining({ isNoteOn: false, velocity: 0 }));
+        expect(noteOn).toHaveBeenNthCalledWith(2, 69, (32 / 127) ** 2, 96_500, 3);
+        expect(emitted).toContainEqual({
+            type: 'midi.noteOn',
+            payload: { deviceId: 'gb-yeast-calibrated', midiNote: 69, velocity: (32 / 127) ** 2 },
+        });
+        expect(noteOff).toHaveBeenCalledWith(67, 96_480, 45 / 127, 3);
+        expect(noteOff).toHaveBeenCalledWith(69, 96_600, 45 / 127, 3);
     });
 
     it('should await the Yeast runtime before routing transformed note-ons', async () => {
@@ -1566,6 +1650,90 @@ describe('handleWebMidiNoteOn', () => {
     });
 
     describe('native-carried instrument', () => {
+        it('calibrates carried Grand Boule velocity while preserving raw input', async () => {
+            const store = createGrandBouleStore('native-calibrated');
+            const initial = createDefaultGrandBouleState();
+            store.set({ ...initial, midiCalibration: { ...initial.midiCalibration, velocityCurveExponent: 2 } });
+            const send = vi.fn(async () => true);
+            const step = vi.fn();
+            const webNote = vi.fn();
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({
+                        tracks: [{ id: 'track-1', devices: [{ id: 'native-calibrated', type: 'grand-boule' }] }],
+                        selectedTrackId: 'track-1',
+                    }),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: (type: string) => type === 'grand-boule',
+                    sendNativeLiveMidiNote: send,
+                    stepRecordNoteOn: step,
+                })
+            );
+            ensure_track_strip.mockReturnValue({
+                gainNode: {},
+                deviceNodes: [
+                    {
+                        type: 'grand-boule',
+                        deviceId: 'native-calibrated',
+                        grandBouleControls: { ready: true, noteOn: webNote },
+                    },
+                ],
+            });
+            mpe_enabled.value = true;
+
+            await fn(3, 60, 64);
+
+            expect(send).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                deviceId: 'native-calibrated',
+                note: 60,
+                velocity: 32,
+                channel: 3,
+                isNoteOn: true,
+            });
+            expect(activeNotes.get(createWebMidiNoteKey(3, 60))?.velocity).toBe(64);
+            expect(step).toHaveBeenCalledWith(60, 64);
+            expect(webNote).not.toHaveBeenCalled();
+
+            await fn(3, 61, 1);
+            expect(send).toHaveBeenLastCalledWith({
+                trackId: 'track-1',
+                deviceId: 'native-calibrated',
+                note: 61,
+                velocity: 0,
+                channel: 3,
+                isNoteOn: true,
+            });
+
+            const release = vi.fn(async () => {});
+            const defaultFn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({
+                        tracks: [{ id: 'track-1', devices: [{ id: 'native-default', type: 'grand-boule' }] }],
+                        selectedTrackId: 'track-1',
+                    }),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: (type: string) => type === 'grand-boule',
+                    sendNativeLiveMidiNote: send,
+                    handleWebMidiNoteOff: release,
+                })
+            );
+
+            await defaultFn(4, 62, 127);
+            expect(send).toHaveBeenLastCalledWith({
+                trackId: 'track-1',
+                deviceId: 'native-default',
+                note: 62,
+                velocity: 127,
+                channel: 4,
+                isNoteOn: true,
+            });
+            const count = send.mock.calls.length;
+            await defaultFn(4, 62, 0);
+            expect(release).toHaveBeenCalledWith(4, 62, 0, undefined);
+            expect(send).toHaveBeenCalledTimes(count);
+        });
+
         it('sends a note-on to a carried hosted instrument instead of voicing it on Web Audio', async () => {
             const send_native_live_midi_note = vi.fn(async () => true);
             const schedule_note = vi.fn(() => null);

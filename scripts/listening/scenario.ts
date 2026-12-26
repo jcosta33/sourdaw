@@ -1,3 +1,4 @@
+import { checkBeatWindows } from './beatWindow';
 import { isRecord } from './dsp';
 import { checkDemoDiscontinuities, parseExpectations } from './scenarioExpectations';
 import { fail, readKebab, readObject, readOptionalNumber, readString, type Errors } from './scenarioFields';
@@ -67,6 +68,9 @@ export function parseScenario(json: unknown): ParseScenarioResult {
     const expectations = parseExpectations(source.expectations, captureIds, errors);
     if (fixture !== undefined && expectations !== undefined) {
         checkDemoDiscontinuities(fixture.template, expectations, errors);
+    }
+    if (fixture !== undefined && steps !== undefined && expectations !== undefined) {
+        checkBeatWindows(fixture.template, steps, expectations, errors);
     }
     if (
         errors.length > 0 ||

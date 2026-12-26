@@ -340,5 +340,8 @@ describe('handleAddTrack', () => {
 
         expect(handleAddTrack.describe(action).inverseAction).toBeNull();
         expect(handleAddTrack.isNoop?.(action)).toBe(true);
+        expect(handleAddTrack.isNoop?.(action, { replaysRecordedHistory: true })).toBe(false);
+        expect(handleAddTrack.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.addTrack).not.toHaveBeenCalled();
     });
 });

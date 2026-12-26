@@ -88,7 +88,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                             {TOOLS.map((tool) => (
                                 <Button
                                     key={tool}
-                                    variant={activeTool === tool ? 'secondary' : 'ghost'}
+                                    variant={activeTool === tool ? 'default' : 'ghost'}
                                     size="sm"
                                     role="radio"
                                     aria-checked={activeTool === tool}
@@ -103,7 +103,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                         </div>
                         {onToggleRipple !== null && onToggleRipple !== undefined ? (
                             <Button
-                                variant={rippleEditing ? 'secondary' : 'ghost'}
+                                variant={rippleEditing ? 'default' : 'ghost'}
                                 size="sm"
                                 aria-pressed={rippleEditing}
                                 onClick={onToggleRipple}
@@ -123,7 +123,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                 <Tooltip key={tool}>
                     <TooltipTrigger asChild>
                         <Button
-                            variant={activeTool === tool ? 'secondary' : 'ghost'}
+                            variant={activeTool === tool ? 'default' : 'ghost'}
                             size="icon-sm"
                             role="radio"
                             aria-checked={activeTool === tool}
@@ -145,19 +145,15 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
-                                variant={rippleEditing ? 'secondary' : 'ghost'}
+                                variant={rippleEditing ? 'default' : 'ghost'}
                                 size="xs"
                                 onClick={onToggleRipple}
                                 data-testid="tool-ripple"
-                                className={
-                                    rippleEditing
-                                        ? 'text-[var(--color-accent-peach)] border-[var(--color-accent-peach)]/30 px-1.5'
-                                        : 'px-1.5'
-                                }
+                                className={rippleEditing ? 'text-[var(--color-accent-peach)] px-1.5' : 'px-1.5'}
                                 aria-pressed={rippleEditing}
                                 aria-label="Toggle ripple editing"
                             >
-                                <span className="text-[10px] font-bold">R</span>
+                                <span className="font-bold">R</span>
                             </Button>
                         </TooltipTrigger>
                         <TooltipContent>Ripple Editing (auto-shift clips on delete)</TooltipContent>

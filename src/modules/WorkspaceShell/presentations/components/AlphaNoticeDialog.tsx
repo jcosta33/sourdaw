@@ -23,7 +23,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
               We strip out the default border/bg and apply the custom glassmorphism
               and glow effects from the LaunchScreen component.
             */}
-            <DialogContent className="max-w-[480px] p-0 border-0 bg-transparent shadow-none overflow-visible">
+            <DialogContent frame="none" className="max-w-[480px] overflow-visible">
                 {/* Ambient glow behind the modal */}
                 <div
                     className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -47,7 +47,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                 <Stack
                     align="center"
                     gap={6}
-                    className="relative rounded-2xl border border-white/[0.07] bg-white/[0.03] backdrop-blur-xl shadow-[0_24px_80px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.05)] p-10 text-center"
+                    className="relative rounded-2xl border border-border-soft bg-surface-dialog backdrop-blur-xl shadow-[var(--shadow-sheet-dialog)] p-10 text-center"
                 >
                     {/* Logo & Title */}
                     <Stack align="center" gap={4}>
@@ -56,20 +56,20 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                             <SourdawLogo className="relative h-20 drop-shadow-[0_6px_24px_rgba(217,119,6,0.45)]" />
                         </div>
                         <div>
-                            <h2 className="text-2xl font-bold tracking-tight text-white/90">
+                            <h2 className="text-2xl font-bold tracking-tight text-text-primary">
                                 Welcome to the{' '}
-                                <span className="bg-gradient-to-r from-[var(--color-accent-orange)] via-amber-300 to-[var(--color-accent-peach)] bg-clip-text text-transparent">
+                                <span className="bg-gradient-to-r from-accent-orange via-accent-amber to-accent-peach bg-clip-text text-transparent">
                                     Test Kitchen
                                 </span>
                             </h2>
-                            <p className="mt-1 text-[11px] font-semibold text-[var(--color-accent-peach)] uppercase tracking-widest">
+                            <p className="mt-1 text-[11px] font-semibold text-accent-peach uppercase tracking-widest">
                                 Alpha Version 0.1.0
                             </p>
                         </div>
                     </Stack>
 
                     {/* Body Text */}
-                    <p className="text-sm text-white/60 leading-relaxed max-w-[340px]">
+                    <p className="text-sm text-text-secondary leading-relaxed max-w-[340px]">
                         This app is in early alpha. This might be overproofed, and features will change. If you have
                         questions or feedback, start a GitHub Discussion. Please report bugs in GitHub Discussions.
                     </p>
@@ -81,7 +81,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                                 asChild
                                 variant="bare"
                                 size="bare"
-                                className="group flex-1 flex items-center justify-center gap-2 p-3 rounded-xl border border-[var(--color-accent-orange)]/25 bg-[var(--color-accent-orange)]/10 text-[var(--color-accent-orange)] transition-all duration-200 cursor-pointer hover:bg-[var(--color-accent-orange)]/20 hover:border-[var(--color-accent-orange)]/40 hover:shadow-[0_0_16px_rgba(217,119,6,0.2)]"
+                                className="group flex-1 flex items-center justify-center gap-2 p-3 rounded-xl border border-accent-orange/25 bg-accent-orange/10 text-accent-orange transition-all duration-200 cursor-pointer hover:bg-accent-orange/20 hover:border-accent-orange/40 hover:shadow-[0_0_16px_rgba(217,119,6,0.2)]"
                             >
                                 <a href={PROJECT_LINKS.discussions} target="_blank" rel="noopener noreferrer">
                                     <MessageCircle className="size-4" aria-hidden="true" />
@@ -93,7 +93,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                                 asChild
                                 variant="bare"
                                 size="bare"
-                                className="group flex-1 flex items-center justify-center gap-2 p-3 rounded-xl border border-white/[0.07] bg-white/[0.05] text-white/70 transition-all duration-200 cursor-pointer hover:bg-white/[0.1] hover:text-white"
+                                className="group flex-1 flex items-center justify-center gap-2 p-3 rounded-xl border border-border-soft bg-choice-fill-hover text-text-secondary transition-all duration-200 cursor-pointer hover:bg-choice-fill hover:text-text-primary"
                             >
                                 <a href={PROJECT_LINKS.bugReport} target="_blank" rel="noopener noreferrer">
                                     <Bug className="size-4" aria-hidden="true" />
@@ -102,10 +102,9 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
                             </Button>
                         </Row>
                         <Button
-                            variant="bare"
-                            size="bare"
+                            variant="primary"
                             type="button"
-                            className="flex items-center justify-center p-3 rounded-xl border border-white/[0.07] bg-white/[0.05] text-white/70 transition-all duration-200 cursor-pointer hover:bg-white/[0.1] hover:text-white"
+                            className="w-full"
                             onClick={() => {
                                 onOpenChange(false);
                             }}

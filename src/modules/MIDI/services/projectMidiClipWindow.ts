@@ -293,6 +293,10 @@ function playsOnClosingLine(row: MidiCC): boolean {
  * apart (`priorPassPitchBends`, to play ahead of `pitchBends`), because a bend says where it was recorded and
  * that pass placed its rows one loop earlier on the timeline than this window does.
  */
+function pitchBendWindowLaneKey(row: Pick<MidiPitchBend, 'channel' | 'channelScoped' | 'noteStartOnly'>): string {
+    return `${pitchBendLaneKey(row)}:${row.noteStartOnly === true ? 'start' : 'live'}`;
+}
+
 export function projectMidiClipWindow<TPitchBend extends MidiPitchBend>({
     notes,
     controlChanges,
@@ -315,7 +319,7 @@ export function projectMidiClipWindow<TPitchBend extends MidiPitchBend>({
         carriesIntoWindow: (row) => carriesRegisteredParameterLanes || !isRegisteredParameterController(row.controller),
     });
     const bends = projectVisibleControllerRows(pitchBends, window, {
-        laneKey: pitchBendLaneKey,
+        laneKey: pitchBendWindowLaneKey,
         closingLineBeat: undefined,
         priorPassEndBeat,
         carriesIntoWindow: () => true,

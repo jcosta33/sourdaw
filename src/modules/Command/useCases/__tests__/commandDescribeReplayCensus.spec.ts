@@ -11,7 +11,7 @@ import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCa
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -25,39 +25,11 @@ import { getExecutableCommandRegistration } from '../getExecutableCommandRegistr
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
 
-// #8312: 22 pre-existing executable commands emitting uncontracted inverse/redo types.
-const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = [
-    'addAdjustmentRegion',
-    'addAutomationPoint',
-    'assignToVca',
-    'clearSolos',
-    'createDrumPreviewBranches',
-    'createVcaGroup',
-    'crossfadeClips',
-    'duplicateTrack',
-    'fitClipToBeats',
-    'glueClips',
-    'importStemSet',
-    'removeFromVca',
-    'removeTrack',
-    'renderProjectSections',
-    'setClipLoop',
-    'setClipLoopLength',
-    'setClipStretchMode',
-    'setClipStretchRatio',
-    'setMasterGain',
-    'setPunchIn',
-    'setPunchOut',
-    'setVcaGain',
-].sort();
+// #8312: all executable commands have replay contracts.
+const PRE_EXISTING_MISSING_REPLAY_CONTRACTS: string[] = [];
 
-// #8312: pre-existing executable commands still missing a whole-entry session validator.
-const PRE_EXISTING_MISSING_ENTRY_VALIDATORS = [
-    'createBus',
-    'duplicateClip',
-    'duplicateClipToNextBar',
-    'duplicateTrack',
-].sort();
+// #8312: all executable commands have whole-entry session validators.
+const PRE_EXISTING_MISSING_ENTRY_VALIDATORS: string[] = [];
 
 const PRODUCTION_HANDLER_MAP_FILES = [
     'src/modules/Arrangement/useCases/getArrangementHandlers.ts',
@@ -65,6 +37,7 @@ const PRODUCTION_HANDLER_MAP_FILES = [
     'src/modules/Automation/useCases/getAutomationHandlers.ts',
     'src/modules/CrdtDocument/useCases/getDrumPreviewBranchHandlers.ts',
     'src/modules/MIDI/useCases/getMidiNoteTransformHandlers.ts',
+    'src/modules/MIDI/useCases/getChordTrackHandlers.ts',
     'src/modules/MIDI/useCases/getMidiGrooveHandlers.ts',
     'src/modules/Project/useCases/getProjectHandlers.ts',
     'src/modules/Transport/useCases/getTransportHandlers.ts',
@@ -903,6 +876,7 @@ describe('command describe replay census and mutation self-test', () => {
                 getAutomationHandlers(),
                 getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
                 getMidiNoteTransformHandlers(),
+                getChordTrackHandlers(),
                 getMidiGrooveHandlers(),
                 getProjectHandlers(),
                 getTransportHandlers(),

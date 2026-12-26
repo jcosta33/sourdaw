@@ -129,6 +129,29 @@ function peerTrack(doc: RootDocument, trackId = 'track-1'): Track {
     return found;
 }
 
+/** A collaborator deleting one track. */
+function deletePeerTrack(trackId: string): void {
+    applyPeerChange((doc) => {
+        const index = doc.tracks.tracks.findIndex((candidate) => candidate.id === trackId);
+        if (index < 0) {
+            throw new Error(`Expected the peer document to hold ${trackId}`);
+        }
+        doc.tracks.tracks.splice(index, 1);
+    });
+}
+
+function documentTrackIds(): string[] {
+    const doc = getCrdtDoc<RootDocument>('root');
+    if (!doc) {
+        throw new Error('Expected the root document');
+    }
+    return doc.tracks.tracks.map((candidate) => candidate.id);
+}
+
+function storeTrackIds(): string[] | undefined {
+    return trackStore.value?.tracks.map((candidate) => candidate.id);
+}
+
 function seedTracks(tracks: Track[]): void {
     trackStore.set({ tracks, selectedTrackId: tracks[0]?.id ?? null, ghostClips: [] });
     flushAutomergeStorageWrites();
@@ -382,5 +405,48 @@ describe('removeTrack redo snapshot after a collaborator edit', () => {
         expect(track('track-b')?.outputId).toBe('track-a');
         expect(track('track-a')?.notes).toBe('Collaborator notes');
         expect(track('track-b')?.hidden).toBe(true);
+    });
+
+    it('refuses to redo the removal of a track a collaborator deleted, and undo leaves it deleted', async () => {
+        await removeTrack();
+        await undo();
+        deletePeerTrack('track-1');
+
+        await redo();
+        expect(notifyUserMock).toHaveBeenCalledWith(expect.stringContaining('Cannot redo'), 'warning');
+
+        await undo();
+
+        expect(documentTrackIds()).toEqual([]);
+        expect(storeTrackIds()).toEqual([]);
+    });
+
+    it('refuses a whole grouped redo when a collaborator deleted its second track', async () => {
+        seedTracks([
+            dummyTrack({ id: 'track-a', name: 'Bass', kind: 'audio' }),
+            dummyTrack({ id: 'track-b', name: 'Keys', kind: 'audio' }),
+            dummyTrack({ id: 'track-c', name: 'Pad', kind: 'audio' }),
+        ]);
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeTrack', payload: { trackId: 'track-a' } },
+                { type: 'removeTrack', payload: { trackId: 'track-b' } },
+            ],
+            { groupId: 'remove-two-tracks', groupLabel: 'Remove 2 tracks' }
+        );
+        expect(result).toMatchObject({ status: 'committed' });
+        await undo();
+        deletePeerTrack('track-b');
+
+        await redo();
+
+        expect(notifyUserMock).toHaveBeenCalledWith(expect.stringContaining('Cannot redo'), 'warning');
+        expect(documentTrackIds()).toEqual(['track-a', 'track-c']);
+        expect(storeTrackIds()).toEqual(['track-a', 'track-c']);
+
+        await undo();
+
+        expect(documentTrackIds()).toEqual(['track-a', 'track-c']);
+        expect(storeTrackIds()).toEqual(['track-a', 'track-c']);
     });
 });

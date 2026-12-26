@@ -3,13 +3,16 @@ import { serializeMidiStateForClips } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { getTrackEligibility } from '../../stores/trackEligibility';
 import { addClip } from '../../useCases/clip/addClip';
 import { getNextAppActionClipId } from '../../useCases/clip/getNextAppActionClipId';
+import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isAddClipSessionEntry } from '../validateCreationSessionEntries';
 
+import { clipIdExists } from './clipIdExists';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { admitWriteTargets } from './writeProtection';
 
@@ -36,27 +39,60 @@ function getAddClipState(action: AddClipAction): AddClipState {
     return state;
 }
 
+function findLiveTrack(trackId: string) {
+    return getTrackStoreState()?.tracks.find((track) => track.id === trackId);
+}
+
+function hasValidClipSpan(startBeat: number, endBeat: number): boolean {
+    return Number.isFinite(startBeat) && Number.isFinite(endBeat) && startBeat >= 0 && endBeat > startBeat;
+}
+
+function canReplayAddClipOnTrack(
+    alpha: Extract<AppAction, { type: 'addClip' }>,
+    liveTrack: ReturnType<typeof findLiveTrack>
+): boolean {
+    return (
+        liveTrack !== undefined &&
+        getTrackEligibility(liveTrack.kind).acceptsClipAdd &&
+        hasValidClipSpan(alpha.payload.startBeat, alpha.payload.endBeat)
+    );
+}
+
 export const handleAddClip = createHandler<'addClip'>({
+    canReportConflict: true,
     admitForwardDispatch: admitWriteTargets((action: Extract<AppAction, { type: 'addClip' }>) => ({
         trackIds: [action.payload.trackId],
     })),
     validateSessionEntry: isAddClipSessionEntry,
     validate: (action, context) => {
         const track = getPlannedTrackState(context, action.payload.trackId);
-        return (
-            track !== null &&
-            track.frozen !== true &&
-            Number.isFinite(action.payload.startBeat) &&
-            Number.isFinite(action.payload.endBeat) &&
-            action.payload.startBeat >= 0 &&
-            action.payload.endBeat > action.payload.startBeat &&
-            !hasProjectEntityIdCollision(getAddClipState(action).clipId, context)
-        );
+        if (
+            track === null ||
+            track.frozen === true ||
+            !getTrackEligibility(track.kind).acceptsClipAdd ||
+            !hasValidClipSpan(action.payload.startBeat, action.payload.endBeat)
+        ) {
+            return false;
+        }
+        return !hasProjectEntityIdCollision(getAddClipState(action).clipId, context);
     },
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const state = getAddClipState(alpha);
+        if (clipIdExists(state.clipId)) {
+            return { status: 'conflict' };
+        }
+        const liveTrack = findLiveTrack(alpha.payload.trackId);
+        if (liveTrack?.frozen === true) {
+            return { status: 'conflict' };
+        }
+        if (context?.replaysRecordedHistory === true && !canReplayAddClipOnTrack(alpha, liveTrack)) {
+            return { status: 'conflict' };
+        }
         const clip = addClip({ ...alpha.payload, id: state.clipId });
         if (!clip) {
+            if (context?.replaysRecordedHistory === true) {
+                return { status: 'conflict' };
+            }
             return toHandlerExecutionResult(false);
         }
         state.generatedMidiStateGuard.entityJson = JSON.stringify(clip);
