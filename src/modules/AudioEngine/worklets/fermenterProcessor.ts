@@ -308,7 +308,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'ready' });
     }
 
-    _admitOfflineNotes(notes: FermenterOfflineNote[]): void {
+    _admitOfflineNotes(notes: unknown): void {
         if (this._schedulingMode !== 'offline' || this._isTerminated() || !this._ready) {
             throw new Error('Fermenter offline processor is unavailable');
         }

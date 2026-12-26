@@ -1,39 +1,53 @@
 import { type FermenterOfflineNote } from '../models/FermenterOfflineNotes';
 
-function hasValidPayload(note: FermenterOfflineNote): boolean {
-    if (!Number.isFinite(note.note)) {
-        return false;
-    }
-    if (note.type === 'noteExpression') {
-        return (
-            Number.isFinite(note.channel) &&
-            Number.isFinite(note.bendSemitones) &&
-            Number.isFinite(note.pressure) &&
-            Number.isFinite(note.slide)
-        );
-    }
-    if (note.channel !== undefined && !Number.isFinite(note.channel)) {
-        return false;
-    }
-    return note.type !== 'noteOn' || Number.isFinite(note.velocity);
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
 }
 
-export function assertFermenterOfflineNotePlan(notes: readonly FermenterOfflineNote[]): void {
-    const candidate: unknown = notes;
-    if (!Array.isArray(candidate)) {
+function isMidiInteger(value: unknown, max: number): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function hasValidPayload(value: Record<string, unknown>): boolean {
+    if (!isMidiInteger(value.note, 127)) {
+        return false;
+    }
+    if (value.type === 'noteExpression') {
+        return (
+            isMidiInteger(value.channel, 15) &&
+            isFiniteNumber(value.bendSemitones) &&
+            isFiniteNumber(value.pressure) &&
+            isFiniteNumber(value.slide)
+        );
+    }
+    if (value.channel !== undefined && !isMidiInteger(value.channel, 15)) {
+        return false;
+    }
+    if (value.type === 'noteOff') {
+        return true;
+    }
+    return value.type === 'noteOn' && isFiniteNumber(value.velocity) && value.velocity >= 0 && value.velocity <= 127;
+}
+
+function isOfflineNote(value: unknown): value is FermenterOfflineNote {
+    return isRecord(value) && isMidiInteger(value.sampleFrame, Number.MAX_SAFE_INTEGER) && hasValidPayload(value);
+}
+
+export function assertFermenterOfflineNotePlan(notes: unknown): asserts notes is readonly FermenterOfflineNote[] {
+    const candidatePlan: unknown = notes;
+    if (!Array.isArray(candidatePlan)) {
         throw new TypeError('Invalid Fermenter offline note plan');
     }
     let previousFrame = 0;
-    for (const note of notes) {
-        if (
-            !note ||
-            (note.type !== 'noteOn' && note.type !== 'noteOff' && note.type !== 'noteExpression') ||
-            !Number.isSafeInteger(note.sampleFrame) ||
-            note.sampleFrame < previousFrame ||
-            !hasValidPayload(note)
-        ) {
+    for (const note of candidatePlan) {
+        const candidate: unknown = note;
+        if (!isOfflineNote(candidate) || candidate.sampleFrame < previousFrame) {
             throw new Error('Invalid Fermenter offline note plan');
         }
-        previousFrame = note.sampleFrame;
+        previousFrame = candidate.sampleFrame;
     }
 }

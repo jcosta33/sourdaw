@@ -561,6 +561,43 @@ describe('Fermenter offline note admission', () => {
         expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
     });
 
+    it.each([
+        { type: 'noteOff', note: 256, sampleFrame: 2 },
+        { type: 'noteOff', note: 60, channel: 16, sampleFrame: 2 },
+        { type: 'noteOff', note: 60.5, sampleFrame: 2 },
+        { type: 'invalid', note: 60, sampleFrame: 2 },
+        null,
+    ])('rejects malformed payload after a valid prefix %s', async (invalid) => {
+        const proc = await loadProcessor('offline');
+        const enqueue = vi.spyOn(proc, '_enqueue');
+        send(proc, {
+            type: 'admit-offline-fermenter-notes',
+            notes: [{ type: 'noteOn', note: 60, velocity: 90.5, sampleFrame: 1 }, invalid],
+        });
+        expect(proc._faulted).toBe(true);
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(proc._queue).toHaveLength(0);
+        expect(proc.port.postMessage).not.toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
+    it('admits MIDI endpoints and fractional velocity', async () => {
+        const proc = await loadProcessor('offline');
+        send(proc, {
+            type: 'admit-offline-fermenter-notes',
+            notes: [
+                { type: 'noteOn', note: 0, channel: 0, velocity: 90.5, sampleFrame: 0 },
+                { type: 'noteOff', note: 127, channel: 15, sampleFrame: 1 },
+            ],
+        });
+        expect(proc._faulted).toBe(false);
+        expect(proc._queue).toHaveLength(2);
+        expect(renderBlocks(proc, 1)).toEqual([
+            { kind: 'on', note: 0, velocity: 90.5, channel: 0, offset: 0, absoluteFrame: 0 },
+            { kind: 'off', note: 127, channel: 15, offset: 1, absoluteFrame: 1 },
+        ]);
+        expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
+    });
+
     it.each(['repeat', 'late'] as const)('refuses %s admission', async (reason) => {
         const proc = await loadProcessor('offline');
         if (reason === 'repeat') {
