@@ -3,12 +3,13 @@
  */
 import { type ReactElement, useId } from 'react';
 
-import { File, Star, SearchCode, AlertTriangle, Plus } from 'lucide-react';
+import { Star, SearchCode, AlertTriangle, Plus } from 'lucide-react';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type SampleRecord, isBrowserDecodeRisky } from '../../models/LibraryTypes';
 
@@ -131,8 +132,9 @@ export const SampleRow = ({
         <Row
             gap={1}
             className={cn(
-                'rounded px-1.5 py-0.5 hover:bg-choice-fill-hover focus:bg-choice-fill relative cursor-grab active:cursor-grabbing group',
-                FOCUS_ROW_CLASS_NAME
+                'h-7 rounded px-1.5 hover:bg-choice-fill-hover aria-selected:bg-choice-fill focus:bg-choice-fill relative cursor-grab active:cursor-grabbing group',
+                FOCUS_ROW_CLASS_NAME,
+                FORCED_EDGE_CLASS_NAME
             )}
             role="option"
             aria-selected={tabIndex === 0}
@@ -175,7 +177,6 @@ export const SampleRow = ({
                 onStop={onStop}
             />
 
-            <File className="size-3 text-muted-foreground/40 shrink-0" />
             <span className="min-w-16 flex-1 text-[10px] text-foreground truncate">{sample.displayName}</span>
             {/* Every optional metadata item is shown whole or hidden by a container-width
             threshold (size, duration, extension, key, then BPM); the cluster never
