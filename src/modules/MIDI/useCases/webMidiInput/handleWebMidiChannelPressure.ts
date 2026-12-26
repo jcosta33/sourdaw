@@ -1,11 +1,11 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression } from '#/modules/AudioEngine/useCases';
 
 import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { setMemberExpression } from '../../repositories/webMidi/memberExpressionState';
 import { pendingMemberAdmission } from '../../repositories/webMidi/pendingMemberAdmission';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
+import { applyHeldNoteExpression } from './applyHeldNoteExpression';
 import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
@@ -45,20 +45,7 @@ export const handleWebMidiChannelPressure = inject(midiMessageHandlerDependencie
                 noteData.pressure = pressure;
                 // Reach the instrument voice through the one expression surface the
                 // scheduled path also uses (audit MD-2).
-                applyNoteExpression({
-                    trackId: noteData.instrumentTrackId,
-                    note: noteData.note,
-                    channel: noteData.channel,
-                    expression: {
-                        pitchBend: noteData.pitchBend,
-                        pressure: noteData.pressure,
-                        slide: noteData.slide,
-                    },
-                    // Expression now shares the note events' serial tail (audit MD-3),
-                    // so it can be voiced a turn or more after it arrived. Addressing
-                    // its own arrival frame keeps it landing where it was performed.
-                    sampleFrame: resolveInputDispatchFrame({ eventTime }),
-                });
+                applyHeldNoteExpression(noteData, resolveInputDispatchFrame({ eventTime }));
             }
         }
 );

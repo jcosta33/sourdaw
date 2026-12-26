@@ -13799,11 +13799,6 @@
             "count": 2
         }
     },
-    "src/modules/MIDI/useCases/webMidiInput/handleWebMidiPitchBend.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/MIDI/useCases/webMidiInput/initWebMidi.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1

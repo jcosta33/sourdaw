@@ -38,6 +38,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 const { handleWebMidiChannelPressure } = await import('../handleWebMidiChannelPressure');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
+const { resetChannelControllerState } = await import('../../../repositories/webMidi/resetChannelControllerState');
 
 /**
  * Frame live expression lands on with the harness clock at 2 s / 48 kHz and no
@@ -50,6 +51,7 @@ describe('handleWebMidiChannelPressure', () => {
     beforeEach(() => {
         activeNotes.clear();
         channelToNote.clear();
+        resetChannelControllerState();
         apply_note_expression.mockClear();
         mpe_enabled.value = true;
     });
@@ -76,6 +78,32 @@ describe('handleWebMidiChannelPressure', () => {
             note: 62,
             channel: 3,
             expression: { pitchBend: -2048, pressure: 96, slide: undefined },
+            sampleFrame: LIVE_DISPATCH_FRAME,
+        });
+    });
+
+    it('preserves the active note’s pitchBendRangeSemitones when posting pressure', () => {
+        const key = createWebMidiNoteKey(3, 62);
+        activeNotes.set(key, {
+            channel: 3,
+            note: 62,
+            trackId: 'source-track',
+            instrumentTrackId: 'instrument-track',
+            startTime: 0,
+            startBeat: 0,
+            pitchBend: 4096,
+            pitchBendRangeSemitones: 12,
+        });
+        channelToNote.set(3, key);
+
+        handleWebMidiChannelPressure(3, 96);
+
+        expect(apply_note_expression).toHaveBeenCalledWith({
+            trackId: 'instrument-track',
+            note: 62,
+            channel: 3,
+            expression: { pitchBend: 4096, pressure: 96, slide: undefined },
+            bendRangeSemitones: 12,
             sampleFrame: LIVE_DISPATCH_FRAME,
         });
     });
