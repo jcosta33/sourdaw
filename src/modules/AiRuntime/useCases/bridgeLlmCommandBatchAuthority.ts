@@ -127,13 +127,34 @@ function collectPayloadClipIds(payload: Readonly<Record<string, unknown>>): stri
 function targetsMidiClip(payload: Readonly<Record<string, unknown>>, context: ProjectContext): boolean {
     const clipIds = collectPayloadClipIds(payload);
     if (clipIds.length === 0) {
-        return false;
+        return true;
     }
     const clipsById = new Map(context.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
     return clipIds.some((clipId) => {
         const clip = clipsById.get(clipId);
         return clip === undefined || clip.type === 'midi';
     });
+}
+
+function isMidiTrackTarget(payload: Readonly<Record<string, unknown>>, context: ProjectContext): boolean {
+    if (typeof payload.kind === 'string') {
+        return payload.kind === 'midi';
+    }
+    if (typeof payload.trackId !== 'string') {
+        return true;
+    }
+    const track = context.tracks.find((candidate) => candidate.id === payload.trackId);
+    return track === undefined || track.kind === 'midi';
+}
+
+function isFolderTrackTarget(payload: Readonly<Record<string, unknown>>, context: ProjectContext): boolean {
+    let track: ProjectContext['tracks'][number] | undefined;
+    if (typeof payload.trackId === 'string') {
+        track = context.tracks.find((candidate) => candidate.id === payload.trackId);
+    } else if (typeof payload.deviceId === 'string') {
+        track = context.tracks.find((candidate) => candidate.devices.some((device) => device.id === payload.deviceId));
+    }
+    return track === undefined || track.kind === 'folder';
 }
 
 function isConditionalEffectActive(
@@ -145,15 +166,13 @@ function isConditionalEffectActive(
         case 'midi-clip':
             return targetsMidiClip(payload, context);
         case 'midi-track-kind':
-            return payload.kind === 'midi';
+            return isMidiTrackTarget(payload, context);
         case 'transport-playing-in-recording-mode':
-            return (context.isPlaying && context.isRecording) || payload.recording === true;
+            return context.isPlaying && context.isRecording;
         case 'recording-in-progress':
             return context.isRecording;
-        case 'folder-strip-activation': {
-            const track = context.tracks.find((candidate) => candidate.id === payload.trackId);
-            return track === undefined || track.kind === 'folder';
-        }
+        case 'folder-strip-activation':
+            return isFolderTrackTarget(payload, context);
         case 'repitch-stretch-mode':
             return true;
     }

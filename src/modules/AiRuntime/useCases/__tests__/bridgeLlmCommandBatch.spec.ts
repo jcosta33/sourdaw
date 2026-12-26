@@ -872,6 +872,34 @@ describe('bridgeLlmCommandBatch', () => {
             });
             expect(conditionalAudioAllowed.rejections).toEqual([]);
             expect(conditionalAudioAllowed.actions).toHaveLength(1);
+
+            const conditionalMidiTrackRejected = bridgeLlmCommandBatch({
+                context,
+                creativeAuthority: baseAuthority({
+                    mode: 'create',
+                    targets: [],
+                    creationSlots: [{ objectType: 'track', parentObjectId: null, budget: 1 }],
+                    prohibitions: [{ kind: 'exclude-dimension', dimension: 'processing' }],
+                }),
+                calls: [{ name: 'addTrack', arguments: { name: 'Synth', kind: 'midi' } }],
+            });
+            expect(conditionalMidiTrackRejected.actions).toEqual([]);
+            expect(conditionalMidiTrackRejected.rejections[0]?.reason).toMatch(
+                /excludes the processing edit dimension/iu
+            );
+
+            const conditionalAudioTrackAllowed = bridgeLlmCommandBatch({
+                context,
+                creativeAuthority: baseAuthority({
+                    mode: 'create',
+                    targets: [],
+                    creationSlots: [{ objectType: 'track', parentObjectId: null, budget: 1 }],
+                    prohibitions: [{ kind: 'exclude-dimension', dimension: 'processing' }],
+                }),
+                calls: [{ name: 'addTrack', arguments: { name: 'Percussion', kind: 'audio' } }],
+            });
+            expect(conditionalAudioTrackAllowed.rejections).toEqual([]);
+            expect(conditionalAudioTrackAllowed.actions).toHaveLength(1);
         });
 
         it('enforces protectionFacts and read-only authority on expanded specialized workflows', () => {
