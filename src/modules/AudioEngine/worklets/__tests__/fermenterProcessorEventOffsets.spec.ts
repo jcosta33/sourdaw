@@ -565,6 +565,8 @@ describe('Fermenter offline note admission', () => {
         { type: 'noteOff', note: 256, sampleFrame: 2 },
         { type: 'noteOff', note: 60, channel: 16, sampleFrame: 2 },
         { type: 'noteOff', note: 60.5, sampleFrame: 2 },
+        { type: 'noteOn', note: 60, velocity: -0.1, sampleFrame: 2 },
+        { type: 'noteOn', note: 60, velocity: 127.1, sampleFrame: 2 },
         { type: 'invalid', note: 60, sampleFrame: 2 },
         null,
     ])('rejects malformed payload after a valid prefix %s', async (invalid) => {
@@ -587,13 +589,17 @@ describe('Fermenter offline note admission', () => {
             notes: [
                 { type: 'noteOn', note: 0, channel: 0, velocity: 90.5, sampleFrame: 0 },
                 { type: 'noteOff', note: 127, channel: 15, sampleFrame: 1 },
+                { type: 'noteOn', note: 1, velocity: 0, sampleFrame: 2 },
+                { type: 'noteOn', note: 2, velocity: 127, sampleFrame: 3 },
             ],
         });
         expect(proc._faulted).toBe(false);
-        expect(proc._queue).toHaveLength(2);
+        expect(proc._queue).toHaveLength(4);
         expect(renderBlocks(proc, 1)).toEqual([
             { kind: 'on', note: 0, velocity: 90.5, channel: 0, offset: 0, absoluteFrame: 0 },
             { kind: 'off', note: 127, channel: 15, offset: 1, absoluteFrame: 1 },
+            { kind: 'on', note: 1, velocity: 0, channel: 0, offset: 2, absoluteFrame: 2 },
+            { kind: 'on', note: 2, velocity: 127, channel: 0, offset: 3, absoluteFrame: 3 },
         ]);
         expect(proc.port.postMessage).toHaveBeenCalledWith({ type: 'offline-fermenter-notes-admitted' });
     });
