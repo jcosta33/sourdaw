@@ -1062,13 +1062,17 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
 /* The sheet an arrangement track or folder row lies on, and the places its secondary controls take.
  * A selected row is washed with its `--track-color`, at the chroma the theme shows. */
 @layer components {
-    .track-row-ground {
+    /* What a track row and a mixer strip derive from the track's colour. */
+    .track-row-ground,
+    .mixer-strip-ground {
         /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
         --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
-        /* The shared focus colour is too dim on a selected row's wash; utilities and the outline read these. */
+        /* The shared focus colour is too dim on a selected wash; utilities and the outline read these. */
         --color-border-focus: var(--color-track-focus);
         --color-ring: var(--color-track-focus);
+    }
 
+    .track-row-ground {
         background: var(--color-surface-panel);
         border-bottom: 1px solid var(--color-recess-cut);
         box-shadow: var(--track-row-light);
@@ -1115,6 +1119,54 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
                 )
                 clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
         );
+    }
+
+    /* A mixer strip: flush, a hairline between neighbours. The pan ring and the line along the top of the
+     * name take one mark of the track's colour, held at 3:1 by the row strip's lightness bounds. */
+    .mixer-strip-ground {
+        --mixer-track-mark: oklch(
+            from
+                color-mix(
+                    in oklab,
+                    var(--track-color-shown, var(--color-text-tertiary)) 62%,
+                    var(--color-mixer-track-mark-mix)
+                )
+                clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
+        );
+
+        background: var(--color-surface-base);
+    }
+
+    .mixer-strip-ground[data-selected] {
+        background: linear-gradient(
+            180deg,
+            color-mix(
+                in oklab,
+                var(--track-color-shown, var(--color-text-tertiary)) var(--mixer-strip-wash-weight),
+                var(--color-mixer-strip-wash-base)
+            ),
+            var(--color-mixer-strip-wash-end)
+        );
+    }
+
+    .mixer-strip {
+        isolation: isolate;
+        outline: none;
+        border-right: 1px solid var(--color-mixer-strip-line);
+        box-shadow: var(--mixer-strip-light);
+    }
+
+    .mixer-strip-master {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+        /* Its left line lies over the last strip's, so the two read as one and strips scrolled under it end there. */
+        margin-left: -1px;
+        border-left: 1px solid var(--color-mixer-strip-line);
+    }
+
+    .mixer-strip-name {
+        box-shadow: inset 0 1.5px var(--mixer-track-mark);
     }
 
     /* A place for one control beside the track name, which gives up the width. At rest it takes none
@@ -1266,6 +1318,34 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     pointer-events: none;
     outline: 1px solid var(--color-ring);
     outline-offset: -1px;
+}
+
+/* A strip that holds the keyboard is outlined inside itself, above everything it holds, selected or not. */
+.mixer-strip:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    outline: 1px solid var(--color-ring);
+    outline-offset: -1px;
+}
+
+/* Forced colours drop the wash of a selected strip. Both marks lie inside it; a strip that is both shows both. */
+@media (forced-colors: active) {
+    .mixer-strip-ground[data-selected] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    .mixer-strip:focus-visible::after {
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    .mixer-strip[data-selected]:focus-visible::after {
+        inset: 2px;
+    }
 }
 
 /* A hidden track's row is dimmed. While it holds the keyboard its sheet, outline and colour strip are

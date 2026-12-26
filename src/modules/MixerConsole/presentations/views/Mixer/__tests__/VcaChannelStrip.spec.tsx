@@ -104,7 +104,7 @@ describe('VcaChannelStrip', () => {
         const vca = makeTrack();
         trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
-        const { container } = renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
         expect(screen.getByRole('row', { name: 'Drums VCA VCA channel' })).toBeInTheDocument();
         expect(screen.getByText('Drums VCA')).toBeInTheDocument();
@@ -113,7 +113,7 @@ describe('VcaChannelStrip', () => {
         expect(screen.getByTestId('channel-solo-vca-1')).toBeInTheDocument();
         expect(screen.getByTestId('channel-gain-vca-1')).toBeInTheDocument();
         expect(screen.getByRole('slider', { name: 'Drums VCA gain' })).toBeInTheDocument();
-        expect(screen.getByText('0.0 dB')).toBeInTheDocument();
+        expect(screen.getByText('0.0')).toBeInTheDocument();
 
         const assignedList = screen.getByTestId('vca-assigned-tracks-vca-1');
         expect(assignedList).toHaveAttribute('role', 'list');
@@ -121,21 +121,36 @@ describe('VcaChannelStrip', () => {
         expect(assignedList).toHaveTextContent('None');
 
         // Forbidden audio/channel controls must not render on a VCA strip.
-        expect(container.querySelector('canvas')).toBeNull();
+        expect(screen.queryByRole('meter')).not.toBeInTheDocument();
         expect(screen.queryByTestId('channel-pan-vca-1')).not.toBeInTheDocument();
         expect(screen.queryByRole('slider', { name: /pan/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /arm/i })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /monitoring/i })).not.toBeInTheDocument();
+        expect(screen.queryByText(/I\/O/i)).not.toBeInTheDocument();
+        // Input monitoring is a menu item on a strip that has it, so its absence is read in the open menu.
+        fireEvent.contextMenu(screen.getByTestId('channel-vca-1'));
+        expect(screen.getByRole('menuitem', { name: 'Mute' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox', { name: /monitoring/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: /monitoring/i })).not.toBeInTheDocument();
         expect(screen.queryByText(/MIDI FX/i)).not.toBeInTheDocument();
         expect(screen.queryByText(/Sends/i)).not.toBeInTheDocument();
-        expect(screen.queryByText(/I\/O/i)).not.toBeInTheDocument();
+    });
+
+    it('takes the strip and selected-ground rules the stylesheet draws focus and selection with', () => {
+        const vca = makeTrack();
+        trackStore.set({ tracks: [vca], selectedTrackId: vca.id, ghostClips: [] });
+
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected width="normal" />);
+
+        const strip = screen.getByRole('row', { name: 'Drums VCA VCA channel' });
+        expect(strip.matches('.mixer-strip')).toBe(true);
+        expect(strip.matches('.mixer-strip-ground[data-selected]')).toBe(true);
     });
 
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
         const vca = makeTrack({ muted: on, soloed: on });
         trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
-        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
         expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }))).toEqual(
             expectedLatchKey({ light: 'mute', on })
@@ -156,7 +171,7 @@ describe('VcaChannelStrip', () => {
             ghostClips: [],
         });
 
-        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
         const items = screen.getAllByRole('listitem');
         expect(items.map((item) => item.textContent)).toEqual(['Kick', 'Snare']);
@@ -179,7 +194,7 @@ describe('VcaChannelStrip', () => {
             ghostClips: [],
         });
 
-        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
         const scrollRegion = screen.getByRole('region', { name: 'Assigned tracks' });
         expect(scrollRegion).toHaveClass('overflow-y-auto', 'max-h-24', 'overscroll-contain');
@@ -197,7 +212,7 @@ describe('VcaChannelStrip', () => {
         const vca = makeTrack();
         trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
-        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
         fireEvent.click(screen.getByTestId('channel-mute-vca-1'));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
@@ -223,6 +238,7 @@ describe('VcaChannelStrip', () => {
         expect(screen.getByRole('menuitem', { name: 'Rename…' })).toBeInTheDocument();
         expect(screen.getByRole('menuitem', { name: 'Remove Channel' })).toBeInTheDocument();
         expect(screen.queryByRole('menuitem', { name: /Arm/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox')).not.toBeInTheDocument();
         expect(screen.queryByRole('menuitem', { name: /Solo Safe/i })).not.toBeInTheDocument();
         expect(screen.queryByRole('menuitem', { name: /New VCA/i })).not.toBeInTheDocument();
 
@@ -235,11 +251,30 @@ describe('VcaChannelStrip', () => {
         );
     });
 
+    it.each([{ key: 'F10', shiftKey: true }, { key: 'ContextMenu' }])(
+        'opens the strip menu from %o on the focused strip and returns focus on Escape',
+        (press) => {
+            const vca = makeTrack();
+            trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
+            renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
+            const strip = screen.getByRole('row', { name: 'Drums VCA VCA channel' });
+            strip.focus();
+
+            fireEvent.keyDown(strip, press);
+
+            const mute = screen.getByRole('menuitem', { name: 'Mute' });
+            expect(mute).toHaveFocus();
+            fireEvent.keyDown(mute, { key: 'Escape' });
+            expect(screen.queryByRole('menu', { name: 'Drums VCA channel actions' })).not.toBeInTheDocument();
+            expect(strip).toHaveFocus();
+        }
+    );
+
     it('resets VCA gain to unity (1.0) from the gain value context menu', async () => {
         const vca = makeTrack({ gain: 0.5 });
         trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
-        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} width="normal" />);
 
         fireEvent.contextMenu(screen.getByTestId('channel-gain-vca-1'));
         fireEvent.click(screen.getByRole('menuitem', { name: 'Reset to Default' }));

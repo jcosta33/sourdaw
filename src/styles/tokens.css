@@ -496,6 +496,16 @@
     --color-track-wash-base: #121110;
     --color-track-wash-end: var(--color-surface-overlay);
     --color-track-strip-mix: #131211;
+
+    /* Mixer strips: the hairline between them, the light edge beside it, the selected strip's wash, and
+       what the pan ring and name line mix the track colour with. */
+    --color-mixer-strip-line: #000000;
+    --mixer-strip-light: inset 1px 0 rgba(255, 238, 214, 0.045);
+    --mixer-strip-wash-weight: 15%;
+    --color-mixer-strip-wash-base: #161514;
+    --color-mixer-strip-wash-end: #131211;
+    --color-mixer-track-mark-mix: #fff0d6;
+    --color-meter-clip-mark: #ff5b45;
     --color-track-focus: #4e8586;
 
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
@@ -746,6 +756,13 @@
     --color-track-wash-base: var(--color-surface-panel);
     --color-track-wash-end: var(--color-surface-panel);
     --color-track-strip-mix: #2a1a0e;
+    --color-mixer-strip-line: rgba(58, 46, 34, 0.3);
+    --mixer-strip-light: inset 0.5px 0 rgba(255, 254, 250, 0.5);
+    --mixer-strip-wash-weight: 11%;
+    --color-mixer-strip-wash-base: #d8d4ce;
+    --color-mixer-strip-wash-end: #d7d3cd;
+    --color-mixer-track-mark-mix: #2a1a0e;
+    --color-meter-clip-mark: #a02c2c;
     --color-track-focus: var(--color-border-focus);
     --track-strip-weight: 62%;
     --track-strip-min-lightness: 0;

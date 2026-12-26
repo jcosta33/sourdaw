@@ -138,7 +138,7 @@ describe('ChannelStripContextMenu', () => {
                 <ChannelStripContextMenu
                     track={track}
                     actions={actions}
-                    position={{ x: 100, y: 100 }}
+                    position={{ x: 100, y: 100, keyboardOpen: false }}
                     menuRef={menuRef}
                     onClose={onClose}
                     onRename={onRename}
@@ -162,7 +162,7 @@ describe('ChannelStripContextMenu', () => {
             <ChannelStripContextMenu
                 track={track}
                 actions={actions}
-                position={{ x: 120, y: 760 }}
+                position={{ x: 120, y: 760, keyboardOpen: false }}
                 menuRef={createRef<HTMLDivElement | null>()}
                 onClose={vi.fn()}
                 onRename={vi.fn()}
@@ -185,7 +185,7 @@ describe('ChannelStripContextMenu', () => {
             <ChannelStripContextMenu
                 track={track}
                 actions={actions}
-                position={{ x: 1180, y: 120 }}
+                position={{ x: 1180, y: 120, keyboardOpen: false }}
                 menuRef={createRef<HTMLDivElement | null>()}
                 onClose={vi.fn()}
                 onRename={vi.fn()}
@@ -208,7 +208,7 @@ describe('ChannelStripContextMenu', () => {
                 <ChannelStripContextMenu
                     track={track}
                     actions={actions}
-                    position={{ x: 120, y: 120 }}
+                    position={{ x: 120, y: 120, keyboardOpen: false }}
                     menuRef={createRef<HTMLDivElement | null>()}
                     onClose={vi.fn()}
                     onRename={vi.fn()}
@@ -234,7 +234,7 @@ describe('ChannelStripContextMenu', () => {
             <ChannelStripContextMenu
                 track={track}
                 actions={actions}
-                position={{ x: 120, y: 120 }}
+                position={{ x: 120, y: 120, keyboardOpen: false }}
                 menuRef={createRef<HTMLDivElement | null>()}
                 onClose={onClose}
                 onRename={onRename}

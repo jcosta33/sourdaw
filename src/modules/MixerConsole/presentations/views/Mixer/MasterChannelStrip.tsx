@@ -1,8 +1,5 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { DawChannelStripShell } from '#/components/daw/DawChannelStripShell';
-import { LatchButton } from '#/components/daw/LatchButton';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { selectTrack } from '#/modules/Arrangement/useCases';
@@ -14,17 +11,16 @@ import { setMasterGain, defaultTransportState } from '#/modules/Transport/useCas
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
-import { cn } from '#/utils/Styles/cn';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
 
+import { MuteToggle } from './expandedChannelStrip/ChannelStripToggles';
 import { MasterGainControl } from './MasterGainControl';
 import { MixerLevelReadout } from './MixerLevelReadout';
 
 type MasterChannelStripProps = {
-    widthClass: string;
     /** The master's track row; the strip selects and mutes it. Absent until a project has one. */
     track?: Track;
     isSelected?: boolean;
@@ -422,31 +418,10 @@ function createMasterGainClipboardActions(
 
 const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
     const actions = useChannelStripActions(track);
-    return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <LatchButton
-                    active={track.muted}
-                    variant="mute"
-                    size="icon-sm"
-                    aria-label={track.muted ? 'Unmute' : 'Mute'}
-                    data-testid={`channel-mute-${track.id}`}
-                    className="font-bold"
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        actions.toggleMute();
-                    }}
-                >
-                    M
-                </LatchButton>
-            </TooltipTrigger>
-            <TooltipContent>{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
-        </Tooltip>
-    );
+    return <MuteToggle track={track} actions={actions} />;
 };
 
 const MasterChannelSurface = ({
-    widthClass,
     track,
     isSelected = false,
     isTabStop = false,
@@ -458,25 +433,23 @@ const MasterChannelSurface = ({
     onPasteValue,
     onInvalidatePendingValue,
 }: MasterChannelSurfaceProps): ReactElement => (
-    <DawChannelStripShell
-        className={cn('ml-2 outline-none focus-visible:ring-1 focus-visible:ring-border-focus', widthClass)}
+    <div
+        className="mixer-strip mixer-strip-ground mixer-strip-master flex w-24 shrink-0 cursor-pointer flex-col items-center gap-2 px-1.5 pt-2.5 pb-[7px]"
         role="row"
         tabIndex={isTabStop ? 0 : -1}
         aria-selected={isSelected}
         aria-label="Master channel"
         data-testid="channel-master"
-        selected={isSelected}
+        data-selected={isSelected || undefined}
         onClick={track ? () => selectTrack(track.id) : undefined}
         onKeyDown={
             track ? (event) => handleRovingRowKeyDown(event, 'horizontal', () => selectTrack(track.id)) : undefined
         }
     >
-        <div className="h-1 w-full rounded-full bg-border-active" />
-        <span className="text-[10px] font-bold text-text-primary uppercase tracking-wider">Master</span>
-        {track ? <MasterMuteButton track={track} /> : null}
+        <span className="grid h-7 shrink-0 place-items-center text-[11px] text-text-secondary">Stereo out</span>
         <MixerLevelReadout
             trackId={null}
-            clusterClassName="mt-1"
+            channelName="Master"
             control={
                 <MasterGainControl
                     value={displayGain}
@@ -488,17 +461,16 @@ const MasterChannelSurface = ({
                     onInvalidatePendingValue={onInvalidatePendingValue}
                 />
             }
-            value={`${formatGainDb(displayGain)} dB`}
+            value={formatGainDb(displayGain)}
         />
-    </DawChannelStripShell>
+        {track ? <MasterMuteButton track={track} /> : null}
+        <span className="mixer-strip-name grid h-[29px] w-full shrink-0 place-items-center pt-[3px] text-xs text-text-primary">
+            Master
+        </span>
+    </div>
 );
 
-export const MasterChannelStrip = ({
-    widthClass,
-    track,
-    isSelected,
-    isTabStop,
-}: MasterChannelStripProps): ReactElement => {
+export const MasterChannelStrip = ({ track, isSelected, isTabStop }: MasterChannelStripProps): ReactElement => {
     const masterGain = useStore(transportStore, defaultTransportState).masterGain;
     const state = useMasterGainInteractionState();
     const commits = createMasterGainCommitHandlers(state);
@@ -508,7 +480,6 @@ export const MasterChannelStrip = ({
 
     return (
         <MasterChannelSurface
-            widthClass={widthClass}
             track={track}
             isSelected={isSelected}
             isTabStop={isTabStop}

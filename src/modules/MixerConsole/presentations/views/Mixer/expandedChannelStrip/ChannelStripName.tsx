@@ -1,25 +1,39 @@
 import { type ReactElement, useEffect, useRef } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
-import { cn } from '#/utils/Styles/cn';
 
-import { type Track } from '../../../../models/TrackViewTypes';
-import { HiddenChannelBadge } from '../HiddenChannelBadge';
+import { type Track, type TrackKind } from '../../../../models/TrackViewTypes';
 
-type ChannelStripHeaderProps = {
-    track: Track;
+const KIND_LABELS: Record<TrackKind, string> = {
+    audio: 'Audio',
+    midi: 'MIDI',
+    bus: 'Bus',
+    master: 'Master',
+    folder: 'Folder',
+    vca: 'VCA',
+};
+
+/** A strip's kind, followed by the name of its VCA group if it is in one. */
+export function describeStripKind(track: Track, tracks: readonly Track[]): string {
+    const group = tracks.find((candidate) => candidate.id === track.vcaGroupId);
+    return group ? `${KIND_LABELS[track.kind]}, ${group.name}` : KIND_LABELS[track.kind];
+}
+
+type ChannelStripNameProps = {
+    name: string;
+    title: string;
     rename: (name: string) => void;
     isRenaming: boolean;
     setIsRenaming: (renaming: boolean) => void;
 };
 
-export const ChannelStripHeader = ({
-    track,
+export const ChannelStripName = ({
+    name,
+    title,
     rename,
     isRenaming,
     setIsRenaming,
-}: ChannelStripHeaderProps): ReactElement => {
+}: ChannelStripNameProps): ReactElement => {
     const renameRef = useRef<HTMLInputElement>(null);
     useEffect(() => {
         if (isRenaming) {
@@ -27,23 +41,19 @@ export const ChannelStripHeader = ({
             renameRef.current?.select();
         }
     }, [isRenaming]);
-    const commitRename = (name: string): void => {
-        rename(name);
+    const commitRename = (next: string): void => {
+        rename(next);
         setIsRenaming(false);
     };
     return (
-        <>
-            {/* Color bar */}
-            <div className="h-1.5 w-full rounded-t-sm -mt-2 mb-1" style={{ backgroundColor: track.color }} />
-            {/* Track name */}
+        <div className="mixer-strip-name grid h-[29px] w-full shrink-0 place-items-center pt-[3px]">
             {isRenaming ? (
                 <DawCompactInput
                     ref={renameRef}
-                    defaultValue={track.name}
+                    defaultValue={name}
                     size="micro"
                     align="center"
-                    monospace
-                    className="w-full px-1 text-[9px]"
+                    className="w-full px-1 text-[11px]"
                     onBlur={(event) => commitRename(event.currentTarget.value)}
                     onKeyDown={(event) => {
                         if (event.nativeEvent.isComposing) {
@@ -59,22 +69,13 @@ export const ChannelStripHeader = ({
                 />
             ) : (
                 <span
-                    className="w-full truncate text-center text-[10px] font-medium text-card-foreground cursor-text"
+                    className="line-clamp-2 w-full cursor-text break-words text-center text-[11px] leading-3 text-text-primary"
                     onDoubleClick={() => setIsRenaming(true)}
-                    title={track.name}
+                    title={title}
                 >
-                    {track.name}
+                    {name}
                 </span>
             )}
-            <span className={cn('text-[10px] text-muted-foreground', track.kind !== 'vca' && 'capitalize')}>
-                {track.kind === 'vca' ? 'VCA' : track.kind}
-            </span>
-            <HiddenChannelBadge hidden={track.hidden} trackId={track.id} />
-            {track.kind !== 'vca' && track.vcaGroupId ? (
-                <DawMicroBadge tone="cyan" rounded="full" className="font-mono">
-                    VCA
-                </DawMicroBadge>
-            ) : null}
-        </>
+        </div>
     );
 };

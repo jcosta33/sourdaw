@@ -1,84 +1,31 @@
-import { type MouseEvent, type ReactElement, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactElement, useState } from 'react';
 
 import { Fader } from '#/components/daw/Fader';
-import { LatchButton } from '#/components/daw/LatchButton';
 import { MixerStripValue } from '#/components/daw/MixerStripValue';
 import { Row, Stack } from '#/components/layout';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
-import { cn } from '#/utils/Styles/cn';
 import { handleRovingRowKeyDown } from '#/utils/UI/rovingRowKeyboard';
-import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { useChannelStripActions } from '../../hooks/useChannelStripActions';
 import { useTracks } from '../../hooks/useTracks';
 
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
-import { ChannelStripHeader } from './expandedChannelStrip/ChannelStripHeader';
+import { ChannelStripName, describeStripKind } from './expandedChannelStrip/ChannelStripName';
+import { ChannelStripMuteSolo } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { type ChannelValueMenuController, useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
-import { getHiddenChannelClass } from './HiddenChannelBadge';
-
-type MixerMenu = { x: number; y: number } | null;
+import { useStripMenu } from './expandedChannelStrip/useStripMenu';
+import { HiddenChannelBadge } from './HiddenChannelBadge';
+import { type ChannelStripWidth, MixerStripFrame } from './MixerStripFrame';
 
 export type VcaChannelStripProps = {
     track: Track;
     isSelected: boolean;
     /** Whether this strip is the mixer grid's single Tab stop. */
     isTabStop?: boolean;
-    widthClass: string;
+    width: ChannelStripWidth;
 };
-
-const VcaMuteSoloRow = ({
-    track,
-    actions,
-}: {
-    track: Track;
-    actions: ReturnType<typeof useChannelStripActions>;
-}): ReactElement => (
-    <Row wrap align="stretch" justify="center" gap={1}>
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <LatchButton
-                    active={track.muted}
-                    variant="mute"
-                    size="icon-sm"
-                    aria-label={track.muted ? 'Unmute' : 'Mute'}
-                    data-testid={`channel-mute-${track.id}`}
-                    className="font-bold focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1"
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        actions.toggleMute();
-                    }}
-                >
-                    M
-                </LatchButton>
-            </TooltipTrigger>
-            <TooltipContent>{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <LatchButton
-                    active={track.soloed}
-                    variant="solo"
-                    size="icon-sm"
-                    aria-label={track.soloed ? 'Unsolo' : 'Solo'}
-                    data-testid={`channel-solo-${track.id}`}
-                    className="font-bold"
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        actions.toggleSolo(event.metaKey || event.ctrlKey);
-                    }}
-                >
-                    S
-                </LatchButton>
-            </TooltipTrigger>
-            <TooltipContent>{track.soloed ? 'Unsolo' : 'Solo (⌘ click for additive)'}</TooltipContent>
-        </Tooltip>
-    </Row>
-);
 
 function VcaFaderSection({
     track,
@@ -91,11 +38,11 @@ function VcaFaderSection({
 }): ReactElement {
     const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
     return (
-        <Stack align="center" gap={1} className="w-full py-1">
+        <>
             <div
                 ref={controlRef}
                 role="presentation"
-                className="shrink-0"
+                className="flex min-h-[70px] w-[34px] flex-1 flex-col"
                 data-testid={`channel-gain-${track.id}`}
                 onPointerUp={actions.releaseGainAutomation}
                 onKeyUp={actions.releaseGainAutomation}
@@ -115,12 +62,15 @@ function VcaFaderSection({
                     step={0.01}
                     fineStep={0.001}
                     defaultValue={1}
-                    height={100}
+                    height="fill"
                     aria-label={`${track.name} gain`}
                 />
             </div>
-            <MixerStripValue>{formatGainDb(actions.displayGain)} dB</MixerStripValue>
-        </Stack>
+            <Row justify="center" shrink={false} className="h-3.5 gap-[5px]">
+                <HiddenChannelBadge hidden={track.hidden} trackId={track.id} />
+                <MixerStripValue>{formatGainDb(actions.displayGain)}</MixerStripValue>
+            </Row>
+        </>
     );
 }
 
@@ -131,7 +81,7 @@ const VcaAssignedTracksList = ({
     trackId: string;
     assignedTracks: readonly Track[];
 }): ReactElement => (
-    <Stack gap={1} className="mt-auto w-full border-t border-border-soft/60 pt-1.5">
+    <Stack gap={1} className="w-full">
         <span className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">Assigned</span>
         <div
             role="region"
@@ -171,70 +121,71 @@ const VcaAssignedTracksList = ({
  * VCA tracks scale assigned members rather than passing audio, so this strip
  * intentionally omits audio-only controls (meters, pan, arm/monitoring,
  * MIDI FX, device slots, sends, and I/O routing) and shows only color, name,
- * mute/solo, unity-default fader with dB readout, and assigned member tracks.
+ * mute/solo, unity-default fader with its readout, and assigned member tracks.
  */
 export const VcaChannelStrip = ({
     track,
     isSelected,
     isTabStop = false,
-    widthClass,
+    width,
 }: VcaChannelStripProps): ReactElement => {
     const actions = useChannelStripActions(track);
     const { tracks } = useTracks();
     const assignedTracks = tracks.filter((candidate) => candidate.vcaGroupId === track.id);
-    const [ctxMenu, setCtxMenu] = useState<MixerMenu>(null);
+    const stripMenu = useStripMenu();
     const [isRenaming, setIsRenaming] = useState(false);
-    const ctxRef = useRef<HTMLDivElement>(null);
-    const valueMenus = useChannelValueMenus(track, actions, () => setCtxMenu(null));
-    useContextMenuDismiss(ctxRef, () => setCtxMenu(null));
+    const valueMenus = useChannelValueMenus(track, actions, stripMenu.close);
 
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
-        event.preventDefault();
-        event.stopPropagation();
         valueMenus.gain.closeMenu();
-        setCtxMenu({ x: event.clientX, y: event.clientY });
+        stripMenu.openAtPointer(event);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (stripMenu.openFromKey(event)) {
+            valueMenus.gain.closeMenu();
+            return;
+        }
+        handleRovingRowKeyDown(event, 'horizontal', actions.select);
     };
 
     return (
-        <div
-            className={cn(
-                'flex shrink-0 flex-col items-center gap-1.5 rounded-lg bg-card p-2',
-                widthClass,
-                'border border-border-soft border-t-[var(--color-light-edge)] shadow-[0_1px_2px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.03)]',
-                isSelected && 'ring-1 ring-ring border-transparent',
-                getHiddenChannelClass(track.hidden),
-                'outline-none focus-visible:ring-1 focus-visible:ring-border-focus'
-            )}
+        <MixerStripFrame
+            width={width}
+            selected={isSelected}
+            trackColor={track.color}
+            side={<VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />}
             onClick={actions.select}
-            onKeyDown={(event) => handleRovingRowKeyDown(event, 'horizontal', actions.select)}
+            onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
-            role="row"
             tabIndex={isTabStop ? 0 : -1}
-            aria-selected={isSelected}
             aria-label={`${track.name} VCA channel`}
             data-testid={`channel-${track.id}`}
             data-strip-kind="vca"
         >
-            <ChannelStripHeader
-                track={track}
+            <Row justify="center" shrink={false} className="h-[25px]">
+                <span className="text-[11px] leading-[14px] text-text-secondary">VCA</span>
+            </Row>
+            <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} />
+            <ChannelStripMuteSolo track={track} actions={actions} />
+            <ChannelStripName
+                name={track.name}
+                title={`${track.name}, ${describeStripKind(track, tracks)}`}
                 rename={actions.rename}
                 isRenaming={isRenaming}
                 setIsRenaming={setIsRenaming}
             />
-            <VcaMuteSoloRow track={track} actions={actions} />
-            <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} />
-            <VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />
-            {ctxMenu ? (
+            {stripMenu.position ? (
                 <ChannelStripContextMenu
                     track={track}
                     actions={actions}
-                    position={ctxMenu}
-                    menuRef={ctxRef}
-                    onClose={() => setCtxMenu(null)}
+                    position={stripMenu.position}
+                    menuRef={stripMenu.menuRef}
+                    onClose={stripMenu.close}
                     onRename={() => setIsRenaming(true)}
                 />
             ) : null}
             <ChannelValueMenus trackName={track.name} gain={valueMenus.gain} />
-        </div>
+        </MixerStripFrame>
     );
 };

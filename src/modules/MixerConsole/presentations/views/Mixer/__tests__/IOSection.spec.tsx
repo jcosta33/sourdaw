@@ -377,41 +377,41 @@ describe('IOSection', () => {
         expect(screen.getByRole('button', { name: 'Reverb Bus' })).toBeInTheDocument();
     });
 
-    it('opens a listbox of output targets on click, excluding the track itself, and marks the active one', () => {
+    it('opens a menu of output targets outside the section, excluding the track itself, and marks the active one', () => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' }), makeBus({ id: 'bus-2', name: 'Delay' })];
         const track: Track = { ...baseTrack, id: 'bus-1', kind: 'bus', outputId: 'bus-2' };
 
-        render(<IOSection track={track} />);
+        const { container } = render(<IOSection track={track} />);
 
         const trigger = screen.getByRole('button', { name: 'Delay' });
         expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-        fireEvent.click(trigger);
+        fireEvent.keyDown(trigger, { key: 'Enter' });
 
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
-        const listbox = screen.getByRole('listbox', { name: 'Output routing' });
-        expect(listbox).toBeInTheDocument();
+        expect(container).not.toContainElement(screen.getByRole('menu', { name: 'Output routing' }));
+        // No browser menu opens over the list: the event's default is prevented.
+        expect(fireEvent.contextMenu(screen.getByRole('menu', { name: 'Output routing' }))).toBe(false);
 
         // Master and Delay (bus-2) are valid targets; Reverb (the track itself, bus-1) is excluded.
-        expect(screen.getByRole('option', { name: 'Master' })).toBeInTheDocument();
-        const activeOption = screen.getByRole('option', { name: 'Delay' });
-        expect(activeOption).toHaveAttribute('aria-selected', 'true');
-        expect(screen.queryByRole('option', { name: 'Reverb' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitemradio', { name: 'Master' })).toHaveAttribute('aria-checked', 'false');
+        expect(screen.getByRole('menuitemradio', { name: 'Delay' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.queryByRole('menuitemradio', { name: 'Reverb' })).not.toBeInTheDocument();
     });
 
-    it('dispatches one undoable setTrackOutput action for the chosen target, then closes the listbox', () => {
+    it('dispatches one undoable setTrackOutput action for the chosen target, then closes the menu', () => {
         mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
         const track: Track = { ...baseTrack, id: 'track-9', outputId: 'master' };
 
         render(<IOSection track={track} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Master' }));
-        fireEvent.click(screen.getByRole('option', { name: 'Reverb' }));
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Master' }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Reverb' }));
 
         expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setTrackOutput',
             payload: { trackId: 'track-9', outputId: 'bus-1', expectedOutputId: 'master' },
         });
-        expect(screen.queryByRole('listbox', { name: 'Output routing' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menu', { name: 'Output routing' })).not.toBeInTheDocument();
     });
 
     it('shows a human-readable hardware output label and preserves the raw output ID when routing', () => {
@@ -419,14 +419,14 @@ describe('IOSection', () => {
         const track: Track = { ...baseTrack, id: 'track-9', outputId: 'hw_out' };
 
         render(<IOSection track={track} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Hardware output' }));
-        fireEvent.click(screen.getByRole('option', { name: 'Master' }));
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Hardware output' }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Master' }));
 
         expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setTrackOutput',
             payload: { trackId: 'track-9', outputId: 'master', expectedOutputId: 'hw_out' },
         });
-        expect(screen.queryByRole('listbox', { name: 'Output routing' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menu', { name: 'Output routing' })).not.toBeInTheDocument();
     });
 
     it('does not offer a bus that already feeds this track, by output or by send', () => {
@@ -439,8 +439,8 @@ describe('IOSection', () => {
         const track: Track = { ...baseTrack, id: 'bus-1', kind: 'bus', name: 'Drum Bus', outputId: 'master' };
 
         render(<IOSection track={track} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Master' }));
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Master' }), { key: 'Enter' });
 
-        expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Master', 'Reverb']);
+        expect(screen.getAllByRole('menuitemradio').map((option) => option.textContent)).toEqual(['Master', 'Reverb']);
     });
 });

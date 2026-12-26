@@ -52,17 +52,19 @@ test.describe('Mixer & Routing', () => {
         const channelStrip = page.getByRole('row', { name: /Audio 1 channel/i });
         await expect(channelStrip).toBeVisible();
 
+        await page.getByRole('button', { name: 'Show inputs and outputs' }).click();
+
         // The IO section has a button for Output routing. It displays 'Master' by default.
         const outputButton = channelStrip.getByRole('button', { name: /Master/i }).first();
         await expect(outputButton).toBeVisible();
         await outputButton.click();
 
-        // The routing popup menu should appear with a listbox role
-        const routingMenu = page.getByRole('listbox', { name: /Output routing/i });
+        // The routing popup should appear with a menu role
+        const routingMenu = page.getByRole('menu', { name: /Output routing/i });
         await expect(routingMenu).toBeVisible();
 
         // Assert that 'Master' is an option
-        const masterOption = routingMenu.getByRole('option', { name: /Master/i });
+        const masterOption = routingMenu.getByRole('menuitemradio', { name: /Master/i });
         await expect(masterOption).toBeVisible();
     });
 });

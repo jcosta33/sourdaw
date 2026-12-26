@@ -4,7 +4,7 @@ import { launch_new_project, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e
 import type { Locator } from '@playwright/test';
 
 const HIDE_GLYPH_PAINT = `
-    [role="row"] > span,
+    .mixer-strip-name > span,
     [data-testid^="channel-mute-"] > span {
         -webkit-text-fill-color: transparent !important;
     }
@@ -130,6 +130,8 @@ async function keyboardFocusContrast(mute: Locator): Promise<number> {
         },
         // A tooltip can open on keyboard focus. Exclude its paint from the comparison.
         style: HIDE_TOOLTIP,
+        // The focus line fades in: capture it at full strength.
+        animations: 'disabled' as const,
     };
     await page.keyboard.press('Tab');
     await expect(mute).not.toBeFocused();
@@ -175,8 +177,8 @@ for (const theme of ['light', 'dark']) {
         const audioName = audio.getByText('Audio 1', { exact: true });
         const midiName = midi.getByText('MIDI 1', { exact: true });
         const labels = [
-            { channel: audio, name: audioName, kind: audio.getByText('audio', { exact: true }), track: 'Audio 1' },
-            { channel: midi, name: midiName, kind: midi.getByText('midi', { exact: true }), track: 'MIDI 1' },
+            { channel: audio, name: audioName, track: 'Audio 1' },
+            { channel: midi, name: midiName, track: 'MIDI 1' },
         ];
 
         await audioName.click();
@@ -187,14 +189,11 @@ for (const theme of ['light', 'dark']) {
                 await page.keyboard.press('Enter');
             }
 
-            for (const { channel, name, kind, track } of labels) {
+            for (const { channel, name, track } of labels) {
                 const state = channel === selected ? 'selected' : 'unselected';
                 await expect(channel).toHaveAttribute('aria-selected', String(channel === selected));
                 expect
                     .soft(await minimumTextContrast(name), `${theme} ${state} ${track} name contrast`)
-                    .toBeGreaterThanOrEqual(4.5);
-                expect
-                    .soft(await minimumTextContrast(kind), `${theme} ${state} ${track} kind contrast`)
                     .toBeGreaterThanOrEqual(4.5);
             }
         }

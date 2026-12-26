@@ -1,21 +1,27 @@
 import { type ReactElement } from 'react';
 
-import { Circle, Ear, ShieldCheck } from 'lucide-react';
+import { Ear, ShieldCheck } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
+import { HiddenChannelBadge } from '../HiddenChannelBadge';
+import { type ChannelStripWidth } from '../MixerStripFrame';
 
 type ToggleProps = {
     track: Track;
     actions: ChannelStripActions;
 };
 
-function MuteToggle({ track, actions }: ToggleProps): ReactElement {
+type MarksProps = ToggleProps & { width: ChannelStripWidth };
+
+/** M and S are drawn 20 by 18 and 8 apart: each takes 2 to either side and 3 above and below. */
+const KEY_HIT_AREA = 'after:-inset-x-0.5 after:-inset-y-[3px]';
+
+export function MuteToggle({ track, actions }: ToggleProps): ReactElement {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
@@ -25,7 +31,7 @@ function MuteToggle({ track, actions }: ToggleProps): ReactElement {
                     size="icon-sm"
                     aria-label={track.muted ? 'Unmute' : 'Mute'}
                     data-testid={`channel-mute-${track.id}`}
-                    className="font-bold focus-visible:[outline:1px_solid_var(--color-ring)] focus-visible:outline-offset-1"
+                    className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
                         actions.toggleMute();
@@ -49,7 +55,7 @@ function SoloToggle({ track, actions }: ToggleProps): ReactElement {
                     size="icon-sm"
                     aria-label={track.soloed ? 'Unsolo' : 'Solo'}
                     data-testid={`channel-solo-${track.id}`}
-                    className="font-bold"
+                    className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
                         actions.toggleSolo(event.metaKey || event.ctrlKey);
@@ -63,59 +69,107 @@ function SoloToggle({ track, actions }: ToggleProps): ReactElement {
     );
 }
 
-function ArmToggle({ track, actions }: ToggleProps): ReactElement {
+/** The red key that stands beside the value while the track is armed. */
+function DisarmKey({ actions }: { actions: ChannelStripActions }): ReactElement {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
                 <LatchButton
-                    active={track.armed}
+                    active
                     variant="record"
                     size="icon-sm"
-                    aria-label={track.armed ? 'Disarm' : 'Arm'}
-                    className=""
+                    aria-label="Disarm"
+                    className={KEY_HIT_AREA}
                     onClick={(event) => {
                         event.stopPropagation();
+                        // Disarming removes this key, so the strip takes the focus first.
+                        event.currentTarget.closest<HTMLElement>('[role="row"]')?.focus();
                         actions.toggleArm();
                     }}
                 >
-                    <Circle className={cn('size-3', track.armed && 'fill-state-record')} />
+                    <span aria-hidden="true" className="size-[7px] rounded-full bg-current" />
                 </LatchButton>
             </TooltipTrigger>
-            <TooltipContent>{track.armed ? 'Disarm' : 'Arm for recording'}</TooltipContent>
+            <TooltipContent>Disarm</TooltipContent>
         </Tooltip>
     );
 }
 
-function MonitoringToggle({ track, actions }: ToggleProps): ReactElement {
-    const isMonitoring = track.inputMonitoring === 'on';
+const isMonitoringOn = (track: Track): boolean => track.inputMonitoring === 'on';
+
+export const hasStripMarks = (track: Track): boolean =>
+    track.armed || track.soloSafe || track.hidden || isMonitoringOn(track);
+
+export type StripMark = 'soloSafe' | 'monitoring' | 'hidden';
+
+const MARK_NAMES: Record<StripMark, string> = {
+    soloSafe: 'Solo safe',
+    monitoring: 'Input monitoring on',
+    hidden: 'Hidden',
+};
+
+/** The marks a track carries, the one to keep longest first. */
+function trackMarks(track: Track): StripMark[] {
+    const marks: StripMark[] = [];
+    if (track.soloSafe) {
+        marks.push('soloSafe');
+    }
+    if (isMonitoringOn(track)) {
+        marks.push('monitoring');
+    }
+    if (track.hidden) {
+        marks.push('hidden');
+    }
+    return marks;
+}
+
+/**
+ * The marks drawn before the value; the others are only read out. The line has room beside "-12.3" for one
+ * mark on a narrow strip and two on a wider one, and for none beside the armed key.
+ */
+export function visibleStripMarks(track: Track, width: ChannelStripWidth): StripMark[] {
+    if (track.armed) {
+        return [];
+    }
+    const room = width === 'narrow' ? 1 : 2;
+    return trackMarks(track).slice(0, room);
+}
+
+/** What the name's tooltip says for the marks that are not drawn. */
+export function describeUnseenMarks(track: Track, width: ChannelStripWidth): string[] {
+    const visible = visibleStripMarks(track, width);
+    return trackMarks(track)
+        .filter((mark) => !visible.includes(mark))
+        .map((mark) => MARK_NAMES[mark]);
+}
+
+/** What stands before the value: the armed key, solo safe, input monitoring and hidden. */
+export const ChannelStripMarks = ({ track, actions, width }: MarksProps): ReactElement => {
+    const visible = visibleStripMarks(track, width);
+    const markClassName = (mark: StripMark): string =>
+        visible.includes(mark) ? 'size-[11px] shrink-0 text-state-active' : 'sr-only';
+
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <LatchButton
-                    active={isMonitoring}
-                    variant="play"
-                    size="icon-sm"
-                    aria-label={isMonitoring ? 'Disable monitoring' : 'Enable monitoring'}
-                    className=""
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        actions.toggleMonitoring();
-                    }}
-                >
-                    <Ear className={cn('size-3', isMonitoring && 'fill-state-play/30')} />
-                </LatchButton>
-            </TooltipTrigger>
-            <TooltipContent>Input monitoring</TooltipContent>
-        </Tooltip>
+        <>
+            {track.armed ? <DisarmKey actions={actions} /> : null}
+            {track.soloSafe ? (
+                <ShieldCheck role="img" aria-label={MARK_NAMES.soloSafe} className={markClassName('soloSafe')} />
+            ) : null}
+            {isMonitoringOn(track) ? (
+                <Ear role="img" aria-label={MARK_NAMES.monitoring} className={markClassName('monitoring')} />
+            ) : null}
+            <HiddenChannelBadge
+                hidden={track.hidden}
+                trackId={track.id}
+                screenReaderOnly={!visible.includes('hidden')}
+            />
+        </>
     );
-}
+};
 
-export const ChannelStripToggles = ({ track, actions }: ToggleProps): ReactElement => (
-    <Row wrap align="stretch" justify="center" gap={1}>
+export const ChannelStripMuteSolo = ({ track, actions }: ToggleProps): ReactElement => (
+    <Row justify="center" gap={2} className="shrink-0">
         <MuteToggle track={track} actions={actions} />
         <SoloToggle track={track} actions={actions} />
-        <ArmToggle track={track} actions={actions} />
-        {track.kind === 'audio' ? <MonitoringToggle track={track} actions={actions} /> : null}
-        {track.soloSafe ? <ShieldCheck className="size-3 text-state-active" aria-label="Solo safe" /> : null}
     </Row>
 );

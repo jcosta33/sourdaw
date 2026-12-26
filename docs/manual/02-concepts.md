@@ -101,7 +101,7 @@ many notes it touched.
 > solo-safing a channel are things you do _while_ listening, dozens of times a pass, and the history
 > is shared with everyone in the session, so those toggles are left out of it rather than spending
 > your collaborators' history on them. They still apply, save, and sync like anything else; they are
-> simply not something ⌘Z walks back. The device chain below the strip is not covered at all: adding
+> simply not something ⌘Z walks back. The device chain beside the strip (Inserts) is not covered at all: adding
 > or removing a device by hand applies immediately and is not recorded, so undo will skip straight
 > past it to the last recorded step. Seeing a strip move in the history panel is not a sign that
 > everything on the same strip is covered.
