@@ -49,7 +49,7 @@ export const TransportMoreMenu = ({
                     <TempoEditor />
                     <div className="flex items-center gap-1 border-t border-border-soft pt-2">
                         <AutoScrollToggle />
-                        <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} compact />{' '}
+                        <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} compact />
                     </div>
                 </div>
             </PopoverContent>
