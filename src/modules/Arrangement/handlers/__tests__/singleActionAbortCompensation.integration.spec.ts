@@ -38,10 +38,8 @@ import { setTimeOperationDependencies } from '../../useCases/timeOperations/time
 import { trackTemplateCache } from '../../useCases/trackTemplate';
 
 /**
- * `deleteTime`, `insertTime` and `loadTrackTemplate` learn their inverse while they
- * execute: `describe` hands back a holder and `execute` fills it in. A single action
- * aborted after execute has to replay that finished inverse, as the batch does, not the
- * placeholder (or absence) `describe` returned.
+ * `deleteTime` and `insertTime` learn their inverse during execution and replay it on
+ * abort. A template load instead relies on its transaction to roll back staged writes.
  *
  * Everything is real (the Arrangement handler map, `executeAppAction`, the Automerge
  * document, the time-operation owners) except two seams: the production brief admits the
@@ -213,9 +211,10 @@ describe('a single action aborted after it learned its inverse', () => {
         }
     );
 
-    it('discards the tracks a refused loadTrackTemplate created, as the batch does', async () => {
+    it('rolls back a refused loadTrackTemplate without replaying the undo inverse', async () => {
         const { discardedTracks } = registerObservingHandlers();
         const before = storedTracks();
+        const projectedBefore = structuredClone(trackStore.value?.tracks);
         refuseTheCommit();
 
         const failure = await rejectionOf(
@@ -224,9 +223,9 @@ describe('a single action aborted after it learned its inverse', () => {
 
         expect(isAppActionConflictError(failure)).toBe(true);
 
-        expect(discardedTracks).toHaveBeenCalledTimes(1);
-        expect(discardedTracks.mock.calls[0]?.[0].payload.trackIds).toHaveLength(1);
+        expect(discardedTracks).not.toHaveBeenCalled();
         expect(storedTracks()).toEqual(before);
+        expect(trackStore.value?.tracks).toEqual(projectedBefore);
         expect(undoStore.value?.past).toHaveLength(0);
     });
 

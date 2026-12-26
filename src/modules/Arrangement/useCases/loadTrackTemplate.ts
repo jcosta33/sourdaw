@@ -7,6 +7,7 @@ import { setTrackState } from '../repositories/track/setTrackState';
 import { loadTrackTemplates } from '../repositories/trackTemplate/loadTrackTemplates';
 
 import { copyExternalInstanceId } from './device/copyExternalInstanceId';
+import { deviceTemplateStateAdapters } from './device/deviceTemplateStateAdapters';
 import { trackTemplateCache } from './trackTemplate';
 
 export function loadTrackTemplate(templateId: string): void {
@@ -27,17 +28,31 @@ export function loadTrackTemplate(templateId: string): void {
     }
 
     const track = createTrack({ name: template.name, kind: template.trackKind });
+    const devices = template.devices.map((device) => ({
+        ...device,
+        id: `dev-${crypto.randomUUID().slice(0, 8)}`,
+        // A template-instantiated native plugin gets its own freshly minted instance
+        // id, activated after commit with the copied externalStateChunk that carries
+        // the sound (PH-3). Never reuses an id: legacy templates saved with a stale
+        // instance id are overwritten.
+        externalInstanceId: copyExternalInstanceId(device),
+    }));
+    const restores = (template.deviceSidecarStates ?? []).map((sidecar) => {
+        const index = template.devices.findIndex((device) => device.id === sidecar.deviceId);
+        const original = template.devices[index];
+        const target = devices[index];
+        if (!original || !target) {
+            throw new Error('Invalid template device state association');
+        }
+        const adapter = deviceTemplateStateAdapters.read(original.type);
+        if (!adapter) {
+            throw new Error(`No template state adapter for ${original.type}`);
+        }
+        return adapter.prepareRestore(target.id, sidecar.state);
+    });
     const applied = {
         ...track,
-        devices: template.devices.map((device) => ({
-            ...device,
-            id: `dev-${crypto.randomUUID().slice(0, 8)}`,
-            // A template-instantiated native plugin gets its own freshly minted instance
-            // id, activated after commit with the copied externalStateChunk that carries
-            // the sound (PH-3). Never reuses an id: legacy templates saved with a stale
-            // instance id are overwritten.
-            externalInstanceId: copyExternalInstanceId(device),
-        })),
+        devices,
         sends: template.sends.map((send) => ({ ...send })),
         gain: template.gain,
         pan: template.pan,
@@ -53,4 +68,7 @@ export function loadTrackTemplate(templateId: string): void {
         ...state,
         tracks: [...state.tracks, applied],
     });
+    for (const restore of restores) {
+        restore();
+    }
 }

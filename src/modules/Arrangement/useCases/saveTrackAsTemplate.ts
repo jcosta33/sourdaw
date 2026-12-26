@@ -7,6 +7,7 @@ import { loadTrackTemplates } from '../repositories/trackTemplate/loadTrackTempl
 import { saveTrackTemplates } from '../repositories/trackTemplate/saveTrackTemplates';
 
 import { trackTemplateCache } from './trackTemplate';
+import { deviceTemplateStateAdapters } from './device/deviceTemplateStateAdapters';
 
 export function saveTrackAsTemplate(trackId: string, name: string, category?: string): TrackTemplate | null {
     const track = getTrackById(trackId);
@@ -22,6 +23,14 @@ export function saveTrackAsTemplate(trackId: string, name: string, category?: st
         return null;
     }
 
+    const deviceSidecarStates = track.devices.flatMap((device) => {
+        const state = deviceTemplateStateAdapters.read(device.type)?.capture(device.id);
+        if (state && track.devices.filter((candidate) => candidate.id === device.id).length !== 1) {
+            throw new Error('Ambiguous template device state association');
+        }
+        return state ? [{ deviceId: device.id, state }] : [];
+    });
+
     const template: TrackTemplate = {
         id: `tmpl-${crypto.randomUUID().slice(0, 8)}`,
         name,
@@ -31,6 +40,7 @@ export function saveTrackAsTemplate(trackId: string, name: string, category?: st
         // Saved templates carry each plugin's state chunk (the sound) but not the live
         // instance id — a persisted instance id would dangle or collide on load (PH-3).
         devices: track.devices.map((device) => ({ ...device, externalInstanceId: undefined })),
+        ...(deviceSidecarStates.length > 0 ? { deviceSidecarStates } : {}),
         sends: track.sends.map((send) => ({ ...send })),
         gain: track.gain,
         pan: track.pan,

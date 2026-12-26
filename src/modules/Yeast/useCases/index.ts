@@ -20,3 +20,5 @@ export { captureOfflineYeastProjections } from './captureOfflineYeastProjections
 export { findYeastDevice } from './findYeastDevice';
 export { getYeastCommandDeviceTypes } from './getYeastCommandDeviceTypes';
 export { copyYeastRack } from './copyYeastRack';
+export { captureYeastTemplateState } from './captureYeastTemplateState';
+export { prepareYeastTemplateRestore } from './prepareYeastTemplateRestore';
