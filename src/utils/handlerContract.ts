@@ -142,6 +142,8 @@ export type HandlerMaterializationContext = Pick<
     readonly preparedPrefix?: readonly AppAction[];
     /** True when the dispatch authenticates a caller-supplied command envelope digest. */
     readonly hasCommandEnvelope?: boolean;
+    /** The single action is a previously recorded undo, redo, revert, or macro step. */
+    readonly replaysRecordedAction?: boolean;
 };
 
 /** Neutral persisted-history shape supplied to an owning handler after Command

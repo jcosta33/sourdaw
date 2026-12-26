@@ -39,6 +39,7 @@ use crate::timeline::{
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
+use daw_dsp::bacteria::crossover::LinearCrossoverRevision;
 use daw_dsp::bacteria::engine::BacteriaEngine;
 use daw_dsp::crust::engine::CrustEngine;
 use daw_dsp::fermenter::{FermenterInstance, FERMENTER_BLOCK_FRAMES};
@@ -1556,7 +1557,21 @@ impl PluginCore {
         patch: &[(BuiltinParamName, f32)],
         assignments: &[(u8, u16, f32)],
     ) -> Self {
-        let mut body = BacteriaBody::new(sample_rate);
+        Self::bacteria_with_patch_and_linear_revision(
+            sample_rate,
+            patch,
+            assignments,
+            LinearCrossoverRevision::Legacy,
+        )
+    }
+
+    pub fn bacteria_with_patch_and_linear_revision(
+        sample_rate: f32,
+        patch: &[(BuiltinParamName, f32)],
+        assignments: &[(u8, u16, f32)],
+        revision: LinearCrossoverRevision,
+    ) -> Self {
+        let mut body = BacteriaBody::with_linear_revision(sample_rate, revision);
         body.load_patch(patch);
         body.clear_mod_assignments();
         for &(source_id, target_param, amount) in assignments {
@@ -3541,9 +3556,14 @@ impl BacteriaBody {
     /// afterwards. Those are allocations the audio thread may not perform
     /// (ADR 0020), which is why the constructor runs here and the engine is
     /// handed across the ring already built.
+    #[cfg(test)]
     fn new(sample_rate: f32) -> Self {
+        Self::with_linear_revision(sample_rate, LinearCrossoverRevision::Legacy)
+    }
+
+    fn with_linear_revision(sample_rate: f32, revision: LinearCrossoverRevision) -> Self {
         Self {
-            engine: BacteriaEngine::new(sample_rate),
+            engine: BacteriaEngine::with_linear_revision(sample_rate, revision),
         }
     }
 

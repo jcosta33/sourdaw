@@ -20,6 +20,7 @@ import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo }
 import {
     captureProjectRevision,
     createCrdtDoc,
+    getCrdtDoc,
     projectCrdtToStores,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -126,6 +127,116 @@ afterEach(() => {
 });
 
 describe('device edits on an imported track before first Play', () => {
+    it('keeps a fresh Bacteria revision through recorded undo and redo', async () => {
+        await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
+        const track = importedTrack();
+        clearUndoHistory();
+        await executeAppAction({
+            type: 'addDevice',
+            payload: { trackId: track.id, deviceType: 'bacteria', deviceId: 'new-bacteria' },
+        });
+        const added = () => importedTrack().devices.find((device) => device.id === 'new-bacteria');
+        expect(added()?.parameterValues.linearCrossoverRevision).toBe(2);
+        expect(getCrdtDoc('root')?.tracks).toMatchObject({
+            tracks: [
+                expect.objectContaining({
+                    id: track.id,
+                    devices: expect.arrayContaining([
+                        expect.objectContaining({
+                            id: 'new-bacteria',
+                            parameterValues: expect.objectContaining({ linearCrossoverRevision: 2 }),
+                        }),
+                    ]),
+                }),
+            ],
+        });
+        const entry = undoHistoryStore.value?.past.at(-1);
+        expect(entry).toMatchObject({
+            kind: 'action',
+            action: {
+                type: 'addDevice',
+                payload: {
+                    deviceId: 'new-bacteria',
+                    initialBacteriaLinearCrossoverRevision: 2,
+                },
+            },
+        });
+        await undo();
+        expect(added()).toBeUndefined();
+        await redo();
+        expect(added()?.parameterValues.linearCrossoverRevision).toBe(2);
+        projectCrdtToStores();
+        expect(added()?.parameterValues.linearCrossoverRevision).toBe(2);
+    });
+
+    it.each([3, 2.00000001])(
+        'preserves an unknown Bacteria revision %s across project projection',
+        async (revision) => {
+            await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
+            const track = importedTrack();
+            await executeAppAction({
+                type: 'restoreDevice',
+                payload: {
+                    trackId: track.id,
+                    deviceIndex: track.devices.length,
+                    deviceSnapshot: {
+                        id: 'unknown-bacteria',
+                        name: 'Bacteria',
+                        type: 'bacteria',
+                        bypassed: false,
+                        parameterValues: { mix: 0.5, linearCrossoverRevision: revision },
+                    },
+                },
+            });
+            const restored = () => importedTrack().devices.find((device) => device.id === 'unknown-bacteria');
+            expect(restored()?.parameterValues.linearCrossoverRevision).toBe(revision);
+            expect(getCrdtDoc('root')?.tracks).toMatchObject({
+                tracks: [
+                    expect.objectContaining({
+                        id: track.id,
+                        devices: expect.arrayContaining([
+                            expect.objectContaining({
+                                id: 'unknown-bacteria',
+                                parameterValues: expect.objectContaining({ linearCrossoverRevision: revision }),
+                            }),
+                        ]),
+                    }),
+                ],
+            });
+            projectCrdtToStores();
+            expect(restored()?.parameterValues.linearCrossoverRevision).toBe(revision);
+        }
+    );
+
+    it('replays a recorded legacy Bacteria addition without filling its missing revision', async () => {
+        await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
+        const track = importedTrack();
+        await executeAppAction(
+            {
+                type: 'addDevice',
+                payload: { trackId: track.id, deviceType: 'bacteria', deviceId: 'old-bacteria' },
+            },
+            { replaysRecordedAction: true }
+        );
+        const added = importedTrack().devices.find((device) => device.id === 'old-bacteria');
+        expect(added?.parameterValues).not.toHaveProperty('linearCrossoverRevision');
+        expect(getCrdtDoc('root')?.tracks).toMatchObject({
+            tracks: [
+                expect.objectContaining({
+                    id: track.id,
+                    devices: expect.arrayContaining([
+                        expect.objectContaining({
+                            id: 'old-bacteria',
+                            parameterValues: expect.not.objectContaining({
+                                linearCrossoverRevision: expect.anything(),
+                            }),
+                        }),
+                    ]),
+                }),
+            ],
+        });
+    });
+
     it('removes and restores an EQ while retaining the imported per-note Synth', async () => {
         await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
         const track = importedTrack();

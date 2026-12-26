@@ -332,6 +332,34 @@ describe('createNativeDspStrategy factory dispatch', () => {
         expect(creators[fnName]).toHaveBeenCalledTimes(1);
     });
 
+    it.each([2, 3, 2.00000001, undefined])(
+        'passes only exact Bacteria creation marker %s to the offline node',
+        async (revision) => {
+            const parameterValues: Record<string, number> = { mix: 0.5 };
+            if (revision !== undefined) {
+                parameterValues.linearCrossoverRevision = revision;
+            }
+            const device: Device = { id: 'b1', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues };
+            const before = structuredClone(parameterValues);
+            await createNativeDspStrategy(ctx, device);
+            expect(creators.createBacteriaNode).toHaveBeenLastCalledWith(
+                ctx,
+                undefined,
+                undefined,
+                revision === 2
+                    ? {
+                          trackId: 'offline-bacteria-track',
+                          deviceId: 'offline-bacteria-device',
+                          deviceType: 'bacteria',
+                          parameterIds: ['linearCrossoverRevision'],
+                      }
+                    : undefined,
+                expect.any(Function)
+            );
+            expect(parameterValues).toEqual(before);
+        }
+    );
+
     it('throws when the device type is not a native DSP device', async () => {
         await expect(createNativeDspStrategy(ctx, { type: 'unknown', parameterValues: {} } as never)).rejects.toThrow(
             /Failed to create Native DSP device/

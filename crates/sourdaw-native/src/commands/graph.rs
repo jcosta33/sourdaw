@@ -4603,6 +4603,7 @@ fn map_device(
             )
         }
         BuiltinEffectType::Bacteria => {
+            const LINEAR_CROSSOVER_REVISION: &str = "linearCrossoverRevision";
             // Validated above: at most `MAX_BACTERIA_MOD_ASSIGNMENTS` rows,
             // every amount finite. Absent reads as empty, the same "nothing
             // committed yet" reading `device.parameter_values` gets from a
@@ -4616,10 +4617,20 @@ fn map_device(
                         .collect()
                 })
                 .unwrap_or_default();
+            let revision = match device.parameter_values.get(LINEAR_CROSSOVER_REVISION) {
+                Some(&2.0) => daw_dsp::bacteria::crossover::LinearCrossoverRevision::Corrected,
+                _ => daw_dsp::bacteria::crossover::LinearCrossoverRevision::Legacy,
+            };
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
-                |patch| {
+                |mut patch| {
+                    patch.retain(|(name, _)| name.as_str() != Some(LINEAR_CROSSOVER_REVISION));
                     (
-                        PluginCore::bacteria_with_patch(sample_rate, &patch, &assignments),
+                        PluginCore::bacteria_with_patch_and_linear_revision(
+                            sample_rate,
+                            &patch,
+                            &assignments,
+                            revision,
+                        ),
                         Vec::new(),
                     )
                 },
@@ -21947,6 +21958,31 @@ mod tests {
              (largest difference {})",
             max_abs_difference(&low_corner, &high_corner)
         );
+    }
+
+    #[test]
+    fn bacteria_linear_revision_is_chosen_from_the_exact_raw_marker() {
+        let patch = |revision: Option<f64>| {
+            let mut values = json!({
+                "bandCount": 2.0,
+                "crossoverFreq1": 19726.0,
+                "crossoverMode": 1.0,
+                "globalRouting": 1.0,
+                "band0_solo": 1.0
+            });
+            if let Some(value) = revision {
+                values["linearCrossoverRevision"] = json!(value);
+            }
+            values
+        };
+        let legacy = render_bacteria_clip(patch(None));
+        let unknown = render_bacteria_clip(patch(Some(3.0)));
+        let rounds_to_two = render_bacteria_clip(patch(Some(2.00000001)));
+        let corrected = render_bacteria_clip(patch(Some(2.0)));
+        assert_eq!(legacy, unknown);
+        assert_eq!(legacy, rounds_to_two);
+        assert!(corrected.iter().any(|sample| sample.abs() > 0.01));
+        assert!(max_abs_difference(&legacy, &corrected) > 0.01);
     }
 
     // ── Modulation-assignment table (#4685 slice 2) ─────────────────────────

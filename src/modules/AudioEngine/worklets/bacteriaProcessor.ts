@@ -136,7 +136,11 @@ class BacteriaProcessor extends AudioWorkletProcessor {
 
     constructor(...args: unknown[]) {
         super();
-        let wasmModule = resolveProcessorWasmModule(args[0]);
+        const options = args[0];
+        const processorOptions =
+            isRecord(options) && isRecord(options.processorOptions) ? options.processorOptions : null;
+        const correctedLinearCrossover = processorOptions?.correctedLinearCrossover === true;
+        let wasmModule = resolveProcessorWasmModule(options);
         this.port.onmessage = (event: MessageEvent<unknown>) => {
             const msg = event.data;
             try {
@@ -150,7 +154,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
                     if (!wasmModule) {
                         throw new TypeError('BacteriaProcessor requires a compiled WASM module');
                     }
-                    this._initWasm(wasmModule);
+                    this._initWasm(wasmModule, correctedLinearCrossover);
                     wasmModule = null;
                 } else if (msg.type === 'reset' && this._instance !== null && !this._faulted) {
                     this._instance.reset();
@@ -355,10 +359,12 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _initWasm(wasmModule: WebAssembly.Module): void {
+    _initWasm(wasmModule: WebAssembly.Module, correctedLinearCrossover: boolean): void {
         const wasmExports = initSync({ module: wasmModule });
         this._memory = wasmExports.memory;
-        this._instance = new BacteriaInstance(sampleRate);
+        this._instance = correctedLinearCrossover
+            ? BacteriaInstance.with_corrected_linear_crossover(sampleRate)
+            : new BacteriaInstance(sampleRate);
         this._ready = true;
         this.port.postMessage({ type: 'ready', latency: this._instance.get_latency_samples() });
     }

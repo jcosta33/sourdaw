@@ -305,6 +305,21 @@ describe('setDeviceParameter', () => {
         expect(mocks.updateTrack).not.toHaveBeenCalled();
     });
 
+    it('refuses writes to the Bacteria creation revision', () => {
+        const track = makeTrack('t1');
+        track.devices[0] = {
+            id: 'd1',
+            name: 'Bacteria',
+            type: 'bacteria',
+            bypassed: false,
+            parameterValues: { linearCrossoverRevision: 2, mix: 0.5 },
+        };
+        setTrackState([track]);
+        expect(setDeviceParameter('d1', 'linearCrossoverRevision', 1)).toBe(false);
+        expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
+        expect(mocks.updateTrack).not.toHaveBeenCalled();
+    });
+
     it('leaves sibling devices untouched while updating only the targeted device', () => {
         const track = makeTrack('t1', 'target');
         track.devices = [

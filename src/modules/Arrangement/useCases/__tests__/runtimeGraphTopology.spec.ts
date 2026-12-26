@@ -121,6 +121,24 @@ describe('runtime graph project topology', () => {
         expect(runtimeGraphTopology.matchesCurrentProject([project])).toBe(false);
     });
 
+    it.each([2, 3, 2.00000001, undefined])(
+        'projects Bacteria construction key only for revision %s without altering project values',
+        (revision) => {
+            const parameterValues: Record<string, number> = { mix: 0.5 };
+            if (revision !== undefined) {
+                parameterValues.linearCrossoverRevision = revision;
+            }
+            const track = TrackDummy.create({
+                devices: [{ id: 'b', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues }],
+            });
+            const original = structuredClone(parameterValues);
+            const expected = revision === 2 ? ['linearCrossoverRevision', 'mix'] : ['mix'];
+            expect(runtimeGraphTopology.createNode(track).devices[0]?.parameterIds).toEqual(expected);
+            expect(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds).toEqual(expected);
+            expect(track.devices[0]?.parameterValues).toEqual(original);
+        }
+    );
+
     it('keeps the Grinder Web Audio shape stable when a preset persists additional fields', () => {
         const defaults = Object.fromEntries(
             GRINDER_DESCRIPTOR.parameters.map(({ id, defaultValue }) => [id, defaultValue])

@@ -7,7 +7,11 @@ import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import {
+    getDeviceContractVersionForCommand,
+    setArrangementEventBus,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -21,11 +25,16 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { AppActionConflictError } from '../../../errors/AppActionExecutionError';
 import { clearHandlerRegistry } from '../../../stores/handlerRegistry';
 import { macroStore } from '../../../stores/macroStore';
 import { setActionHistoryMetadataPort } from '../../actionHistoryMetadataPort';
 import { clearUndoHistory } from '../../clearUndoHistory';
+import { commandDeviceVersionsPort } from '../../commandDeviceVersionsPort';
+import { createExecutionCommandEnvelope } from '../../createExecutionCommandEnvelope';
 import { executeAppAction } from '../../executeAppAction';
+import { executeVersionedCommandEnvelope } from '../../executeVersionedCommandEnvelope';
+import { serializeVersionedCommandEnvelope } from '../../serializeVersionedCommandEnvelope';
 import { registerProductionCommandHandlers } from '../../registerProductionCommandHandlers';
 import { resetActionReplayAuthority } from '../../resetActionReplayAuthority';
 import { playMacro } from '../playback';
@@ -110,6 +119,103 @@ describe('playMacro over recorded created clip ids', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         localStorage.removeItem('sourdaw:macros');
+    });
+
+    it('authenticates exact old and current Bacteria Add envelopes and refuses a stale descriptor', async () => {
+        commandDeviceVersionsPort.setDeviceTypeResolver(() => ({}));
+        commandDeviceVersionsPort.setResolver(getDeviceContractVersionForCommand);
+        const oldAction = {
+            type: 'addDevice',
+            payload: { trackId, deviceType: 'bacteria', deviceId: 'envelope-old' },
+        } as const;
+        const newAction = {
+            type: 'addDevice',
+            payload: {
+                trackId,
+                deviceType: 'bacteria',
+                deviceId: 'envelope-new',
+                initialBacteriaLinearCrossoverRevision: 2,
+            },
+        } as const;
+        const stale = createExecutionCommandEnvelope({ action: oldAction, expectedEffect: 'Add Bacteria' }).envelope;
+        expect(stale.availableDeviceVersions.bacteria).toBe(getDeviceContractVersionForCommand('bacteria'));
+        expect(stale.availableDeviceVersions.bacteria).toMatch(/^descriptor-v1:/);
+        const staleVersions = Object.fromEntries(
+            Object.keys(stale.availableDeviceVersions).map((key) => [key, 'stale-descriptor'])
+        );
+        await expect(
+            executeVersionedCommandEnvelope(
+                serializeVersionedCommandEnvelope({
+                    ...stale,
+                    availableDeviceVersions: staleVersions,
+                })
+            )
+        ).rejects.toBeInstanceOf(AppActionConflictError);
+        expect(
+            trackStore.value?.tracks
+                .find((track) => track.id === trackId)
+                ?.devices.some((device) => device.id === 'envelope-old')
+        ).toBe(false);
+
+        for (const action of [oldAction, newAction]) {
+            const command = createExecutionCommandEnvelope({ action, expectedEffect: 'Add Bacteria' });
+            const before = structuredClone(command.envelope.arguments);
+            await executeVersionedCommandEnvelope(serializeVersionedCommandEnvelope(command.envelope));
+            expect(command.envelope.arguments).toEqual(before);
+        }
+        const devices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+        expect(devices.find((device) => device.id === 'envelope-old')).toBeDefined();
+        expect(devices.find((device) => device.id === 'envelope-old')?.parameterValues).not.toHaveProperty(
+            'linearCrossoverRevision'
+        );
+        expect(devices.find((device) => device.id === 'envelope-new')?.parameterValues.linearCrossoverRevision).toBe(2);
+    });
+
+    it('plays old and current recorded Bacteria additions without changing their revisions', async () => {
+        macroStore.set({
+            macros: [
+                {
+                    id: 'old-bacteria',
+                    name: 'Old Bacteria',
+                    createdAt: 0,
+                    actions: [
+                        {
+                            type: 'addDevice',
+                            payload: { trackId, deviceType: 'bacteria', deviceId: 'old-bacteria-device' },
+                        },
+                    ],
+                },
+                {
+                    id: 'new-bacteria',
+                    name: 'New Bacteria',
+                    createdAt: 0,
+                    actions: [
+                        {
+                            type: 'addDevice',
+                            payload: {
+                                trackId,
+                                deviceType: 'bacteria',
+                                deviceId: 'new-bacteria-device',
+                                initialBacteriaLinearCrossoverRevision: 2,
+                            },
+                        },
+                    ],
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+
+        await playMacro('old-bacteria');
+        await playMacro('new-bacteria');
+        const devices = trackStore.value?.tracks.find((track) => track.id === trackId)?.devices ?? [];
+        expect(devices.find((device) => device.id === 'old-bacteria-device')).toBeDefined();
+        expect(devices.find((device) => device.id === 'old-bacteria-device')?.parameterValues).not.toHaveProperty(
+            'linearCrossoverRevision'
+        );
+        expect(
+            devices.find((device) => device.id === 'new-bacteria-device')?.parameterValues.linearCrossoverRevision
+        ).toBe(2);
     });
 
     it('remaps duplicateClipAt targetClipId onto a later moveClip while leaving the recorded copy untouched', async () => {

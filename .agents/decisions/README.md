@@ -90,6 +90,7 @@ ADR numbers 0001 and 0002 are reserved and must not be reused.
 | [0074](0074-bounded-renders-start-at-timeline-zero.md)                            | Bounded renders start at timeline zero; offline built-in voices are built just ahead of their start                                                                                                                                                                                                |
 | [0075](0075-registered-port-fills-live-in-a-ports-contract-folder.md)             | A module's registered-port fills live in its `ports/` contract folder, whose barrel only `src/app` and test helpers may import; the ADR names the fill-shaped calls that are not ports                                                                                                             |
 | [0076](0076-retire-prose-parsing-and-unlock-hosted-vibe-mixing.md)                | Retire hand-rolled English prose parsing and tool-loop supervision ceremony; unlock hosted-only iterative vibe-mixing over typed validation, explicit locks, preview proofs, diffs, audition, and undo — **supersedes 0042's prose-grounding and plan-created-evidence clauses**                   |
+| [0077](0077-bacteria-linear-crossover-revision.md) | Select Bacteria’s corrected Linear crossover at creation while preserving the original response for unmarked devices and recorded additions |
 
 Genuinely open decisions that are not yet ADRs live in the
 [open-decision docket](open-decision-docket.md).

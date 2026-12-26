@@ -13,7 +13,7 @@ import {
     migrateStoredDeviceParameterValues,
 } from '../../models/StoredDeviceParameterMigration';
 import { createTrack, type Track } from '../../models/Track';
-import { composeAddedDeviceParameterValues } from '../../useCases/device/composeAddedDeviceParameterValues';
+import { composeAddedDeviceParameterValues } from '../../models/composeAddedDeviceParameterValues';
 import { getPluginById } from '../../useCases/getPluginById';
 import { sanitizeTrackSnapshot, trackStore } from '../trackStore';
 

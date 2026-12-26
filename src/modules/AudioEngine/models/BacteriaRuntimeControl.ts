@@ -2,6 +2,14 @@ import { BACTERIA_BAND_PARAMETER_IDS, BACTERIA_MAX_BANDS } from '#/utils/bacteri
 
 import { BACTERIA_DSP_PARAM_NAMES } from './BacteriaDspParamNames';
 import { type ParamEngine } from './ParamEngine';
+import { type RuntimeDeviceControlTarget } from './RuntimeDeviceControl';
+
+export const BACTERIA_OFFLINE_CONTROL_TARGET: RuntimeDeviceControlTarget = {
+    trackId: 'offline-bacteria-track',
+    deviceId: 'offline-bacteria-device',
+    deviceType: 'bacteria',
+    parameterIds: [],
+};
 
 /**
  * Bacteria's numeric port-wire namespace. This is a runtime safety schema, not

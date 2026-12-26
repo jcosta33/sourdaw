@@ -695,6 +695,13 @@ describe('the grinder body', () => {
  * regardless, where the same refusal drops it on the Rust side instead.
  */
 describe('the bacteria body', () => {
+    it('carries the creation marker in native project data without advertising a scalar address', () => {
+        const saved = { linearCrossoverRevision: 2, mix: 0.5 };
+        expect(bodyOf('bacteria').projectPatch(saved)).toEqual(saved);
+        expect(bodyOf('bacteria').addressesParameter('linearCrossoverRevision')).toBe(false);
+        expect(bodyOf('bacteria').addressesParameter('mix')).toBe(true);
+    });
+
     it('keeps the names the project already stores, because the engine answers to those names', () => {
         expect(bodyOf('bacteria').parameterName('band3_filterCutoff')).toBe('band3_filterCutoff');
         expect(

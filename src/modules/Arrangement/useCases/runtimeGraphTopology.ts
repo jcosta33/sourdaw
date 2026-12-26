@@ -5,6 +5,8 @@ import {
     isMidiTransformDevice,
 } from '#/modules/AudioEngine/useCases';
 
+import { projectBacteriaConstructionParameterIds } from '#/utils/bacteriaParameterReplay';
+
 import { FERMENTER_DESCRIPTOR } from '../models/PluginDescriptors/FermenterDescriptor';
 import { GRINDER_DESCRIPTOR } from '../models/PluginDescriptors/GrinderDescriptor';
 import { getAllTracks } from '../repositories/track/getAllTracks';
@@ -43,7 +45,7 @@ function createRuntimeGraphTopologyNode(track: Track): RuntimeGraphTopologyNode 
             id: device.id,
             type: device.type,
             ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
-            parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
+            parameterIds: projectBacteriaConstructionParameterIds(device.type, device.parameterValues),
         })),
     };
 }

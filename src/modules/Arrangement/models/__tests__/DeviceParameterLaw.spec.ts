@@ -12,6 +12,16 @@ import {
 // that declares its own contract would be testing nothing.
 
 describe('clampDeviceParameterValue', () => {
+    it('keeps the Bacteria creation revision internal and out of automation', () => {
+        const descriptor = BUILTIN_PLUGINS.find((plugin) => plugin.id === 'bacteria');
+        expect(descriptor?.internalParameterValues?.linearCrossoverRevision).toBe(2);
+        expect(descriptor?.parameters.some((parameter) => parameter.id === 'linearCrossoverRevision')).toBe(false);
+        expect(isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: 'linearCrossoverRevision' })).toBe(
+            false
+        );
+        expect(isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: 'mix' })).toBe(true);
+    });
+
     it('keeps Crust True Peak manually writable while refusing automation', () => {
         const reason =
             'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';

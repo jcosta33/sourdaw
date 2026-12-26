@@ -1,5 +1,11 @@
+import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    isCorrectedBacteriaLinearCrossoverRevision,
+} from '#/utils/bacteriaParameterReplay';
+
 import { type NoteExpressionControls } from '../../engine/noteExpression';
 import { createOfflineGrinderSetupError, isOfflineGrinderSetupError } from '../../errors/OfflineGrinderSetupError';
+import { BACTERIA_OFFLINE_CONTROL_TARGET } from '../../models/BacteriaRuntimeControl';
 import { listOfflineReplayedParameters } from '../../models/OfflineParamReplay';
 import { isRuntimeDeviceControlId, type RuntimeDeviceControlTarget } from '../../models/RuntimeDeviceControl';
 import { type Device } from '../../models/TrackViewTypes';
@@ -183,6 +189,14 @@ export async function createNativeDspStrategy(
                 // entire target, including controls the protocol can replay.
                 .filter(([name, value]) => isRuntimeDeviceControlId(name) && Number.isFinite(value))
                 .map(([name]) => name),
+        };
+    } else if (
+        factory?.type === 'bacteria' &&
+        isCorrectedBacteriaLinearCrossoverRevision(device.parameterValues[BACTERIA_LINEAR_CROSSOVER_REVISION_KEY])
+    ) {
+        controlTarget = {
+            ...BACTERIA_OFFLINE_CONTROL_TARGET,
+            parameterIds: [BACTERIA_LINEAR_CROSSOVER_REVISION_KEY],
         };
     }
     const result = factory ? await factory.create(ctx, controlTarget) : null;

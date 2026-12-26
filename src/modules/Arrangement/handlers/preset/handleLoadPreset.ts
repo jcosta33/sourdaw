@@ -6,6 +6,7 @@ import {
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { projectBacteriaConstructionParameterIds } from '#/utils/bacteriaParameterReplay';
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -301,7 +302,7 @@ function expectedAfterTopology(action: LoadPresetAction): DeviceChainTopologySna
             id: device.id,
             type: device.type,
             ...(device.externalInstanceId ? { externalInstanceId: device.externalInstanceId } : {}),
-            parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
+            parameterIds: projectBacteriaConstructionParameterIds(device.type, device.parameterValues),
         })),
     };
 }
