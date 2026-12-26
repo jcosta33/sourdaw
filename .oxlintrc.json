@@ -624,7 +624,6 @@
                 "src/modules/Arrangement/presentations/renderers/createWebGpuRenderer.ts",
                 "src/modules/Arrangement/presentations/views/AdjustmentLayerStrip.tsx",
                 "src/modules/Arrangement/presentations/views/ClipContextMenu.tsx",
-                "src/modules/Arrangement/presentations/views/MiniMasterSpectrum.tsx",
                 "src/modules/Arrangement/presentations/views/TimelineSurface.tsx",
                 "src/modules/Arrangement/presentations/views/TrackHeader/LevainLoadingSpinner.tsx",
                 "src/modules/Arrangement/presentations/views/__tests__/TrackContextMenu.spec.tsx",

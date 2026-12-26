@@ -2,7 +2,9 @@ import { type KeyboardEvent, type PointerEvent, type ReactElement, useEffect, us
 
 import { Divider } from '#/components/layout/Divider';
 import {
+    getTimelineMinimapDisplayHeight,
     normalizeTimelineMinimapHeight,
+    TIMELINE_MINIMAP_COMPACT_HEIGHT,
     TIMELINE_MINIMAP_MAX_HEIGHT,
     TIMELINE_MINIMAP_MIN_HEIGHT,
 } from '#/utils/TimelineMinimap/timelineMinimapHeight';
@@ -87,7 +89,8 @@ export const TimelineMinimapResizeHandle = ({
         }
 
         event.preventDefault();
-        const startHeight = normalizedHeight;
+        // From the height on screen, so that the dragged edge follows the pointer.
+        const startHeight = getTimelineMinimapDisplayHeight(normalizedHeight);
         activeResizeRef.current = {
             element: event.currentTarget,
             pointerId: event.pointerId,
@@ -173,12 +176,12 @@ export const TimelineMinimapResizeHandle = ({
     return (
         <Divider
             axis="x"
-            className="group absolute inset-x-0 bottom-0 z-10 h-1 cursor-row-resize touch-none border-0 bg-transparent p-0"
+            className="group absolute inset-x-0 -top-0.5 z-10 h-1 cursor-row-resize touch-none border-0 bg-transparent p-0"
             style={{ touchAction: 'none' }}
             aria-label="Resize timeline minimap"
-            aria-valuemin={TIMELINE_MINIMAP_MIN_HEIGHT}
+            aria-valuemin={TIMELINE_MINIMAP_COMPACT_HEIGHT}
             aria-valuemax={TIMELINE_MINIMAP_MAX_HEIGHT}
-            aria-valuenow={normalizedHeight}
+            aria-valuenow={getTimelineMinimapDisplayHeight(normalizedHeight)}
             tabIndex={0}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -187,7 +190,7 @@ export const TimelineMinimapResizeHandle = ({
             onLostPointerCapture={handleLostPointerCapture}
             onKeyDown={handleKeyDown}
         >
-            <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border/40 transition-colors group-hover:bg-ring/60 group-focus-visible:bg-ring group-active:bg-lit" />
+            <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-transparent transition-colors group-hover:bg-ring/60 group-focus-visible:bg-ring group-active:bg-lit" />
         </Divider>
     );
 };

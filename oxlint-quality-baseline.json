@@ -5542,7 +5542,7 @@
     },
     "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/presentations/renderers/createClipLabelTextureCache.ts": {
@@ -5569,9 +5569,6 @@
     "src/modules/Arrangement/presentations/views/ArrangementBar.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 2
         },
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -5601,22 +5598,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/views/MarkerLane.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/presentations/views/MiniMasterSpectrum.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/presentations/views/TakeLanesView.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -5640,13 +5621,13 @@
     },
     "src/modules/Arrangement/presentations/views/TimelineMinimap.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/presentations/views/TimelineSurface.tsx": {
@@ -5678,7 +5659,7 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Arrangement/presentations/views/__tests__/BeatRulerBar.meterMap.integration.spec.tsx": {
@@ -17810,7 +17791,7 @@
     },
     "tests/e2e/finalE2EGaps.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
+            "count": 1
         }
     },
     "tests/e2e/firstPaintDiagnostics.ts": {
@@ -17820,7 +17801,7 @@
     },
     "tests/e2e/flowCoverage.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/fullWorkflowTestId.spec.ts": {
@@ -17983,7 +17964,7 @@
     },
     "tests/e2e/panelDeepCoverage.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
+            "count": 1
         }
     },
     "tests/e2e/panelTogglesTestId.spec.ts": {
@@ -18099,11 +18080,6 @@
     "tests/e2e/trackContextMenuTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 6
-        }
-    },
-    "tests/e2e/trackListHeaderTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
         }
     },
     "tests/e2e/tracksTestId.spec.ts": {

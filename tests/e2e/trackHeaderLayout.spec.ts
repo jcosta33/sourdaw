@@ -8,6 +8,7 @@ import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY, show_variation_lanes } from './e2eUtils';
+import { hitArea } from './helpers/trackRowHitArea';
 
 const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
     ? '/e2e/persisted-hydration.js'
@@ -35,6 +36,11 @@ async function renameTrack(app: FrameLocator, oldName: string, newName: string):
     await editor.fill(newName);
     await editor.press('Enter');
     await expect(trackRow(app, newName)).toBeVisible();
+}
+
+/** Opens the header's menu of rarer controls, which closes again after each choice. */
+async function openTrackOptions(app: FrameLocator): Promise<void> {
+    await app.getByRole('button', { name: /^Track options/ }).click();
 }
 
 async function addTrack(page: Page, app: FrameLocator, kind: 'Audio' | 'MIDI', name: string): Promise<void> {
@@ -121,69 +127,6 @@ function trackControl(row: Locator, kind: ControlKind): Locator {
  */
 const ROW_KEYS =
     '[data-track-key], [data-rest] > button, .track-row-name button, .track-row-chevron, [data-freeze-error]';
-
-/**
- * A control's drawn box, and which points of the 24px square centred on it take the pointer: the first and
- * last pixel wholly inside it and its centre, both ways, as far up and down as the row allows below 25px. A pixel
- * the square's edge cuts through goes to whatever starts there, the next key or the resize edge. `insideRow` holds
- * that square against the row's sides, its top and its resize edge. A tooltip over the row is looked through.
- */
-async function hitArea(control: Locator) {
-    return control.evaluate((element) => {
-        const { left, right, top, bottom, width } = element.getBoundingClientRect();
-        const header = element.closest('[data-track-menu-anchor]');
-        const row = header?.getBoundingClientRect();
-        const edge = header?.querySelector('[role="separator"]')?.getBoundingClientRect();
-        const x = (left + right) / 2;
-        const y = (top + bottom) / 2;
-        const half = 12;
-        // As high as the space above the resize edge; a folder row has none, only its border.
-        const floor = edge?.top ?? (row?.bottom ?? bottom) - 1;
-        const halfHigh = Math.min(24, floor - (row?.top ?? top)) / 2;
-        const takesPointer = ([pointX, pointY]: number[]) =>
-            element.contains(
-                document
-                    .elementsFromPoint(pointX, pointY)
-                    .find((hit) => !hit.closest('[data-radix-popper-content-wrapper]')) ?? null
-            );
-        // Chrome rounds a hit point up to a whole pixel, in the app's own pixels whatever scales its frame.
-        const reached = (centre: number, reach: number) => [
-            Math.ceil(centre - reach),
-            centre,
-            Math.floor(centre + reach) - 1,
-        ];
-        const square = reached(x, half).flatMap((pointX) => reached(y, halfHigh).map((pointY) => [pointX, pointY]));
-        const centreHit = takesPointer([x, y]);
-        const pressAreaHit = square.every(takesPointer);
-        const anyHit = square.some(takesPointer);
-        const insideRow =
-            row !== undefined &&
-            x - half >= row.left - 0.5 &&
-            x + half <= row.right + 0.5 &&
-            y - halfHigh >= row.top - 0.5 &&
-            y + halfHigh <= floor + 0.5;
-        const name = element.closest('.track-row-name')?.getBoundingClientRect();
-        const clippedByName = name !== undefined && (left < name.left - 0.5 || right > name.right + 0.5);
-        const holder = element.closest('[data-rest]') ?? element;
-        const opacity = [element, holder].map((drawn) => getComputedStyle(drawn).opacity);
-        const holderWidth = holder.getBoundingClientRect().width;
-        return {
-            left,
-            right,
-            top,
-            bottom,
-            width,
-            pressWidth: getComputedStyle(element, '::after').width,
-            holderWidth,
-            clippedByName,
-            centreHit,
-            pressAreaHit,
-            anyHit,
-            insideRow,
-            opacity,
-        };
-    });
-}
 
 /**
  * The key check at every width: each drawn key takes the pointer over its whole square, the square lies in the
@@ -947,9 +890,14 @@ for (const scale of [100, 125]) {
         await addTrack(page, app, 'Audio', AUDIO_NAME);
         await addNestedMidi(app);
         const cycle = app.getByTestId('track-height-cycle');
+        await openTrackOptions(app);
         await cycle.click();
+        await openTrackOptions(app);
         await cycle.click();
+        await openTrackOptions(app);
         await expect(cycle).toHaveAccessibleName('Track height: Compact');
+        await page.keyboard.press('Escape');
+        await expect(app.getByRole('menu')).toHaveCount(0);
         const audio = trackRow(app, AUDIO_NAME);
         const above = trackRow(app, ABOVE_NAME);
         const resize = audio.getByRole('separator', { name: `Resize ${AUDIO_NAME} height` });
@@ -1008,7 +956,8 @@ for (const scale of [100, 125]) {
         await leaveTrackList(app);
         await audio.click({ button: 'right', position: { x: 8, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
-        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await openTrackOptions(app);
+        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
         await expect(audio.getByTestId('track-hidden-badge')).toBeAttached();
         for (const paddingRight of ['', '11px'] as const) {
             await padTrackList(app, paddingRight);
@@ -1263,7 +1212,8 @@ for (const theme of ['dark', 'light'] as const) {
         await leaveTrackList(app);
         await middle.click({ button: 'right', position: { x: 8, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
-        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await openTrackOptions(app);
+        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
         await middle.click({ position: { x: 8, y: 8 } });
         await leaveTrackList(app);
         await pointAway(app);
@@ -1296,7 +1246,8 @@ for (const scale of [100, 125]) {
         await app.getByRole('menuitemcheckbox', { name: 'Mute', exact: true }).click();
         await deep.click({ button: 'right', position: { x: 60, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
-        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await openTrackOptions(app);
+        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
         await app.getByRole('separator', { name: 'Resize track list' }).press('Home');
 
         for (const paddingRight of ['', '11px']) {
@@ -1525,7 +1476,7 @@ for (const scale of [100, 125]) {
         const timeline = app.getByLabel('Timeline editor surface');
         const layoutWidth = async () => timeline.evaluate((element) => element.getBoundingClientRect().width);
 
-        await expect(widthHandle).toHaveAttribute('aria-valuenow', '220');
+        await expect(widthHandle).toHaveAttribute('aria-valuenow', '246');
         await audio.click({ position: { x: 6, y: 8 } });
         await expect(audio).toHaveAttribute('aria-selected', 'true');
         for (const [row, trackName] of [
@@ -1543,7 +1494,7 @@ for (const scale of [100, 125]) {
         // At this width the joining keys take the end of the name's place, so only the pointed-at place is the name's.
         await expectNameAreaSelects(page, app, audio, midi, ['pointed at']);
         await expectSpacePlaysAfterRowMenu(page, app, audio);
-        const widthAt220 = await layoutWidth();
+        const widthAtDefault = await layoutWidth();
 
         await widthHandle.press('End');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '400');
@@ -1552,12 +1503,12 @@ for (const scale of [100, 125]) {
         await expectSecondaryControlsOnHover(app, audio, AUDIO_NAME);
         const wideEdges = await expectHoveredRow(audio, AUDIO_NAME);
         expect(await expectHoveredRow(midi, MIDI_NAME)).toEqual(wideEdges);
-        await expect.poll(async () => widthAt220 - (await layoutWidth())).toBeCloseTo(180, 1);
+        await expect.poll(async () => widthAtDefault - (await layoutWidth())).toBeCloseTo(154, 1);
 
         // At the narrowest every row holds one line, and its menu holds what the row does not draw.
         await widthHandle.press('Home');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '136');
-        await expect.poll(async () => (await layoutWidth()) - widthAt220).toBeCloseTo(84, 1);
+        await expect.poll(async () => (await layoutWidth()) - widthAtDefault).toBeCloseTo(110, 1);
         for (const row of [audio, midi]) {
             await expectMuteAndSolo(row);
         }
