@@ -11015,9 +11015,6 @@
         }
     },
     "src/modules/CrdtDocument/repositories/__tests__/automergeWorkerTestHarness.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         },
@@ -11105,11 +11102,6 @@
     "src/modules/CrdtDocument/repositories/crdtPersistence/saveIncrementalsToIdb.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
-        }
-    },
-    "src/modules/CrdtDocument/repositories/sanitizePersistedActionHistoryBundle.ts": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
         }
     },
     "src/modules/CrdtDocument/stores/__tests__/branchStore.spec.ts": {

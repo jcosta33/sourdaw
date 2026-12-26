@@ -85,7 +85,6 @@ function groupBundleDocuments(bundle: DocumentBundle): Map<DocId, GroupedBundleD
 }
 
 function loadDocumentForSanitization(
-    documentId: DocId,
     documentBytes: Uint8Array,
     incrementalKeys: readonly string[],
     bundle: DocumentBundle
@@ -151,7 +150,7 @@ function processGroupedDocument(
 
     let document: ReturnType<typeof load<PersistedDocument>>;
     try {
-        document = loadDocumentForSanitization(documentId, documentBytes, incrementalKeys, state.sourceBundle);
+        document = loadDocumentForSanitization(documentBytes, incrementalKeys, state.sourceBundle);
     } catch (error) {
         if (documentId === DOC_PREFIX_ROOT) {
             throw error;
