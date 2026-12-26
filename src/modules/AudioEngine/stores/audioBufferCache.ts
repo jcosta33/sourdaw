@@ -2912,7 +2912,9 @@ export const audioBufferCache = {
         if (!decodedEntries) {
             return null;
         }
-        entries.push(...decodedEntries);
+        for (const entry of decodedEntries) {
+            entries.push(entry);
+        }
 
         const sourceOnly = prepareSourceOnlyFolderEntries({
             sources: decodedDurabilitySources,
