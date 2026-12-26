@@ -546,6 +546,8 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             reconciledSlotState = null;
             return buildViewState(resolveRackFor(projectionForDecode()));
         },
+        // Re-decode the committed slot so an aborted write cannot leave its device-scoped mirror projection stale.
+        reprojectCommittedOnAbort: true,
         // Audit CC-2 — projection default for a document without this slot, so
         // hydrate never writes the previous project's cache back into truth.
         hydrateMissing: () => {
@@ -743,7 +745,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             // write and notifies the store's subscribers when it changed.
             // The view moves to the device's rack as it stands with its pending writes, so a later `set`
             // is authored against the rack the musician sees rather than the older committed one.
-            rawStorage.setProjected?.(buildStoredViewState(deviceId));
+            rawStorage.setProjected?.(buildStoredViewState(deviceId), { retireDeferredBaseline: true });
         },
         viewedDeviceId: () => {
             syncPreviewActiveDevice();
