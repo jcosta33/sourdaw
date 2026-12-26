@@ -217,7 +217,7 @@ describe('mixer snapshots', () => {
         const [, undo, redo] = vi.mocked(pushUndoEntry).mock.calls[0]!;
         void undo();
         expect(restoreMixerChannels).toHaveBeenCalledWith(previous);
-        void redo?.();
+        void redo();
         expect(recallMixerSnapshot).toHaveBeenNthCalledWith(2, 'verse');
     });
 
