@@ -977,7 +977,7 @@ describe('ExportDialog', () => {
         expect(screen.getByText(/Opus is always 48 kHz/)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^32-bit$/ })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /^Repeatable$/ })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /^As mixed$/ })).toHaveClass('bg-surface-raised', 'daw-forced-on');
+        expect(screen.getByRole('button', { name: /^As mixed$/ })).toHaveClass('bg-choice-fill', 'daw-forced-on');
         expect(screen.getByRole('button', { name: / LUFS$/ })).not.toHaveClass('daw-forced-on');
         fireEvent.click(screen.getByTestId('export-format-wav'));
         expect(screen.getByRole('button', { name: /^32-bit$/ })).toBeInTheDocument();
