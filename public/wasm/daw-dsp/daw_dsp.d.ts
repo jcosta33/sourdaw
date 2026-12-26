@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-// @wasm-bindgen-dts crate-source: sha256:f7e47a1388de8ce509f69272db85a3153857492a6d5fd614689e7fd812049479
-=======
 // @wasm-bindgen-dts crate-source: sha256:e99e589590572ceb75abe56f1af115037160e4a293795cd36cbbecc3f65f0cea
->>>>>>> origin/main
 /* tslint:disable */
 /* eslint-disable */
 
