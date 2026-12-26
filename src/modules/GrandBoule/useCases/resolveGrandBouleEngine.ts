@@ -54,7 +54,9 @@ type ResolveGrandBouleEngineInput = {
     runtimeControls?: GrandBouleRuntimeControls | null;
 };
 
-export type ResolvedGrandBouleEngine = GrandBouleEngineHandle;
+export type ResolvedGrandBouleEngine = GrandBouleEngineHandle & {
+    setSessionVoicingParameter: (input: { name: 'stretch_amount' | 'attack_bite'; value: number }) => void;
+};
 
 export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): ResolvedGrandBouleEngine {
     const tracks = input.tracks ?? getAllTracks();
@@ -62,7 +64,7 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         candidateTrack.devices.some((device) => device.id === input.deviceId)
     );
     if (track === undefined) {
-        return createDisconnectedGrandBouleEngineHandle();
+        return { ...createDisconnectedGrandBouleEngineHandle(), setSessionVoicingParameter: () => {} };
     }
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
@@ -77,24 +79,34 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             (input.runtimeControls === undefined || candidateNode.grandBouleControls === input.runtimeControls)
     )?.grandBouleControls;
     const trackId = track.id;
-    const allNotesOff = createGrandBoulePanic(trackId, input.deviceId, controls);
-    const setMorphParameters = createGrandBouleMorphWriter(trackId, input.deviceId, controls);
+    const sharedControls = {
+        allNotesOff: createGrandBoulePanic(trackId, input.deviceId, controls),
+        setMorphParameters: createGrandBouleMorphWriter(trackId, input.deviceId, controls),
+        setSessionVoicingParameter: createSessionVoicingWriter(trackId, input.deviceId, controls),
+    };
     if (!strip) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff, setMorphParameters };
+        return {
+            ...createDisconnectedGrandBouleEngineHandle(),
+            ...sharedControls,
+        };
     }
     const startPreviewNote = createGrandBoulePreviewStarter(trackId, input.deviceId, controls);
     if (controls === undefined) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff, setMorphParameters };
+        return {
+            ...createDisconnectedGrandBouleEngineHandle(),
+            startPreviewNote,
+            ...sharedControls,
+        };
     }
 
-    const engine: GrandBouleEngineHandle = {
+    const engine: ResolvedGrandBouleEngine = {
         noteOn: (noteInput) => controls.noteOn(noteInput.midiNote, noteInput.velocity),
         startPreviewNote,
         noteOff: (noteInput) => controls.noteOff(noteInput.midiNote),
         noteOnMidi2: (noteInput) =>
             controls.noteOnMidi2(noteInput.midiNote, noteInput.velocity16bit, noteInput.pitchOffsetQ24),
         setParam: (paramInput) => controls.setParam(paramInput.name, paramInput.value),
-        setMorphParameters,
+        ...sharedControls,
         // Both carriers on every calibration write, the same reason the
         // pedals below take both: a native body (re)built at Play starts on
         // the DSP defaults, and a body already carried keeps whatever it was
@@ -138,7 +150,6 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             controls.setTemperament(temperamentInput.index);
             writeNativeBuiltinParameters(track.id, input.deviceId, { temperament: temperamentInput.index });
         },
-        allNotesOff,
         isReady: () => true,
         getAnalyserNode: () => strip.analyserNode,
         sampleRate: () => getAudioSampleRate(),
@@ -156,6 +167,18 @@ function createGrandBoulePreviewStarter(trackId: string, deviceId: string, contr
             return controls.startPreviewNote(midiNote, velocity);
         }
         return undefined;
+    };
+}
+
+function createSessionVoicingWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setSessionVoicingParameter(
+        input: Parameters<ResolvedGrandBouleEngine['setSessionVoicingParameter']>[0]
+    ): void {
+        if (!Number.isFinite(input.value)) {
+            return;
+        }
+        controls?.setParam(input.name, input.value);
+        writeNativeBuiltinParameters(trackId, deviceId, { [input.name]: input.value });
     };
 }
 

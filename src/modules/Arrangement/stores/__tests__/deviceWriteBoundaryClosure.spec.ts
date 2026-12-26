@@ -455,16 +455,17 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // scopes on `candidateNode.deviceId === input.deviceId`; the
         // handle-member prose that used to add a third match sits in a doc
         // comment and no longer counts.
-        // The morph batch adds one Web scalar sink.
-        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 5,
-        'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': 1,
+        // The morph batch and session voicing writer each add one Web scalar sink.
+        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 6,
+        // Session voicing setters delegate to the dual-carrier writer.
+        // 'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — the file delegates to
         // the command/runtime split, and its remaining match was the
         // explanatory `setParam` doc comment.
         // 'src/modules/GrandBoule/useCases/setGrandBouleMorphPosition.ts': removed (0),
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/resetGrandBoulePerNoteParams.ts': 1,
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/setGrandBoulePerNoteParam.ts': 1,
-        'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': 1,
+        // 'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': removed (0),
         'src/modules/GrandBoule/useCases/setGrandBouleVelocityCurve.ts': 1,
         // Count provenance: new file entry, measured 4 — the four preset
         // parameters the load-replay sync pushes through the engine handle
