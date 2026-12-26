@@ -1,29 +1,22 @@
-/**
- * NodeGraphEditor — interactive signal flow DAG editor for Route level.
- *
- * Bitwig FX Grid-style node-based routing editor with draggable nodes,
- * connection cables, and routing mode toggles.
- */
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { type BacteriaBand, type BacteriaRoutingMode } from '../../models/BacteriaPatch';
 
-type NodeDef = {
+type Node = {
     id: string;
     label: string;
+    detail?: string;
+    effects: string[];
+    color: string;
     x: number;
     y: number;
-    color: string;
-    type: 'input' | 'output' | 'crossover' | 'band' | 'sum' | 'effect';
-    bandIndex?: number;
-    effects?: string[];
+    width: number;
+    height: number;
+    inactive: boolean;
 };
-
-type Connection = {
-    from: string;
-    to: string;
-};
-
+type NodeInput = Pick<Node, 'id' | 'label' | 'x' | 'y'> &
+    Partial<Pick<Node, 'detail' | 'effects' | 'inactive' | 'color'>>;
+type Connection = { from: Node; to: Node; inactive: boolean };
 type NodeGraphEditorProps = {
     width: number;
     height: number;
@@ -33,7 +26,7 @@ type NodeGraphEditorProps = {
     crossoverFreqs: number[];
 };
 
-const BAND_COLORS = [
+const COLORS = [
     'rgb(244,63,94)',
     'rgb(251,146,60)',
     'rgb(250,204,21)',
@@ -41,111 +34,329 @@ const BAND_COLORS = [
     'rgb(96,165,250)',
     'rgb(167,139,250)',
 ];
+const EFFECTS = [
+    ['distortionEnabled', 'Dist'],
+    ['filterEnabled', 'Filter'],
+    ['chorusEnabled', 'Chorus'],
+    ['phaserEnabled', 'Phaser'],
+    ['granularEnabled', 'Grain'],
+    ['spectralEnabled', 'Spectral'],
+    ['freqShiftEnabled', 'FShift'],
+    ['lofiEnabled', 'Lo-Fi'],
+    ['convolutionEnabled', 'Body'],
+] as const satisfies ReadonlyArray<readonly [keyof BacteriaBand, string]>;
 
-const EFFECT_KEYS: Record<string, string> = {
-    distortionEnabled: 'Dist',
-    filterEnabled: 'Filter',
-    chorusEnabled: 'Chorus',
-    granularEnabled: 'Grain',
-    spectralEnabled: 'Spectral',
-    freqShiftEnabled: 'FShift',
-    lofiEnabled: 'Lo-Fi',
-    convolutionEnabled: 'Body',
+function createNode(input: NodeInput): Node {
+    const { id, label, x, y, detail, effects = [], inactive = false, color = 'rgb(200,200,200)' } = input;
+    return {
+        id,
+        label,
+        detail,
+        x,
+        y,
+        width: id === 'split' || id === 'sum' ? 88 : 64,
+        height: 28 + (detail ? 12 : 0) + effects.length * 10,
+        effects,
+        inactive,
+        color,
+    };
+}
+
+function bandPresentation({
+    band,
+    mode,
+    index,
+    hasSolo,
+}: {
+    band: BacteriaBand;
+    mode: BacteriaRoutingMode;
+    index: number;
+    hasSolo: boolean;
+}): Pick<Node, 'detail' | 'inactive'> {
+    if (mode === 'mid-side') {
+        if (index > 1) {
+            return { detail: 'Unused', inactive: true };
+        }
+        const role = index === 0 ? 'Mid' : 'Side';
+        if (!band.enabled || band.mute) {
+            return { detail: `${role} · Silent`, inactive: true };
+        }
+        return { detail: role, inactive: false };
+    }
+    const excluded = !band.enabled || band.mute || (hasSolo && !band.solo);
+    if (excluded) {
+        return { detail: mode === 'serial' ? 'Bypass' : 'Silent', inactive: true };
+    }
+    return { inactive: false };
+}
+
+function createBandNode({
+    band,
+    index,
+    x,
+    y,
+    mode,
+    hasSolo,
+}: {
+    band: BacteriaBand;
+    index: number;
+    x: number;
+    y: number;
+    mode: BacteriaRoutingMode;
+    hasSolo: boolean;
+}): Node {
+    const presentation = bandPresentation({ band, mode, index, hasSolo });
+    let effects: string[] = [];
+    if (!presentation.inactive) {
+        effects = EFFECTS.filter(([key]) => band[key] === true).map(([, label]) => label);
+    }
+    return createNode({
+        id: `band-${index}`,
+        label: `Band ${index + 1}`,
+        x,
+        y,
+        detail: presentation.detail,
+        effects,
+        inactive: presentation.inactive,
+        color: COLORS[index],
+    });
+}
+
+function buildSerialGraph({
+    width,
+    height,
+    active,
+    hasSolo,
+}: {
+    width: number;
+    height: number;
+    active: BacteriaBand[];
+    hasSolo: boolean;
+}) {
+    const count = active.length;
+    const graphWidth = Math.max(width, (count + 2) * 76);
+    const step = graphWidth / (count + 2);
+    const y = 35;
+    const input = createNode({ id: 'input', label: 'Input', x: step / 2, y, color: 'rgb(255,255,255)' });
+    const bandNodes = active.map((band, index) =>
+        createBandNode({ band, index, x: step * (index + 1.5), y, mode: 'serial', hasSolo })
+    );
+    const output = createNode({ id: 'output', label: 'Output', x: step * (count + 1.5), y, color: 'rgb(255,255,255)' });
+    const nodes = [input, ...bandNodes, output];
+    const rowHeight = Math.max(...nodes.map((node) => node.height));
+    const rowCenter = Math.max(height / 2, rowHeight / 2 + 20);
+    for (const node of nodes) {
+        node.y = rowCenter - node.height / 2;
+    }
+    const connections: Connection[] = [];
+    let previous = input;
+    for (const node of nodes.slice(1)) {
+        connections.push({ from: previous, to: node, inactive: false });
+        previous = node;
+    }
+    return {
+        nodes,
+        connections,
+        width: graphWidth,
+        height: Math.max(height, ...nodes.map((node) => node.y + node.height + 20)),
+        horizontal: true,
+    };
+}
+
+function connectBranchNodes({
+    input,
+    split,
+    bandNodes,
+    sum,
+    output,
+}: {
+    input: Node;
+    split?: Node;
+    bandNodes: Node[];
+    sum?: Node;
+    output: Node;
+}): Connection[] {
+    const connections: Connection[] = [];
+    if (split) {
+        connections.push({ from: input, to: split, inactive: false });
+    }
+    for (const node of bandNodes) {
+        connections.push({ from: split ?? input, to: node, inactive: node.inactive });
+        connections.push({ from: node, to: sum ?? output, inactive: node.inactive });
+    }
+    if (sum) {
+        connections.push({ from: sum, to: output, inactive: false });
+    }
+    return connections;
+}
+
+type BranchMode = Exclude<BacteriaRoutingMode, 'serial'>;
+type BranchLayout = {
+    columns: number;
+    minimumColumns: number;
+    routedCount: number;
+    splitLabel?: string;
+    sumLabel?: string;
+    directSide: boolean;
 };
 
-function buildNodes(
-    bandCount: number,
-    bands: BacteriaBand[],
-    width: number,
-    height: number
-): { nodes: NodeDef[]; connections: Connection[]; nodeById: Map<string, NodeDef>; bandNodeWidth: number } {
-    const nodes: NodeDef[] = [];
-    const connections: Connection[] = [];
-
-    const margin = 40;
-    const usableWidth = width - margin * 2;
-    const usableHeight = height - margin * 2;
-
-    // Input node
-    nodes.push({
-        id: 'input',
-        label: 'Input',
-        x: usableWidth / 2 + margin,
-        y: margin,
-        color: 'rgb(255,255,255)',
-        type: 'input',
-    });
-
-    // Crossover node (if multi-band)
-    if (bandCount > 1) {
-        nodes.push({
-            id: 'crossover',
-            label: 'Crossover',
-            x: usableWidth / 2 + margin,
-            y: margin + usableHeight * 0.15,
-            color: 'rgb(200,200,200)',
-            type: 'crossover',
-        });
-        connections.push({ from: 'input', to: 'crossover' });
+function branchLayout(count: number, mode: BranchMode): BranchLayout {
+    if (mode === 'mid-side') {
+        return {
+            columns: 2,
+            minimumColumns: Math.max(2, count - 2),
+            routedCount: Math.min(count, 2),
+            splitLabel: 'Encode M/S',
+            sumLabel: 'Decode M/S',
+            directSide: count === 1,
+        };
     }
-
-    // Band nodes
-    const bandSpacing = usableWidth / Math.max(1, bandCount - 1);
-    const bandNodeWidth = Math.max(1, Math.min(80, bandSpacing - 6));
-    for (let i = 0; i < bandCount; i++) {
-        const band = bands[i]!;
-        const effects = Object.entries(EFFECT_KEYS)
-            .filter(([key]) => band[key as keyof BacteriaBand] === true)
-            .map(([, label]) => label);
-
-        const nodeId = `band-${i}`;
-        nodes.push({
-            id: nodeId,
-            label: `Band ${i + 1}`,
-            x: bandCount === 1 ? width / 2 : bandSpacing * i + margin,
-            y: margin + usableHeight * 0.45,
-            color: BAND_COLORS[i % BAND_COLORS.length]!,
-            type: 'band',
-            bandIndex: i,
-            effects,
-        });
-
-        if (bandCount > 1) {
-            connections.push({ from: 'crossover', to: nodeId });
-        } else {
-            connections.push({ from: 'input', to: nodeId });
-        }
+    if (count === 1) {
+        return { columns: 1, minimumColumns: 1, routedCount: 1, directSide: false };
     }
+    return {
+        columns: count,
+        minimumColumns: count,
+        routedCount: count,
+        splitLabel: 'Crossover',
+        sumLabel: 'Sum',
+        directSide: false,
+    };
+}
 
-    // Sum node
-    nodes.push({
-        id: 'sum',
-        label: 'Sum',
-        x: usableWidth / 2 + margin,
-        y: margin + usableHeight * 0.75,
-        color: 'rgb(200,200,200)',
-        type: 'sum',
-    });
-    for (let i = 0; i < bandCount; i++) {
-        connections.push({ from: `band-${i}`, to: 'sum' });
+function buildBranchGraph({
+    width,
+    height,
+    active,
+    mode,
+    hasSolo,
+}: {
+    width: number;
+    height: number;
+    active: BacteriaBand[];
+    mode: BranchMode;
+    hasSolo: boolean;
+}) {
+    const nodes: Node[] = [];
+    const add = (input: NodeInput) => {
+        const node = createNode(input);
+        nodes.push(node);
+        return node;
+    };
+    const bandNode = (band: BacteriaBand, index: number, x: number, y: number) => {
+        const node = createBandNode({ band, index, x, y, mode, hasSolo });
+        nodes.push(node);
+        return node;
+    };
+    const count = active.length;
+    const layout = branchLayout(count, mode);
+    const graphWidth = Math.max(width, layout.minimumColumns * 76);
+    const center = graphWidth / 2;
+    const position = (index: number) => ((index + 0.5) * graphWidth) / layout.columns;
+    const input = add({ id: 'input', label: 'Input', x: center, y: 20, color: 'rgb(255,255,255)' });
+    let split: Node | undefined;
+    if (layout.splitLabel) {
+        split = add({ id: 'split', label: layout.splitLabel, x: center, y: 65 });
     }
-
-    // Output node
-    nodes.push({
+    const bandY = split ? 112 : 65;
+    const bandNodes: Node[] = [];
+    for (const [index, band] of active.slice(0, layout.routedCount).entries()) {
+        bandNodes.push(bandNode(band, index, position(index), bandY));
+    }
+    if (layout.directSide) {
+        bandNodes.push(add({ id: 'direct', label: 'Direct Side', x: position(1), y: bandY }));
+    }
+    const bandBottom = Math.max(...bandNodes.map((node) => node.y + node.height));
+    let sum: Node | undefined;
+    if (layout.sumLabel) {
+        sum = add({ id: 'sum', label: layout.sumLabel, x: center, y: bandBottom + 36 });
+    }
+    const output = add({
         id: 'output',
         label: 'Output',
-        x: usableWidth / 2 + margin,
-        y: margin + usableHeight,
+        x: center,
+        y: (sum ? sum.y + sum.height : bandBottom) + 36,
         color: 'rgb(255,255,255)',
-        type: 'output',
     });
-    connections.push({ from: 'sum', to: 'output' });
+    const connections = connectBranchNodes({ input, split, bandNodes, sum, output });
+    const outputBottom = output.y + output.height;
+    if (mode === 'mid-side') {
+        for (const [offset, band] of active.slice(2).entries()) {
+            const index = offset + 2;
+            bandNode(band, index, ((index - 1.5) * graphWidth) / Math.max(count - 2, 1), outputBottom + 24);
+        }
+    }
+    return {
+        nodes,
+        connections,
+        width: graphWidth,
+        height: Math.max(height, ...nodes.map((node) => node.y + node.height + 20)),
+        horizontal: false,
+    };
+}
 
-    // Build the id->node lookup once here rather than O(N) Array.find per
-    // connection on every render.
-    const nodeById = new Map<string, NodeDef>(nodes.map((node) => [node.id, node]));
+function buildGraph({
+    width,
+    height,
+    bandCount: count,
+    bands,
+    globalRouting: mode,
+}: Pick<NodeGraphEditorProps, 'width' | 'height' | 'bandCount' | 'bands' | 'globalRouting'>) {
+    const active = bands.slice(0, count);
+    if (active.length !== count) {
+        throw new Error(`Expected ${count} active bands, received ${active.length}`);
+    }
+    const hasSolo = active.some((band) => band.solo);
+    if (mode === 'serial') {
+        return buildSerialGraph({ width, height, active, hasSolo });
+    }
+    return buildBranchGraph({ width, height, active, mode, hasSolo });
+}
 
-    return { nodes, connections, nodeById, bandNodeWidth };
+function RoutingGraphNode({
+    node,
+    hovered,
+    onHover,
+}: {
+    node: Node;
+    hovered: boolean;
+    onHover: (id: string | null) => void;
+}): ReactElement {
+    const labels = [node.label];
+    if (node.detail) {
+        labels.push(node.detail);
+    }
+    labels.push(...node.effects);
+    return (
+        <g onMouseEnter={() => onHover(node.id)} onMouseLeave={() => onHover(null)}>
+            <rect
+                x={node.x - node.width / 2}
+                y={node.y}
+                width={node.width}
+                height={node.height}
+                rx={6}
+                fill={node.color}
+                fillOpacity={hovered ? 0.2 : 0.1}
+                stroke={node.color}
+                strokeWidth={hovered ? 1.5 : 1}
+                strokeOpacity={0.5}
+                strokeDasharray={node.inactive ? '4 3' : undefined}
+            />
+            {labels.map((label, index) => (
+                <text
+                    key={`${index}-${label}`}
+                    x={node.x}
+                    y={node.y + 14 + index * 10}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fill="currentColor"
+                    fontSize={index === 0 ? 10 : 9}
+                >
+                    {label}
+                </text>
+            ))}
+        </g>
+    );
 }
 
 export const NodeGraphEditor = ({
@@ -154,110 +365,75 @@ export const NodeGraphEditor = ({
     bandCount,
     bands,
     globalRouting,
-    crossoverFreqs: _crossoverFreqs,
 }: NodeGraphEditorProps): ReactElement => {
-    // React Compiler memoizes this pure computation; the node map below gives
-    // O(1) id lookups regardless of render count (the manual-memoization rule
-    // forbids useMemo here).
-    const { nodes, connections, nodeById, bandNodeWidth } = buildNodes(bandCount, bands, width, height);
-    const [hoveredNode, setHoveredNode] = useState<string | null>(null);
-
-    const getNode = (id: string): NodeDef | undefined => nodeById.get(id);
+    const graph = buildGraph({ width, height, bandCount, bands, globalRouting });
+    const [hovered, setHovered] = useState<string | null>(null);
+    const descriptionId = useId();
+    const soloIgnored = globalRouting === 'mid-side' && bands.slice(0, bandCount).some((band) => band.solo);
+    const connectionsDescription = graph.connections
+        .map(
+            (connection) => `${connection.from.label} to ${connection.to.label}${connection.inactive ? ', silent' : ''}`
+        )
+        .join('; ');
+    const nodesDescription = graph.nodes
+        .filter((node) => node.detail || node.effects.length > 0)
+        .map((node) => `${node.label}: ${[node.detail, ...node.effects].filter(Boolean).join(', ')}`)
+        .join('; ');
 
     return (
-        <svg width={width} height={height} className="rounded-lg border border-border/30 bg-surface-inset">
-            {/* Grid */}
-            <defs>
-                <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                    <rect width="20" height="20" fill="none" stroke="rgba(255,255,255,0.02)" strokeWidth="0.5" />
-                </pattern>
-            </defs>
-            <rect width={width} height={height} fill="url(#grid)" />
-
-            {/* Connections */}
-            {connections.map((conn, i) => {
-                const from = getNode(conn.from);
-                const to = getNode(conn.to);
-                if (!from || !to) {
-                    return null;
-                }
-
-                const midY = (from.y + to.y) / 2;
-                return (
-                    <path
-                        key={i}
-                        d={`M ${from.x} ${from.y + 12} C ${from.x} ${midY}, ${to.x} ${midY}, ${to.x} ${to.y - 12}`}
-                        fill="none"
-                        stroke="rgba(244, 63, 94, 0.3)"
-                        strokeWidth={1.5}
-                    />
-                );
-            })}
-
-            {/* Nodes */}
-            {nodes.map((node) => {
-                const isHovered = hoveredNode === node.id;
-                const nodeWidth = node.type === 'band' ? bandNodeWidth : 60;
-                const nodeHeight = node.type === 'band' ? 50 + (node.effects?.length ?? 0) * 10 : 24;
-
-                return (
-                    <g
-                        key={node.id}
-                        onMouseEnter={() => setHoveredNode(node.id)}
-                        onMouseLeave={() => setHoveredNode(null)}
-                        style={{ cursor: 'pointer' }}
-                    >
-                        <rect
-                            x={node.x - nodeWidth / 2}
-                            y={node.y - nodeHeight / 2}
-                            width={nodeWidth}
-                            height={nodeHeight}
-                            rx={6}
-                            fill={isHovered ? `${node.color}20` : `${node.color}10`}
-                            stroke={node.color}
-                            strokeWidth={isHovered ? 1.5 : 1}
-                            strokeOpacity={0.5}
-                        />
-                        <text
-                            x={node.x}
-                            y={node.y - (node.type === 'band' ? (node.effects?.length ?? 0) * 4 : 0)}
-                            textAnchor="middle"
-                            dominantBaseline="middle"
-                            fill={node.color}
-                            fontSize={8}
-                            fontWeight="bold"
-                        >
-                            {node.label}
-                        </text>
-                        {/* Effect list for band nodes */}
-                        {node.effects?.map((effect, ei) => (
-                            <text
-                                key={ei}
-                                x={node.x}
-                                y={node.y + 8 + ei * 10}
-                                textAnchor="middle"
-                                dominantBaseline="middle"
-                                fill="rgba(255,255,255,0.4)"
-                                fontSize={6}
-                            >
-                                {effect}
-                            </text>
-                        ))}
-                    </g>
-                );
-            })}
-
-            {/* Routing mode label */}
-            <text
-                x={width - 8}
-                y={16}
-                textAnchor="end"
-                fill="rgba(255,255,255,0.2)"
-                fontSize={8}
-                fontFamily="monospace"
+        <div
+            className="max-w-full overflow-auto"
+            role={graph.width > width ? 'region' : undefined}
+            tabIndex={graph.width > width ? 0 : undefined}
+            aria-label={graph.width > width ? 'Scrollable routing diagram' : undefined}
+        >
+            <svg
+                role="img"
+                aria-label="Bacteria signal routing"
+                aria-describedby={descriptionId}
+                width={graph.width}
+                height={graph.height}
+                className="rounded-lg border border-border/30 bg-surface-inset"
             >
-                {globalRouting}
-            </text>
-        </svg>
+                <desc id={descriptionId}>
+                    {`${globalRouting} routing. ${connectionsDescription}. ${nodesDescription}${soloIgnored ? '. Solo ignored in M/S' : ''}`}
+                </desc>
+                <defs>
+                    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                        <rect width="20" height="20" fill="none" stroke="rgba(255,255,255,0.02)" strokeWidth="0.5" />
+                    </pattern>
+                </defs>
+                <rect width={graph.width} height={graph.height} fill="url(#grid)" />
+                {graph.connections.map((connection) => {
+                    const from = connection.from;
+                    const to = connection.to;
+                    const x1 = graph.horizontal ? from.x + from.width / 2 : from.x;
+                    const y1 = graph.horizontal ? from.y + from.height / 2 : from.y + from.height;
+                    const x2 = graph.horizontal ? to.x - to.width / 2 : to.x;
+                    const y2 = graph.horizontal ? to.y + to.height / 2 : to.y;
+                    return (
+                        <path
+                            key={`${connection.from.id}-${connection.to.id}`}
+                            d={`M ${x1} ${y1} L ${x2} ${y2}`}
+                            fill="none"
+                            stroke="rgba(244, 63, 94, 0.5)"
+                            strokeWidth={1.5}
+                            strokeDasharray={connection.inactive ? '4 3' : undefined}
+                        />
+                    );
+                })}
+                {graph.nodes.map((node) => (
+                    <RoutingGraphNode key={node.id} node={node} hovered={hovered === node.id} onHover={setHovered} />
+                ))}
+                <text x={graph.width - 8} y={12} textAnchor="end" fill="currentColor" fontSize={9}>
+                    {globalRouting}
+                </text>
+                {soloIgnored ? (
+                    <text x={8} y={12} fill="currentColor" fontSize={8}>
+                        Solo ignored in M/S
+                    </text>
+                ) : null}
+            </svg>
+        </div>
     );
 };

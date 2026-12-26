@@ -727,7 +727,7 @@ const RouteHero = ({ state }: { state: BacteriaState }): ReactElement => (
             <SectionHeader
                 eyebrow="Dish map"
                 title="Signal petri"
-                description="A compact routing map that stays legible in the shallow drawer."
+                description="The signal path for the selected global routing mode."
                 detail={state.patch.globalRouting.replace('-', ' ')}
             />
             <Stack grow align="center" justify="center">
@@ -1527,11 +1527,7 @@ const BuildDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
 const RouteDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }): ReactElement => (
     <Stack gap={2.5} className="p-2.5">
         <Stack gap={3} className="bacteria-window p-3">
-            <SectionHeader
-                eyebrow="Global"
-                title="Routing mode"
-                description="Choose how the bands behave before you dive into the per-band overrides."
-            />
+            <SectionHeader eyebrow="Global" title="Routing mode" description="Choose how the bands combine." />
             <Row wrap gap={2}>
                 {ROUTING_MODES.map((mode) => {
                     let modeLabel = 'Mid/side';
@@ -1559,7 +1555,8 @@ const RouteDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState
             <SectionHeader
                 eyebrow="Per band"
                 title="Lane overrides"
-                description="Useful when one band needs to misbehave on its own."
+                description="These settings are stored but do not change the signal path."
+                detail="Stored only"
             />
             <Stack gap={2}>
                 {Array.from({ length: state.patch.bandCount }, (_, index) => (
