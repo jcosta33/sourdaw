@@ -12,7 +12,7 @@ const MACHINE_ROWS = ['x.....x.', '....x...', 'x.x.x.x.', '...x...x', 'x..x.x..'
 
 function MachinesDrawing(): ReactElement {
     const steps = MACHINE_ROWS.flatMap((row, y) =>
-        [...row].map((step, x) => ({ x: x * 16, y: y * 16, isOn: step === 'x' }))
+        Array.from(row, (step, x) => ({ x: x * 16, y: y * 16, isOn: step === 'x' }))
     );
     return (
         <>
