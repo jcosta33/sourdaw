@@ -368,16 +368,13 @@ describe('tool catalog schemas and proposal validation with structured constrain
 
         for (const projected of [openAiPropose, openAiBrief]) {
             const constraintsSchema = projected.function.parameters.properties.constraints as {
-                anyOf?: Array<{
-                    properties?: {
-                        constraints?: {
-                            items?: { properties?: { protection?: { properties?: { dimension?: unknown } } } };
-                        };
+                properties?: {
+                    constraints?: {
+                        items?: { properties?: { protection?: { properties?: { dimension?: unknown } } } };
                     };
-                }>;
+                };
             };
-            const objectBranch = constraintsSchema.anyOf?.find((branch) => branch.properties !== undefined);
-            const dimensionSchema = objectBranch?.properties?.constraints?.items?.properties?.protection?.properties
+            const dimensionSchema = constraintsSchema.properties?.constraints?.items?.properties?.protection?.properties
                 ?.dimension as Record<string, unknown>;
             expect(dimensionSchema).toBeDefined();
             expect(matchesJsonSchema(null, dimensionSchema)).toBe(true);
