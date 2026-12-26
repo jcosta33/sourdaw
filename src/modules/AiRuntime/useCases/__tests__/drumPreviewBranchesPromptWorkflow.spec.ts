@@ -44,7 +44,6 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { type AppAction } from '#/utils/handlerContract';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
@@ -64,9 +63,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { readCreativeInterpretationCatalog } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
-import { nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 beforeEach(() => {
@@ -75,18 +72,6 @@ beforeEach(() => {
 });
 
 registerDeviceEnginePorts();
-
-function drumIntake(userMessage: string, providerView: string | readonly ToolSchema[]) {
-    const catalog = readCreativeInterpretationCatalog(userMessage, providerView);
-    const targetObjectIds = catalog.targets.flatMap((target) =>
-        target.objectIds.filter((id) => id === 'track-snare' || id === 'track-hats')
-    );
-    return nonAcousticMetricIntakeTurn({
-        modeId: 'edit',
-        targetObjectIds,
-        dimensions: ['arrangement', 'midi-content'],
-    })(userMessage, providerView);
-}
 
 const PROMPT =
     'For one eight-bar section, create three drum-arrangement candidates on separate preview branches while preserving the kick pattern and varying only snare and hi-hat programming.';
@@ -391,7 +376,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], finalCalls
     if (
         !isRecord(discoveryReceipt) ||
         discoveryReceipt.status !== 'success' ||
-        discoveryReceipt.turn !== 2 ||
+        discoveryReceipt.turn !== 1 ||
         !isRecord(discoveryReceipt.data) ||
         discoveryReceipt.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discoveryReceipt.data.schemaVersion !== 1 ||
@@ -426,15 +411,12 @@ function createFinalProviderCalls(userMessage: string): ProviderCall[] {
 
 function createTurnTrackedWebLlmResponder(): (systemPrompt: string, userMessage: string) => Promise<string> {
     let turn = 0;
-    return (systemPrompt, userMessage) => {
+    return (_systemPrompt, userMessage) => {
         turn += 1;
-        if (turn > 3) {
-            throw new Error('Expected exactly three WebLLM provider turns');
+        if (turn > 2) {
+            throw new Error('Expected exactly two WebLLM provider turns');
         }
         if (turn === 1) {
-            return Promise.resolve(JSON.stringify(drumIntake(userMessage, systemPrompt)));
-        }
-        if (turn === 2) {
             const discoveryCalls = withWorkflowCapabilitySelection(
                 'drum-preview-branches',
                 asCommandBatchProposal(userMessage, createProviderPlan(userMessage))
@@ -473,15 +455,11 @@ function useHostedFixture(): void {
             throw new TypeError('Expected hosted provider request body');
         }
         turn += 1;
-        if (turn > 3) {
-            throw new Error('Expected exactly three hosted provider turns');
+        if (turn > 2) {
+            throw new Error('Expected exactly two hosted provider turns');
         }
         const userMessage = getProviderUserMessage(init.body);
         if (turn === 1) {
-            const request = JSON.parse(init.body) as { tools: ToolSchema[] };
-            return Promise.resolve(toolCallsResponse(drumIntake(userMessage, request.tools)));
-        }
-        if (turn === 2) {
             const discoveryCalls = withWorkflowCapabilitySelection(
                 'drum-preview-branches',
                 asCommandBatchProposal(userMessage, createProviderPlan(userMessage))

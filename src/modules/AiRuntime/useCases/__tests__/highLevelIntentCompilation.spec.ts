@@ -22,8 +22,6 @@ import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommand
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';
 
-import { literalMetricIntakeTurn, nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
-
 registerDeviceEnginePorts();
 
 vi.mock('../llmOrchestration/inference', async (importOriginal) => {
@@ -101,33 +99,6 @@ const selectedClipProject: ProjectContext = {
         },
     ],
 };
-
-/**
- * Names no track, no clip and no beat: every object the batch creates is one the plan invents. That
- * is exactly what the plan-created object evidence route exists to admit.
- */
-const bluesIntake = nonAcousticMetricIntakeTurn({
-    modeId: 'create',
-    dimensions: ['arrangement', 'midi-content'],
-    creationSlotObjectTypes: ['track'],
-    nestedCreationSlotObjectTypes: ['clip'],
-});
-
-async function literalPlanningIntake(_system: string, message: string, schemas: readonly ToolSchema[]) {
-    return {
-        status: 'complete' as const,
-        proposal: null,
-        toolCalls: literalMetricIntakeTurn(message, schemas).map((call) => ({ ...call, id: 'intake' })),
-    };
-}
-
-async function bluesPlanningIntake(_system: string, message: string, schemas: readonly ToolSchema[]) {
-    return {
-        status: 'complete' as const,
-        proposal: null,
-        toolCalls: bluesIntake(message, schemas).map((call) => ({ ...call, id: 'intake' })),
-    };
-}
 
 const CREATIVE_REQUEST = 'create a blues song with a twelve bar progression';
 
@@ -424,7 +395,6 @@ describe('high-level intent compilation', () => {
     it('semantically preserves unquoted multiword track names through canonical command compilation', async () => {
         const prompt = 'create 2 audio tracks named Lead Vocals, Backing Vocals';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(namedTracksSearchTurn)
             .mockResolvedValueOnce(namedTracksDiscoverTurn)
             .mockResolvedValueOnce(proposeTurn(namedTrackItems));
@@ -435,7 +405,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-named-tracks',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[4]).toBe(prompt);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.planningOutcome).toEqual({ kind: 'proposal' });
@@ -481,7 +451,6 @@ describe('high-level intent compilation', () => {
     it('semantically preserves an unquoted multiword clip name through canonical command compilation', async () => {
         const prompt = 'rename clip to Bridge Solo';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposeCommandsTurn(renameClipItems));
@@ -492,7 +461,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-rename',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[4]).toBe(prompt);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.planningOutcome).toEqual({ kind: 'proposal' });
@@ -528,7 +497,6 @@ describe('high-level intent compilation', () => {
     it('keeps an explicit clip source ahead of the selected clip through real routing', async () => {
         const prompt = 'rename Lead to Bridge Solo';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(
@@ -541,7 +509,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-rename-lead',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(vi.mocked(generateToolPlanningOutcome).mock.calls[0]?.[4]).toBe(prompt);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toMatchObject([
@@ -560,7 +528,6 @@ describe('high-level intent compilation', () => {
     ])('keeps an explicit source independent of multi-selection for a $label proposal', async ({ proposal }) => {
         const prompt = 'rename Lead to Bridge Solo';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -586,7 +553,6 @@ describe('high-level intent compilation', () => {
     ])('keeps a source after the clip carrier authoritative for a $label proposal', async ({ proposal }) => {
         const prompt = 'rename clip Lead to Bridge Solo';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -597,7 +563,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-clip-carrier-source',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([{ type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Bridge Solo' } }]);
     });
@@ -617,7 +583,6 @@ describe('high-level intent compilation', () => {
         const prompt = 'rename clip Road to Nowhere to Ending';
         const context = withLiteralClipName(selectedClipProject, 'clip-road-long', 'Road to Nowhere');
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -628,7 +593,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-known-connector-source',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([{ type: 'renameClip', payload: { clipId: 'clip-road-long', name: 'Ending' } }]);
     });
@@ -663,7 +628,6 @@ describe('high-level intent compilation', () => {
             selectedClipProject.tracks.flatMap((track) => track.clips).some((clip) => clip.name === 'Lead to Road')
         ).toBe(false);
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -674,7 +638,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-destination-connector',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([
             { type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Road to Nowhere' } },
@@ -700,7 +664,6 @@ describe('high-level intent compilation', () => {
             'Road'
         );
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -726,7 +689,6 @@ describe('high-level intent compilation', () => {
     ])('keeps a hyphenated bare destination opaque through a $label proposal', async ({ proposal }) => {
         const prompt = 'rename clip Intro-to-Outro; leave Lead unchanged';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -758,7 +720,6 @@ describe('high-level intent compilation', () => {
     ])('does not remask synthesized clip placeholders across $label rename clauses', async ({ proposal }) => {
         const prompt = 'rename Lead to Opening, then rename clip "clip" to Ending';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -769,7 +730,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-multiple-carriers',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([
             { type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Opening' } },
@@ -780,7 +741,6 @@ describe('high-level intent compilation', () => {
     it('keeps rename syntax inside a quoted destination inert', async () => {
         const prompt = 'rename Lead to "rename clip"';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(
@@ -793,7 +753,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-quoted-carrier-inert',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([{ type: 'renameClip', payload: { clipId: 'clip-lead', name: 'rename clip' } }]);
     });
@@ -801,7 +761,6 @@ describe('high-level intent compilation', () => {
     it('uses the optional-to bare rename carrier on the semantic route', async () => {
         const prompt = 'rename clip Bridge Solo';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposeCommandsTurn(renameClipItems));
@@ -812,7 +771,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-rename-no-to',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([{ type: 'renameClip', payload: { clipId: 'clip-bass', name: 'Bridge Solo' } }]);
     });
@@ -862,7 +821,6 @@ describe('high-level intent compilation', () => {
             expect(context.selectedClipIds).toEqual([expectedClipId]);
             expect(selectedClip?.type).toBe(expectedType);
             vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
                 .mockResolvedValueOnce(renameSearchTurn)
                 .mockResolvedValueOnce(renameDiscoverTurn)
                 .mockResolvedValueOnce(proposal);
@@ -873,7 +831,7 @@ describe('high-level intent compilation', () => {
                 projectRevision: 'revision-selected-media-qualifier',
             });
 
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
             expect(result.rejectionReason).toBeUndefined();
             expect(result.actions).toEqual([
                 { type: 'renameClip', payload: { clipId: expectedClipId, name: 'Ending' } },
@@ -900,7 +858,6 @@ describe('high-level intent compilation', () => {
         expect(literalClip?.type).toBe('audio');
         expect(context.selectedClipIds).toEqual(['clip-bass']);
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -911,7 +868,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-literal-media-selection-name',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([
             { type: 'renameClip', payload: { clipId: 'clip-literal-midi', name: 'Ending' } },
@@ -932,7 +889,6 @@ describe('high-level intent compilation', () => {
     ])('keeps a curly-apostrophe quoted source literal for a $label proposal', async ({ proposal }) => {
         const prompt = 'rename ‘Drummer’s Selected Clip’ to Bridge Solo';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(proposal);
@@ -969,7 +925,6 @@ describe('high-level intent compilation', () => {
         'keeps source authority on a matching compiler selector for $prompt',
         async ({ prompt, selectorName, expectedClipId }) => {
             vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
                 .mockResolvedValueOnce(renameSearchTurn)
                 .mockResolvedValueOnce(renameDiscoverTurn)
                 .mockResolvedValueOnce(proposeTurn([renameClipListItem(selectorName)]));
@@ -980,7 +935,7 @@ describe('high-level intent compilation', () => {
                 projectRevision: 'revision-rename-list',
             });
 
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
             expect(result.rejectionReason).toBeUndefined();
             expect(result.actions).toEqual([
                 { type: 'renameClip', payload: { clipId: expectedClipId, name: 'Bridge Solo' } },
@@ -992,7 +947,6 @@ describe('high-level intent compilation', () => {
     it('preserves source order across multiple ordinary rename commands', async () => {
         const prompt = 'rename Bass Verse to Bridge Solo, then rename Lead to Melody';
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
             .mockResolvedValueOnce(renameSearchTurn)
             .mockResolvedValueOnce(renameDiscoverTurn)
             .mockResolvedValueOnce(
@@ -1008,7 +962,7 @@ describe('high-level intent compilation', () => {
             projectRevision: 'revision-rename-sequence',
         });
 
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
         expect(result.rejectionReason).toBeUndefined();
         expect(result.actions).toEqual([
             { type: 'renameClip', payload: { clipId: 'clip-bass', name: 'Bridge Solo' } },
@@ -1018,7 +972,6 @@ describe('high-level intent compilation', () => {
 
     it('compiles a track, clip and notes request on an empty project into one batch of canonical commands', async () => {
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(bluesPlanningIntake)
             .mockResolvedValueOnce(searchTurn)
             .mockResolvedValueOnce(discoverTurn)
             .mockResolvedValueOnce(proposeTurn(bluesItems));
@@ -1037,7 +990,6 @@ describe('high-level intent compilation', () => {
     it('admits a project-wide tempo only when the request states it', async () => {
         const withTempo = [...bluesItems, { id: 'set-tempo', name: 'setTempo', arguments: { bpm: 96 } }];
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(bluesPlanningIntake)
             .mockResolvedValueOnce(searchTurn)
             .mockResolvedValueOnce(discoverTempoTurn)
             .mockResolvedValueOnce(proposeTurn(withTempo));
@@ -1054,7 +1006,6 @@ describe('high-level intent compilation', () => {
 
     it('mints application-owned identities and points the notes at the clip the same batch created', async () => {
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(bluesPlanningIntake)
             .mockResolvedValueOnce(searchTurn)
             .mockResolvedValueOnce(discoverTurn)
             .mockResolvedValueOnce(proposeTurn(bluesItems));
@@ -1092,7 +1043,6 @@ describe('high-level intent compilation', () => {
 
     it('keeps the provider tool surface compact and discloses addNotes only as a discovery receipt', async () => {
         vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(bluesPlanningIntake)
             .mockResolvedValueOnce(searchTurn)
             .mockResolvedValueOnce(discoverTurn)
             .mockResolvedValueOnce(proposeTurn(bluesItems));
@@ -1108,10 +1058,10 @@ describe('high-level intent compilation', () => {
                 (schema: ToolSchema) => schema.function.name
             );
         // The mutation never becomes a provider tool: it stays a schema the application disclosed.
-        expect(turnSchemaNames(1)).toContain('agent.command-index.search');
+        expect(turnSchemaNames(0)).toContain('agent.command-index.search');
         expect(turnSchemaNames(0)).not.toContain('addNotes');
-        expect(turnSchemaNames(3)).not.toContain('addNotes');
-        const proposalTurnMessage = vi.mocked(generateToolPlanningOutcome).mock.calls[3]?.[1] ?? '';
+        expect(turnSchemaNames(2)).not.toContain('addNotes');
+        const proposalTurnMessage = vi.mocked(generateToolPlanningOutcome).mock.calls[2]?.[1] ?? '';
         expect(proposalTurnMessage).toContain('discover-1');
         expect(proposalTurnMessage).toContain('addNotes');
     });

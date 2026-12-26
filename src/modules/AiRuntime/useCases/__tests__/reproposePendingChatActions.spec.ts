@@ -290,27 +290,6 @@ describe('reproposePendingChatActions', () => {
         expect(mocks.persistConfirmation).toHaveBeenCalledWith(expect.objectContaining({ protectionFacts }));
     });
 
-    it.each(['missing', 'empty'] as const)(
-        'refuses an unadmitted legacy proposal with %s intent without opening a preview or creating another card',
-        async (kind) => {
-            let state: string | null = null;
-            if (kind === 'empty') {
-                state = JSON.stringify({ schemaVersion: 1, authorities: [], steps: [], proofs: [], binding: null });
-            }
-            const legacy = propose('confirmation-no-intent', undefined, undefined, undefined, state);
-            await expect(reproposePendingChatActions({ confirmationId: legacy.id })).resolves.toEqual({
-                status: 'rejected',
-                reason: 'Submit the request again to establish its whole-request intent.',
-            });
-            expect(mocks.refresh).not.toHaveBeenCalled();
-            expect(mocks.compileApproval).not.toHaveBeenCalled();
-            expect(mocks.preview).not.toHaveBeenCalled();
-            expect(mocks.persistConfirmation).not.toHaveBeenCalled();
-            expectOnlyRefusalLine('Submit the request again to establish its whole-request intent.');
-            expect(getPendingActionConfirmation(legacy.id)).toMatchObject({ status: 'proposed', supersededBy: null });
-        }
-    );
-
     // Red when an unknown confirmation id is re-proposed instead of reported missing.
     it('reports a confirmation the store does not hold', async () => {
         await expect(reproposePendingChatActions({ confirmationId: 'absent' })).resolves.toEqual({ status: 'missing' });

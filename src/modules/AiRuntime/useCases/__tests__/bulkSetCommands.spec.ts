@@ -53,7 +53,6 @@ import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { deriveMatchSelectorPredicates } from '../deriveMatchSelectorPredicates';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getProjectContext } from '../getProjectContext';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { planAgentRun } from '../planAgentRun';
 import { readChatThreadContext } from '../readChatThreadContext';
 import { sendChatMessage } from '../sendChatMessage';
@@ -74,7 +73,6 @@ import {
     proposeDiscoveredCalls,
     scriptProviderTurns,
 } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -1641,7 +1639,6 @@ function muteLayersItem(count = LAYER_COUNT) {
 
 function scriptMuteLayersProposal(item: Record<string, unknown> = muteLayersItem()): void {
     scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-        literalMetricIntakeTurn,
         () => [MUTE_SEARCH_CALL],
         discoverSearchedCalls(['muteTrack']),
         proposeDiscoveredCalls([item], ['muteTrack']),
@@ -1724,12 +1721,6 @@ describe('a bulk request confirmed one batch at a time', () => {
         const first = requireOnlyProposedConfirmation();
         expect(first.approvalSnapshot.batchPosition).toEqual({ index: 1, total: 2 });
         expect(first.actions).toHaveLength(MAX_LLM_ACTIONS_PER_BATCH);
-        const firstGoals = metricGoalStateCodec(first.approvalSnapshot.metricGoalState);
-        expect(firstGoals?.binding?.schedulePosition).toBe(1);
-        expect(firstGoals?.authorities[0]).toMatchObject({ kind: 'literal', origin: 'configured-joint-intake' });
-        expect(agentRunLifecycle.get(first.runId)?.plan?.batchSchedule?.metricGoalState).toBe(
-            first.approvalSnapshot.metricGoalState
-        );
 
         await expect(confirmPendingChatActions({ confirmationId: first.id })).resolves.toEqual({ status: 'executed' });
         expect(mutedTrackIds()).toEqual(layerIds.slice(0, MAX_LLM_ACTIONS_PER_BATCH));
@@ -1738,14 +1729,7 @@ describe('a bulk request confirmed one batch at a time', () => {
         expect(second.runId).toBe(first.runId);
         expect(second.approvalSnapshot.batchPosition).toEqual({ index: 2, total: 2 });
         expect(getAgentApprovalView({ confirmationId: second.id })?.batchPosition).toEqual({ index: 2, total: 2 });
-        const secondGoals = metricGoalStateCodec(second.approvalSnapshot.metricGoalState);
-        expect(secondGoals?.binding?.schedulePosition).toBe(2);
-        expect(secondGoals?.authorities).toEqual(firstGoals?.authorities);
-        expect(secondGoals?.binding?.revision).not.toBe(firstGoals?.binding?.revision);
-        expect(secondGoals?.binding?.contentHash).not.toBe(firstGoals?.binding?.contentHash);
-        expect(secondGoals?.binding?.batchId).not.toBe(firstGoals?.binding?.batchId);
-        expect(secondGoals?.proofs).toEqual([]);
-        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(4);
+        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(3);
 
         await expect(confirmPendingChatActions({ confirmationId: second.id })).resolves.toEqual({ status: 'executed' });
         expect(mutedTrackIds()).toEqual(layerIds);
@@ -1792,7 +1776,7 @@ describe('a bulk request confirmed one batch at a time', () => {
         expect(agentRunLifecycle.get(first.runId)?.phase).toBe('partially-completed');
         expect(chatStore.value?.messages.at(-1)?.content).toContain('Terminal measurement settlement does not match');
         expect(agentRunLifecycle.get(first.runId)?.grants).toEqual(originalGrants);
-        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(4);
+        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(3);
     });
 
     it('reads a schedule persisted before schedules had a kind as bulk-set and proposes its next batch', async () => {
@@ -1938,7 +1922,6 @@ describe('a bulk request confirmed one batch at a time', () => {
     it('refuses a list larger than one batch that shares its turn with a specialized workflow', async () => {
         await seedLayerTracks();
         cycleProviderAttempt(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
             () => [MUTE_SEARCH_CALL],
             discoverSearchedCalls(['muteTrack']),
             (message, systemPrompt) => {
@@ -1978,7 +1961,6 @@ describe('a bulk request confirmed one batch at a time', () => {
     it('hands a request that spans several batches from the prompt bar to the chat, ending with its first card pending', async () => {
         await seedLayerTracks();
         const planningTurns = [
-            literalMetricIntakeTurn,
             () => [MUTE_SEARCH_CALL],
             discoverSearchedCalls(['muteTrack']),
             proposeDiscoveredCalls([muteLayersItem()], ['muteTrack']),

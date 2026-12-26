@@ -14,8 +14,6 @@ import { materializeActionStateGuards } from '../materializeActionStateGuards';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { stampProcessingOnlyParameterPolicy } from '../stampProcessingOnlyParameterPolicy';
 
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
-
 registerDeviceEnginePorts();
 
 vi.mock('../llmOrchestration/inference', async (importOriginal) => {
@@ -262,11 +260,6 @@ describe('planner routes that reach the chokepoint', () => {
 
     it('stamps a provider-proposed device parameter edit', async () => {
         const mocked = vi.mocked(generateToolPlanningOutcome);
-        mocked.mockImplementationOnce(async (_system, userMessage, schemas) => ({
-            status: 'complete',
-            toolCalls: literalMetricIntakeTurn(userMessage, schemas),
-            proposal: null,
-        }));
         mocked.mockResolvedValueOnce({
             status: 'complete',
             toolCalls: [

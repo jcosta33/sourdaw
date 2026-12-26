@@ -52,7 +52,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -125,7 +124,7 @@ const runtimeMocks = vi.hoisted(() => ({
     setTrackSoloGate: vi.fn(),
 }));
 
-const providerScriptState = { phase: 'intake' as 'intake' | 'discover' | 'propose', planningRun: 0 };
+const providerScriptState = { phase: 'discover' as 'discover' | 'propose', planningRun: 0 };
 
 vi.mock('../llmOrchestration/backendResolution/getBackendChain', () => ({ getBackendChain: () => ['webllm'] }));
 
@@ -238,13 +237,9 @@ function asCommandBatchProposal(calls: readonly ProviderCall[], refines: string 
  * take the scripts in order, and a run past the last script (a bounded correction) takes the last one again.
  */
 function scriptProvider(scripts: readonly ProposalScript[]): void {
-    providerScriptState.phase = 'intake';
+    providerScriptState.phase = 'discover';
     providerScriptState.planningRun = 0;
-    runtimeMocks.generateWebLlmCompletion.mockImplementation(async (systemPrompt: string, userMessage: string) => {
-        if (providerScriptState.phase === 'intake') {
-            providerScriptState.phase = 'discover';
-            return JSON.stringify(literalMetricIntakeTurn(userMessage, systemPrompt));
-        }
+    runtimeMocks.generateWebLlmCompletion.mockImplementation(async () => {
         const script = scripts[Math.min(providerScriptState.planningRun, scripts.length - 1)];
         if (script === undefined) {
             throw new Error('Expected a scripted planning run.');
@@ -254,7 +249,7 @@ function scriptProvider(scripts: readonly ProposalScript[]): void {
             const names = [...new Set(script.calls.map((call) => call.name))];
             return JSON.stringify([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }]);
         }
-        providerScriptState.phase = 'intake';
+        providerScriptState.phase = 'discover';
         providerScriptState.planningRun += 1;
         await script.beforeProposal?.();
         return JSON.stringify([asCommandBatchProposal(script.calls, script.refines?.())]);
@@ -263,7 +258,7 @@ function scriptProvider(scripts: readonly ProposalScript[]): void {
 
 async function sendChatMessage(prompt: string, options?: Parameters<typeof sendChatMessageWithoutDocumentFlush>[1]) {
     flushAutomergeStorageWrites();
-    providerScriptState.phase = 'intake';
+    providerScriptState.phase = 'discover';
     await sendChatMessageWithoutDocumentFlush(prompt, options);
 }
 
@@ -650,7 +645,7 @@ describe('refining the pending proposal', () => {
                 notices.push(notification.summary);
             });
 
-            providerScriptState.phase = 'intake';
+            providerScriptState.phase = 'discover';
             const submitted = await submitAdmittedPromptRequest({ prompt: REFINEMENT_PROMPT, source: 'prompt-bar' });
             unsubscribe();
 

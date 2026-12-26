@@ -5,7 +5,6 @@ import {
 } from '#/modules/Project/useCases';
 
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
-import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -99,81 +98,109 @@ function selectedOwners(items: unknown[], window: ReadWindow, found: Set<string>
     }
 }
 
-/** Tracks only complete admitted real query pages; the read grants no edit authority. */
-export function createMusicalReadPrerequisite(
-    authority: CreativeRequestAuthority,
-    binding: ReturnType<typeof captureMusicalContentBinding>
-) {
-    if (authority.mode !== 'edit' || !authority.editDimensions.includes('midi-content')) {
-        return null;
-    }
-    if (
-        authority.targets.every((target) => target.objectType === 'track') &&
-        authority.creationSlots.some((slot) => slot.objectType === 'notes' || slot.objectType === 'clip')
-    ) {
-        return null;
-    }
-    if (authority.targets.length === 0 || authority.targets.some((target) => target.objectType === 'track')) {
-        throw new Error('Musical read target unavailable');
-    }
-    const clipIds = [...new Set(authority.targets.flatMap((target) => target.objectIds))];
-    const windows = resolveMusicalContentReadScope(binding, clipIds);
-    const captured = { binding, windows, authorityId: authority.authorityId };
-    let index = 0;
-    let cursor: string | undefined;
-    let offset = 0;
-    let total: number | undefined;
-    let found = new Set<string>();
-    return {
-        completed() {
-            if (index === windows.length && musicalContentBindingIsCurrent(binding)) {
-                return structuredClone(captured);
-            }
-            return undefined;
-        },
-        hint() {
-            const window = windows[index];
-            if (!window) {
+export type MusicalReadProof = {
+    binding: ReturnType<typeof captureMusicalContentBinding>;
+    windows: ReadWindow[];
+    authorityId?: string;
+};
+
+type ClipReadProgress = {
+    windows: ReadWindow[];
+    index: number;
+    cursor: string | undefined;
+    offset: number;
+    total: number | undefined;
+    found: Set<string>;
+};
+
+/**
+ * Passively tracks complete admitted `project.query({ type: 'musical-content', ... })` reads per
+ * clip without requiring an upfront creative-interpretation intake turn.
+ */
+export function createPassiveMusicalReadTracker(binding: ReturnType<typeof captureMusicalContentBinding>) {
+    const byClipId = new Map<string, ClipReadProgress>();
+    let attempted = false;
+
+    function getOrCreateClipProgress(clipId: string): ClipReadProgress | null {
+        const existing = byClipId.get(clipId);
+        if (existing !== undefined) {
+            return existing;
+        }
+        try {
+            const windows = resolveMusicalContentReadScope(binding, [clipId]);
+            if (windows.length === 0) {
                 return null;
             }
-            const hint: { clipId: string; startBeat: number; endBeat: number; cursor?: string } = {
-                clipId: window.clipId,
-                startBeat: window.startBeat,
-                endBeat: window.endBeat,
+            const progress: ClipReadProgress = {
+                windows,
+                index: 0,
+                cursor: undefined,
+                offset: 0,
+                total: undefined,
+                found: new Set<string>(),
             };
-            if (cursor) {
-                hint.cursor = cursor;
+            byClipId.set(clipId, progress);
+            return progress;
+        } catch {
+            return null;
+        }
+    }
+
+    return {
+        isStale(): boolean {
+            return attempted && !musicalContentBindingIsCurrent(binding);
+        },
+        completed(): MusicalReadProof | undefined {
+            if (!musicalContentBindingIsCurrent(binding)) {
+                return undefined;
             }
-            return hint;
+            const completedWindows: ReadWindow[] = [];
+            for (const progress of byClipId.values()) {
+                if (progress.index === progress.windows.length) {
+                    completedWindows.push(...progress.windows);
+                }
+            }
+            if (completedWindows.length === 0) {
+                return undefined;
+            }
+            return structuredClone({ binding, windows: completedWindows });
         },
-        current() {
-            return musicalContentBindingIsCurrent(binding);
-        },
-        admit(call: ToolCallResult, raw: ApplicationToolReceipt, admitted: ApplicationToolReceipt) {
-            const window = windows[index];
-            if (!window || !matchesReadCall(call, window, cursor)) {
+        admit(call: ToolCallResult, raw: ApplicationToolReceipt, admitted: ApplicationToolReceipt): void {
+            if (call.name !== 'project.query' || call.arguments.type !== 'musical-content') {
                 return;
             }
-            const page = admittedPage(raw, admitted, { offset, total });
+            attempted = true;
+            if (!record(call.arguments.filters) || typeof call.arguments.filters.stableId !== 'string') {
+                return;
+            }
+            const progress = getOrCreateClipProgress(call.arguments.filters.stableId);
+            if (progress === null) {
+                return;
+            }
+            const window = progress.windows[progress.index];
+            if (!window || !matchesReadCall(call, window, progress.cursor)) {
+                return;
+            }
+            const page = admittedPage(raw, admitted, { offset: progress.offset, total: progress.total });
             if (page === null) {
                 return;
             }
             const { items, next } = page;
-            total = page.total;
-            selectedOwners(items, window, found);
-            offset += items.length;
+            progress.total = page.total;
+            selectedOwners(items, window, progress.found);
+            progress.offset += items.length;
             if (next !== null) {
-                cursor = next;
+                progress.cursor = next;
                 return;
             }
-            if (found.size !== window.owners.length) {
+            if (progress.found.size !== window.owners.length) {
                 return;
             }
-            index++;
-            cursor = undefined;
-            offset = 0;
-            total = undefined;
-            found = new Set<string>();
+            progress.index += 1;
+            progress.cursor = undefined;
+            progress.offset = 0;
+            progress.total = undefined;
+            progress.found = new Set<string>();
         },
     };
 }

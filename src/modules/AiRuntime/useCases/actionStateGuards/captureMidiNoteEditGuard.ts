@@ -110,7 +110,7 @@ export function captureMidiNoteEditGuard(input: Authority): EditMidiNotesPayload
     const { editWindow, protectedWindows } = bounds;
     const { allowedNoteIds, notes, selectionToken } = selection;
     const protectedByRequest = new Set(
-        authority.prohibitions.flatMap((restriction) =>
+        (authority?.prohibitions ?? []).flatMap((restriction) =>
             restriction.kind === 'protect-object' ? [restriction.objectId] : []
         )
     );
@@ -118,8 +118,10 @@ export function captureMidiNoteEditGuard(input: Authority): EditMidiNotesPayload
         .filter(({ id }) => !allowedNoteIds.has(id) || protectedByRequest.has(id))
         .map(({ id }) => id);
     const budget =
-        authority.creationSlots.find((slot) => slot.objectType === 'notes' && slot.parentObjectId === clipId)?.budget ??
-        0;
+        authority === undefined
+            ? MIDI_NOTE_EDIT_MAX_OPERATIONS
+            : (authority.creationSlots.find((slot) => slot.objectType === 'notes' && slot.parentObjectId === clipId)
+                  ?.budget ?? 0);
     return {
         trackId,
         expectedNotes: structuredClone(notes),

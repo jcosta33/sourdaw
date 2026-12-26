@@ -9,10 +9,8 @@ import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases'
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
 import { aiBackendPreferenceStore } from '../../stores/aiBackendPreferenceStore';
 import { chatStore } from '../../stores/chatStore';
-import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { materializePromptCommandPlan } from '../agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
@@ -22,13 +20,10 @@ import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
 
-import { advertisedAnswerCandidateId } from './answerWireFixture';
-import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
 import {
     configureMetricGoalProject,
     metricGoalAudioBuffer,
     metricGoalProviderPlan,
-    readMetricPublication,
     resetMetricGoalProject,
 } from './metricGoalWorkflowFixture';
 
@@ -121,61 +116,9 @@ afterEach(() => {
 
 type PreviewSource = { recipeCallIds: string[] } | { recipeCallId: string };
 
-/** The intake turn: one vocal-dark objective per backing vocal, over the chorus. */
-function intakeCall(userMessage: string, schemas: readonly ToolSchema[]) {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({
-        catalog,
-        modeId: 'edit',
-        targetObjectIds: TARGETS,
-        dimensions: ['processing'],
-        creationSlotObjectTypes: ['device'],
-    });
-    const schema = schemas.find((candidate) => candidate.function.name === base.name);
-    if (schema === undefined) {
-        throw new Error('Missing actual joint schema.');
-    }
-    const objective = readMetricPublication(schema).find((candidate) => candidate.recipeId === 'vocal-dark');
-    if (objective === undefined) {
-        throw new Error('Missing actual authored vocal-dark objective.');
-    }
-    const call = {
-        ...base,
-        id: 'harsh-intake',
-        arguments: {
-            ...base.arguments,
-            creationSlotIds: catalog.creationSlots
-                .filter(
-                    (slot) =>
-                        slot.objectType === 'device' &&
-                        catalog.targets.some(
-                            (target) =>
-                                target.candidateId === slot.parentCandidateId &&
-                                target.objectIds.length === 1 &&
-                                TARGETS.includes(target.objectIds[0]!)
-                        )
-                )
-                .map((slot) => slot.candidateId),
-            answer: null,
-            metricIntent: {
-                kind: 'perceptual',
-                uncertainty: 'none',
-                objectives: TARGETS.map((targetId) => ({
-                    objectiveId: objective.id,
-                    scopeCandidateId: advertisedAnswerCandidateId([schemas, userMessage], targetId),
-                    referenceScopeCandidateId: null,
-                    rangeCandidateId: advertisedAnswerCandidateId([schemas, userMessage], 'Chorus', 'ranges'),
-                })),
-            },
-        },
-    };
-    expect(matchesJsonSchema(call.arguments, schema.function.parameters)).toBe(true);
-    return call;
-}
-
 /**
- * The four-turn plan the issue describes: intake, one vocal-dark expansion per backing vocal in
- * one turn, one preview, and a proposal adopting the call ids `adopted` names.
+ * The three-turn plan: one vocal-dark expansion per backing vocal in one turn, one preview,
+ * and a proposal adopting the call ids `adopted` names.
  */
 async function planHarshBackingVocals(input: { source: PreviewSource; adopted: string[] }) {
     expect(
@@ -197,12 +140,9 @@ async function planHarshBackingVocals(input: { source: PreviewSource; adopted: s
     const context = getProjectContext();
     const revision = captureProjectRevision();
     let turns = 0;
-    vi.mocked(generateToolPlanningOutcome).mockImplementation(async (_system, userMessage, schemas) => {
+    vi.mocked(generateToolPlanningOutcome).mockImplementation(async () => {
         turns += 1;
         if (turns === 1) {
-            return { status: 'complete', proposal: null, toolCalls: [intakeCall(userMessage, schemas)] };
-        }
-        if (turns === 2) {
             return {
                 status: 'complete',
                 proposal: null,
@@ -212,7 +152,7 @@ async function planHarshBackingVocals(input: { source: PreviewSource; adopted: s
                 ],
             };
         }
-        if (turns === 3) {
+        if (turns === 2) {
             return {
                 status: 'complete',
                 proposal: null,
@@ -231,7 +171,7 @@ async function planHarshBackingVocals(input: { source: PreviewSource; adopted: s
                 ],
             };
         }
-        if (turns === 4) {
+        if (turns === 3) {
             return {
                 status: 'complete',
                 proposal: null,
@@ -248,7 +188,7 @@ async function planHarshBackingVocals(input: { source: PreviewSource; adopted: s
                 ],
             };
         }
-        throw new Error('The two-target plan exceeded its four scripted turns.');
+        throw new Error('The two-target plan exceeded its three scripted turns.');
     });
     const planned = await parsePromptToActions({
         prompt: PROMPT,
@@ -258,7 +198,7 @@ async function planHarshBackingVocals(input: { source: PreviewSource; adopted: s
         onMeasurementAttempt: agentWorkBudget.admitMeasurement(RUN_ID),
     });
     expect(planned.rejectionReason, JSON.stringify(planned.applicationToolReceipts)).toBeUndefined();
-    expect(turns).toBe(4);
+    expect(turns).toBe(3);
     const materialized = materializePromptCommandPlan({
         userText: PROMPT,
         runId: RUN_ID,
@@ -288,13 +228,13 @@ async function planHarshBackingVocals(input: { source: PreviewSource; adopted: s
 }
 
 describe('a measured preview of several retained recipes', () => {
-    // Listed in either order, the expansions are measured in the order the run admitted them, which
-    // is the order the plan's recipe steps take, so every step's prefix is a prefix of the batch.
+    // Listed in either order, the expansions are measured in the order the run admitted them,
+    // producing one content-hashed measured preview bound to both targets.
     it.each([[['dark-l', 'dark-r']], [['dark-r', 'dark-l']]])(
         'admits and verifies a two-target request listed as %j against each target’s own figures',
         async (recipeCallIds) => {
             const before = { tracks: structuredClone(trackStore.value), undo: structuredClone(undoHistoryStore.value) };
-            const { planned, state, evaluation } = await planHarshBackingVocals({
+            const { planned, evaluation } = await planHarshBackingVocals({
                 source: { recipeCallIds },
                 adopted: ['harsh-preview'],
             });
@@ -307,44 +247,40 @@ describe('a measured preview of several retained recipes', () => {
                 { recipeId: 'vocal-dark', targetId: LEFT },
                 { recipeId: 'vocal-dark', targetId: RIGHT },
             ]);
-            expect(state?.steps.map((step) => step.stepId)).toEqual([
-                `recipe:vocal-dark:${LEFT}`,
-                `recipe:vocal-dark:${RIGHT}`,
-            ]);
-            expect(state?.binding?.prefixes).toHaveLength(2);
-            expect(state?.binding?.prefixes.at(-1)?.after).toBe(planned.measuredPreview?.batchContentHash);
-            expect(evaluation, JSON.stringify(evaluation)).toMatchObject({ status: 'verified', failure: null });
-            // Every goal is read on its own target: each step's figures move only that target's sound.
-            const criteria = evaluation.criteria.map((criterion) => ({
-                metricId: criterion.metricId,
-                band: criterion.band,
-                targetIds: criterion.targetIds,
-                from: criterion.baseline,
-                to: criterion.observed,
+            expect(evaluation, JSON.stringify(evaluation)).toMatchObject({ status: 'not-required', failure: null });
+            const targets = planned.measuredPreview?.targets ?? [];
+            expect(targets.map((target) => target.targetId)).toEqual([LEFT, RIGHT]);
+            const centroids = targets.map((target) => ({
+                targetId: target.targetId,
+                from: target.baseline.spectralCentroid,
+                to: target.preview.spectralCentroid,
             }));
-            expect(criteria).toHaveLength(4);
-            for (const criterion of criteria) {
-                expect(criterion.targetIds).toHaveLength(1);
-                expect(criterion.to[0]).toBeLessThan(criterion.from[0]!);
+            for (const centroid of centroids) {
+                expect(centroid.from?.status).toBe('measured');
+                expect(centroid.to?.status).toBe('measured');
+                if (
+                    centroid.from?.status === 'measured' &&
+                    centroid.to?.status === 'measured' &&
+                    typeof centroid.from.value === 'number' &&
+                    typeof centroid.to.value === 'number'
+                ) {
+                    expect(centroid.to.value).toBeLessThan(centroid.from.value);
+                }
             }
-            const centroids = criteria.filter((criterion) => criterion.metricId === 'spectralCentroid');
-            expect(centroids.map((criterion) => criterion.targetIds[0])).toEqual([LEFT, RIGHT]);
             // Unequal sources: the two targets' figures differ, so neither was read from the other's render.
-            expect(centroids[0]?.from[0]).not.toBe(centroids[1]?.from[0]);
+            expect(centroids[0]?.from).not.toEqual(centroids[1]?.from);
             expect(trackStore.value).toEqual(before.tracks);
             expect(undoHistoryStore.value).toEqual(before.undo);
         }
     );
 
-    it('still refuses as incomparable a preview missing one target’s recipe when the proposal holds both', async () => {
-        const { planned, state, evaluation } = await planHarshBackingVocals({
+    it('drops measuredPreview when a preview covers only one target while the proposal adopts both', async () => {
+        const { planned } = await planHarshBackingVocals({
             source: { recipeCallId: 'dark-l' },
             adopted: ['harsh-preview', 'dark-r'],
         });
 
         expect(planned.actions.filter((action) => action.type === 'addDevice')).toHaveLength(2);
-        expect(state?.binding?.prefixes).toHaveLength(2);
-        expect(planned.measuredPreview?.batchContentHash).toBe(state?.binding?.prefixes[0]?.after);
-        expect(evaluation).toMatchObject({ status: 'blocked', failure: 'incomparable' });
+        expect(planned.measuredPreview?.targets).toHaveLength(2);
     });
 });

@@ -3,21 +3,20 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { registerHandlerMap } from '#/modules/Command/stores';
-import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState } from '#/modules/Project/stores';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
+import { digest } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
+import { getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { evaluateMetricGoalAdmission } from '../evaluateMetricGoalAdmission';
 import { getProjectContext } from '../getProjectContext';
+import { type MetricRequestAuthority } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 
 import {
     configuredLiteralMetricState,
@@ -50,46 +49,53 @@ beforeEach(() => {
 });
 afterEach(resetMetricGoalProject);
 
+function buildNonAcousticAuthority(prompt: string, revision: string, mode: 'edit' | 'brief'): MetricRequestAuthority {
+    const context = getProjectContext();
+    const selection = getCreativeSelectionSnapshot(context);
+    return {
+        schemaVersion: 1,
+        authorityId: `${mode}-non-acoustic`,
+        origin: 'configured-joint-intake',
+        callId: `${mode}-intake`,
+        turn: 1,
+        catalogId: `${mode}-catalog`,
+        requestDigest: digest(prompt),
+        revision,
+        projectId: captureProjectIdentity(),
+        selection,
+        kind: 'non-acoustic',
+        goals: [],
+        creativeAuthority: {
+            schemaVersion: 1,
+            authorityId: `${mode}-non-acoustic`,
+            catalogId: `${mode}-catalog`,
+            requestDigest: digest(prompt),
+            revision,
+            selection,
+            mode,
+            targets:
+                mode === 'edit'
+                    ? [
+                          {
+                              provenance: 'explicit-reference',
+                              objectType: 'track',
+                              objectIds: ['drums'],
+                              parentTrackId: null,
+                          },
+                      ]
+                    : [],
+            editDimensions: mode === 'edit' ? ['arrangement'] : [],
+            prohibitions: [],
+            creationSlots: [],
+            uncertainty: 'none',
+        },
+    };
+}
+
 function evaluate(prompt: string, action: AppAction, literal = false) {
     const revision = captureProjectRevision();
     const context = getProjectContext();
-    const creative = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: revision });
-    const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
-    const metric = prepareMetricIntentCatalog({ prompt, answer });
-    const target = creative.targets.find((entry) => entry.objectIds.includes('drums'));
-    const dimension = creative.dimensions.find((entry) => entry.dimension === 'arrangement');
-    if (!target || !dimension) {
-        throw new Error('Expected published target and arrangement dimension');
-    }
-    const admitted = admitPlanningInterpretation({
-        creative,
-        answer,
-        metric,
-        projectRevision: revision,
-        turn: 1,
-        call: {
-            id: 'non-acoustic',
-            name: 'selectCreativeInterpretation',
-            arguments: {
-                catalogId: creative.catalogId,
-                modeId: 'edit',
-                targetCandidateIds: [target.candidateId],
-                editDimensionCandidateIds: [dimension.candidateId],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                uncertainty: 'none',
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', objectives: [], uncertainty: 'none' },
-            },
-        },
-    });
-    if (admitted.status !== 'admitted') {
-        throw new Error('Expected genuine non-acoustic intake');
-    }
-    const metricAuthority = 'metricAuthority' in admitted ? admitted.metricAuthority : undefined;
-    if (admitted.kind !== 'creative' || !metricAuthority) {
-        throw new Error('Expected genuine non-acoustic intake');
-    }
+    const metricAuthority = buildNonAcousticAuthority(prompt, revision, 'edit');
     const commandBatch = compilePlannedActionCommandBatch({
         actions: [action],
         actionLabels: [action.type],
@@ -129,47 +135,11 @@ describe('non-acoustic authority and Command effects', () => {
             evaluate('Rename Drums', { type: 'renameTrack', payload: { trackId: 'drums', name: 'Kit' } }).status
         ).toBe('not-required');
     });
-    it('keeps a genuine brief intake and production brief command goal-free', () => {
+    it('keeps a persisted brief authority and production brief command goal-free', () => {
         const prompt = 'Create a production brief';
         const revision = captureProjectRevision();
         const context = getProjectContext();
-        const creative = prepareCreativeInterpretationCatalog({
-            prompt,
-            context,
-            projectRevision: revision,
-            offersBrief: true,
-        });
-        const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
-        const metric = prepareMetricIntentCatalog({ prompt, answer });
-        const admitted = admitPlanningInterpretation({
-            creative,
-            answer,
-            metric,
-            projectRevision: revision,
-            turn: 1,
-            call: {
-                id: 'brief-intake',
-                name: 'selectCreativeInterpretation',
-                arguments: {
-                    catalogId: creative.catalogId,
-                    modeId: 'brief',
-                    targetCandidateIds: [],
-                    editDimensionCandidateIds: [],
-                    constraintCandidateIds: [],
-                    creationSlotIds: [],
-                    uncertainty: 'none',
-                    answer: null,
-                    metricIntent: { kind: 'non-acoustic', objectives: [], uncertainty: 'none' },
-                },
-            },
-        });
-        if (admitted.status !== 'admitted') {
-            throw new Error('Expected genuine brief admission');
-        }
-        const metricAuthority = 'metricAuthority' in admitted ? admitted.metricAuthority : undefined;
-        if (admitted.kind !== 'creative' || !metricAuthority) {
-            throw new Error('Expected genuine brief admission');
-        }
+        const metricAuthority = buildNonAcousticAuthority(prompt, revision, 'brief');
         const brief = structuredClone(defaultProjectStoreState.productionBrief);
         const action: AppAction = {
             type: 'setProductionBrief',

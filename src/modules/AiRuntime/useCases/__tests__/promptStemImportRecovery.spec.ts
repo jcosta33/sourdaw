@@ -39,7 +39,6 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getProjectContext } from '../getProjectContext';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 
@@ -49,7 +48,6 @@ import {
     getApplicationToolReceipts,
     isRecord,
 } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 registerDeviceEnginePorts();
@@ -270,11 +268,8 @@ function getStemImportCapability(userMessage: string) {
     return capabilities.stemImportCapability;
 }
 
-function stemImportProviderTurn(systemPrompt: string, userMessage: string) {
+function stemImportProviderTurn(_systemPrompt: string, userMessage: string) {
     const receipts = userMessage.includes('application-tool-loop') ? getApplicationToolReceipts(userMessage) : [];
-    if (!receipts.some((receipt) => isRecord(receipt) && receipt.toolName === 'selectCreativeInterpretation')) {
-        return literalMetricIntakeTurn(userMessage, systemPrompt);
-    }
     const selection = withWorkflowCapabilitySelection('stem-import-starting-mix', []);
     const capability = getStemImportCapability(userMessage);
     if (capability === undefined) {
@@ -373,9 +368,6 @@ async function submitPreparedStemImport() {
             assetHash: durableBindings[1]!.expectedHash,
             assetLeaseId: durableBindings[1]!.leaseId,
         },
-    ]);
-    expect(metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState)?.authorities).toMatchObject([
-        { kind: 'literal' },
     ]);
     expect(getCrdtDoc<Record<string, unknown>>('owned')).not.toHaveProperty('stemImport');
     expect(mocks.importStemSetExecute).not.toHaveBeenCalled();

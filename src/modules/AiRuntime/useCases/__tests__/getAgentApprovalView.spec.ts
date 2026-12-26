@@ -332,22 +332,17 @@ describe('getAgentApprovalView', () => {
         });
     });
 
-    // A matching legacy batch has no positive whole-request intent; freshness alone cannot approve it.
-    it('reports a matching legacy proposal as current but unverified and requires resubmission', () => {
+    it('reports a matching proposal without metric goals as current and confirmable', () => {
         propose('confirmation-current');
 
         const view = getAgentApprovalView({ confirmationId: 'confirmation-current' });
 
         expect(view?.freshness).toEqual({ status: 'current', currentRevision: REVISION });
-        expect(view?.canConfirm).toBe(false);
+        expect(view?.canConfirm).toBe(true);
         expect(view?.metricGoals).toMatchObject({
-            status: 'blocked',
-            failure: 'missing',
-            reason: 'The whole request has no positive metric intent admission. The plan remains unverified.',
-        });
-        expect(view?.rePreview).toEqual({
-            available: false,
-            reason: 'Submit the request again to establish its whole-request intent.',
+            status: 'not-required',
+            failure: null,
+            reason: null,
         });
         expect(mocks.validateApproval).toHaveBeenCalledWith(
             expect.objectContaining({ currentRevision: REVISION, approval: expect.objectContaining(AGENT_APPROVAL) })
@@ -372,8 +367,8 @@ describe('getAgentApprovalView', () => {
             currentRevision: 'revision-moved',
         });
         expect(view?.rePreview).toEqual({
-            available: false,
-            reason: 'Submit the request again to establish its whole-request intent.',
+            available: true,
+            reason: null,
         });
     });
 
@@ -394,8 +389,8 @@ describe('getAgentApprovalView', () => {
             currentRevision: REVISION,
         });
         expect(view?.rePreview).toEqual({
-            available: false,
-            reason: 'Submit the request again to establish its whole-request intent.',
+            available: true,
+            reason: null,
         });
     });
 

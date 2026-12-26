@@ -1,46 +1,72 @@
 import {
+    ANSWER_RESPOND_MAX_CHARACTERS,
     createAnswerRespondParameters,
-    type AnswerMetricReference,
     type AnswerRespondArguments,
-    type AnswerStatement,
 } from '../models/AnswerRespond';
 import { matchesJsonSchema } from '../validators/matchesJsonSchema';
 
-function isAnswerDocument<MetricId extends string>(
-    args: Readonly<Record<string, unknown>>,
-    metricIds: readonly MetricId[]
-): args is AnswerRespondArguments<MetricId> {
-    return matchesJsonSchema(args, createAnswerRespondParameters(metricIds));
+function normalizeOptionalNulls(args: Readonly<Record<string, unknown>>): Record<string, unknown> {
+    return Object.fromEntries(
+        Object.entries(args).filter(
+            ([key, value]) => !(value === null && (key === 'receiptIds' || key === 'suggestion'))
+        )
+    );
 }
 
-function hasCompatibleBand<MetricId extends string>(reference: AnswerMetricReference<MetricId>): boolean {
-    return reference.band === undefined || reference.metricId === 'frequencyBandEnergy';
+function isAnswerRespondDocument(args: Readonly<Record<string, unknown>>): args is AnswerRespondArguments {
+    return matchesJsonSchema(args, createAnswerRespondParameters());
 }
 
-function hasCompatibleReferences<MetricId extends string>(statement: AnswerStatement<MetricId>): boolean {
-    switch (statement.kind) {
-        case 'metric':
-            return hasCompatibleBand(statement.reference);
-        case 'difference':
-            return hasCompatibleBand(statement.left) && hasCompatibleBand(statement.right);
-        case 'ranking':
-            return statement.references.every(hasCompatibleBand);
-        default:
-            return true;
+/** Validates the `answer.respond` tool arguments, normalizing strict-wire optional nulls. */
+export function parseAnswerRespond(
+    args: Readonly<Record<string, unknown>>
+): { status: 'accepted'; answer: AnswerRespondArguments } | { status: 'rejected'; reason: string } {
+    const normalized = normalizeOptionalNulls(args);
+    if (!isAnswerRespondDocument(normalized)) {
+        return {
+            status: 'rejected',
+            reason: 'Provider answer must provide a non-empty bounded answer string with optional valid receiptIds and suggestion.',
+        };
     }
-}
 
-/** No provider-authored prose, value, unit, winner or arbitrary receipt pointer is admitted. */
-export function parseAnswerRespond<MetricId extends string>(
-    args: Readonly<Record<string, unknown>>,
-    metricIds: readonly MetricId[]
-): { status: 'accepted'; answer: AnswerRespondArguments<MetricId> } | { status: 'rejected'; reason: string } {
-    if (
-        !isAnswerDocument(args, metricIds) ||
-        args.intakeCallId.trim().length === 0 ||
-        !args.statements.every(hasCompatibleReferences)
-    ) {
-        return { status: 'rejected', reason: 'Provider answer must be a bounded closed factual document.' };
+    const trimmedAnswer = normalized.answer.trim();
+    if (trimmedAnswer.length === 0 || trimmedAnswer.length > ANSWER_RESPOND_MAX_CHARACTERS) {
+        return {
+            status: 'rejected',
+            reason: 'Provider answer text must be non-empty and within the character limit.',
+        };
     }
-    return { status: 'accepted', answer: structuredClone(args) };
+
+    if (normalized.receiptIds !== undefined) {
+        const trimmedIds = normalized.receiptIds.map((id) => id.trim());
+        if (trimmedIds.some((id) => id.length === 0) || new Set(trimmedIds).size !== trimmedIds.length) {
+            return {
+                status: 'rejected',
+                reason: 'Provider answer receiptIds must be unique non-empty call identifiers.',
+            };
+        }
+    }
+
+    if (normalized.suggestion !== undefined) {
+        const { callId, recipeId, targetId } = normalized.suggestion;
+        if (callId.trim().length === 0 || recipeId.trim().length === 0 || targetId.trim().length === 0) {
+            return {
+                status: 'rejected',
+                reason: 'Provider answer suggestion requires non-empty callId, recipeId, and targetId.',
+            };
+        }
+    }
+
+    const answer: AnswerRespondArguments = { answer: trimmedAnswer };
+    if (normalized.receiptIds !== undefined) {
+        answer.receiptIds = normalized.receiptIds.map((id) => id.trim());
+    }
+    if (normalized.suggestion !== undefined) {
+        answer.suggestion = {
+            callId: normalized.suggestion.callId.trim(),
+            recipeId: normalized.suggestion.recipeId.trim(),
+            targetId: normalized.suggestion.targetId.trim(),
+        };
+    }
+    return { status: 'accepted', answer };
 }

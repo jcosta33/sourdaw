@@ -1,8 +1,3 @@
-import {
-    ANSWER_INTERPRETATION_TOOL_NAME,
-    createAnswerInterpretationToolSchema,
-} from '../../models/AnswerInterpretation';
-import { createCreativeInterpretationToolSchema } from '../../models/CreativeInterpretation';
 import { type IntentResult } from '../../models/IntentResult';
 import { READONLY_ANSWER_TERMINAL_NAMES } from '../../models/PlanningProfile';
 import { WORKFLOW_ACTION_TOOL_NAMES, WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
@@ -23,13 +18,8 @@ import { executeReferenceMeasurement } from '../executeReferenceMeasurement';
 import { executeTransientOnsetRead } from '../executeTransientOnsetRead';
 import { getPlanningProviderToolSchemas } from '../getPlanningProviderToolSchemas';
 import { isBriefWritingRequest } from '../isBriefWritingRequest';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
-import { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
 import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
-import { projectPlanningProviderToolSchemas, type PlanningAnswerPhase } from '../projectPlanningProviderToolSchemas';
-import { selectRecipeObjectiveDetail } from '../selectRecipeObjectiveDetail';
+import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderToolSchemas';
 import { getArticulationTransferPromptScope } from '../workflowScopes/getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from '../workflowScopes/getBackingVocalPlatePromptScope';
 import { getBassProcessingCopyPromptScope } from '../workflowScopes/getBassProcessingCopyPromptScope';
@@ -51,11 +41,6 @@ type ToolLoopInput = Parameters<typeof import('../applicationOwnedToolLoop').run
 type ToolLoopMeasurement = NonNullable<ToolLoopInput['measurement']>;
 type MeasurementCall = Parameters<ToolLoopMeasurement['execute']>[0];
 type MeasurementCallContext = Parameters<ToolLoopMeasurement['execute']>[1];
-type OfferedWorkflow = NonNullable<ToolLoopInput['offeredMusicalWorkflows']>[number];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function requestedCapability<TCapability>(
     scope: { status: string; capability?: TCapability } | null
@@ -104,29 +89,17 @@ function preparePromptScopes(input: PromptPlanningInput, readonly: boolean) {
     const syncopatedArpeggioScope = readScopeUnlessReadonly(readonly, () =>
         getSyncopatedArpeggioPromptScope(input.context, input.projectRevision)
     );
-    const articulationTransferCapability = requestedCapability(articulationTransferScope);
-    const drumRoutingCapability = requestedCapability(drumRoutingScope);
-    const drumRenderComparisonCapability = requestedCapability(drumRenderComparisonScope);
-    const drumPreviewBranchesCapability = requestedCapability(drumPreviewBranchesScope);
-    const midiOverlapTransformCapability = requestedCapability(midiOverlapTransformScope);
-    const backingVocalPlateCapability = requestedCapability(backingVocalPlateScope);
-    const bassProcessingCopyCapability = requestedCapability(bassProcessingCopyScope);
-    const sidechainRoutingCapability = requestedCapability(sidechainRoutingScope);
-    const sharedVocalFxBusesCapability = requestedCapability(sharedVocalFxBusesScope);
-    const syncopatedArpeggioCapability = requestedCapability(syncopatedArpeggioScope);
-    const workflowMetricScopes = prepareWorkflowMetricScopes({ sidechain: sidechainRoutingScope });
     return {
-        articulationTransferCapability,
-        drumRoutingCapability,
-        drumRenderComparisonCapability,
-        drumPreviewBranchesCapability,
-        midiOverlapTransformCapability,
-        backingVocalPlateCapability,
-        bassProcessingCopyCapability,
-        sidechainRoutingCapability,
-        sharedVocalFxBusesCapability,
-        syncopatedArpeggioCapability,
-        workflowMetricScopes,
+        articulationTransferCapability: requestedCapability(articulationTransferScope),
+        drumRoutingCapability: requestedCapability(drumRoutingScope),
+        drumRenderComparisonCapability: requestedCapability(drumRenderComparisonScope),
+        drumPreviewBranchesCapability: requestedCapability(drumPreviewBranchesScope),
+        midiOverlapTransformCapability: requestedCapability(midiOverlapTransformScope),
+        backingVocalPlateCapability: requestedCapability(backingVocalPlateScope),
+        bassProcessingCopyCapability: requestedCapability(bassProcessingCopyScope),
+        sidechainRoutingCapability: requestedCapability(sidechainRoutingScope),
+        sharedVocalFxBusesCapability: requestedCapability(sharedVocalFxBusesScope),
+        syncopatedArpeggioCapability: requestedCapability(syncopatedArpeggioScope),
     };
 }
 
@@ -139,55 +112,26 @@ function preparePromptCatalogs(input: PromptPlanningInput, readonly: boolean) {
             projectRevision: input.projectRevision,
             chatHandOff: input.chatHandOff === true,
         });
-    let creativeCatalog: ReturnType<typeof prepareCreativeInterpretationCatalog> | undefined;
-    if (!readonly) {
-        creativeCatalog = prepareCreativeInterpretationCatalog({
-            prompt: input.prompt,
-            context: input.context,
-            projectRevision: input.projectRevision ?? '',
-            offersBrief,
-        });
-    }
-    const answerCatalog = prepareAnswerInterpretationCatalog({
-        prompt: input.prompt,
-        context: input.context,
-        projectRevision: input.projectRevision ?? '',
-    });
-    const providerToolSchemas = [];
-    if (readonly) {
-        providerToolSchemas.push(createAnswerInterpretationToolSchema(answerCatalog));
-    }
-    if (readonly) {
-        providerToolSchemas.push(...getPlanningProviderToolSchemas(input.profile));
-    } else {
-        providerToolSchemas.push(...getPlanningProviderToolSchemas(undefined, { offersBrief }));
-    }
-    if (creativeCatalog !== undefined) {
-        providerToolSchemas.push(createCreativeInterpretationToolSchema(creativeCatalog));
-    }
-    let terminalToolNames: ReadonlySet<string>;
-    if (readonly) {
-        terminalToolNames = READONLY_ANSWER_TERMINAL_NAMES;
-    } else {
-        terminalToolNames = new Set([
-            WORKFLOW_CAPABILITY_TOOL_NAME,
-            COMMAND_BATCH_PROPOSAL_TOOL_NAME,
-            COMMAND_BATCH_DECLINE_TOOL_NAME,
-            ANSWER_RESPOND_TOOL_NAME,
-            RENDER_REQUEST_TOOL_NAME,
-            ANALYSIS_REQUEST_TOOL_NAME,
-            ...WORKFLOW_ACTION_TOOL_NAMES,
-        ]);
-    }
-    return { offersBrief, creativeCatalog, answerCatalog, providerToolSchemas, terminalToolNames };
+    const providerToolSchemas = readonly
+        ? projectPlanningProviderToolSchemas(getPlanningProviderToolSchemas(input.profile), input.profile)
+        : [...getPlanningProviderToolSchemas(undefined, { offersBrief })];
+    const terminalToolNames: ReadonlySet<string> = readonly
+        ? READONLY_ANSWER_TERMINAL_NAMES
+        : new Set([
+              WORKFLOW_CAPABILITY_TOOL_NAME,
+              COMMAND_BATCH_PROPOSAL_TOOL_NAME,
+              COMMAND_BATCH_DECLINE_TOOL_NAME,
+              ANSWER_RESPOND_TOOL_NAME,
+              RENDER_REQUEST_TOOL_NAME,
+              ANALYSIS_REQUEST_TOOL_NAME,
+              ...WORKFLOW_ACTION_TOOL_NAMES,
+          ]);
+    return { offersBrief, providerToolSchemas, terminalToolNames };
 }
 
-function createPlanningSystemPromptGetter(
-    input: PromptPlanningInput,
-    readonly: boolean
-): (phase?: PlanningAnswerPhase) => string {
-    return (phase: PlanningAnswerPhase = 'planning') => {
-        const systemPrompt = buildPlanningSystemPrompt(input.profile, phase);
+function createPlanningSystemPromptGetter(input: PromptPlanningInput, readonly: boolean): () => string {
+    return () => {
+        const systemPrompt = buildPlanningSystemPrompt(input.profile);
         if (!readonly && input.streamIdentity) {
             const resume = agentRunLifecycle.get(input.streamIdentity.runId)?.resume ?? null;
             if (resume !== null) {
@@ -198,62 +142,41 @@ function createPlanningSystemPromptGetter(
     };
 }
 
-function readAgentPlanningRun(
-    input: PromptPlanningInput,
-    readonly: boolean,
-    phase: PlanningAnswerPhase
-): {
-    agentRun: ReturnType<typeof agentRunLifecycle.get>;
-    run: Parameters<typeof buildAgentContext>[0]['run'];
-} {
-    const agentRun = input.streamIdentity ? agentRunLifecycle.get(input.streamIdentity.runId) : null;
-    let run: Parameters<typeof buildAgentContext>[0]['run'];
-    if (agentRun && !readonly && phase === 'planning') {
-        run = { grants: agentRun.grants, budgets: agentRun.budgets };
-    }
-    return { agentRun, run };
-}
-
 function createPlanningContextBuilder(state: {
     input: PromptPlanningInput;
     readonly: boolean;
     scopes: ReturnType<typeof preparePromptScopes>;
     providerToolSchemas: ReturnType<typeof preparePromptCatalogs>['providerToolSchemas'];
-    getPlanningSystemPrompt: (phase?: PlanningAnswerPhase) => string;
-}): (receiptContext: string | null, phase?: PlanningAnswerPhase) => ReturnType<typeof buildAgentContext> {
+    getPlanningSystemPrompt: () => string;
+}): (receiptContext: string | null) => ReturnType<typeof buildAgentContext> {
     const { input, readonly, scopes, providerToolSchemas, getPlanningSystemPrompt } = state;
-    return (receiptContext: string | null, phase: PlanningAnswerPhase = 'planning') => {
-        const { agentRun, run } = readAgentPlanningRun(input, readonly, phase);
+    return (receiptContext: string | null) => {
+        const agentRun = input.streamIdentity ? agentRunLifecycle.get(input.streamIdentity.runId) : null;
+        const run = agentRun && !readonly ? { grants: agentRun.grants, budgets: agentRun.budgets } : undefined;
         const receipts: Parameters<typeof buildAgentContext>[0]['receipts'] =
             receiptContext === null ? [] : [{ id: 'application-tool-loop', summary: receiptContext }];
         const capabilitySchemas: Parameters<typeof buildAgentContext>[0]['capabilitySchemas'] =
-            projectPlanningProviderToolSchemas(providerToolSchemas, phase, input.profile).map((schema) => ({
+            projectPlanningProviderToolSchemas(providerToolSchemas, input.profile).map((schema) => ({
                 name: schema.function.name,
                 schemaVersion: 1,
             }));
-        if (phase === 'intake' && !readonly) {
-            capabilitySchemas.push({ name: ANSWER_INTERPRETATION_TOOL_NAME, schemaVersion: 1 });
-        }
-        let capabilityData: Parameters<typeof buildAgentContext>[0]['capabilityData'];
-        if (!readonly && phase === 'planning') {
-            capabilityData = {
-                articulationTransferCapability: scopes.articulationTransferCapability,
-                backingVocalPlateCapability: scopes.backingVocalPlateCapability,
-                bassProcessingCopyCapability: scopes.bassProcessingCopyCapability,
-                drumRoutingCapability: scopes.drumRoutingCapability,
-                drumRenderComparisonCapability: scopes.drumRenderComparisonCapability,
-                drumPreviewBranchesCapability: scopes.drumPreviewBranchesCapability,
-                midiOverlapTransformCapability: scopes.midiOverlapTransformCapability,
-                sidechainRoutingCapability: scopes.sidechainRoutingCapability,
-                sharedVocalFxBusesCapability: scopes.sharedVocalFxBusesCapability,
-                stemImportCapability: input.stemImportScope?.capability,
-                syncopatedArpeggioCapability: scopes.syncopatedArpeggioCapability,
-            };
-        } else {
-            capabilityData = {};
-        }
+        const capabilityData: Parameters<typeof buildAgentContext>[0]['capabilityData'] = readonly
+            ? {}
+            : {
+                  articulationTransferCapability: scopes.articulationTransferCapability,
+                  backingVocalPlateCapability: scopes.backingVocalPlateCapability,
+                  bassProcessingCopyCapability: scopes.bassProcessingCopyCapability,
+                  drumRoutingCapability: scopes.drumRoutingCapability,
+                  drumRenderComparisonCapability: scopes.drumRenderComparisonCapability,
+                  drumPreviewBranchesCapability: scopes.drumPreviewBranchesCapability,
+                  midiOverlapTransformCapability: scopes.midiOverlapTransformCapability,
+                  sidechainRoutingCapability: scopes.sidechainRoutingCapability,
+                  sharedVocalFxBusesCapability: scopes.sharedVocalFxBusesCapability,
+                  stemImportCapability: input.stemImportScope?.capability,
+                  syncopatedArpeggioCapability: scopes.syncopatedArpeggioCapability,
+              };
         const builtContext = buildAgentContext({
-            fixedPolicy: getPlanningSystemPrompt(phase),
+            fixedPolicy: getPlanningSystemPrompt(),
             prompt: input.prompt,
             context: input.context,
             projectRevision: input.projectRevision,
@@ -293,62 +216,6 @@ function createReadonlyMeasurement(input: PromptPlanningInput, projectRevision: 
     };
 }
 
-function readMatchingNamedRanges(
-    metricAuthority: PromptPlanningAuthorities['metricAuthority'],
-    startBeat: number,
-    endBeat: number
-) {
-    return (
-        metricAuthority?.goals.flatMap((goal) => {
-            const range = goal.range;
-            if (
-                range === null ||
-                range.sectionId === null ||
-                range.startBeat !== startBeat ||
-                range.endBeat !== endBeat
-            ) {
-                return [];
-            }
-            return [range];
-        }) ?? []
-    );
-}
-
-function hasFrozenGroundedSection(
-    context: PromptPlanningInput['context'],
-    frozen: NonNullable<ReturnType<typeof readMatchingNamedRanges>[number]>
-): boolean {
-    return (
-        context.sections?.some(
-            (section) =>
-                section.id === frozen.sectionId &&
-                section.startBeat === frozen.startBeat &&
-                section.endBeat === frozen.endBeat
-        ) ?? false
-    );
-}
-
-function measurementCallForFrozenRange(
-    call: MeasurementCall,
-    context: PromptPlanningInput['context'],
-    metricAuthority: PromptPlanningAuthorities['metricAuthority']
-): MeasurementCall {
-    const range = call.arguments.range;
-    if (!isRecord(range) || typeof range.startBeat !== 'number' || typeof range.endBeat !== 'number') {
-        return call;
-    }
-    const namedRanges = readMatchingNamedRanges(metricAuthority, range.startBeat, range.endBeat);
-    const identities = [...new Set(namedRanges.map((entry) => entry.sectionId))];
-    const frozen = namedRanges[0];
-    if (identities.length === 1 && frozen !== undefined && hasFrozenGroundedSection(context, frozen)) {
-        return {
-            ...call,
-            arguments: { ...call.arguments, range: { sectionId: frozen.sectionId } },
-        };
-    }
-    return call;
-}
-
 async function executePromptMeasurement(input: {
     planningInput: PromptPlanningInput;
     projectRevision: string;
@@ -357,33 +224,9 @@ async function executePromptMeasurement(input: {
     callContext: MeasurementCallContext;
 }): Promise<Awaited<ReturnType<ToolLoopMeasurement['execute']>>> {
     const { planningInput, authorities, call, callContext, projectRevision } = input;
-    if (call.arguments.subject === 'preview' && authorities.metricAuthority === undefined) {
-        return {
-            commands: null,
-            measuredPreview: null,
-            receipt: {
-                schema: 'sourdaw.application-tool-receipt' as const,
-                schemaVersion: 1 as const,
-                callId: callContext.callId,
-                toolName: call.name,
-                turn: callContext.turn,
-                status: 'failure' as const,
-                revision: projectRevision,
-                data: null,
-                warnings: [],
-                summary: 'Positive whole-request metric intent is required before a preview.',
-                error: {
-                    code: 'metric-intent-required',
-                    safeMessage: 'Positive whole-request metric intent is required before a preview.',
-                    retryable: true,
-                },
-            },
-        };
-    }
-    const measurementCall = measurementCallForFrozenRange(call, planningInput.context, authorities.metricAuthority);
     if (call.name === ANALYSIS_COMPARE_REFERENCE_TOOL_NAME) {
         return executeReferenceMeasurement({
-            call: measurementCall,
+            call,
             callId: callContext.callId,
             turn: callContext.turn,
             projectRevision,
@@ -393,7 +236,7 @@ async function executePromptMeasurement(input: {
         });
     }
     return executeAnalysisMeasure({
-        call: measurementCall,
+        call,
         callId: callContext.callId,
         turn: callContext.turn,
         projectRevision,
@@ -417,8 +260,6 @@ function createPlanningMeasurement(
 ): ToolLoopMeasurement {
     return {
         toolName: ANALYSIS_MEASURE_TOOL_NAME,
-        // The reference comparison renders the project the same way, so it
-        // spends the same one measurement per turn.
         companionToolNames: [ANALYSIS_COMPARE_REFERENCE_TOOL_NAME],
         revision: projectRevision,
         execute: (call, callContext) =>
@@ -449,23 +290,6 @@ function createMeasurement(
     };
 }
 
-function prepareOfferedMusicalWorkflows(scopes: ReturnType<typeof preparePromptScopes>): OfferedWorkflow[] {
-    const offered: OfferedWorkflow[] = [];
-    if (scopes.articulationTransferCapability) {
-        offered.push('articulation-transfer');
-    }
-    if (scopes.midiOverlapTransformCapability) {
-        offered.push('midi-overlap-shortening');
-    }
-    if (scopes.syncopatedArpeggioCapability) {
-        offered.push('syncopated-arpeggio');
-    }
-    if (scopes.drumPreviewBranchesCapability) {
-        offered.push('drum-preview-branches');
-    }
-    return offered;
-}
-
 export function preparePromptPlanning(
     input: PromptPlanningInput
 ): { kind: 'result'; result: IntentResult } | { kind: 'prepared'; prepared: PreparedPromptPlanning } {
@@ -493,12 +317,9 @@ export function preparePromptPlanning(
             },
         };
     }
-    const metricCatalog = prepareMetricIntentCatalog({ prompt: input.prompt, answer: catalogs.answerCatalog });
-    const recipeObjectiveDetail = selectRecipeObjectiveDetail();
     const authorities: PromptPlanningAuthorities = {
         creativeAuthority: undefined,
         metricAuthority: undefined,
-        admittedWorkflow: undefined,
     };
     let transformSnapshot: ReturnType<typeof projectDeclarativeTransformSnapshot> | null = null;
     let transientRead: ReturnType<typeof executeTransientOnsetRead> | undefined;
@@ -511,7 +332,6 @@ export function preparePromptPlanning(
             admit: input.onMeasurementAttempt,
         });
     }
-    const offeredMusicalWorkflows = prepareOfferedMusicalWorkflows(scopes);
     return {
         kind: 'prepared',
         prepared: {
@@ -519,18 +339,12 @@ export function preparePromptPlanning(
             getPlanningSystemPrompt,
             buildPlanningContext,
             initialPlanningContext,
-            metricCatalog,
-            recipeObjectiveDetail,
-            workflowMetricScopes: scopes.workflowMetricScopes,
             offersBrief: catalogs.offersBrief,
-            creativeCatalog: catalogs.creativeCatalog,
-            answerCatalog: catalogs.answerCatalog,
             providerToolSchemas: catalogs.providerToolSchemas,
             terminalToolNames: catalogs.terminalToolNames,
             transformSnapshot,
             transientRead,
             createMeasurement: createMeasurement(input, readonly, authorities),
-            offeredMusicalWorkflows,
             authorities,
         },
     };

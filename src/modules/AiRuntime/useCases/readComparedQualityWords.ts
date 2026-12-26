@@ -1,4 +1,4 @@
-import { type AnswerInterpretationCatalog } from '../models/AnswerInterpretation';
+import { type ProjectContext } from '../models/ProjectContext';
 
 import { maskTrackReferences } from './maskTrackReferences';
 
@@ -31,7 +31,7 @@ function findQualityWord(text: string, words: readonly string[]): string | null 
  */
 export function readComparedQualityWords(
     prompt: string,
-    context: AnswerInterpretationCatalog['context']
+    context: ProjectContext
 ): ReadonlyMap<ComparedQuality, string> {
     const masked = maskTrackReferences(prompt, context, ' ').toLowerCase();
     const named = new Map<ComparedQuality, string>();

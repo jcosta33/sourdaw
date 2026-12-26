@@ -73,11 +73,6 @@
       "count": 1
     }
   },
-  "src/modules/AiRuntime/useCases/__tests__/creativeInterpretationCatalog.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 6
-    }
-  },
   "src/modules/AiRuntime/useCases/__tests__/planPromptActions.spec.ts": {
     "no-void": {
       "count": 1

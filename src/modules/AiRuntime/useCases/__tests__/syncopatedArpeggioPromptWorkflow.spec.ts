@@ -33,7 +33,6 @@ import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
@@ -50,8 +49,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { readCreativeInterpretationCatalog } from './highLevelIntentWorkflowFixture';
-import { nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 beforeEach(() => {
@@ -59,25 +56,6 @@ beforeEach(() => {
 });
 
 registerDeviceEnginePorts();
-
-function arpeggioIntake(userMessage: string, providerView: string | readonly ToolSchema[]) {
-    const catalog = readCreativeInterpretationCatalog(userMessage, providerView);
-    const clip = catalog.targets.find((target) => target.objectIds.includes('clip-chords'));
-    const notesSlot = catalog.creationSlots.find(
-        (slot) => slot.objectType === 'notes' && slot.parentCandidateId === clip?.candidateId
-    );
-    if (clip === undefined || notesSlot === undefined) {
-        throw new TypeError('Expected a published notes slot under the selected clip');
-    }
-    return nonAcousticMetricIntakeTurn({
-        modeId: 'edit',
-        targetObjectIds: ['clip-chords'],
-        dimensions: ['midi-content'],
-    })(userMessage, providerView).map((call) => ({
-        ...call,
-        arguments: { ...call.arguments, creationSlotIds: [notesSlot.candidateId] },
-    }));
-}
 
 const PROMPT = 'Add a syncopated arpeggio while preserving voicing and harmonic rhythm.';
 const PARAPHRASE =
@@ -270,7 +248,7 @@ function assertDiscoveredCommandSchema(receipts: readonly unknown[]): void {
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -365,13 +343,9 @@ function toolCallsResponse(calls: readonly ProviderCall[]): Response {
 
 function createWebLlmResponder(transformPlan: (plan: ProviderCall[]) => ProviderCall[] = (plan) => plan) {
     let turn = 0;
-    return (systemPrompt: string, userMessage: string) => {
+    return (_systemPrompt: string, userMessage: string) => {
         if (turn === 0) {
             turn = 1;
-            return Promise.resolve(JSON.stringify(arpeggioIntake(userMessage, systemPrompt)));
-        }
-        if (turn === 1) {
-            turn = 2;
             return Promise.resolve(
                 JSON.stringify([
                     { name: 'agent.catalog.discover', arguments: { category: 'command', names: ['arpeggiate'] } },
@@ -399,11 +373,6 @@ function createHostedResponder(
         }
         if (turn === 0) {
             turn = 1;
-            const request = JSON.parse(init.body) as { tools: ToolSchema[] };
-            return Promise.resolve(toolCallsResponse(arpeggioIntake(getHostedUserMessage(init.body), request.tools)));
-        }
-        if (turn === 1) {
-            turn = 2;
             return Promise.resolve(
                 toolCallsResponse([
                     { name: 'agent.catalog.discover', arguments: { category: 'command', names: ['arpeggiate'] } },
