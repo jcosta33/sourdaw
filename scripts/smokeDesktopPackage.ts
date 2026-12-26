@@ -208,10 +208,10 @@ export async function withPackageScratch(format: Format, scratch: string, work: 
         const installed = installedPackageDirectory(scratch);
         try {
             await rmdir(installed);
-        } catch (cause) {
-            if (!(cause instanceof Error && 'code' in cause && cause.code === 'ENOENT')) {
+        } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
                 throw new Error(`Cannot remove DMG mountpoint ${installed}; preserving package scratch ${scratch}`, {
-                    cause,
+                    cause: error,
                 });
             }
         }
