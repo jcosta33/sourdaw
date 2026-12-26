@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_browser_instrument, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
+import {
+    launch_new_project,
+    open_browser_instrument,
+    PREFERENCES_STORAGE_KEY,
+    raise_device_window,
+    setupWorkspace,
+} from './e2eUtils';
 
 type Locator = import('@playwright/test').Locator;
 type Page = import('@playwright/test').Page;
@@ -55,6 +61,7 @@ async function dragHandle(page: Page, axis: 'width' | 'height', delta: number): 
 }
 
 async function openAt(page: Page, width: number, height: number): Promise<void> {
+    await raise_device_window(page, 'Fermenter');
     await dragHandle(page, 'height', height - (await box(fermenter(page))).height);
     await dragHandle(page, 'width', width - (await box(fermenter(page))).width);
     await expect

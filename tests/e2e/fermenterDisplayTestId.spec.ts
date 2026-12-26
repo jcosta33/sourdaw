@@ -113,8 +113,9 @@ async function paintOf(page: Page, value: string): Promise<number[]> {
 }
 
 /**
- * Walks up the middle column of the drawn picture: the ground at the bottom, then the strongest pixel of the
- * first line met, which is the front one.
+ * Walks up each column of the picture's middle half: the ground at the bottom, then the strongest pixel of the
+ * first line met, which is the front one. A line's edge pixels are blends of its colour and the ground, so the
+ * line's colour is taken from the column where the line covers a pixel most fully.
  */
 async function frontLineAndGround(page: Page): Promise<{ ground: number[]; line: number[] }> {
     return picture(page).evaluate((element) => {
@@ -125,23 +126,31 @@ async function frontLineAndGround(page: Page): Promise<{ ground: number[]; line:
         if (!context) {
             throw new Error('Expected a canvas to read');
         }
-        const column = context.getImageData(Math.floor(element.width / 2), 0, 1, element.height).data;
-        const pixel = (row: number): number[] => [...column.slice(row * 4, row * 4 + 3)];
-        const ground = pixel(element.height - 1);
-        const distance = (row: number): number =>
-            pixel(row).reduce((sum, channel, index) => sum + Math.abs(channel - (ground[index] ?? 0)), 0);
-        let row = element.height - 1;
-        while (row > 0 && distance(row) < 8) {
-            row -= 1;
-        }
+        const { width, height } = element;
+        const pixels = context.getImageData(0, 0, width, height).data;
+        const pixel = (column: number, row: number): number[] => {
+            const start = (row * width + column) * 4;
+            return [...pixels.slice(start, start + 3)];
+        };
+        const ground = pixel(Math.floor(width / 2), height - 1);
+        const distance = (colour: number[]): number =>
+            colour.reduce((sum, channel, index) => sum + Math.abs(channel - (ground[index] ?? 0)), 0);
         const reach = Math.ceil(4 * window.devicePixelRatio);
-        let strongest = row;
-        for (let above = row; above > Math.max(0, row - reach); above -= 1) {
-            if (distance(above) > distance(strongest)) {
-                strongest = above;
+
+        let line = ground;
+        for (let column = Math.floor(width / 4); column < Math.floor((width * 3) / 4); column += 1) {
+            let row = height - 1;
+            while (row > 0 && distance(pixel(column, row)) < 8) {
+                row -= 1;
+            }
+
+            for (let above = row; above > Math.max(0, row - reach); above -= 1) {
+                if (distance(pixel(column, above)) > distance(line)) {
+                    line = pixel(column, above);
+                }
             }
         }
-        return { ground, line: pixel(strongest) };
+        return { ground, line };
     });
 }
 

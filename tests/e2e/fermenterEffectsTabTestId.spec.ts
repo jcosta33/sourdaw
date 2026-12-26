@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_browser_instrument, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
+import {
+    launch_new_project,
+    open_browser_instrument,
+    PREFERENCES_STORAGE_KEY,
+    raise_device_window,
+    setupWorkspace,
+} from './e2eUtils';
 
 type Locator = import('@playwright/test').Locator;
 type Page = import('@playwright/test').Page;
@@ -83,6 +89,7 @@ async function dragHandle(page: Page, axis: 'width' | 'height', delta: number): 
 }
 
 async function openAt(page: Page, width: number, height: number): Promise<void> {
+    await raise_device_window(page, 'Fermenter');
     await dragHandle(page, 'height', height - (await box(fermenter(page))).height);
     await dragHandle(page, 'width', width - (await box(fermenter(page))).width);
     await expect
@@ -212,7 +219,7 @@ test.describe('Fermenter Effects tab', () => {
         }
     });
 
-    test('stands the EQ’s three bands side by side, 18px apart, at 1200 by 656', async ({ page }) => {
+    test('stands the EQ’s three bands side by side, a groove 18px from each, at 1200 by 656', async ({ page }) => {
         await openEffectsTab(page);
         await openAt(page, 1200, 656);
         await chainKey(page, 'EQ').click();
@@ -225,8 +232,9 @@ test.describe('Fermenter Effects tab', () => {
         within(low!.left - origin.left, 16);
         within(mid!.top, low!.top);
         within(high!.top, low!.top);
-        within(mid!.left - (low!.left + low!.width), 18);
-        within(high!.left - (mid!.left + mid!.width), 18);
+        // 18px, the 2px groove, and 18px again.
+        within(mid!.left - (low!.left + low!.width), 38);
+        within(high!.left - (mid!.left + mid!.width), 38);
         expect((await box(picture(page))).height).toBeGreaterThanOrEqual(120);
     });
 
