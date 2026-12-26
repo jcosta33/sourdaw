@@ -25,6 +25,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRootIdentity: vi.fn(() => 'root-1'),
+    getCrdtDoc: vi.fn(),
 }));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
