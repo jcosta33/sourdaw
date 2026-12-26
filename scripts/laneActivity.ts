@@ -218,6 +218,145 @@ function inspectDirectly(target: string, pids: number[], shell: Shell, omission:
     return { kind: 'observed', pids: catalog, gone };
 }
 
+type ProcessIdentity = { birth: number; defunct: boolean };
+
+function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity> | undefined {
+    const output = shell.capture('ps', ['-axo', 'pid=,uid=,stat=,lstart='], { processClock: 'utc' });
+    const identities = new Map<number, ProcessIdentity>();
+    const seen = new Set<number>();
+    for (const line of output.trim().split('\n')) {
+        const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z?]\S*)\s+(.+?)\s*$/.exec(line);
+        if (match === null) {
+            return undefined;
+        }
+        const pid = Number(match[1]);
+        const user = Number(match[2]);
+        const stat = match[3];
+        const start = match[4];
+        if (
+            !Number.isSafeInteger(pid) ||
+            pid <= 0 ||
+            !Number.isSafeInteger(user) ||
+            stat === undefined ||
+            start === undefined
+        ) {
+            return undefined;
+        }
+        if (seen.has(pid)) {
+            return undefined;
+        }
+        seen.add(pid);
+        if (user !== uid) {
+            continue;
+        }
+        if (!/^[A-Za-z]{3} [A-Za-z]{3} +\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/.test(start)) {
+            return undefined;
+        }
+        const birth = Date.parse(`${start} UTC`);
+        if (!Number.isFinite(birth)) {
+            return undefined;
+        }
+        const canonical = new Date(birth)
+            .toUTCString()
+            .replace(/^(\w{3}), (\d{2}) (\w{3}) (\d{4}) (\S+) GMT$/, '$1 $3 $2 $5 $4');
+        if (canonical.replace(/ +/g, ' ') !== start.replace(/ +/g, ' ').replace(/ (\d) /, ' 0$1 ')) {
+            return undefined;
+        }
+        identities.set(pid, { birth, defunct: stat.startsWith('Z') });
+    }
+    const self = identities.get(process.pid);
+    if (self === undefined || self.defunct) {
+        return undefined;
+    }
+    return identities;
+}
+
+function inspectFreshIdentities(target: string, uid: number, shell: Shell): Census {
+    const uncertainty = 'open-file inspection has an uncovered successor process';
+    let previous = identitySample(shell, uid);
+    if (previous === undefined) {
+        return { kind: 'inconclusive', reason: uncertainty };
+    }
+
+    const proof = new Map<number, number>();
+    const broadStart = Math.floor(Date.now() / 1000) * 1000;
+    const output = shell.capture('lsof', ['-nP', '-a', '-u', String(uid), '-F0pftn'], { preserveStdout: true });
+    if (referencesPath(output, target)) {
+        return { kind: 'conclusive', active: true };
+    }
+    const catalog = parseLsofPids(output);
+    if (catalog === undefined) {
+        return { kind: 'inconclusive', reason: INCOMPLETE };
+    }
+    for (const [pid, identity] of previous) {
+        if (!identity.defunct && catalog.has(pid) && (pid === process.pid || identity.birth < broadStart)) {
+            proof.set(pid, identity.birth);
+        }
+    }
+
+    const closingPasses = 3;
+    for (let pass = 0; pass < closingPasses; pass++) {
+        const sampleStart = Math.floor(Date.now() / 1000) * 1000;
+        const current = identitySample(shell, uid);
+        if (current === undefined) {
+            return { kind: 'inconclusive', reason: uncertainty };
+        }
+        let unsettled = false;
+        for (const [pid, identity] of previous) {
+            const next = current.get(pid);
+            if (
+                !identity.defunct &&
+                proof.get(pid) !== identity.birth &&
+                (next === undefined || next.birth !== identity.birth || next.defunct)
+            ) {
+                unsettled = true;
+            }
+        }
+        for (const [pid, birth] of proof) {
+            const identity = current.get(pid);
+            if (identity === undefined || identity.defunct || identity.birth !== birth) {
+                proof.delete(pid);
+            }
+        }
+        for (const [pid, identity] of current) {
+            const prior = previous.get(pid);
+            if (
+                identity.defunct &&
+                (identity.birth >= sampleStart ||
+                    prior === undefined ||
+                    prior.birth !== identity.birth ||
+                    !prior.defunct)
+            ) {
+                unsettled = true;
+            }
+        }
+
+        const candidates = [...current].filter(
+            ([pid, identity]) => !identity.defunct && proof.get(pid) !== identity.birth
+        );
+        if (candidates.length === 0 && !unsettled) {
+            return { kind: 'conclusive', active: false };
+        }
+        const scopeStart = Math.floor(Date.now() / 1000) * 1000;
+        const direct = inspectDirectly(
+            target,
+            candidates.map(([pid]) => pid),
+            shell,
+            uncertainty
+        );
+        if (direct.kind !== 'observed') {
+            return direct;
+        }
+        for (const [pid, identity] of candidates) {
+            if (direct.pids.has(pid) && (pid === process.pid || identity.birth < scopeStart)) {
+                proof.set(pid, identity.birth);
+            }
+        }
+        previous = current;
+    }
+    return { kind: 'inconclusive', reason: uncertainty };
+}
+
 function inspectOnce(target: string, uid: number, shell: Shell): Census {
     const before = sameUserProcesses(shell, uid);
     const output = shell.capture('lsof', ['-nP', '-a', '-u', String(uid), '-F0pftn'], {
@@ -239,6 +378,10 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
     const missed = new Set([...omitted.gone, ...direct.gone]);
     if (missed.size === 0) {
         return { kind: 'conclusive', active: false };
+    }
+    // A missed PID may be reused, so earlier numeric coverage cannot prove absence.
+    if (process.platform === 'darwin') {
+        return inspectFreshIdentities(target, uid, shell);
     }
     const observed = new Set([...pids, ...direct.pids, ...missed]);
     const successorsSample = sameUserProcesses(shell, uid);
