@@ -1216,7 +1216,7 @@ describe('AdjustmentLayerStrip', () => {
             if (type === 'mousemove') {
                 moves.push(listener as unknown as (e: { clientX: number }) => void);
             } else if (type === 'mouseup') {
-                ups.push(listener);
+                ups.push(listener as unknown as (e: { button: number }) => void);
             }
         }) as typeof window.addEventListener);
         return {

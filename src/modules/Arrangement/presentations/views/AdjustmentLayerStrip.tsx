@@ -189,7 +189,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
             window.removeEventListener('mousedown', handleClick);
             window.removeEventListener('keydown', handleEscape);
         };
-    }, [contextMenu.kind]);
+    }, [contextMenu.kind, menuRef]);
 
     const startRegionDrag = (
         e: ReactMouseEvent,

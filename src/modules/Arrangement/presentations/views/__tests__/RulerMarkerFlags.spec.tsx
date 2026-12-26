@@ -97,7 +97,7 @@ describe('marker flags on the ruler', () => {
     });
 
     it('counts the position through the meter map', () => {
-        timeSignatureMapStore.set({ changes: [{ beat: 0, numerator: 3, denominator: 4 }] });
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 0, numerator: 3, denominator: 4 }] });
         seedMarkers(marker('Verse', 24));
         render(<BeatRulerBar />);
 
