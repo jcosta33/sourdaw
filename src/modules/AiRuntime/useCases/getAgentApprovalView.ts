@@ -235,6 +235,35 @@ function readDecodedMetricGoalState(raw: string | null | undefined) {
     return { decoded, corrupt };
 }
 
+function evaluateApprovalMetricGoals(
+    raw: string | null | undefined,
+    commandBatch: ApprovalSnapshot['commandBatch'],
+    currentRevision: string | undefined
+): MetricGoalEvaluation {
+    const { decoded, corrupt } = readDecodedMetricGoalState(raw);
+    if (corrupt) {
+        return {
+            status: 'blocked',
+            failure: 'missing',
+            reason: UNREADABLE_METRIC_GOAL_STATE_REASON,
+            criteria: [],
+        };
+    }
+    if (commandBatch === undefined) {
+        return {
+            status: 'blocked',
+            failure: 'missing',
+            reason: 'This proposal has no command batch to verify.',
+            criteria: [],
+        };
+    }
+    return evaluateMetricGoalAdmission({
+        state: decoded,
+        commandBatch,
+        currentRevision,
+    });
+}
+
 function readValidatedFreshness(
     confirmation: PendingAppActionConfirmation,
     commandBatch: NonNullable<ApprovalSnapshot['commandBatch']>,
@@ -573,29 +602,11 @@ export function getAgentApprovalView(input: GetAgentApprovalViewInput): AgentApp
     const freshness = getFreshness(confirmation);
     const routeView = getProviderRouteView({ runId: confirmation.runId });
     const recipes = readConfirmationAdoptedRecipes(confirmation);
-    let metricEvaluation: MetricGoalEvaluation = {
-        status: 'blocked',
-        failure: 'missing',
-        reason: 'This proposal has no command batch to verify.',
-        criteria: [],
-    };
-    const { decoded: decodedMetricGoalState, corrupt: corruptMetricGoalState } = readDecodedMetricGoalState(
-        confirmation.approvalSnapshot.metricGoalState
+    const metricEvaluation = evaluateApprovalMetricGoals(
+        confirmation.approvalSnapshot.metricGoalState,
+        commandBatch,
+        freshness.currentRevision ?? undefined
     );
-    if (corruptMetricGoalState) {
-        metricEvaluation = {
-            status: 'blocked',
-            failure: 'missing',
-            reason: UNREADABLE_METRIC_GOAL_STATE_REASON,
-            criteria: [],
-        };
-    } else if (commandBatch !== undefined) {
-        metricEvaluation = evaluateMetricGoalAdmission({
-            state: decodedMetricGoalState,
-            commandBatch,
-            currentRevision: freshness.currentRevision ?? undefined,
-        });
-    }
     const metricGoals = projectMetricGoals(metricEvaluation);
     return {
         canConfirm: canConfirmApproval(confirmation, freshness, metricGoals, agentApproval),
