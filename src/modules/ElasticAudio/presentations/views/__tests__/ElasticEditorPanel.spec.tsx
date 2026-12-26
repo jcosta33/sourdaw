@@ -63,6 +63,7 @@ const mocks = vi.hoisted(() => {
         quantizeTransients: vi.fn(),
         addManualMarker: vi.fn(),
         removeMarker: vi.fn(),
+        removeWarpMarkers: vi.fn(),
         toggleMarkerLock: vi.fn(),
         setStretchMode: vi.fn(),
         commitWarpMarkerBeatDrag: vi.fn(),
@@ -201,6 +202,10 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
         },
         removeWarpMarker: (...args: unknown[]) => {
             mocks.removeMarker(...args);
+            return Promise.resolve();
+        },
+        removeWarpMarkers: (...args: unknown[]) => {
+            mocks.removeWarpMarkers(...args);
             return Promise.resolve();
         },
         toggleWarpMarkerLock: (...args: unknown[]) => {
@@ -2021,12 +2026,205 @@ describe('ElasticEditorPanel', () => {
     it('quantizes to the snap grid from the G shortcut', () => {
         mocks.timelineEditingValue = { snapValue: 0.5 };
         render(<ElasticEditorPanel />);
-        fireEvent.keyDown(window, { key: 'g' });
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.focus();
+        fireEvent.keyDown(canvas, { key: 'g' });
         expect(mocks.quantizeTransients).toHaveBeenCalledWith(
             'c1',
             0.5,
             defaultPreferences.elasticTransientSensitivity
         );
+    });
+
+    it('ignores Elastic shortcuts when focus is outside the panel or dispatched on window', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(
+            <div>
+                <button type="button">Device button</button>
+                <ElasticEditorPanel />
+            </div>
+        );
+        const externalButton = screen.getByRole('button', { name: 'Device button' });
+        externalButton.focus();
+
+        for (const key of ['Delete', 'Backspace', 't', 'T', 'g', 'G']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            externalButton.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(false);
+        }
+
+        for (const key of ['g', 't', 'Delete', 'Backspace']) {
+            const windowEvent = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            window.dispatchEvent(windowEvent);
+            expect(windowEvent.defaultPrevented).toBe(false);
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('ignores Elastic shortcuts when modifier keys are held inside the panel', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+        canvas.focus();
+
+        const modifiers: Array<{ metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }> = [
+            { metaKey: true },
+            { ctrlKey: true },
+            { altKey: true },
+        ];
+        for (const modifier of modifiers) {
+            for (const key of ['g', 'G', 't', 'T', 'Delete', 'Backspace']) {
+                const event = new KeyboardEvent('keydown', {
+                    key,
+                    ...modifier,
+                    bubbles: true,
+                    cancelable: true,
+                });
+                canvas.dispatchEvent(event);
+                expect(event.defaultPrevented).toBe(false);
+            }
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('ignores Elastic shortcuts when the event is already defaultPrevented', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(<ElasticEditorPanel />);
+        const panel = screen.getByTestId('elastic-editor-panel');
+        const child = document.createElement('button');
+        child.type = 'button';
+        const preventBeforePanel = (event: KeyboardEvent): void => {
+            event.preventDefault();
+        };
+        child.addEventListener('keydown', preventBeforePanel);
+        panel.appendChild(child);
+
+        try {
+            child.focus();
+            for (const key of ['g', 't', 'Delete']) {
+                const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                child.dispatchEvent(event);
+                expect(event.defaultPrevented).toBe(true);
+            }
+        } finally {
+            child.removeEventListener('keydown', preventBeforePanel);
+            child.remove();
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('ignores Elastic shortcuts from editable targets inside the panel', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        render(<ElasticEditorPanel />);
+        const panel = screen.getByTestId('elastic-editor-panel');
+        const input = document.createElement('input');
+        const textarea = document.createElement('textarea');
+        const select = document.createElement('select');
+        const editableDiv = document.createElement('div');
+        editableDiv.setAttribute('contenteditable', 'true');
+        Object.defineProperty(editableDiv, 'isContentEditable', { value: true, configurable: true });
+        const editableTargets = [input, textarea, select, editableDiv];
+        for (const target of editableTargets) {
+            panel.appendChild(target);
+        }
+
+        try {
+            for (const target of editableTargets) {
+                target.focus();
+                for (const key of ['t', 'g', 'Delete', 'Backspace']) {
+                    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+                    target.dispatchEvent(event);
+                    expect(event.defaultPrevented).toBe(false);
+                }
+            }
+        } finally {
+            for (const target of editableTargets) {
+                target.remove();
+            }
+        }
+
+        expect(mocks.removeWarpMarkers).not.toHaveBeenCalled();
+        expect(mocks.setElasticTool).not.toHaveBeenCalled();
+        expect(mocks.quantizeTransients).not.toHaveBeenCalled();
+    });
+
+    it('handles Elastic shortcuts when the waveform canvas or an in-panel control is focused', () => {
+        mocks.elasticStoreValue.selectedMarkerIds = ['m1'];
+        mocks.timelineEditingValue = { snapValue: 0.5 };
+        render(<ElasticEditorPanel />);
+        const canvas = screen.getByTestId('elastic-waveform-canvas');
+
+        fireEvent.pointerDown(canvas, { clientX: 10, pointerId: 1 });
+        expect(document.activeElement).toBe(canvas);
+
+        for (const key of ['t', 'T']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            canvas.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+        }
+        expect(mocks.setElasticTool).toHaveBeenCalledTimes(2);
+        expect(mocks.setElasticTool).toHaveBeenNthCalledWith(1, 'add-marker');
+        expect(mocks.setElasticTool).toHaveBeenNthCalledWith(2, 'add-marker');
+
+        for (const key of ['g', 'G']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            canvas.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+        }
+        expect(mocks.quantizeTransients).toHaveBeenCalledTimes(2);
+        expect(mocks.quantizeTransients).toHaveBeenNthCalledWith(
+            1,
+            'c1',
+            0.5,
+            defaultPreferences.elasticTransientSensitivity
+        );
+        expect(mocks.quantizeTransients).toHaveBeenNthCalledWith(
+            2,
+            'c1',
+            0.5,
+            defaultPreferences.elasticTransientSensitivity
+        );
+
+        for (const key of ['Delete', 'Backspace']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            canvas.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+        }
+        expect(mocks.removeWarpMarkers).toHaveBeenCalledTimes(2);
+        expect(mocks.removeWarpMarkers).toHaveBeenNthCalledWith(1, 'c1', ['m1']);
+        expect(mocks.removeWarpMarkers).toHaveBeenNthCalledWith(2, 'c1', ['m1']);
+
+        vi.clearAllMocks();
+        const selectToolButton = screen.getByTestId('elastic-tool-select');
+        selectToolButton.focus();
+
+        const toolEvent = new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true });
+        selectToolButton.dispatchEvent(toolEvent);
+        expect(toolEvent.defaultPrevented).toBe(true);
+        expect(mocks.setElasticTool).toHaveBeenCalledWith('add-marker');
+
+        const quantizeEvent = new KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true });
+        selectToolButton.dispatchEvent(quantizeEvent);
+        expect(quantizeEvent.defaultPrevented).toBe(true);
+        expect(mocks.quantizeTransients).toHaveBeenCalledWith(
+            'c1',
+            0.5,
+            defaultPreferences.elasticTransientSensitivity
+        );
+
+        const removeEvent = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true });
+        selectToolButton.dispatchEvent(removeEvent);
+        expect(removeEvent.defaultPrevented).toBe(true);
+        expect(mocks.removeWarpMarkers).toHaveBeenCalledWith('c1', ['m1']);
     });
 
     it('disables the Quantize button when detection has not run', () => {
