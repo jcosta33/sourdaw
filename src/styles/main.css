@@ -1138,7 +1138,9 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
         position: sticky;
         right: 0;
         z-index: 1;
-        box-shadow: var(--mixer-master-edge);
+        /* Its left line lies over the last strip's, so the two read as one and strips scrolled under it end there. */
+        margin-left: -1px;
+        border-left: 1px solid var(--color-mixer-strip-line);
     }
 
     .mixer-strip-name {

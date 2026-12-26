@@ -12,7 +12,7 @@ import { type ChannelStripActions } from '../../../hooks/useChannelStripActions'
 import { MixerLevelReadout } from '../MixerLevelReadout';
 import { type ChannelStripWidth } from '../MixerStripFrame';
 
-import { ChannelStripMarks, hasStripMarks } from './ChannelStripToggles';
+import { ChannelStripMarks, hasStripMarks, visibleStripMarks } from './ChannelStripToggles';
 import { type ChannelValueMenuController } from './useChannelValueMenu';
 
 type ValueControlProps = {
@@ -93,7 +93,10 @@ function GainControl({
                 </div>
             }
             value={formatGainDb(actions.displayGain)}
-            marks={hasStripMarks(track) ? <ChannelStripMarks track={track} actions={actions} /> : undefined}
+            marks={
+                hasStripMarks(track) ? <ChannelStripMarks track={track} actions={actions} width={width} /> : undefined
+            }
+            tightMarks={visibleStripMarks(track, width).length > 0}
         />
     );
 }

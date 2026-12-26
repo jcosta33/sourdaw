@@ -89,7 +89,8 @@ test.describe('Mixer sends + output routing — state changes', () => {
         // Scope to the Audio channel strip so the master/bus output buttons
         // do not collide.
         const audio = page.getByRole('row', { name: 'Audio 1 channel' });
-        const outputButton = audio.locator('button[aria-haspopup="menu"]');
+        // The output button is named by the destination it shows.
+        const outputButton = audio.getByRole('button', { name: /^(Master|Bus 1)$/ });
         await expect(outputButton).toContainText('Master');
 
         // Open the routing menu — aria-expanded flips false→true.

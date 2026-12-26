@@ -5,6 +5,7 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
+import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
@@ -233,17 +234,47 @@ describe('ExpandedChannelStrip', () => {
         expect(screen.queryByRole('img', { name: 'Input monitoring on' })).not.toBeInTheDocument();
     });
 
-    it.each([true, false])('names the marks an armed key hides in the name’s title (armed: %s)', (armed) => {
-        renderWithTooltip(
-            <ExpandedChannelStrip
-                track={{ ...mockTrack, armed, soloSafe: true, hidden: true, inputMonitoring: 'on' }}
-                isSelected={false}
-                width="normal"
-            />
-        );
-        const title = armed ? 'Track 1, Audio, Solo safe, Hidden, Input monitoring on' : 'Track 1, Audio';
+    it.each([
+        { state: 'narrow', width: 'narrow', armed: false, seen: [true, false, false] },
+        { state: 'normal', width: 'normal', armed: false, seen: [true, true, false] },
+        { state: 'armed', width: 'normal', armed: true, seen: [false, false, false] },
+    ] as const)(
+        'draws the marks that fit and names the others in the name’s title ($state)',
+        ({ width, armed, seen }) => {
+            renderWithTooltip(
+                <ExpandedChannelStrip
+                    track={{ ...mockTrack, armed, soloSafe: true, hidden: true, inputMonitoring: 'on' }}
+                    isSelected={false}
+                    width={width}
+                />
+            );
+            const marks = [
+                { name: 'Solo safe', element: screen.getByRole('img', { name: 'Solo safe' }) },
+                { name: 'Input monitoring on', element: screen.getByRole('img', { name: 'Input monitoring on' }) },
+                { name: 'Hidden', element: screen.getByTestId('channel-hidden-track-1') },
+            ];
+            const unseen = marks.filter((_mark, index) => !seen[index]).map((mark) => mark.name);
 
-        expect(screen.getByText('Track 1')).toHaveAttribute('title', title);
+            expect(marks.map((mark) => !mark.element.classList.contains('sr-only'))).toEqual(seen);
+            expect(screen.getByText('Track 1')).toHaveAttribute('title', ['Track 1, Audio', ...unseen].join(', '));
+        }
+    );
+
+    it('routes from the output list without selecting the strip it stands in', async () => {
+        workspaceStore.set({ ...defaultWorkspaceState, mixerRoutingShown: true });
+        trackStore.set({
+            tracks: [createProjectTrack(), createProjectTrack({ id: 'bus-1', name: 'Bus 1', kind: 'bus' })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} width="normal" />);
+
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Master' }), { key: 'Enter' });
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Bus 1' }));
+
+        await waitFor(() => expect(mocks.executeAppAction).toHaveBeenCalledTimes(1));
+        expect(mocks.selectTrack).not.toHaveBeenCalled();
+        workspaceStore.set(defaultWorkspaceState);
     });
 
     it('disarms from its key and hands the focus to the strip', () => {

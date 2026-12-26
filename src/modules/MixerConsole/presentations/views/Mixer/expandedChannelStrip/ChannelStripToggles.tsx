@@ -9,11 +9,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { type Track } from '../../../../models/TrackViewTypes';
 import { type ChannelStripActions } from '../../../hooks/useChannelStripActions';
 import { HiddenChannelBadge } from '../HiddenChannelBadge';
+import { type ChannelStripWidth } from '../MixerStripFrame';
 
 type ToggleProps = {
     track: Track;
     actions: ChannelStripActions;
 };
+
+type MarksProps = ToggleProps & { width: ChannelStripWidth };
 
 /** M and S are drawn 20 by 18 and 8 apart: each takes 2 to either side and 3 above and below. */
 const KEY_HIT_AREA = 'after:-inset-x-0.5 after:-inset-y-[3px]';
@@ -97,40 +100,72 @@ const isMonitoringOn = (track: Track): boolean => track.inputMonitoring === 'on'
 export const hasStripMarks = (track: Track): boolean =>
     track.armed || track.soloSafe || track.hidden || isMonitoringOn(track);
 
-/** The marks that are only read out while the armed key stands in their place. */
-export function describeHiddenMarks(track: Track): string[] {
-    if (!track.armed) {
-        return [];
-    }
-    const marks: string[] = [];
+export type StripMark = 'soloSafe' | 'monitoring' | 'hidden';
+
+const MARK_NAMES: Record<StripMark, string> = {
+    soloSafe: 'Solo safe',
+    monitoring: 'Input monitoring on',
+    hidden: 'Hidden',
+};
+
+/** The marks a track carries, the one to keep longest first. */
+function trackMarks(track: Track): StripMark[] {
+    const marks: StripMark[] = [];
     if (track.soloSafe) {
-        marks.push('Solo safe');
-    }
-    if (track.hidden) {
-        marks.push('Hidden');
+        marks.push('soloSafe');
     }
     if (isMonitoringOn(track)) {
-        marks.push('Input monitoring on');
+        marks.push('monitoring');
+    }
+    if (track.hidden) {
+        marks.push('hidden');
     }
     return marks;
 }
 
-const markClassName = (armed: boolean): string => (armed ? 'sr-only' : 'size-[11px] shrink-0 text-state-active');
+/**
+ * The marks drawn before the value; the others are only read out. The line has room beside "-12.3" for one
+ * mark on a narrow strip and two on a wider one, and for none beside the armed key.
+ */
+export function visibleStripMarks(track: Track, width: ChannelStripWidth): StripMark[] {
+    if (track.armed) {
+        return [];
+    }
+    const room = width === 'narrow' ? 1 : 2;
+    return trackMarks(track).slice(0, room);
+}
+
+/** What the name's tooltip says for the marks that are not drawn. */
+export function describeUnseenMarks(track: Track, width: ChannelStripWidth): string[] {
+    const visible = visibleStripMarks(track, width);
+    return trackMarks(track)
+        .filter((mark) => !visible.includes(mark))
+        .map((mark) => MARK_NAMES[mark]);
+}
 
 /** What stands before the value: the armed key, solo safe, input monitoring and hidden. */
-export const ChannelStripMarks = ({ track, actions }: ToggleProps): ReactElement => (
-    <>
-        {track.armed ? <DisarmKey actions={actions} /> : null}
-        {/* The line has room for the key and the value alone, so beside the key the others are only read out. */}
-        {track.soloSafe ? (
-            <ShieldCheck role="img" aria-label="Solo safe" className={markClassName(track.armed)} />
-        ) : null}
-        {isMonitoringOn(track) ? (
-            <Ear role="img" aria-label="Input monitoring on" className={markClassName(track.armed)} />
-        ) : null}
-        <HiddenChannelBadge hidden={track.hidden} trackId={track.id} screenReaderOnly={track.armed} />
-    </>
-);
+export const ChannelStripMarks = ({ track, actions, width }: MarksProps): ReactElement => {
+    const visible = visibleStripMarks(track, width);
+    const markClassName = (mark: StripMark): string =>
+        visible.includes(mark) ? 'size-[11px] shrink-0 text-state-active' : 'sr-only';
+
+    return (
+        <>
+            {track.armed ? <DisarmKey actions={actions} /> : null}
+            {track.soloSafe ? (
+                <ShieldCheck role="img" aria-label={MARK_NAMES.soloSafe} className={markClassName('soloSafe')} />
+            ) : null}
+            {isMonitoringOn(track) ? (
+                <Ear role="img" aria-label={MARK_NAMES.monitoring} className={markClassName('monitoring')} />
+            ) : null}
+            <HiddenChannelBadge
+                hidden={track.hidden}
+                trackId={track.id}
+                screenReaderOnly={!visible.includes('hidden')}
+            />
+        </>
+    );
+};
 
 export const ChannelStripMuteSolo = ({ track, actions }: ToggleProps): ReactElement => (
     <Row justify="center" gap={2} className="shrink-0">

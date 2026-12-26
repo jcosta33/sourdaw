@@ -16,6 +16,8 @@ type MixerLevelReadoutProps = {
     value: ReactNode;
     /** What stands before the value, on its line. */
     marks?: ReactNode;
+    /** Closes up the line while marks are drawn on it. */
+    tightMarks?: boolean;
     /** A narrow strip's line has no room for the word after an over. */
     narrow?: boolean;
     clusterClassName?: string;
@@ -33,6 +35,7 @@ export const MixerLevelReadout = ({
     control,
     value,
     marks,
+    tightMarks = false,
     narrow = false,
     clusterClassName,
     valueSize = 'md',
@@ -83,7 +86,7 @@ export const MixerLevelReadout = ({
                 </Stack>
             </Row>
             {/* The line is as high as the value: an armed key overhangs it without moving what is under it. */}
-            <Row justify="center" shrink={false} className="h-3.5 gap-[5px]">
+            <Row justify="center" shrink={false} className={cn('h-3.5', tightMarks ? 'gap-0.5' : 'gap-[5px]')}>
                 {marks}
                 <MixerStripValue size={valueSize}>
                     {clipDb === null ? (

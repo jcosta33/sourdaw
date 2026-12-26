@@ -505,11 +505,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         darkValue: 'inset 1px 0 rgba(255, 238, 214, 0.045)',
         lightValue: 'inset 0.5px 0 rgba(255, 254, 250, 0.5)',
     },
-    {
-        name: '--mixer-master-edge',
-        darkValue: '-6px 0 10px -4px rgba(0, 0, 0, 0.7), inset 1px 0 rgba(255, 240, 218, 0.16)',
-        lightValue: '-4px 0 6px -4px rgba(48, 40, 32, 0.4), inset 0.5px 0 rgba(255, 254, 250, 0.5)',
-    },
     { name: '--mixer-strip-wash-weight', darkValue: '15%', lightValue: '11%' },
     { name: '--color-mixer-strip-wash-base', darkValue: '#161514', lightValue: '#d8d4ce' },
     { name: '--color-mixer-strip-wash-end', darkValue: '#131211', lightValue: '#d7d3cd' },

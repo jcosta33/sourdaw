@@ -390,6 +390,8 @@ describe('IOSection', () => {
 
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
         expect(container).not.toContainElement(screen.getByRole('menu', { name: 'Output routing' }));
+        // No browser menu opens over the list: the event's default is prevented.
+        expect(fireEvent.contextMenu(screen.getByRole('menu', { name: 'Output routing' }))).toBe(false);
 
         // Master and Delay (bus-2) are valid targets; Reverb (the track itself, bus-1) is excluded.
         expect(screen.getByRole('menuitemradio', { name: 'Master' })).toHaveAttribute('aria-checked', 'false');

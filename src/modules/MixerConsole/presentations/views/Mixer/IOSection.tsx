@@ -70,7 +70,10 @@ function OutputRoute({ track, tracks }: { track: Track; tracks: readonly Track[]
                 aria-labelledby={undefined}
                 align="end"
                 onClick={(event) => event.stopPropagation()}
-                onContextMenu={(event) => event.stopPropagation()}
+                onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }}
             >
                 <DropdownMenuRadioGroup value={track.outputId}>
                     {outputTargets.map((target) => (

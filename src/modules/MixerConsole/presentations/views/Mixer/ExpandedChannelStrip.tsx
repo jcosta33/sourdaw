@@ -10,7 +10,7 @@ import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
 import { ChannelStripName, describeStripKind } from './expandedChannelStrip/ChannelStripName';
 import { ChannelStripSections } from './expandedChannelStrip/ChannelStripSections';
-import { ChannelStripMuteSolo, describeHiddenMarks } from './expandedChannelStrip/ChannelStripToggles';
+import { ChannelStripMuteSolo, describeUnseenMarks } from './expandedChannelStrip/ChannelStripToggles';
 import { ChannelStripValueControls } from './expandedChannelStrip/ChannelStripValueControls';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
 import { useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
@@ -53,8 +53,8 @@ export const ExpandedChannelStrip = ({
         }
         handleRovingRowKeyDown(event, 'horizontal', actions.select);
     };
-    // Beside the armed key the marks are only read out, so the name's tooltip says what is hidden.
-    const title = [track.name, kind, ...describeHiddenMarks(track)].join(', ');
+    // A mark the value line has no room for is only read out, so the name's tooltip names it.
+    const title = [track.name, kind, ...describeUnseenMarks(track, width)].join(', ');
 
     return (
         <MixerStripFrame
