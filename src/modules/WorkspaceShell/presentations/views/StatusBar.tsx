@@ -4,7 +4,6 @@ import { Row } from '#/components/layout';
 
 import { useHasTransportMeter } from '../hooks/useHasTransportMeter';
 import { useStatusBarMetricRefs } from '../hooks/useStatusBarMetricRefs';
-import { useStatusBarMetrics } from '../hooks/useStatusBarMetrics';
 
 import { AudioStatus } from './AudioStatus';
 import { CvOutputStatusBadge } from './CvOutputStatusBadge';
@@ -18,8 +17,7 @@ const openThirdPartyLicenses = (): void => {
 };
 
 export const StatusBar = (): ReactElement => {
-    const refs = useStatusBarMetricRefs();
-    useStatusBarMetrics(refs);
+    const { cpuAlertRef, sampleRateRef, latencyRef, ...audioStatusRefs } = useStatusBarMetricRefs();
     const hasTransportMeter = useHasTransportMeter();
 
     return (
@@ -40,11 +38,11 @@ export const StatusBar = (): ReactElement => {
                 wrap
                 className="min-h-5 gap-x-[18px] whitespace-nowrap px-2 @max-[680px]:gap-x-2 @max-[400px]:gap-x-1.5"
             >
-                <AudioStatus refs={refs} onOpenLicenses={openThirdPartyLicenses} />
+                <AudioStatus {...audioStatusRefs} onOpenLicenses={openThirdPartyLicenses} />
                 {/* Shown by the frame tick only while the main thread is busy. Its width holds "100%", so that
                     a changing load does not move the line breaks. */}
                 <span
-                    ref={refs.cpuAlert}
+                    ref={cpuAlertRef}
                     data-testid="status-cpu-alert"
                     className="min-w-[10.5ch] text-state-danger"
                     hidden
@@ -52,13 +50,13 @@ export const StatusBar = (): ReactElement => {
                 {/* The names are spoken and not drawn, and stand outside the figures, which scripts read bare. */}
                 <span className="@max-[830px]:hidden">
                     <span className="sr-only">Sample rate </span>
-                    <span ref={refs.sampleRate} data-testid="status-sample-rate">
+                    <span ref={sampleRateRef} data-testid="status-sample-rate">
                         –
                     </span>
                 </span>
                 <span className="@max-[900px]:hidden">
                     <span className="sr-only">Output latency </span>
-                    <span ref={refs.latency} data-testid="status-latency" className="inline-block min-w-[6.5ch]">
+                    <span ref={latencyRef} data-testid="status-latency" className="inline-block min-w-[6.5ch]">
                         –
                     </span>
                 </span>

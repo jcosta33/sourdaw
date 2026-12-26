@@ -1,6 +1,6 @@
 import { createRef } from 'react';
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { shortfalls, textColor, tokenColor } from '#/styles/testing/controlSurfaces';
@@ -106,7 +106,9 @@ describe('TransportSegmentedReadout', () => {
             <TransportSegmentedReadout
                 segments={['1', '2', '3']}
                 separators={['.', '.']}
-                segmentRefs={[ref1, ref2, ref3]}
+                firstSegmentRef={ref1}
+                secondSegmentRef={ref2}
+                thirdSegmentRef={ref3}
                 onClick={vi.fn()}
                 ariaLabel="readout"
             />
@@ -135,5 +137,30 @@ describe('TransportSegmentedReadout', () => {
 
     it('defaults to not recording when the prop is not provided', () => {
         expect(renderPosition()).toHaveClass('text-lit');
+    });
+});
+
+describe.each(THEMES)('transport position readout in %s', (theme) => {
+    it.each([false, true])('keeps its digits and dots readable on the recess floor (recording: %s)', (recording) => {
+        const floor = tokenColor(theme, '--color-recess-floor');
+        cleanup();
+        render(
+            <TransportSegmentedReadout
+                segments={['12', '3', '240']}
+                separators={['.', ':']}
+                recording={recording}
+                onClick={() => undefined}
+                ariaLabel="Position"
+            />
+        );
+        const button = screen.getByRole('button', { name: 'Position' });
+        const painted = Array.from(button.classList)
+            .map((className) => textColor(theme, className, button))
+            .filter((colour) => colour !== undefined);
+
+        // One colour for every digit and dot: none of them paints its own.
+        expect(button.querySelectorAll('[class], [style]')).toHaveLength(0);
+        expect(painted).toHaveLength(1);
+        expect(painted.flatMap((colour) => shortfalls(theme, colour, [floor], 4.5))).toEqual([]);
     });
 });

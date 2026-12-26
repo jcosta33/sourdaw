@@ -19,11 +19,9 @@ const NO_SECTION = '–';
 
 type PlayheadReadout = {
     segments: PlayheadSegments;
-    segmentRefs: [
-        RefObject<HTMLSpanElement | null>,
-        RefObject<HTMLSpanElement | null>,
-        RefObject<HTMLSpanElement | null>,
-    ];
+    firstSegmentRef: RefObject<HTMLSpanElement | null>;
+    secondSegmentRef: RefObject<HTMLSpanElement | null>;
+    thirdSegmentRef: RefObject<HTMLSpanElement | null>;
     sectionName: string;
     sectionRef: RefObject<HTMLSpanElement | null>;
     isRecording: boolean;
@@ -98,7 +96,9 @@ export function usePlayheadReadout(tempo: number, isMusical: boolean): PlayheadR
 
     return {
         segments: readPlayheadSegments({ position, tempo, isMusical, projectMusicalPosition }),
-        segmentRefs: [seg1Ref, seg2Ref, seg3Ref],
+        firstSegmentRef: seg1Ref,
+        secondSegmentRef: seg2Ref,
+        thirdSegmentRef: seg3Ref,
         sectionName: findSectionAtBeat(sections, position)?.name ?? NO_SECTION,
         sectionRef,
         isRecording: transportState.isRecording,
