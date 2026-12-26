@@ -23,12 +23,12 @@ import {
     selectActivePendingsOnAbsentHydrate,
     settleSupersededPendingsOnAbsentHydrate,
 } from './partitionAbsentSlotPendings';
-import { canonicalProjectionKey, projectionPreservesRawValue } from './projectionPreservesRawValue';
 import {
     collectPendingViewMetadata,
     projectAutomergeStorageView,
     type PendingViewProjector,
 } from './projectAutomergeStorageView';
+import { canonicalProjectionKey, projectionPreservesRawValue } from './projectionPreservesRawValue';
 import {
     isSupersededUnscopedPending,
     rebaseAdapterPendingWrites,
