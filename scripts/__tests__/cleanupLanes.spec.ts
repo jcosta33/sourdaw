@@ -2097,67 +2097,68 @@ describe('complete lane activity proof', () => {
             }
         }
     });
-    it.each(['new live process', 'same-second live process', 'reappearing holder'] as const)(
-        'revalidates whole-user coverage for a %s',
-        (scenario) => {
-            const terminal = 900010;
-            const old = 900011;
-            const arrival = 900012;
-            const birth = 'Sat Jan  1 00:00:00 2000';
-            const now = Date.parse('2000-01-02T00:00:00.000Z');
-            const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
-            const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-            Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
-            let identityReads = 0;
-            const row = (pid: number, stat: string, started = birth) => `${pid} ${uid} ${stat} ${started}`;
-            const entry = (pid: number, path: string) => `p${pid}\0\nfcwd\0tDIR\0n${path}\0\n`;
-            const shell = {
-                capture: (command: string, args: string[]) => {
-                    if (command === 'ps' && args[1]?.includes('lstart=')) {
-                        identityReads += 1;
-                        const rows = [row(process.pid, 'S'), row(terminal, 'Z')];
-                        if (scenario !== 'reappearing holder' || identityReads !== 2) {
-                            rows.push(row(old, 'S'));
-                        }
-                        if (identityReads >= 2) {
-                            const started =
-                                scenario === 'same-second live process' ? 'Sun Jan  2 00:00:00 2000' : birth;
-                            rows.push(row(arrival, 'S', started));
-                        }
-                        return rows.join('\n');
+    it.each([
+        ['new live process', false],
+        ['same-second live process', new Error('open-file inspection has an uncovered successor process')],
+        ['reappearing holder', true],
+    ] as const)('revalidates whole-user coverage for a %s', (scenario, expected) => {
+        const terminal = 900010;
+        const old = 900011;
+        const arrival = 900012;
+        const birth = 'Sat Jan  1 00:00:00 2000';
+        const now = Date.parse('2000-01-02T00:00:00.000Z');
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+        let identityReads = 0;
+        const row = (pid: number, stat: string, started = birth) => `${pid} ${uid} ${stat} ${started}`;
+        const entry = (pid: number, path: string) => `p${pid}\0\nfcwd\0tDIR\0n${path}\0\n`;
+        const shell = {
+            capture: (command: string, args: string[]) => {
+                if (command === 'ps' && args[1]?.includes('lstart=')) {
+                    identityReads += 1;
+                    const rows = [row(process.pid, 'S'), row(terminal, 'Z')];
+                    if (scenario !== 'reappearing holder' || identityReads !== 2) {
+                        rows.push(row(old, 'S'));
                     }
-                    if (command === 'ps') {
-                        return `${process.pid} ${uid} S\n${terminal} ${uid} Z\n${old} ${uid} S`;
+                    if (identityReads >= 2) {
+                        const started = scenario === 'same-second live process' ? 'Sun Jan  2 00:00:00 2000' : birth;
+                        rows.push(row(arrival, 'S', started));
                     }
-                    if (args.includes('-p')) {
-                        const selected = (args[args.indexOf('-p') + 1] ?? '').split(',').map(Number);
-                        return selected
-                            .map((pid) =>
-                                entry(pid, scenario === 'reappearing holder' && pid === old ? '/repo/lane' : '/repo')
-                            )
-                            .join('');
-                    }
-                    return `${catalog}${entry(old, '/repo')}`;
-                },
-            };
+                    return rows.join('\n');
+                }
+                if (command === 'ps') {
+                    return `${process.pid} ${uid} S\n${terminal} ${uid} Z\n${old} ${uid} S`;
+                }
+                if (args.includes('-p')) {
+                    const selected = (args[args.indexOf('-p') + 1] ?? '').split(',').map(Number);
+                    return selected
+                        .map((pid) =>
+                            entry(pid, scenario === 'reappearing holder' && pid === old ? '/repo/lane' : '/repo')
+                        )
+                        .join('');
+                }
+                return `${catalog}${entry(old, '/repo')}`;
+            },
+        };
+        try {
+            let observed: boolean | Error;
             try {
-                if (scenario === 'new live process') {
-                    expect(laneIsActive('/repo/lane', shell)).toBe(false);
-                } else if (scenario === 'same-second live process') {
-                    expect(() => laneIsActive('/repo/lane', shell)).toThrow(
-                        /^open-file inspection has an uncovered successor process$/
-                    );
-                } else {
-                    expect(laneIsActive('/repo/lane', shell)).toBe(true);
+                observed = laneIsActive('/repo/lane', shell);
+            } catch (error) {
+                if (!(error instanceof Error)) {
+                    throw error;
                 }
-            } finally {
-                clock.mockRestore();
-                if (platform !== undefined) {
-                    Object.defineProperty(process, 'platform', platform);
-                }
+                observed = error;
+            }
+            expect(observed).toEqual(expected);
+        } finally {
+            clock.mockRestore();
+            if (platform !== undefined) {
+                Object.defineProperty(process, 'platform', platform);
             }
         }
-    );
+    });
     it('detects a held heir after an unproved young process disappears', () => {
         const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2000-01-02T00:00:00.000Z'));
         const platform = Object.getOwnPropertyDescriptor(process, 'platform');

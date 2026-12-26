@@ -279,6 +279,41 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
     return identities;
 }
 
+function reconcileIdentitySample(
+    previous: ReadonlyMap<number, ProcessIdentity>,
+    current: ReadonlyMap<number, ProcessIdentity>,
+    proof: Map<number, number>,
+    sampleStart: number
+): boolean {
+    let unsettled = false;
+    for (const [pid, identity] of previous) {
+        const next = current.get(pid);
+        if (
+            !identity.defunct &&
+            proof.get(pid) !== identity.birth &&
+            (next === undefined || next.birth !== identity.birth || next.defunct)
+        ) {
+            unsettled = true;
+        }
+    }
+    for (const [pid, birth] of proof) {
+        const identity = current.get(pid);
+        if (identity === undefined || identity.defunct || identity.birth !== birth) {
+            proof.delete(pid);
+        }
+    }
+    for (const [pid, identity] of current) {
+        const prior = previous.get(pid);
+        if (
+            identity.defunct &&
+            (identity.birth >= sampleStart || prior === undefined || prior.birth !== identity.birth || !prior.defunct)
+        ) {
+            unsettled = true;
+        }
+    }
+    return unsettled;
+}
+
 function inspectFreshIdentities(target: string, uid: number, shell: Shell): Census {
     const uncertainty = 'open-file inspection has an uncovered successor process';
     let previous = identitySample(shell, uid);
@@ -309,35 +344,7 @@ function inspectFreshIdentities(target: string, uid: number, shell: Shell): Cens
         if (current === undefined) {
             return { kind: 'inconclusive', reason: uncertainty };
         }
-        let unsettled = false;
-        for (const [pid, identity] of previous) {
-            const next = current.get(pid);
-            if (
-                !identity.defunct &&
-                proof.get(pid) !== identity.birth &&
-                (next === undefined || next.birth !== identity.birth || next.defunct)
-            ) {
-                unsettled = true;
-            }
-        }
-        for (const [pid, birth] of proof) {
-            const identity = current.get(pid);
-            if (identity === undefined || identity.defunct || identity.birth !== birth) {
-                proof.delete(pid);
-            }
-        }
-        for (const [pid, identity] of current) {
-            const prior = previous.get(pid);
-            if (
-                identity.defunct &&
-                (identity.birth >= sampleStart ||
-                    prior === undefined ||
-                    prior.birth !== identity.birth ||
-                    !prior.defunct)
-            ) {
-                unsettled = true;
-            }
-        }
+        const unsettled = reconcileIdentitySample(previous, current, proof, sampleStart);
 
         const candidates = [...current].filter(
             ([pid, identity]) => !identity.defunct && proof.get(pid) !== identity.birth
