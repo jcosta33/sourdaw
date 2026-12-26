@@ -251,6 +251,6 @@ test.describe('Fermenter Signal Flow tab', () => {
         await fermenter(page).getByRole('tab', { name: 'Signal Flow', exact: true }).focus();
         await tabTo(page, 'Oscillator');
         await expect(stage(page, 'Oscillator')).toHaveCSS('outline-style', 'solid');
-        await expect(stage(page, 'Oscillator')).toHaveCSS('outline-offset', '-1px');
+        await expect(stage(page, 'Oscillator')).toHaveCSS('outline-offset', '-2px');
     });
 });

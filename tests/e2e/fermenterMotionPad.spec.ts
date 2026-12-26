@@ -194,8 +194,9 @@ test.describe('Fermenter motion pad', () => {
 
         await page.mouse.click(dot.x + dot.width / 2 + 4, dot.y + dot.height / 2);
 
-        await expectNothingWritten(page, before);
+        // Read the knobs first: the check below ends with a drag of its own, which moves them.
         await expect.poll(knobs).toEqual(knobsBefore);
+        await expectNothingWritten(page, before);
     });
 
     test('Escape during a drag cancels it and leaves the window open', async ({ page }) => {

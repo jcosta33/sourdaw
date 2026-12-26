@@ -518,7 +518,14 @@ test.describe('Fermenter Source, Unison and Noise', () => {
         // Width is dimmed on the Wavetable engine; its dial must still be there to see and to set.
         await expect(dial(page, 'Level')).toHaveCSS('opacity', '1');
         await expect(dial(page, 'Pulse width')).toHaveCSS('opacity', '0.45');
-        await expect(dial(page, 'Pulse width')).toHaveCSS('background-image', /conic-gradient/u);
+        // Forced colours drop the value ring's gradient, so the cap's edge and the pointer are what paint.
+        const cap = dial(page, 'Pulse width').locator('.daw-knob-cap');
+        await expect(cap).toHaveCSS('border-top-style', 'solid');
+        await expect(cap).toHaveCSS('border-top-width', '1px');
+        await expect(dial(page, 'Pulse width').locator('.bg-cap-pointer')).not.toHaveCSS(
+            'background-color',
+            'rgba(0, 0, 0, 0)'
+        );
         await expect(dial(page, 'Pulse width')).toBeVisible();
         within((await box(dial(page, 'Pulse width'))).width, 38);
     });
