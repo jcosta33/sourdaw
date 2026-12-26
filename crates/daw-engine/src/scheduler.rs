@@ -39,6 +39,7 @@ use crate::timeline::{
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
+use daw_dsp::bacteria::crossover::LinearCrossoverRevision;
 use daw_dsp::bacteria::engine::BacteriaEngine;
 use daw_dsp::crust::engine::CrustEngine;
 use daw_dsp::fermenter::{FermenterInstance, FERMENTER_BLOCK_FRAMES};
@@ -1556,7 +1557,21 @@ impl PluginCore {
         patch: &[(BuiltinParamName, f32)],
         assignments: &[(u8, u16, f32)],
     ) -> Self {
-        let mut body = BacteriaBody::new(sample_rate);
+        Self::bacteria_with_patch_and_linear_revision(
+            sample_rate,
+            patch,
+            assignments,
+            LinearCrossoverRevision::Legacy,
+        )
+    }
+
+    pub fn bacteria_with_patch_and_linear_revision(
+        sample_rate: f32,
+        patch: &[(BuiltinParamName, f32)],
+        assignments: &[(u8, u16, f32)],
+        revision: LinearCrossoverRevision,
+    ) -> Self {
+        let mut body = BacteriaBody::with_linear_revision(sample_rate, revision);
         body.load_patch(patch);
         body.clear_mod_assignments();
         for &(source_id, target_param, amount) in assignments {
@@ -3541,9 +3556,14 @@ impl BacteriaBody {
     /// afterwards. Those are allocations the audio thread may not perform
     /// (ADR 0020), which is why the constructor runs here and the engine is
     /// handed across the ring already built.
+    #[cfg(test)]
     fn new(sample_rate: f32) -> Self {
+        Self::with_linear_revision(sample_rate, LinearCrossoverRevision::Legacy)
+    }
+
+    fn with_linear_revision(sample_rate: f32, revision: LinearCrossoverRevision) -> Self {
         Self {
-            engine: BacteriaEngine::new(sample_rate),
+            engine: BacteriaEngine::with_linear_revision(sample_rate, revision),
         }
     }
 
@@ -14498,6 +14518,62 @@ mod tests {
                     .all(|sample| sample.is_finite()),
                 "a mod-assignment replacement left the engine producing non-finite samples"
             );
+        }
+
+        #[test]
+        fn corrected_bacteria_linear_reconfiguration_and_render_do_not_allocate() {
+            let patch = bacteria_guard_writes(&[("globalRouting", 1.0), ("bandCount", 1.0)]);
+            let writes = bacteria_guard_writes(&[
+                ("crossoverMode", 1.0),
+                ("bandCount", 2.0),
+                ("bandCount", 3.0),
+            ]);
+            let mut effect = ActiveEffect::detached(
+                9,
+                PluginCore::bacteria_with_patch_and_linear_revision(
+                    BACTERIA_GUARD_RATE,
+                    &patch,
+                    &[],
+                    LinearCrossoverRevision::Corrected,
+                ),
+            );
+            assert_eq!(effect.instance.declared_latency_frames(), Some(0));
+            let mut left = [0.25_f32; 512];
+            let mut right = [-0.125_f32; 512];
+            let mut latencies = [0; 2];
+            let mut first_output = [0.25_f32, -0.125_f32];
+            let mut applied = true;
+            let mut rendered_bacteria = true;
+            assert_no_alloc(|| {
+                applied &= apply_builtin_param(
+                    &mut effect.instance,
+                    DeviceParam::BuiltinNamed(writes[0].0),
+                    writes[0].1,
+                );
+                for (index, (name, value)) in writes[1..].iter().enumerate() {
+                    applied &= apply_builtin_param(
+                        &mut effect.instance,
+                        DeviceParam::BuiltinNamed(*name),
+                        *value,
+                    );
+                    effect.refresh_declared_latency();
+                    latencies[index] = effect.latency_frames;
+                    match &mut effect.instance {
+                        PluginCore::Bacteria(body) => body.process(&mut left, &mut right),
+                        _ => rendered_bacteria = false,
+                    }
+                    if index == 0 {
+                        first_output = [left[0], right[0]];
+                    }
+                }
+            });
+            assert!(applied);
+            assert!(rendered_bacteria);
+            assert_eq!(latencies, [63, 126]);
+            assert_ne!(first_output[0], 0.25);
+            assert_ne!(first_output[1], -0.125);
+            assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+            assert!(left.iter().chain(&right).any(|sample| *sample != 0.0));
         }
 
         /// The whole of what a `SetParam` drain does to a self-reporting body:

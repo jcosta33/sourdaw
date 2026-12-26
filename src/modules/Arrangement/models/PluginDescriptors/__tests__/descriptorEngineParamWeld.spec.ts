@@ -6,6 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import { readRustConstReferences, type RustConstReferences } from '#/infra/testing/__tests__/rustConstReferences';
 import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    projectBacteriaConstructionParameterIds,
+} from '#/utils/bacteriaParameterReplay';
+import {
     NATIVE_DSP_DEVICE_TYPES,
     resolveNativeDspDeviceType,
     type NativeDspDeviceType,
@@ -655,7 +659,12 @@ const NATIVE_DESCRIPTORS: readonly NativeDescriptor[] = BUILTIN_PLUGINS.flatMap(
     return [
         {
             deviceType,
-            paramIds: [...descriptor.parameters.map((param) => param.id), ...internalParameterValues.keys()],
+            paramIds: [
+                ...descriptor.parameters.map((param) => param.id),
+                ...[...internalParameterValues.keys()].filter(
+                    (key) => deviceType !== 'bacteria' || key !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY
+                ),
+            ],
             legalSets,
             internalParameterValues,
         },
@@ -800,6 +809,22 @@ function isDeclaredGap(deviceType: NativeDspDeviceType, engineId: string, paramI
 }
 
 describe('descriptor parameter ids are welded to engine set_param arms', () => {
+    it('treats the Bacteria revision as a construction-only value, never an automatable scalar', () => {
+        const descriptor = NATIVE_DESCRIPTORS.find((entry) => entry.deviceType === 'bacteria');
+        expect(descriptor?.internalParameterValues.get(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY)).toBe(2);
+        expect(
+            isInternalDeviceParameter({ deviceType: 'bacteria', paramId: BACTERIA_LINEAR_CROSSOVER_REVISION_KEY })
+        ).toBe(true);
+        expect(
+            isDeviceParameterAutomatable({ deviceType: 'bacteria', paramId: BACTERIA_LINEAR_CROSSOVER_REVISION_KEY })
+        ).toBe(false);
+        expect(SHARED_PARAM_NAMES.get('bacteria')?.has(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY)).toBe(false);
+        expect(projectBacteriaConstructionParameterIds('bacteria', { linearCrossoverRevision: 2 })).toEqual([
+            'linearCrossoverRevision',
+        ]);
+        expect(projectBacteriaConstructionParameterIds('bacteria', { linearCrossoverRevision: 3 })).toEqual([]);
+    });
+
     it('reads the Rust arms it claims to read', () => {
         // An absence assertion needs a presence pin (ADR 0015 rule 4). If the
         // repo-root walk or the arm regex went blind every device would report

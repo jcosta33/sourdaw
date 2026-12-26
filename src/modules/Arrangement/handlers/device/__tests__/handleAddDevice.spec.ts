@@ -148,6 +148,48 @@ describe('handleAddDevice', () => {
         }
     });
 
+    it('captures Bacteria revision only for fresh additions and retains recorded absence', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
+        mocks.writeDeviceToProject.mockReturnValue({ id: 'device-1', parameterValues: {} });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'bacteria', deviceId: 'device-1' },
+        };
+        const legacy = structuredClone(action);
+        handleAddDevice.materializeCommandArguments?.(action);
+        expect(action.payload.initialBacteriaLinearCrossoverRevision).toBe(2);
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+        expect(mocks.writeDeviceToProject.mock.lastCall?.[5]).toEqual({ linearCrossoverRevision: 2 });
+
+        for (const context of [
+            { actions: [legacy], actionIndex: 0, undoEntryId: 'prior' },
+            { actions: [legacy], actionIndex: 0, hasCommandEnvelope: true },
+            { actions: [legacy], actionIndex: 0, replaysRecordedAction: true },
+        ]) {
+            const recorded = structuredClone(legacy);
+            handleAddDevice.materializeCommandArguments?.(recorded, context);
+            expect(recorded).toEqual(legacy);
+            expect(handleAddDevice.execute(recorded)).toMatchObject({ status: 'written' });
+            expect(mocks.writeDeviceToProject.mock.lastCall?.[5]).toEqual({});
+        }
+    });
+
+    it('refuses a malformed or foreign captured Bacteria revision', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
+        for (const payload of [
+            { trackId: 't1', deviceType: 'bacteria', initialBacteriaLinearCrossoverRevision: 3 },
+            { trackId: 't1', deviceType: 'builtin-eq', initialBacteriaLinearCrossoverRevision: 2 },
+        ]) {
+            const action: AppAction = JSON.parse(JSON.stringify({ type: 'addDevice', payload }));
+            if (action.type !== 'addDevice') {
+                throw new Error('Expected an addDevice action');
+            }
+            expect(handleAddDevice.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+            expect(handleAddDevice.execute(action)).toEqual({ status: 'conflict' });
+        }
+        expect(mocks.writeDeviceToProject).not.toHaveBeenCalled();
+    });
+
     it('returns no-write when the project writer rejects the target track', () => {
         mocks.writeDeviceToProject.mockReturnValue(null);
         const result = handleAddDevice.execute({

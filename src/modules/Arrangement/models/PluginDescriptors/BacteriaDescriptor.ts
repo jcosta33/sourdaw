@@ -6,6 +6,11 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
+import {
+    BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+} from '#/utils/bacteriaParameterReplay';
+
 import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { BACTERIA_BANDS_PARAMETER_GUIDANCE } from './BacteriaDescriptorGuidanceBands';
@@ -138,6 +143,7 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
+    internalParameterValues: { [BACTERIA_LINEAR_CROSSOVER_REVISION_KEY]: BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION },
     parameters: BACTERIA_PARAMS.map((param) => {
         const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount' || param.id === 'globalRouting';
         const parameter: DeviceParameter = {

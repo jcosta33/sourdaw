@@ -47,6 +47,7 @@ describe('createBacteriaNode', () => {
     let connect: ReturnType<typeof vi.fn>;
     let close: ReturnType<typeof vi.fn>;
     let resume: ReturnType<typeof vi.fn>;
+    let workletOptions: AudioWorkletNodeOptions[];
 
     beforeEach(async () => {
         postMessage = vi.fn();
@@ -54,8 +55,12 @@ describe('createBacteriaNode', () => {
         connect = vi.fn();
         close = vi.fn();
         resume = vi.fn().mockResolvedValue(undefined);
+        workletOptions = [];
 
         class FakeWorkletNode {
+            constructor(_ctx: BaseAudioContext, _name: string, options: AudioWorkletNodeOptions) {
+                workletOptions.push(options);
+            }
             port = { postMessage, onmessage: null as ((e: MessageEvent) => void) | null, close };
             connect = connect;
             disconnect = disconnect;
@@ -80,6 +85,20 @@ describe('createBacteriaNode', () => {
         return new FakeAudioContext() as unknown as BaseAudioContext;
     }
     const target = { trackId: 'track-1', deviceId: 'bacteria-1', deviceType: 'bacteria', parameterIds: ['drive'] };
+
+    it('selects corrected construction only from a marked Bacteria target', async () => {
+        await createBacteriaNode(makeCtx(), undefined, undefined, {
+            ...target,
+            parameterIds: ['mix', 'linearCrossoverRevision'],
+        });
+        await createBacteriaNode(makeCtx(), undefined, undefined, target);
+        await createBacteriaNode(makeCtx());
+        expect(workletOptions.map((options) => options.processorOptions.correctedLinearCrossover)).toEqual([
+            true,
+            false,
+            false,
+        ]);
+    });
 
     it('should resume the context only when it starts out suspended', async () => {
         await createBacteriaNode(makeCtx('suspended'));

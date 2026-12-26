@@ -177,11 +177,15 @@ function createRuntimeFailureChannel(): RuntimeFailureChannel {
 }
 
 function offlineEffectFactory(
-    createNode: typeof createProofNode | typeof createGlutenNode | typeof createBacteriaNode
+    createNode: (
+        ctx: BaseAudioContext,
+        target: RuntimeDeviceControlTarget | undefined,
+        onFailure: (message: string) => void
+    ) => Promise<NativeDspNode>
 ) {
-    return async (ctx: BaseAudioContext): Promise<NativeDspNode> => {
+    return async (ctx: BaseAudioContext, controlTarget?: RuntimeDeviceControlTarget): Promise<NativeDspNode> => {
         const failure = createRuntimeFailureChannel();
-        const node = await createNode(ctx, undefined, undefined, undefined, failure.report);
+        const node = await createNode(ctx, controlTarget, failure.report);
         return {
             ...node,
             runtimeFailure: failure.promise,
@@ -368,7 +372,9 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'gluten',
         matches: isGlutenDevice,
-        create: offlineEffectFactory(createGlutenNode),
+        create: offlineEffectFactory((ctx, _target, onFailure) =>
+            createGlutenNode(ctx, undefined, undefined, undefined, onFailure)
+        ),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -380,7 +386,9 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'bacteria',
         matches: isBacteriaDevice,
-        create: offlineEffectFactory(createBacteriaNode),
+        create: offlineEffectFactory((ctx, target, onFailure) =>
+            createBacteriaNode(ctx, undefined, undefined, target, onFailure)
+        ),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -392,7 +400,9 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'proof',
         matches: isProofDevice,
-        create: offlineEffectFactory(createProofNode),
+        create: offlineEffectFactory((ctx, _target, onFailure) =>
+            createProofNode(ctx, undefined, undefined, undefined, onFailure)
+        ),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {

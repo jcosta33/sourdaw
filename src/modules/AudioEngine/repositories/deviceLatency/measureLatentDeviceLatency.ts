@@ -1,4 +1,8 @@
 import { fetchCompiledWasmModule } from '#/infra/audioWorklet/workletInitShared';
+import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    isCorrectedBacteriaLinearCrossoverRevision,
+} from '#/utils/bacteriaParameterReplay';
 
 import { applyBacteriaParam } from '../../models/BacteriaRuntimeControl';
 import { applyCrustParam } from '../../models/CrustRuntimeControl';
@@ -136,7 +140,14 @@ async function measureDawDspDeviceLatency(
         case 'bacteria':
             return measure<BacteriaInstance>(
                 {
-                    create: (rate) => new glue.BacteriaInstance(rate),
+                    create: (rate) =>
+                        parameters.some(
+                            ([name, value]) =>
+                                name === BACTERIA_LINEAR_CROSSOVER_REVISION_KEY &&
+                                isCorrectedBacteriaLinearCrossoverRevision(value)
+                        )
+                            ? glue.BacteriaInstance.with_corrected_linear_crossover(rate)
+                            : new glue.BacteriaInstance(rate),
                     apply: applyBacteriaParam,
                     read: (engine) => engine.get_latency_samples(),
                 },

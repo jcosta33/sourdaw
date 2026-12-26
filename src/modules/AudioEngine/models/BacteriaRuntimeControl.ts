@@ -1,7 +1,19 @@
-import { BACTERIA_BAND_PARAMETER_IDS, BACTERIA_MAX_BANDS } from '#/utils/bacteriaParameterReplay';
+import {
+    BACTERIA_BAND_PARAMETER_IDS,
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    BACTERIA_MAX_BANDS,
+} from '#/utils/bacteriaParameterReplay';
 
 import { BACTERIA_DSP_PARAM_NAMES } from './BacteriaDspParamNames';
 import { type ParamEngine } from './ParamEngine';
+import { type RuntimeDeviceControlTarget } from './RuntimeDeviceControl';
+
+export const BACTERIA_OFFLINE_CONTROL_TARGET: RuntimeDeviceControlTarget = {
+    trackId: 'offline-bacteria-track',
+    deviceId: 'offline-bacteria-device',
+    deviceType: 'bacteria',
+    parameterIds: [],
+};
 
 /**
  * Bacteria's numeric port-wire namespace. This is a runtime safety schema, not
@@ -78,15 +90,20 @@ export function applyBacteriaParam(engine: ParamEngine, parameterId: string, val
     engine.set_param(BACTERIA_DSP_PARAM_NAMES[parameterId] ?? parameterId, value);
 }
 
-/** Admit only identifiers inside the fixed worklet namespace, including its capacity. */
-export function isWithinBacteriaRuntimeParameterNamespace(parameterIds: readonly unknown[]): boolean {
-    if (parameterIds.length > BACTERIA_RUNTIME_PARAMETER_IDS.size) {
+/** Admit the bounded worklet namespace and its single construction-only topology key. */
+export function isWithinBacteriaTopologyParameterNamespace(parameterIds: readonly unknown[]): boolean {
+    if (parameterIds.length > BACTERIA_RUNTIME_PARAMETER_IDS.size + 1) {
         return false;
     }
+    let hasConstructionRevision = false;
     for (const parameterId of parameterIds) {
+        if (parameterId === BACTERIA_LINEAR_CROSSOVER_REVISION_KEY && !hasConstructionRevision) {
+            hasConstructionRevision = true;
+            continue;
+        }
         if (typeof parameterId !== 'string' || !BACTERIA_RUNTIME_PARAMETER_IDS.has(parameterId)) {
             return false;
         }
     }
-    return true;
+    return parameterIds.length <= BACTERIA_RUNTIME_PARAMETER_IDS.size + Number(hasConstructionRevision);
 }

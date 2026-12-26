@@ -1,4 +1,5 @@
-import { composeAddedDeviceParameterValues } from './composeAddedDeviceParameterValues';
+import { composeAddedDeviceParameterValues } from '../../models/composeAddedDeviceParameterValues';
+
 import { findAddedDevicePlugin } from './findAddedDevicePlugin';
 
 /**

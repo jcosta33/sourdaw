@@ -1,5 +1,6 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { composeAddedDeviceParameterValues } from '../../models/composeAddedDeviceParameterValues';
 import { isDeviceSupportedOnCurrentPlatform, type PluginDescriptor } from '../../models/DeviceParameter';
 import { type DeviceStateChunk } from '../../models/Track';
 import { getTrackState } from '../../repositories/track/getTrackState';
@@ -7,7 +8,6 @@ import { updateTrack } from '../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { type Device } from '../../stores/trackStore';
 
-import { composeAddedDeviceParameterValues } from './composeAddedDeviceParameterValues';
 import { findAddedDevicePlugin } from './findAddedDevicePlugin';
 
 function nextDeviceId(): string {
