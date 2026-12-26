@@ -56,7 +56,6 @@ const ringedParts = ['daw-brass', 'daw-brass-pressed', 'daw-cap', 'daw-fader-cap
 
 const css = compiler.build([
     ...onClasses,
-    'daw-forced-on',
     ...ringedParts,
     'active:daw-key-on',
     'hover:daw-key-hover',

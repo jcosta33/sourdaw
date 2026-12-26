@@ -7,14 +7,12 @@ type ChordRowFocusInput = {
     chordIds: readonly string[];
     /** The controls whose first button is the options key. */
     addRef: RefObject<HTMLDivElement | null>;
-    /** A removal the lane asked for is in flight; what it says of the focus stands. */
-    ownRemovalRef: RefObject<boolean>;
     /** The row left, by someone else's doing, with the focus in it. */
-    onFocusLost: (() => void) | undefined;
+    onFocusLost: () => void;
 };
 
 /** What the chord row holds of the focus, and where it goes when the chord, or the row, goes. */
-export const useChordRowFocus = ({ rowRef, chordIds, addRef, ownRemovalRef, onFocusLost }: ChordRowFocusInput) => {
+export const useChordRowFocus = ({ rowRef, chordIds, addRef, onFocusLost }: ChordRowFocusInput) => {
     const [focusedChordId, setFocusedChordId] = useState<string | null>(null);
     const chordRef = useRef<string | null>(null);
     /** The last to take the focus in the row, or in a menu or picker opened from it. */
@@ -43,11 +41,11 @@ export const useChordRowFocus = ({ rowRef, chordIds, addRef, ownRemovalRef, onFo
             // closing picker hands back while React commits. The menu and the picker lie outside the row.
             const focused = document.activeElement;
             const isHeld = row?.contains(focused) === true || lastFocusedRef.current === focused;
-            if (isHeld && !ownRemovalRef.current) {
-                onFocusLostRef.current?.();
+            if (isHeld) {
+                onFocusLostRef.current();
             }
         };
-    }, [rowRef, ownRemovalRef]);
+    }, [rowRef]);
 
     const hold = (chordId: string | null): void => {
         chordRef.current = chordId;
