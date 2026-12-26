@@ -877,6 +877,12 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // device or AudioEngine write.
         'src/modules/AiRuntime/useCases/agentDomainPreview/previewDeviceGraph.ts': 2,
         'src/modules/AiRuntime/useCases/bridgeLlmCommandBatch.ts': 1,
+        // Count provenance: new helper split from `bridgeLlmCommandBatch.ts`,
+        // measured 1 — the module path in the type-only import of
+        // `ArbitraryCommandListEvidence` (the family pattern matches inside the
+        // string). Pure validation and prospective-context projection; holds no
+        // device or AudioEngine write.
+        'src/modules/AiRuntime/useCases/bridgeLlmCommandBatchValidation.ts': 1,
         // Count provenance: new file entry, measured 1 — the module path in a
         // type-only import of `ArbitraryCommandListEvidence` (the family
         // pattern matches inside the string). The composer projects immutable
