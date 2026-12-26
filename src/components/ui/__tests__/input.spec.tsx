@@ -5,7 +5,8 @@ import { render, screen, fireEvent, createEvent } from '@testing-library/react';
 import { compile } from 'tailwindcss';
 import { describe, it, expect, vi } from 'vitest';
 
-import { parseStylesheet } from '../../../styles/testing/mainStylesheetRules';
+import { parseStylesheet } from '#/styles/testing/mainStylesheetRules';
+
 import { Input } from '../input';
 
 describe('Input', () => {
@@ -107,14 +108,14 @@ describe('Input', () => {
 
         const classes = Array.from(input.classList);
         const own = classes.map((className) => `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`);
-        const outlines = parseStylesheet(compiler.build(classes))
-            .filter(({ selector }) => own.some((plain) => selector === plain || selector.startsWith(`${plain}:`)))
-            .filter(({ selector }) => input.matches(selector))
-            .flatMap(({ declarations, conditional }) =>
-                declarations
-                    .filter(({ property }) => property === 'outline' || property === 'outline-style')
-                    .map((declaration) => ({ ...declaration, conditional }))
-            );
+        const applied = parseStylesheet(compiler.build(classes)).filter(
+            ({ selector }) =>
+                own.some((plain) => selector === plain || selector.startsWith(`${plain}:`)) && input.matches(selector)
+        );
+        const declared = applied.flatMap(({ declarations, conditional }) =>
+            declarations.map((declaration) => ({ ...declaration, conditional }))
+        );
+        const outlines = declared.filter(({ property }) => property === 'outline' || property === 'outline-style');
 
         expect(outlines).toEqual([
             { property: 'outline-style', value: 'none', conditional: [] },

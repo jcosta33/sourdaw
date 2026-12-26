@@ -110,7 +110,7 @@ describe('DawChooserCard', () => {
                 <DawChooserCard title="Chosen" selection="pick-one" active />
                 <DawChooserCard title="Other" selection="pick-one" />
                 <DawChooserCard title="Many" selection="multi-select" active />
-                <DawChooserCard title="Action" active />
+                <DawChooserCard title="Action" />
             </>
         );
 
