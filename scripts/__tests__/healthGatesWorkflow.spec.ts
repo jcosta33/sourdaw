@@ -66,6 +66,8 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:decide:Filter changed paths',
     'validation.yml:static:List surviving processes',
+    'validation.yml:lint:Start checkout observation',
+    'validation.yml:lint:Report checkout observation',
     'nightly.yml:desktop-measure:Capture the Fermenter build receipt',
     'nightly.yml:desktop-measure:Prove Fermenter in the packaged app',
     'nightly.yml:desktop-measure:Upload the Fermenter proof record',
@@ -570,6 +572,151 @@ describe('health-gate workflow contracts', () => {
             setJob(expressionName, 'nightly.yml', 'static', smuggled);
             expect(() => assertRequiredCheckNameExclusive(expressionName)).toThrow('expression');
         });
+    });
+
+    it('sandwiches the hard Lint checkout with bounded first-attempt diagnostics', () => {
+        const job = getJob(workflows, 'validation.yml', 'lint');
+        const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
+        const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+        expect(checkoutIndex).toBeGreaterThan(0);
+        const before = steps[checkoutIndex - 1];
+        const checkout = steps[checkoutIndex];
+        const after = steps[checkoutIndex + 1];
+        expect(before).toMatchObject({
+            name: 'Start checkout observation',
+            if: "${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}",
+            'continue-on-error': true,
+            'timeout-minutes': 1,
+        });
+        expect(checkout).toMatchObject({ name: 'Checkout', 'timeout-minutes': 10 });
+        expect(checkout?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
+        expect(checkout?.['continue-on-error']).toBeUndefined();
+        expect(after).toMatchObject({
+            name: 'Report checkout observation',
+            if: "${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == 1 }}",
+            'continue-on-error': true,
+            'timeout-minutes': 1,
+        });
+        expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        const softened = cloneWorkflows(workflows);
+        const softenedJob = getJob(softened, 'validation.yml', 'lint');
+        const softenedSteps = toArray(softenedJob.steps, 'lint steps').map((step) => toObject(step, 'step'));
+        softenedSteps[checkoutIndex] = { ...softenedSteps[checkoutIndex], 'continue-on-error': true };
+        softenedJob.steps = softenedSteps;
+        setJob(softened, 'validation.yml', 'lint', softenedJob);
+        expect(() => assertNoContinueOnError(softened, localActions)).toThrow('continue-on-error');
+    });
+
+    it('observes only attributed checkout counters and stops cleanly before the first sample', () => {
+        const job = getJob(workflows, 'validation.yml', 'lint');
+        const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
+        const start = steps.find((step) => step.name === 'Start checkout observation');
+        const report = steps.find((step) => step.name === 'Report checkout observation');
+        expect(typeof start?.run).toBe('string');
+        expect(typeof report?.run).toBe('string');
+        const startRun = String(start?.run);
+        const reportRun = String(report?.run);
+        const directory = mkdtempSync(join(tmpdir(), 'checkout-observer-'));
+        const observer = join(directory, 'lint-checkout-observation');
+        const environment = { ...process.env, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
+        try {
+            const harness = String.raw`
+import json, os, pathlib, sys
+source = sys.stdin.read().split("<<'PYOBSERVER'\n", 1)[1].split("\nPYOBSERVER", 1)[0]
+source = source.split('if os.fork():', 1)[0]
+os.environ['OBSERVER_DIR'] = sys.argv[1]
+namespace = {}
+exec(source, namespace)
+root = pathlib.Path(sys.argv[1])
+proc = root / 'proc-fixture'
+workspace = root / 'workspace'
+pack = workspace / '.git' / 'objects' / 'pack'
+pack.mkdir(parents=True)
+(pack / 'tmp_pack_one').write_bytes(b'12345')
+process = proc / '123'
+(process / 'fd').mkdir(parents=True)
+(process / 'comm').write_text('git-remote-http\n')
+(process / 'stat').write_text('123 (git-remote-http) ' + ' '.join(['S'] + ['0'] * 18 + ['42']))
+(process / 'cwd').symlink_to(workspace, target_is_directory=True)
+(process / 'fd' / '4').symlink_to('socket:[99]')
+(proc / 'net').mkdir()
+(proc / 'net' / 'tcp').write_text('header\n0: ignored ignored 01 00000003:00000004 ignored ignored ignored ignored 99\n')
+(proc / 'net' / 'tcp6').write_text('header\n')
+namespace['proc'] = proc
+namespace['workspace'] = workspace
+row = namespace['sample'](90)
+assert row == {'elapsed_seconds': 90, 'roles': {'git': 0, 'remote': 1, 'index': 0}, 'sockets': [{'state': 'established', 'send_queue_bytes': 3, 'receive_queue_bytes': 4}], 'pack_bytes': 5}, row
+original_inodes = namespace['socket_inodes']
+calls = 0
+def changed_inodes(entry):
+    global calls
+    calls += 1
+    return original_inodes(entry) if calls == 1 else set()
+namespace['socket_inodes'] = changed_inodes
+row = namespace['sample'](180)
+assert row['sockets'] == 'unavailable' and row['roles']['remote'] == 1 and row['pack_bytes'] == 5, row
+namespace['socket_inodes'] = original_inodes
+(proc / 'net' / 'tcp6').unlink()
+row = namespace['sample'](360)
+assert row['sockets'] == 'unavailable' and row['roles']['remote'] == 1 and row['pack_bytes'] == 5, row
+print('fixture passed')
+`;
+            const fixture = spawnSync('python3', ['-c', harness, directory], {
+                input: startRun,
+                encoding: 'utf8',
+                env: environment,
+                timeout: SPAWN_CEILING_MS,
+            });
+            expect(fixture.status, fixture.stderr).toBe(0);
+            expect(fixture.stdout).toContain('fixture passed');
+            const started = spawnSync('bash', ['-c', startRun], {
+                encoding: 'utf8',
+                env: environment,
+                timeout: SPAWN_CEILING_MS,
+            });
+            expect(started.status, started.stderr).toBe(0);
+            const stopped = spawnSync('bash', ['-c', reportRun], {
+                encoding: 'utf8',
+                env: environment,
+                timeout: SPAWN_CEILING_MS,
+            });
+            expect(stopped.status, stopped.stderr).toBe(0);
+            expect(stopped.stdout.trim()).toBe('checkout observation stopped before first sample');
+            const row = {
+                elapsed_seconds: 90,
+                roles: { git: 1, remote: 1, index: 0 },
+                sockets: [{ state: 'established', send_queue_bytes: 3, receive_queue_bytes: 4 }],
+                pack_bytes: 5,
+            };
+            const samples = join(observer, 'samples.jsonl');
+            writeFileSync(samples, `${JSON.stringify(row)}\n`);
+            const valid = spawnSync('bash', ['-c', reportRun], {
+                encoding: 'utf8',
+                env: environment,
+                timeout: SPAWN_CEILING_MS,
+            });
+            expect(valid.status, valid.stderr).toBe(0);
+            expect(JSON.parse(valid.stdout)).toEqual(row);
+            writeFileSync(samples, `${JSON.stringify({ ...row, forbidden: 'private fixture' })}\n`);
+            const invalid = spawnSync('bash', ['-c', reportRun], {
+                encoding: 'utf8',
+                env: environment,
+                timeout: SPAWN_CEILING_MS,
+            });
+            expect(invalid.status, invalid.stderr).toBe(0);
+            expect(invalid.stdout.trim()).toBe('checkout observation unavailable');
+        } finally {
+            if (existsSync(observer)) {
+                writeFileSync(join(observer, 'stop'), '');
+                spawnSync('bash', ['-c', reportRun], {
+                    encoding: 'utf8',
+                    env: environment,
+                    timeout: SPAWN_CEILING_MS,
+                });
+                expect(existsSync(join(observer, 'done')), 'observer did not stop; fixture retained').toBe(true);
+            }
+            rmSync(directory, { recursive: true, force: true });
+        }
     });
 
     describe('no continue-on-error on jobs or steps', () => {
