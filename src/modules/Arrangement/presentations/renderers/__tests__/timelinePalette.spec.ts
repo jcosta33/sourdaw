@@ -684,21 +684,26 @@ describe.each(['dark', 'light'] as const)('muted clips in the %s theme', (theme)
         expect(palette.clipInk(drawn[0]!, 'muted')).toBe(inks[0]);
     });
 
-    it.each(OFFERED_COLOURS)('draws the notes and waveform of a %s clip just over 3:1, under the name', (color) => {
-        const palette = readTimelinePalette();
-        const [red, green, blue, alpha] = palette.clipNameInk(true).rgba;
+    it.each([...OFFERED_COLOURS, '#000000', '#010101'])(
+        'draws the notes and waveform of a %s clip just over 3:1, under the name',
+        (color) => {
+            const palette = readTimelinePalette();
+            const [red, green, blue, alpha] = palette.clipNameInk(true).rgba;
 
-        for (const variant of DIMMED_VARIANTS) {
-            const { content } = palette.clipInk(color, variant);
-            const bodies = dimmedBodies(palette, color, variant);
-            const onBody = Math.min(...bodies.map((body) => contrast(content.rgba, body)));
-            const name = Math.min(...bodies.map((body) => contrast(over([red, green, blue, 1], alpha, body), body)));
+            for (const variant of DIMMED_VARIANTS) {
+                const { content } = palette.clipInk(color, variant);
+                const bodies = dimmedBodies(palette, color, variant);
+                const onBody = Math.min(...bodies.map((body) => contrast(content.rgba, body)));
+                const name = Math.min(
+                    ...bodies.map((body) => contrast(over([red, green, blue, 1], alpha, body), body))
+                );
 
-            expect(onBody, variant).toBeGreaterThanOrEqual(3);
-            expect(onBody, variant).toBeLessThan(3.1);
-            expect(name - onBody, variant).toBeGreaterThan(1);
+                expect(onBody, variant).toBeGreaterThanOrEqual(3);
+                expect(onBody, variant).toBeLessThan(3.1);
+                expect(name - onBody, variant).toBeGreaterThan(1);
+            }
         }
-    });
+    );
 });
 
 const SELECTED_LOOKS = [

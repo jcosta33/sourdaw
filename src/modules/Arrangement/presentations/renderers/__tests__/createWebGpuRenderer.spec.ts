@@ -2950,6 +2950,14 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(rects).toHaveLength(unfaded.rects.length + 4);
     });
 
+    it('veils a fade on a muted clip at 0.8 of the wedge strength, though its ink is not faded', async () => {
+        const faded = { ...clip_at('faded', 0, 4), muted: true, fadeInBeats: 1 };
+
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        expect(rects_in(rects, readTimelinePalette().lane.rgba, 0.8 * FADE_WEDGE_ALPHA)).toHaveLength(1);
+    });
+
     it('cuts the wedge and the line of a partial fade at its gains', async () => {
         const plain = clip_at('faded', 0, 4);
         // The clip runs from y 1 to 45: gain 0.5 is y 23 and gain 0.25 is y 34.
