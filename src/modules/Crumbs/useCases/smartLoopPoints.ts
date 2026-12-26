@@ -20,7 +20,7 @@ function captureSampleAuthority(instanceId: string) {
     const sample = state.activeSample;
     const loadSequence = readLatestCrumbsSampleLoadSequence(instanceId);
 
-    const isCurrent = () => {
+    function isCurrent(): boolean {
         const current = crumbsStore.value?.[instanceId];
         return (
             crumbsSampleProjectAccess.current === captureOwner &&
@@ -29,7 +29,7 @@ function captureSampleAuthority(instanceId: string) {
             !current.isLoading &&
             readLatestCrumbsSampleLoadSequence(instanceId) === loadSequence
         );
-    };
+    }
     return { sample, isCurrent };
 }
 
