@@ -473,13 +473,18 @@ async function executePreparedBatch(
 }
 
 function conflictedBatchResult(error: unknown, reason: string): ExecuteAppActionBatchResult {
-    return {
+    const result: ExecuteAppActionBatchResult & { status: 'conflicted' } = {
         status: 'conflicted',
         reason,
         actions: [],
-        ...(error instanceof AppActionBlockedError ? { blocked: true } : {}),
-        ...(error instanceof AppActionConflictError && error.reported ? { reported: true } : {}),
     };
+    if (error instanceof AppActionBlockedError) {
+        result.blocked = true;
+    }
+    if (error instanceof AppActionConflictError && error.reported) {
+        result.reported = true;
+    }
+    return result;
 }
 
 function rollbackAttemptedBatch(

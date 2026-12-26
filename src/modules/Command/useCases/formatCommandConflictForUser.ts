@@ -28,6 +28,35 @@ function sanitizeAbortSuffix(suffix: string): string {
     return result;
 }
 
+function formatDetailConflict(body: string, suffix: string): string | null {
+    const detailMatch = CONFLICT_WITH_DETAIL.exec(body);
+    if (!detailMatch) {
+        return null;
+    }
+    const [, actionType, rawDetail] = detailMatch;
+    if (!actionType || rawDetail === undefined) {
+        return null;
+    }
+    const detail = rawDetail.trim();
+    if (detail && !MACHINE_CODE_REASON.test(detail)) {
+        return `${detail}${suffix}`;
+    }
+    return `${labelForAction(actionType)} conflicts with the current project state${suffix || '.'}`;
+}
+
+function formatBareConflict(body: string, suffix: string): string | null {
+    const bareMatch = BARE_CONFLICT.exec(body);
+    if (!bareMatch) {
+        return null;
+    }
+    const [, actionType, rawSuffix] = bareMatch;
+    if (!actionType) {
+        return null;
+    }
+    const combinedSuffix = suffix || (rawSuffix ? sanitizeAbortSuffix(rawSuffix) : '');
+    return `${labelForAction(actionType)} conflicts with the current project state${combinedSuffix || '.'}`;
+}
+
 /** Rewrite an internal command-conflict string into plain words for user-facing surfaces. */
 export function formatCommandConflictForUser(reason: string): string {
     if (!reason.startsWith(COMMAND_CONFLICT_PREFIX)) {
@@ -37,24 +66,5 @@ export function formatCommandConflictForUser(reason: string): string {
     const suffixMatch = ABORT_SUFFIX.exec(rest);
     const body = suffixMatch ? rest.slice(0, suffixMatch.index) : rest;
     const suffix = suffixMatch ? sanitizeAbortSuffix(suffixMatch[0]) : '';
-    const detailMatch = CONFLICT_WITH_DETAIL.exec(body);
-    if (detailMatch) {
-        const [, actionType, rawDetail] = detailMatch;
-        if (actionType && rawDetail !== undefined) {
-            const detail = rawDetail.trim();
-            if (detail && !MACHINE_CODE_REASON.test(detail)) {
-                return `${detail}${suffix}`;
-            }
-            return `${labelForAction(actionType)} conflicts with the current project state${suffix || '.'}`;
-        }
-    }
-    const bareMatch = BARE_CONFLICT.exec(body);
-    if (bareMatch) {
-        const [, actionType, rawSuffix] = bareMatch;
-        if (actionType) {
-            const combinedSuffix = suffix || (rawSuffix ? sanitizeAbortSuffix(rawSuffix) : '');
-            return `${labelForAction(actionType)} conflicts with the current project state${combinedSuffix || '.'}`;
-        }
-    }
-    return reason;
+    return formatDetailConflict(body, suffix) ?? formatBareConflict(body, suffix) ?? reason;
 }
