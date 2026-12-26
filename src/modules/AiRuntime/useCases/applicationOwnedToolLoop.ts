@@ -1843,11 +1843,7 @@ function validateCatalogTerminalCalls(
     return { status: 'accepted', decline: declineValidation.decline, answer: answerValidation.answer };
 }
 
-/**
- * A strict reply states every optional property, as `null` when it means none. The proposal drops
- * those nulls here, so nothing downstream reads a `refines: null` as naming a card: a refinement
- * is absent in every form, and so are the list and plan beside a primitive command list.
- */
+/** Drop strict-reply nulls on optional terminal proposal keys so downstream reads them as absent. */
 function normalizeTerminalProposalCall(call: ToolCallResult): ToolCallResult {
     if (call.name !== COMMAND_BATCH_PROPOSAL_TOOL_NAME) {
         return call;
