@@ -35,11 +35,10 @@ function lampShadows(): string[] {
     const fromUtilities = utilities.flatMap((body) =>
         Array.from(body.matchAll(/box-shadow:\s*([^;]+);/gu), ([, value = '']) => value)
     );
-    const fromRules = stylesheetRules()
-        .filter((rule) => rule.selector.includes('.daw-lamp'))
-        .flatMap((rule) => rule.declarations)
-        .filter(({ property }) => property === 'box-shadow')
-        .map(({ value }) => value);
+    const lampRules = stylesheetRules().filter((rule) => rule.selector.includes('.daw-lamp'));
+    const lampDeclarations = lampRules.flatMap((rule) => rule.declarations);
+    const shadowDeclarations = lampDeclarations.filter(({ property }) => property === 'box-shadow');
+    const fromRules = shadowDeclarations.map(({ value }) => value);
     return [...fromUtilities, ...fromRules];
 }
 
