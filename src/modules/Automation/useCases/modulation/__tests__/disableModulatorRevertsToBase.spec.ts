@@ -62,35 +62,14 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     },
 }));
 
-type SubjectModules = {
-    automationStore: typeof import('../../../stores/automationStore').automationStore;
-    modulationStore: typeof import('../../../stores/modulationStore').modulationStore;
-    setModulationDependencies: typeof import('../modulationDependencies').setModulationDependencies;
-    applyModulationToEngine: typeof import('../applyModulationToEngine').applyModulationToEngine;
-    resetModulationSlew: typeof import('../resetModulationSlew').resetModulationSlew;
-    updateModulator: typeof import('../updateModulator').updateModulator;
-};
+import { configureUnlinkedModulationRestore } from '../../../__tests__/configureUnlinkedModulationRestore';
+import { automationStore } from '../../../stores/automationStore';
+import { modulationStore } from '../../../stores/modulationStore';
 
-async function loadSubjectModules(): Promise<SubjectModules> {
-    vi.resetModules();
-    const { configureUnlinkedModulationRestore } =
-        await import('../../../__tests__/configureUnlinkedModulationRestore');
-    configureUnlinkedModulationRestore();
-    const { automationStore } = await import('../../../stores/automationStore');
-    const { modulationStore } = await import('../../../stores/modulationStore');
-    const { setModulationDependencies } = await import('../modulationDependencies');
-    const { applyModulationToEngine } = await import('../applyModulationToEngine');
-    const { resetModulationSlew } = await import('../resetModulationSlew');
-    const { updateModulator } = await import('../updateModulator');
-    return {
-        automationStore,
-        modulationStore,
-        setModulationDependencies,
-        applyModulationToEngine,
-        resetModulationSlew,
-        updateModulator,
-    };
-}
+import { applyModulationToEngine } from '../applyModulationToEngine';
+import { setModulationDependencies } from '../modulationDependencies';
+import { resetModulationSlew } from '../resetModulationSlew';
+import { updateModulator } from '../updateModulator';
 
 const BASE_VALUE = 500;
 
@@ -116,10 +95,10 @@ function createMapping(amount: number) {
 }
 
 function setModulator(
-    modulationStore: SubjectModules['modulationStore'],
+    store: typeof modulationStore,
     options: { amount: number; enabled: boolean; mappings?: ReturnType<typeof createMapping>[] }
 ): void {
-    modulationStore.set({
+    store.set({
         modulators: [
             {
                 id: 'lfo1',
@@ -134,7 +113,7 @@ function setModulator(
     });
 }
 
-function setDependencies(setModulationDependencies: SubjectModules['setModulationDependencies']): void {
+function setDependencies(): void {
     setModulationDependencies({
         updateDeviceParam: mocks.updateDeviceParam,
         getPluginParamRange: mocks.getPluginParamRange,
@@ -149,22 +128,17 @@ function setDependencies(setModulationDependencies: SubjectModules['setModulatio
  * prove it diverged from the base before anything is disabled. Without this the
  * revert assertion could be satisfied by an engine that was never moved.
  */
-async function armEngineAwayFromBase(): Promise<SubjectModules> {
-    const subject = await loadSubjectModules();
-    setDependencies(subject.setModulationDependencies);
-    subject.automationStore.set({ lanes: [] });
-    subject.resetModulationSlew();
+function armEngineAwayFromBase(): void {
     setTrackBase(BASE_VALUE);
-    setModulator(subject.modulationStore, { amount: 0.5, enabled: true });
+    setModulator(modulationStore, { amount: 0.5, enabled: true });
 
-    subject.applyModulationToEngine(1);
+    applyModulationToEngine(1);
 
     expect(mocks.updateDeviceParam).toHaveBeenCalledTimes(1);
     const [, , , modulatedValue] = mocks.updateDeviceParam.mock.calls[0]!;
     expect(modulatedValue).toBeCloseTo(1000);
     expect(Math.abs(modulatedValue - BASE_VALUE)).toBeGreaterThan(400);
     mocks.updateDeviceParam.mockClear();
-    return subject;
 }
 
 describe('disabling a modulator', () => {
@@ -173,10 +147,15 @@ describe('disabling a modulator', () => {
         mocks.getPluginParamRange.mockReset();
         mocks.getPluginParamRange.mockReturnValue({ min: 0, max: 1000, defaultValue: 500, automatable: true });
         mocks.trackStore.value = null;
+        automationStore.set({ lanes: [] });
+        modulationStore.set({ modulators: [] });
+        resetModulationSlew();
+        setDependencies();
+        configureUnlinkedModulationRestore();
     });
 
-    it('hands the parameter back to its persisted base instead of freezing it at the last modulated value', async () => {
-        const { updateModulator } = await armEngineAwayFromBase();
+    it('hands the parameter back to its persisted base instead of freezing it at the last modulated value', () => {
+        armEngineAwayFromBase();
 
         updateModulator('lfo1', { enabled: false });
 
@@ -184,8 +163,8 @@ describe('disabling a modulator', () => {
         expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'd1', 'cutoff', BASE_VALUE);
     });
 
-    it('leaves the parameter at the base across subsequent ticks, not back at the modulated value', async () => {
-        const { updateModulator, applyModulationToEngine } = await armEngineAwayFromBase();
+    it('leaves the parameter at the base across subsequent ticks, not back at the modulated value', () => {
+        armEngineAwayFromBase();
 
         updateModulator('lfo1', { enabled: false });
         mocks.updateDeviceParam.mockClear();
@@ -199,11 +178,7 @@ describe('disabling a modulator', () => {
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
     });
 
-    it('reverts every distinct destination the modulator was driving', async () => {
-        const subject = await loadSubjectModules();
-        setDependencies(subject.setModulationDependencies);
-        subject.automationStore.set({ lanes: [] });
-        subject.resetModulationSlew();
+    it('reverts every distinct destination the modulator was driving', () => {
         mocks.trackStore.value = {
             tracks: [
                 {
@@ -212,13 +187,13 @@ describe('disabling a modulator', () => {
                 },
             ],
         };
-        setModulator(subject.modulationStore, {
+        setModulator(modulationStore, {
             amount: 0.5,
             enabled: true,
             mappings: [createMapping(0.5), { ...createMapping(0.25), targetParamId: 'resonance' }],
         });
 
-        subject.updateModulator('lfo1', { enabled: false });
+        updateModulator('lfo1', { enabled: false });
 
         expect(mocks.updateDeviceParam.mock.calls).toEqual([
             ['t1', 'd1', 'cutoff', 500],
@@ -228,8 +203,8 @@ describe('disabling a modulator', () => {
 
     // --- negatives: the revert must be caused by the disable, not by any patch ---
 
-    it('does not touch the engine when the patch only renames an enabled modulator', async () => {
-        const { updateModulator, modulationStore } = await armEngineAwayFromBase();
+    it('does not touch the engine when the patch only renames an enabled modulator', () => {
+        armEngineAwayFromBase();
 
         updateModulator('lfo1', { name: 'Wobble' });
 
@@ -237,29 +212,21 @@ describe('disabling a modulator', () => {
         expect(modulationStore.value?.modulators[0]?.name).toBe('Wobble');
     });
 
-    it('does not revert when the patch enables a modulator', async () => {
-        const subject = await loadSubjectModules();
-        setDependencies(subject.setModulationDependencies);
-        subject.automationStore.set({ lanes: [] });
-        subject.resetModulationSlew();
+    it('does not revert when the patch enables a modulator', () => {
         setTrackBase(BASE_VALUE);
-        setModulator(subject.modulationStore, { amount: 0.5, enabled: false });
+        setModulator(modulationStore, { amount: 0.5, enabled: false });
 
-        subject.updateModulator('lfo1', { enabled: true });
+        updateModulator('lfo1', { enabled: true });
 
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
-        expect(subject.modulationStore.value?.modulators[0]?.enabled).toBe(true);
+        expect(modulationStore.value?.modulators[0]?.enabled).toBe(true);
     });
 
-    it('does not revert when the modulator was already disabled', async () => {
-        const subject = await loadSubjectModules();
-        setDependencies(subject.setModulationDependencies);
-        subject.automationStore.set({ lanes: [] });
-        subject.resetModulationSlew();
+    it('does not revert when the modulator was already disabled', () => {
         setTrackBase(BASE_VALUE);
-        setModulator(subject.modulationStore, { amount: 0.5, enabled: false });
+        setModulator(modulationStore, { amount: 0.5, enabled: false });
 
-        subject.updateModulator('lfo1', { enabled: false });
+        updateModulator('lfo1', { enabled: false });
 
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
     });
