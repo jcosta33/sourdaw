@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
 import { AdditiveSection } from '../AdditiveSection';
 import { CrumbsSection } from '../CrumbsSection';
 import { EffectsSection } from '../EffectsSection';
@@ -31,7 +32,7 @@ describe('Fermenter rotary accessible names', () => {
                     audioModTarget={1}
                     onParam={onParam}
                 />
-                <ModulationSection msegToFilter={0} seqRate={4} seqToPitch={0} onParam={onParam} />
+                <ModulationSection patch={DEFAULT_PATCH} onParam={onParam} />
                 <KarplusSection damping={0.5} brightness={0.7} onDampingChange={vi.fn()} onBrightnessChange={vi.fn()} />
             </>
         );
@@ -113,6 +114,7 @@ describe('Fermenter rotary accessible names', () => {
     it('distinguishes every Chorus and Phaser rotary control', () => {
         render(
             <EffectsSection
+                voiceDrive={0}
                 reverbType={0}
                 reverbMix={0.2}
                 reverbDecay={0.5}
@@ -136,10 +138,13 @@ describe('Fermenter rotary accessible names', () => {
                 stereoWidth={1}
                 masterGain={1}
                 onParam={vi.fn()}
+                readPatchValue={() => 0}
             />
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Chorus/Phaser' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Chorus, Off' }));
+        expectSliders(['Chorus mix', 'Chorus rate', 'Chorus depth']);
 
-        expectSliders(['Chorus Mix', 'Chorus Rate', 'Chorus Depth', 'Phaser Mix', 'Phaser Rate', 'Phaser Depth']);
+        fireEvent.click(screen.getByRole('button', { name: 'Phaser, Off' }));
+        expectSliders(['Phaser mix', 'Phaser rate', 'Phaser depth']);
     });
 });

@@ -1,158 +1,118 @@
-import { type ReactElement, useEffect, useRef } from 'react';
+import { type ReactElement, useId, useRef } from 'react';
+
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+import { usePadDrag } from '../hooks/usePadDrag';
+import { useReleaseSpeech } from '../hooks/useReleaseSpeech';
+
+import { formatPercent } from './knobValueText';
+import { PAD_SCREEN_CLASS_NAME, PadArtwork } from './PadArtwork';
 
 type XYPadProps = {
+    /** Accessible name of the pad. */
+    name: string;
+    /** Tells a screen reader which other controls set the same values. */
+    description: string;
     xValue: number;
     yValue: number;
     xLabel?: string;
     yLabel?: string;
-    onXChange: (value: number) => void;
-    onYChange: (value: number) => void;
-    size?: number;
+    /** Starts a drag; `false` refuses it. */
+    onGestureStart: () => boolean;
+    /** Previews one pointer sample; `false` ends the drag. */
+    onPointerChange: (x: number, y: number) => boolean;
+    /** Writes a released drag; its owner reports a failure. */
+    onGestureEnd: () => void;
+    onGestureCancel: () => void;
 };
 
+type PadPair = { x: number; y: number };
+
+// The shadow is the ground's own colour, so the patch fades out over the dot's halo instead of cutting it square.
+// It stops short of the pad's recess, which it would otherwise paint out next to each label.
+const LABEL_CLASS =
+    'absolute bg-screen shadow-[0_0_4px_3px] shadow-(color:--color-screen) text-[11px] leading-[14px] text-screen-label';
+
 export const XYPad = ({
+    name,
+    description,
     xValue,
     yValue,
     xLabel = 'X',
     yLabel = 'Y',
-    onXChange,
-    onYChange,
-    size = 120,
+    onGestureStart,
+    onPointerChange,
+    onGestureEnd,
+    onGestureCancel,
 }: XYPadProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const draggingRef = useRef(false);
+    const descriptionId = useId();
 
-    function updateFromPointer(event: React.PointerEvent<HTMLCanvasElement>): void {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const nextX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-        const nextY = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height));
-
-        onXChange(nextX);
-        onYChange(nextY);
+    // The pair the pad's last drag released, which is all it says aloud: a value set any other way is said by
+    // whatever set it. It is dropped once the values have left it.
+    const [released, setReleased] = useReleaseSpeech<PadPair>();
+    if (released !== null && (released.x !== xValue || released.y !== yValue)) {
+        setReleased(null);
     }
+    // Where this drag has put the values, once it has moved them.
+    const movedRef = useRef<PadPair | null>(null);
 
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
+    const drag = usePadDrag({
+        xValue,
+        yValue,
+        onGestureStart: () => {
+            if (!onGestureStart()) {
+                return false;
+            }
+            movedRef.current = null;
+            // Nothing is said while a drag is live, so that a drag is spoken once.
+            setReleased(null);
+            return true;
+        },
+        onPointerChange: (x, y) => {
+            if (!onPointerChange(x, y)) {
+                return false;
+            }
+            if (movedRef.current !== null || x !== xValue || y !== yValue) {
+                movedRef.current = { x, y };
+            }
+            return true;
+        },
+        onGestureEnd: () => {
+            if (movedRef.current !== null) {
+                setReleased(movedRef.current);
+            }
+            onGestureEnd();
+        },
+        onGestureCancel,
+    });
 
-        const context = canvas.getContext('2d');
-        if (!context) {
-            return;
-        }
-
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = size * dpr;
-        canvas.height = size * dpr;
-
-        context.setTransform(1, 0, 0, 1, 0, 0);
-        context.scale(dpr, dpr);
-        context.clearRect(0, 0, size, size);
-
-        context.fillStyle = '#101218';
-        context.fillRect(0, 0, size, size);
-
-        const background = context.createLinearGradient(0, 0, size, size);
-        background.addColorStop(0, 'rgba(127,184,196,0.22)');
-        background.addColorStop(0.5, 'rgba(16,18,24,0.0)');
-        background.addColorStop(1, 'rgba(196,170,95,0.22)');
-        context.fillStyle = background;
-        context.fillRect(0, 0, size, size);
-
-        context.strokeStyle = 'rgba(255,255,255,0.08)';
-        context.lineWidth = 1;
-        for (let index = 1; index < 4; index += 1) {
-            const offset = (index / 4) * size;
-            context.beginPath();
-            context.moveTo(offset, 0);
-            context.lineTo(offset, size);
-            context.moveTo(0, offset);
-            context.lineTo(size, offset);
-            context.stroke();
-        }
-
-        const puckX = xValue * size;
-        const puckY = (1 - yValue) * size;
-
-        context.strokeStyle = 'rgba(127,184,196,0.32)';
-        context.beginPath();
-        context.moveTo(puckX, 0);
-        context.lineTo(puckX, size);
-        context.moveTo(0, puckY);
-        context.lineTo(size, puckY);
-        context.stroke();
-
-        const glow = context.createRadialGradient(puckX, puckY, 0, puckX, puckY, 18);
-        glow.addColorStop(0, 'rgba(127,184,196,0.35)');
-        glow.addColorStop(1, 'rgba(127,184,196,0)');
-        context.fillStyle = glow;
-        context.fillRect(puckX - 18, puckY - 18, 36, 36);
-
-        context.fillStyle = '#7fb8c4';
-        context.beginPath();
-        context.arc(puckX, puckY, 4.5, 0, Math.PI * 2);
-        context.fill();
-
-        context.font = '500 10px system-ui';
-        context.textAlign = 'center';
-
-        const xPillWidth = context.measureText(xLabel).width + 8;
-        context.fillStyle = 'rgba(10, 12, 16, 0.82)';
-        context.fillRect(size / 2 - xPillWidth / 2, size - 16, xPillWidth, 13);
-        context.fillStyle = '#f1f5f9';
-        context.fillText(xLabel, size / 2, size - 6);
-
-        context.save();
-        context.translate(11, size / 2);
-        context.rotate(-Math.PI / 2);
-        const yPillWidth = context.measureText(yLabel).width + 8;
-        context.fillStyle = 'rgba(10, 12, 16, 0.82)';
-        context.fillRect(-yPillWidth / 2, -10, yPillWidth, 13);
-        context.fillStyle = '#f1f5f9';
-        context.fillText(yLabel, 0, 0);
-        context.restore();
-    }, [size, xLabel, xValue, yLabel, yValue]);
+    const values = `${xLabel} ${formatPercent(xValue)}, ${yLabel} ${formatPercent(yValue)}`;
+    // A released pair is the values themselves: it is dropped once they differ.
+    const spoken = released === null ? '' : values;
 
     return (
-        <div className="flex flex-col items-center gap-1.5">
-            <canvas
-                ref={canvasRef}
-                className="rounded-[16px] border border-border/40"
-                style={{
-                    width: size,
-                    height: size,
-                    cursor: draggingRef.current ? 'grabbing' : 'grab',
-                    touchAction: 'none',
-                }}
-                onPointerDown={(event) => {
-                    draggingRef.current = true;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    updateFromPointer(event);
-                }}
-                onPointerMove={(event) => {
-                    if (draggingRef.current) {
-                        updateFromPointer(event);
-                    }
-                }}
-                onPointerUp={() => {
-                    draggingRef.current = false;
-                }}
-                onPointerCancel={() => {
-                    draggingRef.current = false;
-                }}
-            />
-            <div
-                className="flex w-full items-center justify-between px-1 text-[10px] tabular-nums text-muted-foreground"
-                aria-live="polite"
-            >
-                <span>
-                    {xLabel} <span className="font-medium text-foreground">{Math.round(xValue * 100)}%</span>
-                </span>
-                <span>
-                    {yLabel} <span className="font-medium text-foreground">{Math.round(yValue * 100)}%</span>
-                </span>
-            </div>
+        <div
+            role="group"
+            aria-label={name}
+            aria-describedby={descriptionId}
+            className={cn(PAD_SCREEN_CLASS_NAME, 'h-[150px] shrink-0', FORCED_EDGE_CLASS_NAME)}
+            style={{ cursor: 'crosshair', touchAction: 'none' }}
+            {...drag.handlers}
+        >
+            <PadArtwork x={xValue} y={yValue}>
+                <span className={`${LABEL_CLASS} top-[7px] left-2.5`}>{yLabel}</span>
+                <span className={`${LABEL_CLASS} right-2.5 bottom-[7px]`}>{xLabel}</span>
+            </PadArtwork>
+            <span id={descriptionId} hidden>
+                {description}
+            </span>
+            {/* The values as they stand, for a screen reader that reads through the pad. */}
+            <span className="sr-only">{values}</span>
+            {/* One text node, read whole: what the pad's own release says. */}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+                {spoken}
+            </span>
         </div>
     );
 };

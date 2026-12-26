@@ -1,17 +1,26 @@
-import { type ReactElement, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import {
+    type KeyboardEvent,
+    type ReactElement,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cpu, RotateCcw, Save, Shuffle } from 'lucide-react';
+import { X } from 'lucide-react';
 
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
-import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { MidiLearnRotaryKnob } from '#/modules/ControlSurface/presentations/views';
+import { cn } from '#/utils/Styles/cn';
+import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
+import { getEditedLayerIndex } from '../../models/FermenterLayerCount';
 import { DEFAULT_PATCH, type FermenterPatch } from '../../models/FermenterPatch';
 import {
     cloneFermenterPatch,
@@ -33,37 +42,40 @@ import { hydrateFermenterFromProject } from '../../useCases/hydrateFermenterFrom
 import { isLocalFermenterPatchWrite } from '../../useCases/isLocalFermenterPatchWrite';
 import { randomizeFermenterPatch } from '../../useCases/randomizeFermenterPatch';
 import { readFermenterPatchOwner } from '../../useCases/readFermenterPatchOwner';
+import { readFermenterRemountKey } from '../../useCases/readFermenterRemountKey';
 import { selectFermenterFilterChoice } from '../../useCases/selectFermenterFilterChoice';
 import { selectFermenterOscillatorEngine } from '../../useCases/selectFermenterOscillatorEngine';
 import { subscribeToFermenterPatchOwner } from '../../useCases/subscribeToFermenterPatchOwner';
 import { loadUserPatches } from '../../useCases/user-patches/load-user-patches';
 import { saveUserPatch } from '../../useCases/user-patches/save-user-patch';
-import { AdditiveSection } from '../components/AdditiveSection';
-import { CrumbsSection } from '../components/CrumbsSection';
 import { EffectsSection } from '../components/EffectsSection';
+import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
 import { FilterSection } from '../components/FilterSection';
-import { FmSection } from '../components/FmSection';
-import { GranularSection } from '../components/GranularSection';
-import { KarplusSection } from '../components/KarplusSection';
+import { LayerDisplay } from '../components/LayerDisplay';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
-import { MacroMatrixEditor } from '../components/MacroMatrixEditor';
-import { MacroStrip } from '../components/MacroStrip';
+import { MacroReachContext } from '../components/MacroReachContext';
+import { MacroRig } from '../components/MacroRig';
 import { ModulationSection } from '../components/ModulationSection';
-import { NoiseSection } from '../components/NoiseSection';
-import { OscillatorSection } from '../components/OscillatorSection';
-import { Oscilloscope } from '../components/Oscilloscope';
-import { OutputMeter } from '../components/OutputMeter';
+import { OscillatorDisplay } from '../components/OscillatorDisplay';
+import { OutputReadouts } from '../components/OutputReadouts';
+import { PatchHeader } from '../components/PatchHeader';
 import { PresetBrowser } from '../components/PresetBrowser';
-import { SectionNav, type FermenterSection } from '../components/SectionNav';
+import { type FermenterSection } from '../components/SectionNav';
+import { SectionRow } from '../components/SectionRow';
 import { SignalFlowView } from '../components/SignalFlowView';
-import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
-import { UnisonSection } from '../components/UnisonSection';
+import { SourceRow } from '../components/SourceRow';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
-import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
+import { useDeviceWindowBands } from '../hooks/useDeviceWindowBands';
+import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
+import { usePresetFilter } from '../hooks/usePresetFilter';
+import { useSignalFlowJump } from '../hooks/useSignalFlowJump';
 
+import { fermenterMacroReach } from './fermenterMacroReach';
+import { MacroReachKnob } from './MacroReachKnob';
+import { SpectrumSection } from './SpectrumSection';
 import { TransformPad } from './TransformPad';
 
 const USER_PATCHES_QUERY_KEY = ['fermenter', 'user-patches'] as const;
@@ -83,104 +95,39 @@ type AuditionSession = {
     active: 'a' | 'b';
 };
 
-function renderEngineControls(patch: FermenterPatch, onParam: (key: string, value: number) => void): ReactElement {
-    if (patch.oscEngine === 2) {
-        return (
-            <FmSection
-                rotaryKnob={MidiLearnRotaryKnob}
-                algorithm={patch.fmAlgorithm}
-                ratios={[patch.fmRatio1, patch.fmRatio2, patch.fmRatio3, patch.fmRatio4]}
-                levels={[patch.fmLevel1, patch.fmLevel2, patch.fmLevel3, patch.fmLevel4]}
-                feedback={patch.fmFeedback}
-                modAmount={patch.fmModAmount}
-                onParam={onParam}
-            />
-        );
-    }
+/**
+ * The engine row, the picture of the sound, the row from Source to Noise, then warp and audio-rate
+ * modulation. The picture takes the height the others leave.
+ */
+type OscillatorTabProps = {
+    deviceId: string;
+    patch: FermenterPatch;
+    onParam: (key: string, value: number) => void;
+};
 
-    if (patch.oscEngine === 3) {
-        return (
-            <KarplusSection
-                damping={patch.ksDamping}
-                brightness={patch.ksBrightness}
-                onDampingChange={(value) => onParam('ksDamping', value)}
-                onBrightnessChange={(value) => onParam('ksBrightness', value)}
-            />
-        );
-    }
-
-    if (patch.oscEngine === 4) {
-        return (
-            <GranularSection
-                density={patch.grainDensity}
-                size={patch.grainSize}
-                position={patch.grainPosition}
-                spray={patch.grainSpray}
-                pitchVar={patch.grainPitchVar}
-                panSpread={patch.grainPanSpread}
-                onParam={onParam}
-            />
-        );
-    }
-
-    if (patch.oscEngine === 5) {
-        return (
-            <AdditiveSection
-                partials={patch.additivePartials}
-                tilt={patch.additiveTilt}
-                oddEmphasis={patch.additiveOdd}
-                inharmonicity={patch.additiveInharm}
-                onParam={onParam}
-            />
-        );
-    }
-
-    if (patch.oscEngine === 6) {
-        return (
-            <CrumbsSection
-                mode={patch.samplerMode}
-                start={patch.samplerStart}
-                end={patch.samplerEnd}
-                onParam={onParam}
-            />
-        );
-    }
-
+function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactElement {
     return (
-        <UnisonSection
-            rotaryKnob={MidiLearnRotaryKnob}
-            voices={patch.unisonVoices}
-            detune={patch.unisonDetune}
-            spread={patch.unisonSpread}
-            onVoicesChange={(value) => onParam('unisonVoices', value)}
-            onDetuneChange={(value) => onParam('unisonDetune', value)}
-            onSpreadChange={(value) => onParam('unisonSpread', value)}
-        />
-    );
-}
-
-function ResponsiveOutputTrace({ deviceId }: { deviceId: string }): ReactElement {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const [width, setWidth] = useState(360);
-
-    useEffect(() => {
-        const container = containerRef.current;
-        if (!container) {
-            return undefined;
-        }
-        const observer = new ResizeObserver(([entry]) => {
-            const measuredWidth = Math.floor(entry?.contentRect.width ?? 0);
-            if (measuredWidth > 0) {
-                setWidth(Math.min(measuredWidth, 1200));
-            }
-        });
-        observer.observe(container);
-        return () => observer.disconnect();
-    }, []);
-
-    return (
-        <div ref={containerRef} className="min-w-0 [&>canvas]:max-w-full">
-            <Oscilloscope deviceId={deviceId} width={width} height={96} />
+        <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+                <EngineRow
+                    activeLayer={getEditedLayerIndex(patch.activeLayer)}
+                    numLayers={patch.numLayers}
+                    engine={patch.oscEngine}
+                    onLayerChange={(value) => onParam('activeLayer', value)}
+                    onEngineChange={(value) => onParam('oscEngine', value)}
+                />
+                <OscillatorDisplay deviceId={deviceId} patch={patch} onParam={onParam} />
+            </div>
+            <SourceRow rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />
+            <div aria-hidden="true" className="daw-groove-x h-0.5" />
+            <WarpSection
+                warpMode={patch.warpMode}
+                warpAmount={patch.warpAmount}
+                audioModRate={patch.audioModRate}
+                audioModDepth={patch.audioModDepth}
+                audioModTarget={patch.audioModTarget}
+                onParam={onParam}
+            />
         </div>
     );
 }
@@ -190,19 +137,20 @@ function SectionContent({
     deviceId,
     patch,
     onParam,
-    onSelectFlowSection,
+    flow,
 }: {
     section: FermenterSection;
     deviceId: string;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
-    onSelectFlowSection: (section: Extract<FermenterSection, 'osc' | 'filter' | 'fx'>) => void;
+    flow: ReturnType<typeof useSignalFlowJump>;
 }): ReactElement | null {
     if (section === 'layers') {
         return (
             <LayerStack
+                rotaryKnob={MacroReachKnob}
                 numLayers={patch.numLayers}
-                activeLayer={patch.activeLayer}
+                activeLayer={getEditedLayerIndex(patch.activeLayer)}
                 layerLevel={patch.layerLevel}
                 layerPan={patch.layerPan}
                 currentEngine={patch.oscEngine}
@@ -210,30 +158,17 @@ function SectionContent({
                 onNumLayersChange={(value) => onParam('numLayers', value)}
                 onLevelChange={(value) => onParam('layerLevel', value)}
                 onPanChange={(value) => onParam('layerPan', value)}
+                display={<LayerDisplay deviceId={deviceId} patch={patch} />}
             />
         );
     }
 
     if (section === 'flow') {
-        return (
-            <SignalFlowView
-                patch={patch}
-                numLayers={patch.numLayers}
-                activeLayer={patch.activeLayer}
-                onSelectSection={onSelectFlowSection}
-            />
-        );
+        return <SignalFlowView patch={patch} onOpen={flow.openDestination} />;
     }
 
     if (section === 'spectrum') {
-        return (
-            <Stack gap={2} shrink={false} className="fermenter-window min-w-0 p-3">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Spectrum</div>
-                <div className="[&>canvas]:max-w-full">
-                    <SpectrumAnalyzer deviceId={deviceId} width={210} height={62} />
-                </div>
-            </Stack>
-        );
+        return <SpectrumSection deviceId={deviceId} />;
     }
 
     if (section === 'scene') {
@@ -241,53 +176,13 @@ function SectionContent({
     }
 
     if (section === 'osc') {
-        return (
-            <div className="grid min-w-0 grid-cols-1 gap-3 @min-[32rem]/inspector:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-                <OscillatorSection
-                    rotaryKnob={MidiLearnRotaryKnob}
-                    activeLayer={patch.activeLayer}
-                    numLayers={patch.numLayers}
-                    engine={patch.oscEngine}
-                    waveform={patch.oscWaveform}
-                    level={patch.oscLevel}
-                    coarse={patch.oscCoarse}
-                    fine={patch.oscFine}
-                    pulseWidth={patch.pulseWidth}
-                    onEngineChange={(value) => onParam('oscEngine', value)}
-                    onWaveformChange={(value) => onParam('oscWaveform', value)}
-                    onLevelChange={(value) => onParam('oscLevel', value)}
-                    onCoarseChange={(value) => onParam('oscCoarse', value)}
-                    onFineChange={(value) => onParam('oscFine', value)}
-                    onPulseWidthChange={(value) => onParam('pulseWidth', value)}
-                />
-                <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
-                    {renderEngineControls(patch, onParam)}
-                    <NoiseSection
-                        rotaryKnob={MidiLearnRotaryKnob}
-                        noiseLevel={patch.noiseLevel}
-                        noiseColor={patch.noiseColor}
-                        onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
-                        onNoiseColorChange={(value) => onParam('noiseColor', value)}
-                    />
-                </Stack>
-                <div className="min-w-0 border-t border-border/15 pt-2 @min-[32rem]/inspector:col-span-2">
-                    <WarpSection
-                        warpMode={patch.warpMode}
-                        warpAmount={patch.warpAmount}
-                        audioModRate={patch.audioModRate}
-                        audioModDepth={patch.audioModDepth}
-                        audioModTarget={patch.audioModTarget}
-                        onParam={onParam}
-                    />
-                </div>
-            </div>
-        );
+        return <OscillatorTab deviceId={deviceId} patch={patch} onParam={onParam} />;
     }
 
     if (section === 'filter') {
         return (
             <FilterSection
-                rotaryKnob={MidiLearnRotaryKnob}
+                rotaryKnob={MacroReachKnob}
                 model={patch.filterModel}
                 cutoff={patch.filterCutoff}
                 resonance={patch.filterResonance}
@@ -298,6 +193,7 @@ function SectionContent({
                 onModelChange={(value) => onParam('filterModel', value)}
                 onCutoffChange={(value) => onParam('filterCutoff', value)}
                 onResonanceChange={(value) => onParam('filterResonance', value)}
+                readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 onModeChange={(value) => onParam('filterMode', value)}
                 onEnvAmountChange={(value) => onParam('filterEnvAmount', value)}
                 onDriveChange={(value) => onParam('filterDrive', value)}
@@ -308,9 +204,9 @@ function SectionContent({
 
     if (section === 'env') {
         return (
-            <Row align="start" wrap gap={4}>
+            <div className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <EnvelopeSection
-                    rotaryKnob={MidiLearnRotaryKnob}
+                    rotaryKnob={MacroReachKnob}
                     ampA={patch.ampAttack}
                     ampD={patch.ampDecay}
                     ampS={patch.ampSustain}
@@ -321,104 +217,37 @@ function SectionContent({
                     filterR={patch.filterRelease}
                     onAmpChange={(key, value) => onParam(key, value)}
                     onFilterChange={(key, value) => onParam(key, value)}
+                    readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 />
-                <div className="border-l border-border/15 pl-4">
-                    <LfoSection
-                        rotaryKnob={MidiLearnRotaryKnob}
-                        rate={patch.lfoRate}
-                        shape={patch.lfoShape}
-                        pitchAmount={patch.lfoPitchAmount}
-                        filterAmount={patch.lfoFilterAmount}
-                        onRateChange={(value) => onParam('lfoRate', value)}
-                        onShapeChange={(value) => onParam('lfoShape', value)}
-                        onPitchAmountChange={(value) => onParam('lfoPitchAmount', value)}
-                        onFilterAmountChange={(value) => onParam('lfoFilterAmount', value)}
-                    />
-                </div>
-            </Row>
+                <div aria-hidden="true" className="daw-groove-x h-0.5" />
+                <LfoSection
+                    rotaryKnob={MacroReachKnob}
+                    rate={patch.lfoRate}
+                    shape={patch.lfoShape}
+                    pitchAmount={patch.lfoPitchAmount}
+                    filterAmount={patch.lfoFilterAmount}
+                    onRateChange={(value) => onParam('lfoRate', value)}
+                    onShapeChange={(value) => onParam('lfoShape', value)}
+                    onPitchAmountChange={(value) => onParam('lfoPitchAmount', value)}
+                    onFilterAmountChange={(value) => onParam('lfoFilterAmount', value)}
+                />
+            </div>
         );
     }
 
     if (section === 'mod') {
-        return (
-            <Row align="start" wrap gap={6}>
-                <ModulationSection
-                    msegToFilter={patch.msegToFilter}
-                    seqRate={patch.seqRate}
-                    seqToPitch={patch.seqToPitch}
-                    onParam={onParam}
-                />
-                <Stack gap={2} className="border-l border-border/20 pl-4">
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Glide</div>
-                    <Row gap={3} className="fermenter-window px-3 py-2">
-                        <Stack gap={1}>
-                            <div className="text-[8px] uppercase tracking-[0.22em] text-muted-foreground/55">Time</div>
-                            <div className="font-mono text-[12px] text-foreground">
-                                {patch.portamentoTime === 0 ? 'Off' : `${(patch.portamentoTime * 1000).toFixed(0)} ms`}
-                            </div>
-                        </Stack>
-                        <Slider
-                            value={[patch.portamentoTime]}
-                            min={0}
-                            max={2}
-                            step={0.01}
-                            className="flex-1"
-                            aria-label="Portamento time"
-                            onValueChange={(values) => {
-                                const nextValue = values[0];
-                                if (nextValue !== undefined) {
-                                    onParam('portamentoTime', nextValue);
-                                }
-                            }}
-                        />
-                    </Row>
-                </Stack>
-            </Row>
-        );
+        return <ModulationSection rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />;
     }
 
     return (
         <EffectsSection
-            rotaryKnob={MidiLearnRotaryKnob}
-            reverbType={patch.reverbType}
-            reverbMix={patch.reverbMix}
-            reverbDecay={patch.reverbDecay}
-            delayTime={patch.delayTime}
-            delayFeedback={patch.delayFeedback}
-            delayMix={patch.delayMix}
-            chorusRate={patch.chorusRate}
-            chorusDepth={patch.chorusDepth}
-            chorusMix={patch.chorusMix}
-            phaserRate={patch.phaserRate}
-            phaserDepth={patch.phaserDepth}
-            phaserMix={patch.phaserMix}
-            distDrive={patch.distDrive}
-            distTone={patch.distTone}
-            distMix={patch.distMix}
-            compThreshold={patch.compThreshold}
-            compRatio={patch.compRatio}
-            compAttack={patch.compAttack}
-            compRelease={patch.compRelease}
-            compMix={patch.compMix}
-            stereoWidth={patch.stereoWidth}
-            masterGain={patch.masterGain}
-            eqLowFreq={patch.eqLowFreq}
-            eqLowGain={patch.eqLowGain}
-            eqLowQ={patch.eqLowQ}
-            eqMidFreq={patch.eqMidFreq}
-            eqMidGain={patch.eqMidGain}
-            eqMidQ={patch.eqMidQ}
-            eqHighFreq={patch.eqHighFreq}
-            eqHighGain={patch.eqHighGain}
-            eqHighQ={patch.eqHighQ}
+            initialEffect={flow.initialEffect}
+            rotaryKnob={MacroReachKnob}
+            {...patch}
             onParam={onParam}
+            readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
         />
     );
-}
-
-function ActiveVoiceCount({ deviceId }: { deviceId: string }) {
-    const count = useFermenterActiveVoiceCount(deviceId);
-    return <span>{count === undefined ? 'Voices unavailable' : `${count} ${count === 1 ? 'voice' : 'voices'}`}</span>;
 }
 
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -428,6 +257,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
     const patchOwner = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterPatchOwner(deviceId));
+    const remountKey = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterRemountKey(deviceId));
 
     useEffect(() => {
         hydrateFermenterFromProject(deviceId);
@@ -451,13 +281,18 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     });
 
     const [section, setSection] = useState<FermenterSection>('osc');
+    const [chosenMacro, setChosenMacro] = useState(0);
     const sectionId = useId();
     const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
     const sectionPanelId = `fermenter-${sectionId}-panel`;
+    const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
     const presetsId = useId();
     const presetsRef = useRef<HTMLElement>(null);
-    const [showSave, setShowSave] = useState(false);
-    const [saveName, setSaveName] = useState('');
+    const editorRef = useRef<HTMLElement>(null);
+    const presetsKeyRef = useRef<HTMLButtonElement>(null);
+    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
+    const presetsOpen = leftView === 'presets';
+    const bands = useDeviceWindowBands();
     const [referencePatch, setReferencePatch] = useState(() => cloneFermenterPatch(patch));
     const referencePatchRef = useRef(referencePatch);
     const [auditionSession, setAuditionSession] = useState<AuditionSession | null>(null);
@@ -468,6 +303,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const hydratedOwnerRef = useRef<{ deviceId: string; patchOwner: string | null } | null>(null);
     const patchOperationRef = useRef(0);
     const waveformOperationRef = useRef<number | null>(null);
+    const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
 
     function updateReference(value: FermenterPatch): void {
         const next = cloneFermenterPatch(value);
@@ -537,9 +373,68 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         }
     }, [deviceId, userPatches]);
 
+    useLayoutEffect(() => {
+        const bench = presetsRef.current;
+        const editor = editorRef.current;
+        if (leftView !== 'presets' || !bench || !editor) {
+            return;
+        }
+        bench.focus({ preventScroll: true });
+        // From the top, `nearest` leaves the tab row and right part in place when the bench fits, and
+        // aligns the bench's start, with its search field, when it is taller than the editor.
+        editor.scrollTop = 0;
+        bench.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [leftView]);
+
     const modified = !fermenterPatchesEqual(patch, referencePatch);
+    // Every tab fills the editor's height, so each box down to it hands the height on.
+    const tabFillsHeight = !presetsOpen;
+
+    function closePresets(): void {
+        setLeftView('section');
+        presetsKeyRef.current?.focus();
+    }
+
+    function togglePresets(): void {
+        if (presetsOpen) {
+            closePresets();
+            return;
+        }
+        setLeftView('presets');
+    }
+
+    /** The whole panel's: while the list is open, an Escape that nothing inside has claimed closes it. */
+    function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
+        // Safari ends a composition before the key press that cancelled it, so 229 marks that press.
+        const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+        const unclaimed = !event.defaultPrevented && !composing;
+        if (!presetsOpen || !unclaimed || !isPlainEscapePress(event.nativeEvent)) {
+            return;
+        }
+        // The floating device window closes on any Escape that nothing inside it has claimed.
+        event.preventDefault();
+        event.stopPropagation();
+        closePresets();
+    }
+
+    function showSection(next: FermenterSection): void {
+        flow.forgetEffect();
+        setSection(next);
+        setLeftView('section');
+    }
+
+    /**
+     * Whether the device is still the one this render drew. A held knob that goes away settles its last value
+     * after another project has taken the device's place.
+     */
+    function ownsDevice(): boolean {
+        return readFermenterPatchOwner(deviceId) === patchOwner;
+    }
 
     function onParam(key: string, value: number): void {
+        if (!ownsDevice()) {
+            return;
+        }
         if (key === 'oscEngine') {
             void selectFermenterOscillatorEngine(deviceId, value);
             return;
@@ -576,10 +471,16 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function setMacro(index: number, value: number): void {
+        if (!ownsDevice()) {
+            return;
+        }
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
     }
 
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
+        if (!ownsDevice()) {
+            return;
+        }
         const value = patch.macros[index] ?? 0.5;
         loadFermenterPatchWithAudio(
             deviceId,
@@ -685,220 +586,162 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         void applyCommittedPatch(randomizeFermenterPatch(), 'Randomize Fermenter patch');
     }
 
-    function handleSave(): void {
-        if (!saveName.trim()) {
-            return;
+    function savePreset(name: string): boolean {
+        if (!saveUserPatch({ name, patch })) {
+            return false;
         }
-
-        if (!saveUserPatch({ name: saveName.trim(), patch })) {
-            return;
-        }
-        setSaveName('');
-        setShowSave(false);
         void queryClient.invalidateQueries({ queryKey: USER_PATCHES_QUERY_KEY });
+        return true;
     }
 
-    return (
-        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
-            <Row
-                role="group"
-                aria-label="Current patch"
-                align="center"
-                wrap
-                gap={1}
-                shrink={false}
-                className="border-b border-border/30 bg-surface-inset px-2 py-1"
-            >
-                <div className="min-w-12 flex-1">
-                    <div className="truncate text-xs font-semibold text-foreground" title={patch.name}>
-                        {patch.name}
-                    </div>
-                    {modified ? (
-                        <div className="text-[length:var(--text-nano)] text-[var(--color-accent-peach)]">Modified</div>
-                    ) : null}
-                </div>
-                <Row align="center" gap={0.5} shrink={false}>
-                    {showSave ? (
-                        <>
-                            <Input
-                                type="text"
-                                value={saveName}
-                                onChange={(event) => setSaveName(event.target.value)}
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter') {
-                                        handleSave();
-                                    }
-                                    if (event.key === 'Escape') {
-                                        setShowSave(false);
-                                    }
-                                }}
-                                placeholder="Name…"
-                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
-                                autoFocus
-                            />
-                            <Button variant="ghost" size="icon-sm" onClick={handleSave} aria-label="Save preset">
-                                <Save className="size-3" />
-                            </Button>
-                        </>
-                    ) : (
-                        <>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() => {
-                                    setSaveName(patch.name === 'Init' ? '' : patch.name);
-                                    setShowSave(true);
-                                }}
-                                aria-label="Open save preset dialog"
-                            >
-                                <Save className="size-3" />
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={initPatch}
-                                aria-label="Reset patch to default"
-                            >
-                                <RotateCcw className="size-3" />
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={applyRandomPatch}
-                                aria-label="Randomize patch"
-                            >
-                                <Shuffle className="size-3" />
-                            </Button>
-                        </>
-                    )}
-                </Row>
-                <Row role="group" aria-label="Compare patches" align="center" gap={0.5} shrink={false}>
-                    {(['a', 'b'] as const).map((slot) => (
-                        <Button
-                            key={slot}
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Show patch ${slot.toUpperCase()}`}
-                            aria-pressed={auditionSession?.active === slot}
-                            disabled={!auditionSession}
-                            className="h-6 min-w-6 px-1 text-xs aria-pressed:bg-surface-raised aria-pressed:text-foreground"
-                            onClick={() => showAuditionSlot(slot)}
-                        >
-                            {slot.toUpperCase()}
-                        </Button>
-                    ))}
-                </Row>
-                <Button
-                    type="button"
-                    variant="default"
-                    size="xs"
-                    aria-controls={presetsId}
-                    onClick={() => {
-                        const bench = presetsRef.current;
-                        if (!bench) {
-                            return;
-                        }
-                        // Align search at the top when the bench is taller than the editor.
-                        bench.focus({ preventScroll: true });
-                        bench.scrollIntoView({ block: 'start', inline: 'nearest' });
-                    }}
-                >
-                    Presets
-                </Button>
-            </Row>
+    const presetList = usePresetFilter({
+        presets: FERMENTER_PRESETS,
+        userPatches,
+        currentPresetId,
+        onStepPreset: loadPreset,
+    });
 
-            <Stack
-                as="section"
-                aria-label="Fermenter editor controls"
-                tabIndex={0}
-                className="@container/editor block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
-            >
-                <Row align="center" wrap gap={1} className="py-1">
-                    <SectionNav
+    return (
+        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0" onKeyDown={handlePresetsKeyDown}>
+            <PatchHeader
+                patchName={patch.name}
+                modified={modified}
+                compactStatus={bands.compactStatus}
+                tabs={
+                    <SectionRow
+                        rowRef={bands.rowRef}
+                        deviceId={deviceId}
+                        showReadouts={!bands.readoutsInBody}
                         active={section}
-                        onChange={setSection}
+                        onChange={showSection}
                         idPrefix={sectionTabIdPrefix}
                         panelId={sectionPanelId}
                     />
-                </Row>
+                }
+                canStepPreset={presetList.canStep}
+                onStepPreset={presetList.stepPreset}
+                presetList={{ keyRef: presetsKeyRef, id: presetsId, open: presetsOpen, onToggle: togglePresets }}
+                onSave={savePreset}
+                onReset={initPatch}
+                onRandomize={applyRandomPatch}
+                activeSlot={auditionSession?.active ?? null}
+                onShowSlot={showAuditionSlot}
+            />
 
-                <div className="grid grid-cols-1 items-stretch gap-2 @min-[42rem]/editor:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] @min-[68rem]/editor:grid-cols-[minmax(0,1.7fr)_minmax(0,0.73fr)_minmax(0,1fr)]">
-                    <Stack
-                        as="section"
-                        aria-label="Fermenter inspector"
-                        gap={2}
-                        className="fermenter-window @container/inspector min-w-0 p-2 @min-[42rem]/editor:col-span-2 @min-[68rem]/editor:col-span-1"
-                    >
-                        <div
-                            role="tabpanel"
-                            id={sectionPanelId}
-                            aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
-                            tabIndex={0}
-                        >
-                            <SectionContent
-                                section={section}
-                                deviceId={deviceId}
-                                patch={patch}
-                                onParam={onParam}
-                                onSelectFlowSection={(nextSection) => {
-                                    setSection(nextSection);
-                                    document.getElementById(getDawTabId(sectionTabIdPrefix, nextSection))?.focus();
-                                }}
-                            />
-                            <div hidden={section !== 'scene'}>
-                                <TransformPad key={deviceId} deviceId={deviceId} />
-                            </div>
+            <Stack
+                ref={editorRef}
+                as="section"
+                aria-label="Fermenter editor controls"
+                tabIndex={0}
+                // Measured both ways: the content places itself by the width, and the pad by a low height.
+                className="[container:editor/size] relative flex flex-1 scroll-py-0.5 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+            >
+                <div className="device-window-content flex min-w-0 shrink-0 grow flex-col">
+                    {/* In a narrow window the readouts scroll away with the content rather than take a fixed row. */}
+                    {bands.readoutsInBody ? (
+                        <Row justify="end" shrink={false} className="pt-1">
+                            <OutputReadouts deviceId={deviceId} />
+                        </Row>
+                    ) : null}
+
+                    {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
+                    <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
+                        <div className="flex min-w-0 flex-col">
+                            <section
+                                aria-label="Fermenter inspector"
+                                hidden={presetsOpen}
+                                className={cn('@container/inspector min-w-0', tabFillsHeight && 'flex flex-1 flex-col')}
+                            >
+                                <div
+                                    className={cn(tabFillsHeight && 'flex flex-1 flex-col')}
+                                    role="tabpanel"
+                                    id={sectionPanelId}
+                                    aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
+                                    tabIndex={0}
+                                >
+                                    <MacroReachContext value={fermenterMacroReach(patch, chosenMacro)}>
+                                        {/* A held knob goes away with its project. */}
+                                        <SectionContent
+                                            key={remountKey}
+                                            section={section}
+                                            deviceId={deviceId}
+                                            patch={patch}
+                                            onParam={onParam}
+                                            flow={flow}
+                                        />
+                                    </MacroReachContext>
+                                    <TransformPad key={`${deviceId}:${patchOwner}`} deviceId={deviceId} hidden={section !== 'scene'} />
+                                </div>
+                            </section>
+
+                            {/* Stays mounted while closed, so search text, category and tag survive. */}
+                            <aside
+                                id={presetsId}
+                                ref={presetsRef}
+                                aria-label="Preset bench"
+                                tabIndex={-1}
+                                hidden={!presetsOpen}
+                                className={cn('relative min-w-0 scroll-my-2', presetsOpen && 'flex flex-1 flex-col')}
+                            >
+                                <h3 className="sr-only">Preset bench</h3>
+                                <PresetBrowser
+                                    currentPresetId={currentPresetId}
+                                    userPatches={userPatches}
+                                    presets={FERMENTER_PRESETS}
+                                    filter={presetList.filter}
+                                    onLoadPreset={loadPreset}
+                                />
+                                {/* Sits in the search row, but follows the browser so the first Tab reaches search. */}
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-panel"
+                                    aria-label="Close presets"
+                                    className="absolute top-0 right-0"
+                                    onClick={closePresets}
+                                >
+                                    <X aria-hidden="true" className="size-3" />
+                                </Button>
+                            </aside>
                         </div>
 
-                        <Stack gap={1} className="border-t border-border/20 pt-2">
-                            <Row align="center" justify="between" wrap gap={1}>
-                                <h3 className="text-xs font-semibold text-foreground">Output</h3>
-                                <Row align="center" gap={2} className="text-[10px] text-muted-foreground">
-                                    <Cpu aria-hidden="true" className="size-3" />
-                                    <ActiveVoiceCount deviceId={deviceId} />
-                                    <OutputMeter deviceId={deviceId} height={18} />
-                                </Row>
-                            </Row>
-                            <ResponsiveOutputTrace deviceId={deviceId} />
-                        </Stack>
-                    </Stack>
-
-                    <aside
-                        id={presetsId}
-                        ref={presetsRef}
-                        aria-label="Preset bench"
-                        tabIndex={-1}
-                        className="fermenter-window min-w-0 scroll-my-2 p-2"
-                    >
-                        <h3 className="px-1 text-xs font-semibold text-foreground">Preset bench</h3>
-                        <PresetBrowser
-                            currentPresetId={currentPresetId}
-                            userPatches={userPatches}
-                            presets={FERMENTER_PRESETS}
-                            onLoadPreset={loadPreset}
-                            onStepPreset={loadPreset}
+                        <div
+                            aria-hidden="true"
+                            className="daw-groove-x h-0.5 @min-[56rem]/editor:daw-groove-y @min-[56rem]/editor:-mx-px @min-[56rem]/editor:h-auto"
                         />
-                    </aside>
 
-                    <Stack as="aside" aria-label="Macro rig" gap={2} className="fermenter-window min-w-0 p-2">
-                        <h3 className="px-1 text-xs font-semibold text-foreground">Macro rig</h3>
-                        <Stack gap={2}>
-                            <Row justify="center">
+                        <Stack as="aside" aria-label="Macro rig" gap={2.5} className="min-w-0">
+                            <h3 className="sr-only">Macro rig</h3>
+                            {/* The pad holds every swipe that starts on it, so an editor lower than the pad keeps
+                                a strip beside it for a finger to scroll by. */}
+                            <div className="[@container_editor_(height<200px)]:pr-8">
                                 <XYPad
-                                    xValue={patch.macros[0]}
-                                    yValue={patch.macros[1]}
+                                    name="Motion and Bright pad"
+                                    description="Pointer control. The Brightness and Motion knobs set the same values."
+                                    key={`${deviceId}:${patchOwner}`}
+                                    xValue={macroGesture.macros[0]}
+                                    yValue={macroGesture.macros[1]}
                                     xLabel="Bright"
                                     yLabel="Motion"
-                                    onXChange={(value) => setMacro(0, value)}
-                                    onYChange={(value) => setMacro(1, value)}
-                                    size={152}
+                                    onGestureStart={macroGesture.start}
+                                    onPointerChange={macroGesture.move}
+                                    onGestureEnd={macroGesture.commit}
+                                    onGestureCancel={macroGesture.cancel}
                                 />
-                            </Row>
-                            <MacroStrip compact values={patch.macros} onChange={setMacro} revealKey={modified} />
-                            <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
+                            </div>
+                            <MacroRig
+                                key={remountKey}
+                                macros={macroGesture.macros}
+                                draggedMacros={macroGesture.draggedMacros}
+                                mappings={patch.macroMappings}
+                                chosenMacro={chosenMacro}
+                                onChooseMacro={setChosenMacro}
+                                onMacroChange={setMacro}
+                                onMappingsChange={setMacroMappings}
+                                revealKey={modified}
+                            />
                         </Stack>
-                    </Stack>
+                    </div>
                 </div>
             </Stack>
         </Stack>
