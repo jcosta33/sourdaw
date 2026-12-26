@@ -638,7 +638,7 @@ describe('Toaster sections keep the real performance connected', () => {
         expect(selectedState().isPlaying).toBe(false);
         expect(screen.getByText(/Play sounds the pattern live only/)).toBeInTheDocument();
     });
-    it('stops a playing pattern when the selected pattern groove becomes unavailable', () => {
+    it('stops a playing pattern when the selected pattern groove becomes unavailable', async () => {
         const previousGroove = grooveTemplateStore.value;
         const kit = createDefaultKit();
         const pattern = kit.patterns[0];
@@ -672,7 +672,9 @@ describe('Toaster sections keep the real performance connected', () => {
                 },
             ],
         });
-        toasterStore.set({ ...toasterStore.value, [DEVICE_ID]: { ...selectedState(), kit } });
+        await act(async () => {
+            toasterStore.set({ ...toasterStore.value, [DEVICE_ID]: { ...selectedState(), kit } });
+        });
         vi.useFakeTimers();
         const startTime = Date.now();
         engine.getAudioTime.mockImplementation(() => (Date.now() - startTime) / 1000);
@@ -684,7 +686,7 @@ describe('Toaster sections keep the real performance connected', () => {
             expect(current.scheduleHit).toHaveBeenCalledWith(expect.objectContaining({ pad: 0 }));
             vi.clearAllMocks();
 
-            act(() => {
+            await act(async () => {
                 const state = selectedState();
                 toasterStore.set({
                     ...toasterStore.value,
