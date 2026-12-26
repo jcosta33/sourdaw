@@ -67,6 +67,67 @@ describe('GrinderPanel', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
+    it.each(['amp', 'browse'] as const)('keeps gain, tone and master in signal order in %s', (section) => {
+        grinderStore.set({
+            [device_id]: { patch: { ...DEFAULT_PATCH, uiSection: section }, basePatch: DEFAULT_PATCH },
+        });
+        render(<GrinderPanel deviceId={device_id} />);
+        const controls = within(screen.getByRole('region', { name: 'Grinder controls' }));
+        const names = controls.getAllByRole('slider').map((slider) => slider.getAttribute('aria-label'));
+        expect(names.filter((name) => ['Gain', 'Bass', 'Mid', 'Treble', 'Master'].includes(name ?? ''))).toEqual([
+            'Gain',
+            'Bass',
+            'Mid',
+            'Treble',
+            'Master',
+        ]);
+    });
+
+    it('marks the named preset selected through edits and leaves unnamed presets unselected', () => {
+        const patch = {
+            ...DEFAULT_PATCH,
+            uiSection: 'browse' as const,
+            name: 'Clean Twin',
+            ampModel: 'clean-twin' as const,
+            gain: 3,
+        };
+        grinderStore.set({ [device_id]: { patch, basePatch: DEFAULT_PATCH } });
+        render(<GrinderPanel deviceId={device_id} />);
+        const presets = within(screen.getByRole('complementary', { name: 'Grinder presets' }));
+        const clean = presets.getByRole('button', { name: /^Clean Twin/ });
+        const sparkle = presets.getByRole('button', { name: /^Sparkle Clean/ });
+        expect(clean).toHaveAttribute('aria-pressed', 'true');
+        expect(sparkle).toHaveAttribute('aria-pressed', 'false');
+        expect(clean.querySelector('svg.lucide-check[aria-hidden="true"]')).toBeInTheDocument();
+        expect(sparkle.querySelector('svg.lucide-check')).not.toBeInTheDocument();
+        act(() => grinderStore.set({ [device_id]: { patch: { ...patch, gain: 4 }, basePatch: DEFAULT_PATCH } }));
+        expect(clean).toHaveAttribute('aria-pressed', 'true');
+        for (const name of ['Init', 'My Rig']) {
+            act(() => grinderStore.set({ [device_id]: { patch: { ...patch, name }, basePatch: DEFAULT_PATCH } }));
+            expect(
+                presets
+                    .queryAllByRole('button', { pressed: true })
+                    .filter((button) => button.classList.contains('grinder-window'))
+            ).toHaveLength(0);
+        }
+    });
+
+    it('marks the current amp model with an accessible state and visible check', () => {
+        grinderStore.set({
+            [device_id]: {
+                patch: { ...DEFAULT_PATCH, uiSection: 'amp', ampModel: 'lead-jcm' },
+                basePatch: DEFAULT_PATCH,
+            },
+        });
+        render(<GrinderPanel deviceId={device_id} />);
+        const selected = screen.getByRole('button', { name: 'Lead JCM British · EL34 Focused sustain and cut' });
+        const unselected = screen.getByRole('button', { name: 'Clean Twin American · 6L6 Headroom, bloom, glass' });
+        expect(selected).toHaveAttribute('aria-pressed', 'true');
+        expect(unselected).toHaveAttribute('aria-pressed', 'false');
+        expect(selected.querySelector('svg.lucide-check[aria-hidden="true"]')).toBeInTheDocument();
+        expect(unselected.querySelector('svg.lucide-check')).not.toBeInTheDocument();
+    });
+
     it('routes Lab gate controls to the mounted Grinder even when another track is selected', async ({
         onTestFinished,
     }) => {
