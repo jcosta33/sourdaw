@@ -1,4 +1,4 @@
-import { change, from, type Doc } from '@automerge/automerge';
+import { change, clone, from, merge, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -11,9 +11,14 @@ import {
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, registerProductionCommandHandlers } from '#/modules/Command/useCases';
+import {
+    executeAppAction,
+    isAppActionConflictError,
+    registerProductionCommandHandlers,
+} from '#/modules/Command/useCases';
 
 import {
+    getActiveYeastDeviceId,
     readYeastRack,
     setActiveYeastDevice,
     writeYeastRackForDevice,
@@ -50,7 +55,7 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
 }));
 
 type RootDocument = { yeast?: unknown };
-type PersistedEntity = { deleted?: boolean; value?: Record<string, unknown> };
+type PersistedEntity = { deleted?: boolean; order?: number; value?: Record<string, unknown> };
 type PersistedRackSlot = {
     racks?: Record<string, { processors?: Record<string, PersistedEntity> }>;
 };
@@ -189,6 +194,22 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         trackStore.set(defaultTrackState);
         undoHistoryStore.set({ past: [], future: [] });
     });
+
+    function addPeerB(): void {
+        const peerDocument = change(clone(document), (draft) => {
+            const slot = draft.yeast as PersistedRackSlot;
+            const processors = slot.racks?.[DEVICE_B]?.processors;
+            if (!processors) {
+                throw new Error('Expected persisted B rack');
+            }
+            processors['peer-b'] = {
+                deleted: false,
+                order: 1,
+                value: { id: 'peer-b', type: 'arpeggiator', name: 'Peer B', bypassed: false, params: {} },
+            };
+        });
+        document = merge(document, peerDocument);
+    }
 
     it('drops aborted add x1 when overlapping bypass Y commits after X aborts (viewed device A)', () => {
         const txX = runWithAutomergeStorageTransaction(undefined, () => {
@@ -338,6 +359,310 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
             type: 'setYeastProcessorParam',
             payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'gate', value: SECOND_GATE },
         });
+    });
+
+    it('retains the older same-device value when the newer edit fails', async () => {
+        const olderGate = queueGate();
+        const newerGate = queueGate();
+        const older = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'rate_denom', value: 12 },
+        });
+        await olderGate.entered;
+        const newer = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'rate_denom', value: EDITED_RATE },
+        });
+        await newerGate.entered;
+        try {
+            newerGate.reject(new Error('newer projection failed'));
+            await expect(newer).rejects.toThrow('newer projection failed');
+            expect(viewedProcessors().find((entry) => entry.id === PROC_A0)?.params?.rate_denom).toBe(12);
+            olderGate.resolve();
+            await older;
+            flushAutomergeStorageWrites();
+            expect(persistedParams(document, DEVICE_A, PROC_A0).rate_denom).toBe(12);
+        } finally {
+            olderGate.resolve();
+            newerGate.resolve();
+            await Promise.allSettled([older, newer]);
+        }
+    });
+
+    it('preserves the selected rack when a newer overlapping edit fails', async () => {
+        setActiveYeastDevice(null);
+        const olderGate = queueGate();
+        const newerGate = queueGate();
+        const older = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'rate_denom', value: 12 },
+        });
+        let olderSettled = false;
+        void older.then(
+            () => {
+                olderSettled = true;
+            },
+            () => {
+                olderSettled = true;
+            }
+        );
+        await olderGate.entered;
+        const newer = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'rate_denom', value: EDITED_RATE },
+        });
+        await newerGate.entered;
+
+        try {
+            await executeAppAction({ type: 'selectTrack', payload: { trackId: TRACK_B } });
+            expect(trackStore.value?.selectedTrackId).toBe(TRACK_B);
+            expect(getActiveYeastDeviceId()).toBe(DEVICE_B);
+            expect(viewedProcessorIds()).toEqual([PROC_B0]);
+
+            const runtimeError = new Error('newer projection failed');
+            newerGate.reject(runtimeError);
+            await expect(newer).rejects.toBe(runtimeError);
+            flushAutomergeStorageWrites();
+            const afterAbort = {
+                view: viewedProcessorIds(),
+                rackA: rackProcessorIds(DEVICE_A),
+                rackB: rackProcessorIds(DEVICE_B),
+                rawA: liveProcessorIds(document, DEVICE_A),
+                rawB: liveProcessorIds(document, DEVICE_B),
+            };
+            expect(olderSettled).toBe(false);
+            const foreignOutcome = await executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: DEVICE_B, processorId: PROC_A0, paramId: 'rate_denom', value: 8 },
+            }).then(
+                () => 'admitted',
+                (error: unknown) => {
+                    if (isAppActionConflictError(error)) {
+                        return 'conflict';
+                    }
+                    return `other: ${String(error)}`;
+                }
+            );
+            flushAutomergeStorageWrites();
+            const rawBAfterForeign = liveProcessorIds(document, DEVICE_B);
+            const foreignUndo = (undoHistoryStore.value?.past ?? []).some((entry) => {
+                if (entry.kind !== 'action' || entry.action.type !== 'setYeastProcessorParam') {
+                    return false;
+                }
+                return entry.action.payload.deviceId === DEVICE_B && entry.action.payload.processorId === PROC_A0;
+            });
+            olderGate.resolve();
+            await older;
+            flushAutomergeStorageWrites();
+            const olderRate = persistedParams(document, DEVICE_A, PROC_A0).rate_denom;
+            await executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: DEVICE_B, processorId: PROC_B0, paramId: 'rate_denom', value: 8 },
+            });
+            flushAutomergeStorageWrites();
+
+            expect({
+                afterAbort,
+                foreignOutcome,
+                rawBAfterForeign,
+                foreignUndo,
+                olderRate,
+                legitimateBRate: persistedParams(document, DEVICE_B, PROC_B0).rate_denom,
+                rawBAfterLegitimate: liveProcessorIds(document, DEVICE_B),
+            }).toEqual({
+                afterAbort: {
+                    view: [PROC_B0],
+                    rackA: [PROC_A0],
+                    rackB: [PROC_B0],
+                    rawA: [PROC_A0],
+                    rawB: [PROC_B0],
+                },
+                foreignOutcome: 'conflict',
+                rawBAfterForeign: [PROC_B0],
+                foreignUndo: false,
+                olderRate: 12,
+                legitimateBRate: 8,
+                rawBAfterLegitimate: [PROC_B0],
+            });
+        } finally {
+            olderGate.resolve();
+            newerGate.resolve();
+            await Promise.allSettled([older, newer]);
+        }
+    });
+
+    it.each([false, true])(
+        'isolates a pending rack after another rack rolls back (peer hydrate: %s)',
+        async (peerHydrate) => {
+            const initialA = persistedParams(document, DEVICE_A, PROC_A0).rate_denom;
+            const initialB = persistedParams(document, DEVICE_B, PROC_B0).rate_denom;
+            const values = [2, 4, 8, 12, 14].filter((value) => value !== initialA && value !== initialB);
+            const [bRate, olderRate, newerRate] = values;
+            if (bRate === undefined || olderRate === undefined || newerRate === undefined) {
+                throw new Error('Expected three distinct rates');
+            }
+            setActiveYeastDevice(null);
+            await executeAppAction({ type: 'selectTrack', payload: { trackId: TRACK_B } });
+            const bGate = queueGate();
+            const olderGate = queueGate();
+            const newerGate = queueGate();
+            const bAction = executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: DEVICE_B, processorId: PROC_B0, paramId: 'rate_denom', value: bRate },
+            });
+            await bGate.entered;
+            await executeAppAction({ type: 'selectTrack', payload: { trackId: TRACK_A } });
+            const older = executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'rate_denom', value: olderRate },
+            });
+            await olderGate.entered;
+            const newer = executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'rate_denom', value: newerRate },
+            });
+            await newerGate.entered;
+            try {
+                const outsideRate = readYeastRack(DEVICE_B).processors.find((p) => p.id === PROC_B0)?.params
+                    ?.rate_denom;
+                let scopedRate: unknown;
+                const unrelated = runWithAutomergeStorageTransaction(undefined, () => {
+                    scopedRate = readYeastRack(DEVICE_B).processors.find((p) => p.id === PROC_B0)?.params?.rate_denom;
+                });
+                unrelated.abort();
+                await executeAppAction({ type: 'selectTrack', payload: { trackId: TRACK_B } });
+                const commandSelectionRate = viewedProcessors().find((p) => p.id === PROC_B0)?.params?.rate_denom;
+                await executeAppAction({ type: 'selectTrack', payload: { trackId: TRACK_A } });
+                setActiveYeastDevice(DEVICE_B);
+                const beforeHydrateRate = viewedProcessors().find((p) => p.id === PROC_B0)?.params?.rate_denom;
+                if (peerHydrate) {
+                    addPeerB();
+                    yeastStore.hydrate();
+                }
+                const beforeAbortIds = viewedProcessorIds().sort();
+                const beforeAbortRate = viewedProcessors().find((p) => p.id === PROC_B0)?.params?.rate_denom;
+                const runtimeError = new Error('newer projection failed');
+                newerGate.reject(runtimeError);
+                await expect(newer).rejects.toBe(runtimeError);
+                const viewedRate = viewedProcessors().find((p) => p.id === PROC_B0)?.params?.rate_denom;
+                const addressedRate = readYeastRack(DEVICE_B).processors.find((p) => p.id === PROC_B0)?.params
+                    ?.rate_denom;
+                const afterAbortIds = viewedProcessorIds().sort();
+                const rawBeforeSettlement = persistedParams(document, DEVICE_B, PROC_B0).rate_denom;
+                setActiveYeastDevice(null);
+                const outsideAfterAbort = readYeastRack(DEVICE_B).processors.find((p) => p.id === PROC_B0)?.params
+                    ?.rate_denom;
+                let scopedAfterAbort: unknown;
+                const unrelatedAfterAbort = runWithAutomergeStorageTransaction(undefined, () => {
+                    scopedAfterAbort = readYeastRack(DEVICE_B).processors.find((p) => p.id === PROC_B0)?.params
+                        ?.rate_denom;
+                });
+                unrelatedAfterAbort.abort();
+                olderGate.resolve();
+                await older;
+                bGate.resolve();
+                await bAction;
+                flushAutomergeStorageWrites();
+                const expectedIds = peerHydrate ? [PROC_B0, 'peer-b'].sort() : [PROC_B0];
+                expect({
+                    outsideRate,
+                    scopedRate,
+                    commandSelectionRate,
+                    beforeHydrateRate,
+                    beforeAbortIds,
+                    beforeAbortRate,
+                    viewedRate,
+                    addressedRate,
+                    afterAbortIds,
+                    rawBeforeSettlement,
+                    outsideAfterAbort,
+                    scopedAfterAbort,
+                    rawA: persistedParams(document, DEVICE_A, PROC_A0).rate_denom,
+                    rawB: persistedParams(document, DEVICE_B, PROC_B0).rate_denom,
+                    finalIds: liveProcessorIds(document, DEVICE_B).sort(),
+                }).toEqual({
+                    outsideRate: bRate,
+                    scopedRate: initialB,
+                    commandSelectionRate: initialB,
+                    beforeHydrateRate: bRate,
+                    beforeAbortIds: expectedIds,
+                    beforeAbortRate: bRate,
+                    viewedRate: bRate,
+                    addressedRate: bRate,
+                    afterAbortIds: expectedIds,
+                    rawBeforeSettlement: initialB,
+                    outsideAfterAbort: bRate,
+                    scopedAfterAbort: initialB,
+                    rawA: olderRate,
+                    rawB: bRate,
+                    finalIds: expectedIds,
+                });
+            } finally {
+                bGate.resolve();
+                olderGate.resolve();
+                newerGate.resolve();
+                await Promise.allSettled([bAction, older, newer]);
+            }
+        }
+    );
+
+    it('preserves B pending state after hydration under A and reactivation of B', async () => {
+        const initialB = persistedParams(document, DEVICE_B, PROC_B0).rate_denom;
+        const rates = [2, 4, 8, 12, 14].filter((value) => value !== initialB);
+        const [olderRate, newerRate] = rates;
+        if (olderRate === undefined || newerRate === undefined) {
+            throw new Error('Expected distinct rates');
+        }
+        setActiveYeastDevice(DEVICE_B);
+        const olderGate = queueGate();
+        const newerGate = queueGate();
+        const older = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROC_B0, paramId: 'rate_denom', value: olderRate },
+        });
+        await olderGate.entered;
+        const newer = executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROC_B0, paramId: 'rate_denom', value: newerRate },
+        });
+        await newerGate.entered;
+        try {
+            setActiveYeastDevice(DEVICE_A);
+            addPeerB();
+            yeastStore.hydrate();
+            setActiveYeastDevice(DEVICE_B);
+            const runtimeError = new Error('newer B projection failed');
+            newerGate.reject(runtimeError);
+            await expect(newer).rejects.toBe(runtimeError);
+            const viewedRate = viewedProcessors().find((p) => p.id === PROC_B0)?.params?.rate_denom;
+            const addressedRate = readYeastRack(DEVICE_B).processors.find((p) => p.id === PROC_B0)?.params?.rate_denom;
+            const viewedIds = viewedProcessorIds().sort();
+            const rawBefore = persistedParams(document, DEVICE_B, PROC_B0).rate_denom;
+            olderGate.resolve();
+            await older;
+            flushAutomergeStorageWrites();
+            expect({
+                viewedRate,
+                addressedRate,
+                viewedIds,
+                rawBefore,
+                rawAfter: persistedParams(document, DEVICE_B, PROC_B0).rate_denom,
+                rawBIds: liveProcessorIds(document, DEVICE_B).sort(),
+                rawAIds: liveProcessorIds(document, DEVICE_A),
+            }).toEqual({
+                viewedRate: olderRate,
+                addressedRate: olderRate,
+                viewedIds: [PROC_B0, 'peer-b'].sort(),
+                rawBefore: initialB,
+                rawAfter: olderRate,
+                rawBIds: [PROC_B0, 'peer-b'].sort(),
+                rawAIds: [PROC_A0],
+            });
+        } finally {
+            olderGate.resolve();
+            newerGate.resolve();
+            await Promise.allSettled([older, newer]);
+        }
     });
 
     it('drops aborted ghost on B when view switches A->B, unscoped edit mutates ghost and flushes before X aborts', () => {

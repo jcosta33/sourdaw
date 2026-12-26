@@ -25,6 +25,11 @@ import {
 } from './partitionAbsentSlotPendings';
 import { canonicalProjectionKey, projectionPreservesRawValue } from './projectionPreservesRawValue';
 import {
+    collectPendingViewMetadata,
+    projectAutomergeStorageView,
+    type PendingViewProjector,
+} from './projectAutomergeStorageView';
+import {
     isSupersededUnscopedPending,
     rebaseAdapterPendingWrites,
     selectActivePendingWrites,
@@ -291,6 +296,7 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
     writeMetadata?: AutomergeStorageWriteMetadataHooks<TData, TWriteMetadata>;
+    pendingView?: PendingViewProjector<TData, TWriteMetadata>;
     /** Restore local fields, or only their explicit changes when previousLocalValue is supplied. */
     projectCommittedLocalState?: (input: {
         authorityValue: TData;
@@ -1509,6 +1515,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         scoped: boolean;
         snapshotWaitToken: object | null;
         value: TData | null;
+        viewActivation?: object | undefined;
         write: PendingAutomergeStorageWrite;
         claimedExecution: ClaimedAutomergeStorageWrite | null;
         prepared?: { candidate: PreparedStorageCandidate; matches(): boolean; port: AutomergeStoragePort };
@@ -2085,14 +2092,11 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const recomputeCachedValue = (localValue: TData | null = null): void => {
-        let visibleValue = committedCacheValue;
-        let visibleRevision = committedCacheRevision;
-        for (const remaining of pendingWritesByOwner.values()) {
-            if (remaining.revision > visibleRevision) {
-                visibleValue = remaining.value;
-                visibleRevision = remaining.revision;
-            }
-        }
+        const { value: visibleValue, revision: visibleRevision } = projectAutomergeStorageView(
+            { value: committedCacheValue, revision: committedCacheRevision },
+            pendingWritesByOwner,
+            options?.pendingView
+        );
         cachedValue =
             preserveLocalRuntimeStateOnRecompute &&
             projectCommittedLocalState &&
@@ -2128,6 +2132,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         );
         if (visiblePending) {
             visiblePending.value = value;
+            visiblePending.viewActivation = options?.pendingView?.readActivation();
         } else {
             if (!Object.is(committedCacheValue, value)) {
                 sameHeads.clear();
@@ -2836,6 +2841,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         cachedValue = scopedValue;
         cachedRevision = ++nextRevision;
         pending.value = scopedValue;
+        pending.viewActivation = options?.pendingView?.readActivation();
         pending.revision = cachedRevision;
         pending.authoredWithDocumentAuthority = hasObservedDocumentAuthority;
     };
@@ -3072,15 +3078,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 return previewJournal === null ? [] : [previewJournal];
             }
             const scopedOwner = getCurrentAutomergeStorageMutationOwner();
-            const visible: AdapterPendingWrite[] = [];
-            for (const [owner, pending] of pendingWritesByOwner) {
-                if (scopedOwner === undefined || owner === scopedOwner || owner === unscopedCommitOwner) {
-                    visible.push(pending);
-                }
-            }
-            return visible
-                .toSorted((left, right) => left.revision - right.revision)
-                .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
+            return collectPendingViewMetadata(pendingWritesByOwner, scopedOwner, unscopedCommitOwner);
         },
 
         registerInboundSanitizer(sanitize): void {
