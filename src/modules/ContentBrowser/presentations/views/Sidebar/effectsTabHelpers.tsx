@@ -87,6 +87,7 @@ export const EFFECT_GROUPS: EffectGroup[] = [
             'de-esser',
             'gluten',
             'crust',
+            'transient-shaper',
         ],
     },
     {
@@ -108,7 +109,7 @@ export const EFFECT_GROUPS: EffectGroup[] = [
         label: 'Utility',
         description: 'Gain, pan & width',
         icon: Settings2,
-        categories: ['gain', 'autopan', 'auto-pan', 'meter', 'dc', 'widener', 'native-scoring'],
+        categories: ['gain', 'autopan', 'auto-pan', 'meter', 'dc', 'widener', 'native-scoring', 'knead'],
     },
 ];
 
@@ -154,12 +155,15 @@ export const NavCard = ({
     label,
     description,
     count,
+    routeId,
     onClick,
 }: {
     icon: LucideIcon;
     label: string;
     description: string;
     count?: number;
+    /** The route this row opens; focus returns here when Back pops to the list. */
+    routeId?: string;
     onClick: () => void;
 }): ReactElement => {
     const labelId = useId();
@@ -171,6 +175,7 @@ export const NavCard = ({
         <button
             type="button"
             title={description}
+            data-route-id={routeId}
             aria-labelledby={labelledBy}
             aria-describedby={descriptionId}
             className={cn(

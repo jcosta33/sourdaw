@@ -27,6 +27,7 @@ import {
     Music2,
 } from './effectsTabHelpers';
 import { type SidebarRoute, type SidebarPanelActions } from './SidebarTypes';
+import { useRouteReturnFocus } from './useRouteReturnFocus';
 
 const YEAST_DESCRIPTION = 'Arpeggiator · Chord Generator · Scale Quantizer';
 const FX_PRESET_CATEGORIES = new Set(['fx', 'vocal']);
@@ -55,6 +56,7 @@ export const EffectsTab = ({
     preview,
     panelActions,
 }: EffectsTabProps): ReactElement => {
+    const openRoute = useRouteReturnFocus(currentRoute, 'effects', pushRoute);
     const isEffectPlugin = (param: EffectPlugin) => param.category !== 'instrument' && param.id !== 'yeast';
 
     const effects = plugins.filter(isEffectPlugin);
@@ -377,21 +379,26 @@ export const EffectsTab = ({
                 headingClassName="pt-[13px] text-[var(--color-browser-row-meta)]"
                 cardGapClassName="gap-[5px]"
             >
-                {visibleEffectGroups.map((group) => (
-                    <NavCard
-                        key={group.id}
-                        icon={group.icon}
-                        label={group.label}
-                        description={group.description}
-                        onClick={() => pushRoute({ id: `effects-audiofx-${group.id}`, title: group.label })}
-                    />
-                ))}
+                {visibleEffectGroups.map((group) => {
+                    const route = { id: `effects-audiofx-${group.id}`, title: group.label };
+                    return (
+                        <NavCard
+                            key={group.id}
+                            icon={group.icon}
+                            label={group.label}
+                            description={group.description}
+                            routeId={route.id}
+                            onClick={() => openRoute(route)}
+                        />
+                    );
+                })}
                 {uncategorized.length > 0 ? (
                     <NavCard
                         icon={EFFECT_GROUPS[4]!.icon}
                         label="Other"
                         description="Miscellaneous"
-                        onClick={() => pushRoute({ id: 'effects-audiofx-other', title: 'Other' })}
+                        routeId="effects-audiofx-other"
+                        onClick={() => openRoute({ id: 'effects-audiofx-other', title: 'Other' })}
                     />
                 ) : null}
                 {fxPresets.length > 0 ? (
@@ -399,14 +406,16 @@ export const EffectsTab = ({
                         icon={Sparkles}
                         label="Effect Chains"
                         description="Vocals & mastering"
-                        onClick={() => pushRoute({ id: 'effects-fxpresets', title: 'Effect Chains' })}
+                        routeId="effects-fxpresets"
+                        onClick={() => openRoute({ id: 'effects-fxpresets', title: 'Effect Chains' })}
                     />
                 ) : null}
                 <NavCard
                     icon={Music2}
                     label="MIDI Effects"
                     description="Arps, chords & scales"
-                    onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI Effects' })}
+                    routeId="effects-midifx"
+                    onClick={() => openRoute({ id: 'effects-midifx', title: 'MIDI Effects' })}
                 />
             </RouteGroup>
             <BrowserRouteFooter>

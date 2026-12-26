@@ -111,13 +111,15 @@ function GrainCategoryCard({
     pushRoute: (route: SidebarRoute) => void;
 }): ReactElement {
     const meta = getInstrumentCategoryMeta(category);
+    const route = buildInstrumentCategoryRoute(category);
     return (
         <NavCard
             icon={meta.icon}
             label={meta.label}
             description={meta.subtitle}
             count={count}
-            onClick={() => pushRoute(buildInstrumentCategoryRoute(category))}
+            routeId={route.id}
+            onClick={() => pushRoute(route)}
         />
     );
 }
@@ -129,6 +131,7 @@ function MyPresetsRow({ count, pushRoute }: { count: number; pushRoute: (route: 
             label="My Presets"
             description={`${count} saved`}
             count={count}
+            routeId="instruments-user"
             onClick={() => pushRoute({ id: 'instruments-user', title: 'My Presets' })}
         />
     );

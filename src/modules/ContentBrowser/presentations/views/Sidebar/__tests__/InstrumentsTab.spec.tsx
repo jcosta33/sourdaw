@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
 import { InstrumentsTab } from '../InstrumentsTab';
@@ -229,6 +230,54 @@ describe('InstrumentsTab', () => {
             />
         );
         expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(FOCUS_ROW_CLASS_NAME);
+    });
+
+    it('keeps a visible edge in forced colours on the quiet action rows', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+        expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(
+            FORCED_EDGE_CLASS_NAME
+        );
+    });
+
+    it('returns keyboard focus to the My Presets row that opened the route', () => {
+        const pushRoute = vi.fn();
+        const myPresetsRoute = { id: 'instruments-user', title: 'My Presets' };
+        const renderAt = (currentRoute: { id: string; title: string }) => (
+            <TooltipProvider>
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={currentRoute}
+                    pushRoute={pushRoute}
+                />
+            </TooltipProvider>
+        );
+        const { rerender } = render(renderAt(mockRoute));
+
+        const row = screen.getByRole('button', { name: /^My Presets/ });
+        row.focus();
+        fireEvent.click(row);
+        expect(pushRoute).toHaveBeenCalledWith(myPresetsRoute);
+
+        rerender(renderAt(myPresetsRoute));
+        rerender(renderAt(mockRoute));
+
+        expect(screen.getByRole('button', { name: /^My Presets/ })).toHaveFocus();
     });
 
     it('should render with useCase bindings', () => {

@@ -13,6 +13,7 @@ import {
 } from './instrumentsTab/InstrumentsTabViews';
 import { type SelectedInstrumentTrack, useInstrumentPresetActions } from './instrumentsTab/useInstrumentPresetActions';
 import { type SidebarPanelActions, type SidebarRoute } from './SidebarTypes';
+import { useRouteReturnFocus } from './useRouteReturnFocus';
 
 export type InstrumentsTabProps = {
     selectedTrackId: string | null;
@@ -38,6 +39,7 @@ export const InstrumentsTab = ({
     panelActions,
 }: InstrumentsTabProps): ReactElement => {
     const actions = useInstrumentPresetActions({ selectedTrackId, selectedTrack, panelActions });
+    const openRoute = useRouteReturnFocus(currentRoute, 'instruments', pushRoute);
     const factoryPresets = getFactoryPresets();
     const userPresets = getUserPresets();
     const catalog = deriveInstrumentCatalog(factoryPresets, userPresets, searchQuery, actions.userPresetsVersion);
@@ -48,7 +50,7 @@ export const InstrumentsTab = ({
         favorites,
         onToggleFavorite,
         preview,
-        pushRoute,
+        pushRoute: openRoute,
         actions,
     };
 
