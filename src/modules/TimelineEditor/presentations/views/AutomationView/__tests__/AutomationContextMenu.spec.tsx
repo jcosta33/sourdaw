@@ -110,7 +110,9 @@ describe('AutomationContextMenu', () => {
     // keydown can originate inside this portal — without a menu-role ancestor
     // it would fall through and delete the clips behind the open menu.
     it('marks the curve of the point under the menu with a fill and a forced-colours foot', () => {
-        renderWithTooltip(<AutomationContextMenu {...defaultProps} points={[{ beat: 4, value: 0, curve: 'step' }]} />);
+        renderWithTooltip(
+            <AutomationContextMenu {...defaultProps} points={[{ beat: 4, value: 0, curve: 'step', tension: 0 }]} />
+        );
         const chosen = screen.getByRole('button', { name: /Step/ });
         expect(chosen.className).toContain('bg-lit/10 daw-forced-on');
         expect(screen.getByRole('button', { name: 'Linear' }).className).not.toContain('daw-forced-on');

@@ -62,8 +62,8 @@ function PianoRollKeyRail({
                         className={cn(
                             'absolute inset-x-0 flex items-center justify-end overflow-hidden pr-1 text-[10px] leading-none',
                             isBlack ? 'bg-surface-base text-muted-foreground/40' : 'text-muted-foreground/60',
-                            marksScale &&
-                                'text-foreground shadow-[inset_2px_0_0_var(--color-lit)] forced-colors:underline'
+                            isInScale && 'text-inherit',
+                            marksScale && 'shadow-[inset_2px_0_0_var(--color-lit)] forced-colors:underline'
                         )}
                         style={{ top: getPianoRollRowTop(row, rowHeight), height: rowHeight }}
                     >

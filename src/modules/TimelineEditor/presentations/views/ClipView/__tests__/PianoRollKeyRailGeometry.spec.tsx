@@ -210,6 +210,17 @@ describe('PianoRoll key rail geometry', () => {
         expect(within(chromatic.rail).getByText('C4').className).not.toContain(scaleMark);
     });
 
+    it('gives every key name of the chromatic scale the inherited ink, not the muted one', () => {
+        projectState.scaleName = 'chromatic';
+        projectState.keyRoot = 0;
+        const { rail } = renderRoll();
+        for (const name of ['C4', 'C#4']) {
+            const label = within(rail).getByText(name).className;
+            expect(label).toContain('text-inherit');
+            expect(label).not.toContain('text-muted-foreground');
+        }
+    });
+
     it('pins the ruler header to the top at the ruler height so it cannot shrink', () => {
         projectState.scaleName = 'chromatic';
         const { rail } = renderRoll();
