@@ -110,13 +110,13 @@ describe('findExcludedDimensionEdit routing, devices, and unplaced edits', () =>
             id: 'track-vocal',
             name: 'Vocal',
             outputId: 'bus-sub',
-            sends: [{ busId: 'bus-reverb', amount: 0.2, preFader: false }],
+            sends: [{ busId: 'bus-reverb', level: 0.2, preFader: false }],
         });
         const context = makeContext([vocal, reverbBus, subBus, masterEqBus]);
 
         const sendRaise: AppAction = {
             type: 'addSend',
-            payload: { trackId: 'track-vocal', busId: 'bus-reverb', amount: 0.5 },
+            payload: { trackId: 'track-vocal', busId: 'bus-reverb', level: 0.5 },
         };
         expect(
             findExcludedDimensionEdit({ constraints: [VOCAL_INTIMACY], actions: [sendRaise], context })?.reason
