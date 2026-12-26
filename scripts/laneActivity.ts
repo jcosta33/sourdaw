@@ -346,7 +346,7 @@ function inspectFreshIdentities(target: string, uid: number, shell: Shell): Cens
         }
         const unsettled = reconcileIdentitySample(previous, current, proof, sampleStart);
 
-        const candidates = [...current].filter(
+        const candidates = Array.from(current).filter(
             ([pid, identity]) => !identity.defunct && proof.get(pid) !== identity.birth
         );
         if (candidates.length === 0 && !unsettled) {
