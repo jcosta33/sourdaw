@@ -262,10 +262,44 @@ function mutedContent(content: Rgba, bodies: readonly Rgba[], towards: Rgba): Rg
     return fadedTo(content, towards, (ink) => bodies.every((body) => contrast(ink, body) >= MARK_CONTRAST));
 }
 
+/** The name's least contrast over `content` where a short row thins it, on a clip drawn at `fade`. */
+function nameOverContent(
+    content: Rgba,
+    { bodyTop, bodyBottom }: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
+    fade: ClipFade,
+    { lane, clipName }: Record<TokenName, TimelineInk>
+): number {
+    const ratios = [bodyTop, bodyBottom].map((paint) => {
+        const body = over(paint.rgba, fade.body, lane.rgba);
+        return contrast(clipName.rgba, over(clampRgba(content), fade.underName, body));
+    });
+    return Math.min(...ratios);
+}
+
+/** What the name must keep over a clip's content at one of the fades the clip is drawn at. */
+type NameFloor = { fade: ClipFade; least: number };
+
+/**
+ * The notes and waveform of a playing or ghost clip: its content, unless the name would not read over
+ * it in a short row. Then it is faded towards its body only as far as that takes.
+ */
+function contentUnderName(
+    content: Rgba,
+    body: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
+    floors: readonly NameFloor[],
+    tokens: Record<TokenName, TimelineInk>
+): Rgba {
+    const reads = (ink: Rgba): boolean =>
+        floors.every(({ fade, least }) => nameOverContent(ink, body, fade, tokens) >= least);
+    // The body reads, so it is moved towards the content as far as the name allows.
+    return reads(content) ? content : fadedTo(body.bodyTop.rgba, content, reads);
+}
+
 /**
  * The name of a muted clip: the name ink as see-through as it can be and still read well on every
- * stock colour's muted body, which no colour's body is harder than. One ink for all colours, as the
- * label pictures are kept by it. It mixes rather than looks up those colours' inks, so that none it
+ * stock colour's muted body. One ink for all colours, as the label pictures are kept by it; it keeps
+ * 4.5:1 on the muted body of a clip of any colour, though an odd one can be a hair harder than the
+ * hardest stock one. It mixes rather than looks up those colours' inks, so that none it
  * needs only here can push the ink of a drawn clip out of the cache.
  */
 function mutedNameInk(tokens: Record<TokenName, TimelineInk>, mixClipInk: TimelinePalette['clipInk']): TimelineInk {
@@ -319,9 +353,8 @@ function createClipInkMixer(
         scaleChroma(mixedColour(color, settings), bodyWeights[variant].chroma);
     const stockLeast = new Map<ClipInkVariant, number>();
     /**
-     * The least contrast the name keeps on a stock colour's body. Holding every colour to it leaves no
-     * body lighter under a light name, or darker under a dark one, than the hardest stock one, so what
-     * reads on the stock bodies reads on a clip of any colour.
+     * The least contrast the name keeps on a stock colour's body, which every colour's body is held to.
+     * It is never under 4.5:1, so the name reads at that on the body of a clip of any colour.
      */
     const nameContrast = (variant: ClipInkVariant): number => {
         const known = stockLeast.get(variant);
@@ -337,7 +370,8 @@ function createClipInkMixer(
         stockLeast.set(variant, least);
         return least;
     };
-    return (color, variant) => {
+    /** A clip's body, and its content before any fade in its ink. */
+    const bodyAndContent = (color: string, variant: ClipInkVariant) => {
         const weights = bodyWeights[variant];
         const source = sourceOf(color, variant);
         const body = bodySource(source, weights, tokens, nameContrast(variant));
@@ -348,9 +382,34 @@ function createClipInkMixer(
         if (!liftsColour) {
             content = readableNotes(content, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
         }
+        return { source, bodyTop, bodyBottom, content };
+    };
+    const stockFloors = new Map<ClipInkVariant, readonly NameFloor[]>();
+    /**
+     * What the name keeps over the content of a stock colour's clip in a short row, at 4.5:1 at most.
+     * Holding every colour's content to it leaves the stock colours their inks.
+     */
+    const nameFloors = (variant: ClipInkVariant): readonly NameFloor[] => {
+        const known = stockFloors.get(variant);
+        if (known) {
+            return known;
+        }
+        const stock = STOCK_COLOURS.map((color) => bodyAndContent(color, variant));
+        const floors = VARIANT_FADES[variant].map((fade) => {
+            const ratios = stock.map((ink) => nameOverContent(ink.content, ink, fade, tokens));
+            return { fade, least: Math.min(NAME_CONTRAST, ...ratios) };
+        });
+        stockFloors.set(variant, floors);
+        return floors;
+    };
+    return (color, variant) => {
+        const { source, bodyTop, bodyBottom, content: mixed } = bodyAndContent(color, variant);
+        let content: Rgba;
         if (variant === 'muted' || variant === 'mutedSelected') {
             const towards = over(bodyTop.rgba, clipFade({ muted: true, ghost: false }).body, tokens.lane.rgba);
-            content = mutedContent(content, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
+            content = mutedContent(mixed, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
+        } else {
+            content = contentUnderName(mixed, { bodyTop, bodyBottom }, nameFloors(variant), tokens);
         }
         const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
         return {
