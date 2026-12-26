@@ -15,7 +15,9 @@ export type FermenterEqBand = (typeof FERMENTER_EQ_BANDS)[number];
 
 type Bell = { frequency: number; gain: number; q: number };
 
-const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+function clamp(value: number, min: number, max: number): number {
+    return Math.min(max, Math.max(min, value));
+}
 
 /** The level of one bell at a frequency, in dB, from its biquad coefficients at the reference sample rate. */
 function bellLevelDb(at: number, { frequency, gain, q }: Bell): number {
@@ -27,11 +29,11 @@ function bellLevelDb(at: number, { frequency, gain, q }: Bell): number {
     const denominator = [1 + alpha / amplitude, middle, 1 - alpha / amplitude] as const;
 
     const angle = (2 * Math.PI * at) / REFERENCE_SAMPLE_RATE;
-    const power = ([now, once, twice]: readonly [number, number, number]): number => {
+    function power([now, once, twice]: readonly [number, number, number]): number {
         const real = now + once * Math.cos(angle) + twice * Math.cos(2 * angle);
         const imaginary = once * Math.sin(angle) + twice * Math.sin(2 * angle);
         return real * real + imaginary * imaginary;
-    };
+    }
 
     return 10 * Math.log10(power(numerator) / power(denominator));
 }

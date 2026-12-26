@@ -55,12 +55,20 @@ function lengthInside(from: Point, to: Point, { left, top, width, height }: Rect
 }
 
 const crosses = (line: readonly Point[], rect: Rect): boolean =>
-    line.some((point, index) => index > 0 && lengthInside(line[index - 1]!, point, rect) !== null);
+    line.some((point, index) => {
+        const before = line[index - 1];
+        return before !== undefined && lengthInside(before, point, rect) !== null;
+    });
 
 /** How much of the lines runs behind a name, in pixels. */
 const lengthBehind = (lines: readonly (readonly Point[])[], rect: Rect): number =>
     lines
-        .flatMap((line) => line.slice(1).map((point, index) => lengthInside(line[index]!, point, rect) ?? 0))
+        .flatMap((line) =>
+            line.slice(1).map((point, index) => {
+                const before = line[index];
+                return before ? (lengthInside(before, point, rect) ?? 0) : 0;
+            })
+        )
         .reduce((total, length) => total + length, 0);
 
 /**
@@ -197,7 +205,10 @@ function placeInOrder(
     const names: Name[] = [];
     let crowded = false;
     for (const index of order) {
-        const dot = dots[index]!;
+        const dot = dots[index];
+        if (!dot) {
+            continue;
+        }
         const candidates = places(dot, box, drawn);
         const found = drawn ? byLines(dot, candidates) : candidates.find(isClear);
         const chosen = found ?? candidates[0];

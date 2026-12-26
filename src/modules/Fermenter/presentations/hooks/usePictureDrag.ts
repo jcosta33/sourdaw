@@ -65,7 +65,7 @@ function replaceWhere<Values extends DragValues>(
     replacement: Values,
     takes: (key: keyof Values) => boolean
 ): Values {
-    const result = { ...values };
+    const result: Values = Object.assign({}, values);
     for (const key in replacement) {
         if (takes(key)) {
             result[key] = replacement[key];

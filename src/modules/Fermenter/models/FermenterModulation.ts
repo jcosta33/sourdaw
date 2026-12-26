@@ -35,4 +35,6 @@ export function contourLevel({ from, to, curve }: ContourSegment, progress: numb
 export const SEQUENCE_STEPS: readonly number[] = [0.6, -0.6, 0.6, -0.6, 0.6, -0.6, 0.6, -0.6];
 
 /** How long one pass through the steps takes at a rate in steps per second. */
-export const sequencePassSeconds = (rate: number): number => SEQUENCE_STEPS.length / rate;
+export function sequencePassSeconds(rate: number): number {
+    return SEQUENCE_STEPS.length / rate;
+}

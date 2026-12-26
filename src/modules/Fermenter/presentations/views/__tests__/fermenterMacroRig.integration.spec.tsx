@@ -330,11 +330,15 @@ describe('Fermenter macro rig writes', () => {
         const owner = readFermenterPatchOwner(DEVICE);
 
         act(() => {
+            const first = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks[0];
+            if (!first) {
+                throw new Error('Expected a track row');
+            }
+            // A row already in a document cannot be inserted again, so the move inserts a copy.
+            const row = structuredClone(first);
             mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
                 id: 'root',
                 changeFn: (doc) => {
-                    // A row already in a document cannot be inserted again, so the move inserts a copy.
-                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
                     doc.tracks.tracks.splice(0, 1);
                     doc.tracks.tracks.push(row);
                 },

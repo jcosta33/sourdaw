@@ -188,18 +188,21 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
         const dash = screen.getByRole('list').querySelector('.bg-accent-lavender');
 
         expect(dash).not.toBeNull();
-        for (const name of MACRO_LABELS) {
+        const macro = (name: string) => {
             const button = screen.getByRole('button', { name });
-            const tile = button.closest('[data-macro-unit]');
-            if (name === 'Brightness') {
-                expect(button).toHaveAttribute('aria-pressed', 'true');
-                expect(tile).toHaveClass('bg-choice-fill', 'daw-forced-on');
-            } else {
-                expect(button).toHaveAttribute('aria-pressed', 'false');
-                expect(tile).not.toHaveClass('bg-choice-fill');
-                expect(tile).not.toHaveClass('daw-forced-on');
-            }
-            expect(tile?.className, name).not.toContain('shadow-');
+            return { button, tile: button.closest('[data-macro-unit]') };
+        };
+        const chosen = macro('Brightness');
+        expect(chosen.button).toHaveAttribute('aria-pressed', 'true');
+        expect(chosen.tile).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        for (const name of MACRO_LABELS.filter((label) => label !== 'Brightness')) {
+            const { button, tile } = macro(name);
+            expect(button).toHaveAttribute('aria-pressed', 'false');
+            expect(tile).not.toHaveClass('bg-choice-fill');
+            expect(tile).not.toHaveClass('daw-forced-on');
+        }
+        for (const name of MACRO_LABELS) {
+            expect(macro(name).tile?.className, name).not.toContain('shadow-');
         }
         for (const name of MACRO_LABELS) {
             const dial = screen.getByRole('slider', { name }).querySelector<HTMLElement>('[style*="conic-gradient"]');

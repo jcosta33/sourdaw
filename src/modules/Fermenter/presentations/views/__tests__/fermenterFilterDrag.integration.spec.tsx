@@ -428,11 +428,15 @@ describe('Fermenter filter picture drag', () => {
         flushAutomergeStorageWrites();
 
         return () => {
+            const first = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks[0];
+            if (!first) {
+                throw new Error('Expected a track row');
+            }
+            // A row already in a document cannot be inserted again, so the move inserts a copy.
+            const row = structuredClone(first);
             mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
                 id: 'root',
                 changeFn: (doc) => {
-                    // A row already in a document cannot be inserted again, so the move inserts a copy.
-                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
                     doc.tracks.tracks.splice(0, 1);
                     doc.tracks.tracks.push(row);
                 },
@@ -491,14 +495,14 @@ describe('Fermenter filter picture drag', () => {
             throw new Error('Expected the root');
         }
         const host = change(clone(local), (doc) => {
-            const rows = JSON.parse(JSON.stringify(local.tracks)) as { tracks: Track[] };
+            const rows = structuredClone(local.tracks) as { tracks: Track[] };
             const device = rows.tracks[0]?.devices[0];
             if (!device) {
                 throw new Error('Expected the device');
             }
             device.parameterValues = { filterCutoff: 300, filterResonance: 2 };
             doc.tracks = rows;
-            const meta = JSON.parse(JSON.stringify(local.projectMeta)) as Record<string, unknown>;
+            const meta = structuredClone(local.projectMeta) as Record<string, unknown>;
             doc.projectMeta = { ...meta, projectId: crypto.randomUUID() };
         });
         replaceCrdtDocInLineage({ id: 'root', doc: host });

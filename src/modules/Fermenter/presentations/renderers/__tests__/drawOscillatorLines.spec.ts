@@ -222,7 +222,8 @@ describe('drawOscillatorLines', () => {
     it.each([120, 131, 150, 219])('leaves the drawn margin under a full front line at %spx', (height) => {
         const front = draw(lines(-1), { width: 700, height }).strokes.at(-1);
 
-        expect(Math.max(...(front?.path.map((point) => point[1]) ?? []))).toBeCloseTo(height - (2 * 262) / 220, 5);
+        const heights = front?.path.map((point) => point[1]) ?? [];
+        expect(Math.max(...heights)).toBeCloseTo(height - (2 * 262) / 220, 5);
     });
 
     it('scales the height of the lines with a short picture', () => {

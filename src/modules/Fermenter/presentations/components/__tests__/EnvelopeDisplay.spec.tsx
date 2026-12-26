@@ -50,7 +50,7 @@ function lastDrawing() {
 const AMP = { attack: 0.01, decay: 0.2, sustain: 0.7, release: 0.3 };
 const FILTER = { attack: 0.05, decay: 0.3, sustain: 0, release: 0.3 };
 /** What the store holds, which follows each write while the rendered props stay as they were. */
-const stored = { ...AMP };
+const stored = Object.assign({}, AMP);
 const onChange = vi.fn((stage: keyof typeof AMP, value: number) => {
     stored[stage] = value;
 });

@@ -19,10 +19,18 @@ export const ENVELOPE_TIME_RANGES = {
 const ENVELOPE_REMAINDER = 0.001;
 
 /** How far along its way a stage is: 0 at its start, 0.999 at its drawn end. */
-const stageProgress = (share: number): number => 1 - ENVELOPE_REMAINDER ** share;
+function stageProgress(share: number): number {
+    return 1 - ENVELOPE_REMAINDER ** share;
+}
 
-export const attackLevel = (share: number): number => stageProgress(share);
+export function attackLevel(share: number): number {
+    return stageProgress(share);
+}
 
-export const decayLevel = (share: number, sustain: number): number => 1 - (1 - sustain) * stageProgress(share);
+export function decayLevel(share: number, sustain: number): number {
+    return 1 - (1 - sustain) * stageProgress(share);
+}
 
-export const releaseLevel = (share: number, sustain: number): number => sustain * (1 - stageProgress(share));
+export function releaseLevel(share: number, sustain: number): number {
+    return sustain * (1 - stageProgress(share));
+}

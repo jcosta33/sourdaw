@@ -96,7 +96,9 @@ export function phaserLevelDb(frequency: number, values: FermenterEffectValues):
     if (!fermenterEffectState('phaser', values).on) {
         return 0;
     }
-    const warped = (hz: number): number => Math.tan((Math.PI * hz) / REFERENCE_SAMPLE_RATE);
+    function warped(hz: number): number {
+        return Math.tan((Math.PI * hz) / REFERENCE_SAMPLE_RATE);
+    }
     const turn = -8 * Math.atan(warped(frequency) / warped(phaserCentreHz(values.phaserDepth)));
     const wet = values.phaserMix;
     const dry = 1 - wet;

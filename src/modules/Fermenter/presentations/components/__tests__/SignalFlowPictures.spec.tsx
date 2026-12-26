@@ -92,7 +92,7 @@ beforeEach(() => {
         if (!shared) {
             return null;
         }
-        const own = { ...shared };
+        const own = Object.assign({}, shared);
         contexts.set(this, own);
         return own;
     });

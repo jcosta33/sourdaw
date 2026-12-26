@@ -92,7 +92,9 @@ export type FermenterEffectState = {
 const OFF: FermenterEffectState = { label: 'Off', on: false };
 const ON: FermenterEffectState = { label: 'On', on: true };
 
-const percent = (value: number): string => `${Math.round(value * 100)}%`;
+function percent(value: number): string {
+    return `${Math.round(value * 100)}%`;
+}
 
 export function fermenterEqBandAtWork(gainDb: number): boolean {
     return Math.abs(gainDb) > ENGINE_EQ_GAIN_THRESHOLD_DB;

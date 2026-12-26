@@ -175,9 +175,12 @@ export function drawEffectPicture(
     frame: EffectFrame
 ): void {
     const { width, height, pixelRatio, margins } = frame;
-    const plot = margins
-        ? { top: margins.top, bottom: height - margins.foot }
-        : effectPlot(height, frame.headerFoot ?? 0);
+    let plot;
+    if (margins) {
+        plot = { top: margins.top, bottom: height - margins.foot };
+    } else {
+        plot = effectPlot(height, frame.headerFoot ?? 0);
+    }
     const surface = { width, plot };
 
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);

@@ -158,8 +158,8 @@ async function arcCollisions(arc: Locator): Promise<string[]> {
         });
         const others = Array.from(dialog.querySelectorAll('span, button, [role="slider"] > div.rounded-full'));
 
-        return others
-            .filter((other) => other !== dial && !dial.contains(other) && !other.contains(dial))
+        const outside = others.filter((other) => other !== dial && !dial.contains(other) && !other.contains(dial));
+        return outside
             .filter((other) => {
                 const rect = other.getBoundingClientRect();
                 return points.some(([x, y]) => x > rect.left && x < rect.right && y > rect.top && y < rect.bottom);

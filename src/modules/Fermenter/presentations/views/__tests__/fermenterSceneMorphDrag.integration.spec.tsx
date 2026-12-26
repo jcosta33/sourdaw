@@ -43,8 +43,8 @@ import { beginFermenterMorphGesture } from '../../../useCases/beginFermenterMorp
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
 import { loadFermenterPatchWithAudio } from '../../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
-import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { mapFermenterPatchToDspPatch } from '../../../useCases/fermenterParamBridge/mapFermenterPatchToDspPatch';
+import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
 import { FermenterPanel } from '../FermenterPanel';
 
@@ -510,11 +510,15 @@ describe('Fermenter scene morph drag', () => {
         flushAutomergeStorageWrites();
 
         return () => {
+            const first = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root')?.tracks.tracks[0];
+            if (!first) {
+                throw new Error('Expected a track row');
+            }
+            // A row already in a document cannot be inserted again, so the move inserts a copy.
+            const row = structuredClone(first);
             mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
                 id: 'root',
                 changeFn: (doc) => {
-                    // A row already in a document cannot be inserted again, so the move inserts a copy.
-                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
                     doc.tracks.tracks.splice(0, 1);
                     doc.tracks.tracks.push(row);
                 },

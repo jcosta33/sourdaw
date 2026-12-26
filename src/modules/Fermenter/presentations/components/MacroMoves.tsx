@@ -77,6 +77,36 @@ const MovesHeading = ({ macroName, chosen, isFull, addRef, onRemove, onAdd }: Mo
     </div>
 );
 
+type TargetListProps = {
+    macroName: string;
+    targets: readonly FermenterMacroTarget[];
+    chosenPlace: number;
+    onRowButton: (place: number, button: HTMLButtonElement | null) => void;
+    onChoose: (place: number) => void;
+    onChangeTarget: (place: number, target: FermenterMacroTarget) => void;
+    onRemove: (place: number) => void;
+};
+
+const TargetList = (props: TargetListProps): ReactElement => {
+    const { macroName, targets, chosenPlace, onRowButton, onChoose, onChangeTarget, onRemove } = props;
+    return (
+        <ul aria-label={`${macroName} targets`}>
+            {targetRows(targets).map(({ slot, place, target }) => (
+                <MacroMoveRow
+                    key={slot}
+                    target={target}
+                    number={place + 1}
+                    chosen={place === chosenPlace}
+                    buttonRef={(element) => onRowButton(place, element)}
+                    onChoose={() => onChoose(place)}
+                    onChange={(next) => onChangeTarget(place, next)}
+                    onRemove={() => onRemove(place)}
+                />
+            ))}
+        </ul>
+    );
+};
+
 export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChange }: MacroMovesProps): ReactElement => {
     const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
     const addRef = useRef<HTMLButtonElement>(null);
@@ -133,22 +163,17 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
             >
                 {chosen ? (
                     <>
-                        <ul aria-label={`${macroName} targets`}>
-                            {targetRows(targets).map(({ slot, place, target }) => (
-                                <MacroMoveRow
-                                    key={slot}
-                                    target={target}
-                                    number={place + 1}
-                                    chosen={place === row}
-                                    buttonRef={(element) => {
-                                        rowRefs.current[place] = element;
-                                    }}
-                                    onChoose={() => onChooseRow(place)}
-                                    onChange={(next) => changeTarget(place, next)}
-                                    onRemove={() => removeTarget(place)}
-                                />
-                            ))}
-                        </ul>
+                        <TargetList
+                            macroName={macroName}
+                            targets={targets}
+                            chosenPlace={row}
+                            onRowButton={(place, button) => {
+                                rowRefs.current[place] = button;
+                            }}
+                            onChoose={onChooseRow}
+                            onChangeTarget={changeTarget}
+                            onRemove={removeTarget}
+                        />
                         {/* The space between the last row and the fields is part of the display. */}
                         <div className="min-h-2 flex-1" />
                         <MacroTargetFields

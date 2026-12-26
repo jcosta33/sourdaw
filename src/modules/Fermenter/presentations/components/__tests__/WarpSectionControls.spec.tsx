@@ -47,15 +47,15 @@ function renderSection(overrides: Partial<SectionProps> = {}) {
 const knob = (name: string) => screen.getByRole('slider', { name });
 /** The dial, which is all of a dimmed knob that fades. */
 const dial = (name: string) => knob(name).querySelector('.rounded-full');
-/** A knob with a reason is dimmed and described by it; a live one has neither. */
-function expectReason(name: string, reason: string | null): void {
-    if (reason === null) {
-        expect(dial(name)).not.toHaveClass('opacity-45');
-        expect(knob(name)).not.toHaveAccessibleDescription();
-        return;
-    }
+/** A knob with a reason is dimmed and described by it. */
+function expectReason(name: string, reason: string): void {
     expect(dial(name)).toHaveClass('opacity-45');
     expect(knob(name)).toHaveAccessibleDescription(reason);
+}
+/** A live knob is neither. */
+function expectLive(name: string): void {
+    expect(dial(name)).not.toHaveClass('opacity-45');
+    expect(knob(name)).not.toHaveAccessibleDescription();
 }
 const warpKeys = () => within(screen.getByRole('group', { name: 'Warp mode' }));
 const targetKeys = () => within(screen.getByRole('group', { name: 'Audio-rate target' }));
@@ -204,11 +204,11 @@ describe('Warp and audio-rate modulation controls', () => {
         expect(onParam).toHaveBeenLastCalledWith('audioModDepth', 0.01);
 
         rerender(section({ audioModTarget: 1, audioModRate: 1, audioModDepth: 0 }, onParam));
-        expectReason('Audio-rate modulation depth', null);
+        expectLive('Audio-rate modulation depth');
         expectReason('Audio-rate modulation rate', NO_DEPTH);
 
         rerender(section({ audioModTarget: 1, audioModRate: 1, audioModDepth: 0.01 }, onParam));
-        expectReason('Audio-rate modulation rate', null);
+        expectLive('Audio-rate modulation rate');
     });
 
     it.each([

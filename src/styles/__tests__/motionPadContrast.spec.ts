@@ -147,7 +147,10 @@ function ruleWith(classes: readonly string[], ...fragments: readonly string[]): 
     const css = compiler.build([...classes]);
     // A group variant writes the class last inside `:is(…)`, under its media query when it has one.
     const at = css.indexOf(`.${name.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}) {`);
-    const rule = at === -1 ? '' : css.slice(css.lastIndexOf('\n', at), css.indexOf('}', at));
+    let rule = '';
+    if (at !== -1) {
+        rule = css.slice(css.lastIndexOf('\n', at), css.indexOf('}', at));
+    }
     return { rule: `${enclosingQuery(css, at)}${rule}`, at };
 }
 

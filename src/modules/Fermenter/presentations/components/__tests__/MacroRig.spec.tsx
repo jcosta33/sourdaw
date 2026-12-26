@@ -66,6 +66,16 @@ const addKey = () => screen.getByRole('button', { name: 'Add target' });
 const field = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name });
 const heading = (name: string) => screen.getByRole('heading', { name });
 
+/** The targets of the first macro in the last write. */
+function writtenTargets(spy: ReturnType<typeof vi.fn>) {
+    const mappings = spy.mock.lastCall?.[1] as FermenterMacroMapping[] | undefined;
+    const targets = mappings?.[0]?.targets;
+    if (!targets) {
+        throw new Error('No mapping was written');
+    }
+    return targets;
+}
+
 function type(name: string, text: string): void {
     fireEvent.change(field(name), { target: { value: text } });
     fireEvent.blur(field(name));
@@ -374,17 +384,17 @@ describe('MacroRig target changes', () => {
         const three = [{ targets: targets.map((target) => ({ ...OSC_LEVEL_TARGET, target })) }];
         render(<Rig mappings={three} onMappingsChange={onMappingsChange} />);
         fireEvent.click(row(/^Drift/u));
-        const written = () => (onMappingsChange.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets;
+        const written = () => writtenTargets(onMappingsChange);
 
         // Drift is typed in percent.
         type('Max', '40');
-        expect(written()?.[2]?.max).toBe(0.4);
+        expect(written()[2]?.max).toBe(0.4);
         fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'exponential' } });
-        expect(written()?.[2]).toEqual({ ...OSC_LEVEL_TARGET, target: 'oscDrift', max: 0.4, curve: 'exponential' });
+        expect(written()[2]).toEqual({ ...OSC_LEVEL_TARGET, target: 'oscDrift', max: 0.4, curve: 'exponential' });
         fireEvent.change(screen.getByRole('combobox', { name: 'Target 3' }), { target: { value: 'pulseWidth' } });
 
-        expect(written()?.map((target) => target.target)).toEqual(['oscLevel', 'oscFine', 'pulseWidth']);
-        expect(written()?.slice(0, 2)).toEqual(three[0]?.targets.slice(0, 2));
+        expect(written().map((target) => target.target)).toEqual(['oscLevel', 'oscFine', 'pulseWidth']);
+        expect(written().slice(0, 2)).toEqual(three[0]?.targets.slice(0, 2));
     });
 
     it('changes the curve of the chosen row only', () => {
@@ -722,8 +732,7 @@ describe('a saved macro with any number of targets', () => {
         { targets: PARAMS.slice(0, count).map((target) => ({ ...OSC_LEVEL_TARGET, target })) },
     ];
     const listed = () => screen.queryAllByRole('listitem').length;
-    const written = (spy: ReturnType<typeof vi.fn>) =>
-        (spy.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets.map((target) => target.target);
+    const written = (spy: ReturnType<typeof vi.fn>) => writtenTargets(spy).map((target) => target.target);
 
     it.each([3, 4, 5])('lists all %d and adds no more from three on', (count) => {
         render(<Rig mappings={mappingsOf(count)} />);
@@ -748,7 +757,7 @@ describe('a saved macro with any number of targets', () => {
         fireEvent.click(lastRow());
         expect(lastRow()).toHaveAttribute('aria-pressed', 'true');
         type('Max', '90');
-        expect((onMappingsChange.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets[count - 1]?.max).toBe(0.9);
+        expect(writtenTargets(onMappingsChange)[count - 1]?.max).toBe(0.9);
         fireEvent.change(screen.getByRole('combobox', { name: `Target ${count}` }), { target: { value: 'oscOctave' } });
         fireEvent.keyDown(lastRow(), { key: 'Delete' });
 

@@ -7,7 +7,7 @@ import { OscillatorDisplay } from '../OscillatorDisplay';
 
 /** The theme colour a `text-…` or `bg-…` class of an element names. */
 function tokenOf(element: Element | null | undefined, prefix: 'text' | 'bg'): string {
-    const names = [...(element?.classList ?? [])].filter((name) => name.startsWith(`${prefix}-`));
+    const names = Array.from(element?.classList ?? []).filter((name) => name.startsWith(`${prefix}-`));
     const token = names.map((name) => `--color-${name.slice(prefix.length + 1)}`).find(isColor);
     if (token === undefined) {
         throw new Error(`no ${prefix} colour among ${names.join(' ')}`);

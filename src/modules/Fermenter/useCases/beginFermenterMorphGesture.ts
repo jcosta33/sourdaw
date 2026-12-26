@@ -22,8 +22,11 @@ export function beginFermenterMorphGesture(deviceId: string) {
     const held = cloneFermenterPatch(getFermenterState(deviceId).patch);
     /** The patch as the store held it after the last sample, once one has been written. */
     let written: FermenterPatch | null = null;
-    const isCurrent = (): boolean => authority.isCurrent() && readFermenterPatchOwner(deviceId) === owner;
     const pressedOn = readFermenterRemountKey(deviceId);
+
+    function isCurrent(): boolean {
+        return authority.isCurrent() && readFermenterPatchOwner(deviceId) === owner;
+    }
 
     /** For the device of that id in the project pressed in, unless its track is frozen. */
     function followProject(): void {
