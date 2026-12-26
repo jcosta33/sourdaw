@@ -25,6 +25,7 @@ import { TempoEditor } from '../TempoEditor';
 
 /** Every write the editor asked for, so that "nothing was written" is read after they have all finished. */
 const dispatched = vi.hoisted((): Promise<unknown>[] => []);
+const askedFor = vi.hoisted((): unknown[] => []);
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
@@ -33,6 +34,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
         executeUserAppAction: (...args: Parameters<typeof actual.executeUserAppAction>) => {
             const run = actual.executeUserAppAction(...args);
             dispatched.push(run);
+            askedFor.push(args[0]);
             return run;
         },
     };
@@ -89,6 +91,7 @@ function openTempo(): void {
 describe('leaving a tempo control with its value unchanged', () => {
     beforeEach(() => {
         dispatched.length = 0;
+        askedFor.length = 0;
         fillCommandRegisteredPorts();
         Container.clear();
         configureAutomergeStoragePort(null);
@@ -124,6 +127,7 @@ describe('leaving a tempo control with its value unchanged', () => {
         await pressOutsideUntilClosed('Time signature');
         await settleWrites();
 
+        expect(askedFor).toEqual([{ type: 'setTimeSignature', payload: { numerator: 7, denominator: 4 } }]);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(documentHeads()).not.toEqual(headsBefore);
     });
@@ -137,6 +141,7 @@ describe('leaving a tempo control with its value unchanged', () => {
         await pressOutsideUntilClosed('Tempo');
         await settleWrites();
 
+        expect(askedFor).toEqual([{ type: 'setTempo', payload: { bpm: 121 } }]);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(documentHeads()).not.toEqual(headsBefore);
     });
@@ -154,6 +159,9 @@ describe('leaving a tempo control with its value unchanged', () => {
         await pressOutsideUntilClosed('Tempo');
         await settleWrites();
 
+        expect(askedFor).toEqual([
+            { type: 'editTempoMap', payload: { edit: { type: 'update', id: 'c1', tempo: 150 } } },
+        ]);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(documentHeads()).not.toEqual(headsBefore);
     });
@@ -165,7 +173,7 @@ describe('leaving a tempo control with its value unchanged', () => {
 
         await pressOutsideUntilClosed('Time signature');
 
-        expect(dispatched.length).toBeGreaterThan(0);
+        expect(dispatched).toHaveLength(0);
         await expectNothingWritten(headsBefore);
     });
 
@@ -177,7 +185,10 @@ describe('leaving a tempo control with its value unchanged', () => {
         moveFocusTo(screen.getByLabelText('Time signature denominator'));
         moveFocusTo(screen.getByRole('button', { name: 'Elsewhere' }));
 
-        expect(dispatched.length).toBeGreaterThan(0);
+        await waitFor(() => {
+            expect(screen.queryByRole('dialog', { name: 'Time signature' })).not.toBeInTheDocument();
+        });
+        expect(dispatched).toHaveLength(0);
         await expectNothingWritten(headsBefore);
     });
 
@@ -207,7 +218,7 @@ describe('leaving a tempo control with its value unchanged', () => {
         fireEvent.click(screen.getByRole('button', { name: '140 BPM at beat 4. Click to edit.' }));
         await pressOutsideUntilClosed('Tempo');
 
-        expect(dispatched.length).toBeGreaterThanOrEqual(2);
+        expect(dispatched).toHaveLength(0);
         await expectNothingWritten(headsBefore);
     });
 });

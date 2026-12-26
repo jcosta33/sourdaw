@@ -181,7 +181,7 @@
 }
 
 /* Outside the flow, so the centre group stays centred on the plate without it. */
-.transport-bar__settings-key {
+.transport-bar__options-key {
     position: absolute;
     top: 0;
     left: calc(100% + 8px);
@@ -191,7 +191,7 @@
 }
 
 /* Drawn 20px wide, pressed 26px wide. */
-.transport-bar__settings-key::after {
+.transport-bar__options-key::after {
     content: '';
     position: absolute;
     inset: 0 -3px;
@@ -199,7 +199,7 @@
 
 /* Its forced-colours border narrows the box the area is measured from. */
 @media (forced-colors: active) {
-    .transport-bar__settings-key::after {
+    .transport-bar__options-key::after {
         inset: 0 -4px;
     }
 }
@@ -234,18 +234,18 @@
     }
 }
 
-/* The settings key's pressed area reaches this far past the column gap. */
+/* The options key's pressed area reaches this far past the column gap. */
 .transport-bar__action-right {
     padding-inline-start: 13px;
 }
 
 /* Back in the flow, and still the box its pressed area is measured from. */
-.transport-bar--compact .transport-bar__settings-key {
+.transport-bar--narrow .transport-bar__options-key {
     position: relative;
     left: 0;
 }
 
-.transport-bar--compact .transport-bar__action-right {
+.transport-bar--narrow .transport-bar__action-right {
     padding-inline-start: 0;
 }
 

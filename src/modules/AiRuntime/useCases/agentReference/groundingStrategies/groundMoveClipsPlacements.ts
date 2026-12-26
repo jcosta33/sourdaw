@@ -2,8 +2,8 @@ import { type getAppActionExecutionPolicy } from '#/modules/Command/useCases';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
-import { escapeRegExp } from './escapeRegExp';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getMoveBeatAssertions } from './getMoveBeatAssertions';
 import { getValueMismatchReason } from './getValueMismatchReason';

@@ -57,15 +57,13 @@ describe('ProjectName', () => {
         const input = await openRenameField();
         const wrapper = input.closest('.transport-bar__project-name');
 
-        const overflows = stylesheetRules().flatMap(({ selector, declarations }) =>
-            declarations
-                .filter(({ property }) => property === 'overflow')
-                .filter(() => wrapper?.matches(selector))
-                .map(({ value }) => value)
+        const overflowDeclarations = stylesheetRules().flatMap(({ selector, declarations }) =>
+            declarations.filter(({ property }) => property === 'overflow').map(({ value }) => ({ selector, value }))
         );
+        const onTheWrapper = overflowDeclarations.filter(({ selector }) => wrapper?.matches(selector));
 
         expect(wrapper).not.toBeNull();
-        expect(overflows).toEqual([]);
+        expect(onTheWrapper).toEqual([]);
     });
 
     it('shows the dirty indicator only when dirty is true, and Saved otherwise', () => {

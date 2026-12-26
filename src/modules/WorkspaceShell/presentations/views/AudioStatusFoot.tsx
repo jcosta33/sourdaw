@@ -3,7 +3,7 @@ import { type ReactElement } from 'react';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
-import { PROJECT_LINKS } from '../../models/projectLinks';
+import { PROJECT_LINKS } from '../../models/ProjectLinks';
 
 const LINKS = [
     { href: PROJECT_LINKS.source, label: 'Source' },

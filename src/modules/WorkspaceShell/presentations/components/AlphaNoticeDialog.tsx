@@ -6,7 +6,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
 
-import { PROJECT_LINKS } from '../../models/projectLinks';
+import { PROJECT_LINKS } from '../../models/ProjectLinks';
 
 import { SourdawLogo } from './SourdawLogo';
 

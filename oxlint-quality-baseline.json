@@ -3187,19 +3187,6 @@
             "count": 3
         }
     },
-    "src/modules/AiRuntime/useCases/agentReference/__tests__/prepareStemImportBudget.spec.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/__tests__/preparedStemImportResourceCleanup.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
-            "count": 3
-        }
-    },
     "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -3210,17 +3197,6 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/batchLocalBindingProducers.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
         }
     },
@@ -3242,22 +3218,22 @@
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": {
         "eslint/complexity": {
-            "count": 29
+            "count": 28
         },
         "eslint/max-depth": {
             "count": 9
         },
         "eslint/max-lines-per-function": {
-            "count": 12
+            "count": 11
         },
         "eslint/max-params": {
             "count": 13
         },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 29
+            "count": 27
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 49
+            "count": 45
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 4
@@ -3266,7 +3242,7 @@
             "count": 12
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
+            "count": 2
         },
         "typescript/no-non-null-assertion": {
             "count": 24
@@ -3277,48 +3253,14 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/agentReference/bridgeStemImportPlan.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentReference/clipProtectionReading.ts": {
         "eslint/complexity": {
             "count": 2
         }
     },
-    "src/modules/AiRuntime/useCases/agentReference/createStemImportConfirmationResourceLease.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/createStemImportPromptScope.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/discardPreparedStemImportResources.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentReference/findCoordinatedTrackLists.ts": {
         "typescript/no-non-null-assertion": {
             "count": 3
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/freezeWorkflowNativeLiteralUses.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/getApplicationProtectedObjects.ts": {
@@ -3553,46 +3495,9 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/agentReference/isAgentReferenceCapabilityCandidate.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentReference/levenshteinDistance.ts": {
         "typescript/no-non-null-assertion": {
             "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/materializeBatchLocalActionIdentities.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/prepareStemImport.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/projectBatchLocalCreation.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/proposalCommandShape.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/protectionObjectForms.ts": {
@@ -3643,17 +3548,6 @@
     "src/modules/AiRuntime/useCases/agentReference/refinementValueUnits.ts": {
         "eslint/complexity": {
             "count": 1
-        }
-    },
-    "src/modules/AiRuntime/useCases/agentReference/registerPreparedStemImportResources.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/resolveAgentReference.ts": {
@@ -15252,14 +15146,6 @@
     },
     "src/modules/Routing/models/SidechainRoute.ts": {
         "eslint/max-params": {
-            "count": 1
-        }
-    },
-    "src/modules/Routing/presentations/views/RoutingGraph.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         }
     },

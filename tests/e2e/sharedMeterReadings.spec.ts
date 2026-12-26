@@ -61,11 +61,13 @@ async function observePlayback(page: Page, endBeat: number) {
             const meter = master?.querySelector('[role="meter"][aria-label="Level meter"]');
             const playhead = document.querySelector('[data-testid="transport-playhead"]');
             const play = document.querySelector('[data-testid="transport-play"]');
-            const out = Array.from(
-                document.querySelectorAll('footer[aria-label="Application status"] [aria-hidden="true"]')
-            ).find((element) => /^Out\b/.test(element.textContent.trim()));
+            const outputMeters = document.querySelectorAll('[role="group"][aria-label="Output peak level"]');
+            let out: Element | null = null;
+            if (outputMeters.length === 1) {
+                out = outputMeters[0].querySelector(':scope > div:first-child > span:last-child');
+            }
             if (!master || !hold || !meter || !playhead || !play || !out) {
-                throw new Error('Required live meter, cursor or status surface is missing');
+                throw new Error('Required live meter, cursor or output surface is missing');
             }
             const samples: {
                 beat: number;
@@ -134,8 +136,8 @@ function assertLiveReadings(
     ).toBe(true);
     expect(
         inside.some((sample) => {
-            const match = /^Out\s*([+-]?\d+(?:\.\d+)?)\s*dB$/.exec(sample.out);
-            return match !== null && Number(match[1]) > -50;
+            const match = /^([+−-]?\d+(?:\.\d+)?)\s*dB$/.exec(sample.out);
+            return match !== null && Number(match[1].replace('−', '-')) > -50;
         })
     ).toBe(true);
 }

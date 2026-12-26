@@ -28,8 +28,8 @@ describe('readTransportLayout', () => {
     });
 
     it.each([
-        { width: 1200, layout: 'wide' },
-        { width: 1199, layout: 'compact' },
+        { width: 1180, layout: 'wide' },
+        { width: 1179, layout: 'compact' },
         { width: 1000, layout: 'compact' },
         { width: 999, layout: 'narrow' },
     ])('reads the $layout layout at a $width px window', ({ width, layout }) => {

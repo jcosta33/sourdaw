@@ -742,6 +742,31 @@ describe('useTempoEditorState', () => {
             });
             expect(setTempoActionCallCount()).toBe(1);
         });
+
+        it('keeps the tap train when a tempo change is left unchanged between taps', () => {
+            const { result } = renderHook(() => useTempoEditorState());
+
+            currentNow = 0;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+            currentNow = 500;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+            act(() => {
+                result.current.startEditChange({ id: 'tc-1', beat: 4, tempo: 140, curve: 'instant' });
+            });
+            act(() => {
+                result.current.commitEditChange();
+            });
+            currentNow = 1000;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+
+            expect(setTempoActionCallCount()).toBe(2);
+        });
     });
 
     describe('opening the tempo map panel', () => {

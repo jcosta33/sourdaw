@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { hover_track_row, launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -41,7 +41,7 @@ test.describe('Dynamic track-header elements', () => {
         await hover_track_row(track_list.getByRole('button', { name: /^Arm / }).first());
         await track_list.getByRole('button', { name: /^Arm / }).first().click();
 
-        await open_transport_settings(page);
+        await open_playback_options(page);
         const overdub = page.getByRole('button', { name: 'Overdub' });
         await expect(overdub).toHaveAttribute('aria-pressed', 'false');
         await overdub.click();

@@ -95,6 +95,7 @@ export { getBarStartBeat } from './transportQueries/getBarStartBeat';
 export { getBarAtBeat } from './transportQueries/getBarAtBeat';
 export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';
 export { updateTransportState } from './transportQueries/updateTransportState';
+export { formatBarBeatTick } from './transportQueries/formatBarBeatTick';
 export { formatMusicalPosition } from './transportQueries/formatMusicalPosition';
 export { getBarNumberAtBeat } from './transportQueries/getBarNumberAtBeat';
 export { getMeterAtBeat } from './transportQueries/getMeterAtBeat';

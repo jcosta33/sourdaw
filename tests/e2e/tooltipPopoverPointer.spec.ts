@@ -10,14 +10,14 @@ test.describe('View menu in compact transport', () => {
 
     test('Escape returns focus to the View key and leaves the next popover free', async ({ page }) => {
         const viewKey = page.getByRole('button', { name: 'View', exact: true });
-        const moreDialog = page.getByRole('dialog', { name: 'More transport controls' });
+        const optionsDialog = page.getByRole('dialog', { name: 'Playback options' });
 
         await open_view_menu(page);
         await close_view_menu(page);
         await expect(viewKey).toBeFocused();
 
-        await page.getByRole('button', { name: 'More transport controls' }).click();
-        await expect(moreDialog).toBeVisible();
+        await page.getByRole('button', { name: 'Playback options' }).click();
+        await expect(optionsDialog).toBeVisible();
     });
 
     test('choosing an entry from the keyboard returns focus to the View key', async ({ page }) => {

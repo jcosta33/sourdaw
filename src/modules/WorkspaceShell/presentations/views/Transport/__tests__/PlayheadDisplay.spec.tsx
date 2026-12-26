@@ -248,6 +248,31 @@ describe('PlayheadDisplay', () => {
             expect(screen.getByTestId('transport-playhead')).toHaveTextContent('6.3.000');
         });
 
+        it('requests no animation frame while stopped', () => {
+            const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 7);
+
+            renderWithTooltip(<PlayheadDisplay tempo={120} timeDisplayMode="musical" />);
+
+            expect(request).not.toHaveBeenCalled();
+        });
+
+        it('cancels the pending frame and requests no other when playback stops', () => {
+            const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 7);
+            const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+            transportState.value = { ...transportState.value, isPlaying: true };
+            renderWithTooltip(<PlayheadDisplay tempo={120} timeDisplayMode="musical" />);
+            expect(request).toHaveBeenCalled();
+            request.mockClear();
+            cancel.mockClear();
+
+            act(() => {
+                transportState.value = { ...transportState.value, isPlaying: false };
+            });
+
+            expect(cancel).toHaveBeenCalledWith(7);
+            expect(request).not.toHaveBeenCalled();
+        });
+
         it('playing changes no colour', () => {
             renderWithTooltip(<PlayheadDisplay tempo={120} timeDisplayMode="musical" />);
             const readout = screen.getByTestId('transport-playhead');

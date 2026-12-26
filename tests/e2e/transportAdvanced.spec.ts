@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -16,9 +16,9 @@ test.describe('Transport Advanced Controls', () => {
         await metronome.click();
         await expect(metronome).toHaveAttribute('aria-pressed', 'true');
 
-        const settings = await open_transport_settings(page);
+        const options = await open_playback_options(page);
         await expect(page.getByRole('slider', { name: /Metronome volume/ })).toBeVisible();
-        await settings.close();
+        await options.close();
 
         await metronome.click();
         await expect(metronome).toHaveAttribute('aria-pressed', 'false');
@@ -46,26 +46,21 @@ test.describe('Transport Advanced Controls', () => {
         await expect(punch).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('Can toggle count-in and cycle through bar values', async ({ page }) => {
+    test('Can toggle count-in and choose each bar value', async ({ page }) => {
         const count_in = page.getByRole('button', { name: 'Count-in', exact: true });
         await expect(count_in).toHaveAttribute('aria-pressed', 'false');
 
         await count_in.click();
         await expect(count_in).toHaveAttribute('aria-pressed', 'true');
 
-        await open_transport_settings(page);
-        const bars = page.getByRole('button', { name: /Count-in bars/ });
-        await expect(bars).toBeVisible();
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
+        await open_playback_options(page);
+        const bars = page.getByRole('radiogroup', { name: 'Count-in bars' });
+        await expect(bars.getByRole('radio', { name: '1 bar' })).toBeChecked();
 
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 2/));
-
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 4/));
-
-        await bars.click({ force: true });
-        await expect(bars).toHaveAttribute('aria-label', expect.stringMatching(/Count-in bars: 1/));
+        for (const name of ['2', '4', '1 bar']) {
+            await bars.getByRole('radio', { name }).click();
+            await expect(bars.getByRole('radio', { name })).toBeChecked();
+        }
     });
 
     test('Can toggle auto-scroll (default on)', async ({ page }) => {
@@ -80,7 +75,7 @@ test.describe('Transport Advanced Controls', () => {
     });
 
     test('Can switch solo mode between SIP and PFL', async ({ page }) => {
-        await open_transport_settings(page);
+        await open_playback_options(page);
         const solo_group = page.getByRole('radiogroup', { name: 'Solo mode' });
 
         await expect(solo_group.getByRole('radio', { name: 'SIP' })).toBeChecked();
@@ -111,20 +106,15 @@ test.describe('Transport Advanced Controls', () => {
     });
 
     test('Can toggle background capture', async ({ page }) => {
-        await open_transport_settings(page);
-        const capture = page.getByRole('button', { name: 'Enable background capture' });
+        await open_playback_options(page);
+        const capture = page.getByRole('button', { name: 'Background Capture' });
         await expect(capture).toHaveAttribute('aria-pressed', 'false');
 
         await capture.click();
+        await expect(capture).toHaveAttribute('aria-pressed', 'true');
 
-        const capture_on = page.getByRole('button', { name: 'Disable background capture' });
-        await expect(capture_on).toHaveAttribute('aria-pressed', 'true');
-
-        await capture_on.click();
-        await expect(page.getByRole('button', { name: 'Enable background capture' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        await capture.click();
+        await expect(capture).toHaveAttribute('aria-pressed', 'false');
     });
 
     test('Can toggle ripple editing', async ({ page }) => {

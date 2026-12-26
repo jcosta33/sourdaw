@@ -5,8 +5,8 @@ import {
     choose_view_entry,
     close_view_menu,
     launch_from_template,
+    open_playback_options,
     open_tempo_popover,
-    open_transport_settings,
     open_view_menu,
     setupWorkspace,
 } from './e2eUtils';
@@ -155,7 +155,7 @@ test.describe('Cross-feature workflow — EDM template', () => {
     });
 
     test('solo mode cycle → BPM increment → metronome → play', async ({ page }) => {
-        const settings = await open_transport_settings(page);
+        const options = await open_playback_options(page);
         const sip = page.getByTestId('solo-mode-sip');
         const pfl = page.getByTestId('solo-mode-pfl');
         await expect(sip).toHaveAttribute('aria-checked', 'true');
@@ -163,7 +163,7 @@ test.describe('Cross-feature workflow — EDM template', () => {
         await expect(pfl).toHaveAttribute('aria-checked', 'true');
         await sip.click();
         await expect(sip).toHaveAttribute('aria-checked', 'true');
-        await settings.close();
+        await options.close();
 
         const tempo = await open_tempo_popover(page);
         const bpm = page.getByTestId('transport-tempo-bpm').getByRole('spinbutton');

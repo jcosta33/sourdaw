@@ -9,7 +9,7 @@ import {
     choose_view_entry,
     hover_track_row,
     launch_new_project,
-    open_transport_settings,
+    open_playback_options,
     setupWorkspace,
     show_variation_lanes,
     wait_for_launch_first_paint,
@@ -1759,7 +1759,9 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
 }, testInfo: TestInfo) => {
     test.setTimeout(180_000);
     const outBeat = 18.03;
+    // The Out field takes bar.beat.tick; in 4/4 the text 4.3.240 names beat 14.5.
     const editedOutBeat = 14.5;
+    const editedOutPosition = '4.3.240';
     expect(bestMicTimecodeMatch(Array<number>(44).fill(0), 0.01)).toBe(-1);
     expect(bestMicTimecodeMatch(Array<number>(44).fill(0.25), 0.01)).toBe(-1);
     expect(
@@ -1876,15 +1878,13 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
             throw new Error('Original punch has no stable producer/output clock reference');
         }
         await page.keyboard.down('g');
-        const settings = await open_transport_settings(page);
-        await page.getByRole('button', { name: 'Punch recording settings', exact: true }).click();
+        const options = await open_playback_options(page);
         const outInput = page.getByTestId('punch-out-beat');
         await expect(outInput).toBeVisible();
-        await outInput.fill(String(editedOutBeat));
+        await outInput.fill(editedOutPosition);
         await outInput.press('Enter');
-        await expect(outInput).toHaveValue(String(editedOutBeat));
-        await outInput.press('Escape');
-        await settings.close();
+        await expect(outInput).toHaveValue(editedOutPosition);
+        await options.close();
         const editedAt = await page.evaluate(async () => {
             const [{ transportStore }, { captureGestureBeat }] = await Promise.all([
                 import('/src/modules/Transport/stores/transportStore.ts'),

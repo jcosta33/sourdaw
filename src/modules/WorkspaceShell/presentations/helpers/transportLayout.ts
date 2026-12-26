@@ -1,5 +1,6 @@
-const COMPACT_TRANSPORT_MAX_WIDTH = 1199;
-/** Below this width the transport row has room for Loop alone; the other toggles are in its settings. */
+/** Up to this width the transport row drops Ripple, Follow and the output; the playback options keep them. */
+const COMPACT_TRANSPORT_MAX_WIDTH = 1179;
+/** Below this width the transport row has room for Loop alone; the other toggles are in the playback options. */
 const NARROW_TRANSPORT_MAX_WIDTH = 999;
 
 export type TransportLayout = 'wide' | 'compact' | 'narrow';

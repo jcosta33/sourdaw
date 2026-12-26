@@ -267,9 +267,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         open={openMenu === 'preset'}
                         onOpenChange={(open) => setOpenMenu(open ? 'preset' : null)}
                     >
-                        <DawMenuSectionLabel className="tracking-[0.24em]">
-                            Factory
-                        </DawMenuSectionLabel>
+                        <DawMenuSectionLabel className="tracking-[0.24em]">Factory</DawMenuSectionLabel>
                         {CRUST_PRESETS.map((preset) => (
                             <DawPluginChoiceRow
                                 key={preset.id}
@@ -298,9 +296,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         {groupPresets(STREAMING_PRESETS).map(([group, presets], groupIndex) => (
                             <div key={group} className="mb-1 last:mb-0">
                                 {groupIndex > 0 ? <DawMenuSeparator /> : null}
-                                <DawMenuSectionLabel className="tracking-[0.24em]">
-                                    {group}
-                                </DawMenuSectionLabel>
+                                <DawMenuSectionLabel className="tracking-[0.24em]">{group}</DawMenuSectionLabel>
                                 {presets.map((preset) => (
                                     <DawPluginChoiceRow
                                         key={preset.id}

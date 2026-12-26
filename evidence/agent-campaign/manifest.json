@@ -195,7 +195,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchContract.spec.ts",
-                    "digest": "867f2c87aec2c0c45f6f29aa5671d9192ac23b99975df5309afdbb87fbeec0ac"
+                    "digest": "2a1bb71b83d92a904b777f541cdb1566833afb2f4bdab3610c4b22b856c7f255"
                 }
             ]
         },
@@ -207,7 +207,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchPreflight.spec.ts",
-                    "digest": "43565d81afa09c19f42408bb0a7b850ee0d819e81f36b56226ff4c1b6a1c50cb"
+                    "digest": "f66f4c0f24a1140fd074f5b24975b99fe463860d97e7c99d55ff6637e651b53a"
                 }
             ]
         },
@@ -255,7 +255,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/verifiedBatchReceipt.spec.ts",
-                    "digest": "5836a77f336d65ce8382ac89df50282ab8cc2a3623e7105a62dbd408981be776"
+                    "digest": "f642753748105f4fd8e17cd456c0e60e7d4965bfdb9ff539283505e503496174"
                 }
             ]
         },
@@ -267,7 +267,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandBatchIdempotency.spec.ts",
-                    "digest": "256d6e6812f5677533842b1f4bb637757e73cc437aaacbe9281f2c5f35ad6201"
+                    "digest": "db35d9d3841472b50bc7a4799f2cf515d738d936dda29ec17cc9c8ba93da98d3"
                 }
             ]
         },
@@ -551,7 +551,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts",
-                    "digest": "119ff2218c98d6c090f03d9c16f1c136d5967861bcff9942d71b69331dfd938f"
+                    "digest": "21885330ae5b4f211f534875f8058ff131e2dd7e45f3117edb653fa63b739361"
                 }
             ]
         },
@@ -795,7 +795,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "6cb290db4989e02e0951a9ed6ad9c1823a691f59775fd8cac5525cfc86ef9e54"
+                    "digest": "17a98ec529b3f3597899c8897e3d9f77b849e96b3918ba5b2bf87e3a9454eee5"
                 }
             ]
         },
@@ -827,7 +827,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "8bb0f00ef824e854b72048b17bdc8719e8d6baf5dfe3c39f448612aa878f7ece"
+                    "digest": "56ecec0678bda1cb83592be0bc051b79cc27ad5df64f088fd4b32eae1b202139"
                 }
             ]
         },
@@ -919,7 +919,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentBatchBindings.spec.ts",
-                    "digest": "4b4f0d53ea21902d04c5a4b2ae75487881ceab2b90ab3be12782aa50b27e3a88"
+                    "digest": "7c95a28352b669b88b931e392bf9a2da72d59b29d661687508303ec58be2fe8a"
                 }
             ]
         }
