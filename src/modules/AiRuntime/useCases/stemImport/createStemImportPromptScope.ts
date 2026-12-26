@@ -29,10 +29,10 @@ function displayName(sourceName: string, sourceTempo: number): string {
     const withoutExtension = stripExtension(sourceName);
     const tempoSuffix = /(?:[_\s-]+(?<tempo>\d{2,3}(?:\.\d+)?))$/u.exec(withoutExtension);
     const suffixTempo = Number(tempoSuffix?.groups?.tempo);
-    const withoutTempoSuffix =
-        tempoSuffix && Number.isFinite(suffixTempo) && Math.abs(suffixTempo - sourceTempo) < 0.01
-            ? withoutExtension.slice(0, tempoSuffix.index)
-            : withoutExtension;
+    let withoutTempoSuffix = withoutExtension;
+    if (tempoSuffix && Number.isFinite(suffixTempo) && Math.abs(suffixTempo - sourceTempo) < 0.01) {
+        withoutTempoSuffix = withoutExtension.slice(0, tempoSuffix.index);
+    }
     const words = withoutTempoSuffix.replaceAll(/[_-]+/gu, ' ').replaceAll(/\s+/gu, ' ').trim();
     return words || 'Imported Stem';
 }

@@ -6,8 +6,8 @@ import { clarify, denied } from '../../models/LastCommitRefusal';
 import { type ProjectContext, type ProjectContextDeviceParameter } from '../../models/ProjectContext';
 import { type ProposalGroundingValue } from '../../models/ProposalGroundingBasis';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
-import { isAgentReferenceCapabilityCandidate } from '../agentReference/isAgentReferenceCapabilityCandidate';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
+import { isAgentReferenceCapabilityCandidate } from '../batchBindings/isAgentReferenceCapabilityCandidate';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 
 import { createsObjects } from './createsObjects';
 import { groundContinuedCalls } from './groundContinuedCalls';
