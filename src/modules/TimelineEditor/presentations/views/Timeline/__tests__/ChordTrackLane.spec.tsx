@@ -364,6 +364,57 @@ describe('ChordTrackLane', () => {
         expectAction({ type: 'addChordEvent', payload: { beat: 12, root: 0, quality: 'major', duration: 4 } });
     });
 
+    it('draws the chord menu outside the contained lane, so it opens at the pointer', () => {
+        // The lane sits in a contain: strict ancestor, which would place a fixed menu from that ancestor's corner.
+        renderBare(
+            <div className="contain-strict">
+                <ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />
+            </div>,
+            { wrapper: TooltipProvider }
+        );
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        fireEvent.contextMenu(region, { clientX: 200, clientY: 10 });
+
+        expect(screen.getByRole('menu', { name: 'Add chord' }).closest('.contain-strict')).toBeNull();
+    });
+
+    it('keeps the chord menu inside the window at the lower and right edge', () => {
+        const menuWidth = 160;
+        const menuHeight = 300;
+        const windowWidth = 800;
+        const windowHeight = 600;
+        const originalRect = HTMLElement.prototype.getBoundingClientRect;
+        const rectSpy = vi
+            .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockImplementation(function (this: HTMLElement) {
+                if (this.getAttribute('role') === 'menu') {
+                    return { left: 0, top: 0, width: menuWidth, height: menuHeight } as DOMRect;
+                }
+                return originalRect.call(this);
+            });
+        const originalWidth = window.innerWidth;
+        const originalHeight = window.innerHeight;
+        window.innerWidth = windowWidth;
+        window.innerHeight = windowHeight;
+        try {
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const region = screen.getByRole('region', { name: 'Chord track' });
+            region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+            fireEvent.contextMenu(region, { clientX: 790, clientY: 590 });
+
+            const menu = screen.getByRole('menu', { name: 'Add chord' });
+            expect(Number.parseFloat(menu.style.left) + menuWidth).toBeLessThanOrEqual(windowWidth);
+            expect(Number.parseFloat(menu.style.top) + menuHeight).toBeLessThanOrEqual(windowHeight);
+        } finally {
+            rectSpy.mockRestore();
+            window.innerWidth = originalWidth;
+            window.innerHeight = originalHeight;
+        }
+    });
+
     it('right-clicking an existing chord opens its quality/root/delete menu', async () => {
         executeAppAction.mockResolvedValue(undefined);
         mockChordState = { enabled: false, events: [oneEvent] };

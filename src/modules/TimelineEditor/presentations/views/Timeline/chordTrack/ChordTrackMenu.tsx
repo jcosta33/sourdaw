@@ -1,4 +1,6 @@
-import { type KeyboardEvent, type ReactElement, type RefObject } from 'react';
+import { type KeyboardEvent, type ReactElement, type RefObject, useLayoutEffect, useState } from 'react';
+
+import { createPortal } from 'react-dom';
 
 import { Check } from 'lucide-react';
 
@@ -189,6 +191,14 @@ const ChordEmptyMenu = ({
     </>
 );
 
+type MenuPoint = { x: number; y: number };
+
+// The menu opens at the pointer and moves back only where it would run past the lower or right edge of the window.
+const keepInsideWindow = (point: MenuPoint, size: { width: number; height: number }): MenuPoint => ({
+    x: Math.max(0, Math.min(point.x, window.innerWidth - size.width)),
+    y: Math.max(0, Math.min(point.y, window.innerHeight - size.height)),
+});
+
 export type ChordTrackMenuProps = {
     contextMenu: ChordContextMenu;
     pending: boolean;
@@ -221,12 +231,24 @@ export const ChordTrackMenu = ({
     onFocusLeave,
 }: ChordTrackMenuProps): ReactElement => {
     const handleBlur = useCloseOnFocusLeave({ surfaceRef: menuRef, pending, onLeave: onFocusLeave });
+    const [placement, setPlacement] = useState<MenuPoint>({ x: contextMenu.x, y: contextMenu.y });
 
-    return (
+    // Measured before paint, so a menu that would run past the lower or right edge never shows there.
+    useLayoutEffect(() => {
+        const menu = menuRef.current;
+        if (!menu) {
+            return;
+        }
+        const { width, height } = menu.getBoundingClientRect();
+        setPlacement(keepInsideWindow({ x: contextMenu.x, y: contextMenu.y }, { width, height }));
+    }, [menuRef, contextMenu]);
+
+    // The lane sits in a contain: strict ancestor, which would place a fixed menu from its corner: the body holds it.
+    return createPortal(
         <div
             ref={menuRef}
             className={cn('daw-floating-surface fixed z-50 min-w-[140px]', MENU_PANEL_CLASS_NAME)}
-            style={{ left: contextMenu.x, top: contextMenu.y }}
+            style={{ left: placement.x, top: placement.y }}
             aria-label={
                 contextMenu.kind === 'chord' ? `Chord actions for ${getChordEventName(contextMenu.event)}` : 'Add chord'
             }
@@ -255,7 +277,8 @@ export const ChordTrackMenu = ({
                     onDeleteChord={onDeleteChord}
                 />
             ) : null}
-        </div>
+        </div>,
+        document.body
     );
 };
 
