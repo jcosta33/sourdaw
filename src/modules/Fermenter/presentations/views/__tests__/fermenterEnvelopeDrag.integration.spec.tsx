@@ -342,10 +342,12 @@ describe('Fermenter envelope picture drag', () => {
 
         end(picture);
 
+        expect(isDragGestureActive()).toBe(false);
         await expectValues({ ampDecay: 0.2, ampSustain: 0.1 });
     });
 
     it('puts both back on an Escape that comes before the last move is rendered', async () => {
+        const historyDepth = undoStore.value?.past.length ?? 0;
         const picture = startDrag();
         await expectValues(DRAGGED);
 
@@ -355,6 +357,7 @@ describe('Fermenter envelope picture drag', () => {
         });
 
         await expectValues({ ampDecay: 0.2, ampSustain: 0.7 });
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
     });
 
     it('puts both back on Escape, still without an undo entry', async () => {

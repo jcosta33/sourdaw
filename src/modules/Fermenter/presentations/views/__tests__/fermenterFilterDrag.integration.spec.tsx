@@ -225,6 +225,7 @@ describe('Fermenter filter picture drag', () => {
     }
 
     it('writes every value of a held Cutoff knob while the project stays', async () => {
+        const historyDepth = undoStore.value?.past.length ?? 0;
         startDrag();
         await expectValues(1995, 3);
         fireEvent.keyDown(window, { key: 'Escape' });
@@ -237,6 +238,7 @@ describe('Fermenter filter picture drag', () => {
         fireEvent.pointerUp(knob, { clientY: 55, pointerId: 2 });
 
         await expectValues(third, 1);
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
     });
 
     it('keeps the last value of a Cutoff knob held while the tab is changed', async () => {
@@ -416,6 +418,7 @@ describe('Fermenter filter picture drag', () => {
 
         act(() => removeCrdtDoc('branches'));
         await expectThreeSteps(knob, value);
+        expect(knob).toHaveFocus();
     });
 
     /** Puts a second track after the Fermenter's, then returns a way to move the first row behind the other. */
@@ -623,10 +626,12 @@ describe('Fermenter filter picture drag', () => {
 
         end(picture);
 
+        expect(isDragGestureActive()).toBe(false);
         await expectValues(1000, 7);
     });
 
     it('puts both back on an Escape that comes before the last move is rendered', async () => {
+        const historyDepth = undoStore.value?.past.length ?? 0;
         const picture = startDrag();
         await expectValues(1995, 3);
 
@@ -636,6 +641,7 @@ describe('Fermenter filter picture drag', () => {
         });
 
         await expectValues(1000, 1);
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
     });
 
     it('puts both back on Escape, still without an undo entry', async () => {
