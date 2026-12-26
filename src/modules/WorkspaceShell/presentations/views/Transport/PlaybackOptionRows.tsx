@@ -4,6 +4,7 @@ import { Check } from 'lucide-react';
 
 import { DawMenuButton, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Slider } from '#/components/ui/slider';
+import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import {
     defaultSoloModeState,
@@ -112,7 +113,9 @@ const MetronomeVolumeRow = ({ volume }: { volume: number }): ReactElement => {
 };
 
 const setCountInLength = (bars: number): void => {
-    void executeUserAppAction({ type: 'setCountInBars', payload: { bars } }).catch(() => undefined);
+    void executeUserAppAction({ type: 'setCountInBars', payload: { bars } }).catch((error: unknown) => {
+        logger.error(new Error('Count-in length change failed', { cause: error }));
+    });
 };
 
 const COUNT_IN_CHOICES = [

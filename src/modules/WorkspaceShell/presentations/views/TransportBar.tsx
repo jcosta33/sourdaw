@@ -1,23 +1,16 @@
 import { type MouseEvent, type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { Ellipsis } from 'lucide-react';
-
 import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { defaultTimelineEditingState, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { MissingMediaPanel } from '#/modules/Project/presentations/views';
-import { TempoEditor } from '#/modules/TimelineEditor/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 
-import { toggleRippleEditing } from '../../useCases/rippleEditing';
 import { windowChromeControls } from '../../useCases/windowChrome';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
 import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
-import { useHasTransportMeter } from '../hooks/useHasTransportMeter';
 import { useProjectState } from '../hooks/useProjectState';
 import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
@@ -25,15 +18,10 @@ import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
 import { PromptVoiceControl } from './Prompt/PromptVoiceControl';
 import { PromptBar } from './PromptBar';
-import { ToolSelector } from './ToolSelector';
-import { AutoScrollToggle } from './Transport/AutoScrollToggle';
 import { PanelToggles } from './Transport/PanelToggles';
-import { PlayheadDisplay } from './Transport/PlayheadDisplay';
 import { ProjectName } from './Transport/ProjectName';
 import { TitlebarStrip } from './Transport/TitlebarStrip';
-import { TransportControls } from './Transport/TransportControls';
-import { TransportOutputMeter } from './Transport/TransportOutputMeter';
-import { TransportReadoutWell } from './Transport/TransportReadoutWell';
+import { TransportActionRow } from './Transport/TransportActionRow';
 import { UndoRedoButtons } from './Transport/UndoRedoButtons';
 import { WindowControls } from './Transport/WindowControls';
 
@@ -70,9 +58,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const [layout, setLayout] = useState(readTransportLayout);
     const layoutRef = useRef(layout);
     const narrowRow = layout === 'narrow';
-    const fullRow = layout === 'wide';
-    const rowRippleToggle = fullRow ? toggleRippleEditing : undefined;
-    const hasTransportMeter = useHasTransportMeter();
     const {
         mode,
         sidebarOpen,
@@ -170,8 +155,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         moreOpenRef.current = open;
         setMoreOpen(open);
     };
-
-    const playheadDisplay = <PlayheadDisplay tempo={transport.tempo} timeDisplayMode={timeDisplayMode} />;
 
     useEffect(() => {
         if (!moreOpen) {
@@ -275,88 +258,22 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                 </div>
             </div>
 
-            <div className="transport-bar__action-row daw-panel-surface rounded-lg">
-                <Row className="transport-bar__action-left min-w-0">
-                    {narrowRow ? (
-                        <div className="transport-bar__playhead">
-                            <TransportReadoutWell>{playheadDisplay}</TransportReadoutWell>
-                        </div>
-                    ) : null}
-                    {!narrowRow ? (
-                        <ToolSelector rippleEditing={rippleEditing} onToggleRipple={rowRippleToggle} />
-                    ) : null}
-                </Row>
-
-                <TransportControls
-                    isPlaying={transport.isPlaying}
-                    isRecording={transport.isRecording}
-                    isAudioRecording={audioState.isRecording}
-                    isLooping={transport.isLooping}
-                    overdubEnabled={transport.overdubEnabled}
-                    showOverdub={anyMidiTrackArmed}
-                    anyTrackArmed={anyTrackArmed}
-                    metronomeEnabled={transport.metronomeEnabled}
-                    metronomeVolume={transport.metronomeVolume}
-                    punchInEnabled={transport.punchInEnabled}
-                    countInEnabled={transport.countInEnabled}
-                    countInBars={transport.countInBars}
-                    loopOnly={layout === 'narrow'}
-                    holdsRippleAndFollow={!fullRow}
-                    hasTimelineSurface={hasTimelineSurface}
-                    readouts={
-                        narrowRow ? null : (
-                            <TransportReadoutWell>
-                                {playheadDisplay}
-                                <TempoEditor />
-                            </TransportReadoutWell>
-                        )
-                    }
-                />
-
-                <Row justify="end" gap={3} className="transport-bar__action-right">
-                    {fullRow ? <AutoScrollToggle /> : null}
-                    {narrowRow ? (
-                        <div className="transport-bar__action-more">
-                            <Popover open={moreOpen} onOpenChange={setMorePopoverOpen}>
-                                <PopoverTrigger asChild>
-                                    <Button
-                                        ref={moreTriggerRef}
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label="More transport controls"
-                                    >
-                                        <Ellipsis className="size-3.5" aria-hidden="true" />
-                                    </Button>
-                                </PopoverTrigger>
-                                <PopoverContent
-                                    ref={moreSurfaceRef}
-                                    align="end"
-                                    aria-label="More transport controls"
-                                    className="daw-sheet-focus"
-                                    // The first control's tooltip would open with focus and take the first Escape.
-                                    onOpenAutoFocus={(event) => {
-                                        event.preventDefault();
-                                        moreSurfaceRef.current?.focus();
-                                    }}
-                                >
-                                    <div className="space-y-2">
-                                        <TempoEditor />
-                                        <div className="flex items-center gap-1 border-t border-border-soft pt-2">
-                                            <AutoScrollToggle />
-                                            <ToolSelector
-                                                rippleEditing={rippleEditing}
-                                                onToggleRipple={toggleRippleEditing}
-                                                compact
-                                            />
-                                        </div>
-                                    </div>
-                                </PopoverContent>
-                            </Popover>
-                        </div>
-                    ) : null}
-                    {hasTransportMeter ? <TransportOutputMeter /> : null}
-                </Row>
-            </div>
+            <TransportActionRow
+                layout={layout}
+                transport={transport}
+                timeDisplayMode={timeDisplayMode}
+                isAudioRecording={audioState.isRecording}
+                anyTrackArmed={anyTrackArmed}
+                anyMidiTrackArmed={anyMidiTrackArmed}
+                hasTimelineSurface={hasTimelineSurface}
+                rippleEditing={rippleEditing}
+                more={{
+                    open: moreOpen,
+                    onOpenChange: setMorePopoverOpen,
+                    triggerRef: moreTriggerRef,
+                    surfaceRef: moreSurfaceRef,
+                }}
+            />
         </Stack>
     );
 };
