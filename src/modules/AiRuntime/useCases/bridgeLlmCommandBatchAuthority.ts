@@ -98,9 +98,91 @@ function findDisallowedAuthorityTarget(
     return null;
 }
 
+type EffectCondition = NonNullable<
+    NonNullable<ReturnType<typeof getExecutableAppActionEffect>>['conditional']
+>[number]['when'];
+
+function collectPayloadClipIds(payload: Readonly<Record<string, unknown>>): string[] {
+    const ids: string[] = [];
+    if (typeof payload.clipId === 'string') {
+        ids.push(payload.clipId);
+    }
+    if (Array.isArray(payload.clipIds)) {
+        for (const id of payload.clipIds) {
+            if (typeof id === 'string') {
+                ids.push(id);
+            }
+        }
+    }
+    if (Array.isArray(payload.placements)) {
+        for (const item of payload.placements) {
+            if (isRecord(item) && typeof item.clipId === 'string') {
+                ids.push(item.clipId);
+            }
+        }
+    }
+    return ids;
+}
+
+function targetsMidiClip(payload: Readonly<Record<string, unknown>>, context: ProjectContext): boolean {
+    const clipIds = collectPayloadClipIds(payload);
+    if (clipIds.length === 0) {
+        return false;
+    }
+    const clipsById = new Map(context.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
+    return clipIds.some((clipId) => {
+        const clip = clipsById.get(clipId);
+        return clip === undefined || clip.type === 'midi';
+    });
+}
+
+function isConditionalEffectActive(
+    condition: EffectCondition,
+    payload: Readonly<Record<string, unknown>>,
+    context: ProjectContext
+): boolean {
+    switch (condition) {
+        case 'midi-clip':
+            return targetsMidiClip(payload, context);
+        case 'midi-track-kind':
+            return payload.kind === 'midi';
+        case 'transport-playing-in-recording-mode':
+            return (context.isPlaying && context.isRecording) || payload.recording === true;
+        case 'recording-in-progress':
+            return context.isRecording;
+        case 'folder-strip-activation': {
+            const track = context.tracks.find((candidate) => candidate.id === payload.trackId);
+            return track === undefined || track.kind === 'folder';
+        }
+        case 'repitch-stretch-mode':
+            return true;
+    }
+}
+
+function findActionExcludedDimension(
+    action: { type: string; payload?: unknown },
+    excluded: ReadonlySet<string>,
+    context: ProjectContext
+): string | undefined {
+    const effect = getExecutableAppActionEffect(action.type);
+    if (effect === null) {
+        return undefined;
+    }
+    const direct = effect.dimensions.find((dimension) => excluded.has(dimension));
+    if (direct !== undefined) {
+        return direct;
+    }
+    const payload = isRecord(action.payload) ? action.payload : {};
+    const conditional = effect.conditional?.find(
+        (entry) => excluded.has(entry.dimension) && isConditionalEffectActive(entry.when, payload, context)
+    );
+    return conditional?.dimension;
+}
+
 function findExcludedDimensionRejection(
     actions: readonly { type: string; payload?: unknown }[],
-    creativeAuthority: CreativeRequestAuthority
+    creativeAuthority: CreativeRequestAuthority,
+    context: ProjectContext
 ): LlmActionRejection | null {
     const excluded: ReadonlySet<string> = new Set(
         creativeAuthority.prohibitions
@@ -111,8 +193,7 @@ function findExcludedDimensionRejection(
         return null;
     }
     for (const [index, action] of actions.entries()) {
-        const effect = getExecutableAppActionEffect(action.type);
-        const violated = effect?.dimensions.find((dimension) => excluded.has(dimension));
+        const violated = findActionExcludedDimension(action, excluded, context);
         if (violated !== undefined) {
             return rejection(index, action.type, `Creative authority excludes the ${violated} edit dimension`);
         }
@@ -176,7 +257,7 @@ export function validateBridgedAuthorityAndProtections(input: {
         if (targetRejection !== null) {
             return targetRejection;
         }
-        const dimensionRejection = findExcludedDimensionRejection(actions, creativeAuthority);
+        const dimensionRejection = findExcludedDimensionRejection(actions, creativeAuthority, context);
         if (dimensionRejection !== null) {
             return dimensionRejection;
         }

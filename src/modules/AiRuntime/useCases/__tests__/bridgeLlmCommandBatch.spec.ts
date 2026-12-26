@@ -803,6 +803,75 @@ describe('bridgeLlmCommandBatch', () => {
             });
             expect(excludedDimension.actions).toEqual([]);
             expect(excludedDimension.rejections[0]?.reason).toMatch(/excludes the processing edit dimension/iu);
+
+            const audioClipContext = createContext({
+                tracks: [
+                    createTrack({
+                        id: 'track-drums',
+                        name: 'Drums',
+                        clips: [
+                            {
+                                id: 'clip-drums',
+                                name: 'Drum Loop',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 8,
+                                noteCount: 0,
+                            },
+                        ],
+                    }),
+                    createTrack({
+                        id: 'track-bass',
+                        name: 'Bass',
+                        kind: 'midi',
+                        clips: [
+                            {
+                                id: 'clip-bass',
+                                name: 'Bass Line',
+                                type: 'midi',
+                                startBeat: 0,
+                                endBeat: 8,
+                                noteCount: 4,
+                            },
+                        ],
+                    }),
+                ],
+            });
+            const conditionalMidiRejected = bridgeLlmCommandBatch({
+                context: audioClipContext,
+                creativeAuthority: baseAuthority({
+                    targets: [
+                        {
+                            provenance: 'explicit-reference',
+                            objectType: 'track',
+                            objectIds: ['track-bass'],
+                            parentTrackId: null,
+                        },
+                    ],
+                    prohibitions: [{ kind: 'exclude-dimension', dimension: 'midi-content' }],
+                }),
+                calls: [{ name: 'duplicateClip', arguments: { clipId: 'clip-bass' } }],
+            });
+            expect(conditionalMidiRejected.actions).toEqual([]);
+            expect(conditionalMidiRejected.rejections[0]?.reason).toMatch(/excludes the midi-content edit dimension/iu);
+
+            const conditionalAudioAllowed = bridgeLlmCommandBatch({
+                context: audioClipContext,
+                creativeAuthority: baseAuthority({
+                    targets: [
+                        {
+                            provenance: 'explicit-reference',
+                            objectType: 'track',
+                            objectIds: ['track-drums'],
+                            parentTrackId: null,
+                        },
+                    ],
+                    prohibitions: [{ kind: 'exclude-dimension', dimension: 'midi-content' }],
+                }),
+                calls: [{ name: 'duplicateClip', arguments: { clipId: 'clip-drums' } }],
+            });
+            expect(conditionalAudioAllowed.rejections).toEqual([]);
+            expect(conditionalAudioAllowed.actions).toHaveLength(1);
         });
 
         it('enforces protectionFacts and read-only authority on expanded specialized workflows', () => {
@@ -1009,10 +1078,17 @@ describe('bridgeLlmCommandBatch', () => {
             expect(wrongAuthority.rejections[0]?.reason).toMatch(/Transform compilation does not match/iu);
         });
 
-        it('preserves prose across contractions in maskTrackReferences', () => {
+        it('preserves prose across contractions while still masking quoted spans and track names in maskTrackReferences', () => {
+            const context = createContext();
             const prompt = "make it warmer, don't make it brighter, it's too dark";
-            const masked = maskTrackReferences(prompt, createContext(), ' ');
-            expect(masked).toBe(prompt);
+            expect(maskTrackReferences(prompt, context, ' ')).toBe(prompt);
+
+            const mixed = "don't touch Drums or 'bright lead', it's locked";
+            const masked = maskTrackReferences(mixed, context, ' ');
+            expect(masked).toContain("don't touch");
+            expect(masked).toContain("it's locked");
+            expect(masked).not.toContain('Drums');
+            expect(masked).not.toContain('bright lead');
         });
     });
 });
