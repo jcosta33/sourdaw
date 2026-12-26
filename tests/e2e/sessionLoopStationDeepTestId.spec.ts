@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { choose_view_entry, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 async function openTab(page: import('@playwright/test').Page, tabId: string): Promise<void> {
     const dock = page.getByTestId('toggle-bottom-dock');
@@ -24,7 +24,7 @@ test.describe('Session view & loop station deep — EDM template', () => {
     });
 
     test('session view shows track columns', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Scene buttons visible.
@@ -36,7 +36,7 @@ test.describe('Session view & loop station deep — EDM template', () => {
     });
 
     test('clicking scene 1 then scene 2 works', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         await page.getByRole('button', { name: 'Launch scene 1' }).click();
@@ -52,12 +52,12 @@ test.describe('Session view & loop station deep — EDM template', () => {
     // setlistLoopStationTestId owns unconditional loop region and Arm to Disarm coverage.
     test('session view and loop station can be viewed sequentially', async ({ page }) => {
         // Open session view.
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
         await expect(page.getByRole('button', { name: 'Launch scene 1' })).toBeVisible({ timeout: 5000 });
 
         // Disable dual view.
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         // Open loop station.
@@ -67,7 +67,7 @@ test.describe('Session view & loop station deep — EDM template', () => {
     });
 
     test('transport play works with session view open', async ({ page }) => {
-        await page.getByTestId('toggle-dual-view').click();
+        await choose_view_entry(page, 'toggle-dual-view');
         await page.waitForTimeout(500);
 
         await page.getByTestId('transport-play').click();

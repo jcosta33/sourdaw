@@ -1,6 +1,13 @@
 import { probeBrowserWebGpuHardware } from './browserAiHardware';
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, open_undo_history, setupWorkspace } from './e2eUtils';
+import {
+    choose_view_entry,
+    launch_from_template,
+    launch_new_project,
+    open_undo_history,
+    open_view_menu,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -27,14 +34,16 @@ test.describe('Auto-scroll Toggle Deep', () => {
 });
 
 test.describe('AI Panel — Generate Button', () => {
-    test('Generate button toggles aria-pressed to open the panel', async ({ page }) => {
+    test('the View menu entry toggles aria-checked to open the panel', async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        const generate = page.getByRole('button', { name: 'Generate', exact: true });
-        await expect(generate).toHaveAttribute('aria-pressed', 'false');
+        const menu = await open_view_menu(page);
+        const generate = menu.getByTestId('toggle-generate');
+        await expect(generate).toHaveAttribute('aria-checked', 'false');
         await generate.click();
-        await expect(generate).toHaveAttribute('aria-pressed', 'true');
+        await open_view_menu(page);
+        await expect(generate).toHaveAttribute('aria-checked', 'true');
     });
 });
 
@@ -134,10 +143,9 @@ test.describe('Generate Button Deep', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        const generate = page.getByRole('button', { name: 'Generate', exact: true });
-        await generate.click();
+        await choose_view_entry(page, 'toggle-generate');
         await page.waitForTimeout(500);
-        await generate.click();
+        await choose_view_entry(page, 'toggle-generate');
         await page.waitForTimeout(300);
 
         await expect(page.getByRole('toolbar', { name: 'Transport controls' })).toBeVisible();
@@ -149,8 +157,7 @@ test.describe('Model Manager / Browser AI', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        const generate = page.getByRole('button', { name: 'Generate', exact: true });
-        await generate.click();
+        await choose_view_entry(page, 'toggle-generate');
         await page.waitForTimeout(500);
 
         // The generative panel renders interactive content.

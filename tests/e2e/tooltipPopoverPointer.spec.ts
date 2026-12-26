@@ -1,74 +1,37 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { close_view_menu, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
-test.describe('panel tooltip in compact transport', () => {
+test.describe('View menu in compact transport', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1024, height: 900 });
         await setupWorkspace(page);
         await launch_new_project(page);
     });
 
-    test('panel tooltip stays dismissed after popover Escape until a new hover', async ({ page }) => {
-        const panelTrigger = page.getByRole('button', { name: 'View and panel controls' });
-        const panelDialog = page.getByRole('dialog', { name: 'View and panel controls' });
+    test('Escape returns focus to the View key and leaves the next popover free', async ({ page }) => {
+        const viewKey = page.getByRole('button', { name: 'View', exact: true });
         const moreDialog = page.getByRole('dialog', { name: 'More transport controls' });
-        const tooltip = page.getByRole('tooltip').filter({ hasText: 'View and panel controls' });
 
-        await panelTrigger.click();
-        await expect(panelDialog).toBeVisible();
-        await panelDialog.getByRole('button', { name: 'Track list' }).click();
-        await page.keyboard.press('Escape');
-        await expect(panelDialog).toHaveCount(0);
-        await expect(panelTrigger).toBeFocused();
-        await expect(tooltip).toHaveCount(0);
+        await open_view_menu(page);
+        await close_view_menu(page);
+        await expect(viewKey).toBeFocused();
 
         await page.getByRole('button', { name: 'More transport controls' }).click();
         await expect(moreDialog).toBeVisible();
     });
 
-    test('panel tooltip remains readable on hover and returns on fresh keyboard focus', async ({ page }) => {
-        const panelTrigger = page.getByRole('button', { name: 'View and panel controls' });
-        const tooltip = page.getByRole('tooltip').filter({ hasText: 'View and panel controls' });
+    test('choosing an entry from the keyboard returns focus to the View key', async ({ page }) => {
+        const viewKey = page.getByRole('button', { name: 'View', exact: true });
+        const trackList = page.getByTestId('toggle-track-list');
 
-        await panelTrigger.hover();
-        await expect(tooltip).toBeVisible();
-        const bounds = await tooltip.boundingBox();
-        if (bounds === null) {
-            throw new Error('The View and panel controls tooltip has no pointer target');
-        }
-        await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { steps: 8 });
-        await expect(tooltip).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(tooltip).toHaveCount(0);
+        await viewKey.focus();
+        await page.keyboard.press('Enter');
+        await expect(trackList).toBeFocused();
+        await page.keyboard.press('Enter');
 
-        await page.mouse.move(0, 0);
-        await panelTrigger.click();
-        await expect(page.getByRole('dialog', { name: 'View and panel controls' })).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(panelTrigger).toBeFocused();
-        await expect(tooltip).toHaveCount(0);
-        await page.keyboard.press('Tab');
-        await expect(panelTrigger).not.toBeFocused();
-        await page.keyboard.press('Shift+Tab');
-        await expect(panelTrigger).toBeFocused();
-        await expect(tooltip).toBeVisible();
-    });
-
-    test('panel tooltip returns on fresh pointer entry after popover closes', async ({ page }) => {
-        const panelTrigger = page.getByRole('button', { name: 'View and panel controls' });
-        const panelDialog = page.getByRole('dialog', { name: 'View and panel controls' });
-        const tooltip = page.getByRole('tooltip').filter({ hasText: 'View and panel controls' });
-
-        await panelTrigger.click();
-        await expect(panelDialog).toBeVisible();
-        await panelDialog.getByRole('button', { name: 'Track list' }).click();
-        await page.keyboard.press('Escape');
-        await expect(panelDialog).toHaveCount(0);
-        await expect(panelTrigger).toBeFocused();
-        await expect(tooltip).toHaveCount(0);
-
-        await page.mouse.move(0, 0);
-        await panelTrigger.hover();
-        await expect(tooltip).toBeVisible();
+        await expect(page.getByRole('menu', { name: 'View', exact: true })).toHaveCount(0);
+        await expect(viewKey).toBeFocused();
+        await open_view_menu(page);
+        await expect(trackList).toHaveAttribute('aria-checked', 'false');
     });
 });

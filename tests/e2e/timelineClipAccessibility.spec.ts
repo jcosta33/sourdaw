@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test('timeline clips are browsable and selectable without triggering background shortcuts', async ({ page }) => {
     await setupWorkspace(page);
@@ -96,13 +96,7 @@ for (const width of [1440, 1024]) {
 
         await canvas.click({ button: 'right', position: { x: 200, y: 30 } });
         await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
-        if (width === 1024) {
-            await page.getByRole('button', { name: 'View and panel controls' }).click();
-            await page.getByRole('button', { name: 'Track list', exact: true }).click();
-            await page.keyboard.press('Escape');
-        } else {
-            await page.getByRole('button', { name: 'Toggle track list', exact: true }).click();
-        }
+        await choose_view_entry(page, 'toggle-track-list');
         await expect(page.getByRole('grid', { name: 'Track list' })).not.toBeVisible();
         await expect(browse).toBeVisible();
 

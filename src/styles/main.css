@@ -132,7 +132,7 @@
 }
 
 .transport-bar__title-prompt {
-    flex: 0 1 max(300px, 40vw);
+    flex: 0 1 380px;
 }
 
 /* A long name gives way at every width, so the project part never reaches the command field. */
@@ -142,10 +142,14 @@
 
 .transport-bar__title-project,
 .transport-bar__title-prompt,
-.transport-bar__title-panels,
 .transport-bar__action-left,
 .transport-bar__action-right {
     min-width: 0;
+}
+
+/* The panel keys never give way: the command field shrinks instead. */
+.transport-bar__title-panels {
+    min-width: max-content;
 }
 
 .transport-bar__title-prompt > :first-child {
@@ -249,25 +253,26 @@
     display: inline-flex;
 }
 
-/* Under an 1180px window "Saved" goes. "Unsaved" stays. */
+/* Under an 1180px window "Saved" goes and "Unsaved" stays. The command field stops being centred: the side
+ * parts take what they hold and the field takes the room between them, 200 to 380px. */
 @container (max-width: 1167px) {
     .transport-bar__saved {
         display: none;
     }
-}
 
-/* In the compact layout the side parts take what they hold and the command field takes the rest. */
-@container (max-width: 1187px) {
     .transport-bar__title-project {
         flex: 0 1 auto;
     }
 
     .transport-bar__title-prompt {
         flex: 1 1 0;
+        min-width: 200px;
+        max-width: 380px;
     }
 
     .transport-bar__title-panels {
         flex: none;
+        margin-left: auto;
     }
 
     .transport-bar__project-title {
@@ -278,6 +283,10 @@
 @container (max-width: 727px) {
     .transport-bar__project-title {
         max-width: 6rem;
+    }
+
+    .transport-bar__title-prompt {
+        min-width: 0;
     }
 
     /* The section column is the first of the readouts to go. */

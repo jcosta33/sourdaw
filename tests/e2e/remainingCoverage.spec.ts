@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { hover_track_row, launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
+import {
+    hover_track_row,
+    launch_new_project,
+    open_transport_settings,
+    open_view_menu,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -15,36 +21,42 @@ test.describe('Panel toggles — aria-pressed state', () => {
         await launch_new_project(page);
     });
 
-    test('Toggle track list flips aria-pressed and hides the grid', async ({ page }) => {
+    test('the Track List entry flips aria-checked and hides the grid', async ({ page }) => {
         // Seed a track so the grid actually renders (empty projects show no grid).
         await add_track(page, 'MIDI');
-        const toggle = page.getByRole('button', { name: 'Toggle track list' });
+        const toggle = page.getByTestId('toggle-track-list');
         const grid = page.getByRole('grid', { name: /Track list/i });
 
         // Default: track list open, grid visible.
-        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
         await expect(grid).toBeVisible();
+        await open_view_menu(page);
+        await expect(toggle).toHaveAttribute('aria-checked', 'true');
 
         await toggle.click();
 
-        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
         await expect(grid).toHaveCount(0);
+        await open_view_menu(page);
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
     });
 
-    test('Toggle Session + Arrangement View flips aria-pressed', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle Session + Arrangement View' });
-        const before = await toggle.getAttribute('aria-pressed');
+    test('the Session beside Arrangement entry flips aria-checked', async ({ page }) => {
+        const toggle = page.getByTestId('toggle-dual-view');
+        await open_view_menu(page);
+        const before = await toggle.getAttribute('aria-checked');
         await toggle.click();
-        await expect(toggle).not.toHaveAttribute('aria-pressed', before ?? '');
+        await open_view_menu(page);
+        await expect(toggle).not.toHaveAttribute('aria-checked', before ?? '');
     });
 
-    test('Generate button toggles the generative AI panel via aria-pressed', async ({ page }) => {
-        const generate = page.getByRole('button', { name: 'Generate', exact: true });
-        await expect(generate).toHaveAttribute('aria-pressed', 'false');
+    test('the Generate entry toggles the generative AI panel via aria-checked', async ({ page }) => {
+        const generate = page.getByTestId('toggle-generate');
+        await open_view_menu(page);
+        await expect(generate).toHaveAttribute('aria-checked', 'false');
 
         await generate.click();
 
-        await expect(generate).toHaveAttribute('aria-pressed', 'true');
+        await open_view_menu(page);
+        await expect(generate).toHaveAttribute('aria-checked', 'true');
     });
 
     test('AI chat panel toggle flips aria-pressed', async ({ page }) => {

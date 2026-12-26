@@ -173,13 +173,16 @@ describe('Sidebar', () => {
         expect(screen.getByTestId('instruments-tab')).toBeInTheDocument();
     });
 
-    it('shows the tab asked for from outside, stops the preview and reports it shown', () => {
+    it.each([
+        { requestedTab: 'project' as const, name: 'Project' },
+        { requestedTab: 'macros' as const, name: 'Macros' },
+    ])('shows the $name tab asked for from outside, stops the preview and reports it shown', (request) => {
         const onRequestedTabShown = vi.fn();
         const { rerender } = render(<Sidebar />);
 
-        rerender(<Sidebar requestedTab="project" onRequestedTabShown={onRequestedTabShown} />);
+        rerender(<Sidebar requestedTab={request.requestedTab} onRequestedTabShown={onRequestedTabShown} />);
 
-        expect(screen.getByRole('tab', { name: 'Project' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tab', { name: request.name })).toHaveAttribute('aria-selected', 'true');
         expect(previewStop).toHaveBeenCalled();
         expect(onRequestedTabShown).toHaveBeenCalled();
     });

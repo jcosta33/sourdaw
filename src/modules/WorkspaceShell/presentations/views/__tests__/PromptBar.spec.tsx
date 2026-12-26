@@ -75,10 +75,11 @@ describe('PromptBar', () => {
     });
 
     describe('idle input state', () => {
-        it('shows the idle placeholder and lightning icon when the AI will not be used', () => {
+        it('shows the idle placeholder and the palette shortcut when the AI will not be used', () => {
             render(<PromptBar onReviewRun={module_mocks.review_run} />);
 
-            expect(screen.getByPlaceholderText('Type a command... (⌘K for palette)')).toBeInTheDocument();
+            expect(screen.getByPlaceholderText('Type a command')).toBeInTheDocument();
+            expect(screen.getByText('⌘ K')).toBeInTheDocument();
             expect(screen.queryByLabelText('Cancel AI processing')).not.toBeInTheDocument();
         });
 
@@ -148,6 +149,17 @@ describe('PromptBar', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Review in Agent' }));
             expect(module_mocks.review_run).toHaveBeenCalledExactlyOnceWith('run-approval');
         });
+    });
+
+    it.each([
+        { field: 'the command field', approval: null },
+        { field: 'the review line', approval: { runId: 'run-approval', confirmationId: 'confirmation-approval' } },
+    ])('keeps the microphone in $field', ({ approval }) => {
+        setPromptState({ approval });
+
+        render(<PromptBar onReviewRun={module_mocks.review_run} voiceControl={<button>Microphone</button>} />);
+
+        expect(screen.getByRole('button', { name: 'Microphone' })).toBeInTheDocument();
     });
 
     describe('input wiring', () => {

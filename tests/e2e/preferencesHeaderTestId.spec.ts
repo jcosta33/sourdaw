@@ -1,7 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 // The smallest window the desktop shell allows: `minWidth` and `minHeight` in `electron/main.ts`.
 const SMALLEST_WINDOW = { width: 1024, height: 600 };
@@ -69,7 +69,7 @@ async function controlsUnderCloseButton(dialog: Locator): Promise<string[]> {
 }
 
 async function openPreferences(page: Page): Promise<Locator> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
     await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));

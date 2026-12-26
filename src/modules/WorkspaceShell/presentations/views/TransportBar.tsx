@@ -8,8 +8,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { voiceInputAvailabilityStore, voiceModelSetupStore, voiceStatusStore } from '#/modules/AiRuntime/stores';
-import { downloadWhisperModel, toggleVoiceInput } from '#/modules/AiRuntime/useCases';
 import { TimelineClipNavigator } from '#/modules/Arrangement/presentations/views';
 import {
     defaultSoloModeState,
@@ -21,12 +19,10 @@ import {
 import { MissingMediaPanel } from '#/modules/Project/presentations/views';
 import { PunchRecordingControls } from '#/modules/PunchRecording/presentations/views';
 import { TempoEditor } from '#/modules/TimelineEditor/presentations/views';
-import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { cn } from '#/utils/Styles/cn';
 
 import { toggleRippleEditing } from '../../useCases/rippleEditing';
 import { windowChromeControls } from '../../useCases/windowChrome';
-import { VoiceButton } from '../components/Transport/VoiceButton';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
 import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
@@ -36,6 +32,7 @@ import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
+import { PromptVoiceControl } from './Prompt/PromptVoiceControl';
 import { PromptBar } from './PromptBar';
 import { ToolSelector } from './ToolSelector';
 import { AutoScrollToggle } from './Transport/AutoScrollToggle';
@@ -118,20 +115,6 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         }
     }, [hasTimelineSurface]);
 
-    const voice = useStore(voiceStatusStore, { isListening: false, transcribing: false });
-    const voiceInputAvailable = useStore(voiceInputAvailabilityStore, {
-        hasVerifiedLocalModel: false,
-    }).hasVerifiedLocalModel;
-    const voiceSetupStatus = useStore(voiceModelSetupStore, { state: 'missing' });
-    // The enable-voice affordance exists only on the desktop runtime, where a
-    // verified download is possible; everywhere else an unavailable voice
-    // input renders nothing, as before.
-    const enableVoiceSetupStatus = isDesktopRuntime() ? voiceSetupStatus : null;
-    const handleEnableVoice = (): void => {
-        // The confirmation click in the setup popover IS the consent gesture.
-        void downloadWhisperModel({ downloadConsent: true });
-    };
-
     // Frameless chrome (Linux): the title row is the drag region, so a
     // double-click on its empty stretches toggles maximize — unless it landed
     // on something the row hands its clicks back to, which keeps its own
@@ -167,7 +150,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     moreSurfaceRef.current?.contains(activeElement) === true ||
                     (activeElement instanceof Element &&
                         activeElement.closest(
-                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
+                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Panel toggles"], [aria-label="View"],[aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
                         ) !== null));
             layoutRef.current = nextLayout;
             if (compactChanged && moreOpenRef.current) {
@@ -296,19 +279,11 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                         <UndoRedoButtons canUndo={undoState.canUndo} canRedo={undoState.canRedo} />
                     </Row>
 
-                    <Row justify="center" gap={1} className="transport-bar__title-prompt min-w-0">
-                        <PromptBar onReviewRun={onReviewRun} />
-                        <VoiceButton
-                            isAvailable={voiceInputAvailable}
-                            isListening={voice.isListening}
-                            isTranscribing={voice.transcribing}
-                            onToggle={toggleVoiceInput}
-                            setupStatus={enableVoiceSetupStatus}
-                            onEnableVoice={handleEnableVoice}
-                        />
+                    <Row justify="center" className="transport-bar__title-prompt">
+                        <PromptBar onReviewRun={onReviewRun} voiceControl={<PromptVoiceControl />} />
                     </Row>
 
-                    <Row justify="end" gap={1} className="transport-bar__title-panels">
+                    <Row justify="end" className="transport-bar__title-panels gap-[7px]">
                         <PanelToggles
                             sidebarOpen={sidebarOpen}
                             inspectorOpen={inspectorOpen}
@@ -317,7 +292,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                             trackListOpen={trackListOpen}
                             virtualKeyboardOpen={virtualKeyboardOpen}
                             dualViewOpen={dualViewOpen}
-                            compact={compactMode}
+                            keysInMenu={layout === 'narrow'}
                         />
                         {framelessChrome ? (
                             <>

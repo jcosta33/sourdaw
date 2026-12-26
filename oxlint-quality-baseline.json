@@ -16984,14 +16984,6 @@
             "count": 1
         }
     },
-    "src/modules/WorkspaceShell/presentations/views/Transport/PanelToggles.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/WorkspaceShell/presentations/views/Transport/PlayheadDisplay.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1

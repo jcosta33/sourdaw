@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import { close_view_menu, hover_track_row, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 480, 410, 341, 320, 256];
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -238,11 +238,11 @@ test.describe('Responsive transport bar', () => {
         await launch_new_project(page);
 
         await page.setViewportSize({ width: 1199, height: 900 });
-        await page.getByRole('button', { name: 'View and panel controls' }).click();
-        await expect(page.getByRole('dialog', { name: 'View and panel controls' })).toHaveCount(1);
+        // The View menu is in every layout, so it stays open across this boundary.
+        await open_view_menu(page);
         await page.setViewportSize({ width: 1200, height: 900 });
-        await expect(page.getByRole('dialog', { name: 'View and panel controls' })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'Stop' })).toBeFocused();
+        await expect(page.getByRole('menu', { name: 'View', exact: true })).toHaveCount(1);
+        await close_view_menu(page);
 
         await page.setViewportSize({ width: 1199, height: 900 });
         await page.getByRole('button', { name: 'More transport controls' }).click();

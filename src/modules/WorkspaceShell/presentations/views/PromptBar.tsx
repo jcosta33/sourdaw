@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, type ReactNode, useId } from 'react';
 
 import {
     Sparkles,
@@ -19,6 +19,7 @@ import {
     FolderOpen,
     Users,
     AlertTriangle,
+    Search,
 } from 'lucide-react';
 
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
@@ -28,6 +29,7 @@ import { Input } from '#/components/ui/input';
 import { toggleAiHistoryPanel } from '#/modules/AiRuntime/useCases';
 
 import { usePromptExecution, type PromptFuzzyResult, type SelectionTag } from '../hooks/usePromptExecution';
+import { useShortcutLabel } from '../hooks/useShortcutLabel';
 
 import { LlmStatusBadge } from './Prompt/LlmStatusBadge';
 
@@ -120,9 +122,16 @@ const FuzzyResultItem = ({
 
 // ── Main component ──────────────────────────────────────────────────────
 
-export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => void }): ReactElement => {
+type PromptBarProps = {
+    onReviewRun: (runId: string) => void;
+    /** The microphone, drawn inside the field. */
+    voiceControl?: ReactNode;
+};
+
+export const PromptBar = ({ onReviewRun, voiceControl }: PromptBarProps): ReactElement => {
     const prompt = usePromptExecution();
     const listboxId = useId();
+    const paletteShortcut = useShortcutLabel('workspace.toggleCommandPalette');
 
     if (prompt.approval) {
         const { runId } = prompt.approval;
@@ -135,6 +144,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
                 <Button size="sm" variant="ghost" onClick={() => onReviewRun(runId)}>
                     Review in Agent
                 </Button>
+                {voiceControl}
             </Row>
         );
     }
@@ -167,7 +177,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
         if (prompt.willUseLlm) {
             return <Brain className="size-3.5 shrink-0 text-lit" aria-hidden="true" />;
         }
-        return <Zap className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
+        return <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
     };
     const inputPlaceholder = (): string => {
         if (prompt.isProcessing) {
@@ -176,7 +186,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
         if (prompt.selectionTags.length > 0) {
             return 'What do you want to do with this?';
         }
-        return 'Type a command... (⌘K for palette)';
+        return 'Type a command';
     };
     const renderSuggestionsDropdown = (): ReactElement | null => {
         if (!dropdownOpen) {
@@ -212,11 +222,11 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
     };
 
     return (
-        <div className="relative flex-1 max-w-lg">
+        <div className="relative flex-1">
             <Row
                 as="form"
                 gap={1.5}
-                className="daw-readout-well h-8 rounded-sm px-2 py-0.5"
+                className="daw-readout-well h-7 rounded-sm pl-2.5 pr-1.5"
                 ref={prompt.formRef}
                 onSubmit={prompt.handleSubmit}
             >
@@ -259,6 +269,8 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
                     <History className="size-3.5" />
                 </Button>
                 <LlmStatusBadge status={prompt.llmStatus ?? { state: 'idle' }} onLoad={prompt.handleLoadModel} />
+                {voiceControl}
+                <span className="shrink-0 text-caption text-text-tertiary whitespace-nowrap">{paletteShortcut}</span>
             </Row>
             {renderSuggestionsDropdown()}
         </div>

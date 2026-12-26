@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 test.describe('Full project lifecycle', () => {
     test.beforeEach(async ({ page }) => {
@@ -59,12 +59,13 @@ test.describe('Full project lifecycle', () => {
         await page.waitForTimeout(300);
         await expect(page.getByTestId('toggle-chat')).toHaveAttribute('aria-pressed', 'true');
 
-        await page.getByTestId('toggle-generate').click();
+        await choose_view_entry(page, 'toggle-generate');
         await page.waitForTimeout(300);
-        await expect(page.getByTestId('toggle-generate')).toHaveAttribute('aria-pressed', 'true');
+        const menu = await open_view_menu(page);
+        await expect(menu.getByTestId('toggle-generate')).toHaveAttribute('aria-checked', 'true');
 
         // Close both.
-        await page.getByTestId('toggle-generate').click();
+        await choose_view_entry(page, 'toggle-generate');
         await page.getByTestId('toggle-chat').click();
     });
 

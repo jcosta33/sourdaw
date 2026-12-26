@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_view_menu, setupWorkspace } from './e2eUtils';
 
 test.describe('Project name & preferences — test-id targeted', () => {
     test.beforeEach(async ({ page }) => {
@@ -44,15 +44,16 @@ test.describe('Project name & preferences — test-id targeted', () => {
         await expect(page.getByTestId('project-name')).toHaveText('新しい曲');
     });
 
-    test('preferences toggle is visible via test ID', async ({ page }) => {
-        const prefs = page.getByTestId('toggle-preferences');
-        await expect(prefs).toBeVisible({ timeout: 10_000 });
+    test('the View menu lists preferences via test ID', async ({ page }) => {
+        const menu = await open_view_menu(page);
+        await expect(menu.getByTestId('toggle-preferences')).toBeVisible({ timeout: 10_000 });
     });
 
     // preferencesDialogDeepTestId owns unconditional dialog opening and navigation.
 
-    test('project name and preferences are in the transport bar simultaneously', async ({ page }) => {
+    test('project name and preferences are reachable from the transport bar together', async ({ page }) => {
         await expect(page.getByTestId('project-name')).toBeVisible({ timeout: 10_000 });
-        await expect(page.getByTestId('toggle-preferences')).toBeVisible({ timeout: 10_000 });
+        const menu = await open_view_menu(page);
+        await expect(menu.getByTestId('toggle-preferences')).toBeVisible({ timeout: 10_000 });
     });
 });

@@ -9,6 +9,7 @@ import { stringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import {
+    choose_view_entry,
     enable_direct_e2e_viewport,
     launch_new_project,
     setupWorkspace,
@@ -818,7 +819,7 @@ async function interiorMap(page: Page, before: Snapshot): Promise<Snapshot> {
 }
 
 async function zeroCrossingPreference(page: Page, enabled: boolean): Promise<void> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     const dialog = page.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'General', exact: true }).click();

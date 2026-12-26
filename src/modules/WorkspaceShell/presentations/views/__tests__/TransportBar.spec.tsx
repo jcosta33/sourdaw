@@ -96,12 +96,13 @@ vi.mock('../Transport/AutoScrollToggle', () => ({
 }));
 
 vi.mock('../Transport/PanelToggles', () => ({
-    PanelToggles: () => (
-        <div data-testid="panel-toggles">
+    PanelToggles: ({ keysInMenu = false }: { keysInMenu?: boolean }) => (
+        <div data-testid="panel-toggles" role="group" aria-label="Panel toggles">
             <button data-testid="panel-toggle-button">
                 <svg data-testid="panel-toggle-icon" />
                 Toggle
             </button>
+            {keysInMenu ? null : <button type="button">Panel key</button>}
         </div>
     ),
 }));
@@ -217,7 +218,7 @@ vi.mock('#/modules/PunchRecording/presentations/views', async (importOriginal) =
 });
 
 vi.mock('../PromptBar', () => ({
-    PromptBar: () => <div data-testid="prompt-bar" />,
+    PromptBar: ({ voiceControl }: { voiceControl?: ReactNode }) => <div data-testid="prompt-bar">{voiceControl}</div>,
 }));
 
 vi.mock('#/components/daw/DawInlineHint', () => ({
@@ -963,6 +964,20 @@ describe('TransportBar', () => {
             expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
         }
     );
+
+    it('restores focus when the panel keys move into the View menu', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        renderTransportBar();
+        act(() => screen.getByRole('button', { name: 'Panel key' }).focus());
+
+        setViewportWidth(VIEWPORT_NARROW_WIDTH);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(screen.queryByRole('button', { name: 'Panel key' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+    });
 
     it('restores focus when a toggle unmounts between the two compact widths', () => {
         setViewportWidth(VIEWPORT_COMPACT_WIDTH);

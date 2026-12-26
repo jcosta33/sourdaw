@@ -47,7 +47,7 @@ type SidebarProps = {
     /** Device-panel emitters injected by the Workspace composition shell. */
     panelActions?: SidebarPanelActions;
     /** A tab the shell was asked to show, reported back once it is. */
-    requestedTab?: 'project' | null;
+    requestedTab?: 'project' | 'macros' | null;
     onRequestedTabShown?: () => void;
 };
 

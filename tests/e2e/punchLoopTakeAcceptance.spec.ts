@@ -6,6 +6,7 @@ import { chromium, type Page, type TestInfo } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import {
+    choose_view_entry,
     hover_track_row,
     launch_new_project,
     open_transport_settings,
@@ -1843,7 +1844,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
             return track.id;
         }, outBeat);
         await expect(page.getByTestId(`track-arm-${midiTrackId}`)).toHaveAttribute('aria-label', 'Disarm Punch keys');
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         await expect(page.getByRole('region', { name: 'Virtual Piano Keyboard' })).toBeVisible();
         await bindPunchRecordingClockWitness(page, audioTrackId);
         const setupMirror = await automaticPunchProjectOwner(page);

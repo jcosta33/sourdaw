@@ -4,7 +4,7 @@ import { expect, test } from './e2eTest';
 import { launch_from_template, setupWorkspace } from './e2eUtils';
 
 async function openMixer(page: Page): Promise<void> {
-    await page.getByRole('button', { name: 'Toggle bottom dock', exact: true }).click();
+    await page.getByRole('button', { name: 'Mixer: toggle bottom dock', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Mixer panel', exact: true })).toBeVisible();
 }
 

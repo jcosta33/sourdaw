@@ -1,8 +1,8 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openPreferences(page: import('@playwright/test').Page): Promise<void> {
-    await page.getByTestId('toggle-preferences').click();
+    await choose_view_entry(page, 'toggle-preferences');
     await page.getByRole('dialog').waitFor({ state: 'visible' });
 }
 

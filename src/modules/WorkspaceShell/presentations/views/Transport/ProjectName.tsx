@@ -2,21 +2,10 @@ import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState }
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row } from '#/components/layout';
-import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { shortcutStore, type ShortcutStoreState } from '#/modules/CommandInterface/stores';
-import { formatShortcutCombo } from '#/modules/CommandInterface/useCases';
 import { RecentProjectsMenu } from '#/modules/Project/presentations/views';
 import { renameProject } from '#/modules/Project/useCases';
 
-/** A shortcut as it is bound now, the user's own binding first. */
-const readShortcut = (state: ShortcutStoreState | null, id: string): string | undefined => {
-    const definition = state?.definitions.find((candidate) => candidate.id === id);
-    const combo = (state?.customMappings[id] ?? definition?.defaultKeys)?.[0];
-    if (combo === undefined) {
-        return undefined;
-    }
-    return formatShortcutCombo(combo);
-};
+import { useShortcutLabel } from '../../hooks/useShortcutLabel';
 
 type ProjectNameProps = {
     name: string;
@@ -94,8 +83,8 @@ export const ProjectName = ({ name, dirty, children }: ProjectNameProps): ReactE
     const nameKeyRef = useRef<HTMLButtonElement>(null);
     const returnFocusRef = useRef(false);
     const unsavedId = useId();
-    const save = useStoreSelector(shortcutStore, (state) => readShortcut(state, 'project.saveProject'));
-    const exportAudio = useStoreSelector(shortcutStore, (state) => readShortcut(state, 'project.openExportDialog'));
+    const save = useShortcutLabel('project.saveProject');
+    const exportAudio = useShortcutLabel('project.openExportDialog');
 
     useEffect(() => {
         if (editing || !returnFocusRef.current) {

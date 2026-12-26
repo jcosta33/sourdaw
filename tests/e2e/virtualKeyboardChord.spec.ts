@@ -1,11 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { choose_view_entry, launch_new_project, setupWorkspace } from './e2eUtils';
 
 test.describe('Virtual Keyboard', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
     });
 
     test('Virtual keyboard is visible with piano keys', async ({ page }) => {

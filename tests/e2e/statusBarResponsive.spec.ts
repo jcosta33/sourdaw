@@ -2,7 +2,7 @@ import { type Frame, type FrameLocator, type Locator, type Page } from '@playwri
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import { choose_view_entry, LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -66,18 +66,8 @@ function audioKey(app: FrameLocator): Locator {
     return statusFooter(app).getByRole('button', { name: /^Audio / });
 }
 
-async function openPreferences(app: FrameLocator, frame: Frame): Promise<void> {
-    const compactTransport = await frame.evaluate(() => window.innerWidth <= 1199);
-    if (compactTransport) {
-        await app.getByRole('button', { name: 'View and panel controls' }).click();
-        await app.getByRole('button', { name: 'Preferences', exact: true }).click();
-        return;
-    }
-    await app.getByRole('button', { name: 'Open Preferences' }).click();
-}
-
-async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): Promise<void> {
-    await openPreferences(app, frame);
+async function setDisplayScale(app: FrameLocator, scale: number): Promise<void> {
+    await choose_view_entry(app, 'toggle-preferences');
     const dialog = app.getByRole('dialog').filter({ hasText: /Preferences/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Appearance', exact: true }).click();
@@ -339,7 +329,7 @@ for (const scale of [0.5, 1, 1.25, 2]) {
 
         try {
             const { frame, app } = await openScaledApplication(page);
-            await setDisplayScale(app, frame, scale);
+            await setDisplayScale(app, scale);
             await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
             await runPaletteCommand(page, app, 'Add CV Pitch Output');
 
@@ -485,7 +475,7 @@ test('leaves focus on the status bar after a mouse user closes the audio card', 
 test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
     test.setTimeout(240_000);
     const { frame, app } = await openScaledApplication(page);
-    await setDisplayScale(app, frame, 2);
+    await setDisplayScale(app, 2);
 
     const key = audioKey(app);
     await key.press('Enter');

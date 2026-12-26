@@ -22,14 +22,19 @@ afterEach(() => {
 });
 
 describe('readTransportLayout', () => {
-    it('leaves the wide layout at the window width where the header container turns its title row compact', () => {
+    it('leaves the command field centred from an 1180px window up', () => {
         // The header is the window less the shell's margin on each side.
-        const windowWidth = compactRowMaxWidth() + 2 * SHELL_WINDOW_PADDING;
+        expect(compactRowMaxWidth() + 2 * SHELL_WINDOW_PADDING).toBe(1179);
+    });
 
-        vi.stubGlobal('innerWidth', windowWidth);
-        expect(readTransportLayout()).toBe('compact');
+    it.each([
+        { width: 1200, layout: 'wide' },
+        { width: 1199, layout: 'compact' },
+        { width: 1000, layout: 'compact' },
+        { width: 999, layout: 'narrow' },
+    ])('reads the $layout layout at a $width px window', ({ width, layout }) => {
+        vi.stubGlobal('innerWidth', width);
 
-        vi.stubGlobal('innerWidth', windowWidth + 1);
-        expect(readTransportLayout()).toBe('wide');
+        expect(readTransportLayout()).toBe(layout);
     });
 });

@@ -5,7 +5,7 @@ import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openChatPanel(page: Page): Promise<void> {
-    const toggle = page.getByRole('button', { name: 'Toggle AI chat panel', exact: true });
+    const toggle = page.getByRole('button', { name: 'Agent: toggle AI chat panel', exact: true });
     await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
@@ -53,7 +53,7 @@ test.describe('Chat composer', () => {
             await expect(page.getByText('Checking AI availability', { exact: true })).toHaveCount(0);
         }
 
-        const toggle = page.getByRole('button', { name: 'Toggle AI chat panel', exact: true });
+        const toggle = page.getByRole('button', { name: 'Agent: toggle AI chat panel', exact: true });
         await toggle.click();
         await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
         await expect(input).toHaveCount(0);

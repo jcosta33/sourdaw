@@ -3,7 +3,7 @@ import { type Page, type Locator } from '@playwright/test';
 import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { test, expect } from './e2eTest';
-import { add_midi_track, hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, choose_view_entry, hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openEditorDock(page: Page): Promise<void> {
     const dockToggle = page.getByTestId('toggle-bottom-dock');
@@ -100,7 +100,7 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
         await add_midi_track(page);
 
         // Open the on-screen keyboard — the E2E stand-in for a MIDI input.
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         const keyboard = page.getByRole('region', { name: 'Virtual Piano Keyboard' });
         await expect(keyboard).toBeVisible({ timeout: 10_000 });
 
@@ -216,7 +216,7 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
         await page.setViewportSize({ width: 1280, height: 684 });
         await expect.poll(async () => (await getBox(editorDock)).height).toBe(360);
 
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         await keyboard.scrollIntoViewIfNeeded();
         const pressuredEditorBox = await getBox(editorDock);
         const pressuredTimelineBox = await getBox(canvas);
@@ -256,7 +256,7 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
         await expect(keyboard).toBeHidden();
         expect((await getBox(editorDock)).height).toBe(280);
 
-        await page.getByTestId('toggle-virtual-keyboard').click();
+        await choose_view_entry(page, 'toggle-virtual-keyboard');
         await keyboard.scrollIntoViewIfNeeded();
         await expect(keyboard).toBeInViewport();
         expect((await getBox(editorDock)).height).toBe(280);

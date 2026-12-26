@@ -79,7 +79,7 @@ test('enables the chat composer once a WebGPU device is admitted', async ({ page
         return;
     }
 
-    const toggle = page.getByRole('button', { name: 'Toggle AI chat panel', exact: true });
+    const toggle = page.getByRole('button', { name: 'Agent: toggle AI chat panel', exact: true });
     await toggle.click();
     await expect(page.getByRole('log', { name: 'Chat conversation' })).toBeVisible();
 
