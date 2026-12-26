@@ -86,7 +86,7 @@ export const AdjustmentRegionBand = ({
                 className={cn(
                     'absolute inset-0 cursor-grab rounded-sm active:cursor-grabbing focus-visible:ring-inset',
                     FILLED_SHAPE_EDGE_CLASS_NAME,
-                    'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-2',
+                    'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2',
                     SIGNAL_TOP_LINE_CLASS
                 )}
                 onContextMenu={onContextMenu}
