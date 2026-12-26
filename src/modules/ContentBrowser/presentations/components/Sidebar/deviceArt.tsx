@@ -106,10 +106,8 @@ const grinderArt = (): DeviceArtPath[] => [
     path(circlePath(60, 61, 6) + circlePath(100, 61, 6), FILLED),
 ];
 
-const bacteriaArt = (): DeviceArtPath[] => [
-    path(circlePath(80, 48, 38)),
-    path(circlePath(80, 48, 33), { opacity: 0.4 }),
-    ...[
+const bacteriaArt = (): DeviceArtPath[] => {
+    const bubbles: [number, number, number][] = [
         [62, 38, 9],
         [84, 30, 5],
         [97, 47, 11],
@@ -117,8 +115,13 @@ const bacteriaArt = (): DeviceArtPath[] => [
         [57, 57, 3.5],
         [90, 66, 4],
         [78, 44, 3],
-    ].map(([x, y, radius]) => path(circlePath(x, y, radius), { ...FILLED, fillOpacity: 0.55 })),
-];
+    ];
+    return [
+        path(circlePath(80, 48, 38)),
+        path(circlePath(80, 48, 33), { opacity: 0.4 }),
+        ...bubbles.map(([x, y, radius]) => path(circlePath(x, y, radius), { ...FILLED, fillOpacity: 0.55 })),
+    ];
+};
 
 const crustArt = (): DeviceArtPath[] => {
     const wave = range(61).map((step) => {
@@ -133,11 +136,16 @@ const crustArt = (): DeviceArtPath[] => {
 };
 
 const proofArt = (): DeviceArtPath[] => {
-    const bars = [104, 92, 112, 84];
+    const rows: [y: number, barEnd: number][] = [
+        [30, 104],
+        [46, 92],
+        [62, 112],
+        [78, 84],
+    ];
     return [
-        ...[30, 46, 62, 78].flatMap((y, bar) => [
+        ...rows.flatMap(([y, barEnd]) => [
             path(`M30 ${y - 8}H130`, { opacity: 0.3 }),
-            path(`M30 ${y - 8}H${bars[bar]}`, { strokeWidth: 6 }),
+            path(`M30 ${y - 8}H${barEnd}`, { strokeWidth: 6 }),
         ]),
         path('M118 12V82', { strokeDasharray: '2 3' }),
     ];

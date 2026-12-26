@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
-import { type DeviceArtId } from '#/modules/ContentBrowser/presentations/components/Sidebar/deviceArt';
-import { CARD_FOCUS_BAND_CLASS_NAME } from '#/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard';
+import { contrastRatio, mixInOklab, readThemeToken, THEMES, type Theme } from '#/styles/testing/themeTokens';
 
-import { contrastRatio, mixInOklab, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { type DeviceArtId } from '../deviceArt';
+import { CARD_FOCUS_BAND_CLASS_NAME } from '../InstrumentCard';
 
 // Every device a browser card can show. The record must name each DeviceArtId, so a new device fails type
 // checking until it is listed here and its contrast is checked.

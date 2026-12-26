@@ -10,10 +10,10 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { type DeviceArtId } from '#/modules/ContentBrowser/presentations/components/Sidebar/deviceArt';
-import { DEVICE_COLOUR_CLASS_NAME } from '#/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard';
+import { darkDeclarations, lightDeclarations } from '#/styles/testing/themeTokens';
 
-import { darkDeclarations, lightDeclarations } from '../testing/themeTokens';
+import { type DeviceArtId } from '../deviceArt';
+import { DEVICE_COLOUR_CLASS_NAME } from '../InstrumentCard';
 
 const cardSource = readFileSync(
     resolve(process.cwd(), 'src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx'),
