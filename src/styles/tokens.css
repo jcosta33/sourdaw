@@ -206,6 +206,8 @@
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
         0 0.5px 0 rgb(255 238 214 / 0.016);
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* A device's screen: its near-black bed is told from the sheet by a dark line all round the recess. */
+    --shadow-screen: inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
@@ -323,6 +325,57 @@
     --color-switch-floor: #0b0a09;
     /* A key that is on: how much of its light its label keeps before the text colour takes over. */
     --key-label-tone: 90%;
+    /* A pad's colour is mixed before it is drawn: how much of it the line keeps, and toward what. */
+    --pad-line-share: 62%;
+    --pad-line-ink: #fff0d6;
+    /* How much of its line colour a chosen pad's edge keeps: the weakest of the pad colours lands at 3:1. */
+    --pad-edge-share: 66%;
+    /* How much of its line colour a pad's coloured text keeps. */
+    --pad-text-share: 96%;
+    --pad-face-top: #0a0908;
+    --pad-face-bottom: #171513;
+    /* The colour a pad gives off keeps its hue at one lightness and chroma per theme. */
+    --pad-light-lightness: 0.72;
+    --pad-light-chroma: 0.2;
+    /* The middle of the glow under a pad's lines; the engine's name stays at 4.5:1 at full light. */
+    --pad-glow-share: 36%;
+    /* The still light a pad has at rest: its lines and the middle of its glow. */
+    --pad-rest-line-share: 4%;
+    --pad-rest-glow-share: 4%;
+    /* A pad at rest is drawn as a device display, from --shadow-screen. Chosen or struck, it keeps the same quiet
+     * line under it, so that nothing moves; struck, it is pressed deeper and keeps the dark edge too. */
+    --pad-shadow-chosen: 0 0.5px 0 rgb(255 238 214 / 0.016);
+    --pad-shadow-struck:
+        inset 0 3px 7px #000000, inset 0 1.5px 0.5px #020202, inset 0 0 0 1px var(--color-shadow-edge),
+        0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* The face colour furthest from a chosen edge, kept beside it while the struck shadow darkens the pad. */
+    --pad-struck-ring: var(--pad-face-top);
+    /* An empty step is a hole in the pattern grid. The chosen pad's row is only as far from the others as
+     * leaves the weakest hit at 3:1 on it. */
+    --color-pad-step-empty: #100e0d;
+    --color-pad-step-empty-chosen: #141110;
+    --color-pad-step-empty-hover: #1c1917;
+    --pad-step-shadow: inset 0 1px 1px #000000, 0 1px 0 rgb(255 238 214 / 0.06);
+    --pad-step-shadow-hit: 0 1px 0 rgb(255 238 214 / 0.06);
+    /* A hit keeps its pad's hue. Its lightness and chroma rise from the first number by the second, over
+     * the step's velocity from 0 to 1. */
+    --pad-step-top-l: 0.49;
+    --pad-step-top-l-rise: 0.23;
+    --pad-step-bottom-l: 0.42;
+    --pad-step-bottom-l-rise: 0.19;
+    --pad-step-chroma: 0.075;
+    --pad-step-chroma-rise: 0.04;
+    --color-pad-step-hit-line: rgb(255 226 190 / 0.3);
+    /* The marks on a hit: the light ink while the fill's middle lightness is under the flip, else the dark. */
+    --color-pad-step-ink-light: #fdf8f0;
+    --color-pad-step-ink-dark: #160f0a;
+    --pad-step-ink-flip: 0.565;
+    --color-pad-step-focus-gap: #160f0a;
+    /* The playing column: an edge on an empty step, a lamp where there is a hit. */
+    --color-pad-step-now-edge: rgb(244 196 124 / 0.32);
+    --color-pad-step-now-top: #ffe3b8;
+    --color-pad-step-now-bottom: #ffb871;
+    --pad-step-shadow-now: var(--pad-step-shadow-hit);
 
     /* Radii */
     --radius-micro: 2px;
@@ -555,6 +608,7 @@
         inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+    --shadow-screen: var(--shadow-recess);
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
@@ -725,6 +779,39 @@
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+    --pad-line-ink: #2a1a0e;
+    --pad-edge-share: 93%;
+    --pad-text-share: 75%;
+    --pad-face-top: #d3cec7;
+    --pad-face-bottom: #e4dfd8;
+    --pad-light-lightness: 0.55;
+    --pad-light-chroma: 0.18;
+    --pad-glow-share: 18%;
+    --pad-rest-line-share: 13%;
+    --pad-rest-glow-share: 4%;
+    --pad-shadow-chosen: 0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --pad-shadow-struck:
+        inset 0 3px 7px rgba(58, 44, 30, 0.35), inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35),
+        0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --pad-struck-ring: var(--pad-face-bottom);
+    --color-pad-step-empty: #d3c9bd;
+    --color-pad-step-empty-chosen: #ccc1b4;
+    --color-pad-step-empty-hover: #cabfb2;
+    --pad-step-shadow: inset 0 1px 2px rgba(70, 55, 40, 0.22), 0 1px 0 rgba(255, 253, 249, 0.48);
+    --pad-step-shadow-hit: 0 1px 0 rgba(255, 253, 249, 0.48);
+    /* Light steps go deeper as they are hit harder, so both rises are negative. */
+    --pad-step-top-l: 0.525;
+    --pad-step-top-l-rise: -0.1;
+    --pad-step-bottom-l: 0.485;
+    --pad-step-bottom-l-rise: -0.11;
+    --pad-step-chroma: 0.045;
+    --pad-step-chroma-rise: 0.07;
+    --color-pad-step-hit-line: transparent;
+    --color-pad-step-focus-gap: #fdf8f0;
+    --color-pad-step-now-edge: rgba(138, 72, 16, 0.6);
+    --color-pad-step-now-top: #f7a64a;
+    --color-pad-step-now-bottom: #dd7a1c;
+    --pad-step-shadow-now: inset 0 0 0 1px #6b3209;
 
     --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
     --track-wash-weight: 13%;

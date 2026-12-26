@@ -36,6 +36,14 @@ describe('mainStylesheetRules', () => {
         expect(floatingSurface).not.toContain('rgba(255, 249, 242');
     });
 
+    it('registers --pad as an inherited colour with a grey initial value', () => {
+        const registration = /@property --pad \{([^{}]*)\}/u.exec(mainStylesheet)?.[1];
+
+        expect(registration).toContain("syntax: '<color>';");
+        expect(registration).toContain('inherits: true;');
+        expect(registration).toContain('initial-value: #808080;');
+    });
+
     it('draws the select chevron as a solid token-coloured triangle, and gives forced colours back the browser arrow', () => {
         const chevron = /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
 

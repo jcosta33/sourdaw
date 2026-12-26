@@ -274,6 +274,55 @@
     }
 }
 
+/* A stored colour that doesn't parse falls back to the initial value instead of voiding every mix. */
+@property --pad {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: #808080;
+}
+
+/* The colours a pad is drawn in, from the `--pad` its element sets. */
+@utility pad-tint {
+    --pad-line: color-mix(in oklab, var(--pad) var(--pad-line-share), var(--pad-line-ink));
+    --pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-face-bottom));
+    /* The line colour as text: taken further toward the ink where the line itself is under 4.5:1. */
+    --pad-text: color-mix(in oklab, var(--pad-line) var(--pad-text-share), var(--pad-line-ink));
+    /* The colour the pad gives off, far stronger than the line. Only for light, never for text or edges. */
+    --pad-light: oklch(from var(--pad) var(--pad-light-lightness) var(--pad-light-chroma) h);
+}
+
+/* The colour of a family of kits: its `--pad`, as strong as the pattern draws that pad's hardest hit. */
+@utility toaster-kit-tint {
+    --kit-tint: oklch(
+        from var(--pad) calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise))
+            calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise)) h
+    );
+}
+
+/* A pad's element: lines 1px high every 7px over a soft glow, in the colours of the layer that draws it. */
+@utility toaster-pad-element {
+    background:
+        repeating-linear-gradient(180deg, var(--element-line) 0 1px, transparent 1px 7px) 0 43px / 100% 29px no-repeat,
+        radial-gradient(ellipse 80% 42% at 50% 60%, var(--element-glow), transparent 80%);
+
+    @media (forced-colors: active) {
+        display: none;
+    }
+}
+
+/* The hit light. Its opacity is how hot the element is. */
+@utility toaster-pad-light {
+    --element-line: var(--pad-light);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-glow-share), transparent);
+    will-change: opacity;
+}
+
+/* The still light under it, its strength set per theme, so every hit lands on top of it. */
+@utility toaster-pad-rest {
+    --element-line: color-mix(in srgb, var(--pad-light) var(--pad-rest-line-share), transparent);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-rest-glow-share), transparent);
+}
+
 @utility daw-seam {
     background: var(--color-border-soft);
 }
@@ -466,6 +515,367 @@
     @media (forced-colors: active) {
         appearance: auto;
         background-image: none;
+    }
+}
+
+/* A Toaster pad: a face pressed into the sheet, edged in its colour while chosen, pressed deeper while a
+ * hit lasts. The shadows go through `--tw-shadow`, so a ring utility adds to them. */
+@layer components {
+    .toaster-pad {
+        --tw-shadow: var(--shadow-screen);
+        background: linear-gradient(180deg, var(--pad-face-top), var(--pad-face-bottom));
+        box-shadow: var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+        overflow: hidden;
+    }
+
+    .toaster-pad[aria-pressed='true'] {
+        --tw-shadow: inset 0 0 0 1px var(--pad-edge), var(--pad-shadow-chosen);
+    }
+
+    .toaster-pad[data-struck] {
+        --tw-shadow: var(--pad-shadow-struck);
+    }
+
+    .toaster-pad[aria-pressed='true'][data-struck] {
+        --tw-shadow: inset 0 0 0 1px var(--pad-edge), inset 0 0 0 2px var(--pad-struck-ring), var(--pad-shadow-struck);
+    }
+
+    .toaster-pad[data-struck] > [data-pad-content] {
+        translate: 0 0.5px;
+    }
+
+    /* A chosen pad's element stays off its 1px edge and the 1px beside it, so the edge always reads against unlit
+     * face, or against the ring while struck. A clip leaves the element's box, and so its drawing, as it is. */
+    .toaster-pad[aria-pressed='true'] > .toaster-pad-element {
+        clip-path: inset(0 2px);
+    }
+
+    /* Forced colours drop every shadow and colour mix, so borders draw the pad: thin at rest, thick while
+     * chosen, and a dashed inner frame while a hit lasts. */
+    @media (forced-colors: active) {
+        .toaster-pad {
+            border: 1px solid ButtonBorder;
+        }
+
+        .toaster-pad[aria-pressed='true'] {
+            border: 4px solid Highlight;
+        }
+
+        /* The pad's text stays put whichever border it wears. */
+        .toaster-pad > [data-pad-content] {
+            margin: -1px;
+        }
+
+        .toaster-pad[aria-pressed='true'] > [data-pad-content] {
+            margin: -4px;
+        }
+
+        .toaster-pad[data-struck]::after {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            border: 2px dashed CanvasText;
+            pointer-events: none;
+        }
+
+        /* A chosen pad's thick edge leaves no clear room inside it, so the frame is drawn within the edge. The pad
+         * must not clip there. */
+        .toaster-pad[aria-pressed='true'][data-struck] {
+            overflow: visible;
+        }
+
+        .toaster-pad[aria-pressed='true'][data-struck]::after {
+            inset: -3px;
+            border: 2px dashed HighlightText;
+            border-radius: 3px;
+        }
+    }
+}
+
+/* A step of Toaster's pattern: a hole in the grid, filled edge to edge by a hit in the row's `--pad` colour,
+ * stronger as the velocity in `--pad-step-strength` rises. Nothing here has a transition, and the playing
+ * column moves by one attribute. */
+@layer components {
+    .toaster-step {
+        background: var(--color-pad-step-empty);
+        box-shadow: var(--pad-step-shadow);
+    }
+
+    [data-chosen] .toaster-step {
+        background: var(--color-pad-step-empty-chosen);
+    }
+
+    .toaster-step:hover {
+        background: var(--color-pad-step-empty-hover);
+    }
+
+    /* The chosen row's fill lies too near that hover to show it, so its empty steps take their own, a shade
+     * from their fill. Named as off, or it would outweigh the rule for a step that is on. */
+    [data-chosen] .toaster-step[aria-checked='false']:hover {
+        background: color-mix(in srgb, var(--color-pad-step-empty-chosen), var(--color-text-primary) 5%);
+    }
+
+    .toaster-step[data-current] {
+        box-shadow:
+            inset 0 0 0 1px var(--color-pad-step-now-edge),
+            var(--pad-step-shadow);
+    }
+
+    .toaster-step[aria-checked='true'] {
+        --pad-step-top: calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise) * var(--pad-step-strength));
+        --pad-step-bottom: calc(var(--pad-step-bottom-l) + var(--pad-step-bottom-l-rise) * var(--pad-step-strength));
+        --pad-step-hit-chroma: calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise) * var(--pad-step-strength));
+        --pad-step-light-ink: clamp(
+            0,
+            (var(--pad-step-ink-flip) - (var(--pad-step-top) + var(--pad-step-bottom)) / 2) * 1000,
+            1
+        );
+        background:
+            linear-gradient(180deg, var(--color-pad-step-hit-line) 0 1px, transparent 1px),
+            linear-gradient(
+                180deg,
+                oklch(from var(--pad) var(--pad-step-top) var(--pad-step-hit-chroma) h),
+                oklch(from var(--pad) var(--pad-step-bottom) var(--pad-step-hit-chroma) h)
+            );
+        box-shadow: var(--pad-step-shadow-hit);
+        color: color-mix(
+            in srgb,
+            var(--color-pad-step-ink-light) calc(var(--pad-step-light-ink) * 100%),
+            var(--color-pad-step-ink-dark)
+        );
+    }
+
+    .toaster-step[aria-checked='true'][data-current] {
+        background: linear-gradient(180deg, var(--color-pad-step-now-top), var(--color-pad-step-now-bottom));
+        box-shadow: var(--pad-step-shadow-now);
+        color: var(--color-pad-step-ink-dark);
+    }
+
+    /* The focus ring lies on the fill, so a line of the ink furthest from the ring parts the two. */
+    .toaster-step[aria-checked='true']:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--color-pad-step-focus-gap);
+    }
+}
+
+/* Under forced colours a hit is a filled cell, an empty step an outline, and the playing column has a
+ * thicker edge. The step keeps its colours from the browser, which then leaves its gradients and shadows
+ * too, so these rules take them off. Outlines and an overlay, so no cell changes size. Outside any layer,
+ * to stand over the cell's focus utilities. */
+@media (forced-colors: active) {
+    .toaster-step {
+        forced-color-adjust: none;
+    }
+
+    .toaster-step[aria-checked='false'] {
+        background: Canvas;
+        box-shadow: none;
+        outline: 1px solid ButtonText;
+        outline-offset: -1px;
+    }
+
+    .toaster-step[aria-checked='true'] {
+        background: CanvasText;
+        box-shadow: none;
+        color: Canvas;
+    }
+
+    .toaster-step[data-current]::after {
+        content: '';
+        position: absolute;
+        inset: -2px;
+        border: 2px solid Highlight;
+        border-radius: inherit;
+        pointer-events: none;
+    }
+
+    .toaster-step[aria-checked='false']:focus-visible {
+        outline: 2px solid CanvasText;
+        outline-offset: -4px;
+    }
+
+    .toaster-step[aria-checked='true']:focus-visible {
+        outline: 2px solid Canvas;
+        outline-offset: -4px;
+    }
+
+    .toaster-row-name[aria-pressed='true'] {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+    }
+
+    /* Inside the fill: the scrolling well gives no room outside the name, and on the fill's edge a ring in
+     * either text colour only makes the fill look a little smaller or larger. */
+    .toaster-row-name[aria-pressed='true']:focus-visible {
+        outline: 2px solid HighlightText;
+        outline-offset: -4px;
+    }
+}
+
+/* Toaster's mixer: a strip for each pad, a slot with marks either side of it and a graphite cap whose line is
+ * in the pad's colour. Nothing here has a transition. */
+@layer components {
+    .toaster-mixer {
+        --mixer-strip-line: rgb(255 238 214 / 0.05);
+        --mixer-mark: rgb(255 238 214 / 0.14);
+        --mixer-slot-edge: #000000;
+        --mixer-slot-floor: #0a0908;
+        --mixer-slot-lit: #25221f;
+        --mixer-cap-top: #1b1815;
+        --mixer-cap-upper: #3c362f;
+        --mixer-cap-lower: #443d35;
+        --mixer-cap-foot: #645a4f;
+        --mixer-cap-shadow: inset 0 1px 2px rgb(0 0 0 / 0.8);
+    }
+
+    :root.light .toaster-mixer {
+        --mixer-strip-line: rgb(61 50 42 / 0.08);
+        --mixer-mark: rgb(61 50 42 / 0.24);
+        --mixer-slot-edge: #a49c92;
+        --mixer-slot-floor: #bdb5ab;
+        --mixer-slot-lit: #d3ccc3;
+        --mixer-cap-top: var(--color-cap-seam);
+        --mixer-cap-upper: var(--color-cap-glint);
+        --mixer-cap-lower: var(--color-cap-high);
+        --mixer-cap-foot: var(--color-cap-mid);
+        --mixer-cap-shadow: 0 2px 2px -0.5px rgb(48 40 32 / 0.5);
+    }
+
+    .toaster-strip:not(:last-child)::after {
+        content: '';
+        position: absolute;
+        inset: 0 0 0 auto;
+        width: 1px;
+        background: var(--mixer-strip-line);
+        pointer-events: none;
+    }
+
+    .toaster-fader {
+        background:
+            linear-gradient(90deg, var(--mixer-slot-edge), var(--mixer-slot-floor) 30% 80%, var(--mixer-slot-lit)) 50%
+                0 / 16px 100% no-repeat,
+            repeating-linear-gradient(180deg, var(--mixer-mark) 0 1px, transparent 1px 10%) 50% 11px / 28px
+                calc(100% - 22px) no-repeat;
+    }
+
+    /* The cap is positioned, so it would be painted over the fader's own outline at the ends of its travel: the
+     * ring is drawn above it instead, with a line of the well inside it to part the two. */
+    .toaster-fader:focus-visible::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border: 1px solid var(--color-ring);
+        box-shadow: inset 0 0 0 1px var(--color-screen);
+        pointer-events: none;
+    }
+
+    .toaster-fader-cap {
+        --mixer-cap-line: var(--pad-line);
+        background:
+            linear-gradient(
+                180deg,
+                transparent calc(50% - 0.75px),
+                var(--mixer-cap-line) 0 calc(50% + 0.75px),
+                transparent 0
+            ),
+            linear-gradient(
+                180deg,
+                var(--mixer-cap-top),
+                var(--mixer-cap-upper) 46%,
+                var(--mixer-cap-lower) 54%,
+                var(--mixer-cap-foot)
+            );
+        box-shadow: var(--mixer-cap-shadow);
+    }
+
+    .toaster-fader-cap[data-muted] {
+        --mixer-cap-line: var(--color-text-tertiary);
+    }
+}
+
+/* Forced colours drop shadows and recolour fills, so the slot is an edged box, the cap a solid block with its
+ * line cut through it, and the chosen name a Highlight block that is underlined as well. */
+@media (forced-colors: active) {
+    .toaster-fader {
+        forced-color-adjust: none;
+        background: none;
+    }
+
+    .toaster-fader::before {
+        content: '';
+        position: absolute;
+        inset: 0 7px;
+        border: 1px solid ButtonText;
+        background: Canvas;
+    }
+
+    /* Inside its box: the strips' scroller clips what is drawn above the fader. */
+    .toaster-fader:focus-visible::after {
+        border: 2px solid CanvasText;
+        box-shadow: none;
+    }
+
+    .toaster-fader-cap {
+        forced-color-adjust: none;
+        background: CanvasText;
+        box-shadow: none;
+    }
+
+    .toaster-fader-cap::after {
+        content: '';
+        position: absolute;
+        inset: 9px 0;
+        background: Canvas;
+    }
+
+    .toaster-strip-name[aria-pressed='true'] {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+        text-decoration: underline 2px;
+    }
+
+    /* Outside the fill, with page colour between them: on the fill's edge a ring in either text colour only
+     * makes the fill look a little smaller or larger. */
+    .toaster-strip-name[aria-pressed='true']:focus-visible {
+        outline: 2px solid CanvasText;
+        outline-offset: 1px;
+    }
+
+    /* The mixer scrolls, so it clips. This is the ring's room below the names, given to the box that clips so
+     * that nothing above moves; the margin takes it back, so that the box's parent does not scroll by it. */
+    .toaster-mixer {
+        height: calc(100% + 3px);
+        padding-bottom: 3px;
+        margin-bottom: -3px;
+    }
+
+    /* Room at the sides would make the strips scroll, so the end names give it up themselves. */
+    .toaster-strip:first-child .toaster-strip-name,
+    .toaster-strip:last-child .toaster-strip-name {
+        width: calc(100% - 6px);
+    }
+
+    /* A mute or solo key has a border here, 3px at its foot when on or held down, and the area to hit is
+     * measured from inside it: each offset grows by the border's width. */
+    .toaster-strip-key::after {
+        top: -4px;
+        bottom: -4px;
+    }
+
+    .toaster-strip-key[aria-pressed='true']::after,
+    .toaster-strip-key:active::after {
+        bottom: -6px;
+    }
+
+    .toaster-strip-key[data-strip-key='mute']::after {
+        left: -5px;
+        right: -2px;
+    }
+
+    .toaster-strip-key[data-strip-key='solo']::after {
+        left: -2px;
+        right: -5px;
     }
 }
 
@@ -1664,42 +2074,6 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
         inset 0 1px 0 rgba(255, 255, 255, 0.05),
         inset 0 -1px 0 rgba(0, 0, 0, 0.45),
         var(--shadow-elevation-inset);
-}
-
-@utility toaster-faceplate {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.014)),
-        radial-gradient(circle at 14% 0%, rgba(201, 160, 122, 0.14), transparent 24%),
-        radial-gradient(circle at 82% 0%, rgba(96, 200, 224, 0.08), transparent 20%),
-        linear-gradient(180deg, var(--color-bg-panelRaised), var(--color-bg-panel));
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.07),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        var(--shadow-elevation-raised);
-}
-
-@utility toaster-window {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01)),
-        linear-gradient(180deg, rgba(201, 160, 122, 0.05), transparent 22%), var(--color-bg-panelInset);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-top-color: rgba(255, 255, 255, 0.12);
-    border-radius: 18px;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.05),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        var(--shadow-elevation-inset);
-}
-
-@utility toaster-step-label {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.026), rgba(255, 255, 255, 0.01)),
-        linear-gradient(90deg, rgba(201, 160, 122, 0.05), transparent), var(--color-bg-panelInset);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.04),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.42);
 }
 
 @utility grand-boule-faceplate {
