@@ -111,10 +111,12 @@ function hydratePreparedStemImportResources(input: {
     }
     const recovery = { batchId: input.recovery.batchId, commandBatch: input.commandBatch };
     for (const resource of input.recovery.resources) {
-        const stem: PreparedStemImportResource = {
-            audioBufferId: resource.audioBufferId,
-            ...(resource.assetLeaseId === null ? {} : { assetLeaseId: resource.assetLeaseId }),
-        };
+        let stem: PreparedStemImportResource;
+        if (resource.assetLeaseId === null) {
+            stem = { audioBufferId: resource.audioBufferId };
+        } else {
+            stem = { audioBufferId: resource.audioBufferId, assetLeaseId: resource.assetLeaseId };
+        }
         const registrationKey = key(input.runId, resource.audioBufferId);
         const existing = registrations.get(registrationKey);
         if (existing) {
@@ -209,7 +211,7 @@ async function reconcilePreparedStemImportResourcesOnce(input: {
         commandBatch: Parameters<typeof getVersionedCommandBatchIdempotentReplay>[0]
     ) => ReturnType<typeof getVersionedCommandBatchIdempotentReplay>;
 }): Promise<PreparedStemImportRecoveryResult> {
-    const registrationsForBatch = [...registrations.entries()].filter(
+    const registrationsForBatch = Array.from(registrations.entries()).filter(
         ([registrationKey, registration]) =>
             registrationKey.startsWith(`${input.runId}\u0000`) && registration.recovery?.batchId === input.batchId
     );
@@ -273,7 +275,7 @@ function releasePreparedStemImportResources(input: {
         }
     }
 
-    const transferableRecoveryBatchIds = [...settledBatchIds].filter((batchId) =>
+    const transferableRecoveryBatchIds = Array.from(settledBatchIds).filter((batchId) =>
         [...registrations.entries()].every(
             ([registrationKey, registration]) =>
                 !registrationKey.startsWith(`${input.runId}\u0000`) ||
@@ -301,6 +303,107 @@ function releasePreparedStemImportResources(input: {
     }
 }
 
+async function discardOrphanedPreparedStem(input: {
+    runId: string;
+    stem: PreparedStemImportResource;
+    registrationKey: string;
+    registration: PreparedStemImportRegistration;
+    runExists: boolean;
+}): Promise<void> {
+    const { registration, registrationKey, runExists, runId, stem } = input;
+    // A registration can outlive a refused atomic transfer because the
+    // live store advances before durable persistence. It still owns the
+    // physical stem, but must keep that ownership until the live
+    // post-transfer snapshot has been made durable. A run that no
+    // longer exists — evicted from run history, or already deleted —
+    // has no snapshot left to make durable, so the physical discard is
+    // the whole of the obligation.
+    if (!registration.physicalCleanupCompleted) {
+        await preparedStemImportCleanup.discard([stem]);
+        registration.physicalCleanupCompleted = true;
+    }
+    if (runExists && !agentRunLifecycle.retryPersistence(runId)) {
+        throw new Error(`Prepared stem transfer run disappeared before durability retry: ${runId}`);
+    }
+    registration.unregister();
+    registrations.delete(registrationKey);
+}
+
+async function discardProtectedPreparedStem(
+    runId: string,
+    stem: PreparedStemImportResource,
+    registrationKey: string,
+    registration: PreparedStemImportRegistration
+): Promise<void> {
+    await preparedStemImportCleanup.discard([stem]);
+    registration.unregister();
+    registrations.delete(registrationKey);
+    if (agentRunLifecycle.get(runId)) {
+        agentRunLifecycle.forgetTemporaryAsset({
+            runId,
+            assetId: stem.audioBufferId,
+            cleanupOwner: CLEANUP_OWNER,
+        });
+    }
+}
+
+async function cleanupUnprotectedPreparedStem(
+    runId: string,
+    stem: PreparedStemImportResource,
+    assetStatus: string
+): Promise<void> {
+    if (assetStatus !== 'released') {
+        await agentRunCancellation.cleanupTemporaryAsset({
+            runId,
+            assetId: stem.audioBufferId,
+            cleanupOwner: CLEANUP_OWNER,
+        });
+    }
+    const currentAsset = agentRunLifecycle
+        .get(runId)
+        ?.temporaryAssets.find((candidate) => candidate.assetId === stem.audioBufferId);
+    if (currentAsset?.status === 'released') {
+        releasePreparedStemImportResources({ runId, stems: [stem] });
+    }
+}
+
+function getSettledBatchId(registration: PreparedStemImportRegistration | undefined): string | null {
+    return registration?.recovery?.batchId ?? null;
+}
+
+async function discardSinglePreparedStem(
+    runId: string,
+    stem: PreparedStemImportResource,
+    authority: PreparedStemImportDiscardAuthority
+): Promise<string | null> {
+    const registrationKey = key(runId, stem.audioBufferId);
+    const registration = registrations.get(registrationKey);
+    const settledBatchId = getSettledBatchId(registration);
+    const run = agentRunLifecycle.get(runId);
+    const asset = run?.temporaryAssets.find((candidate) => candidate.assetId === stem.audioBufferId);
+    if (registration?.protected && authority === 'generic-release') {
+        return settledBatchId;
+    }
+    if (!asset && registration) {
+        await discardOrphanedPreparedStem({
+            runId,
+            stem,
+            registrationKey,
+            registration,
+            runExists: run !== null,
+        });
+        return settledBatchId;
+    }
+    if (registration?.protected) {
+        await discardProtectedPreparedStem(runId, stem, registrationKey, registration);
+        return settledBatchId;
+    }
+    if (asset) {
+        await cleanupUnprotectedPreparedStem(runId, stem, asset.status);
+    }
+    return settledBatchId;
+}
+
 async function discardPreparedStemImportResourcesWithAuthority(
     input: {
         runId: string;
@@ -310,63 +413,9 @@ async function discardPreparedStemImportResourcesWithAuthority(
 ): Promise<void> {
     const settledBatchIds = new Set<string>();
     for (const stem of input.stems) {
-        const registrationKey = key(input.runId, stem.audioBufferId);
-        const registration = registrations.get(registrationKey);
-        if (registration?.recovery) {
-            settledBatchIds.add(registration.recovery.batchId);
-        }
-        const run = agentRunLifecycle.get(input.runId);
-        const asset = run?.temporaryAssets.find((candidate) => candidate.assetId === stem.audioBufferId);
-        if (registration?.protected && authority === 'generic-release') {
-            continue;
-        }
-        if (!asset && registration) {
-            // A registration can outlive a refused atomic transfer because the
-            // live store advances before durable persistence. It still owns the
-            // physical stem, but must keep that ownership until the live
-            // post-transfer snapshot has been made durable. A run that no
-            // longer exists — evicted from run history, or already deleted —
-            // has no snapshot left to make durable, so the physical discard is
-            // the whole of the obligation.
-            if (!registration.physicalCleanupCompleted) {
-                await preparedStemImportCleanup.discard([stem]);
-                registration.physicalCleanupCompleted = true;
-            }
-            if (run && !agentRunLifecycle.retryPersistence(input.runId)) {
-                throw new Error(`Prepared stem transfer run disappeared before durability retry: ${input.runId}`);
-            }
-            registration.unregister();
-            registrations.delete(registrationKey);
-            continue;
-        }
-        if (registration?.protected) {
-            await preparedStemImportCleanup.discard([stem]);
-            registration.unregister();
-            registrations.delete(registrationKey);
-            if (agentRunLifecycle.get(input.runId)) {
-                agentRunLifecycle.forgetTemporaryAsset({
-                    runId: input.runId,
-                    assetId: stem.audioBufferId,
-                    cleanupOwner: CLEANUP_OWNER,
-                });
-            }
-            continue;
-        }
-        if (!asset) {
-            continue;
-        }
-        if (asset.status !== 'released') {
-            await agentRunCancellation.cleanupTemporaryAsset({
-                runId: input.runId,
-                assetId: stem.audioBufferId,
-                cleanupOwner: CLEANUP_OWNER,
-            });
-        }
-        const currentAsset = agentRunLifecycle
-            .get(input.runId)
-            ?.temporaryAssets.find((candidate) => candidate.assetId === stem.audioBufferId);
-        if (currentAsset?.status === 'released') {
-            releasePreparedStemImportResources({ runId: input.runId, stems: [stem] });
+        const settledBatchId = await discardSinglePreparedStem(input.runId, stem, authority);
+        if (settledBatchId !== null) {
+            settledBatchIds.add(settledBatchId);
         }
     }
     forgetSettledRecoveries(input.runId, settledBatchIds);

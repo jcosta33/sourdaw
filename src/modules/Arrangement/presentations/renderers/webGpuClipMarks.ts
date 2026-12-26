@@ -121,7 +121,7 @@ function drawFade(pass: ClipPass, { box, ink, fade }: DrawnClip, fadeLine: FadeL
     const innerY = lineYAt(innerX, fadeLine);
     const cutInside = innerY > box.top;
 
-    batch.ink(palette.lane.rgba, fade.content * FADE_WEDGE_ALPHA);
+    batch.ink(palette.lane.rgba, fade.wedge * FADE_WEDGE_ALPHA);
     batch.topEdge(edgeX, box.top, innerX, box.top);
     batch.bottomEdge(edgeX, edgeY, cutInside ? innerX : edgeX, cutInside ? innerY : edgeY);
     batch.ink(ink.content.rgba, fade.content);
