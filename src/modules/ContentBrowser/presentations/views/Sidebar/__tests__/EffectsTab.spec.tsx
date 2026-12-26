@@ -552,12 +552,20 @@ describe('EffectsTab', () => {
         };
 
         it('lists the six Play Dough cards in the drawn order, whatever order the catalog gives', () => {
-            renderWithTooltip(<EffectsTab {...defaultProps} plugins={premiumPlugins} />);
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[...premiumPlugins, createPlugin({ id: 'builtin-eq', name: 'EQ', category: 'effect' })]}
+                />
+            );
             const body = within(screen.getByTestId('browser-route-body'));
 
-            expect(body.getByText('Play Dough')).toBeInTheDocument();
+            const playDoughHeading = body.getByText('Play Dough');
             const cards = playDoughNames.map((name) => body.getByRole('button', { name: new RegExp(`^${name}`, 'i') }));
-            expectInDocumentOrder(cards);
+            const standardGrainHeading = body.getByText('Standard Grain');
+            const eqRow = body.getByRole('button', { name: 'EQ & Filter' });
+            expectInDocumentOrder([playDoughHeading, ...cards, standardGrainHeading, eqRow]);
+            expect(body.queryByRole('button', { name: /^Scoring/i })).not.toBeInTheDocument();
         });
 
         it('shows no Play Dough card for a device missing from the effects list', () => {
@@ -627,15 +635,48 @@ describe('EffectsTab', () => {
             expect(screen.getByRole('button', { name: 'MIDI Effects' })).toBeInTheDocument();
         });
 
-        it('opens Effect Chains and MIDI Effects on their existing routes under the new titles', () => {
+        it('pushes every row onto its route under the row label', () => {
             const pushRoute = vi.fn();
-            renderWithTooltip(<EffectsTab {...defaultProps} plugins={grainPlugins} pushRoute={pushRoute} />);
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[
+                        ...grainPlugins,
+                        createPlugin({ id: 'builtin-mystery', name: 'Mystery', category: 'effect' }),
+                    ]}
+                    pushRoute={pushRoute}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+            const rows = [
+                ['EQ & Filter', 'effects-audiofx-eq-filter'],
+                ['Dynamics', 'effects-audiofx-dynamics'],
+                ['Time & Space', 'effects-audiofx-time-space'],
+                ['Saturation & Drive', 'effects-audiofx-distortion'],
+                ['Utility', 'effects-audiofx-utility'],
+                ['Other', 'effects-audiofx-other'],
+                ['Effect Chains', 'effects-fxpresets'],
+                ['MIDI Effects', 'effects-midifx'],
+            ] as const;
 
-            fireEvent.click(screen.getByRole('button', { name: 'Effect Chains' }));
-            fireEvent.click(screen.getByRole('button', { name: 'MIDI Effects' }));
+            for (const [label] of rows) {
+                fireEvent.click(body.getByRole('button', { name: label }));
+            }
 
-            expect(pushRoute).toHaveBeenNthCalledWith(1, { id: 'effects-fxpresets', title: 'Effect Chains' });
-            expect(pushRoute).toHaveBeenNthCalledWith(2, { id: 'effects-midifx', title: 'MIDI Effects' });
+            expect(pushRoute.mock.calls).toEqual(rows.map(([label, id]) => [{ id, title: label }]));
+        });
+
+        it('shows the Utility row alone when Gain is the only effect', () => {
+            renderWithTooltip(
+                <EffectsTab
+                    {...defaultProps}
+                    plugins={[createPlugin({ id: 'builtin-gain', name: 'Gain', category: 'effect' })]}
+                />
+            );
+            const body = within(screen.getByTestId('browser-route-body'));
+
+            expect(body.getByRole('button', { name: 'Utility' })).toBeInTheDocument();
+            expect(body.queryByRole('button', { name: 'Dynamics' })).not.toBeInTheDocument();
         });
     });
 
