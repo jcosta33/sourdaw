@@ -80,23 +80,45 @@ describe('updateSetlistItem', () => {
         expect(next.items[1]!.estimatedDuration).toBe(1);
     });
 
-    it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, MAX_SETLIST_ITEM_DURATION_SECONDS + 1])(
-        'rejects invalid estimatedDuration (%s) without writing or pushing undo',
-        (invalidDuration) => {
-            mockSetlistStore.value = {
-                name: 'S',
-                items: [item('x')],
-                currentIndex: 0,
-                autoAdvance: false,
-                countInBars: 1,
-            };
+    it.each([
+        undefined,
+        -1,
+        1.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+        MAX_SETLIST_ITEM_DURATION_SECONDS + 1,
+    ])('rejects invalid estimatedDuration (%s) without writing or pushing undo', (invalidDuration) => {
+        mockSetlistStore.value = {
+            name: 'S',
+            items: [item('x')],
+            currentIndex: 0,
+            autoAdvance: false,
+            countInBars: 1,
+        };
 
-            updateSetlistItem('x', { estimatedDuration: invalidDuration });
+        updateSetlistItem('x', { estimatedDuration: invalidDuration });
 
-            expect(mockSetlistStore.set).not.toHaveBeenCalled();
-            expect(pushUndoEntryMock).not.toHaveBeenCalled();
-        }
-    );
+        expect(mockSetlistStore.set).not.toHaveBeenCalled();
+        expect(pushUndoEntryMock).not.toHaveBeenCalled();
+    });
+
+    it('applies mixed changed and unchanged fields and pushes undo', () => {
+        mockSetlistStore.value = {
+            name: 'S',
+            items: [item('x')],
+            currentIndex: 0,
+            autoAdvance: false,
+            countInBars: 1,
+        };
+
+        updateSetlistItem('x', { name: 'New', estimatedDuration: 1 });
+
+        expect(mockSetlistStore.set).toHaveBeenCalledTimes(1);
+        expect(mockSetlistStore.value.items[0]!.name).toBe('New');
+        expect(mockSetlistStore.value.items[0]!.estimatedDuration).toBe(1);
+        expect(pushUndoEntryMock).toHaveBeenCalledTimes(1);
+    });
 
     it('skips no-op updates without writing or pushing undo', () => {
         mockSetlistStore.value = {

@@ -617,4 +617,34 @@ describe('advanceSetlistItemEnd', () => {
         vi.runOnlyPendingTimers();
         expect(stopPlayback).not.toHaveBeenCalled();
     });
+
+    it('delays end when estimatedDuration is extended while playing and keeps a pending gap advance', () => {
+        seed({
+            autoAdvance: true,
+            currentIndex: 0,
+            items: [
+                makeItem({ id: 'a', autoStop: false, gapSeconds: 2, estimatedDuration: 5 }),
+                makeItem({ id: 'b', autoStop: false, gapSeconds: 0, estimatedDuration: 8 }),
+            ],
+        });
+        armAtBeat(0);
+
+        // Extend item a from 5s (10 beats) to 20s (40 beats) at 120 BPM.
+        updateSetlistItem('a', { estimatedDuration: 20 });
+        playheadPositionRef.current = 10;
+        advanceSetlistItemEnd();
+        vi.runOnlyPendingTimers();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+
+        playheadPositionRef.current = 40;
+        advanceSetlistItemEnd();
+        expect(setlistStore.value?.currentIndex).toBe(0);
+
+        // Editing estimatedDuration during the pending gap does not cancel the scheduled advance.
+        updateSetlistItem('a', { estimatedDuration: 60 });
+        vi.advanceTimersByTime(1999);
+        expect(setlistStore.value?.currentIndex).toBe(0);
+        vi.advanceTimersByTime(1);
+        expect(setlistStore.value?.currentIndex).toBe(1);
+    });
 });

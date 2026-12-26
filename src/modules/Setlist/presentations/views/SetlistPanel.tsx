@@ -50,6 +50,14 @@ type SetlistProgressDisplay = {
     remainingLabel: string;
 };
 
+type DurationEditSession = {
+    sessionId: number;
+    itemId: string;
+    initialDraft: string;
+    draft: string;
+    invalid: boolean;
+};
+
 // Derives directly from the `state` already subscribed via useStore rather
 // than re-reading setlistStore.value (F11) — a non-reactive path that would
 // silently desync if that subscription were ever narrowed.
@@ -73,10 +81,9 @@ export const SetlistPanel = (): ReactElement => {
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
     const dragFromIndexRef = useRef<number | null>(null);
     const [editingNameItemId, setEditingNameItemId] = useState<string | null>(null);
-    const [editingDurationItemId, setEditingDurationItemId] = useState<string | null>(null);
-    const [durationDraft, setDurationDraft] = useState('');
-    const [durationInvalid, setDurationInvalid] = useState(false);
-    const durationEditSettledRef = useRef(false);
+    const nextDurationSessionIdRef = useRef(1);
+    const activeDurationSessionIdRef = useRef<number | null>(null);
+    const [durationEdit, setDurationEdit] = useState<DurationEditSession | null>(null);
     const [editingSetlistName, setEditingSetlistName] = useState(false);
     const [countInText, setCountInText] = useState<string>(String(state.countInBars));
 
@@ -116,56 +123,61 @@ export const SetlistPanel = (): ReactElement => {
     };
 
     const startEditingDuration = (itemId: string, durationSeconds: number): void => {
-        durationEditSettledRef.current = false;
-        setEditingDurationItemId(itemId);
-        setDurationDraft(formatSetlistDuration(durationSeconds));
-        setDurationInvalid(false);
+        const sessionId = nextDurationSessionIdRef.current++;
+        activeDurationSessionIdRef.current = sessionId;
+        const initialDraft = formatSetlistDuration(durationSeconds);
+        setDurationEdit({ sessionId, itemId, initialDraft, draft: initialDraft, invalid: false });
     };
 
-    const closeDurationEditor = (itemId: string): void => {
-        setEditingDurationItemId((current) => (current === itemId ? null : current));
-        setDurationInvalid(false);
+    const closeDurationEditor = (sessionId: number): void => {
+        if (activeDurationSessionIdRef.current === sessionId) {
+            activeDurationSessionIdRef.current = null;
+        }
+        setDurationEdit((current) => (current?.sessionId === sessionId ? null : current));
     };
 
-    const commitDuration = (itemId: string, duration: number, raw: string, keepOpen: boolean): void => {
-        const parsed = parseSetlistDuration(raw);
+    const commitDuration = (session: DurationEditSession, rawValue: string, keepOpen: boolean): void => {
+        if (activeDurationSessionIdRef.current !== session.sessionId) {
+            return;
+        }
+        if (rawValue === session.initialDraft) {
+            closeDurationEditor(session.sessionId);
+            return;
+        }
+        const parsed = parseSetlistDuration(rawValue);
         if (parsed === null && keepOpen) {
-            setDurationInvalid(true);
+            setDurationEdit((current) =>
+                current?.sessionId === session.sessionId ? { ...current, invalid: true } : current
+            );
             return;
         }
-        durationEditSettledRef.current = true;
-        if (parsed !== null && parsed !== duration) {
-            updateSetlistItem(itemId, { estimatedDuration: parsed });
-        }
-        closeDurationEditor(itemId);
-    };
-
-    const handleDurationChange = (value: string): void => {
-        setDurationDraft(value);
-        if (durationInvalid) {
-            setDurationInvalid(false);
+        closeDurationEditor(session.sessionId);
+        if (parsed !== null) {
+            updateSetlistItem(session.itemId, { estimatedDuration: parsed });
         }
     };
 
-    const handleDurationBlur = (itemId: string, duration: number, value: string): void => {
-        if (durationEditSettledRef.current) {
-            return;
-        }
-        commitDuration(itemId, duration, value, false);
+    const handleDurationChange = (sessionId: number, value: string): void => {
+        setDurationEdit((current) =>
+            current?.sessionId === sessionId ? { ...current, draft: value, invalid: false } : current
+        );
     };
 
-    const handleDurationKeyDown = (event: KeyboardEvent<HTMLInputElement>, itemId: string, duration: number): void => {
+    const handleDurationBlur = (session: DurationEditSession, rawValue: string): void => {
+        commitDuration(session, rawValue, false);
+    };
+
+    const handleDurationKeyDown = (event: KeyboardEvent<HTMLInputElement>, session: DurationEditSession): void => {
         event.stopPropagation();
         if (event.nativeEvent.isComposing) {
             return;
         }
         if (event.key === 'Enter') {
             event.preventDefault();
-            commitDuration(itemId, duration, event.currentTarget.value, true);
+            commitDuration(session, event.currentTarget.value, true);
         } else if (event.key === 'Escape') {
             event.preventDefault();
-            durationEditSettledRef.current = true;
-            closeDurationEditor(itemId);
+            closeDurationEditor(session.sessionId);
         }
     };
 
@@ -438,7 +450,7 @@ export const SetlistPanel = (): ReactElement => {
                                         )}
                                     </Row>
 
-                                    {editingDurationItemId === item.id ? (
+                                    {durationEdit?.itemId === item.id ? (
                                         <DawCompactInput
                                             size="micro"
                                             align="right"
@@ -446,19 +458,17 @@ export const SetlistPanel = (): ReactElement => {
                                             className="w-14 shrink-0"
                                             autoFocus
                                             aria-label={`Duration for ${item.name}`}
-                                            aria-invalid={durationInvalid || undefined}
+                                            aria-invalid={durationEdit.invalid || undefined}
                                             placeholder="m:ss"
-                                            value={durationDraft}
+                                            value={durationEdit.draft}
                                             onClick={(event) => event.stopPropagation()}
                                             onDoubleClick={(event) => event.stopPropagation()}
                                             onFocus={(event) => event.currentTarget.select()}
-                                            onChange={(event) => handleDurationChange(event.target.value)}
-                                            onBlur={(event) =>
-                                                handleDurationBlur(item.id, item.estimatedDuration, event.target.value)
+                                            onChange={(event) =>
+                                                handleDurationChange(durationEdit.sessionId, event.target.value)
                                             }
-                                            onKeyDown={(event) =>
-                                                handleDurationKeyDown(event, item.id, item.estimatedDuration)
-                                            }
+                                            onBlur={(event) => handleDurationBlur(durationEdit, event.target.value)}
+                                            onKeyDown={(event) => handleDurationKeyDown(event, durationEdit)}
                                         />
                                     ) : (
                                         <Tooltip>

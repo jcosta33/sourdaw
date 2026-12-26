@@ -13,7 +13,10 @@ export function updateSetlistItem(id: string, updates: Partial<Omit<SetlistItem,
     if (!existing) {
         return;
     }
-    if (updates.estimatedDuration !== undefined && !isValidSetlistDuration(updates.estimatedDuration)) {
+    if (
+        'estimatedDuration' in updates &&
+        (updates.estimatedDuration === undefined || !isValidSetlistDuration(updates.estimatedDuration))
+    ) {
         return;
     }
     const updateKeys = Object.keys(updates) as Array<keyof typeof updates>;

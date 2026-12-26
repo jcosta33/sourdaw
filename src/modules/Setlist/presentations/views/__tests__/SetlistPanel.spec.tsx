@@ -483,15 +483,28 @@ describe('SetlistPanel', () => {
             expect(goToItem).not.toHaveBeenCalled();
         });
 
-        it('opens the inline duration editor on double-click without calling goToItem', () => {
+        it('does not call goToItem when the duration button is double-clicked', () => {
             seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 125 })] });
             render(<SetlistPanel />);
             const button = screen.getByRole('button', { name: 'Duration for Opener: 2:05' });
+            fireEvent.doubleClick(button);
+            expect(goToItem).not.toHaveBeenCalled();
             fireEvent.click(button);
             const input = screen.getByRole('textbox', { name: 'Duration for Opener' }) as HTMLInputElement;
-            fireEvent.doubleClick(input);
             expect(input.value).toBe('2:05');
+            fireEvent.doubleClick(input);
             expect(goToItem).not.toHaveBeenCalled();
+        });
+
+        it('commits a valid duration on Enter followed by blur exactly once', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+            fireEvent.change(input, { target: { value: '0:05' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            fireEvent.blur(input);
+            expect(updateSetlistItem).toHaveBeenCalledExactlyOnceWith('a', { estimatedDuration: 5 });
         });
 
         it('commits a valid m:ss duration on Enter and exits edit mode', () => {
@@ -609,7 +622,7 @@ describe('SetlistPanel', () => {
             expect(onKeyDown).not.toHaveBeenCalled();
         });
 
-        it('keeps item B editor open when switching directly from item A duration editor', () => {
+        it('keeps item B editor open on stale blur from item A and commits only item B', () => {
             seed({
                 items: [
                     makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 }),
@@ -622,7 +635,25 @@ describe('SetlistPanel', () => {
             fireEvent.change(inputA, { target: { value: '0:05' } });
             fireEvent.click(screen.getByRole('button', { name: 'Duration for Closer: 2:00' }));
             fireEvent.blur(inputA);
-            expect(screen.getByRole('textbox', { name: 'Duration for Closer' })).toHaveValue('2:00');
+            const inputB = screen.getByRole('textbox', { name: 'Duration for Closer' });
+            expect(inputB).toHaveValue('2:00');
+            expect(updateSetlistItem).not.toHaveBeenCalled();
+
+            fireEvent.change(inputB, { target: { value: '4:00' } });
+            fireEvent.blur(inputB);
+            expect(updateSetlistItem).toHaveBeenCalledExactlyOnceWith('b', { estimatedDuration: 240 });
+            expect(screen.queryByRole('textbox', { name: 'Duration for Closer' })).toBeNull();
+        });
+
+        it('does not overwrite an externally updated duration when blurring an unchanged draft', () => {
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 180 })] });
+            render(<SetlistPanel />);
+            fireEvent.click(screen.getByRole('button', { name: 'Duration for Opener: 3:00' }));
+            const input = screen.getByRole('textbox', { name: 'Duration for Opener' });
+
+            seed({ items: [makeItem({ id: 'a', name: 'Opener', estimatedDuration: 90 })] });
+            fireEvent.blur(input);
+            expect(updateSetlistItem).not.toHaveBeenCalled();
         });
     });
 
