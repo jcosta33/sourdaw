@@ -32,6 +32,7 @@ async function openPage() {
     const { mergeBranch } = await import('../crdtBranching/mergeBranch');
     const { deleteBranch } = await import('../crdtBranching/deleteBranch');
     const { decideLoadedRootOwner } = await import('../reconcileLoadedRootBranch/decideLoadedRootOwner');
+    const { dropUnreadableStoredDocument } = await import('../dropUnreadableStoredDocument');
     const { resetCrdtProjectAuthority } = await import('../resetCrdtProjectAuthority');
     const { compactProject } = await import('../compactProject');
     const { loadCrdtProject } = await import('../loadCrdtProject');
@@ -162,6 +163,7 @@ async function openPage() {
         mergeBranch,
         deleteBranch,
         decideLoadedRootOwner,
+        dropUnreadableStoredDocument,
         resetCrdtProjectAuthority,
         readRawStore,
         writeRawRecords,
@@ -608,7 +610,7 @@ describe('unreadable stored branch integration', () => {
         expect(page.unreadableStoredDocumentsStore.value).toEqual(beforeStore);
     });
 
-    it('reloads cleanly during failed-transition rollback when target and sibling branches are corrupt bytes', async () => {
+    it('reloads cleanly during failed-transition rollback when target branch has corrupt bytes', async () => {
         const page = await openPage();
         const seeded = await page.seedProjectWithBranch();
         const corruptTargetBytes = new Uint8Array([0xba, 0xad, 0xf0, 0x0d]);
@@ -652,6 +654,56 @@ describe('unreadable stored branch integration', () => {
             (key) => key.startsWith('branch_') && key !== `branch_${seeded.branchId}`
         );
         expect(savedRecoveryKey).toBeDefined();
+    });
+
+    it('keeps a mid-compaction unreadable branch deletion pending across commit and CAS conflict', async () => {
+        const page = await openPage();
+        const seeded = await page.seedProjectWithBranch();
+        const damagedBytes = new Uint8Array([1, 2, 4, 8]);
+        await page.writeRawRecords((store) => {
+            store.put(damagedBytes, `branch_${seeded.branchId}`);
+        });
+        await expect(page.loadCrdtProject()).resolves.toBe(true);
+
+        let storeProto!: { clear: () => void };
+        await page.writeRawRecords((store) => {
+            storeProto = Object.getPrototypeOf(store) as { clear: () => void };
+        });
+        const originalClear = storeProto.clear;
+        const clearSpy = vi.spyOn(storeProto, 'clear').mockImplementationOnce(function (this: IDBObjectStore) {
+            // Drop the unreadable branch while this compaction's saveAllToIdb is
+            // already inside its IDB transaction with the pre-delete snapshot.
+            page.dropUnreadableStoredDocument(`branch_${seeded.branchId}`);
+            return originalClear.call(this);
+        });
+        await page.compactProject();
+        expect(clearSpy).toHaveBeenCalledTimes(1);
+        clearSpy.mockRestore();
+
+        // The in-flight compaction wrote the pre-delete snapshot, so IDB still holds it.
+        const rawAfterRace = await page.readRawStore();
+        expect(new Uint8Array(rawAfterRace.get(`branch_${seeded.branchId}`) as Uint8Array)).toEqual(damagedBytes);
+
+        // Simulate a peer updating root with a bumped revision while branch_bad is still in IDB.
+        const peerRoot = change(load<ProjectRoot>(seeded.rootBytes), (draft) => {
+            draft.label = 'Peer After Race';
+        });
+        await page.writeRawRecords((store) => {
+            store.put(save(peerRoot), 'root');
+            store.put(
+                page.encodePersistenceAuthority({ ...seeded.authority, revision: seeded.authority.revision + 5 }),
+                page.PERSISTENCE_AUTHORITY_KEY
+            );
+        });
+
+        // Even persistCrdtProject() (incremental entry point) must observe key drift,
+        // compact, resolve the CAS conflict without resurrecting branch_bad, and delete it.
+        await page.persistCrdtProject();
+
+        const rawAfterFollowUp = await page.readRawStore();
+        expect(rawAfterFollowUp.has(`branch_${seeded.branchId}`)).toBe(false);
+        expect(page.unreadableStoredDocumentsStore.value).toEqual([]);
+        expect(page.automergeRepository.getDoc<ProjectRoot>('root')?.label).toBe('Peer After Race');
     });
 
     it('drops preserved unreadable records when a new project epoch replaces the project', async () => {

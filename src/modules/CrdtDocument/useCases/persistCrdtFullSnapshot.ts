@@ -1,8 +1,11 @@
 import { createCrdtPersistenceReplacementConflictError } from '../errors/CrdtPersistenceReplacementConflictError';
-import { type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { DOC_PREFIX_ROOT, type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { getPersistedBaseDocId } from '../models/UnreadableStoredDocument';
 import { automergeRepository } from '../repositories/automergeRepository';
-import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
+import {
+    PERSISTENCE_AUTHORITY_KEY,
+    type CrdtPersistenceAuthority,
+} from '../repositories/crdtPersistence/persistenceAuthorityModel';
 import {
     saveAllToIdb,
     type SaveAllToIdbOptions,
@@ -42,10 +45,39 @@ type PersistFullSnapshotCallbacks = {
     getActiveDocIds: () => DocId[];
 };
 
+type FullSnapshotCommitMeta = {
+    writtenPreservedKeys: Set<string>;
+    committedDeletedDocIds: Set<DocId>;
+};
+
 type FullSnapshotStepResult =
-    | { kind: 'committed' }
+    | ({ kind: 'committed' } & FullSnapshotCommitMeta)
     | { kind: 'outcome'; outcome: FlushOutcome }
     | { kind: 'retry'; pending: PendingFullSnapshot };
+
+function computeWrittenPreservedKeys(
+    bundle: DocumentBundle,
+    preservedRecords: ReadonlyMap<string, unknown> | undefined
+): Set<string> {
+    const writtenKeys = new Set<string>();
+    if (!preservedRecords || preservedRecords.size === 0) {
+        return writtenKeys;
+    }
+    const writtenBaseDocIds = new Set<DocId>();
+    for (const id of bundle.keys()) {
+        writtenBaseDocIds.add(getPersistedBaseDocId(id));
+    }
+    for (const key of preservedRecords.keys()) {
+        if (key === PERSISTENCE_AUTHORITY_KEY) {
+            continue;
+        }
+        const baseDocId = getPersistedBaseDocId(key);
+        if (baseDocId !== DOC_PREFIX_ROOT && !writtenBaseDocIds.has(baseDocId)) {
+            writtenKeys.add(key);
+        }
+    }
+    return writtenKeys;
+}
 
 function hasSameDocumentIds(bundle: DocumentBundle, docIds: DocId[]): boolean {
     if (bundle.size !== docIds.length) {
@@ -62,7 +94,11 @@ function retainPendingFullSnapshot(state: CrdtPersistenceQueueState, pending: Pe
     }
 }
 
-function completePendingFullSnapshot(state: CrdtPersistenceQueueState, currentPending: PendingFullSnapshot): void {
+function completePendingFullSnapshot(
+    state: CrdtPersistenceQueueState,
+    currentPending: PendingFullSnapshot,
+    commitMeta: FullSnapshotCommitMeta
+): void {
     if (currentPending.generation === state.persistenceGeneration && state.pendingFullSnapshot === currentPending) {
         state.pendingFullSnapshot = null;
         state.persistedBaseDocIds.clear();
@@ -84,8 +120,10 @@ function completePendingFullSnapshot(state: CrdtPersistenceQueueState, currentPe
             );
             unreadableStoredDocumentsStore.set(state.unreadableStoredDocuments);
         }
-        state.persistedPreservedRecordKeys = new Set(state.preservedUnreadableRecords.keys());
-        state.pendingDeletedUnreadableDocIds.clear();
+        state.persistedPreservedRecordKeys = commitMeta.writtenPreservedKeys;
+        for (const docId of commitMeta.committedDeletedDocIds) {
+            state.pendingDeletedUnreadableDocIds.delete(docId);
+        }
         crdtProjectCompactionState.incrementalSaveCount = 0;
     }
 }
@@ -160,14 +198,19 @@ async function attemptPersistFullSnapshotStep({
         return { kind: 'outcome', outcome: earlyOutcome ?? { kind: 'done' } };
     }
     const expectedAuthority = authorityCheck.authority;
+    const writtenPreservedRecords =
+        state.replacementEpoch === null && state.preservedUnreadableRecords.size > 0
+            ? new Map(state.preservedUnreadableRecords)
+            : undefined;
+    const committedDeletedDocIds = new Set(state.pendingDeletedUnreadableDocIds);
     const saveOptions: SaveAllToIdbOptions = {
         expectedAuthority,
         nextEpoch: state.replacementEpoch ?? expectedAuthority.epoch,
         nextRootLineage: state.nextRootLineage ?? expectedAuthority.rootLineage,
         signal: generationSignal,
     };
-    if (state.replacementEpoch === null && state.preservedUnreadableRecords.size > 0) {
-        saveOptions.preservedRecords = state.preservedUnreadableRecords;
+    if (writtenPreservedRecords) {
+        saveOptions.preservedRecords = writtenPreservedRecords;
     }
     const result = await saveAllToIdb(currentPending.bundle, saveOptions);
     if (result.status === 'committed') {
@@ -179,7 +222,11 @@ async function attemptPersistFullSnapshotStep({
     }
     if (result.status === 'committed') {
         callbacks.setCrdtPersistenceAuthority(result.authority);
-        return { kind: 'committed' };
+        return {
+            kind: 'committed',
+            writtenPreservedKeys: computeWrittenPreservedKeys(currentPending.bundle, writtenPreservedRecords),
+            committedDeletedDocIds,
+        };
     }
     return mergeFullSnapshotConflict({
         state,
@@ -213,6 +260,7 @@ async function persistFullSnapshot({
     let currentPending = pending;
     retainPendingFullSnapshot(state, currentPending);
 
+    let commitMeta: FullSnapshotCommitMeta | null = null;
     try {
         while (currentPending.generation === state.persistenceGeneration) {
             const step = await attemptPersistFullSnapshotStep({
@@ -227,6 +275,10 @@ async function persistFullSnapshot({
                 return step.outcome;
             }
             if (step.kind === 'committed') {
+                commitMeta = {
+                    writtenPreservedKeys: step.writtenPreservedKeys,
+                    committedDeletedDocIds: step.committedDeletedDocIds,
+                };
                 break;
             }
             currentPending = step.pending;
@@ -241,7 +293,9 @@ async function persistFullSnapshot({
         throw error;
     }
 
-    completePendingFullSnapshot(state, currentPending);
+    if (commitMeta) {
+        completePendingFullSnapshot(state, currentPending, commitMeta);
+    }
     return { kind: 'done' };
 }
 
