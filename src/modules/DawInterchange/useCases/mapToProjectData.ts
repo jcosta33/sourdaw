@@ -1,6 +1,7 @@
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { clampFaderGain } from '#/utils/audioLevelLaw';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { DEFAULT_NEW_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import {
@@ -290,7 +291,7 @@ function mapTrack({ parsed, bufferIdsByPath, assetHashesByPath, masterTrackId, w
         inputMonitoring: 'auto',
         hidden: false,
         disabled: false,
-        height: 80,
+        height: DEFAULT_NEW_TRACK_HEIGHT,
         outputId: parsed.kind === 'master' ? 'hw_out' : masterTrackId,
         automationMode: 'read',
         groupId: null,
@@ -351,7 +352,7 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
             inputMonitoring: 'auto',
             hidden: false,
             disabled: false,
-            height: 80,
+            height: DEFAULT_NEW_TRACK_HEIGHT,
             outputId: 'hw_out',
             automationMode: 'read',
             groupId: null,

@@ -1,8 +1,9 @@
 import { createElement, type ReactElement } from 'react';
 
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
@@ -32,10 +33,10 @@ import {
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
-import { surfaceBackdrops } from '../testing/surfaceBackdrops';
-import { colorDistance, contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import { colorDistance, contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
-const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
+const KEY_VARIANTS = ['default', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
 const CHIP_TONES = [
     'neutral',
@@ -209,6 +210,69 @@ describe('the lamp and the line', () => {
         render(createElement(Button, { variant: 'primary', 'aria-pressed': true }, 'Play'));
 
         expect(screen.getByRole('button', { name: 'Play' }).className).not.toContain('daw-lamp');
+    });
+});
+
+describe.each(THEMES)('segment contrast in %s', (theme) => {
+    const segment = (selected: boolean): HTMLElement => {
+        render(createElement(Button, { variant: 'segment', 'aria-pressed': selected }, 'Beat'));
+        return screen.getByRole('button', { name: 'Beat', pressed: selected });
+    };
+    // A slot draws no tray and a dialog section no ground, so keys lie on a dialog sheet, a panel or a raised header.
+    const grounds = () => [
+        ...gradientSurfaces(theme, 'daw-floating-surface'),
+        ...gradientSurfaces(theme, 'daw-panel-surface'),
+        tokenColor(theme, '--surface-raised'),
+    ];
+
+    it('finds no ground of its own under a key in a dialog section', () => {
+        const { container } = render(
+            createElement(DawDialogSection, { title: 'Grid' }, createElement(Button, { variant: 'segment' }, 'Beat'))
+        );
+        const section = container.firstElementChild;
+        const key = screen.getByRole('button', { name: 'Beat' });
+        const holders: string[] = [];
+        for (
+            let element = key.parentElement;
+            element !== null && element !== container;
+            element = element.parentElement
+        ) {
+            holders.push(element.className);
+        }
+
+        expect(holders).toContain(section?.className);
+        expect(holders.join(' ')).not.toMatch(/(?:^|[\s:])(?:bg-|daw-[\w-]*(?:surface|recess|well|tray))/u);
+    });
+
+    it('keeps the chosen label at 4.5:1 or better on the recess floor', () => {
+        const key = segment(true);
+        expect(key).toHaveClass('bg-choice-fill');
+
+        expect(shortfalls(theme, labelColor(theme, key), [tokenColor(theme, '--color-recess-floor')], 4.5)).toEqual([]);
+    });
+
+    it('keeps the chosen label and a pointed-at one at 4.5:1 or better on their fill over every ground', () => {
+        const filled = (token: string) => {
+            const fill = readColour(theme, `var(${token})`);
+            return grounds().map(({ name, color }) => ({
+                name: `${token} over ${name}`,
+                color: mix(fill.hex, color, fill.alpha),
+            }));
+        };
+        const chosen = labelColor(theme, segment(true));
+        cleanup();
+        const pointedAt = labelColor(theme, segment(false), 'hover:');
+
+        expect([
+            ...shortfalls(theme, chosen, filled('--color-choice-fill'), 4.5),
+            ...shortfalls(theme, pointedAt, filled('--color-choice-fill-hover'), 4.5),
+        ]).toEqual([]);
+    });
+
+    it('keeps an unchosen label at 4.5:1 or better on every ground a slot lies on', () => {
+        const key = segment(false);
+
+        expect(shortfalls(theme, labelColor(theme, key), grounds(), 4.5)).toEqual([]);
     });
 });
 
@@ -418,7 +482,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             name: `${tone} chip`,
             element: () => createElement(DawPluginChip, { active: true, tone }, 'On'),
         })),
-        ...(['default', 'danger'] as const).map((variant) => ({
+        ...KEY_VARIANTS.map((variant) => ({
             name: `${variant} Button`,
             element: () => createElement(Button, { variant, 'aria-pressed': true }, 'On'),
         })),
@@ -433,7 +497,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(colorDistance(lamp.color, readThemeToken(theme, '--color-lamp-off'))).toBeGreaterThanOrEqual(12);
     });
 
-    it.each(['default', 'secondary', 'surface'] as const)(
+    it.each(['default'] as const)(
         'keeps the quiet label of a %s Button at 4.5:1 or better on its key at rest and under the pointer',
         (variant) => {
             render(createElement(Button, { variant }, variant));
@@ -445,7 +509,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         }
     );
 
-    it.each(['default', 'secondary', 'surface', 'outline', 'transport'] as const)(
+    it.each(['default'] as const)(
         'gives a %s Button the quiet label at rest and the bright one under the pointer, held and on',
         (variant) => {
             render(createElement(Button, { variant }, variant));
@@ -459,20 +523,17 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         }
     );
 
-    it.each(['default', 'secondary', 'surface', 'outline', 'transport'] as const)(
-        "keeps a caller's own label colour on a %s Button in every state",
-        (variant) => {
-            render(createElement(Button, { variant, className: 'text-[var(--color-accent-lavender)]' }, variant));
-            const button = screen.getByRole('button', { name: variant });
-            const states = ['', 'hover:', 'active:', 'aria-pressed:', 'aria-checked:', 'aria-selected:'];
+    it.each(['default'] as const)("keeps a caller's own label colour on a %s Button in every state", (variant) => {
+        render(createElement(Button, { variant, className: 'text-[var(--color-accent-lavender)]' }, variant));
+        const button = screen.getByRole('button', { name: variant });
+        const states = ['', 'hover:', 'active:', 'aria-pressed:', 'aria-checked:', 'aria-selected:'];
 
-            expect(states.map((state) => labelColor(theme, button, state).name)).toEqual(
-                states.map(() => '--color-accent-lavender')
-            );
-            // No state rule of the key sets a text colour over the caller's.
-            expect(button.className).not.toMatch(/(?:hover|active|aria-[a-z]+):!?text-/u);
-        }
-    );
+        expect(states.map((state) => labelColor(theme, button, state).name)).toEqual(
+            states.map(() => '--color-accent-lavender')
+        );
+        // No state rule of the key sets a text colour over the caller's.
+        expect(button.className).not.toMatch(/(?:hover|active|aria-[a-z]+):!?text-/u);
+    });
 
     // Record says it with a circle that fills, not with a lamp, on the large keys.
     it('keeps the filled record red at 3:1 or better on the pressed floor', () => {

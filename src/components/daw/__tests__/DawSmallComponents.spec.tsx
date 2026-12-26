@@ -16,7 +16,7 @@ describe('DawSwatchButton — color and active state', () => {
         render(<DawSwatchButton color="#00ff00" active />);
         const className = screen.getByRole('button').className;
         expect(className).toContain('ring-2');
-        expect(className).toContain('ring-white/85');
+        expect(className).toContain('ring-swatch-ring');
         expect(className).not.toContain('hover:ring-1');
         expect(className).not.toContain('hover:ring-foreground/30');
     });

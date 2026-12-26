@@ -169,7 +169,9 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     useTimelineGestures(canvasRef);
 
     // Keep the cached rect fresh: invalidate when the canvas resizes or anything
-    // scrolls (capture phase catches ancestor scroll containers too).
+    // scrolls (capture phase catches ancestor scroll containers too). A canvas can
+    // also move with neither, as when a header row appears above a timeline at its
+    // least height, so a pointer or a dragged file arriving or pressing reads it anew.
     useEffect(() => {
         const canvas = canvasRef.current;
         const invalidate = (): void => {
@@ -181,7 +183,14 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
         window.addEventListener('scroll', invalidate, { capture: true, passive: true });
         window.addEventListener('resize', invalidate, { passive: true });
+        const movedSince = ['pointerenter', 'pointerdown', 'dragenter', 'drop'] as const;
+        for (const type of movedSince) {
+            canvas?.addEventListener(type, invalidate, { passive: true });
+        }
         return () => {
+            for (const type of movedSince) {
+                canvas?.removeEventListener(type, invalidate);
+            }
             observer?.disconnect();
             window.removeEventListener('scroll', invalidate, { capture: true });
             window.removeEventListener('resize', invalidate);

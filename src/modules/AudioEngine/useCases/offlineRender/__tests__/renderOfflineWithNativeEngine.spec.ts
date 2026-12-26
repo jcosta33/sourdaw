@@ -11,6 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { takeLaneStore, type Clip, type Device, type Track } from '#/modules/Arrangement/stores';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { createGrooveMidiEventProjector, shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
@@ -477,11 +482,11 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
         };
     }
 
-    async function render(lanes: StoredAutomationLane[], automationMode: 'read' | 'off' = 'read') {
+    async function render(lanes: StoredAutomationLane[], automationMode: 'read' | 'off' = 'read', device = gluten) {
         const frames = 480;
         const { transport, commands } = capturingTransport(frames);
         automationStore.set({ lanes });
-        const audio = createTrack({ id: 'audio-1', name: 'Glued', automationMode, devices: [gluten] });
+        const audio = createTrack({ id: 'audio-1', name: 'Glued', automationMode, devices: [device] });
         const result = await renderOfflineWithNativeEngine({
             transport,
             sampleRate: 48_000,
@@ -543,6 +548,39 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
                 write: { shape: 'step', value: DECLARED_CEILING, time: 0 },
             },
         ]);
+    });
+
+    it('declines retained Bacteria routing while carrying safe gain', async () => {
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        const bacteria: Device = {
+            id: 'bacteria-1',
+            name: 'Bacteria',
+            type: 'bacteria',
+            bypassed: false,
+            parameterValues: { globalRouting: 1, outputGain: 0 },
+        };
+        const routing = {
+            ...deviceLane('bacteria-1:globalRouting', 1),
+            minValue: 0,
+            maxValue: 2,
+            points: [
+                { beat: 0, value: 1, curve: 'step' as const, tension: 0 },
+                { beat: 0.004, value: 0, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const gain = deviceLane('bacteria-1:outputGain', 3);
+        const refused = await render([routing, gain], 'read', bacteria);
+        expect(refused.result).toEqual({
+            outcome: 'declined',
+            reason: 'automation lane "bacteria-1:globalRouting" on track "Glued" names a device parameter the native render cannot carry',
+        });
+        expect(refused.commands).toEqual([]);
+        const safe = await render([{ ...routing, enabled: false }, gain], 'read', bacteria);
+        expect(safe.result.outcome).toBe('rendered');
+        expect(safe.deviceWrites.map((write) => write.target.parameterId)).toContain('outputGain');
+        expect(safe.deviceWrites.map((write) => write.target.parameterId)).not.toContain('globalRouting');
     });
 
     it('declines a lane naming a device on the strip that the law will not carry', async () => {
@@ -1573,6 +1611,154 @@ describe('renderOfflineWithNativeEngine — Cancel during the native render (#45
         }
 
         expect(new Set(renderIds).size).toBe(2);
+    });
+});
+
+describe('Proof retained Lookahead native automation', () => {
+    function lane(
+        parameter: string,
+        start: number,
+        end: number,
+        min: number,
+        max: number,
+        enabled = true
+    ): StoredAutomationLane {
+        return {
+            id: `lane-${parameter}`,
+            trackId: 'audio-1',
+            parameterId: `proof-1:${parameter}`,
+            parameterName: parameter,
+            points: [
+                { id: `${parameter}-point-0`, beat: 0, value: start, curve: 'step', tension: 0 },
+                { id: `${parameter}-point-1`, beat: 1, value: end, curve: 'step', tension: 0 },
+            ],
+            enabled,
+            visible: true,
+            collapsed: false,
+            objects: [],
+            minValue: min,
+            maxValue: max,
+        };
+    }
+
+    async function project(start: number, lanes: StoredAutomationLane[]) {
+        const { restoreAutomationSnapshot } = await import('#/modules/Automation/useCases');
+        const { isDeviceParameterAutomatable, clampDeviceParameterValue, quantiseDeviceParameterValue } =
+            await import('#/modules/Arrangement/useCases');
+        const { nativeLiveGraphSession } = await import('../../livePlayback/nativeLiveGraphSessionState');
+        const { readLiveAutomationWrites } = await import('../../livePlayback/readLiveAutomationWrites');
+        const previousAutomation = automationStore.value;
+        const previousProjector = offlinePpqEndpointProjectorState.project;
+        const previousIsAutomatable = offlineDeviceParameterLawState.isAutomatable;
+        const previousClamp = offlineDeviceParameterLawState.clampValue;
+        const previousQuantise = offlineDeviceParameterLawState.quantiseValue;
+        const previousStrips = nativeLiveGraphSession.carriedStripIds;
+        const previousChains = nativeLiveGraphSession.nativeChainByStripId;
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        offlinePpqEndpointProjectorState.project = halfSecondPerBeat;
+        nativeLiveGraphSession.carriedStripIds = new Set(['audio-1']);
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['proof-1']]]);
+        vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+        try {
+            const device: Device = {
+                id: 'proof-1',
+                name: 'Proof',
+                type: 'proof',
+                bypassed: false,
+                parameterValues: { lim_lookahead: start, output_gain: 0 },
+            };
+            const track = createTrack({ id: 'audio-1', name: 'Proof', automationMode: 'read', devices: [device] });
+            const savedProject = JSON.stringify({ lanes });
+            restoreAutomationSnapshot(JSON.parse(savedProject));
+            const live = readLiveAutomationWrites({
+                stripTracks: [track],
+                sampleRate: 48_000,
+                regionStartSeconds: 0,
+                regionEndSeconds: 1,
+            });
+            const liveWrites: { parameter: string; frame: number; value: number }[] = [];
+            for (const { target, writes } of live.entries) {
+                if (target.kind !== 'device-parameter') {
+                    continue;
+                }
+                for (const write of writes) {
+                    if (write.shape === 'step') {
+                        liveWrites.push({
+                            parameter: target.parameterId,
+                            frame: Math.round(write.time * 48_000),
+                            value: write.value,
+                        });
+                    }
+                }
+            }
+            const gainWrites = liveWrites.filter((write) => write.parameter === 'output_gain');
+            expect(liveWrites.some((write) => write.parameter === 'lim_lookahead')).toBe(false);
+            expect(gainWrites[0]).toEqual({ parameter: 'output_gain', frame: 0, value: 0 });
+            expect(gainWrites.find((write) => write.value !== 0)?.frame).toBe(24_000);
+            expect(gainWrites.at(-1)?.value).toBeCloseTo(-6, 3);
+            expect(gainWrites.every((write, index) => index === 0 || write.value <= gainWrites[index - 1]!.value)).toBe(
+                true
+            );
+            const { transport, commands } = capturingTransport(48_000);
+            const result = await renderOneTrack({ transport, frames: 48_000, devices: [device] });
+            expect(automationStore.value?.lanes).toEqual(lanes);
+            return { device, live, liveWrites, commands, result };
+        } finally {
+            automationStore.set(previousAutomation);
+            offlinePpqEndpointProjectorState.project = previousProjector;
+            offlineDeviceParameterLawState.isAutomatable = previousIsAutomatable;
+            offlineDeviceParameterLawState.clampValue = previousClamp;
+            offlineDeviceParameterLawState.quantiseValue = previousQuantise;
+            nativeLiveGraphSession.carriedStripIds = previousStrips;
+            nativeLiveGraphSession.nativeChainByStripId = previousChains;
+            vi.unstubAllGlobals();
+        }
+    }
+
+    it.each([
+        { name: 'static 1 ms', start: 1, lanes: [lane('output_gain', 0, -6, -24, 24)] },
+        { name: 'static 10 ms', start: 10, lanes: [lane('output_gain', 0, -6, -24, 24)] },
+        {
+            name: 'disabled retained lane',
+            start: 1,
+            lanes: [lane('lim_lookahead', 1, 10, 0.5, 10, false), lane('output_gain', 0, -6, -24, 24)],
+        },
+    ])('renders $name with static Lookahead and matching Gain writes', async ({ start, lanes }) => {
+        const { device, live, liveWrites, commands, result } = await project(start, lanes);
+        expect(live.exclusions.some((entry) => entry.subjectId === 'lane-lim_lookahead')).toBe(false);
+        expect(result.outcome).toBe('rendered');
+        const strip = commands.find(
+            (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                command.kind === 'create-track-strip' && command.trackId === 'audio-1'
+        );
+        expect(strip?.devices.find((item) => item.id === device.id)?.parameterValues).toEqual(device.parameterValues);
+        const offlineWrites: { parameter: string; frame: number; value: number }[] = [];
+        for (const command of commands) {
+            if (command.kind === 'write-device-parameter' && command.write.shape === 'step') {
+                offlineWrites.push({
+                    parameter: command.target.parameterId,
+                    frame: Math.round(command.write.time * 48_000),
+                    value: command.write.value,
+                });
+            }
+        }
+        expect(offlineWrites).toEqual(liveWrites);
+    });
+
+    it.each([
+        { name: '1 to 10 ms', start: 1, end: 10 },
+        { name: '10 to 1 ms', start: 10, end: 1 },
+    ])('declines active retained Lookahead $name without native commands', async ({ start, end }) => {
+        const lanes = [lane('lim_lookahead', start, end, 0.5, 10), lane('output_gain', 0, -6, -24, 24)];
+        const { live, commands, result } = await project(start, lanes);
+        expect(live.exclusions.some((entry) => entry.subjectId === 'lane-lim_lookahead')).toBe(true);
+        expect(result).toEqual({
+            outcome: 'declined',
+            reason: 'automation lane "lim_lookahead" on track "Vocals" names a device parameter the native render cannot carry',
+        });
+        expect(commands).toEqual([]);
     });
 });
 

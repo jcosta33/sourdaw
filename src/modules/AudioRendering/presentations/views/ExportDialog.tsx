@@ -4,16 +4,17 @@ import { Flame, X, CheckCircle2 } from 'lucide-react';
 
 import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
-import { Input } from '#/components/ui/input';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import {
@@ -46,6 +47,7 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCases';
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type ExportAudioSource } from '../../models/ExportAudioSource';
@@ -173,7 +175,7 @@ const DetectedTailLabel = ({
 }): ReactElement => {
     if (detected.clamped) {
         return (
-            <span className="text-[10px] text-accent-amber">
+            <span className="text-caption text-accent-amber">
                 capped at {detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve,
                 so it will be cut short
             </span>
@@ -182,13 +184,13 @@ const DetectedTailLabel = ({
 
     if (detected.seconds < minimumSeconds) {
         return (
-            <span className="text-[10px] text-text-tertiary">
+            <span className="text-caption text-text-tertiary">
                 {minimumSeconds.toFixed(2)}s minimum ({detected.seconds.toFixed(2)}s detected)
             </span>
         );
     }
 
-    return <span className="text-[10px] text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
+    return <span className="text-caption text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
 };
 
 const AutoDetectedTailLabel = ({
@@ -1028,6 +1030,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
     const exportStatusDetail = getExportStatusDetail({ errorShown: showExportError, browserExportUnavailable });
+    // The name beside a box that can't be used goes quiet; the tick is the value and keeps its own colour.
+    const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
 
     const renderExportStatus = (): ReactElement => {
         if (exporting || progress === 100) {
@@ -1037,7 +1041,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <span className={`font-medium ${progress === 100 ? 'text-accent-mint' : 'text-foreground'}`}>
                             {statusText}
                         </span>
-                        <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
+                        <span className="font-mono text-caption text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
                         className={`h-2 w-full overflow-hidden rounded-full daw-recess p-px ${FORCED_EDGE_CLASS_NAME}`}
@@ -1062,8 +1066,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             // the error detail.
             return (
                 <Stack gap={1} className="animate-in fade-in duration-300">
-                    <span className="text-xs font-medium text-red-400">{statusText}</span>
-                    <Row className="rounded-lg border border-red-900/30 bg-red-950/20 px-3 text-xs text-red-400">
+                    <span className="text-xs font-medium text-state-danger">{statusText}</span>
+                    <Row className="rounded-lg border border-edge-sheet bg-state-danger/10 px-3 text-xs text-state-danger">
                         {errorText}
                     </Row>
                 </Stack>
@@ -1071,19 +1075,13 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         if (browserExportUnavailable) {
             return (
-                <Stack
-                    justify="center"
-                    className="h-full text-center text-dense uppercase tracking-widest text-muted-foreground"
-                >
+                <Stack justify="center" className="h-full text-center text-dense text-text-tertiary">
                     Audio export unavailable
                 </Stack>
             );
         }
         return (
-            <Stack
-                justify="center"
-                className="h-full text-center text-dense uppercase tracking-widest text-muted-foreground"
-            >
+            <Stack justify="center" className="h-full text-center text-dense text-text-tertiary">
                 {isNativeProjectRuntimeAvailable() ? 'Ready to export on desktop' : 'Ready to export in browser'}
             </Stack>
         );
@@ -1092,20 +1090,15 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const renderFooter = (): ReactElement => {
         if (exporting) {
             return (
-                <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={handleCancel}
-                    className="border border-red-900/50 bg-red-950 text-red-200 hover:bg-red-900 hover:text-red-200"
-                >
-                    <X className="mr-1 size-3.5" />
+                <Button variant="default" size="sm" onClick={handleCancel}>
+                    <X className="size-3.5" />
                     Cancel export
                 </Button>
             );
         }
         if (progress === 100) {
             return (
-                <Button variant="outline" size="sm" onClick={handleClose}>
+                <Button variant="default" size="sm" onClick={handleClose}>
                     <CheckCircle2 className="mr-1 size-3.5" />
                     Close
                 </Button>
@@ -1134,7 +1127,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     }
                     aria-describedby={browserExportDescriptionId}
                 >
-                    <Flame className="mr-1.5 size-3.5" />
+                    <Flame className="size-3.5" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
                 </Button>
             </>
@@ -1170,40 +1163,37 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 <DawDialogBody scrollable className="gap-4 px-6 py-5 scroll-pb-5">
                     <BrowserExportUnavailableNotice unavailable={browserExportUnavailable} />
                     <DawDialogSection title="Export type">
-                        <Grid cols={3} gap={2}>
+                        <DawKeySlot fullWidth>
                             <Button
-                                variant={mode === 'mixdown' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
                                 aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
-                                className="w-full"
                                 disabled={exporting}
                             >
-                                Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
+                                Mixdown <span className="ml-1 text-[11px]">(Whole loaf)</span>
                             </Button>
                             <Button
-                                variant={mode === 'stems' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
                                 aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
-                                className="w-full"
                                 disabled={exporting}
                             >
-                                Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
+                                Stems <span className="ml-1 text-[11px]">(Slices)</span>
                             </Button>
                             <Button
-                                variant={mode === 'render-to-clip' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
                                 aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
-                                className="w-full"
                                 disabled={exporting}
                             >
-                                Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
+                                Render to clip <span className="ml-1 text-[11px]">(Inline)</span>
                             </Button>
-                        </Grid>
+                        </DawKeySlot>
                     </DawDialogSection>
 
                     <DawDialogSection title="Render Range">
@@ -1243,7 +1233,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     <DawDialogSection title="Tail" detail="Extra seconds so reverb/delay can ring out.">
                         <Row gap={3}>
                             <Row gap={2}>
-                                <Input
+                                <DawCompactInput
                                     type="number"
                                     min={0}
                                     max={MAX_MANUAL_TAIL_SECONDS}
@@ -1257,7 +1247,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         }
                                     }}
                                     aria-label="Tail seconds"
-                                    className="h-auto w-20 rounded-md border border-border-hairline bg-surface-well px-2 py-1 text-xs text-foreground disabled:opacity-40"
+                                    className="w-20"
                                 />
                                 <span className="text-dense text-muted-foreground">seconds</span>
                             </Row>
@@ -1268,7 +1258,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     onChange={(e) => setAutoTail(e.target.checked)}
                                     disabled={exporting}
                                 />
-                                Auto-detect
+                                <span className={optionNameClassName}>Auto-detect</span>
                             </Row>
                             {autoTail ? (
                                 <AutoDetectedTailLabel
@@ -1288,7 +1278,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 onChange={(e) => setRenderTargetTrackId(e.target.value)}
                                 disabled={exporting}
                                 aria-label="Target track"
-                                className="h-7 w-full"
+                                size="md"
+                                className="w-full"
                             >
                                 <option value="new">New audio track</option>
                                 {audioTracks.map((t) => (
@@ -1304,6 +1295,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <DawDialogSection title="Delivery targets">
                             <DawCompactSelect
                                 aria-label="Delivery preset"
+                                size="md"
                                 value={deliveryPreset}
                                 disabled={exporting}
                                 onChange={(event) => selectDeliveryPreset(event.target.value)}
@@ -1324,13 +1316,13 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             disabled={exporting}
                                             onChange={() => toggleDeliveryTarget(preset.id)}
                                         />
-                                        <span>{preset.name}</span>
+                                        <span className={optionNameClassName}>{preset.name}</span>
                                     </Row>
                                 ))}
                             </Stack>
                             {activeFactory ? (
                                 <>
-                                    <p className="mt-2 text-dense text-muted-foreground">{activeFactory.description}</p>
+                                    <p className="mt-2 text-dense text-text-tertiary">{activeFactory.description}</p>
                                     <Button
                                         type="button"
                                         variant="ghost"
@@ -1342,15 +1334,15 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     </Button>
                                 </>
                             ) : null}
-                            <p className="mt-2 text-dense text-muted-foreground">
+                            <p className="mt-2 text-dense text-text-tertiary">
                                 {channels === 2 ? 'Stereo (2 channels)' : 'Mono (1 channel)'}
                             </p>
                             {deliveryPreset === 'podcast-rss-mp3' ? (
                                 <Stack gap={2}>
-                                    <p className="text-dense text-muted-foreground">
+                                    <p className="text-dense text-text-tertiary">
                                         Loudness and peak targets apply before encoding. MP3 encoding can alter peaks.
                                     </p>
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Episode title"
                                         placeholder="Episode title"
                                         disabled={exporting}
@@ -1359,7 +1351,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             setPodcastMetadata({ ...podcastMetadata, title: event.target.value })
                                         }
                                     />
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Artist"
                                         placeholder="Artist"
                                         disabled={exporting}
@@ -1368,7 +1360,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             setPodcastMetadata({ ...podcastMetadata, artist: event.target.value })
                                         }
                                     />
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Description"
                                         placeholder="Description"
                                         disabled={exporting}
@@ -1395,7 +1387,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         disabled={exporting}
                                         onChange={(event) => setIncludeWavLoudnessReports(event.target.checked)}
                                     />
-                                    <span>WAV loudness reports</span>
+                                    <span className={optionNameClassName}>WAV loudness reports</span>
                                 </Row>
                             </DawDialogSection>
 
@@ -1426,18 +1418,18 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             <DawDialogSection
                                 title="Fidelity"
                                 detail="Choose sample rate, bit depth, and compression quality."
-                                bodyClassName="grid grid-cols-2 items-start gap-4"
+                                bodyClassName="grid grid-cols-2 items-start gap-x-4 gap-y-8"
                             >
-                                <div className="rounded-lg p-3">
-                                    <label
-                                        className="text-dense text-muted-foreground"
-                                        htmlFor="export-output-channels"
-                                    >
-                                        Output channels
+                                <div>
+                                    <label className="mb-2 flex" htmlFor="export-output-channels">
+                                        <DawEyebrowLabel size="sm" className="text-foreground">
+                                            Output channels
+                                        </DawEyebrowLabel>
                                     </label>
                                     <DawCompactSelect
                                         id="export-output-channels"
                                         aria-label="Output channels"
+                                        size="md"
                                         value={channels}
                                         disabled={exporting}
                                         onChange={(event) =>
@@ -1451,31 +1443,23 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         <option value="2">Stereo</option>
                                     </DawCompactSelect>
                                 </div>
-                                <div className="rounded-lg p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Sample Rate
                                     </DawEyebrowLabel>
                                     {activeDraft.settings.sampleRate === 'source' ? (
-                                        <p className="text-dense text-muted-foreground">
+                                        <p className="text-dense text-text-tertiary">
                                             {sampleRate
                                                 ? `Source rate (${(sampleRate / 1000).toFixed(1)}k)`
                                                 : 'Source rate unavailable — choose an output rate'}
                                         </p>
                                     ) : null}
-                                    <Row align="stretch" wrap gap={1}>
+                                    <DawKeySlot>
                                         {sampleRates.map((sr) => (
                                             <Button
                                                 key={sr}
-                                                variant="ghost"
+                                                variant="segment"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    sampleRate === sr
-                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                }`}
                                                 onClick={() => updateSampleRate(sr)}
                                                 aria-pressed={sampleRate === sr}
                                                 disabled={exporting}
@@ -1483,78 +1467,68 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 {(sr / 1000).toFixed(1)}k
                                             </Button>
                                         ))}
-                                    </Row>
+                                    </DawKeySlot>
                                     {formats.has('opus') ? (
-                                        <p className="mt-1.5 text-dense text-muted-foreground/70">
+                                        <p className="mt-1.5 text-dense text-text-tertiary">
                                             Opus is always 48 kHz, prepared directly from the rendered source. Other
                                             formats use the selected rate.
                                         </p>
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         {exportBitDepthLabel}
                                     </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
-                                        {(hasPcmControls ? availableBitDepths : []).map((bd) => (
-                                            <Button
-                                                key={bd}
-                                                variant="ghost"
-                                                size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    effectiveBitDepth === bd
-                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                }`}
-                                                onClick={() => updateBitDepth(bd)}
-                                                disabled={exporting}
-                                            >
-                                                {bd}-bit
-                                            </Button>
-                                        ))}
-                                    </Row>
-                                    {!hasPcmControls ? (
-                                        <p>Vorbis and Opus do not encode a PCM bit depth or dither.</p>
-                                    ) : null}
+                                    {hasPcmControls ? (
+                                        <DawKeySlot>
+                                            {availableBitDepths.map((bd) => (
+                                                <Button
+                                                    key={bd}
+                                                    variant="segment"
+                                                    size="sm"
+                                                    aria-pressed={effectiveBitDepth === bd}
+                                                    onClick={() => updateBitDepth(bd)}
+                                                    disabled={exporting}
+                                                >
+                                                    {bd}-bit
+                                                </Button>
+                                            ))}
+                                        </DawKeySlot>
+                                    ) : (
+                                        <p className="text-dense text-text-tertiary">
+                                            Vorbis and Opus do not encode a PCM bit depth or dither.
+                                        </p>
+                                    )}
                                 </div>
 
-                                <div className="rounded-lg p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Dither
                                     </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
-                                        {(hasPcmControls
-                                            ? ([
-                                                  { value: 'random', label: 'Random' },
-                                                  { value: 'seeded', label: 'Repeatable' },
-                                                  { value: 'none', label: 'Off' },
-                                              ] as const)
-                                            : []
-                                        ).map((option) => (
-                                            <Button
-                                                key={option.value}
-                                                variant="ghost"
-                                                size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    dither === option.value
-                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                }`}
-                                                onClick={() => updateDither(option.value)}
-                                                disabled={exporting}
-                                            >
-                                                {option.label}
-                                            </Button>
-                                        ))}
-                                    </Row>
-                                    <p className="mt-1.5 text-dense text-muted-foreground/70">
+                                    {hasPcmControls ? (
+                                        <DawKeySlot>
+                                            {(
+                                                [
+                                                    { value: 'random', label: 'Random' },
+                                                    { value: 'seeded', label: 'Repeatable' },
+                                                    { value: 'none', label: 'Off' },
+                                                ] as const
+                                            ).map((option) => (
+                                                <Button
+                                                    key={option.value}
+                                                    variant="segment"
+                                                    size="sm"
+                                                    aria-pressed={dither === option.value}
+                                                    onClick={() => updateDither(option.value)}
+                                                    disabled={exporting}
+                                                >
+                                                    {option.label}
+                                                </Button>
+                                            ))}
+                                        </DawKeySlot>
+                                    ) : null}
+                                    <p className="mt-1.5 text-dense text-text-tertiary">
                                         {hasPcmControls
                                             ? 'Repeatable re-exports the same project to identical bytes. Off skips dither entirely for a bit-exact bounce.'
                                             : 'Dither applies to PCM formats; Vorbis and Opus use float input.'}
@@ -1572,31 +1546,24 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 />
 
                                 {formats.has('mp3') ? (
-                                    <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                        <DawEyebrowLabel
-                                            size="sm"
-                                            className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                        >
+                                    <div className="col-span-2">
+                                        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                             MP3 Quality
                                         </DawEyebrowLabel>
-                                        <Row align="stretch" wrap gap={1}>
+                                        <DawKeySlot>
                                             {([96, 128, 192, 320] as Mp3BitRate[]).map((br) => (
                                                 <Button
                                                     key={br}
-                                                    variant="ghost"
+                                                    variant="segment"
                                                     size="sm"
-                                                    className={`h-6 rounded-md px-2 text-[10px] ${
-                                                        mp3BitRate === br
-                                                            ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                            : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                    }`}
+                                                    aria-pressed={mp3BitRate === br}
                                                     onClick={() => updateMp3BitRate(br)}
                                                     disabled={exporting}
                                                 >
                                                     {br}k
                                                 </Button>
                                             ))}
-                                        </Row>
+                                        </DawKeySlot>
                                     </div>
                                 ) : null}
                             </DawDialogSection>
@@ -1617,7 +1584,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 <Row
                                     key={`${entry.trackId}-${entry.deviceName}`}
                                     role="status"
-                                    className="rounded-lg border border-accent-amber/30 bg-accent-amber/10 px-3 py-2 text-xs text-accent-amber"
+                                    className="rounded-lg border border-edge-sheet bg-accent-amber/10 px-3 py-2 text-xs text-accent-amber"
                                 >
                                     Toaster &quot;{entry.deviceName}&quot; on &quot;{entry.trackName}&quot; has a
                                     sequencer pattern that is not in the arrangement. Use To timeline on the device to
@@ -1646,16 +1613,30 @@ type RangeRadioProps = {
 
 const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadioProps): ReactElement => {
     const active = activeValue === value;
-    const rowClassName = active
-        ? PICK_ONE_ROW_CLASS_NAMES.selected
-        : `daw-flush ${PICK_ONE_ROW_CLASS_NAMES.idle} ${CHOICE_HOVER_CLASS_NAME}`;
+
+    let stateClassName = 'cursor-pointer text-text-primary hover:bg-choice-fill-hover';
+    if (active) {
+        stateClassName = cn('cursor-pointer', PICK_ONE_ROW_CLASS_NAMES.selected);
+    }
+    // Not now: the label goes quiet at full strength, and the chosen row keeps its flat fill.
+    if (disabled && active) {
+        stateClassName = cn(
+            PICK_ONE_ROW_CLASS_NAMES.selected,
+            'daw-quiet-chosen cursor-not-allowed text-(--quiet-label)'
+        );
+    } else if (disabled) {
+        stateClassName = 'cursor-not-allowed text-label-unavailable';
+    }
+
     return (
         <label
-            className={`flex cursor-pointer items-center gap-2 rounded-md px-[9px] py-[7px] text-compact transition-all ${FORCED_EDGE_CLASS_NAME} ${rowClassName} ${
-                disabled ? 'cursor-not-allowed opacity-40' : ''
-            }`}
+            className={cn(
+                'flex items-center gap-2 rounded-md px-[9px] py-[7px] text-compact transition-all',
+                FORCED_EDGE_CLASS_NAME,
+                stateClassName
+            )}
         >
-            <input
+            <DawCompactCheckbox
                 type="radio"
                 name="export-range"
                 value={value}

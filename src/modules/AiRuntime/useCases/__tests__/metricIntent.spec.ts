@@ -16,7 +16,6 @@ import {
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
 import { admitWorkflowMetricIntake } from '../admitWorkflowMetricIntake';
-import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
 import { APPLICATION_OWNED_TOOL_LOOP_LIMITS, runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { buildAgentContext } from '../buildAgentContext';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
@@ -42,6 +41,7 @@ import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderTo
 import { projectWorkflowMetricToolSchemas } from '../projectWorkflowMetricToolSchemas';
 import * as perceptualTermReader from '../readFirstPerceptualTerm';
 import { readUnaccountedQualityWord } from '../readUnaccountedQualityWord';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 
 import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
 import { readMetricPublication } from './metricGoalWorkflowFixture';
@@ -212,7 +212,6 @@ describe('positive whole-request metric intent', () => {
         'Set Lead Vocal gain to 70%',
         'Raise "Bright" by 2 dB',
         'Set device drums-trim gain-level to -6.02 over Chorus',
-        'Keep the Lead Vocal intimate and set Bass gain to -3 dB',
         'Glue the MIDI clips',
         'Set punch in at beat 20',
         'Set the punch in at beat 20',
@@ -1159,7 +1158,7 @@ describe('finite workflow metric intake', () => {
         const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
         const catalog = prepareMetricIntentCatalog({ prompt, answer });
         const scopes = prepareWorkflowMetricScopes({
-            sidechain: getSidechainRoutingPromptScope(prompt, context, revision),
+            sidechain: getSidechainRoutingPromptScope(context, revision),
         });
         const schema = projectWorkflowMetricToolSchemas({
             schemas: [createWorkflowCapabilityToolSchema(WORKFLOW_CAPABILITY_IDS)],

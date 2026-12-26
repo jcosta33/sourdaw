@@ -189,6 +189,7 @@ export { hasLiveNativeGraphSession } from './livePlayback/hasLiveNativeGraphSess
 // Published because the project-leaving use cases own the commit point the pedal latch is scoped to.
 export { forgetProjectLatchedPedals } from './livePlayback/forgetProjectLatchedPedals';
 export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedByNativeSession';
+export { isNativeCarryingTracks } from './livePlayback/isNativeCarryingTracks';
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';
@@ -230,6 +231,7 @@ export { endExportCancellationScope } from './offlineRender/endExportCancellatio
 export { getAutoDetectedTailSeconds } from './offlineRender/getAutoDetectedTailSeconds';
 export { engineSampleRateOf } from './offlineRender/engineSampleRateOf';
 export { getDeviceChainTailSeconds } from './offlineRender/getDeviceChainTailSeconds';
+export { getFrozenTrackPrintedLatency } from './offlineRender/getFrozenTrackPrintedLatency';
 export { renderOffline } from './renderOffline';
 export { exportStems } from './exportStems';
 export { configureOfflineDeviceParameterLaw } from './configureOfflineDeviceParameterLaw';

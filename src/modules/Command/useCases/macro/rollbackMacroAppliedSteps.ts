@@ -2,6 +2,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
+import { getUndoEditEpoch, getUndoHistoryEpoch } from '../../stores/undoHistoryEpoch';
 import { undoStore } from '../../stores/undoStore';
 import { undoTreeStore } from '../../stores/undoTree';
 import { executeAppAction } from '../executeAppAction';
@@ -64,10 +65,15 @@ async function replaySingleRollbackEntry(entry: UndoEntry): Promise<{ reverted: 
 
 function restoreCleanUndoState(
     snapshot: MacroUndoSnapshot,
+    startEditEpoch: number,
     liveFuture: readonly UndoEntry[],
     nextPast: UndoEntry[]
 ): void {
-    const canRestorePriorSnapshot = isSamePastIds(nextPast, snapshot.priorPast) && liveFuture.length === 0;
+    if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+        return;
+    }
+    const canRestorePriorSnapshot =
+        isSamePastIds(nextPast, snapshot.priorPast) && liveFuture.length === 0 && getUndoEditEpoch() === startEditEpoch;
     undoStore.set({
         past: nextPast,
         future: canRestorePriorSnapshot ? [...snapshot.priorFuture] : [...liveFuture],
@@ -81,9 +87,13 @@ function restoreCleanUndoState(
 
 function reconcileRolledBackUndoState(
     snapshot: MacroUndoSnapshot,
+    startEditEpoch: number,
     revertedEntries: readonly UndoEntry[],
     rollbackFailure: string | null
 ): void {
+    if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+        return;
+    }
     const live = undoStore.value;
     if (!live) {
         return;
@@ -98,7 +108,7 @@ function reconcileRolledBackUndoState(
         return;
     }
 
-    restoreCleanUndoState(snapshot, live.future, nextPast);
+    restoreCleanUndoState(snapshot, startEditEpoch, live.future, nextPast);
 }
 
 /**
@@ -108,41 +118,62 @@ function reconcileRolledBackUndoState(
  */
 export async function rollbackMacroAppliedSteps(snapshot: MacroUndoSnapshot): Promise<string | null> {
     return runUndoRedoExclusive(async () => {
+        if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+            return null;
+        }
+        const startEditEpoch = getUndoEditEpoch();
         const appliedEntries = (undoStore.value?.past ?? []).filter((entry) => !snapshot.priorPastIds.has(entry.id));
         if (appliedEntries.length === 0) {
             return null;
         }
 
         try {
-            return await runPreparedUndoReplay({ entries: appliedEntries }, async () => {
-                const revertedEntries: UndoEntry[] = [];
-                let rollbackFailure: string | null = null;
+            return await runPreparedUndoReplay(
+                { entries: appliedEntries },
+                async () => {
+                    const revertedEntries: UndoEntry[] = [];
+                    let rollbackFailure: string | null = null;
 
-                for (let index = appliedEntries.length - 1; index >= 0; index -= 1) {
-                    const entry = appliedEntries[index];
-                    if (!entry) {
-                        continue;
+                    for (let index = appliedEntries.length - 1; index >= 0; index -= 1) {
+                        if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+                            break;
+                        }
+                        const entry = appliedEntries[index];
+                        if (!entry) {
+                            continue;
+                        }
+                        const result = await replaySingleRollbackEntry(entry);
+                        if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+                            break;
+                        }
+                        if (result.reverted) {
+                            revertedEntries.unshift(entry);
+                        }
+                        if (result.failure !== null) {
+                            rollbackFailure = result.failure;
+                            break;
+                        }
                     }
-                    const result = await replaySingleRollbackEntry(entry);
-                    if (result.reverted) {
-                        revertedEntries.unshift(entry);
-                    }
-                    if (result.failure !== null) {
-                        rollbackFailure = result.failure;
-                        break;
-                    }
-                }
 
-                try {
-                    flushAutomergeStorageWrites();
-                } catch (flushError) {
-                    rollbackFailure ??= formatErrorMessage(flushError);
-                }
+                    if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+                        return null;
+                    }
 
-                reconcileRolledBackUndoState(snapshot, revertedEntries, rollbackFailure);
-                return rollbackFailure;
-            });
+                    try {
+                        flushAutomergeStorageWrites();
+                    } catch (flushError) {
+                        rollbackFailure ??= formatErrorMessage(flushError);
+                    }
+
+                    reconcileRolledBackUndoState(snapshot, startEditEpoch, revertedEntries, rollbackFailure);
+                    return rollbackFailure;
+                },
+                { startEpoch: snapshot.historyEpoch, onStale: () => null }
+            );
         } catch (prepError) {
+            if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+                return null;
+            }
             if (prepError instanceof AppActionConflictError && prepError.reason) {
                 return prepError.reason;
             }

@@ -36,13 +36,13 @@ describe('reconcileGrandBouleDeviceStateFromProject', () => {
         mocks.engine.isReady.mockReturnValue(true);
         mocks.createGrandBouleStore.mockReturnValue(store);
 
-        reconcileGrandBouleDeviceStateFromProject('grand-1');
+        reconcileGrandBouleDeviceStateFromProject('grand-1', 'restore');
 
         expect(mocks.hydrate).toHaveBeenCalledWith('grand-1');
         expect(mocks.apply).toHaveBeenCalledWith(mocks.engine, morph);
         expect(mocks.createGrandBouleStore).toHaveBeenCalledWith('grand-1');
         expect(mocks.syncVoicing).toHaveBeenCalledTimes(1);
-        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store });
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store, sendNative: true });
         expect(mocks.syncMidiCalibrationToEngine).toHaveBeenCalledTimes(1);
         expect(mocks.syncMidiCalibrationToEngine).toHaveBeenCalledWith({ engine: mocks.engine, store });
     });
@@ -55,18 +55,20 @@ describe('reconcileGrandBouleDeviceStateFromProject', () => {
 
         reconcileGrandBouleDeviceStateFromProject('grand-2');
 
-        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store });
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store, sendNative: false });
         expect(mocks.syncMidiCalibrationToEngine).toHaveBeenCalledWith({ engine: mocks.engine, store });
     });
 
-    it('does not sync calibration or voicing when the engine is not ready', () => {
+    it('syncs voicing but not calibration when the engine is not ready', () => {
         mocks.hydrate.mockReturnValue(morph);
         mocks.engine.isReady.mockReturnValue(false);
+        const store = {};
+        mocks.createGrandBouleStore.mockReturnValue(store);
 
         reconcileGrandBouleDeviceStateFromProject('grand-3');
 
-        expect(mocks.apply).not.toHaveBeenCalled();
-        expect(mocks.syncVoicing).not.toHaveBeenCalled();
+        expect(mocks.apply).toHaveBeenCalledWith(mocks.engine, morph);
+        expect(mocks.syncVoicing).toHaveBeenCalledWith({ engine: mocks.engine, store, sendNative: false });
         expect(mocks.syncMidiCalibrationToEngine).not.toHaveBeenCalled();
     });
 

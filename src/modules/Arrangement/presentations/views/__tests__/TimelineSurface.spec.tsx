@@ -10,6 +10,7 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { clipSelectionStore } from '../../../stores/clipSelectionStore';
+import { defaultSoloModeState, soloModeStore } from '../../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { setAutoScroll, setScrollX, setTimelineViewportSize } from '../../../stores/timelineViewStore';
 import { toggleInlineAutomation } from '../../../useCases/timelineEditing/toggleInlineAutomation';
@@ -153,6 +154,8 @@ vi.mock('../../../stores/timelineViewStore', () => {
         timelineViewStore: store,
         setAutoScroll: vi.fn(),
         setTimelineViewportSize: vi.fn(),
+        // This fixture holds no viewport height and no rows, so there is nothing for the vertical bar to show.
+        getTimelineMaxScrollY: vi.fn(() => 0),
         setScrollX: vi.fn(setScrollX),
         setTimelineZoom: vi.fn(setTimelineZoom),
     };
@@ -520,6 +523,32 @@ describe('TimelineSurface', () => {
         }
     });
 
+    it('repaints a paused timeline when the document theme changes', async () => {
+        const root = document.documentElement;
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                root.classList.add('light');
+            });
+
+            await waitFor(() => {
+                act(() => scheduler.loop!());
+                expect(renderer.render).toHaveBeenCalled();
+            });
+        } finally {
+            root.classList.remove('light');
+        }
+    });
+
     it('redraws when warpStateStore updates while transport is stopped and unsubscribes on unmount', async () => {
         try {
             scheduler.loop = null;
@@ -558,6 +587,29 @@ describe('TimelineSurface', () => {
         } finally {
             renderModelRef.tracks = [];
             zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
+        }
+    });
+
+    it('redraws when the solo mode changes while transport is stopped', async () => {
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                soloModeStore.set({ soloMode: 'pfl' });
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).toHaveBeenCalledOnce();
+        } finally {
+            soloModeStore.set(defaultSoloModeState);
         }
     });
 });
@@ -747,6 +799,30 @@ describe('TimelineSurface — marquee selection box', () => {
         } finally {
             act(toggleInlineAutomation);
         }
+    });
+
+    it.each([
+        { view: 'fully in view', scrollX: 0, frame: { left: '48px', width: '48px' } },
+        { view: 'its start scrolled off', scrollX: 72, frame: { left: '0px', width: '24px' } },
+        { view: 'scrolled away completely', scrollX: 96, frame: null },
+    ])('ends the marquee box at its last beat: $view', ({ scrollX, frame }) => {
+        renderModelRef.tracks = [{ id: 'a', height: 40 }];
+        zoomHandlers.timelineViewStoreRef.current?.set({
+            scrollX,
+            scrollY: 0,
+            pixelsPerBeat: 12,
+            autoScrollEnabled: true,
+        });
+        clipSelectionStore.set({
+            selectedClipId: null,
+            selectedClipIds: [],
+            marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['a'] },
+        });
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const marquee = container.querySelector<HTMLElement>('.border-dashed');
+
+        expect(marquee && { left: marquee.style.left, width: marquee.style.width }).toEqual(frame);
     });
 
     it('renders no marquee box when the selection trackIds match no rendered track', () => {

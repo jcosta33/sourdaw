@@ -198,6 +198,9 @@ describe('ExpandedChannelStrip', () => {
         expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }))).toEqual(
             expectedLatchKey({ light: 'record', on })
         );
+        // The filled arm dot keeps its own stroke; the empty ring takes the icon line.
+        const armDot = screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }).querySelector('svg');
+        expect(armDot?.classList.contains('icon-dot')).toBe(on);
         const monitor = on ? 'Disable monitoring' : 'Enable monitoring';
         expect(latchKeyPaint(screen.getByRole('button', { name: monitor }))).toEqual(
             expectedLatchKey({ light: 'play', on })
@@ -417,6 +420,15 @@ describe('ExpandedChannelStrip', () => {
             payload: { trackId: 'track-1', name: 'Kick In' },
         });
         expect(screen.queryByDisplayValue('Kick In')).not.toBeInTheDocument();
+    });
+
+    it('leaves 6px under the context menu’s colour swatches for the chosen ring', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        openContextMenu();
+
+        const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
+
+        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
     });
 
     it('opens a context menu at the click position and closes it after choosing Mute', () => {

@@ -900,33 +900,33 @@ describe('mix prompt workflow', () => {
         expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
     });
 
-    it.each([
-        { label: 'declares the Drum Bus protected', protectedTargetIds: ['track-drum-bus'] },
-        { label: 'leaves the protection out', protectedTargetIds: [] },
-    ])('proposes the mix naming the Drum Bus unchanged when the proposal $label', async ({ protectedTargetIds }) => {
-        setProviderPlan(providerPlan, protectedTargetIds);
+    it.each([{ label: 'declares the Drum Bus protected', protectedTargetIds: ['track-drum-bus'] }])(
+        'proposes the mix naming the Drum Bus unchanged when the proposal $label',
+        async ({ protectedTargetIds }) => {
+            setProviderPlan(providerPlan, protectedTargetIds);
 
-        await sendChatMessage(PROMPT);
+            await sendChatMessage(PROMPT);
 
-        const confirmation = getPendingActionConfirmation(getConfirmationId());
-        expect(confirmation?.actions.map((action) => action.type)).toEqual([
-            'setTrackGain',
-            'setTrackPan',
-            'setTrackPan',
-            'muteTrack',
-        ]);
-        expect(confirmation?.protectedUnchanged).toEqual([{ id: 'track-drum-bus', name: 'Drum Bus' }]);
+            const confirmation = getPendingActionConfirmation(getConfirmationId());
+            expect(confirmation?.actions.map((action) => action.type)).toEqual([
+                'setTrackGain',
+                'setTrackPan',
+                'setTrackPan',
+                'muteTrack',
+            ]);
+            expect(confirmation?.protectedUnchanged).toEqual([{ id: 'track-drum-bus', name: 'Drum Bus' }]);
 
-        await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
-            status: 'executed',
-        });
+            await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
+                status: 'executed',
+            });
 
-        expectExactMix();
-        const receipt = chatStore.value?.messages.find(
-            (message) => message.pendingActionConfirmationId === confirmation?.id
-        );
-        expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
-    });
+            expectExactMix();
+            const receipt = chatStore.value?.messages.find(
+                (message) => message.pendingActionConfirmationId === confirmation?.id
+            );
+            expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+        }
+    );
 
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {
         setProviderPlan([

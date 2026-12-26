@@ -1,12 +1,10 @@
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
+import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
-import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
-import { escapeRegExp } from '../agentReference/groundingStrategies/escapeRegExp';
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 import { maskProjectObjectNames } from '../maskProjectObjectNames';
 import { maskTrackReferences } from '../maskTrackReferences';
-import { compilePerceptualConstraints } from '../perceptualConstraints/compilePerceptualConstraints';
 import { COMPARED_QUALITY_WORDS } from '../readComparedQualityWords';
 
 import { withBriefRoleContext } from './withBriefRoleContext';
@@ -265,10 +263,16 @@ function blankPreservingPolarity(text: string, start: number, end: number): stri
     return text.slice(0, safeStart) + head + ' '.repeat(safeEnd - safeStart - head.length) + text.slice(safeEnd);
 }
 
-function blankConstraintClauses(masked: string, prompt: string, context: ProjectContext): string {
-    const reading = compilePerceptualConstraints(prompt, context);
+function blankConstraintClauses(
+    masked: string,
+    prompt: string,
+    perceptualConstraints: PerceptualConstraintReading | undefined
+): string {
+    if (perceptualConstraints === undefined) {
+        return masked;
+    }
     let next = masked;
-    for (const { clause } of [...reading.constraints, ...reading.unsupported]) {
+    for (const { clause } of [...perceptualConstraints.constraints, ...perceptualConstraints.unsupported]) {
         if (clause.length === 0) {
             continue;
         }
@@ -280,21 +284,15 @@ function blankConstraintClauses(masked: string, prompt: string, context: Project
     return next;
 }
 
-function blankProtectionClauses(masked: string, prompt: string, context: ProjectContext): string {
-    let next = masked;
-    for (const range of readExplicitProtections(prompt, context).resolvedTrackClauses) {
-        next = blankPreservingPolarity(next, range.start, range.end);
-    }
-    return next;
-}
-
-function maskPrompt(prompt: string, context: ProjectContext): string {
+function maskPrompt(
+    prompt: string,
+    context: ProjectContext,
+    perceptualConstraints: PerceptualConstraintReading | undefined
+): string {
     const cleaned = prompt.replaceAll(CATALOG_PLACEHOLDER, ' ');
-    const quoted = scanPromptQuotedText(cleaned);
-    const tracked = quoted.complete ? maskTrackReferences(quoted.maskedText, context, ' ') : cleaned;
+    const tracked = maskTrackReferences(cleaned, context, ' ');
     const named = maskProjectObjectNames(tracked, context, CLAUSE_SEPARATOR);
-    const withoutConstraints = blankConstraintClauses(named, cleaned, context);
-    return blankProtectionClauses(withoutConstraints, cleaned, context);
+    return blankConstraintClauses(named, cleaned, perceptualConstraints);
 }
 
 function splitSentenceChunks(sentence: string): Array<{ text: string; separator: string }> {
@@ -544,11 +542,12 @@ export function readUnmatchedMixQualities(input: {
     prompt: string;
     context: ProjectContext;
     brief?: ProjectContextProductionBrief;
+    perceptualConstraints?: PerceptualConstraintReading;
 }): string[] {
     const roleContext = input.brief === undefined ? input.context : withBriefRoleContext(input.context, input.brief);
     const catalog = getMixRecipeCatalog();
     const catalogPattern = buildCatalogTermPattern(catalog);
-    const masked = maskPrompt(input.prompt, roleContext);
+    const masked = maskPrompt(input.prompt, roleContext, input.perceptualConstraints);
     const found: FoundQuality[] = [];
     let baseOffset = 0;
     for (const rawSegment of collectPositiveSegments(masked)) {

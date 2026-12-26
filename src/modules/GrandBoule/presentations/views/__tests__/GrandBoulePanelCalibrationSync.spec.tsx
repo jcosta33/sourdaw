@@ -29,6 +29,7 @@ vi.mock('../../../useCases/resolveGrandBouleEngine', () => ({
         noteOnMidi2: noop,
         noteOff: noop,
         setParam: noop,
+        setMorphParameters: noop,
         setCalibration,
         setSustain: noop,
         setUnaCorda: noop,

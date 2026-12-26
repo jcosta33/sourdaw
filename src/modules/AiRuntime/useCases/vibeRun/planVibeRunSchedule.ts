@@ -27,7 +27,6 @@ import { readScheduledVibeRunPlan } from '../../validators/readScheduledVibeRunP
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { type MetricGoal } from '../metricGoalContractTypes';
 import { objectiveMetricProjection } from '../objectiveMetricProjection';
-import { compilePerceptualConstraints } from '../perceptualConstraints/compilePerceptualConstraints';
 import { planWholeProjectVibeRun } from '../planWholeProjectVibeRun';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
 
@@ -133,6 +132,10 @@ type ScheduleInput = {
     signal: AbortSignal;
     admit: MeasurementAdmitter;
     priorReceipts: readonly ApplicationToolReceipt[];
+    /** Structured perceptual constraints for this request; defaults to an empty reading. */
+    reading?: PerceptualConstraintReading;
+    /** Explicit track IDs protected from planning in addition to ProductionBrief.locks. */
+    protectedTrackIds?: readonly string[];
     /** Called as each initial render begins, naming its target and range group. */
     onProgress?: (progress: MeasurementUnitProgress) => void;
 };
@@ -467,13 +470,14 @@ function completeMeasuredSchedule(input: {
 /** Preparation, sequential collection, then complete measured decomposition. */
 async function planSchedule(input: ScheduleInput & { expectedPlanDigest?: string }): Promise<PlannedVibeRunSchedule> {
     const { expectedPlanDigest } = input;
+    const reading: PerceptualConstraintReading = input.reading ?? { constraints: [], unsupported: [] };
     const unmatchedQualities = readUnmatchedMixQualities({
         prompt: input.prompt,
         context: input.context,
         brief: input.brief,
+        perceptualConstraints: reading,
     });
     const unmatchedNotice = describeUnmatchedMixQualities(unmatchedQualities);
-    const reading = compilePerceptualConstraints(input.prompt, input.context);
     const prepared = prepareVibeRunSchedule({ ...input, reading });
     if (prepared.status === 'none' && expectedPlanDigest !== undefined) {
         return { status: 'unscheduled', lines: withUnmatchedNotice([PLAN_NO_LONGER_HOLDS], unmatchedNotice) };

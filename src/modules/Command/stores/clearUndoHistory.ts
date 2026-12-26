@@ -1,5 +1,6 @@
 import { createEmptyTree } from '../models/UndoTree';
 
+import { advanceUndoHistoryEpoch } from './undoHistoryEpoch';
 import { clearUndoStoreOwner, undoStore } from './undoStore';
 import { undoTreeStore } from './undoTree';
 
@@ -16,6 +17,7 @@ import { undoTreeStore } from './undoTree';
  * user's tree preference rather than history, so it survives the clear.
  */
 export function clearUndoHistory(): void {
+    advanceUndoHistoryEpoch();
     clearUndoStoreOwner();
     undoStore.set({ past: [], future: [] });
     const undoTreeState = undoTreeStore.value;

@@ -1122,6 +1122,11 @@ pub trait HostedPluginRuntime: AudioPlugin {
     }
 }
 
+/// Out-of-service reason published when a plugin refuses to start processing.
+/// Both CLAP and VST3 pass the host's input through untouched on this path.
+pub const PROCESSING_START_REFUSED_REASON: &str =
+    "it refused to start processing; its blocks pass through unprocessed";
+
 /// A change in whether the host serves a hosted instance, published once per
 /// change by [`HostedPluginRuntime::take_service_change`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1196,6 +1201,16 @@ pub fn take_pending_service_change_signal() -> bool {
 /// signal.
 #[cfg(test)]
 pub(crate) static PROCESS_REFUSAL_HINT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Serialises every test that asserts on the service-change hint, or raises it,
+/// across both backends. Taken after a fixture's own lock and before
+/// [`PROCESS_REFUSAL_HINT_TEST_LOCK`].
+#[cfg(test)]
+pub(crate) fn service_change_hint_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 #[cfg(test)]
 mod tests {

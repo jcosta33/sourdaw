@@ -220,6 +220,15 @@ describe('TimelineEmptyMenu', () => {
         expect(screen.getByText('AI Generate')).toBeInTheDocument();
     });
 
+    // 11px text holds 4.5:1 only in the tertiary text colour, not in a faded muted one.
+    it('draws the AI Generate heading in the strong menu-row tone', () => {
+        renderWithTooltip(<TimelineEmptyMenu x={100} y={100} trackId={null} beat={8} onClose={mockOnClose} />);
+
+        const heading = screen.getByText('AI Generate');
+        expect(heading).toHaveClass('flex', 'font-medium', 'text-text-tertiary');
+        expect(heading).not.toHaveClass('text-muted-foreground/70');
+    });
+
     it('should have correct positioning', () => {
         renderWithTooltip(<TimelineEmptyMenu x={150} y={200} trackId={null} beat={8} onClose={mockOnClose} />);
         const menu = screen.getByRole('menu');

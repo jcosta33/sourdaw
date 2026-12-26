@@ -397,6 +397,30 @@ describe('useTimelineInteractions', () => {
         expect(mocks.setPlayheadFromClick).toHaveBeenCalledWith(10);
     });
 
+    it.each(['pointerenter', 'pointerdown', 'dragenter'])(
+        'reads where the canvas stands anew at %s, since it can move without a resize or a scroll',
+        (arrival) => {
+            const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+            const press = () => {
+                act(() => {
+                    result.current.handleMouseDown({ button: 0, clientX: 10, clientY: 40 } as any);
+                });
+                return mocks.hitTestTrack.mock.lastCall;
+            };
+            expect(press()).toEqual([40]);
+
+            vi.mocked(canvas.getBoundingClientRect).mockReturnValue({
+                left: 0,
+                top: 11,
+                width: 1000,
+                height: 500,
+            } as any);
+            canvas.dispatchEvent(new Event(arrival));
+
+            expect(press()).toEqual([29]);
+        }
+    );
+
     it('opens context menu on right click', () => {
         const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
 
@@ -702,7 +726,7 @@ describe('useTimelineInteractions', () => {
             };
             const window = resolveMidiPitchWindow(previewClip.midiNotes, true, frame.contentHeight);
             const rects: Array<{ id: string; start: number; width: number }> = [];
-            forEachMidiNoteRect(previewClip, frame, window, { inline: true }, (note, x, _y, width) => {
+            forEachMidiNoteRect(previewClip, frame, window, { inline: true }, (note, { x, width }) => {
                 rects.push({ id: note.id, start: x / ppb, width: width / ppb });
             });
             return rects.sort((a, b) => a.start - b.start);

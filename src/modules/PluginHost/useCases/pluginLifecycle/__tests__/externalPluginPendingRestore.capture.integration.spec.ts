@@ -38,10 +38,9 @@ vi.mock('../../../repositories/pluginBridge/setPluginState', () => ({ setPluginS
 vi.mock('../../../repositories/pluginBridge/getPluginState', () => ({ getPluginState: mocks.getPluginStateRepo }));
 vi.mock('../../../repositories/pluginBridge/unloadPlugin', () => ({ unloadPlugin: mocks.unloadPluginRepo }));
 
-vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
+vi.mock('../readExternalPluginStateForCapture', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../readExternalPluginStateForCapture')>();
     return {
-        ...actual,
         readExternalPluginStateForCapture: (
             instanceId: string
         ): ReturnType<typeof actual.readExternalPluginStateForCapture> => {
@@ -141,7 +140,8 @@ async function loadContracts() {
         projectStores,
         projectUseCases,
         transportStores,
-        pluginHostStores,
+        externalPluginActivationStore,
+        pluginScanStore,
         base64,
         activation,
         lifecycleReset,
@@ -159,7 +159,8 @@ async function loadContracts() {
         import('#/modules/Project/stores'),
         import('#/modules/Project/useCases'),
         import('#/modules/Transport/stores'),
-        import('#/modules/PluginHost/stores'),
+        import('../../../stores/externalPluginActivationStore'),
+        import('../../../stores/pluginScanStore'),
         import('#/utils/base64'),
         import('../activateExternalPlugin'),
         import('../clearLoadedExternalPlugins'),
@@ -178,7 +179,8 @@ async function loadContracts() {
         ...projectStores,
         ...projectUseCases,
         ...transportStores,
-        ...pluginHostStores,
+        ...externalPluginActivationStore,
+        ...pluginScanStore,
         ...base64,
         ...activation,
         ...lifecycleReset,

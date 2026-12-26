@@ -28,10 +28,6 @@ vi.mock('../../hooks/useTrackMuteToggle', () => ({
     useTrackMuteToggle: () => vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../MiniMasterSpectrum', () => ({
-    MiniMasterSpectrum: () => null,
-}));
-
 vi.mock('../TrackContextMenu', () => ({
     TrackContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
@@ -40,7 +36,6 @@ vi.mock('../TrackHeader/InlineTrackName', () => ({
     InlineTrackName: ({ track }: { track: Track }) => <span>{track.name}</span>,
 }));
 vi.mock('../TrackHeader/ResizeHandle', () => ({ ResizeHandle: () => null }));
-vi.mock('../TrackHeader/InputSelector', () => ({ InputSelector: () => null }));
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () => null }));
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));
 
@@ -139,7 +134,7 @@ describe('TrackListView row selection through the track header', () => {
         ['Mute Audio One'],
         ['Solo Audio One'],
     ])('keeps the selection when the "%s" header control is clicked', (label) => {
-        renderList([audioTrack]);
+        renderList([{ ...audioTrack, showVariationLanes: true }]);
         fireEvent.click(screen.getByRole('button', { name: label }));
         expect(selectTrack).not.toHaveBeenCalled();
 

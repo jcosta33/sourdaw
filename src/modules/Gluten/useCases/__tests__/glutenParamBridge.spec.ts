@@ -100,6 +100,33 @@ describe('glutenParamBridge', () => {
         expect(mockExecuteAppAction).not.toHaveBeenCalled();
     });
 
+    it('restores an explicitly saved scalar without dispatching an action', () => {
+        mockTrackStoreValue.value = {
+            tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: { threshold: -24 } }] }],
+        };
+
+        setGlutenParamWithAudio('d1', 'threshold', -30, true);
+        setGlutenParamWithAudio('d1', 'threshold', -24);
+
+        expect(mockUpdateDeviceParam.mock.calls).toEqual([
+            ['t1', 'd1', 'threshold', -30],
+            ['t1', 'd1', 'threshold', -24],
+        ]);
+        expect(mockExecuteAppAction).not.toHaveBeenCalled();
+    });
+
+    it('dispatches the default scalar when the project has not saved it', () => {
+        mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
+
+        setGlutenParamWithAudio('d1', 'threshold', DEFAULT_PATCH.threshold);
+
+        expect(mockExecuteAppAction).toHaveBeenCalledWith({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'd1', paramId: 'threshold', value: DEFAULT_PATCH.threshold },
+        });
+        expect(mockUpdateDeviceParam).not.toHaveBeenCalled();
+    });
+
     it('emits the GlutenPanel knee control on the live engine preview path', () => {
         mockTrackStoreValue.value = { tracks: [{ id: 't1', devices: [{ id: 'd1', parameterValues: {} }] }] };
 

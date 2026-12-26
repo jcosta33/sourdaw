@@ -1,5 +1,6 @@
 import { type ComponentProps, type ReactElement, useId } from 'react';
 
+import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 
@@ -49,6 +50,7 @@ export const LibraryAuditionControls = ({
     onSyncChange,
     onSourceBpmChange,
 }: LibraryAuditionControlsProps): ReactElement | null => {
+    const syncId = useId();
     const sourceBpmId = useId();
     const sourceBpmHelpId = useId();
     if (!candidate) {
@@ -72,11 +74,10 @@ export const LibraryAuditionControls = ({
                 />
                 <span aria-hidden="true">{gain === 0 ? 'Silent' : `${Math.round(gain * 100)}%`}</span>
             </label>
-            <label className="flex items-center gap-1.5">
-                <input
-                    type="checkbox"
+            <label className="flex items-center gap-1.5" htmlFor={syncId}>
+                <DawCompactCheckbox
+                    id={syncId}
                     checked={syncToProjectTempo}
-                    className="accent-accent-cyan"
                     onChange={(event) => onSyncChange(event.currentTarget.checked)}
                 />
                 Sync to project tempo

@@ -199,11 +199,10 @@ conventional` when it fails. Every title source is also refused when it carries 
   unsupported bodies (non-whitespace preamble before `What`, non-`None.` retired `Screenshots`
   content, content after `Related`) or bodies exceeding 4000 bytes before any remote write — shorten
   `--summary`/`--test`, or move lengthy notes into a PR comment and trim the PR body before retrying.
-- **Product-scope How to test.** A product-scope change — any handwritten path under
-  `src/modules/`, `src/components/`, or `electron/` — refuses a `--test` in which any sentence,
-  clause, or line narrates a command or names specs, suites, or CI; it must teach only
+- **Product-scope How to test.** For a product-scope change — any handwritten path under
+  `src/modules/`, `src/components/`, or `electron/` — write `--test` with
   user/reviewer-observable steps and their expected result, with an app launch folded into the step
-  that uses it, while a body preserved from an existing pull request is not re-judged.
+  that uses it. Avoid narrating commands, specs, suites, or CI checks in that section.
 
 Write the PR body for a teammate outside the session. Under template headings explain what changed
 and why, without repeating the title, and how to test. How to test is the reviewer's script in the

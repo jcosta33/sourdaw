@@ -1,76 +1,65 @@
 import { getFactoryPresets } from '#/modules/Arrangement/useCases';
 
 import { type ProjectContext } from '../models/ProjectContext';
+import { escapeRegExp } from '../transformers/escapeRegExp';
 
-import { findAgentReferenceNameSpans } from './agentReference/findAgentReferenceNameSpans';
+function blankExactNames(text: string, names: readonly string[]): string {
+    const sorted = [...new Set(names.map((name) => name.trim()).filter((name) => name.length > 0))].toSorted(
+        (left, right) => right.length - left.length
+    );
+    return sorted.reduce((masked, name) => {
+        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'giu');
+        return masked.replaceAll(pattern, (match) => ' '.repeat(match.length));
+    }, text);
+}
 
-type NamedDevice = { name: string; parameterNames: string[] };
-
-function blankSpans(text: string, names: readonly string[]): string {
-    const masked = text.split('');
-    for (const name of names) {
-        for (const span of findAgentReferenceNameSpans(text, name, 'exact', names)) {
-            masked.fill(' ', span.start, span.end);
+function blankDeviceParameterNamesInClause(clause: string, context: ProjectContext): string {
+    const devices = [
+        ...(context.availableDeviceTypes ?? []).map((device) => ({
+            name: device.name,
+            params: (device.parameters ?? []).flatMap((param) => [param.id, param.name]),
+        })),
+        ...context.tracks.flatMap((track) =>
+            track.devices.map((device) => ({
+                name: device.name ?? '',
+                params: (device.parameters ?? []).flatMap((param) => [param.id, param.name]),
+            }))
+        ),
+    ];
+    let result = clause;
+    for (const device of devices) {
+        const trimmed = device.name.trim();
+        if (trimmed.length === 0 || device.params.length === 0) {
+            continue;
+        }
+        const devicePattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(trimmed)}(?![\\p{L}\\p{N}])`, 'iu');
+        if (devicePattern.test(result)) {
+            result = blankExactNames(result, device.params);
         }
     }
-    return masked.join('');
+    return result;
 }
 
-function readNamedDevice(device: { name?: string; parameters?: readonly { name: string }[] }): NamedDevice[] {
-    if (device.name === undefined || device.name === '') {
-        return [];
-    }
-    return [{ name: device.name, parameterNames: (device.parameters ?? []).map((parameter) => parameter.name) }];
-}
-
-function readNamedDevices(context: ProjectContext): NamedDevice[] {
-    const projectDevices = context.tracks.flatMap((track) => track.devices);
-    const availableDevices = context.availableDeviceTypes ?? [];
-    return [...projectDevices, ...availableDevices].flatMap(readNamedDevice);
-}
-
-/** Every name of a thing the request can cite: a device, its type, a clip, a marker, a section, a preset. */
-function readObjectNames(context: ProjectContext, devices: readonly NamedDevice[]): string[] {
+/**
+ * Masks exact project object, device, device-parameter (when its device is named in the same
+ * clause), and preset names in text, preserving offsets.
+ */
+export function maskProjectObjectNames(text: string, context: ProjectContext, clauseSeparator: RegExp): string {
+    const splitFlags = clauseSeparator.flags.includes('u') ? clauseSeparator.flags : `${clauseSeparator.flags}u`;
+    const withParamsMasked = text
+        .split(new RegExp(`(${clauseSeparator.source})`, splitFlags))
+        .map((segment, index) => (index % 2 === 0 ? blankDeviceParameterNamesInClause(segment, context) : segment))
+        .join('');
     const names = [
-        ...devices.map((device) => device.name),
-        ...context.tracks.flatMap((track) => track.clips.map((clip) => clip.name)),
+        ...context.tracks.flatMap((track) => [
+            ...track.devices.map((device) => device.name ?? ''),
+            ...track.clips.map((clip) => clip.name),
+        ]),
+        ...(context.availableDeviceTypes ?? []).map((device) => device.name),
         ...(context.markers ?? []).map((marker) => marker.name),
         ...(context.sections ?? []).map((section) => section.name),
         ...(context.adjustmentLayers ?? []).map((layer) => layer.name),
         ...getFactoryPresets().map((preset) => preset.name),
     ];
-    return [...new Set(names.filter((name) => name.trim() !== ''))];
-}
-
-/**
- * A parameter name states a control, not a quality, only beside a device that has it: "Set the width of the
- * Stereo Widener to 2" names the Width control, while "Increase the width of the vocal" names no device and
- * stays a claim about sound. The clause is the unit, so a device named in another clause never accounts for it.
- */
-function blankDeviceParameterNames(text: string, devices: readonly NamedDevice[], separator: RegExp): string {
-    const parts: string[] = [];
-    let cursor = 0;
-    for (const boundary of text.matchAll(new RegExp(separator.source, `${separator.flags}g`))) {
-        parts.push(blankClauseParameterNames(text.slice(cursor, boundary.index), devices), boundary[0]);
-        cursor = boundary.index + boundary[0].length;
-    }
-    parts.push(blankClauseParameterNames(text.slice(cursor), devices));
-    return parts.join('');
-}
-
-function blankClauseParameterNames(clause: string, devices: readonly NamedDevice[]): string {
-    const parameterNames = devices
-        .filter((device) => findAgentReferenceNameSpans(clause, device.name, 'exact', [device.name]).length > 0)
-        .flatMap((device) => device.parameterNames);
-    return blankSpans(clause, parameterNames);
-}
-
-/**
- * The request with the names of the project's objects, the catalog's devices and the factory presets blanked, offsets
- * kept, so a word inside a name ("Stereo Widener", "Bright Keys") is never read as the request's own claim.
- */
-export function maskProjectObjectNames(text: string, context: ProjectContext, clauseSeparator: RegExp): string {
-    const devices = readNamedDevices(context);
-    const withoutParameters = blankDeviceParameterNames(text, devices, clauseSeparator);
-    return blankSpans(withoutParameters, readObjectNames(context, devices));
+    return blankExactNames(withParamsMasked, names);
 }

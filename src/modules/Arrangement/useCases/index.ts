@@ -141,6 +141,7 @@ export { selectAllClips } from './clipSelection/selectAllClips';
 export { clearClipSelection } from './clipSelection/clearClipSelection';
 export { setMarqueeSelection } from './clipSelection/setMarqueeSelection';
 export { revealClip } from './revealClip';
+export { revealTimelineSpan } from './revealTimelineSpan';
 
 // ── Device Selection ──────────────────────────────────────────────────────────
 

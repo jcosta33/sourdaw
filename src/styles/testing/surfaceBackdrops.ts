@@ -26,14 +26,15 @@ type Colour = { readonly hex: string; readonly alpha: number };
 /** A layer drawn from its top colour to its bottom colour. A flat layer has both the same. */
 type Layer = readonly [Colour, Colour];
 
-const COLOUR = String.raw`rgba\([^)]*\)|var\(--[\w-]+\)`;
+const COLOUR = String.raw`rgba?\([^)]*\)|var\(--[\w-]+\)`;
 const FLAT = new RegExp(`^(${COLOUR})$`, 'u');
 const TOP_TO_BOTTOM = new RegExp(
     String.raw`^linear-gradient\(\s*180deg,\s*(${COLOUR})(?:\s+0%)?,\s*(${COLOUR})(?:\s+100%)?\s*\)$`,
     'u'
 );
 
-const RGBA = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/u;
+/** `rgba(r, g, b, a)` and `rgb(r g b / a)`. */
+const RGBA = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*[,/]\s*(\d*\.?\d+)\s*\)$/u;
 
 /**
  * A `var()` of an opaque hex, a translucent token, or either written out. `transparent` throws unless the caller

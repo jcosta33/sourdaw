@@ -231,7 +231,7 @@ export const SetlistPanel = (): ReactElement => {
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
-                                variant={state.autoAdvance ? 'secondary' : 'ghost'}
+                                variant={state.autoAdvance ? 'default' : 'ghost'}
                                 size="xs"
                                 aria-label={`Auto-advance: ${state.autoAdvance ? 'on' : 'off'}`}
                                 aria-pressed={state.autoAdvance}
@@ -414,7 +414,11 @@ export const SetlistPanel = (): ReactElement => {
                                         <TooltipContent>Auto-stop after this item finishes</TooltipContent>
                                     </Tooltip>
 
-                                    <Row gap={0.5} shrink={false} className="opacity-0 group-hover:opacity-100">
+                                    <Row
+                                        gap={0.5}
+                                        shrink={false}
+                                        className="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+                                    >
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <Button
@@ -476,7 +480,7 @@ export const SetlistPanel = (): ReactElement => {
                             title="No setlist items"
                             description='Click "Add" to queue a song or cue for live performance.'
                             action={
-                                <Button variant="secondary" size="xs" onClick={handleAdd}>
+                                <Button variant="default" size="xs" onClick={handleAdd}>
                                     <Plus className="size-3" aria-hidden="true" />
                                     <span className="ml-1">Add first item</span>
                                 </Button>

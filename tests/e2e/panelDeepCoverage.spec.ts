@@ -87,15 +87,19 @@ test.describe('Adjustment layers', () => {
 
     test('Add adjustment layer opens an effect-type menu and creating one adds a row', async ({ page }) => {
         const strip = page.getByRole('region', { name: 'Adjustment layers' });
-        const add_btn = strip.getByRole('button', { name: 'Add adjustment layer' });
+        // With no layer there is no strip; the first one comes from the track list's add menu.
+        await expect(strip).toHaveCount(0);
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
+        await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
 
-        await add_btn.click();
-        // The effect-type picker is a floating surface (not role=menu); click by text.
-        const eq_item = page.getByText('Eq', { exact: true });
+        // Later layers come from the same menu.
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        const eq_item = page.getByRole('menuitem', { name: 'Eq', exact: true });
         await expect(eq_item).toBeVisible();
-
         await eq_item.click();
-        await page.waitForTimeout(500);
 
         // A layer row appears (named "Eq Layer").
         await expect(strip.getByText(/Eq Layer/i)).toBeVisible();

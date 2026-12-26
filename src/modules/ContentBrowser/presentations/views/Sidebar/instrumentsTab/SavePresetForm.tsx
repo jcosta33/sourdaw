@@ -50,7 +50,7 @@ function SavePresetFields({
                     placeholder="Preset name…"
                     value={name}
                     onChange={(event) => onNameChange(event.target.value)}
-                    className="h-7 text-xs flex-1 bg-surface-default border-border/50 focus-visible:border-border"
+                    className="h-7 text-xs flex-1 bg-surface-default border-border/50"
                     onKeyDown={(event) => {
                         if (event.nativeEvent.isComposing) {
                             return;

@@ -30,19 +30,16 @@ vi.mock('../../../repositories/audioRecorder/isTrackInputMonitored', () => ({
     isTrackInputMonitored: (trackId: string, inputId: string | null) =>
         harness.monitored.has(trackId) && harness.monitored.get(trackId) === inputId,
 }));
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    audioEngine: {
-        beginAudioPreviewIntent: () => ({
-            signal: new AbortController().signal,
-            isCurrent: () => true,
-            release: vi.fn(),
-        }),
-        setTransportInfo: vi.fn(),
-    },
+vi.mock('../../engineAccess/getAudioContext', () => ({
     getAudioContext: vi.fn(() => ({ currentTime: 1, sampleRate: 48000 })),
+}));
+vi.mock('../../scheduling/stopAllScheduled', () => ({
     stopAllScheduled: vi.fn(),
+}));
+vi.mock('../stopAudioRecording', () => ({
     stopAudioRecording: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('../../livePlayback/stopNativeLiveGraphSession', () => ({
     stopNativeLiveGraphSession: vi.fn(() => Promise.resolve({ outcome: 'declined', reason: 'no session' })),
 }));
 vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
