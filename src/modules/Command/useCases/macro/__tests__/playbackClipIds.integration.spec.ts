@@ -8,16 +8,6 @@ import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    executeAppAction,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-    startMacroRecording,
-    stopMacroRecording,
-} from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -31,7 +21,16 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { clearHandlerRegistry } from '../../../stores/handlerRegistry';
+import { macroStore } from '../../../stores/macroStore';
+import { setActionHistoryMetadataPort } from '../../actionHistoryMetadataPort';
+import { clearUndoHistory } from '../../clearUndoHistory';
+import { executeAppAction } from '../../executeAppAction';
+import { registerProductionCommandHandlers } from '../../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../../resetActionReplayAuthority';
 import { playMacro } from '../playback';
+import { startMacroRecording } from '../recording/startMacroRecording';
+import { stopMacroRecording } from '../recording/stopMacroRecording';
 
 beforeEach(() => {
     fillActionDispatchRegisteredPorts();
