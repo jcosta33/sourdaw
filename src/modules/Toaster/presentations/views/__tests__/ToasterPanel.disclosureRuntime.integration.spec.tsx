@@ -701,6 +701,9 @@ describe('Toaster sections keep the real performance connected', () => {
         'keeps a held lock across a scalar publication but drops it after %s',
         async (change) => {
             const disposeProject = await prepareMasterProject();
+            function verifyOpenHat(): void {
+                expect(effectiveEngine(selectedState().kit)).toBe(17);
+            }
             try {
                 if (change === 'hat-closes') {
                     const initial = structuredClone(selectedState().kit);
@@ -715,7 +718,7 @@ describe('Toaster sections keep the real performance connected', () => {
                             payload: { deviceId: DEVICE_ID, state: toToasterKitState(initial) },
                         });
                     });
-                    expect(effectiveEngine(selectedState().kit)).toBe(17);
+                    verifyOpenHat();
                 }
                 render(<ToasterPanel deviceId={DEVICE_ID} />);
                 view('Pattern');
@@ -763,16 +766,22 @@ describe('Toaster sections keep the real performance connected', () => {
                 }
                 expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(true);
                 const oldEngine = effectiveEngine(changedKit);
-                if (change === 'engine-change') {
+                function verifyEngineChange(): void {
                     expect(oldEngine).toBe(13);
                     changedPad.engineParams.engine_type = 14;
                     expect(effectiveEngine(changedKit)).not.toBe(oldEngine);
                     expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(true);
-                } else {
+                }
+                function verifyHatCloses(): void {
                     expect(oldEngine).toBe(17);
                     changedPad.engineParams.open = 0;
                     expect(effectiveEngine(changedKit)).toBe(oldEngine);
                     expect(getToasterPadCapabilities(changedKit, changedPad).hit).toBe(false);
+                }
+                if (change === 'engine-change') {
+                    verifyEngineChange();
+                } else {
+                    verifyHatCloses();
                 }
                 await act(async () => {
                     await commandUseCases.executeAppAction({
@@ -913,13 +922,14 @@ describe('Toaster sections keep the real performance connected', () => {
                 const reachedGate = await Promise.race([entered.promise.then(() => true), pending.then(() => false)]);
                 expect(reachedGate).toBe(true);
                 const visible = trackStore.value?.tracks[0]?.devices.find((item) => item.id === DEVICE_ID);
-                if (phase === 'post-commit') {
+                function verifyPublishedAtGate(): void {
                     expect(publishedChunk()).toEqual(after);
                     expect(visible?.deviceState).toEqual(after);
                     expect(selectedState().kit).toEqual(fromToasterKitState(after));
                     expect(selectedState().kit.name).toBe(preset.name);
                     expect(current.setPadParam).toHaveBeenCalledWith(14, projectedEngine.name, projectedEngine.value);
-                } else {
+                }
+                function verifyStagedAtGate(): void {
                     expect(publishedChunk()).toEqual(before);
                     expect(visible?.deviceState).toEqual(after);
                     expect(selectedState().kit).toEqual(oldKit);
@@ -927,6 +937,11 @@ describe('Toaster sections keep the real performance connected', () => {
                     expect(current.setPadParam).not.toHaveBeenCalled();
                     expect(other.setParam).not.toHaveBeenCalled();
                     expect(other.setPadParam).not.toHaveBeenCalled();
+                }
+                if (phase === 'post-commit') {
+                    verifyPublishedAtGate();
+                } else {
+                    verifyStagedAtGate();
                 }
                 expect(visible?.id).toBe(DEVICE_ID);
                 expect(resolveEligibleDeviceWriteTarget(DEVICE_ID)).toMatchObject({
@@ -960,10 +975,10 @@ describe('Toaster sections keep the real performance connected', () => {
                     await pending;
                 });
                 const outcome = await pending;
-                if (phase === 'rollback' || phase === 'validation-rollback') {
-                    if (phase === 'validation-rollback') {
-                        expect(refuseCandidate).toHaveBeenCalledOnce();
-                    }
+                function verifyRefusal(): void {
+                    expect(refuseCandidate).toHaveBeenCalledOnce();
+                }
+                function verifyRollback(): void {
                     expect(outcome).toMatchObject({ status: 'conflicted' });
                     expect(publishedChunk()).toEqual(before);
                     expect(
@@ -976,7 +991,8 @@ describe('Toaster sections keep the real performance connected', () => {
                     expect(other.setParam).not.toHaveBeenCalled();
                     expect(other.setPadParam).not.toHaveBeenCalled();
                     expect(held?.lock).toEqual(lock);
-                } else {
+                }
+                function verifyCommit(): void {
                     expect(outcome).toMatchObject({ status: 'committed' });
                     expect(publishedChunk()).toEqual(after);
                     expect(
@@ -986,10 +1002,24 @@ describe('Toaster sections keep the real performance connected', () => {
                     expect(selectedState().kit.name).toBe(preset.name);
                     expect(current.setPadParam).toHaveBeenCalledWith(14, projectedEngine.name, projectedEngine.value);
                     expect(activeNoteRepeatSessions.get(DEVICE_ID)).toBe(held);
+                }
+                function verifyRetainedLock(): void {
+                    expect(held?.lock).toEqual(lock);
+                }
+                function verifyClearedLock(): void {
+                    expect.soft(held?.lock).toBeUndefined();
+                }
+                if (phase === 'validation-rollback') {
+                    verifyRefusal();
+                }
+                if (phase === 'rollback' || phase === 'validation-rollback') {
+                    verifyRollback();
+                } else {
+                    verifyCommit();
                     if (phase === 'post-commit') {
-                        expect(held?.lock).toEqual(lock);
+                        verifyRetainedLock();
                     } else {
-                        expect.soft(held?.lock).toBeUndefined();
+                        verifyClearedLock();
                     }
                 }
                 current.noteOn.mockClear();
@@ -998,13 +1028,19 @@ describe('Toaster sections keep the real performance connected', () => {
                 act(() => {
                     vi.advanceTimersByTime(125);
                 });
-                if (phase === 'commit') {
+                function verifyOrdinaryTick(): void {
                     expect.soft(current.noteOn).toHaveBeenCalledExactlyOnceWith(0, 127);
                     expect.soft(current.scheduleHit).not.toHaveBeenCalled();
-                } else {
+                }
+                function verifyLockedTick(): void {
                     expect(current.scheduleHit).toHaveBeenCalledExactlyOnceWith(
                         expect.objectContaining({ pad: 0, velocity: 127, padParams: [lock] })
                     );
+                }
+                if (phase === 'commit') {
+                    verifyOrdinaryTick();
+                } else {
+                    verifyLockedTick();
                 }
                 fireEvent.mouseUp(pad);
             } finally {

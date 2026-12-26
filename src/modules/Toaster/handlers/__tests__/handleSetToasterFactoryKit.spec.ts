@@ -240,7 +240,7 @@ describe('factory kit held Repeat commit effects', () => {
             if (!previous) {
                 throw new Error('Expected held session');
             }
-            activeNoteRepeatSessions.set('device', { ...previous });
+            activeNoteRepeatSessions.set('device', { ...previous, nextTriggerTime: previous.nextTriggerTime + 1 });
         } else {
             lifetime = {};
         }

@@ -22,17 +22,32 @@ export function reconcileToasterRepeatLock(deviceId: string, previous: ToasterKi
     }
     const oldCaps = getToasterPadCapabilities(previous, oldPad);
     const newCaps = getToasterPadCapabilities(next, newPad);
-    const lostCapability =
-        (session.lock.name === 'tune' && oldCaps.tune && !newCaps.tune) ||
-        (session.lock.name === 'decay' && oldCaps.hit && !newCaps.hit);
-    const rangeChanged =
-        session.lock.name === 'decay' &&
-        oldVoice.fmHat &&
-        newVoice.fmHat &&
-        oldVoice.open !== undefined &&
-        newVoice.open !== undefined &&
-        oldVoice.open !== newVoice.open;
+    const lostCapability = hasLostCapability(session.lock.name, oldCaps, newCaps);
+    const rangeChanged = hasChangedDecayRange(session.lock.name, oldVoice, newVoice);
     if (oldVoice.id !== newVoice.id || lostCapability || rangeChanged) {
         clearToasterRepeatLock(deviceId);
     }
+}
+
+function hasLostCapability(
+    name: string,
+    previous: ReturnType<typeof getToasterPadCapabilities>,
+    next: ReturnType<typeof getToasterPadCapabilities>
+): boolean {
+    return (name === 'tune' && previous.tune && !next.tune) || (name === 'decay' && previous.hit && !next.hit);
+}
+
+function hasChangedDecayRange(
+    name: string,
+    previous: ReturnType<typeof resolveToasterPadVoice>,
+    next: ReturnType<typeof resolveToasterPadVoice>
+): boolean {
+    return (
+        name === 'decay' &&
+        previous.fmHat &&
+        next.fmHat &&
+        previous.open !== undefined &&
+        next.open !== undefined &&
+        previous.open !== next.open
+    );
 }

@@ -29,10 +29,7 @@ export function trigger16Level(
             lock = { name: 'tune', value: -24 + normalized * 48 };
             break;
         case 'decay': {
-            const kit = toasterStore.value?.[deviceId]?.kit;
-            const pad = kit?.pads[session.padIndex];
-            const range = kit && pad ? getToasterPadDecayRange(kit, pad) : { min: 0, max: 1 };
-            lock = { name: 'decay', value: range.min + normalized * (range.max - range.min) };
+            lock = { name: 'decay', value: resolveDecayLevel(deviceId, session.padIndex, normalized) };
             break;
         }
         case 'filter':
@@ -49,4 +46,11 @@ export function trigger16Level(
     } else {
         triggerToasterPad(deviceId, session.padIndex, velocity);
     }
+}
+
+function resolveDecayLevel(deviceId: string, padIndex: number, normalized: number): number {
+    const kit = toasterStore.value?.[deviceId]?.kit;
+    const pad = kit?.pads[padIndex];
+    const range = kit && pad ? getToasterPadDecayRange(kit, pad) : { min: 0, max: 1 };
+    return range.min + normalized * (range.max - range.min);
 }
