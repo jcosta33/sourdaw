@@ -40,8 +40,8 @@ import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { createDefaultToasterDeviceState } from '#/modules/Toaster/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { getProjectContext } from '../getProjectContext';

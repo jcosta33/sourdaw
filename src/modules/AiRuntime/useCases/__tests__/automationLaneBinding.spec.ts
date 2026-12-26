@@ -67,9 +67,9 @@ import {
     getPendingActionConfirmation,
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { beginConfirmedCommandExecution } from '../agentRequestOrchestration/beginConfirmedCommandExecution';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';

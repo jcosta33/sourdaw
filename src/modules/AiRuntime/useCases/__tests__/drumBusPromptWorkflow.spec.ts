@@ -66,7 +66,6 @@ import {
     type PendingAppActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
-import { getDrumRenderComparisonPromptScope } from '../workflowScopes/getDrumRenderComparisonPromptScope';
 import { confirmationAdmission } from '../agentRequestOrchestration/resolveConfirmationAdmission';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
@@ -76,6 +75,7 @@ import { getProjectContext } from '../getProjectContext';
 import * as inference from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
+import { getDrumRenderComparisonPromptScope } from '../workflowScopes/getDrumRenderComparisonPromptScope';
 
 import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import { advertisedAnswerSchema, readLocalPromptTool } from './answerWireFixture';

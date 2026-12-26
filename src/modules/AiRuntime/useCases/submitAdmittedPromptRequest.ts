@@ -19,7 +19,6 @@ import { describePlanningRejection } from '../transformers/describePlanningRejec
 import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
-import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import {
     AGENT_RUN_CANCELLATION_PERSISTENCE_WARNING,
@@ -46,6 +45,7 @@ import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
+import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 
 export type PromptRequestSource = 'prompt-bar' | 'preset';
 

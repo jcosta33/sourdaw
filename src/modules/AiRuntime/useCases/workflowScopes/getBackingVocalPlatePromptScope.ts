@@ -127,6 +127,75 @@ function getPlateRenderTailSeconds(plateDeviceType: string): number | null {
     return Number.isFinite(estimate.seconds) && estimate.seconds > 0 ? estimate.seconds : null;
 }
 
+function buildBackingVocalPlateCapability(input: {
+    baseRevision: string;
+    backingVocals: ProjectContextTrack[];
+    chorusSections: NonNullable<ProjectContext['sections']>;
+    protectedObjects: Array<{ id: string; name: string }>;
+    removableReverbs: Array<{ track: ProjectContextTrack; device: ProjectContextTrack['devices'][number] }>;
+    plateDeviceType: string;
+    automationLengthBeats: number;
+    renderTailSeconds: number;
+}): BackingVocalPlateCapability {
+    const sectionIds = input.chorusSections.map((section) => section.id);
+    const trackIds = input.backingVocals.map((track) => track.id);
+    const orderedToolPlan: BackingVocalPlateCapability['orderedToolPlan'] = [
+        ...input.removableReverbs.map(({ device }) => ({ name: 'removeDevice', arguments: { deviceId: device.id } })),
+        { name: 'createBus', arguments: { name: BUS_NAME, binding: BUS_BINDING } },
+        { name: 'addDevice', arguments: { trackId: `$${BUS_BINDING}`, deviceType: FILTER_DEVICE_TYPE } },
+        { name: 'addDevice', arguments: { trackId: `$${BUS_BINDING}`, deviceType: input.plateDeviceType } },
+        ...trackIds.map((trackId) => ({
+            name: 'addSend',
+            arguments: { trackId, busId: `$${BUS_BINDING}`, level: SEND_LEVEL, preFader: false },
+        })),
+        ...trackIds.flatMap((trackId) =>
+            input.chorusSections.map((section) => ({
+                name: 'automateParameterRange',
+                arguments: {
+                    trackId,
+                    parameterId: `send:$${BUS_BINDING}`,
+                    range: { startBeat: section.endBeat - input.automationLengthBeats, endBeat: section.endBeat },
+                    valueDb: AUTOMATION_TARGET_LEVEL_DB,
+                    rampIn: input.automationLengthBeats,
+                },
+            }))
+        ),
+        { name: 'renderProjectSections', arguments: { sectionIds } },
+    ];
+    return {
+        schemaVersion: 1,
+        baseRevision: input.baseRevision,
+        backingVocals: input.backingVocals.map((track) => ({
+            trackId: track.id,
+            trackName: track.name,
+            removableReverbDeviceIds: track.devices.filter(isReverbDevice).map((device) => device.id),
+        })),
+        protectedObjects: input.protectedObjects,
+        chorusSections: input.chorusSections.map((section) => ({
+            sectionId: section.id,
+            sectionName: section.name,
+            startBeat: section.startBeat,
+            endBeat: section.endBeat,
+            automationStartBeat: section.endBeat - input.automationLengthBeats,
+        })),
+        fixedValues: {
+            busName: BUS_NAME,
+            filterDeviceType: FILTER_DEVICE_TYPE,
+            filterType: 1,
+            highPassHz: 250,
+            plateDeviceType: input.plateDeviceType,
+            sendLevelDb: SEND_LEVEL_DB,
+            sendLevel: SEND_LEVEL,
+            sendPreFader: false,
+            automationTailBars: AUTOMATION_TAIL_BARS,
+            automationTargetLevelDb: AUTOMATION_TARGET_LEVEL_DB,
+            renderSampleRate: RENDER_SAMPLE_RATE,
+            renderTailSeconds: input.renderTailSeconds,
+        },
+        orderedToolPlan,
+    };
+}
+
 export function getBackingVocalPlatePromptScope(
     context: ProjectContext,
     baseRevision = 'unbound'
@@ -168,8 +237,7 @@ export function getBackingVocalPlatePromptScope(
     }
 
     const [numerator, denominator] = context.timeSignature;
-    const beatsPerBar = numerator * (4 / denominator);
-    const automationLengthBeats = beatsPerBar * AUTOMATION_TAIL_BARS;
+    const automationLengthBeats = numerator * (4 / denominator) * AUTOMATION_TAIL_BARS;
     if (!Number.isFinite(automationLengthBeats) || automationLengthBeats <= 0) {
         return { status: 'invalid', reason: 'EX-01 requires one finite positive project time signature' };
     }
@@ -216,77 +284,15 @@ export function getBackingVocalPlatePromptScope(
         };
     }
     const protectedObjects = getProtectedObjects(context, backingVocals);
-    const sectionIds = chorusSections.map((section) => section.id);
-    const trackIds = backingVocals.map((track) => track.id);
-    const orderedToolPlan: BackingVocalPlateCapability['orderedToolPlan'] = [
-        ...removableReverbs.map(({ device }) => ({
-            name: 'removeDevice',
-            arguments: { deviceId: device.id },
-        })),
-        { name: 'createBus', arguments: { name: BUS_NAME, binding: BUS_BINDING } },
-        {
-            name: 'addDevice',
-            arguments: {
-                trackId: `$${BUS_BINDING}`,
-                deviceType: FILTER_DEVICE_TYPE,
-            },
-        },
-        {
-            name: 'addDevice',
-            arguments: {
-                trackId: `$${BUS_BINDING}`,
-                deviceType: plateDeviceType,
-            },
-        },
-        ...trackIds.map((trackId) => ({
-            name: 'addSend',
-            arguments: { trackId, busId: `$${BUS_BINDING}`, level: SEND_LEVEL, preFader: false },
-        })),
-        ...trackIds.flatMap((trackId) =>
-            chorusSections.map((section) => ({
-                name: 'automateParameterRange',
-                arguments: {
-                    trackId,
-                    parameterId: `send:$${BUS_BINDING}`,
-                    range: { startBeat: section.endBeat - automationLengthBeats, endBeat: section.endBeat },
-                    valueDb: AUTOMATION_TARGET_LEVEL_DB,
-                    rampIn: automationLengthBeats,
-                },
-            }))
-        ),
-        { name: 'renderProjectSections', arguments: { sectionIds } },
-    ];
-    const capability: BackingVocalPlateCapability = {
-        schemaVersion: 1,
+    const capability = buildBackingVocalPlateCapability({
         baseRevision,
-        backingVocals: backingVocals.map((track) => ({
-            trackId: track.id,
-            trackName: track.name,
-            removableReverbDeviceIds: track.devices.filter(isReverbDevice).map((device) => device.id),
-        })),
+        backingVocals,
+        chorusSections,
         protectedObjects,
-        chorusSections: chorusSections.map((section) => ({
-            sectionId: section.id,
-            sectionName: section.name,
-            startBeat: section.startBeat,
-            endBeat: section.endBeat,
-            automationStartBeat: section.endBeat - automationLengthBeats,
-        })),
-        fixedValues: {
-            busName: BUS_NAME,
-            filterDeviceType: FILTER_DEVICE_TYPE,
-            filterType: 1,
-            highPassHz: 250,
-            plateDeviceType,
-            sendLevelDb: SEND_LEVEL_DB,
-            sendLevel: SEND_LEVEL,
-            sendPreFader: false,
-            automationTailBars: AUTOMATION_TAIL_BARS,
-            automationTargetLevelDb: AUTOMATION_TARGET_LEVEL_DB,
-            renderSampleRate: RENDER_SAMPLE_RATE,
-            renderTailSeconds,
-        },
-        orderedToolPlan,
-    };
+        removableReverbs,
+        plateDeviceType,
+        automationLengthBeats,
+        renderTailSeconds,
+    });
     return { status: 'request', capability, backingVocals, chorusSections, protectedObjects };
 }

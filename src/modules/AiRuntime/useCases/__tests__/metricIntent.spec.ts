@@ -16,7 +16,6 @@ import {
 import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
 import { admitWorkflowMetricIntake } from '../admitWorkflowMetricIntake';
-import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 import { APPLICATION_OWNED_TOOL_LOOP_LIMITS, runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { buildAgentContext } from '../buildAgentContext';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
@@ -42,6 +41,7 @@ import { projectPlanningProviderToolSchemas } from '../projectPlanningProviderTo
 import { projectWorkflowMetricToolSchemas } from '../projectWorkflowMetricToolSchemas';
 import * as perceptualTermReader from '../readFirstPerceptualTerm';
 import { readUnaccountedQualityWord } from '../readUnaccountedQualityWord';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 
 import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
 import { readMetricPublication } from './metricGoalWorkflowFixture';

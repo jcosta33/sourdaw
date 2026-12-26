@@ -29,6 +29,91 @@ function findSection(context: ProjectContext, ordinal: 'one' | 'two'): ProjectCo
     return matches.length === 1 ? matches[0]! : null;
 }
 
+function collectTrackArticulationPair(input: {
+    track: ProjectContext['tracks'][number];
+    sourceSection: ProjectContextSection;
+    targetSection: ProjectContextSection;
+}):
+    | { status: 'invalid'; reason: string }
+    | { status: 'skip'; protectedClipIds: string[] }
+    | { status: 'pair'; pair: ArticulationTransferClipPair } {
+    const { track, sourceSection, targetSection } = input;
+    const sourceClips = track.clips.filter(
+        (clip) => clip.startBeat >= sourceSection.startBeat && clip.endBeat <= sourceSection.endBeat
+    );
+    const targetClips = track.clips.filter(
+        (clip) => clip.startBeat >= targetSection.startBeat && clip.endBeat <= targetSection.endBeat
+    );
+    if (sourceClips.length === 0 && targetClips.length === 0) {
+        return { status: 'skip', protectedClipIds: track.clips.map((clip) => clip.id) };
+    }
+    if (track.kind !== 'midi') {
+        return {
+            status: 'skip',
+            protectedClipIds: [...sourceClips.map((clip) => clip.id), ...targetClips.map((clip) => clip.id)],
+        };
+    }
+    if (sourceClips.length !== 1 || targetClips.length !== 1) {
+        return { status: 'invalid', reason: `MF-03 chorus clip pairing is ambiguous on track ${track.id}` };
+    }
+    const sourceClip = sourceClips[0]!;
+    const targetClip = targetClips[0]!;
+    if (
+        sourceClip.startBeat - sourceSection.startBeat !== targetClip.startBeat - targetSection.startBeat ||
+        sourceClip.endBeat - sourceClip.startBeat !== targetClip.endBeat - targetClip.startBeat
+    ) {
+        return { status: 'invalid', reason: `MF-03 chorus clip timing topology differs on track ${track.id}` };
+    }
+    if (sourceClip.type !== 'midi' || targetClip.type !== 'midi') {
+        return { status: 'invalid', reason: `MF-03 requires MIDI chorus clips on track ${track.id}` };
+    }
+    if (track.frozen === true || sourceClip.locked === true || targetClip.locked === true) {
+        return { status: 'invalid', reason: `MF-03 chorus pair is frozen or locked on track ${track.id}` };
+    }
+    const articulationDevices = track.devices.filter(
+        (device) =>
+            !device.bypassed && articulationIdResolvers.read('getArticulationTransferPromptScope', device.type) !== null
+    );
+    if (track.devices.length !== 1 || articulationDevices.length !== 1) {
+        return { status: 'invalid', reason: `MF-03 per-note articulation is unsupported on track ${track.id}` };
+    }
+    const articulationDevice = articulationDevices[0]!;
+    const notePairs = projectMidiArticulationTransfer({
+        sourceNotes: getNotesForClip(sourceClip.id),
+        targetNotes: getNotesForClip(targetClip.id),
+    });
+    if (!notePairs) {
+        return { status: 'invalid', reason: `MF-03 note pairing is incomplete or ambiguous on track ${track.id}` };
+    }
+    if (
+        notePairs.some(
+            (pair) =>
+                pair.sourceArticulation !== null &&
+                resolveMidiNoteArticulationId({
+                    deviceType: articulationDevice.type,
+                    articulation: pair.sourceArticulation,
+                }) === null
+        )
+    ) {
+        return { status: 'invalid', reason: `MF-03 source articulation is unsupported on track ${track.id}` };
+    }
+    if (notePairs.every((pair) => pair.sourceArticulation === pair.currentTargetArticulation)) {
+        return { status: 'skip', protectedClipIds: [] };
+    }
+    return {
+        status: 'pair',
+        pair: {
+            trackId: track.id,
+            trackName: track.name,
+            sourceClipId: sourceClip.id,
+            sourceClipName: sourceClip.name,
+            targetClipId: targetClip.id,
+            targetClipName: targetClip.name,
+            notePairs,
+        },
+    };
+}
+
 export function getArticulationTransferPromptScope(
     context: ProjectContext,
     projectRevision?: string
@@ -45,83 +130,15 @@ export function getArticulationTransferPromptScope(
     const clipPairs: ArticulationTransferClipPair[] = [];
     const protectedClipIds: string[] = [];
     for (const track of context.tracks) {
-        const sourceClips = track.clips.filter(
-            (clip) => clip.startBeat >= sourceSection.startBeat && clip.endBeat <= sourceSection.endBeat
-        );
-        const targetClips = track.clips.filter(
-            (clip) => clip.startBeat >= targetSection.startBeat && clip.endBeat <= targetSection.endBeat
-        );
-        if (sourceClips.length === 0 && targetClips.length === 0) {
-            protectedClipIds.push(...track.clips.map((clip) => clip.id));
-            continue;
+        const result = collectTrackArticulationPair({ track, sourceSection, targetSection });
+        if (result.status === 'invalid') {
+            return result;
         }
-        if (track.kind !== 'midi') {
-            protectedClipIds.push(...sourceClips.map((clip) => clip.id), ...targetClips.map((clip) => clip.id));
-            continue;
+        if (result.status === 'skip') {
+            protectedClipIds.push(...result.protectedClipIds);
+        } else {
+            clipPairs.push(result.pair);
         }
-        if (sourceClips.length !== 1 || targetClips.length !== 1) {
-            return { status: 'invalid', reason: `MF-03 chorus clip pairing is ambiguous on track ${track.id}` };
-        }
-        const sourceClip = sourceClips[0]!;
-        const targetClip = targetClips[0]!;
-        if (
-            sourceClip.startBeat - sourceSection.startBeat !== targetClip.startBeat - targetSection.startBeat ||
-            sourceClip.endBeat - sourceClip.startBeat !== targetClip.endBeat - targetClip.startBeat
-        ) {
-            return { status: 'invalid', reason: `MF-03 chorus clip timing topology differs on track ${track.id}` };
-        }
-        if (sourceClip.type !== 'midi' || targetClip.type !== 'midi') {
-            return { status: 'invalid', reason: `MF-03 requires MIDI chorus clips on track ${track.id}` };
-        }
-        if (track.frozen === true || sourceClip.locked === true || targetClip.locked === true) {
-            return { status: 'invalid', reason: `MF-03 chorus pair is frozen or locked on track ${track.id}` };
-        }
-        const articulationDevices = track.devices.filter(
-            (device) =>
-                !device.bypassed &&
-                articulationIdResolvers.read('getArticulationTransferPromptScope', device.type) !== null
-        );
-        if (track.devices.length !== 1 || articulationDevices.length !== 1) {
-            return {
-                status: 'invalid',
-                reason: `MF-03 per-note articulation is unsupported on track ${track.id}`,
-            };
-        }
-        const articulationDevice = articulationDevices[0]!;
-        const notePairs = projectMidiArticulationTransfer({
-            sourceNotes: getNotesForClip(sourceClip.id),
-            targetNotes: getNotesForClip(targetClip.id),
-        });
-        if (!notePairs) {
-            return { status: 'invalid', reason: `MF-03 note pairing is incomplete or ambiguous on track ${track.id}` };
-        }
-        if (
-            notePairs.some(
-                (pair) =>
-                    pair.sourceArticulation !== null &&
-                    resolveMidiNoteArticulationId({
-                        deviceType: articulationDevice.type,
-                        articulation: pair.sourceArticulation,
-                    }) === null
-            )
-        ) {
-            return {
-                status: 'invalid',
-                reason: `MF-03 source articulation is unsupported on track ${track.id}`,
-            };
-        }
-        if (notePairs.every((pair) => pair.sourceArticulation === pair.currentTargetArticulation)) {
-            continue;
-        }
-        clipPairs.push({
-            trackId: track.id,
-            trackName: track.name,
-            sourceClipId: sourceClip.id,
-            sourceClipName: sourceClip.name,
-            targetClipId: targetClip.id,
-            targetClipName: targetClip.name,
-            notePairs,
-        });
     }
     if (clipPairs.length === 0) {
         return { status: 'invalid', reason: 'MF-03 found no chorus articulation differences to transfer' };

@@ -1,5 +1,4 @@
 import { type ProjectContext, type ProjectContextDevice, type ProjectContextTrack } from '../models/ProjectContext';
-
 import { normalizePromptText } from '../transformers/normalizePromptText';
 
 /** The keys of an object whose value is an array, optional ones included. */

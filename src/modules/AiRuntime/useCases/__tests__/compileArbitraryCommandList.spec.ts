@@ -15,8 +15,8 @@ import {
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { SEMANTIC_COMMAND_LIST_MAX_CREATIONS } from '../../models/SemanticCommandList';
-import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';

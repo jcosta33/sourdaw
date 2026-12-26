@@ -16,11 +16,11 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { admitWorkflowMetricIntake } from '../admitWorkflowMetricIntake';
-import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 import { getProjectContext } from '../getProjectContext';
 import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
 import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 import { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 
 import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectSaveFixture';
 

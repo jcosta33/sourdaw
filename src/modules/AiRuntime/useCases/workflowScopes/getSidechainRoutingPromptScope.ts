@@ -46,6 +46,38 @@ function addProtection(
     }
 }
 
+function buildSidechainCapability(input: {
+    projectRevision: string;
+    source: ProjectContextTrack;
+    targets: SidechainRoutingTarget[];
+    protectedTargets: SidechainRoutingProtectedTarget[];
+    routes: Array<{ sourceTrackId: string; targetTrackId: string; targetDeviceId: string }>;
+}): SidechainRoutingCapability {
+    return {
+        schemaVersion: 1,
+        baseRevision: input.projectRevision,
+        actionType: 'addSidechainRoute',
+        source: {
+            trackId: input.source.id,
+            trackName: input.source.name,
+            role: 'kick',
+            roleEvidence: `canonical-name:${normalizeText(input.source.name)}`,
+        },
+        targets: input.targets,
+        protectedTargets: input.protectedTargets,
+        allowedAction: {
+            type: 'addSidechainRoute',
+            exactRoutes: input.routes,
+            requiredPayloadKeys: ['sourceTrackId', 'targetTrackId', 'targetDeviceId'],
+        },
+        constraints: {
+            requireCompleteExactTargetSet: true,
+            requireFreshConfirmation: true,
+            preserveProtectedTargets: true,
+        },
+    };
+}
+
 export function getSidechainRoutingPromptScope(
     context: ProjectContext,
     projectRevision?: string
@@ -126,30 +158,8 @@ export function getSidechainRoutingPromptScope(
         targetTrackId: target.trackId,
         targetDeviceId: target.deviceId,
     }));
-    const capability: SidechainRoutingCapability | undefined = projectRevision
-        ? {
-              schemaVersion: 1,
-              baseRevision: projectRevision,
-              actionType: 'addSidechainRoute',
-              source: {
-                  trackId: source.id,
-                  trackName: source.name,
-                  role: 'kick',
-                  roleEvidence: `canonical-name:${normalizeText(source.name)}`,
-              },
-              targets,
-              protectedTargets,
-              allowedAction: {
-                  type: 'addSidechainRoute',
-                  exactRoutes: routes,
-                  requiredPayloadKeys: ['sourceTrackId', 'targetTrackId', 'targetDeviceId'],
-              },
-              constraints: {
-                  requireCompleteExactTargetSet: true,
-                  requireFreshConfirmation: true,
-                  preserveProtectedTargets: true,
-              },
-          }
+    const capability = projectRevision
+        ? buildSidechainCapability({ projectRevision, source, targets, protectedTargets, routes })
         : undefined;
     return { status: 'request', sourceTrackId: source.id, routes, protectedTargets, capability };
 }

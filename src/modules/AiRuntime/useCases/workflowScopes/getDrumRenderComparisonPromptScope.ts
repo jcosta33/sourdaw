@@ -52,6 +52,87 @@ function classifyRenderTrack(track: ProjectContextTrack): RenderTrackRole {
     return role ? { classification: 'drum', role } : { classification: 'non-drum' };
 }
 
+function buildDrumRenderComparisonCapability(input: {
+    baseRevision: string;
+    closeDrums: DrumRenderComparisonCapability['closeDrums'];
+    protectedObjects: Array<{ id: string; name: string }>;
+    room: ProjectContextTrack;
+    sections: NonNullable<ProjectContext['sections']>;
+}): DrumRenderComparisonCapability {
+    const orderedToolPlan: DrumRenderComparisonCapability['orderedToolPlan'] = [
+        { name: 'createBus', arguments: { name: DRUM_BUS_NAME, binding: DRUM_BUS_BINDING } },
+        ...input.closeDrums.map((track) => ({
+            name: 'setTrackOutput',
+            arguments: { trackId: track.trackId, outputId: `$${DRUM_BUS_BINDING}` },
+        })),
+        { name: 'createBus', arguments: { name: PARALLEL_BUS_NAME, binding: PARALLEL_BUS_BINDING } },
+        { name: 'addDevice', arguments: { trackId: `$${PARALLEL_BUS_BINDING}`, deviceType: COMPRESSOR_DEVICE_TYPE } },
+        {
+            name: 'addSend',
+            arguments: {
+                trackId: `$${DRUM_BUS_BINDING}`,
+                busId: `$${PARALLEL_BUS_BINDING}`,
+                level: SEND_LEVEL,
+                preFader: false,
+            },
+        },
+        { name: 'setTrackGain', arguments: { trackId: `$${PARALLEL_BUS_BINDING}`, gain: PARALLEL_GAIN } },
+        { name: 'renderProjectSections', arguments: { sectionIds: input.sections.map((section) => section.id) } },
+    ];
+    return {
+        schemaVersion: 1,
+        baseRevision: input.baseRevision,
+        closeDrums: input.closeDrums,
+        protectedObjects: input.protectedObjects,
+        room: { trackId: input.room.id, trackName: input.room.name, currentOutputId: 'master' },
+        renderSections: input.sections.map((section) => ({
+            sectionId: section.id,
+            sectionName: section.name,
+            startBeat: section.startBeat,
+            endBeat: section.endBeat,
+        })),
+        fixedValues: {
+            drumBusName: DRUM_BUS_NAME,
+            drumBusBinding: DRUM_BUS_BINDING,
+            parallelBusName: PARALLEL_BUS_NAME,
+            parallelBusBinding: PARALLEL_BUS_BINDING,
+            compressorDeviceType: COMPRESSOR_DEVICE_TYPE,
+            compressorAutoMakeup: 1,
+            sendLevelDb: SEND_LEVEL_DB,
+            sendLevel: SEND_LEVEL,
+            sendPreFader: false,
+            parallelGainDb: PARALLEL_GAIN_DB,
+            parallelGain: PARALLEL_GAIN,
+            renderSampleRate: 44_100,
+            renderTailSeconds: 0,
+        },
+        orderedToolPlan,
+    };
+}
+
+function resolveCloseDrumTargets(
+    targetByRole: ReadonlyMap<DrumRoutingRole, ProjectContextTrack[]>
+): { status: 'invalid'; reason: string } | { status: 'ok'; closeDrums: DrumRenderComparisonCapability['closeDrums'] } {
+    const closeDrums: DrumRenderComparisonCapability['closeDrums'] = [];
+    for (const role of TARGET_ROLES) {
+        const roleTracks = targetByRole.get(role) ?? [];
+        const track = roleTracks.length === 1 ? roleTracks[0] : undefined;
+        if (!track) {
+            return { status: 'invalid', reason: `EX-11 requires exactly one ${role} target` };
+        }
+        if (track.frozen === true || isLocked(track) || typeof track.outputId !== 'string') {
+            return { status: 'invalid', reason: `EX-11 drum target is unavailable or protected: ${track.id}` };
+        }
+        closeDrums.push({
+            trackId: track.id,
+            trackName: track.name,
+            role,
+            currentOutputId: track.outputId,
+        });
+    }
+    return { status: 'ok', closeDrums };
+}
+
 export function getDrumRenderComparisonPromptScope(
     context: ProjectContext,
     baseRevision = 'unbound'
@@ -90,25 +171,9 @@ export function getDrumRenderComparisonPromptScope(
         targetByRole.set(projection.role, roleTracks);
     }
 
-    const closeDrums: DrumRenderComparisonCapability['closeDrums'] = [];
-    for (const role of TARGET_ROLES) {
-        const roleTracks = targetByRole.get(role) ?? [];
-        if (roleTracks.length !== 1) {
-            return { status: 'invalid', reason: `EX-11 requires exactly one ${role} target` };
-        }
-        const track = roleTracks[0];
-        if (!track) {
-            return { status: 'invalid', reason: `EX-11 requires exactly one ${role} target` };
-        }
-        if (track.frozen === true || isLocked(track) || typeof track.outputId !== 'string') {
-            return { status: 'invalid', reason: `EX-11 drum target is unavailable or protected: ${track.id}` };
-        }
-        closeDrums.push({
-            trackId: track.id,
-            trackName: track.name,
-            role,
-            currentOutputId: track.outputId,
-        });
+    const closeDrumsResult = resolveCloseDrumTargets(targetByRole);
+    if (closeDrumsResult.status === 'invalid') {
+        return closeDrumsResult;
     }
     if (roomTracks.length !== 1 || roomTracks[0]?.outputId !== 'master') {
         return { status: 'invalid', reason: 'EX-11 requires exactly one Drum Room routed directly to Master' };
@@ -133,60 +198,12 @@ export function getDrumRenderComparisonPromptScope(
         return { status: 'invalid', reason: 'EX-11 render sections require finite positive ranges' };
     }
 
-    const orderedToolPlan: DrumRenderComparisonCapability['orderedToolPlan'] = [
-        { name: 'createBus', arguments: { name: DRUM_BUS_NAME, binding: DRUM_BUS_BINDING } },
-        ...closeDrums.map((track) => ({
-            name: 'setTrackOutput',
-            arguments: { trackId: track.trackId, outputId: `$${DRUM_BUS_BINDING}` },
-        })),
-        { name: 'createBus', arguments: { name: PARALLEL_BUS_NAME, binding: PARALLEL_BUS_BINDING } },
-        {
-            name: 'addDevice',
-            arguments: { trackId: `$${PARALLEL_BUS_BINDING}`, deviceType: COMPRESSOR_DEVICE_TYPE },
-        },
-        {
-            name: 'addSend',
-            arguments: {
-                trackId: `$${DRUM_BUS_BINDING}`,
-                busId: `$${PARALLEL_BUS_BINDING}`,
-                level: SEND_LEVEL,
-                preFader: false,
-            },
-        },
-        {
-            name: 'setTrackGain',
-            arguments: { trackId: `$${PARALLEL_BUS_BINDING}`, gain: PARALLEL_GAIN },
-        },
-        { name: 'renderProjectSections', arguments: { sectionIds: sections.map((section) => section.id) } },
-    ];
-    const capability: DrumRenderComparisonCapability = {
-        schemaVersion: 1,
+    const capability = buildDrumRenderComparisonCapability({
         baseRevision,
-        closeDrums,
+        closeDrums: closeDrumsResult.closeDrums,
         protectedObjects,
-        room: { trackId: room.id, trackName: room.name, currentOutputId: 'master' },
-        renderSections: sections.map((section) => ({
-            sectionId: section.id,
-            sectionName: section.name,
-            startBeat: section.startBeat,
-            endBeat: section.endBeat,
-        })),
-        fixedValues: {
-            drumBusName: DRUM_BUS_NAME,
-            drumBusBinding: DRUM_BUS_BINDING,
-            parallelBusName: PARALLEL_BUS_NAME,
-            parallelBusBinding: PARALLEL_BUS_BINDING,
-            compressorDeviceType: COMPRESSOR_DEVICE_TYPE,
-            compressorAutoMakeup: 1,
-            sendLevelDb: SEND_LEVEL_DB,
-            sendLevel: SEND_LEVEL,
-            sendPreFader: false,
-            parallelGainDb: PARALLEL_GAIN_DB,
-            parallelGain: PARALLEL_GAIN,
-            renderSampleRate: 44_100,
-            renderTailSeconds: 0,
-        },
-        orderedToolPlan,
-    };
+        room,
+        sections,
+    });
     return { status: 'request', capability, protectedObjects };
 }

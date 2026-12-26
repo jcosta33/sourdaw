@@ -74,36 +74,22 @@ function isDistortionDevice(device: ProjectContextTrack['devices'][number]): boo
     return /(?:^|[ -])distortion(?:[ -]|$)/u.test(normalizeText(`${device.type} ${device.name ?? ''}`));
 }
 
-export function getBassProcessingCopyPromptScope(
-    context: ProjectContext,
-    baseRevision = 'unbound'
-): BassProcessingCopyPromptScope {
-    const sourceSection = findUniqueSection(context, 'Chorus One');
-    const targetSection = findUniqueSection(context, 'Chorus Two');
-    if (!sourceSection || !targetSection) {
-        return { status: 'invalid', reason: 'EX-03 requires unique Chorus One and Chorus Two sections' };
-    }
-    const sourceDuration = sourceSection.endBeat - sourceSection.startBeat;
-    const targetDuration = targetSection.endBeat - targetSection.startBeat;
-    if (sourceDuration <= 0 || targetDuration !== sourceDuration) {
-        return { status: 'invalid', reason: 'EX-03 requires equal positive source and target section durations' };
-    }
-
-    const bassTracks = context.tracks.filter(isBassTrack);
-    if (bassTracks.length === 0) {
-        return { status: 'invalid', reason: 'EX-03 requires at least one unambiguous bass track' };
-    }
-    if (bassTracks.some((track) => track.frozen === true)) {
-        return { status: 'invalid', reason: 'EX-03 bass targets must be unfrozen' };
-    }
-    const bassTrackIds = new Set(bassTracks.map((track) => track.id));
+function collectBassProcessingEntries(input: {
+    context: ProjectContext;
+    bassTrackIds: ReadonlySet<string>;
+    sourceSection: ProjectContextSection;
+    targetSection: ProjectContextSection;
+}):
+    | { status: 'invalid'; reason: string }
+    | { status: 'ok'; entries: BassProcessingCopyPlanEntry[]; protectedLayers: Array<{ id: string; name: string }> } {
+    const { context, bassTrackIds, sourceSection, targetSection } = input;
     const sourceBounds = { startBeat: sourceSection.startBeat, endBeat: sourceSection.endBeat };
     const targetBounds = { startBeat: targetSection.startBeat, endBeat: targetSection.endBeat };
     const delta = targetSection.startBeat - sourceSection.startBeat;
     const entries: BassProcessingCopyPlanEntry[] = [];
     const protectedLayers: Array<{ id: string; name: string }> = [];
-
     const tracksById = new Map(context.tracks.map((track) => [track.id, track]));
+
     for (const layer of context.adjustmentLayers ?? []) {
         const sourceRegions = layer.regions.filter((region) => regionsOverlap(region, sourceBounds));
         const touchesSections =
@@ -154,6 +140,82 @@ export function getBassProcessingCopyPromptScope(
             entries.push({ layer, sourceRegion, targetRegion });
         }
     }
+    return { status: 'ok', entries, protectedLayers };
+}
+
+function buildBassProcessingCapability(input: {
+    baseRevision: string;
+    sourceSection: ProjectContextSection;
+    targetSection: ProjectContextSection;
+    bassTracks: ProjectContextTrack[];
+    entries: BassProcessingCopyPlanEntry[];
+    protectedAutomationLanes: NonNullable<ProjectContext['automationLanes']>;
+    protectedObjects: Array<{ id: string; name: string }>;
+}): BassProcessingCopyCapability {
+    return {
+        schemaVersion: 1,
+        baseRevision: input.baseRevision,
+        actionType: 'addAdjustmentRegion',
+        sourceSection: toSectionSummary(input.sourceSection),
+        targetSection: toSectionSummary(input.targetSection),
+        bassTracks: input.bassTracks.map((track) => ({ id: track.id, name: track.name })),
+        sourceProcessing: input.entries.map((entry) => ({
+            layerId: entry.layer.id,
+            layerName: entry.layer.name,
+            effectType: entry.layer.effectType,
+            affectedTrackIds: [...entry.layer.affectedTrackIds],
+            enabled: entry.layer.enabled,
+            mix: entry.layer.mix,
+            parameters: entry.layer.parameters.map(({ name, value, unit }) => ({ name, value, unit })),
+            sourceRegion: { ...entry.sourceRegion },
+            targetRegion: { ...entry.targetRegion },
+        })),
+        exactPlan: input.entries.map((entry) => ({ layerId: entry.layer.id, ...entry.targetRegion })),
+        protectedAutomationLanes: input.protectedAutomationLanes.map((lane) => ({
+            id: lane.id,
+            trackId: lane.trackId,
+            parameterId: lane.parameterId,
+            name: lane.name,
+            enabled: lane.enabled,
+            points: lane.points.map((point) => ({ ...point })),
+        })),
+        protectedObjectIds: input.protectedObjects.map((object) => object.id),
+        constraints: {
+            preserveSourceProcessing: true,
+            preserveTargetDistortionAutomation: true,
+            requireFreshConfirmation: true,
+        },
+    };
+}
+
+export function getBassProcessingCopyPromptScope(
+    context: ProjectContext,
+    baseRevision = 'unbound'
+): BassProcessingCopyPromptScope {
+    const sourceSection = findUniqueSection(context, 'Chorus One');
+    const targetSection = findUniqueSection(context, 'Chorus Two');
+    if (!sourceSection || !targetSection) {
+        return { status: 'invalid', reason: 'EX-03 requires unique Chorus One and Chorus Two sections' };
+    }
+    const sourceDuration = sourceSection.endBeat - sourceSection.startBeat;
+    const targetDuration = targetSection.endBeat - targetSection.startBeat;
+    if (sourceDuration <= 0 || targetDuration !== sourceDuration) {
+        return { status: 'invalid', reason: 'EX-03 requires equal positive source and target section durations' };
+    }
+
+    const bassTracks = context.tracks.filter(isBassTrack);
+    if (bassTracks.length === 0) {
+        return { status: 'invalid', reason: 'EX-03 requires at least one unambiguous bass track' };
+    }
+    if (bassTracks.some((track) => track.frozen === true)) {
+        return { status: 'invalid', reason: 'EX-03 bass targets must be unfrozen' };
+    }
+    const bassTrackIds = new Set(bassTracks.map((track) => track.id));
+    const collected = collectBassProcessingEntries({ context, bassTrackIds, sourceSection, targetSection });
+    if (collected.status === 'invalid') {
+        return collected;
+    }
+    const { entries, protectedLayers } = collected;
     if (entries.length === 0) {
         return { status: 'invalid', reason: 'EX-03 found no section-bounded bass processing to copy' };
     }
@@ -190,45 +252,15 @@ export function getBassProcessingCopyPromptScope(
                 .join(', ')}`,
         })),
     ];
-    const exactPlan = entries.map((entry) => ({
-        layerId: entry.layer.id,
-        ...entry.targetRegion,
-    }));
-    const capability: BassProcessingCopyCapability = {
-        schemaVersion: 1,
+    const capability = buildBassProcessingCapability({
         baseRevision,
-        actionType: 'addAdjustmentRegion',
-        sourceSection: toSectionSummary(sourceSection),
-        targetSection: toSectionSummary(targetSection),
-        bassTracks: bassTracks.map((track) => ({ id: track.id, name: track.name })),
-        sourceProcessing: entries.map((entry) => ({
-            layerId: entry.layer.id,
-            layerName: entry.layer.name,
-            effectType: entry.layer.effectType,
-            affectedTrackIds: [...entry.layer.affectedTrackIds],
-            enabled: entry.layer.enabled,
-            mix: entry.layer.mix,
-            parameters: entry.layer.parameters.map(({ name, value, unit }) => ({ name, value, unit })),
-            sourceRegion: { ...entry.sourceRegion },
-            targetRegion: { ...entry.targetRegion },
-        })),
-        exactPlan,
-        protectedAutomationLanes: protectedAutomationLanes.map((lane) => ({
-            id: lane.id,
-            trackId: lane.trackId,
-            parameterId: lane.parameterId,
-            name: lane.name,
-            enabled: lane.enabled,
-            points: lane.points.map((point) => ({ ...point })),
-        })),
-        protectedObjectIds: protectedObjects.map((object) => object.id),
-        constraints: {
-            preserveSourceProcessing: true,
-            preserveTargetDistortionAutomation: true,
-            requireFreshConfirmation: true,
-        },
-    };
-
+        sourceSection,
+        targetSection,
+        bassTracks,
+        entries,
+        protectedAutomationLanes,
+        protectedObjects,
+    });
     return {
         status: 'request',
         capability,

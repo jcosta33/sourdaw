@@ -7,7 +7,6 @@ import { type ProposalProtectionFacts } from '../models/ProposalGroundingBasis';
 import { type WorkflowCapabilityId } from '../models/WorkflowCapability';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
-import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 import { describePlannedAction } from './describePlannedAction';
 import { describeExactAddedDevice } from './exactActionDescriptions/describeExactAddedDevice';
 import { describeExactAddedSend } from './exactActionDescriptions/describeExactAddedSend';
@@ -22,6 +21,7 @@ import { describeExactTrackGain } from './exactActionDescriptions/describeExactT
 import { describeExactTrackGainRange } from './exactActionDescriptions/describeExactTrackGainRange';
 import { describeExactTrackOutput } from './exactActionDescriptions/describeExactTrackOutput';
 import { getPlannedActionAffectedIds } from './getPlannedActionAffectedIds';
+import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
 
 type DescribePendingActionConfirmationInput = {
     actions: readonly AppAction[];

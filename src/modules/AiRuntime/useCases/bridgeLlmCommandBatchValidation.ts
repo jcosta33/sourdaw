@@ -1,7 +1,9 @@
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { getExecutableAppActionGroundingRules, isExecutableAppActionType } from '#/modules/Command/useCases';
 
+import { type ActionCommandGraph } from '../models/ActionCommandGraph';
 import { type ProjectContext } from '../models/ProjectContext';
+import { type RetainedCommandSet } from '../models/RetainedCompilation';
 import { type LlmActionRejection } from '../transformers/llmActionBridge';
 import { isValidParameterValue } from '../transformers/llmActionStrategies/bridgeArgumentGuards';
 import { type ToolCallResult } from '../transformers/toolCallParser';
@@ -29,8 +31,111 @@ function isValidTargetId(input: {
     return isAgentReferenceCapabilityCandidate(input);
 }
 
-/** Validates target IDs, capabilities, parameter/automation bounds, clip spans, and MIDI note windows. */
-export function validateCallTargetsAndBounds(input: {
+function validateTargetRules(
+    call: ToolCallResult,
+    callIndex: number,
+    context: ProjectContext,
+    targetRules: NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>['targetRules']
+): LlmActionRejection | null {
+    for (const targetRule of targetRules) {
+        const asserted = call.arguments[targetRule.argument];
+        if (asserted === undefined || (asserted === null && targetRule.argument === 'vcaGroupId')) {
+            continue;
+        }
+        const dependencyValue = targetRule.dependsOn !== undefined ? call.arguments[targetRule.dependsOn] : undefined;
+        const dependencyId = typeof dependencyValue === 'string' ? dependencyValue : undefined;
+        if (targetRule.cardinality === 'many') {
+            const invalid =
+                !Array.isArray(asserted) ||
+                asserted.some(
+                    (item) =>
+                        typeof item !== 'string' ||
+                        !isValidTargetId({ capability: targetRule.capability, context, dependencyId, id: item })
+                );
+            if (invalid) {
+                return rejection(
+                    callIndex,
+                    call.name,
+                    `Target list ${targetRule.argument} contains an invalid ${targetRule.capability}`
+                );
+            }
+            continue;
+        }
+        if (
+            typeof asserted !== 'string' ||
+            !isValidTargetId({ capability: targetRule.capability, context, dependencyId, id: asserted })
+        ) {
+            return rejection(
+                callIndex,
+                call.name,
+                `Target ${targetRule.argument} (${String(asserted)}) is not a valid ${targetRule.capability}`
+            );
+        }
+    }
+    return null;
+}
+
+function isDeviceParameterInBounds(
+    deviceId: unknown,
+    paramId: unknown,
+    asserted: number,
+    context: ProjectContext
+): boolean {
+    const device = context.tracks.flatMap((track) => track.devices).find((candidate) => candidate.id === deviceId);
+    if (device === undefined) {
+        return false;
+    }
+    const parameter = device.parameters?.find((candidate) => candidate.id === paramId);
+    if (parameter !== undefined) {
+        return isValidParameterValue(parameter, asserted);
+    }
+    const descriptorParam = getPluginById(device.type)?.parameters.find((candidate) => candidate.id === paramId);
+    return (
+        descriptorParam !== undefined &&
+        Number.isFinite(asserted) &&
+        asserted >= descriptorParam.minValue &&
+        asserted <= descriptorParam.maxValue
+    );
+}
+
+function validateValueRules(
+    call: ToolCallResult,
+    callIndex: number,
+    context: ProjectContext,
+    valueRules: NonNullable<ReturnType<typeof getExecutableAppActionGroundingRules>>['valueRules']
+): LlmActionRejection | null {
+    for (const valueRule of valueRules) {
+        if (valueRule.kind !== 'number-if-present') {
+            continue;
+        }
+        const asserted = call.arguments[valueRule.argument];
+        if (typeof asserted !== 'number') {
+            continue;
+        }
+        if (valueRule.descriptorUnitSource !== undefined) {
+            const deviceId = call.arguments[valueRule.descriptorUnitSource.deviceIdArgument];
+            const paramId = call.arguments[valueRule.descriptorUnitSource.paramIdArgument];
+            if (!isDeviceParameterInBounds(deviceId, paramId, asserted, context)) {
+                return rejection(
+                    callIndex,
+                    call.name,
+                    `Parameter value ${String(asserted)} is out of bounds for ${String(paramId)}`
+                );
+            }
+        }
+        const lane = getAutomationLaneValueRange(valueRule, call.arguments, context);
+        if (lane === null || (lane !== undefined && (asserted < lane.minValue || asserted > lane.maxValue))) {
+            return rejection(
+                callIndex,
+                call.name,
+                `Automation value ${String(asserted)} is out of range for lane ${String(call.arguments.laneId)}`
+            );
+        }
+    }
+    return null;
+}
+
+function validateCallTargetsAndBounds(input: {
     call: ToolCallResult;
     callIndex: number;
     context: ProjectContext;
@@ -51,97 +156,13 @@ export function validateCallTargetsAndBounds(input: {
 
     const groundingRules = getExecutableAppActionGroundingRules(call.name);
     if (groundingRules !== null) {
-        for (const targetRule of groundingRules.targetRules) {
-            const asserted = call.arguments[targetRule.argument];
-            if (asserted === undefined || (asserted === null && targetRule.argument === 'vcaGroupId')) {
-                continue;
-            }
-            const dependencyValue =
-                targetRule.dependsOn !== undefined ? call.arguments[targetRule.dependsOn] : undefined;
-            const dependencyId = typeof dependencyValue === 'string' ? dependencyValue : undefined;
-
-            if (targetRule.cardinality === 'many') {
-                if (
-                    !Array.isArray(asserted) ||
-                    asserted.some(
-                        (item) =>
-                            typeof item !== 'string' ||
-                            !isValidTargetId({ capability: targetRule.capability, context, dependencyId, id: item })
-                    )
-                ) {
-                    return rejection(
-                        callIndex,
-                        call.name,
-                        `Target list ${targetRule.argument} contains an invalid ${targetRule.capability}`
-                    );
-                }
-            } else if (
-                typeof asserted !== 'string' ||
-                !isValidTargetId({ capability: targetRule.capability, context, dependencyId, id: asserted })
-            ) {
-                return rejection(
-                    callIndex,
-                    call.name,
-                    `Target ${targetRule.argument} (${String(asserted)}) is not a valid ${targetRule.capability}`
-                );
-            }
+        const targetRejection = validateTargetRules(call, callIndex, context, groundingRules.targetRules);
+        if (targetRejection !== null) {
+            return targetRejection;
         }
-
-        for (const valueRule of groundingRules.valueRules) {
-            if (valueRule.kind !== 'number-if-present') {
-                continue;
-            }
-            const asserted = call.arguments[valueRule.argument];
-            if (typeof asserted !== 'number') {
-                continue;
-            }
-            if (valueRule.descriptorUnitSource !== undefined) {
-                const deviceId = call.arguments[valueRule.descriptorUnitSource.deviceIdArgument];
-                const paramId = call.arguments[valueRule.descriptorUnitSource.paramIdArgument];
-                const device = context.tracks
-                    .flatMap((track) => track.devices)
-                    .find((candidate) => candidate.id === deviceId);
-                const parameter = device?.parameters?.find((candidate) => candidate.id === paramId);
-                if (parameter !== undefined) {
-                    if (!isValidParameterValue(parameter, asserted)) {
-                        return rejection(
-                            callIndex,
-                            call.name,
-                            `Parameter value ${String(asserted)} is out of bounds for ${String(paramId)}`
-                        );
-                    }
-                } else if (device !== undefined) {
-                    const descriptorParam = getPluginById(device.type)?.parameters.find(
-                        (candidate) => candidate.id === paramId
-                    );
-                    if (
-                        descriptorParam === undefined ||
-                        !Number.isFinite(asserted) ||
-                        asserted < descriptorParam.minValue ||
-                        asserted > descriptorParam.maxValue
-                    ) {
-                        return rejection(
-                            callIndex,
-                            call.name,
-                            `Parameter value ${String(asserted)} is out of bounds for ${String(paramId)}`
-                        );
-                    }
-                } else {
-                    return rejection(
-                        callIndex,
-                        call.name,
-                        `Parameter value ${String(asserted)} is out of bounds for ${String(paramId)}`
-                    );
-                }
-            }
-            const lane = getAutomationLaneValueRange(valueRule, call.arguments, context);
-            if (lane === null || (lane !== undefined && (asserted < lane.minValue || asserted > lane.maxValue))) {
-                return rejection(
-                    callIndex,
-                    call.name,
-                    `Automation value ${String(asserted)} is out of range for lane ${String(call.arguments.laneId)}`
-                );
-            }
+        const valueRejection = validateValueRules(call, callIndex, context, groundingRules.valueRules);
+        if (valueRejection !== null) {
+            return valueRejection;
         }
     }
 
@@ -165,8 +186,7 @@ export function validateCallTargetsAndBounds(input: {
     return null;
 }
 
-/** Projects a batch-local creation binding into the prospective planning context for subsequent calls. */
-export function projectBindingIntoContext(
+function projectBindingIntoContext(
     context: ProjectContext,
     binding: BatchLocalCreationBinding,
     grounded: ToolCallResult
@@ -227,3 +247,52 @@ export function projectBindingIntoContext(
     }
     return context;
 }
+
+function buildTransformDependencyMap(compilations: readonly RetainedCommandSet[]): Map<number, number[]> {
+    const result = new Map<number, number[]>();
+    let offset = 0;
+    for (const compilation of compilations) {
+        const keyToIndex = new Map<string, number>();
+        for (const [localIndex, command] of compilation.commands.entries()) {
+            keyToIndex.set(command.key, offset + localIndex);
+        }
+        for (const [localIndex, command] of compilation.commands.entries()) {
+            if (command.dependencyKeys.length === 0) {
+                continue;
+            }
+            const deps = command.dependencyKeys
+                .map((key) => keyToIndex.get(key))
+                .filter((index): index is number => index !== undefined)
+                .toSorted((left, right) => left - right);
+            if (deps.length > 0) {
+                result.set(offset + localIndex, deps);
+            }
+        }
+        offset += compilation.commands.length;
+    }
+    return result;
+}
+
+function buildBindingActionCommandGraph(
+    bindingsByCallIndex: ReadonlyMap<number, BatchLocalCreationBinding>,
+    dependenciesByActionIndex: number[][]
+): ActionCommandGraph {
+    return {
+        dependenciesByActionIndex,
+        batchLocalBindings: [...bindingsByCallIndex.entries()]
+            .toSorted(([left], [right]) => left - right)
+            .map(([producerActionIndex, binding]) => ({
+                bindingId: `$${binding.binding}`,
+                producerActionIndex,
+                producerArgument: binding.producerArgument,
+            })),
+    };
+}
+
+/** Validation and prospective-context projection helpers for `bridgeLlmCommandBatch`. */
+export const bridgeLlmCommandBatchValidation = {
+    validateCallTargetsAndBounds,
+    projectBindingIntoContext,
+    buildTransformDependencyMap,
+    buildBindingActionCommandGraph,
+};

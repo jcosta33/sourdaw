@@ -14,7 +14,6 @@ import { extractAgentPlanProposal } from '../../transformers/normalizeAgentPlanP
 import { admitProposalRefinement } from '../../validators/admitProposalRefinement';
 import { readToolPerceptualConstraintReading } from '../../validators/readToolPerceptualConstraintReading';
 import { admitBriefProposal } from '../admitBriefProposal';
-import { getApplicationProtectedObjects } from '../workflowScopes/getApplicationProtectedObjects';
 import { AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
 import { type MetricGoalState } from '../metricGoalContractTypes';
@@ -22,6 +21,7 @@ import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readBriefMixIntent } from '../readBriefMixIntent';
 import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
 import { withProtectedTargets } from '../withProtectedTargets';
+import { getApplicationProtectedObjects } from '../workflowScopes/getApplicationProtectedObjects';
 
 import { type BriefPlan, briefPlanningResults } from './createBriefPlanningResults';
 import { promptPlanningResults } from './promptPlanningResults';

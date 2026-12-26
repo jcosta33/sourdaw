@@ -33,6 +33,38 @@ export type MidiOverlapTransformRequestScope = {
 
 type MidiOverlapTransformPromptScope = { status: 'invalid'; reason: string } | MidiOverlapTransformRequestScope;
 
+function buildMidiOverlapCapability(input: {
+    projectRevision: string;
+    tempo: number;
+    selectedClips: MidiOverlapTransformClip[];
+    protectedObjects: Array<{ id: string; name: string }>;
+    entries: MidiOverlapTransformEntry[];
+}): MidiOverlapTransformCapability {
+    return {
+        schemaVersion: 1,
+        baseRevision: input.projectRevision,
+        actionType: 'removeShortMidiOverlaps',
+        tempo: input.tempo,
+        maximumOverlapMs: MAXIMUM_OVERLAP_MS,
+        selectedClips: input.selectedClips,
+        protectedClipIds: input.protectedObjects.map(({ id }) => id),
+        allowedAction: {
+            type: 'removeShortMidiOverlaps',
+            exactClipIds: input.entries.map(({ clipId }) => clipId),
+            maximumOverlapMs: MAXIMUM_OVERLAP_MS,
+            requiredPayloadKeys: ['clipId', 'maximumOverlapMs'],
+            forbiddenPayloadKeys: ['notes', 'noteIds', 'durations', 'tempo', 'expectedNotes'],
+        },
+        constraints: {
+            requireCompleteExactClipSet: true,
+            requireFreshConfirmation: true,
+            overlapGrouping: 'same-pitch-and-channel',
+            thresholdComparison: 'strictly-less-than',
+            preserveStartsPitchesVelocitiesChannelsExpressionAndArticulation: true,
+        },
+    };
+}
+
 export function getMidiOverlapTransformPromptScope(
     context: ProjectContext,
     projectRevision?: string
@@ -116,30 +148,14 @@ export function getMidiOverlapTransformPromptScope(
         return { status: 'invalid', reason: 'EX-04 found no selected MIDI overlaps strictly below 30 ms' };
     }
 
-    const capability: MidiOverlapTransformCapability | undefined = projectRevision
-        ? {
-              schemaVersion: 1,
-              baseRevision: projectRevision,
-              actionType: 'removeShortMidiOverlaps',
+    const capability = projectRevision
+        ? buildMidiOverlapCapability({
+              projectRevision,
               tempo: context.tempo,
-              maximumOverlapMs: MAXIMUM_OVERLAP_MS,
               selectedClips,
-              protectedClipIds: protectedObjects.map(({ id }) => id),
-              allowedAction: {
-                  type: 'removeShortMidiOverlaps',
-                  exactClipIds: entries.map(({ clipId }) => clipId),
-                  maximumOverlapMs: MAXIMUM_OVERLAP_MS,
-                  requiredPayloadKeys: ['clipId', 'maximumOverlapMs'],
-                  forbiddenPayloadKeys: ['notes', 'noteIds', 'durations', 'tempo', 'expectedNotes'],
-              },
-              constraints: {
-                  requireCompleteExactClipSet: true,
-                  requireFreshConfirmation: true,
-                  overlapGrouping: 'same-pitch-and-channel',
-                  thresholdComparison: 'strictly-less-than',
-                  preserveStartsPitchesVelocitiesChannelsExpressionAndArticulation: true,
-              },
-          }
+              protectedObjects,
+              entries,
+          })
         : undefined;
     return {
         status: 'request',

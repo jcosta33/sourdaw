@@ -47,34 +47,64 @@ function valuesEqual(left: unknown, right: unknown): boolean {
     );
 }
 
-export function bridgeSharedVocalFxBusesPlan({
-    calls,
-    context,
-    selected,
-}: BridgeSharedVocalFxBusesPlanInput): BridgeSharedVocalFxBusesPlanResult {
-    if (!selected) {
-        return { status: 'none' };
-    }
-    const scope = getSharedVocalFxBusesPromptScope(context);
-    if (scope.status === 'invalid') {
-        return { status: 'rejected', reason: scope.reason };
-    }
-    if (!valuesEqual(calls, scope.capability.orderedToolPlan)) {
-        return {
-            status: 'rejected',
-            reason: 'Provider plan does not match the selected shared vocal-effects workflow',
-        };
-    }
+type GroupIdentity = {
+    group: Extract<
+        ReturnType<typeof getSharedVocalFxBusesPromptScope>,
+        { status: 'request' }
+    >['capability']['effectGroups'][number];
+    busId: string;
+    deviceId: string;
+};
 
-    const groupIdentities = scope.capability.effectGroups.map((group) => ({
-        group,
-        busId: `bus-ai-${crypto.randomUUID()}`,
-        deviceId: `device-ai-${crypto.randomUUID()}`,
-    }));
+function buildGroupBusActions({ group, busId, deviceId }: GroupIdentity): RuntimeAction[] {
+    const descriptor = getPluginById(group.deviceType);
+    if (!descriptor) {
+        return [];
+    }
+    const targetParameters = [
+        ...group.sharedParameterValues.map(({ parameterId, value }) => ({ parameterId, value })),
+        { parameterId: group.mixParameterId, value: 1 },
+    ];
+    const parameterActions = targetParameters.flatMap(({ parameterId, value }) => {
+        const parameter = descriptor.parameters.find((candidate) => candidate.id === parameterId);
+        if (!parameter || !Number.isFinite(parameter.defaultValue) || Object.is(parameter.defaultValue, value)) {
+            return [];
+        }
+        return [
+            {
+                type: 'setDeviceParameter' as const,
+                payload: {
+                    deviceId,
+                    paramId: parameterId,
+                    value,
+                    expectedTrackId: busId,
+                    expectedDeviceType: group.deviceType,
+                    expectedDeviceIds: [deviceId],
+                    expectedValue: parameter.defaultValue,
+                    expectedTrackFrozen: false,
+                },
+            },
+        ];
+    });
+    const expectedChangedCount = targetParameters.filter(({ parameterId, value }) => {
+        const parameter = descriptor.parameters.find((candidate) => candidate.id === parameterId);
+        return parameter && !Object.is(parameter.defaultValue, value);
+    }).length;
+    if (parameterActions.length !== expectedChangedCount) {
+        return [];
+    }
+    return [
+        { type: 'createBus' as const, payload: { name: group.busName } },
+        { type: 'addDevice' as const, payload: { trackId: busId, deviceType: group.deviceType } },
+        ...parameterActions,
+    ];
+}
+
+function buildSourceRemovalActions(context: ProjectContext, effectGroups: GroupIdentity['group'][]): RuntimeAction[] {
     const remainingDeviceIdsByTrack = new Map(
         context.tracks.map((track) => [track.id, track.devices.map((device) => device.id)] as const)
     );
-    const sourceActions = scope.capability.effectGroups.flatMap((group) =>
+    return effectGroups.flatMap((group) =>
         group.sources.flatMap((source) => {
             const owners = context.tracks.filter((track) =>
                 track.devices.some((device) => device.id === source.deviceId)
@@ -96,19 +126,39 @@ export function bridgeSharedVocalFxBusesPlan({
             return [
                 {
                     type: 'removeDevice' as const,
-                    payload: {
-                        deviceId: source.deviceId,
-                        expectedTrackId: owner.id,
-                        expectedDeviceIds,
-                    },
+                    payload: { deviceId: source.deviceId, expectedTrackId: owner.id, expectedDeviceIds },
                 },
-                {
-                    type: 'setTrackGain' as const,
-                    payload: { trackId: owner.id, gain: source.targetGain },
-                },
+                { type: 'setTrackGain' as const, payload: { trackId: owner.id, gain: source.targetGain } },
             ];
         })
     );
+}
+
+export function bridgeSharedVocalFxBusesPlan({
+    calls,
+    context,
+    selected,
+}: BridgeSharedVocalFxBusesPlanInput): BridgeSharedVocalFxBusesPlanResult {
+    if (!selected) {
+        return { status: 'none' };
+    }
+    const scope = getSharedVocalFxBusesPromptScope(context);
+    if (scope.status === 'invalid') {
+        return { status: 'rejected', reason: scope.reason };
+    }
+    if (!valuesEqual(calls, scope.capability.orderedToolPlan)) {
+        return {
+            status: 'rejected',
+            reason: 'Provider plan does not match the selected shared vocal-effects workflow',
+        };
+    }
+
+    const groupIdentities: GroupIdentity[] = scope.capability.effectGroups.map((group) => ({
+        group,
+        busId: `bus-ai-${crypto.randomUUID()}`,
+        deviceId: `device-ai-${crypto.randomUUID()}`,
+    }));
+    const sourceActions = buildSourceRemovalActions(context, scope.capability.effectGroups);
     const expectedSourceActionCount = scope.capability.effectGroups.reduce(
         (count, group) => count + group.sources.length * 2,
         0
@@ -118,54 +168,7 @@ export function bridgeSharedVocalFxBusesPlan({
     }
     const actions: RuntimeAction[] = [
         ...sourceActions,
-        ...groupIdentities.flatMap(({ group, busId, deviceId }) => {
-            const descriptor = getPluginById(group.deviceType);
-            if (!descriptor) {
-                return [];
-            }
-            const targetParameters = [
-                ...group.sharedParameterValues.map(({ parameterId, value }) => ({ parameterId, value })),
-                { parameterId: group.mixParameterId, value: 1 },
-            ];
-            const parameterActions = targetParameters.flatMap(({ parameterId, value }) => {
-                const parameter = descriptor.parameters.find((candidate) => candidate.id === parameterId);
-                if (!parameter || !Number.isFinite(parameter.defaultValue)) {
-                    return [];
-                }
-                if (Object.is(parameter.defaultValue, value)) {
-                    return [];
-                }
-                return [
-                    {
-                        type: 'setDeviceParameter' as const,
-                        payload: {
-                            deviceId,
-                            paramId: parameterId,
-                            value,
-                            expectedTrackId: busId,
-                            expectedDeviceType: group.deviceType,
-                            expectedDeviceIds: [deviceId],
-                            expectedValue: parameter.defaultValue,
-                            expectedTrackFrozen: false,
-                        },
-                    },
-                ];
-            });
-            if (
-                parameterActions.length !==
-                targetParameters.filter(({ parameterId, value }) => {
-                    const parameter = descriptor.parameters.find((candidate) => candidate.id === parameterId);
-                    return parameter && !Object.is(parameter.defaultValue, value);
-                }).length
-            ) {
-                return [];
-            }
-            return [
-                { type: 'createBus' as const, payload: { name: group.busName } },
-                { type: 'addDevice' as const, payload: { trackId: busId, deviceType: group.deviceType } },
-                ...parameterActions,
-            ];
-        }),
+        ...groupIdentities.flatMap(buildGroupBusActions),
         ...groupIdentities.flatMap(({ group, busId }) =>
             group.sources.map((source) => ({
                 type: 'addSend' as const,

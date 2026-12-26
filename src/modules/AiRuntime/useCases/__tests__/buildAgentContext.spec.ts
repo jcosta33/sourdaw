@@ -8,11 +8,11 @@ import { type BassProcessingCopyCapability } from '../../models/BassProcessingCo
 import { type DrumRoutingCapability, type DrumRoutingRole } from '../../models/DrumRoutingCapability';
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { type LlmActionCapabilityData } from '../../transformers/llmActionMessages';
-import { getDrumRoutingPromptScope } from '../workflowScopes/getDrumRoutingPromptScope';
-import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { buildAgentContext } from '../buildAgentContext';
 import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
+import { getDrumRoutingPromptScope } from '../workflowScopes/getDrumRoutingPromptScope';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 
 import { createPlanningProject, planningFixtureIds } from './planningProjectFixture';
 

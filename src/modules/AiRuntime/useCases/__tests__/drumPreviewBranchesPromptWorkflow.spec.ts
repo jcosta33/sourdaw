@@ -52,10 +52,10 @@ import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { getDrumPreviewBranchesPromptScope } from '../workflowScopes/getDrumPreviewBranchesPromptScope';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getProjectContext } from '../getProjectContext';
 import { sendChatMessage } from '../sendChatMessage';
+import { getDrumPreviewBranchesPromptScope } from '../workflowScopes/getDrumPreviewBranchesPromptScope';
 
 import {
     AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,

@@ -13,8 +13,8 @@ import {
 } from '../models/RetainedCompilation';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
-import { bridgeLlmCommandBatch } from './bridgeLlmCommandBatch';
 import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from './bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from './compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from './compilePlannedActionCommandBatch';
 import { describeProposalValidationRefusal } from './describeProposalValidationRefusal';

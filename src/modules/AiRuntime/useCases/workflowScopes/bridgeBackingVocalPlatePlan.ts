@@ -60,41 +60,14 @@ function getDefaultParameterValue(deviceType: string, parameterId: string): numb
     return parameter.defaultValue;
 }
 
-export function bridgeBackingVocalPlatePlan({
-    calls,
-    context,
-    selected,
-}: BridgeBackingVocalPlatePlanInput): BridgeBackingVocalPlatePlanResult {
-    if (!selected) {
-        const restrictedCall = calls.find((call) => EX_01_ONLY_TOOL_NAMES.has(call.name));
-        if (restrictedCall) {
-            return {
-                status: 'rejected',
-                reason: `${restrictedCall.name} is available only through the selected backing-vocal plate workflow`,
-            };
-        }
-        return { status: 'none' };
-    }
-    const scope = getBackingVocalPlatePromptScope(context);
-    if (scope.status === 'invalid') {
-        return { status: 'rejected', reason: scope.reason };
-    }
-    if (!valuesEqual(calls, scope.capability.orderedToolPlan)) {
-        return {
-            status: 'rejected',
-            reason: 'Provider plan does not match the selected backing-vocal plate workflow',
-        };
-    }
-
-    const filterTypeDefault = getDefaultParameterValue('builtin-filter', 'filter-type');
-    const cutoffDefault = getDefaultParameterValue('builtin-filter', 'filter-cutoff');
-    if (filterTypeDefault === null || cutoffDefault === null) {
-        return { status: 'rejected', reason: 'EX-01 Filter parameter descriptors are unavailable' };
-    }
-
-    const busId = `bus-ai-${crypto.randomUUID()}`;
-    const filterDeviceId = `device-ai-${crypto.randomUUID()}`;
-    const plateDeviceId = `device-ai-${crypto.randomUUID()}`;
+function buildBackingVocalPlateActions(input: {
+    busId: string;
+    filterDeviceId: string;
+    filterTypeDefault: number;
+    cutoffDefault: number;
+    scope: Extract<ReturnType<typeof getBackingVocalPlatePromptScope>, { status: 'request' }>;
+}): { actions: RuntimeAction[]; removableReverbIds: string[]; trackIds: string[] } {
+    const { busId, filterDeviceId, filterTypeDefault, cutoffDefault, scope } = input;
     const values = scope.capability.fixedValues;
     const removableReverbIds = scope.capability.backingVocals.flatMap((track) => track.removableReverbDeviceIds);
     const trackIds = scope.capability.backingVocals.map((track) => track.trackId);
@@ -157,6 +130,52 @@ export function bridgeBackingVocalPlatePlan({
         ),
         { type: 'renderProjectSections', payload: { sectionIds } },
     ];
+    return { actions, removableReverbIds, trackIds };
+}
+
+export function bridgeBackingVocalPlatePlan({
+    calls,
+    context,
+    selected,
+}: BridgeBackingVocalPlatePlanInput): BridgeBackingVocalPlatePlanResult {
+    if (!selected) {
+        const restrictedCall = calls.find((call) => EX_01_ONLY_TOOL_NAMES.has(call.name));
+        if (restrictedCall) {
+            return {
+                status: 'rejected',
+                reason: `${restrictedCall.name} is available only through the selected backing-vocal plate workflow`,
+            };
+        }
+        return { status: 'none' };
+    }
+    const scope = getBackingVocalPlatePromptScope(context);
+    if (scope.status === 'invalid') {
+        return { status: 'rejected', reason: scope.reason };
+    }
+    if (!valuesEqual(calls, scope.capability.orderedToolPlan)) {
+        return {
+            status: 'rejected',
+            reason: 'Provider plan does not match the selected backing-vocal plate workflow',
+        };
+    }
+
+    const filterTypeDefault = getDefaultParameterValue('builtin-filter', 'filter-type');
+    const cutoffDefault = getDefaultParameterValue('builtin-filter', 'filter-cutoff');
+    if (filterTypeDefault === null || cutoffDefault === null) {
+        return { status: 'rejected', reason: 'EX-01 Filter parameter descriptors are unavailable' };
+    }
+
+    const busId = `bus-ai-${crypto.randomUUID()}`;
+    const filterDeviceId = `device-ai-${crypto.randomUUID()}`;
+    const plateDeviceId = `device-ai-${crypto.randomUUID()}`;
+    const values = scope.capability.fixedValues;
+    const { actions, removableReverbIds, trackIds } = buildBackingVocalPlateActions({
+        busId,
+        filterDeviceId,
+        filterTypeDefault,
+        cutoffDefault,
+        scope,
+    });
     return {
         status: 'accepted',
         actions,

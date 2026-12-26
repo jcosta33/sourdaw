@@ -255,6 +255,42 @@ function getProtectedObjects(
     return [...new Map(protections.map((protection) => [protection.id, protection])).values()];
 }
 
+function buildSharedVocalFxOrderedPlan(
+    sources: ReturnType<typeof collectEffectSources>['sources'],
+    delayGroup: NonNullable<ReturnType<typeof buildEffectGroup>>,
+    reverbGroup: NonNullable<ReturnType<typeof buildEffectGroup>>
+): SharedVocalFxBusesCapability['orderedToolPlan'] {
+    return [
+        ...sources.flatMap((source) => {
+            const kind = classifySupportedEffect(source.device);
+            const group = kind ? [delayGroup, reverbGroup].find((candidate) => candidate.kind === kind) : undefined;
+            const projected = group?.sources.find((candidate) => candidate.deviceId === source.device.id);
+            if (!projected) {
+                return [];
+            }
+            return [
+                { name: 'removeDevice', arguments: { deviceId: source.device.id } },
+                { name: 'setTrackGain', arguments: { trackId: source.track.id, gain: projected.targetGain } },
+            ];
+        }),
+        ...[delayGroup, reverbGroup].flatMap((group) => [
+            { name: 'createBus', arguments: { name: group.busName, binding: group.binding } },
+            { name: 'addDevice', arguments: { trackId: `$${group.binding}`, deviceType: group.deviceType } },
+        ]),
+        ...[delayGroup, reverbGroup].flatMap((group) =>
+            group.sources.map((source) => ({
+                name: 'addSend',
+                arguments: {
+                    trackId: source.trackId,
+                    busId: `$${group.binding}`,
+                    level: source.sendLevel,
+                    preFader: source.preFader,
+                },
+            }))
+        ),
+    ];
+}
+
 export function getSharedVocalFxBusesPromptScope(
     context: ProjectContext,
     baseRevision = 'unbound'
@@ -328,38 +364,6 @@ export function getSharedVocalFxBusesPromptScope(
     }
     const removedDeviceIds = new Set(sources.map((source) => source.device.id));
     const protectedObjects = getProtectedObjects(context, vocalTracks, removedDeviceIds);
-    const orderedToolPlan: SharedVocalFxBusesCapability['orderedToolPlan'] = [
-        ...sources.flatMap((source) => {
-            const kind = classifySupportedEffect(source.device);
-            const group = kind ? [delayGroup, reverbGroup].find((candidate) => candidate.kind === kind) : undefined;
-            const projected = group?.sources.find((candidate) => candidate.deviceId === source.device.id);
-            if (!projected) {
-                return [];
-            }
-            return [
-                { name: 'removeDevice', arguments: { deviceId: source.device.id } },
-                {
-                    name: 'setTrackGain',
-                    arguments: { trackId: source.track.id, gain: projected.targetGain },
-                },
-            ];
-        }),
-        ...[delayGroup, reverbGroup].flatMap((group) => [
-            { name: 'createBus', arguments: { name: group.busName, binding: group.binding } },
-            { name: 'addDevice', arguments: { trackId: `$${group.binding}`, deviceType: group.deviceType } },
-        ]),
-        ...[delayGroup, reverbGroup].flatMap((group) =>
-            group.sources.map((source) => ({
-                name: 'addSend',
-                arguments: {
-                    trackId: source.trackId,
-                    busId: `$${group.binding}`,
-                    level: source.sendLevel,
-                    preFader: source.preFader,
-                },
-            }))
-        ),
-    ];
     return {
         status: 'request',
         protectedObjects,
@@ -368,7 +372,7 @@ export function getSharedVocalFxBusesPromptScope(
             baseRevision,
             effectGroups: [delayGroup, reverbGroup],
             protectedObjects,
-            orderedToolPlan,
+            orderedToolPlan: buildSharedVocalFxOrderedPlan(sources, delayGroup, reverbGroup),
         },
     };
 }
