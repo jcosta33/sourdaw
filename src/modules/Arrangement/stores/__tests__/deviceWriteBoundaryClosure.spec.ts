@@ -518,7 +518,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // omit them. A row moving *down* here is a copy retiring; measured with
         // the census pattern, not estimated.
         'src/modules/Toaster/useCases/loadToasterKit.ts': 2,
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
         // Count provenance: 0 in code, was 3 lexical — all three matches were
         // doc-comment mentions (`setPadParam` 2, `setParam` 1). The file holds
         // no write; it is the readiness gate for the three pad-param paths, and
@@ -814,13 +813,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts': 1,
         // The committed selection applies its decoded patch through the runtime bridge.
         'src/modules/Proof/useCases/proofParamBridge/syncProofPatchSelection.ts': 3,
-        // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
-        // `setPadParamImmediate` naming one of the two pad-param entry points
-        // that call this transform. `toPadStoreUpdate` is a pure function from
-        // (key, numeric value) to the `Partial<PadState>` its callers write: it
-        // holds no store write, no engine write, and no import beyond the
-        // `PadState` type.
-        // 'src/modules/Toaster/models/PadStoreUpdate.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — `audioDevice.loaded` in
         // the doc comment on the pending-kit-update queue, naming the event
         // whose handler creates the store record the queued writes wait for.
@@ -838,15 +830,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // never fires offline, so the live subscriber never runs. No load or
         // hydration sink in the file.
         // 'src/modules/Toaster/useCases/prepareOfflineToaster.ts': removed (0),
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterSubscriber.ts': 2,
-        'src/modules/Toaster/useCases/trigger16Level.ts': 5,
-        // Count provenance (#3471, #3476): 5 from `setPadParamImmediate`
-        // (2 lexical from import identifier and module path, 3 runtime immediate
-        // parameter writes for 16-levels note repeat auditioning on tune, decay,
-        // and filterCutoff), moved from ToasterPanel.tsx by #8902.
-        'src/modules/Toaster/presentations/views/toaster/useToasterPanel.ts': 5,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
         // `compileAutomationEvents` from the AU-1 shared curve kernel (#747) —
@@ -1581,7 +1566,6 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts',
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
-    'src/modules/Toaster/useCases/setPadParamImmediate.ts',
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',

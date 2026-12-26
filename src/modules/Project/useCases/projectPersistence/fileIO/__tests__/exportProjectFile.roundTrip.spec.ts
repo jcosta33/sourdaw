@@ -25,6 +25,7 @@ import { captureWrittenPortableBundle } from '../../../../__tests__/portableBund
 import { NAMED_PROJECT_KEY_PREFIX, type ProjectData } from '../../../../models/ProjectData';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
 import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { saveProject } from '../../saveProject/saveProject';
@@ -246,6 +247,8 @@ cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 
 describe('exportProjectFile round-trip shape', () => {
     beforeEach(() => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false });
+        projectLoadFailureStore.set(null);
         registerProjectSlotProjections();
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(notifyUser).mockClear();
