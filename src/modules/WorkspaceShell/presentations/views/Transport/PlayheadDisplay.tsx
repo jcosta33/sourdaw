@@ -27,7 +27,8 @@ const MODE_TEXT = {
 
 /** The first two columns of the transport well: the position, and the section at the playhead. */
 export const PlayheadDisplay = ({ tempo, timeDisplayMode }: PlayheadDisplayProps): ReactElement => {
-    const readout = usePlayheadReadout(tempo, timeDisplayMode === 'musical');
+    const { segments, firstSegmentRef, secondSegmentRef, thirdSegmentRef, sectionName, sectionRef, isRecording } =
+        usePlayheadReadout(tempo, timeDisplayMode === 'musical');
     const text = MODE_TEXT[timeDisplayMode];
 
     return (
@@ -36,10 +37,12 @@ export const PlayheadDisplay = ({ tempo, timeDisplayMode }: PlayheadDisplayProps
                 <TooltipTrigger asChild>
                     <TransportSegmentedReadout
                         data-testid="transport-playhead"
-                        segments={readout.segments}
+                        segments={segments}
                         separators={text.separators}
-                        segmentRefs={readout.segmentRefs}
-                        recording={readout.isRecording}
+                        firstSegmentRef={firstSegmentRef}
+                        secondSegmentRef={secondSegmentRef}
+                        thirdSegmentRef={thirdSegmentRef}
+                        recording={isRecording}
                         onClick={toggleTimeDisplayMode}
                         ariaLabel={text.label}
                     />
@@ -48,12 +51,12 @@ export const PlayheadDisplay = ({ tempo, timeDisplayMode }: PlayheadDisplayProps
             </Tooltip>
             <div className="transport-bar__section grid w-[74px] shrink-0 gap-px">
                 <span
-                    ref={readout.sectionRef}
+                    ref={sectionRef}
                     className="min-w-0 truncate text-xs leading-4 font-medium"
-                    title={readout.sectionName}
+                    title={sectionName}
                     data-testid="transport-section"
                 >
-                    {readout.sectionName}
+                    {sectionName}
                 </span>
                 <span className="text-[11px] leading-[14px] tracking-[0.01em] text-text-tertiary">Section</span>
             </div>

@@ -3,14 +3,16 @@ import { type KeyboardEvent, type ReactElement, type RefObject, useRef, useState
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 
 import { getEngineLampClassName } from '../helpers/getEngineLampClassName';
-import { type StatusBarMetricRefs } from '../hooks/useStatusBarMetrics';
 
 import { AudioStatusFoot } from './AudioStatusFoot';
-import { AudioStatusMetrics } from './AudioStatusMetrics';
+import { AudioStatusMetrics, type AudioStatusMetricsProps } from './AudioStatusMetrics';
 import { StatusBarKey } from './StatusBarKey';
 
-type AudioStatusProps = {
-    refs: StatusBarMetricRefs;
+type AudioStatusProps = AudioStatusMetricsProps & {
+    /** The audio key, which carries the engine tooltip. */
+    engineStateRef: RefObject<HTMLButtonElement | null>;
+    engineLampRef: RefObject<HTMLSpanElement | null>;
+    engineWordRef: RefObject<HTMLSpanElement | null>;
     onOpenLicenses: () => void;
 };
 
@@ -48,7 +50,13 @@ const handleCardKeyDown = (event: KeyboardEvent<HTMLDivElement>, usedByPointerRe
 };
 
 /** The engine's lamp and word, as the key that opens the Audio status card. */
-export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactElement => {
+export const AudioStatus = ({
+    engineStateRef,
+    engineLampRef,
+    engineWordRef,
+    onOpenLicenses,
+    ...metricRefs
+}: AudioStatusProps): ReactElement => {
     const [open, setOpen] = useState(false);
     const cardRef = useRef<HTMLDivElement>(null);
     // How the card was last used: pointer or keyboard. A click with neither behind it, as assistive
@@ -69,20 +77,20 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
         <Popover open={open} onOpenChange={changeOpen}>
             <PopoverTrigger asChild>
                 <StatusBarKey
-                    ref={refs.engineState}
+                    ref={engineStateRef}
                     className="gap-[7px]"
                     title="Engine: suspended"
                     onClick={(event) => {
                         usedByPointerRef.current = event.detail > 0;
                     }}
                 >
-                    <span ref={refs.engineLamp} aria-hidden="true" className={getEngineLampClassName('muted')} />
+                    <span ref={engineLampRef} aria-hidden="true" className={getEngineLampClassName('muted')} />
                     {/* Two unseen rows hold the widths of "starting" and "running", whichever is wider in the font in
                         use, so that ready, starting and running move nothing beside them. They add no text to the page
                         or to the key's name. A shorter word starts the width rather than sitting centred in it, as a
                         button's text would. */}
                     <span className="grid text-start before:invisible before:h-0 before:overflow-hidden before:content-['Audio_starting'_/_''] after:invisible after:h-0 after:overflow-hidden after:content-['Audio_running'_/_'']">
-                        <span ref={refs.engineWord}>Audio starting</span>
+                        <span ref={engineWordRef}>Audio starting</span>
                     </span>
                 </StatusBarKey>
             </PopoverTrigger>
@@ -107,14 +115,14 @@ export const AudioStatus = ({ refs, onOpenLicenses }: AudioStatusProps): ReactEl
                     closeToStatusBarRef.current = usedByPointerRef.current;
                 }}
                 onCloseAutoFocus={(event) => {
-                    const statusBar = refs.engineState.current?.closest('footer');
+                    const statusBar = engineStateRef.current?.closest('footer');
                     if (closeToStatusBarRef.current && statusBar) {
                         event.preventDefault();
                         focusStatusBar(statusBar);
                     }
                 }}
             >
-                <AudioStatusMetrics refs={refs} />
+                <AudioStatusMetrics {...metricRefs} />
                 <AudioStatusFoot onOpenLicenses={onOpenLicenses} />
             </PopoverContent>
         </Popover>
