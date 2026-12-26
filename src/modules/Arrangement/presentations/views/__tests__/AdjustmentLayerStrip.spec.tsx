@@ -908,7 +908,11 @@ describe('AdjustmentLayerStrip', () => {
         const menu = () => within(screen.getByTestId('adjustment-layer-context-menu'));
         const press = (target: Element, clientX: number, pointerType = 'touch') =>
             fireEvent.pointerDown(target, { pointerType, pointerId: 1, clientX, clientY: 10 });
-        const holdLongEnough = () => act(() => vi.advanceTimersByTime(LONG_PRESS_MS));
+        const holdLongEnough = (): void => {
+            act(() => {
+                vi.advanceTimersByTime(LONG_PRESS_MS);
+            });
+        };
 
         beforeEach(() => {
             vi.useFakeTimers();
