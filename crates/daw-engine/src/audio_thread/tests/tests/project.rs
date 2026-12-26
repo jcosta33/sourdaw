@@ -61,7 +61,7 @@ fn project_open_panic_refuses_request_and_owner_accepts_next() {
         let active = Arc::new(AtomicBool::new(true));
         handle
             .request_project_take(crate::project_take::PendingProjectTake {
-                request: crate::ProjectTakeRequest {
+                request: crate::project_take::PendingRequest::Legacy(crate::ProjectTakeRequest {
                     first_frame: 0,
                     frame_count: 1,
                     endpoints: vec![crate::ProjectTakeEndpoint {
@@ -69,7 +69,7 @@ fn project_open_panic_refuses_request_and_owner_accepts_next() {
                         left: 0,
                         right: 1,
                     }],
-                },
+                }),
                 engine_epoch: 1,
                 result,
                 cancel: Arc::new(AtomicBool::new(false)),

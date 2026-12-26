@@ -376,7 +376,7 @@ impl PersistedPluginEntry {
     /// The registry row this persisted row resolves to, carrying the
     /// fingerprint it was persisted with — which hydration has just compared
     /// against the file on disk, so it is the file's fingerprint now.
-    fn as_registry_entry(&self) -> PluginRegistryEntry {
+    pub(crate) fn as_registry_entry(&self) -> PluginRegistryEntry {
         PluginRegistryEntry::from_scanned(&self.plugin, self.recorded_fingerprint())
     }
 
@@ -926,6 +926,10 @@ impl PluginRegistryStore {
             {
                 return;
             }
+            let replaces_existing = stored
+                .entries
+                .get(plugin_id)
+                .is_some_and(|existing| entry.written_generation > existing.written_generation);
             stored.entries.insert(plugin_id.to_string(), entry.clone());
             if document.generation > stored.last_known_generation {
                 stored.last_known_generation = document.generation;
@@ -934,11 +938,16 @@ impl PluginRegistryStore {
             if quarantined || !entry_is_still_the_scanned_file(entry, scan_policy) {
                 return;
             }
-            plugin_registry
+            let mut registry = plugin_registry
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .entry(plugin_id.to_string())
-                .or_insert_with(|| entry.as_registry_entry());
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if replaces_existing {
+                registry.insert(plugin_id.to_string(), entry.as_registry_entry());
+            } else {
+                registry
+                    .entry(plugin_id.to_string())
+                    .or_insert_with(|| entry.as_registry_entry());
+            }
             return;
         }
     }
@@ -2752,30 +2761,104 @@ mod tests {
         assert!(next_launch.last_known_entry("cccc3333").is_some());
     }
 
-    /// A partial scan of one root leaves the rows under the roots it did not
-    /// scan, though a complete scan of a different root was applied earlier.
+    /// A completed scan of one root keeps (and still adopts) rows under a
+    /// sibling root whose path shares the scanned root's string prefix.
+    #[test]
+    fn a_completed_scan_of_one_root_still_adopts_a_sibling_root_sharing_its_prefix() {
+        let test_root = TestRegistryRoot::create("registry-adopt-sibling-prefix");
+        let scanned_root = test_root.root.join("plugins");
+        let sibling_root = test_root.root.join("plugins-other");
+        fs::create_dir_all(&sibling_root).expect("sibling plugin root should be created");
+        let gone_path = scanned_root.join("Gone.clap");
+        let sibling_path = sibling_root.join("Sibling.clap");
+        fs::write(&gone_path, b"clap-bytes-gone").expect("gone plugin file should be written");
+        fs::write(&sibling_path, b"clap-bytes-sibling")
+            .expect("sibling plugin file should be written");
+        let policy =
+            PluginScanPolicy::with_allowed_roots(vec![scanned_root.clone(), sibling_root.clone()]);
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &policy);
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&gone_path, "gone1111"));
+        other_process.persist(&one_row(&sibling_path, "sibl2222"));
+
+        session.apply_completed_scan_removals(CompletedScanScope::new(
+            true,
+            vec![scanned_root],
+            Vec::new(),
+        ));
+        session.adopt_entry_written_elsewhere(&session_registry, &policy, "gone1111");
+        session.adopt_entry_written_elsewhere(&session_registry, &policy, "sibl2222");
+
+        assert!(session.last_known_entry("gone1111").is_none());
+        assert!(!session_registry
+            .lock()
+            .expect("registry lock")
+            .contains_key("gone1111"));
+        assert!(
+            session.last_known_entry("sibl2222").is_some(),
+            "a sibling root sharing the scanned root's string prefix must still be adopted"
+        );
+        assert!(session_registry
+            .lock()
+            .expect("registry lock")
+            .contains_key("sibl2222"));
+
+        session.persist(&[]);
+        let next_launch = test_root.store();
+        next_launch.hydrate_into(&Mutex::new(HashMap::new()), &policy);
+        assert!(next_launch.last_known_entry("gone1111").is_none());
+        assert!(next_launch.last_known_entry("sibl2222").is_some());
+    }
+
+    /// A partial scan after a complete scan of a different root removes only
+    /// what each scan owns, leaving an uncovered row intact in memory and on
+    /// disk.
     #[test]
     fn a_partial_scan_after_a_complete_one_removes_only_what_each_owns() {
         let test_root = TestRegistryRoot::create("registry-partial-after-complete");
         let first_root = test_root.root.join("plugins");
+        let complete_root = first_root.join("elsewhere");
+        fs::create_dir_all(&complete_root).expect("complete scan root should be created");
+        let complete_gone_path = complete_root.join("CompleteGone.clap");
+        fs::write(&complete_gone_path, b"clap-bytes-complete")
+            .expect("complete-gone plugin file should be written");
+        let partial_gone_path =
+            test_root.write_plugin_file("PartialGone.clap", b"clap-bytes-partial");
         let kept_path = test_root.write_plugin_file("Kept.clap", b"clap-bytes-kept");
         let other_process = test_root.store();
-        other_process.persist(&one_row(&kept_path, "aaaa1111"));
+        other_process.persist(&one_row(&complete_gone_path, "comp1111"));
+        other_process.persist(&one_row(&partial_gone_path, "part2222"));
+        other_process.persist(&one_row(&kept_path, "kept3333"));
         let session = test_root.store();
         session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
 
         session.apply_completed_scan_removals(CompletedScanScope::new(
             true,
-            vec![first_root.join("elsewhere")],
+            vec![complete_root],
             Vec::new(),
         ));
-        session.apply_completed_scan_removals(removing_nothing());
-        session.persist(&[]);
+        session.apply_completed_scan_removals(CompletedScanScope::new(
+            false,
+            Vec::new(),
+            vec![partial_gone_path.clone()],
+        ));
 
+        assert!(session.last_known_entry("comp1111").is_none());
+        assert!(session.last_known_entry("part2222").is_none());
+        assert!(
+            session.last_known_entry("kept3333").is_some(),
+            "neither scan covered this plugin's path"
+        );
+
+        session.persist(&[]);
         let next_launch = test_root.store();
         next_launch.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        assert!(next_launch.last_known_entry("comp1111").is_none());
+        assert!(next_launch.last_known_entry("part2222").is_none());
         assert!(
-            next_launch.last_known_entry("aaaa1111").is_some(),
+            next_launch.last_known_entry("kept3333").is_some(),
             "neither scan covered this plugin's path"
         );
     }
@@ -5093,6 +5176,93 @@ mod tests {
                 .get("aaaa1111")
                 .is_none(),
             "stale unquarantined adoption must not insert a quarantined plugin into plugin_registry after quarantine-only adoption"
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_replaces_stale_in_memory_row_when_file_has_newer_valid_row() {
+        let test_root = TestRegistryRoot::create("registry-adopt-replaces-stale-row");
+        let old_path = test_root.write_plugin_file("OldReverb.clap", b"clap-bytes");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&old_path, "aaaa1111"));
+
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+        assert_eq!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .expect("hydrated row should be in session_registry")
+                .path,
+            old_path.display().to_string()
+        );
+
+        let new_path = test_root.root.join("plugins").join("NewReverb.clap");
+        fs::rename(&old_path, &new_path).expect("bundle should move within scan root");
+        other_process.persist(&one_row(&new_path, "aaaa1111"));
+
+        session.adopt_entry_written_elsewhere(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+        );
+
+        let expected_path = new_path.display().to_string();
+        assert_eq!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .expect("adopted row should remain in session_registry")
+                .path,
+            expected_path,
+            "adoption must replace the stale in-memory path P with the newer valid path Q"
+        );
+        assert_eq!(
+            session
+                .last_known_entry("aaaa1111")
+                .expect("last-known entry should be updated")
+                .plugin
+                .path,
+            expected_path
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_does_not_overwrite_in_memory_row_at_equal_generation() {
+        let test_root = TestRegistryRoot::create("registry-adopt-equal-gen-no-overwrite");
+        let old_path = test_root.write_plugin_file("OldReverb.clap", b"clap-bytes");
+        test_root.store().persist(&one_row(&old_path, "aaaa1111"));
+
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+
+        let fresh_path = test_root.write_plugin_file("FreshRescan.clap", b"clap-bytes-fresh");
+        let fresh_entry =
+            PluginRegistryEntry::from_scanned(&scanned_plugin(&fresh_path, "aaaa1111"), None);
+        session_registry
+            .lock()
+            .expect("registry lock")
+            .insert("aaaa1111".to_string(), fresh_entry);
+
+        session.adopt_entry_written_elsewhere(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+        );
+
+        assert_eq!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .expect("fresh in-memory row should remain")
+                .path,
+            fresh_path.display().to_string(),
+            "equal-generation disk read must not clobber a freshly published in-memory row"
         );
     }
 

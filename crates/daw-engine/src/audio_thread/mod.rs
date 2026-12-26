@@ -204,7 +204,7 @@ mod audio_deadline;
 /// scheduler's input bus, so these drive that method with a device buffer of
 /// their own and a feed handed over exactly as the capture side hands one over.
 #[cfg(test)]
-#[path = "tests/capture_render_tests.rs"]
+#[path = "tests/capture_render_tests/mod.rs"]
 mod capture_render_tests;
 #[cfg(test)]
 #[path = "tests/capture_seam_tests/mod.rs"]

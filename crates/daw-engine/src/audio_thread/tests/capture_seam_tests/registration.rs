@@ -177,3 +177,38 @@ fn capture_open_success_precedes_first_feed_publication() {
     drop(handle);
     wait_for_teardown(&dropped);
 }
+
+#[cfg(all(feature = "command-capture-fixture", debug_assertions))]
+#[test]
+fn grouped_qualified_callback_does_not_allocate() {
+    let (mut engine, mut driver) = crate::capture_lifecycle_fixture(64, false).unwrap();
+    let epoch = engine.instance_id();
+    let ticket = engine
+        .request_grouped_project_take(crate::GroupedProjectTakeRequest {
+            first_frame: 12,
+            frame_count: 128,
+            routes: (0..32)
+                .map(|channel| crate::GroupedProjectTakeRoute {
+                    track_id: format!("track-{channel}"),
+                    endpoint: "wide-first".into(),
+                    selection: crate::ProjectTakeSelection::Mono(channel),
+                })
+                .collect(),
+        })
+        .unwrap();
+    driver.service_owner_commands();
+    let stream = driver.project_stream_epoch(0).unwrap();
+    let input = [0.75; 128 * 32];
+    assert_no_alloc::assert_no_alloc(|| {
+        driver
+            .deliver_project_input(0, 100, &input, epoch, stream)
+            .unwrap()
+    });
+    driver.service_owner_commands();
+    let take = ticket.wait().unwrap();
+    assert_eq!(take.tracks.len(), 32);
+    assert!(take
+        .tracks
+        .iter()
+        .all(|track| track.channels[0] == vec![0.75; 128]));
+}

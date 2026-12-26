@@ -37,7 +37,7 @@ import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
 import { resolveNativeNoteSink } from './resolveNativeNoteSink';
 import { retireDrainOfRemovedYeast } from './retireDrainOfRemovedYeast';
-import { velocityCalibration } from './velocityCalibration';
+import { calibrateNativeLiveVelocity, velocityCalibration } from './velocityCalibration';
 import { voiceYeastNoteOn } from './voiceYeastNoteOn';
 
 /**
@@ -385,12 +385,17 @@ export const handleWebMidiNoteOn = inject({
             // never fall into a built-in branch that would voice it there instead.
             const nativeSink = instrumentTrack ? resolveNativeNoteSink(instrumentTrack, deps) : null;
             if (nativeSink) {
+                let nativeVelocity = velocity;
+                if (nativeSink.type === 'grand-boule' && nativeSink.externalInstanceId === undefined) {
+                    nativeVelocity = calibrateNativeLiveVelocity(nativeSink.id, velocity);
+                }
+
                 noteData.nativeDeviceId = nativeSink.id;
                 void deps.sendNativeLiveMidiNote({
                     trackId: instrumentTrackId,
                     deviceId: nativeSink.id,
                     note,
-                    velocity,
+                    velocity: nativeVelocity,
                     channel,
                     isNoteOn: true,
                 });

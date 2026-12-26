@@ -41,6 +41,7 @@ pub enum AutomationTarget {
         source_bus_id: usize,
         bus_id: usize,
     },
+    VcaGain(usize),
     MasterGain,
 }
 

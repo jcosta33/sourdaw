@@ -267,6 +267,7 @@ impl WindowedParent {
         .with_window(ClipWindow {
             parent_offset: from,
             parent_length: self.length_frames,
+            closing_fade_frames: 0,
         })
         .expect("the window lies inside its parent")
     }

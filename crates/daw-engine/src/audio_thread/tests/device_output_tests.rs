@@ -629,3 +629,48 @@ fn the_output_path_slot_publishes_a_figure_only_once_two_callbacks_agree() {
     harness.render_with_path(512, 0);
     assert_eq!(harness.output_path_frames(), 0);
 }
+
+#[test]
+fn track_meter_reads_before_output_route_delay() {
+    use crate::pdc::CompensationDelay;
+    use crate::scheduler::PluginCore;
+    use crate::timeline::{ChainEntry, DeviceKind};
+
+    const FRAMES: usize = 256;
+    const LATENCY_FRAMES: usize = 512;
+
+    let mut harness = DeviceHarness::new();
+    harness.send(GraphCommand::AddTrack(TimelineTrack::new(1)));
+    harness.send(GraphCommand::AddEffect(
+        30,
+        PluginCore::stock_gain_with_patch(&[]),
+        None,
+    ));
+    harness.send(GraphCommand::SetEffectLatency {
+        effect_id: 30,
+        latency_frames: LATENCY_FRAMES,
+        dry_delay: CompensationDelay::for_latency(LATENCY_FRAMES),
+    });
+    harness.send(GraphCommand::InsertTrackDevice {
+        track_id: 1,
+        entry: ChainEntry {
+            effect_id: 30,
+            kind: DeviceKind::Effect,
+        },
+        index: 0,
+        hold: None,
+    });
+    schedule_rolling_material_on(&mut harness, 2, 77, FRAMES);
+    harness.send(GraphCommand::SetTransport(TransportState {
+        is_playing: true,
+        ..TransportState::default()
+    }));
+
+    let output = harness.render(FRAMES);
+    assert!(
+        output.iter().all(|sample| *sample == 0.0),
+        "master output must remain delayed by {LATENCY_FRAMES} frames"
+    );
+    assert_eq!(harness.master_peak(), 0.0);
+    assert_eq!(harness.strip_peak(2), Some(MATERIAL_PEAK));
+}

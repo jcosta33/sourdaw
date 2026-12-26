@@ -53,7 +53,6 @@ function makeProjectWithGrinder(device: {
         takeLanes: null,
         gainEnvelopes: {},
         sidechainRoutes: [],
-        vcaGroups: [],
         grooveTemplates: null,
         chordTrack: null,
         yeastProcessorsByDevice: {},

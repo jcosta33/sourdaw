@@ -138,7 +138,13 @@ function PatternMorphCard({ panel }: PanelSectionProps): ReactElement {
 
 function StepSequencerCard({ panel }: PanelSectionProps): ReactElement {
     return (
-        <div className="toaster-window min-h-0 shrink-0 overflow-x-auto p-3" role="region" aria-label="Pattern steps">
+        <div
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
+            tabIndex={0}
+            className="toaster-window max-h-[min(28rem,calc(100vh-14rem))] min-h-0 shrink-0 overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent-peach)]"
+            role="region"
+            aria-label="Pattern steps"
+        >
             {panel.activePattern ? (
                 <StepSequencer
                     pattern={panel.activePattern}
@@ -191,7 +197,7 @@ function FillTools({ panel }: PanelSectionProps): ReactElement {
                 <DawPluginChip
                     tone="peach"
                     size="sm"
-                    className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]"
+                    className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)] hover:bg-[var(--color-accent-peach)]/12"
                     onClick={() =>
                         applyEuclideanToTrack(
                             panel.deviceId,
@@ -219,7 +225,7 @@ function GrooveCard({ panel }: PanelSectionProps): ReactElement {
                     value={panel.assignedGrooveTemplateId}
                     disabled={!panel.canAssignGroove}
                     onChange={(event) => panel.onGrooveTemplateChange(event.target.value)}
-                    className="toaster-window h-8 px-2 text-[10px] normal-case tracking-normal text-foreground outline-none"
+                    className="h-8 text-[10px] normal-case tracking-normal text-foreground outline-none"
                 >
                     {panel.grooveState.templates.map((template) => (
                         <option key={template.id} value={template.id}>

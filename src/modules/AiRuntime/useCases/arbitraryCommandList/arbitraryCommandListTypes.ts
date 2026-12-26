@@ -8,7 +8,7 @@ import {
     type SemanticCommandListSelector,
 } from '../../models/SemanticCommandList';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
-import { type BatchLocalBindingProducer } from '../agentReference/batchLocalBindingProducers';
+import { type BatchLocalBindingProducer } from '../batchBindings/batchLocalBindingProducers';
 
 export type ArbitraryCommandListSelectorEvidence = {
     itemId: string;

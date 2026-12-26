@@ -1,4 +1,4 @@
-import { type ExportAudioSource, type ExportByteWriter } from '../../models/ExportAudioSource';
+import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult } from '../../models/ExportAudioSource';
 import { type PcmDitherOptions } from '../../repositories/audioEncoders/convertFloatChannelsToPcm';
 import { audioBufferToFlac } from '../../repositories/audioEncoders/flacEncoder';
 import { audioBufferToOpus } from '../../repositories/audioEncoders/opusEncoder';
@@ -9,7 +9,9 @@ import { streamExportToNative } from '../../repositories/audioExport/streamExpor
 import { audioBufferToMp3 } from '../audioBufferToMp3';
 import { type resolveDeliveryTargets } from '../resolveDeliveryTargets';
 
+import { createStemSet } from './createStemSet';
 import { prepareDeliveryTarget } from './prepareDeliveryTarget';
+import { resolveDeliveryRate } from './resolveDeliveryRate';
 import { validateWavLoudnessReportPlan } from './validateWavLoudnessReportPlan';
 import { writeReportedWav } from './writeReportedWav';
 
@@ -36,8 +38,6 @@ type StreamExportAudioOptions = {
 };
 
 const SHIPPED_FORMATS: readonly string[] = ['wav', 'mp3', 'flac', 'ogg', 'opus'];
-// The Opus encoder only accepts 48 kHz input; other formats keep the target's rate.
-const OPUS_SAMPLE_RATE = 48000;
 
 type StreamExportInput = {
     destination:
@@ -137,33 +137,36 @@ async function encodeDeliveryFormat(input: {
     writer: ExportByteWriter;
     onProgress: (fraction: number) => void;
     signal?: AbortSignal;
-}): Promise<void> {
+}): Promise<ExportEncodeResult> {
     const { format, source, target, writer, onProgress, signal } = input;
     if (format === 'wav') {
-        await awaitExportOperation(
+        return awaitExportOperation(
             audioBufferToWav(source, target.bitDepth, onProgress, target.dither, writer),
             signal
         );
-    } else if (format === 'mp3') {
-        await awaitExportOperation(
+    }
+    if (format === 'mp3') {
+        return awaitExportOperation(
             audioBufferToMp3(source, target.mp3BitRate, onProgress, target.dither, target.metadata, writer),
             signal
         );
-    } else if (format === 'flac') {
+    }
+    if (format === 'flac') {
         if (target.bitDepth === 32) {
             throw new Error('FLAC export supports 16-bit or 24-bit only.');
         }
-        await awaitExportOperation(
+        return awaitExportOperation(
             audioBufferToFlac(source, target.bitDepth, onProgress, target.dither, writer),
             signal
         );
-    } else if (format === 'ogg') {
-        await audioBufferToVorbis(source, onProgress, writer, signal);
-    } else if (format === 'opus') {
-        await audioBufferToOpus(source, onProgress, writer, signal);
-    } else {
-        throw new Error('Unsupported delivery format.');
     }
+    if (format === 'ogg') {
+        return audioBufferToVorbis(source, onProgress, writer, signal);
+    }
+    if (format === 'opus') {
+        return audioBufferToOpus(source, onProgress, writer, signal);
+    }
+    throw new Error('Unsupported delivery format.');
 }
 
 type ExportDestination =
@@ -185,7 +188,17 @@ function openExportDestination(input: StreamExportInput, requireReportPairs: boo
     });
 }
 
-/** Write one target's pass in one format; returns whether it staged a WAV with its report. */
+type DeliveryPass = ExportEncodeResult & { fileName: string; stagedReport: boolean };
+
+/** A normalised target's scale-down is part of its loudness law, so only an un-normalised one is listed. */
+function listLoweredFiles(target: Target, pass: DeliveryPass): { fileName: string; gain: number }[] {
+    if (target.normalization !== 'off' || pass.overGain >= 1) {
+        return [];
+    }
+    return [{ fileName: pass.fileName, gain: pass.overGain }];
+}
+
+/** Write one target's pass in one format. */
 async function writeDeliveryPass(input: {
     format: DeliveryFormat;
     source: ExportAudioSource;
@@ -197,20 +210,21 @@ async function writeDeliveryPass(input: {
     progress: (fraction: number) => void;
     checkCancelled: () => void;
     signal?: AbortSignal;
-}): Promise<boolean> {
+}): Promise<DeliveryPass> {
     const { format, source, target, name, destination, progress, signal } = input;
+    const fileName = `${name}.${format}`;
     if (input.reported && format === 'wav') {
         if (!input.stemId) {
             throw new Error('A reported WAV stem needs its stem identity.');
         }
-        await awaitExportOperation(
+        const { overGain } = await awaitExportOperation(
             writeReportedWav({
                 source,
                 bitDepth: target.bitDepth,
                 dither: target.dither,
                 stemId: input.stemId,
                 targetId: target.id,
-                audioName: `${name}.wav`,
+                audioName: fileName,
                 progress,
                 destination,
                 checkCancelled: input.checkCancelled,
@@ -219,14 +233,49 @@ async function writeDeliveryPass(input: {
             signal
         );
         input.checkCancelled();
-        return true;
+        return { fileName, overGain, stagedReport: true };
     }
-    const entry = await awaitExportOperation(destination.beginFile(`${name}.${format}`), signal);
-    await encodeDeliveryFormat({ format, source, target, writer: entry.writer, onProgress: progress, signal });
+    const entry = await awaitExportOperation(destination.beginFile(fileName), signal);
+    const { overGain } = await encodeDeliveryFormat({
+        format,
+        source,
+        target,
+        writer: entry.writer,
+        onProgress: progress,
+        signal,
+    });
     input.checkCancelled();
     await awaitExportOperation(entry.finish(), signal);
     input.checkCancelled();
-    return false;
+    return { fileName, overGain, stagedReport: false };
+}
+
+/** What decides whether a file is turned down for its peaks, known before any audio arrives. */
+function plannedDeliveries(
+    targets: readonly Target[] | undefined,
+    input: StreamExportInput
+): Parameters<typeof createStemSet>[0]['deliveries'] {
+    if (targets !== undefined) {
+        return targets;
+    }
+    if (!('formats' in input)) {
+        return [];
+    }
+    const normalization = input.normalization ? 'r128' : 'off';
+    return [{ formats: input.formats, bitDepth: input.bitDepth, normalization }];
+}
+
+function openStemSet(
+    targets: readonly Target[] | undefined,
+    input: StreamExportInput,
+    write: Parameters<typeof createStemSet>[0]['write']
+) {
+    return createStemSet({
+        deliveries: plannedDeliveries(targets, input),
+        layOut: (source) => createExportPlan(targets, input, source),
+        write,
+        checkCancelled: input.checkCancelled,
+    });
 }
 
 /** Storage precedes rendering; each borrowed render drains all targets before its owner continues. */
@@ -250,10 +299,17 @@ export async function streamExport(input: StreamExportInput) {
     const destination = await openExportDestination(input, requireReportPairs);
     let stagedReports = 0;
     let committed = false;
+    let stemSet: ReturnType<typeof createStemSet> | undefined;
     return {
+        /** A stem export's steps: `write` is this export's per-stem delivery, run once the set is known. */
+        holdStems(write: Parameters<typeof createStemSet>[0]['write']) {
+            stemSet = openStemSet(targets, input, write);
+            return stemSet;
+        },
         async writeAudio(options: StreamExportAudioOptions) {
             input.checkCancelled();
             const plan = createExportPlan(targets, input, options.source);
+            const lowered: ReturnType<typeof listLoweredFiles> = [];
             for (const target of plan) {
                 input.checkCancelled();
                 const name = plan.length > 1 ? `${options.name}__${target.id}` : options.name;
@@ -262,7 +318,7 @@ export async function streamExport(input: StreamExportInput) {
                 let reportedCeiling = false;
                 for (const format of target.formats) {
                     input.checkCancelled();
-                    const rate = format === 'opus' ? OPUS_SAMPLE_RATE : target.sampleRate;
+                    const rate = resolveDeliveryRate(format, target.sampleRate);
                     if (rate !== preparedRate) {
                         // Each codec rate starts at the borrowed render, never previously converted PCM.
                         prepared = await awaitExportOperation(
@@ -288,7 +344,7 @@ export async function streamExport(input: StreamExportInput) {
                     if (!prepared) {
                         throw new Error('Export PCM preparation is unavailable.');
                     }
-                    const stagedReport = await writeDeliveryPass({
+                    const pass = await writeDeliveryPass({
                         format,
                         source: prepared.source,
                         target,
@@ -300,11 +356,13 @@ export async function streamExport(input: StreamExportInput) {
                         checkCancelled: input.checkCancelled,
                         signal: input.signal,
                     });
-                    if (stagedReport) {
+                    if (pass.stagedReport) {
                         stagedReports++;
                     }
+                    lowered.push(...listLoweredFiles(target, pass));
                 }
             }
+            return { lowered };
         },
         async commit(onCommitBegin: () => void) {
             await destination.commit(onCommitBegin);
@@ -312,6 +370,13 @@ export async function streamExport(input: StreamExportInput) {
         },
         /** Reports delivered by a completed commit; none before it. */
         reportedFiles: () => (committed ? stagedReports : 0),
-        abort: destination.abort,
+        /** Discards anything uncommitted and removes the stems held on disk. Safe after a commit. */
+        async abort() {
+            try {
+                await destination.abort();
+            } finally {
+                await stemSet?.dispose();
+            }
+        },
     };
 }

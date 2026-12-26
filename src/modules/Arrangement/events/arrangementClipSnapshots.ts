@@ -51,8 +51,21 @@ export type CompAudioSourceInputProof = {
     readonly digest: string;
     readonly media: { readonly audioBufferId?: string; readonly assetHash?: string };
 };
-export type ScratchPadSectionSnapshot = { readonly id: string };
-export type MarkerSectionSnapshot = { readonly id: string };
+export type ScratchPadSectionSnapshot = {
+    readonly id: string;
+    readonly startBeat?: number;
+    readonly endBeat?: number;
+    readonly name?: string;
+    readonly color?: string;
+    readonly order?: number;
+};
+export type MarkerSectionSnapshot = {
+    readonly id: string;
+    readonly startBeat?: number;
+    readonly endBeat?: number;
+    readonly name?: string;
+    readonly color?: string;
+};
 /** Exact frozen copies and row placement admitted by one original-row edit. */
 export type OriginalMidiTakeRowCopy = {
     readonly laneId: string;

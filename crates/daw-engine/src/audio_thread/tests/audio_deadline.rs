@@ -33,7 +33,7 @@ fn engine_reading(slot: Arc<AtomicU8>) -> EngineHandle {
         engine_event_rx,
         capture_event_rx,
         super::new_capture_refusal_slot(),
-        super::new_render_liveness().rendering,
+        super::new_render_liveness(),
         slot,
     )
     .unwrap()

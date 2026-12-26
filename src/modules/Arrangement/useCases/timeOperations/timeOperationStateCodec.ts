@@ -1,3 +1,5 @@
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
+import { withoutTrackViewFields } from '../../models/TrackViewFields';
 import { sanitize_marker_store_state, type MarkerStoreState } from '../../stores/markerStore';
 import { createClipWriteTargetIndex } from '../../stores/resolveEligibleClipWriteTarget';
 import { sanitizeTrackSnapshot } from '../../stores/trackStore';
@@ -87,6 +89,12 @@ const CLIP_UNDEFINED_PROPERTIES = new Set([
     'sourceScaleName',
     'overrides',
     'kneadState',
+    'skipMicroFadeIn',
+    'skipMicroFadeOut',
+    'fadeInStartGain',
+    'fadeInEndGain',
+    'fadeOutStartGain',
+    'fadeOutEndGain',
 ]);
 const FREEZE_STATE_UNDEFINED_PROPERTIES = new Set([
     'freezeId',
@@ -105,6 +113,7 @@ const DEVICE_UNDEFINED_PROPERTIES = new Set([
     'externalPluginId',
     'externalInstanceId',
     'externalStateChunk',
+    'externalPluginPortableId',
     'deviceState',
 ]);
 
@@ -653,19 +662,6 @@ function normalizeGhostClips(value: unknown): unknown[] | null {
     return normalizedClips;
 }
 
-function createSanitizerTrackCandidate(value: unknown): unknown {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-        return value;
-    }
-    if (!Object.hasOwn(value, 'kind') || Reflect.get(value, 'kind') !== 'vca') {
-        return value;
-    }
-    return {
-        ...value,
-        kind: 'folder',
-    };
-}
-
 function validateTrackState(value: unknown): value is TrackState {
     let properties = readDataObject(value, TRACK_STATE_KEYS);
     if (!properties) {
@@ -695,25 +691,11 @@ function validateTrackState(value: unknown): value is TrackState {
     if (!detachedTracks) {
         return false;
     }
-    const sanitizerTracks = detachedTracks.map(createSanitizerTrackCandidate);
     const sanitized = sanitizeTrackSnapshot({
-        tracks: sanitizerTracks,
+        tracks: detachedTracks,
         selectedTrackId: properties.selectedTrackId,
     });
     const normalizedTracks = structuredClone(sanitized.tracks);
-    for (let index = 0; index < detachedTracks.length; index += 1) {
-        const sourceTrack = detachedTracks[index];
-        const normalizedTrack = normalizedTracks[index];
-        if (
-            sourceTrack !== null &&
-            typeof sourceTrack === 'object' &&
-            !Array.isArray(sourceTrack) &&
-            Reflect.get(sourceTrack, 'kind') === 'vca' &&
-            normalizedTrack
-        ) {
-            Object.assign(normalizedTrack, { kind: 'vca' });
-        }
-    }
     removeUndefinedProperties(detachedTracks);
     removeUndefinedProperties(normalizedTracks);
     if (!valuesEqual(detachedTracks, normalizedTracks) || sanitized.selectedTrackId !== properties.selectedTrackId) {
@@ -820,14 +802,23 @@ function stateMatchesSnapshot(state: unknown, snapshot: unknown): boolean {
     return nodesEqual(encodedState, encodedSnapshot);
 }
 
+function withoutFieldsNoUndoProtects(tracks: TrackState['tracks']) {
+    return tracks.map((track) => ({
+        ...withoutTrackViewFields(track),
+        devices: track.devices.map((device) => withSaveWrittenDeviceFieldsFrom(device, {})),
+    }));
+}
+
 function trackStateMatchesSnapshot(state: unknown, snapshot: unknown): boolean {
     const captured = decodeTrackState(snapshot);
     if (!captured || !validateTrackState(state)) {
         return false;
     }
     // Selection and ghost clips are local UI state, cleared by a fresh project
-    // projection. They cannot establish a conflict with unchanged project truth.
-    return valuesEqual(state.tracks, captured.tracks);
+    // projection. They cannot establish a conflict with unchanged project truth, and
+    // neither can a track's view fields or a save's device fields, which are both
+    // written with no undo entry.
+    return valuesEqual(withoutFieldsNoUndoProtects(state.tracks), withoutFieldsNoUndoProtects(captured.tracks));
 }
 
 function cloneJsonPlan(value: unknown): Record<string, unknown> | null {

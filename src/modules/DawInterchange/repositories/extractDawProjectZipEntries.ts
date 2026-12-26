@@ -33,6 +33,16 @@ function invalidResponse(): Error {
     return new Error('Invalid DAWproject ZIP extraction worker response');
 }
 
+const RESERVED_ENTRY_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return false;
+    }
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+}
+
 function decodeEntries(value: unknown): Record<string, Uint8Array<ArrayBuffer>> {
     if (
         typeof value !== 'object' ||
@@ -44,7 +54,7 @@ function decodeEntries(value: unknown): Record<string, Uint8Array<ArrayBuffer>> 
     }
     const entries: Record<string, Uint8Array<ArrayBuffer>> = {};
     for (const [path, buffer] of Object.entries(value)) {
-        if (!(buffer instanceof ArrayBuffer)) {
+        if (RESERVED_ENTRY_KEYS.has(path) || !(buffer instanceof ArrayBuffer)) {
             throw invalidResponse();
         }
         entries[path] = new Uint8Array(buffer);
@@ -53,13 +63,13 @@ function decodeEntries(value: unknown): Record<string, Uint8Array<ArrayBuffer>> 
 }
 
 function decodeResponse(response: unknown): Record<string, Uint8Array<ArrayBuffer>> {
-    if (typeof response !== 'object' || response === null || !('type' in response)) {
+    if (!isPlainRecord(response) || !Object.hasOwn(response, 'type')) {
         throw invalidResponse();
     }
-    if (response.type === 'error' && 'message' in response && typeof response.message === 'string') {
+    if (response.type === 'error' && Object.hasOwn(response, 'message') && typeof response.message === 'string') {
         throw new ZipArchiveError(response.message);
     }
-    if (response.type !== 'success' || !('entries' in response)) {
+    if (response.type !== 'success' || !Object.hasOwn(response, 'entries')) {
         throw invalidResponse();
     }
     return decodeEntries(response.entries);

@@ -3,7 +3,7 @@ use super::super::clips::LoopPass;
 use super::super::compensation::ActiveClapAuxReturn;
 use super::super::diagnostics::TimelineRtDiagnostics;
 use super::super::graph::{ChainEntry, DetectorRoute, DeviceKind, RouteTarget, SendTap};
-use super::super::strips::{StripSend, TimelineBus, TimelineTrack};
+use super::super::strips::{StripSend, TimelineBus, TimelineTrack, TimelineVca};
 use super::super::MasterFader;
 use super::{DeviceChain, GeneratorMix};
 use crate::plugin_slot::{ClapAuxOutput, ClapAuxOutputs, DetectorInput};
@@ -87,7 +87,7 @@ pub(super) fn render_track_source(
     source_left.fill(0.0);
     source_right.fill(0.0);
     if let Some(pass) = clip_pass {
-        for clip in &mut track.clips {
+        track.clips.for_each_mut(|clip| {
             clip.render_on_span(
                 block_start,
                 frames,
@@ -96,7 +96,7 @@ pub(super) fn render_track_source(
                 source_left,
                 source_right,
             );
-        }
+        });
     }
     track.source_delay.run(source_left, source_right, frames);
     sum_into(left, source_left);
@@ -433,4 +433,40 @@ pub(in crate::timeline) fn pan_frame(
         left * left_from_left + right * left_from_right,
         left * right_from_left + right * right_from_right,
     )
+}
+
+pub(super) fn vca_render_state(
+    vca_id: Option<usize>,
+    vcas: &[TimelineVca],
+) -> Option<(&RampedParam, bool)> {
+    let id = vca_id?;
+    let vca = vcas.iter().find(|vca| vca.id == id)?;
+    Some((&vca.gain, vca.muted))
+}
+
+pub(super) fn apply_vca_gain(
+    gain: &RampedParam,
+    block_start: u64,
+    frames: usize,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    if let Some(value) = gain.block_constant(block_start, frames) {
+        if value == 1.0 {
+            return;
+        }
+        for index in 0..frames {
+            left[index] *= value;
+            right[index] *= value;
+        }
+        return;
+    }
+
+    let mut ramping = *gain;
+    let mut scratch_diagnostics = TimelineRtDiagnostics::new();
+    for index in 0..frames {
+        let value = ramping.value_at(block_start + index as u64, &mut scratch_diagnostics);
+        left[index] *= value;
+        right[index] *= value;
+    }
 }

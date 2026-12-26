@@ -48,12 +48,19 @@ describe('batch projection lookups for an unlisted action', () => {
         expect(owners.size).toBe(0);
     });
 
-    it('reports no unprojected audio source write, where a clip trim on the same audio clip reports one', () => {
+    it('reports no unprojected audio source write for selectTake, while reporting one for trimClipStart and switchTrackAlternative', () => {
         const state = projectClipReplayPrefix([], initial)!;
         const trim: AppAction = { type: 'trimClipStart', payload: { clipId: 'audio', newStartBeat: 1 } };
+        const selectTake: AppAction = { type: 'selectTake', payload: { trackId: 'track', takeId: 'take-1' } };
+        const switchAlternative: AppAction = {
+            type: 'switchTrackAlternative',
+            payload: { trackId: 'track', alternativeId: 'alt-2' },
+        };
 
         expect(hasUnprojectedAudioSourceWrite(unlisted, state)).toBe(false);
+        expect(hasUnprojectedAudioSourceWrite(selectTake, state)).toBe(false);
         expect(hasUnprojectedAudioSourceWrite(trim, state)).toBe(true);
+        expect(hasUnprojectedAudioSourceWrite(switchAlternative, state)).toBe(true);
     });
 
     it('leaves the projected clips as they were', () => {

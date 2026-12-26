@@ -190,6 +190,7 @@ fn a_window_reaching_past_its_parent_is_refused() {
         .with_window(ClipWindow {
             parent_offset: 801,
             parent_length: 1_000,
+            closing_fade_frames: 0,
         })
         .is_none());
 }
@@ -314,4 +315,111 @@ fn a_clip_playback_the_renderer_cannot_read_is_refused_rather_than_guessed() {
         Some(1.0),
         "the clip keeps the playback it already had"
     );
+}
+
+const CUT_PARENT_FRAMES: u64 = 800;
+/// Drawn fades of 400 frames at each end of an 800-frame parent.
+const DRAWN_FADES: ClipFade = ClipFade {
+    fade_in_frames: Some(400),
+    fade_out_frames: Some(400),
+    micro_fade_frames: 0,
+};
+
+/// The frames a window of a constant parent prints, past its own end.
+fn print_window(
+    fade: ClipFade,
+    parent_offset: u64,
+    window_length: u64,
+    closing_fade_frames: u64,
+) -> Vec<f32> {
+    let clip = TimelineClip::new(
+        9,
+        vec![0.5; CUT_PARENT_FRAMES as usize].into(),
+        [].into(),
+        placement(0, 0, window_length),
+        ClipPlayback {
+            gain: 1.0,
+            fade,
+            playback_rate: 1.0,
+        },
+    )
+    .with_window(ClipWindow {
+        parent_offset,
+        parent_length: CUT_PARENT_FRAMES,
+        closing_fade_frames,
+    })
+    .expect("the window sits inside its parent");
+    let mut left = vec![0.0; CUT_PARENT_FRAMES as usize];
+    let mut right = vec![0.0; CUT_PARENT_FRAMES as usize];
+    clip.render_into(0, CUT_PARENT_FRAMES as usize, &mut left, &mut right);
+    assert_eq!(left, right);
+    left
+}
+
+/// `cut` sounds `parent`'s frames until the last `closing` of its
+/// `length`, ramps them to zero over those, and is silent after.
+fn assert_closes(cut: &[f32], parent: &[f32], length: usize, closing: usize) {
+    let ramp_start = length - closing;
+    assert_eq!(cut[..ramp_start], parent[..ramp_start]);
+    for frame in ramp_start..length {
+        let expected = parent[frame] * (length - frame) as f32 / closing as f32;
+        assert!(
+            (cut[frame] - expected).abs() < 1e-7,
+            "frame {frame}: {} against {expected}",
+            cut[frame]
+        );
+    }
+    assert!(cut[length..].iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
+fn a_closing_fade_leaves_the_drawn_fades_of_the_parent_until_it_begins() {
+    let parent = print_window(DRAWN_FADES, 0, CUT_PARENT_FRAMES, 0);
+    assert_eq!((parent[200], parent[400], parent[600]), (0.25, 0.5, 0.25));
+    // Inside the drawn fade-out, inside the drawn fade-in, and late in
+    // the fade-out.
+    for length in [600, 300, 700] {
+        let cut = print_window(DRAWN_FADES, 0, length as u64, 144);
+        assert_closes(&cut, &parent, length, 144);
+        assert!(cut[length - 1] < 0.005, "{length}: {}", cut[length - 1]);
+    }
+}
+
+#[test]
+fn a_closing_fade_closes_a_clip_with_no_fades_of_its_own() {
+    let parent = print_window(ClipFade::NONE, 0, CUT_PARENT_FRAMES, 0);
+
+    let cut = print_window(ClipFade::NONE, 0, 600, 144);
+
+    assert_eq!(cut[455], 0.5);
+    assert_closes(&cut, &parent, 600, 144);
+}
+
+#[test]
+fn a_closing_fade_longer_than_its_window_is_held_to_the_window() {
+    let parent = print_window(ClipFade::NONE, 0, CUT_PARENT_FRAMES, 0);
+
+    let cut = print_window(ClipFade::NONE, 0, 96, 144);
+
+    assert_eq!(cut[0], 0.5);
+    assert_closes(&cut, &parent, 96, 96);
+}
+
+#[test]
+fn a_closing_fade_ends_at_the_windows_end_wherever_the_window_starts_in_its_parent() {
+    let cut = print_window(ClipFade::NONE, 100, 500, 50);
+
+    assert_eq!(cut[449], 0.5);
+    assert_eq!(cut[475], 0.25);
+    assert_eq!(cut[500], 0.0);
+}
+
+#[test]
+fn a_window_without_a_closing_fade_sounds_the_parents_frames_unchanged() {
+    let parent = print_window(DRAWN_FADES, 0, CUT_PARENT_FRAMES, 0);
+
+    let cut = print_window(DRAWN_FADES, 0, 600, 0);
+
+    assert_eq!(cut[..600], parent[..600]);
+    assert!(cut[600..].iter().all(|sample| *sample == 0.0));
 }

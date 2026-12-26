@@ -259,11 +259,16 @@ impl TimelineGraph {
         let mut clamped = clamped_devices;
         for index in 0..track_count {
             let arrival = track_arrival[index];
+            let monitors_input = tracks[index].monitors_input;
             for send in tracks[index].sends.iter_mut() {
-                let hold = buses
-                    .iter()
-                    .position(|bus| bus.id == send.bus_id)
-                    .map_or(0, |bus| bus_summing_depth[bus].saturating_sub(arrival));
+                let hold = if monitors_input {
+                    0
+                } else {
+                    buses
+                        .iter()
+                        .position(|bus| bus.id == send.bus_id)
+                        .map_or(0, |bus| bus_summing_depth[bus].saturating_sub(arrival))
+                };
                 clamped += usize::from(send.delay.set_delay(hold));
             }
 
@@ -279,15 +284,19 @@ impl TimelineGraph {
             clamped += usize::from(input_clamped);
 
             let output = tracks[index].output;
-            let hold = hold_for(
-                output,
-                arrival,
-                tracks,
-                buses,
-                bus_summing_depth,
-                track_summing_depth,
-                master_depth,
-            );
+            let hold = if monitors_input {
+                0
+            } else {
+                hold_for(
+                    output,
+                    arrival,
+                    tracks,
+                    buses,
+                    bus_summing_depth,
+                    track_summing_depth,
+                    master_depth,
+                )
+            };
             clamped += usize::from(tracks[index].output_delay.set_delay(hold));
         }
         for index in 0..bus_count {

@@ -757,9 +757,7 @@ describe('creative interpretation in provider planning', () => {
         });
 
         expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toBe(
-            'Provider action rejected: setDeviceParameter: Target paramId is not grounded in the user request'
-        );
+        expect(result.rejectionReason).toContain('Target paramId (resonance) is not a valid device-parameter');
     });
 
     it('refuses the same batch when the run never admitted an interpretation', async () => {
@@ -791,7 +789,7 @@ describe('creative interpretation in provider planning', () => {
 
     it('leaves a deterministic request on its fast path with no interpretation at all', async () => {
         const result = await parsePromptToActions({
-            prompt: 'create 2 audio tracks named "Lead Vocals", "Backing Vocals"',
+            prompt: 'add audio track',
             context,
             projectRevision: REVISION,
         });

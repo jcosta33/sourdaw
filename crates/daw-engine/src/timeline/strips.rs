@@ -1,10 +1,9 @@
 use super::automation::RampedParam;
-use super::clips::{TimelineClip, MAX_TRACK_CLIPS};
+use super::clips::TrackClips;
 use super::graph::{ChainEntry, RouteTarget, SendTap};
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::meter::PeakHold;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
-use std::collections::VecDeque;
 
 /// Devices one track's chain holds.
 pub const MAX_TRACK_DEVICES: usize = 32;
@@ -40,6 +39,48 @@ pub struct StripSend {
 pub(crate) struct MonitorInput<'a> {
     pub(crate) left: &'a [f32],
     pub(crate) right: &'a [f32],
+}
+
+/// Control-only VCA track: carries a post-fader gain multiplier and mute/solo
+/// cascade flags for assigned member strips, with no audio buffers, clips,
+/// device chain, sends, output routing, PDC delay lines, or meter feed.
+#[derive(Clone, Copy, Debug)]
+pub struct TimelineVca {
+    pub(super) id: usize,
+    pub(super) gain: RampedParam,
+    pub(super) muted: bool,
+    pub(super) soloed: bool,
+}
+
+impl TimelineVca {
+    pub const fn new(id: usize) -> Self {
+        Self::with_state(id, 1.0, false, false)
+    }
+
+    pub const fn with_state(id: usize, gain: f32, muted: bool, soloed: bool) -> Self {
+        Self {
+            id,
+            gain: RampedParam::new(gain),
+            muted,
+            soloed,
+        }
+    }
+
+    pub const fn id(&self) -> usize {
+        self.id
+    }
+
+    pub const fn gain(&self) -> &RampedParam {
+        &self.gain
+    }
+
+    pub const fn is_muted(&self) -> bool {
+        self.muted
+    }
+
+    pub const fn is_soloed(&self) -> bool {
+        self.soloed
+    }
 }
 
 /// Independent gate states of a newly constructed timeline strip.
@@ -80,9 +121,7 @@ pub struct TimelineTrack {
     pub(super) owns_source: bool,
     pub(super) input_left: Vec<f32>,
     pub(super) input_right: Vec<f32>,
-    pub(super) clips: VecDeque<Box<TimelineClip>>,
-    // An upper bound, not necessarily a live ID after removals.
-    pub(super) max_seen_clip_id: Option<usize>,
+    pub(super) clips: TrackClips,
     /// The effects that make up this track's device chain, in order.
     pub(super) chain: Vec<ChainEntry>,
     pub(super) sends: Vec<StripSend>,
@@ -90,6 +129,9 @@ pub struct TimelineTrack {
     pub(super) pan: RampedParam,
     pub(super) muted: bool,
     pub(super) solo_gated: bool,
+    pub(super) soloed: bool,
+    pub(super) solo_safe: bool,
+    pub(super) vca_id: Option<usize>,
     /// The declicking glides the two flags drive, one level each so a mute
     /// and a solo closing together ramp at their own strip points
     /// independently. See [`GateRamp`].
@@ -111,11 +153,11 @@ pub struct TimelineTrack {
     pub(super) output_delay: CompensationDelay,
     /// This strip's own peak hold, for [`TimelineGraph::publish_strip_peaks`].
     pub(super) meter: PeakHold,
-    /// The loudest sample this strip has handed its route so far this
-    /// callback, across every chunk [`TimelineGraph::render`] has rendered.
-    /// Reset to zero once [`TimelineGraph::publish_strip_peaks`] has read it,
-    /// exactly as the master's own callback peak spans chunks in
-    /// `audio_thread.rs`.
+    /// The loudest sample this strip has metered after fader, mute, pan and
+    /// sends and before `output_delay` so far this callback, across every chunk
+    /// [`TimelineGraph::render`] has rendered. Reset to zero once
+    /// [`TimelineGraph::publish_strip_peaks`] has read it, exactly as the
+    /// master's own callback peak spans chunks in `audio_thread.rs`.
     pub(super) callback_peak: f32,
 }
 
@@ -136,14 +178,16 @@ impl TimelineTrack {
             owns_source: true,
             input_left: vec![0.0; MAX_CALLBACK_FRAMES],
             input_right: vec![0.0; MAX_CALLBACK_FRAMES],
-            clips: VecDeque::with_capacity(MAX_TRACK_CLIPS),
-            max_seen_clip_id: None,
+            clips: TrackClips::new(),
             chain: Vec::with_capacity(MAX_TRACK_DEVICES),
             sends: Vec::with_capacity(MAX_TRACK_SENDS),
             gain: RampedParam::new(1.0),
             pan: RampedParam::new(0.0),
             muted,
             solo_gated,
+            soloed: false,
+            solo_safe: false,
+            vca_id: None,
             mute_gate: GateRamp::settled(muted),
             solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
@@ -152,6 +196,25 @@ impl TimelineTrack {
             meter: PeakHold::default(),
             callback_peak: 0.0,
         })
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the strip's own `muted` or `solo_gated` flags.
+    pub fn with_settled_gates(
+        mut self: Box<Self>,
+        mute_closed: bool,
+        solo_closed: bool,
+    ) -> Box<Self> {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
+        self
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the strip's own `muted`, `solo_gated`, or `soloed` flags.
+    pub fn set_settled_gates(&mut self, mute_closed: bool, solo_closed: bool) {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
     }
 
     /// Frames this track's own clips are currently held back by, so that they
@@ -191,6 +254,18 @@ impl TimelineTrack {
     /// is one of the tracks being silenced because another one is soloed.
     pub const fn is_solo_gated(&self) -> bool {
         self.solo_gated
+    }
+
+    pub const fn is_soloed(&self) -> bool {
+        self.soloed
+    }
+
+    pub const fn is_solo_safe(&self) -> bool {
+        self.solo_safe
+    }
+
+    pub const fn vca_id(&self) -> Option<usize> {
+        self.vca_id
     }
 
     pub fn device_chain(&self) -> &[ChainEntry] {
@@ -247,6 +322,9 @@ pub struct TimelineBus {
     pub(super) pan: RampedParam,
     pub(super) muted: bool,
     pub(super) solo_gated: bool,
+    pub(super) soloed: bool,
+    pub(super) solo_safe: bool,
+    pub(super) vca_id: Option<usize>,
     /// The declicking glides the two flags drive, on the same law as a
     /// track's. See [`GateRamp`].
     pub(super) mute_gate: super::GateRamp,
@@ -282,11 +360,33 @@ impl TimelineBus {
             pan: RampedParam::new(0.0),
             muted,
             solo_gated,
+            soloed: false,
+            solo_safe: false,
+            vca_id: None,
             mute_gate: GateRamp::settled(muted),
             solo_gate: GateRamp::settled(solo_gated),
             output: RouteTarget::Master,
             output_delay: CompensationDelay::new(MAX_COMPENSATION_FRAMES),
         })
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the bus's own `muted` or `solo_gated` flags.
+    pub fn with_settled_gates(
+        mut self: Box<Self>,
+        mute_closed: bool,
+        solo_closed: bool,
+    ) -> Box<Self> {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
+        self
+    }
+
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the bus's own `muted`, `solo_gated`, or `soloed` flags.
+    pub fn set_settled_gates(&mut self, mute_closed: bool, solo_closed: bool) {
+        self.mute_gate = GateRamp::settled(mute_closed);
+        self.solo_gate = GateRamp::settled(solo_closed);
     }
 
     /// Frames this bus's output is currently held back by. See
@@ -330,6 +430,18 @@ impl TimelineBus {
 
     pub const fn is_solo_gated(&self) -> bool {
         self.solo_gated
+    }
+
+    pub const fn is_soloed(&self) -> bool {
+        self.soloed
+    }
+
+    pub const fn is_solo_safe(&self) -> bool {
+        self.solo_safe
+    }
+
+    pub const fn vca_id(&self) -> Option<usize> {
+        self.vca_id
     }
 
     pub(super) fn clear_input(&mut self, frames: usize) {

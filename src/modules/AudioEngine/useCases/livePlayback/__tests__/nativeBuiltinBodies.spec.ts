@@ -916,8 +916,8 @@ describe('the proof body', () => {
         expect(bodyOf('proof').addressesParameter('bypass')).toBe(false);
     });
 
-    // The panel's A/B compare returns the gain-matched dry signal from the head
-    // of the chain, and the native body runs that arm, so a compare pressed
+    // The panel's A/B compare returns the latency-aligned dry signal from the
+    // head of the chain, and the native body runs that arm, so a compare pressed
     // while the session rolls natively has to reach the carrier that is
     // sounding. Runtime-only in the project is about persistence, not about
     // which carrier hears it.

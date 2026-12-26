@@ -1,7 +1,7 @@
 use super::{spawn_worker_error, AudioThreadError, AudioWorker};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -17,6 +17,8 @@ use std::time::Duration;
 /// `callbacks_rendered` on every call, and the liveness thread
 /// ([`spawn_render_stall_watch`]) is what turns a stalled counter into
 /// `rendering: false`.
+pub(super) type RecoveryObserver = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 pub(crate) struct RenderLiveness {
     /// Advanced by [`DeviceRenderer::render`] on every callback, whatever the
@@ -26,6 +28,51 @@ pub(crate) struct RenderLiveness {
     /// `true`: the stream has just been opened, and only the liveness
     /// thread may clear it once a stall is observed.
     pub rendering: Arc<AtomicBool>,
+    /// Optional control-side hook invoked on a `false -> true` rendering
+    /// transition, outside the mutex.
+    on_recovered: Arc<Mutex<Option<RecoveryObserver>>>,
+}
+
+impl RenderLiveness {
+    pub(crate) fn is_rendering(&self) -> bool {
+        self.rendering.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_rendering(&self, rendering: bool) {
+        let was_rendering = self.rendering.swap(rendering, Ordering::AcqRel);
+        if !was_rendering && rendering {
+            let observer = self
+                .on_recovered
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            if let Some(on_recovered) = observer {
+                on_recovered();
+            }
+        }
+    }
+
+    /// Store `observer` and return the current rendering verdict.
+    ///
+    /// Sharing `on_recovered` with [`Self::set_rendering`] orders a concurrent
+    /// `false -> true` transition either after this store (invoking
+    /// `observer`) or before the `Acquire` load below (returning `true`).
+    pub(crate) fn install_recovery_observer(&self, observer: RecoveryObserver) -> bool {
+        let mut slot = self
+            .on_recovered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = Some(observer);
+        drop(slot);
+        self.rendering.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn clear_recovery_observer(&self) {
+        *self
+            .on_recovered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
 }
 
 /// Build a fresh liveness pair for a stream that is about to start.
@@ -33,6 +80,7 @@ pub(crate) fn new_render_liveness() -> RenderLiveness {
     RenderLiveness {
         callbacks_rendered: Arc::new(AtomicU64::new(0)),
         rendering: Arc::new(AtomicBool::new(true)),
+        on_recovered: Arc::new(Mutex::new(None)),
     }
 }
 
@@ -120,7 +168,7 @@ pub(super) fn spawn_render_stall_watch(
                             liveness.callbacks_rendered.load(Ordering::Relaxed),
                             policy.stall_after_polls,
                         );
-                        liveness.rendering.store(rendering, Ordering::Relaxed);
+                        liveness.set_rendering(rendering);
                     }
                 }
             }

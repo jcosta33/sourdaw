@@ -1,3 +1,4 @@
+use super::super::liveness::RecoveryObserver;
 use super::*;
 
 /// Pure decision table for [`RenderStallWatch`]: an unchanged counter
@@ -222,11 +223,11 @@ fn legacy_capture_panic_keeps_active_project_ticking() {
     let active = Arc::new(AtomicBool::new(true));
     handle
         .request_project_take(crate::project_take::PendingProjectTake {
-            request: crate::ProjectTakeRequest {
+            request: crate::project_take::PendingRequest::Legacy(crate::ProjectTakeRequest {
                 first_frame: 0,
                 frame_count: 1,
                 endpoints: vec![],
-            },
+            }),
             engine_epoch: 1,
             result,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -240,5 +241,100 @@ fn legacy_capture_panic_keeps_active_project_ticking() {
         .expect("take keeps ticking after legacy panic");
     assert!(active.load(Ordering::Acquire));
     active.store(false, Ordering::Release);
+    drop(handle);
+}
+
+#[test]
+fn render_liveness_notifies_only_on_false_to_true_transitions() {
+    let liveness = new_render_liveness();
+    let (tx, rx) = mpsc::channel();
+    let observed_in_hook = liveness.clone();
+    let observer: RecoveryObserver = Arc::new(move || {
+        let _ = tx.send(observed_in_hook.is_rendering());
+    });
+
+    assert!(liveness.install_recovery_observer(Arc::clone(&observer)));
+    assert!(rx.try_recv().is_err());
+
+    liveness.set_rendering(true);
+    assert!(rx.try_recv().is_err());
+
+    liveness.set_rendering(false);
+    assert!(rx.try_recv().is_err());
+    assert!(!liveness.install_recovery_observer(observer));
+    assert!(rx.try_recv().is_err());
+
+    liveness.set_rendering(true);
+    assert_eq!(rx.try_recv(), Ok(true));
+    assert!(rx.try_recv().is_err());
+
+    liveness.set_rendering(true);
+    assert!(rx.try_recv().is_err());
+
+    liveness.set_rendering(false);
+    liveness.clear_recovery_observer();
+    liveness.set_rendering(true);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn the_liveness_thread_notifies_its_recovery_observer_when_a_stalled_stream_resumes() {
+    let liveness = new_render_liveness();
+    let observed = liveness.clone();
+    let policy = RenderLivenessPolicy {
+        poll: Duration::from_millis(5),
+        stall_after_polls: 2,
+    };
+
+    let handle = spawn_owned_audio_stream_with_timeout(
+        move || Ok::<(), AudioThreadError>(()),
+        no_capture_open,
+        Duration::from_secs(1),
+        liveness,
+        policy,
+    )
+    .expect("owner thread should start");
+
+    assert!(
+        wait_until(Duration::from_secs(1), || !observed.is_rendering()),
+        "the watchdog must clear rendering once the render counter stalls"
+    );
+
+    let (tx, rx) = mpsc::channel();
+    let observed_in_hook = observed.clone();
+    let rendering_at_install = observed.install_recovery_observer(Arc::new(move || {
+        let _ = tx.send(observed_in_hook.is_rendering());
+    }));
+    assert!(!rendering_at_install);
+    assert!(rx.try_recv().is_err(), "no notification while stalled");
+
+    observed.callbacks_rendered.fetch_add(1, Ordering::Relaxed);
+    let rendering_when_notified = rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("the watchdog must notify the recovery observer when callbacks resume");
+    assert!(
+        rendering_when_notified,
+        "rendering must already be true when the recovery observer runs"
+    );
+    assert!(
+        rx.try_recv().is_err(),
+        "only one notification per false -> true transition"
+    );
+
+    assert!(
+        wait_until(Duration::from_secs(1), || !observed.is_rendering()),
+        "the watchdog must clear rendering on the second stall"
+    );
+    observed.clear_recovery_observer();
+    observed.callbacks_rendered.fetch_add(1, Ordering::Relaxed);
+    assert!(
+        wait_until(Duration::from_secs(1), || observed.is_rendering()),
+        "the watchdog must restore rendering after the second stall"
+    );
+    assert!(
+        rx.recv_timeout(Duration::from_millis(50)).is_err(),
+        "a cleared recovery observer must not be notified"
+    );
+
     drop(handle);
 }

@@ -56,6 +56,7 @@ describe('master-gain guarded replay handlers', () => {
             payload: { expectedPercent: 65, replacementPercent: 80 },
         } satisfies Parameters<typeof handleRestoreMasterGain.execute>[0];
 
+        expect(handleRestoreMasterGain.canReportConflict).toBe(true);
         expect(handleRestoreMasterGain.canReapplyAfterDivergence?.(action)).toBe(true);
         expect(
             handleRestoreMasterGain.validate?.(action, {

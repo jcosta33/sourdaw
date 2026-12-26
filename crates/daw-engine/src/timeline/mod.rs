@@ -36,11 +36,11 @@ pub use compensation::{ClapAuxReturnReadiness, ClapAuxReturnRoute, ClapAuxReturn
 pub use diagnostics::{TimelineRtDiagnostics, TimelineRtDiagnosticsSnapshot};
 pub use graph::{
     ChainEntry, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, RouteTarget,
-    SendTap, TimelineGraph, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
+    SendTap, TimelineGraph, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS,
 };
 pub use strips::{
-    InitialStripGates, StripSend, TimelineBus, TimelineTrack, MAX_BUS_DEVICES, MAX_TRACK_DEVICES,
-    MAX_TRACK_SENDS,
+    InitialStripGates, StripSend, TimelineBus, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
+    MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 
 pub(crate) use compensation::CompensationDevices;
@@ -55,3 +55,6 @@ mod ordered_clip_tests;
 #[cfg(test)]
 #[path = "tests/mod.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests/vca_tests/mod.rs"]
+mod vca_tests;

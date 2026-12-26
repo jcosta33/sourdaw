@@ -22,10 +22,10 @@ export function parseDeviceName(stdout: string): string {
     return name;
 }
 
-function switchAudioSource(args: readonly string[]): string {
+function switchAudioSource(args: readonly string[], timeoutMs: number): string {
     refuseUnderTest(`SwitchAudioSource ${args.join(' ')}`);
     try {
-        return execFileSync('SwitchAudioSource', [...args], { encoding: 'utf8', timeout: SWITCH_TIMEOUT_MS });
+        return execFileSync('SwitchAudioSource', [...args], { encoding: 'utf8', timeout: timeoutMs });
     } catch (error) {
         throw new HarnessError(
             `SwitchAudioSource ${args.join(' ')} failed: ${error instanceof Error ? error.message : String(error)}`
@@ -53,16 +53,19 @@ export async function readDefaultDeviceAsync(kind: AudioKind): Promise<string> {
     }
 }
 
-export function readDefaultDevice(kind: AudioKind): string {
-    return parseDeviceName(switchAudioSource(['-c', '-t', kind]));
+export function readDefaultDevice(kind: AudioKind, timeoutMs: number = SWITCH_TIMEOUT_MS): string {
+    return parseDeviceName(switchAudioSource(['-c', '-t', kind], timeoutMs));
 }
 
 export function snapshotDevices(): DeviceSnapshot {
     return { output: readDefaultDevice('output'), input: readDefaultDevice('input') };
 }
 
-/** Switches the default output and returns what it reads back, which the caller must compare. */
-export function setDefaultOutput(name: string): string {
-    switchAudioSource(['-s', name, '-t', 'output']);
-    return readDefaultDevice('output');
+/**
+ * Switches the default output and returns what it reads back, which the caller must compare.
+ * `timeoutMs` caps each of the two SwitchAudioSource calls; the emergency path passes a short one.
+ */
+export function setDefaultOutput(name: string, timeoutMs: number = SWITCH_TIMEOUT_MS): string {
+    switchAudioSource(['-s', name, '-t', 'output'], timeoutMs);
+    return readDefaultDevice('output', timeoutMs);
 }

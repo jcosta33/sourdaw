@@ -1,5 +1,5 @@
 use super::super::automation::{AutomationTarget, AutomationWrite, RampedParam};
-use super::super::clips::{ClipPlacement, ClipPlayback, ClipWindow, TimelineClip, MAX_TRACK_CLIPS};
+use super::super::clips::{ClipPlacement, ClipPlayback, ClipWindow, InsertClipError, TimelineClip};
 use super::super::graph::SendSource;
 use super::model::TimelineGraph;
 
@@ -9,8 +9,7 @@ impl TimelineGraph {
     pub fn clip_placement(&self, track_id: usize, clip_id: usize) -> Option<ClipPlacement> {
         self.track(track_id)?
             .clips
-            .iter()
-            .find(|clip| clip.clip_id == clip_id)
+            .get(clip_id)
             .map(|clip| clip.placement)
     }
 
@@ -27,30 +26,21 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return Some(clip);
         };
-        if track
-            .max_seen_clip_id
-            .is_some_and(|bound| clip.clip_id <= bound)
-            && track
-                .clips
-                .iter()
-                .any(|existing| existing.clip_id == clip.clip_id)
-        {
-            self.diagnostics.record_id_collision();
-            return Some(clip);
+        let is_windowed = clip.has_windowed_source();
+        match track.clips.insert(clip) {
+            Ok(()) => {
+                self.windowed_clips += usize::from(is_windowed);
+                None
+            }
+            Err((InsertClipError::DuplicateId, clip)) => {
+                self.diagnostics.record_id_collision();
+                Some(clip)
+            }
+            Err((InsertClipError::Full, clip)) => {
+                self.diagnostics.record_capacity_refusal();
+                Some(clip)
+            }
         }
-        if track.clips.len() == MAX_TRACK_CLIPS {
-            self.diagnostics.record_capacity_refusal();
-            return Some(clip);
-        }
-
-        self.windowed_clips += usize::from(clip.has_windowed_source());
-        track.max_seen_clip_id = Some(
-            track
-                .max_seen_clip_id
-                .map_or(clip.clip_id, |bound| bound.max(clip.clip_id)),
-        );
-        track.clips.push_back(clip);
-        None
     }
 
     pub(crate) fn remove_clip(
@@ -62,22 +52,10 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return None;
         };
-        let clip = if track
-            .clips
-            .front()
-            .is_some_and(|clip| clip.clip_id == clip_id)
-        {
-            track.clips.pop_front()
-        } else {
-            let Some(index) = track.clips.iter().position(|clip| clip.clip_id == clip_id) else {
-                self.diagnostics.record_unknown_target();
-                return None;
-            };
-            track.clips.remove(index)
-        }?;
-        if track.clips.is_empty() {
-            track.max_seen_clip_id = None;
-        }
+        let Some(clip) = track.clips.remove(clip_id) else {
+            self.diagnostics.record_unknown_target();
+            return None;
+        };
         self.windowed_clips -= usize::from(clip.has_windowed_source());
         Some(clip)
     }
@@ -94,7 +72,7 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return;
         };
-        let Some(clip) = track.clips.iter_mut().find(|clip| clip.clip_id == clip_id) else {
+        let Some(clip) = track.clips.get_mut(clip_id) else {
             self.diagnostics.record_unknown_target();
             return;
         };
@@ -105,6 +83,7 @@ impl TimelineGraph {
         clip.window = ClipWindow {
             parent_offset: 0,
             parent_length: placement.length_frames,
+            closing_fade_frames: 0,
         };
     }
 
@@ -125,7 +104,7 @@ impl TimelineGraph {
             self.diagnostics.record_unknown_target();
             return;
         };
-        let Some(clip) = track.clips.iter_mut().find(|clip| clip.clip_id == clip_id) else {
+        let Some(clip) = track.clips.get_mut(clip_id) else {
             self.diagnostics.record_unknown_target();
             return;
         };
@@ -142,8 +121,7 @@ impl TimelineGraph {
     pub fn clip_playback(&self, track_id: usize, clip_id: usize) -> Option<ClipPlayback> {
         self.track(track_id)?
             .clips
-            .iter()
-            .find(|clip| clip.clip_id == clip_id)
+            .get(clip_id)
             .map(|clip| clip.playback)
     }
 
@@ -165,6 +143,7 @@ impl TimelineGraph {
                 .sends_mut(SendSource::Bus(source_bus_id))
                 .and_then(|sends| sends.iter_mut().find(|send| send.bus_id == bus_id))
                 .map(|send| &mut send.level),
+            AutomationTarget::VcaGain(id) => self.vca_mut(id).map(|vca| &mut vca.gain),
         };
 
         let Some(param) = param else {
@@ -214,6 +193,9 @@ impl TimelineGraph {
             for send in bus.sends.iter_mut() {
                 visit(&mut send.level);
             }
+        }
+        for vca in self.vcas.iter_mut() {
+            visit(&mut vca.gain);
         }
     }
 }

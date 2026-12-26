@@ -1671,16 +1671,28 @@ pub async fn get_crumbs_recording_state(
     })
 }
 
+pub struct ArmRecordingRequest {
+    pub instance_id: String,
+    pub threshold: f32,
+    pub target_pad: u8,
+    pub max_duration_secs: f32,
+    pub expected_incarnation: String,
+}
+
 /// Accept intent only. The slot consumes its first served block before readiness.
 pub async fn arm_recording(
-    instance_id: String,
-    threshold: f32,
-    target_pad: u8,
-    max_duration_secs: f32,
+    request: ArmRecordingRequest,
     state: &CrumbsState,
     app_state: &AppState,
     events: Arc<dyn EventSink>,
 ) -> Result<ArmRecordingResult, String> {
+    let ArmRecordingRequest {
+        instance_id,
+        threshold,
+        target_pad,
+        max_duration_secs,
+        expected_incarnation,
+    } = request;
     if !threshold.is_finite()
         || !(0.0..=1.0).contains(&threshold)
         || target_pad >= 16
@@ -1690,6 +1702,12 @@ pub async fn arm_recording(
     {
         return Err("Invalid native recording parameters".into());
     }
+    let incarnation = expected_incarnation
+        .parse::<u64>()
+        .map_err(|_| "Invalid Crumbs incarnation".to_string())?;
+    if incarnation == 0 || incarnation.to_string() != expected_incarnation {
+        return Err("Invalid Crumbs incarnation".into());
+    }
     let mut instances = state
         .instances
         .lock()
@@ -1697,6 +1715,9 @@ pub async fn arm_recording(
     let instance = instances
         .get_mut(&instance_id)
         .ok_or_else(|| format!("Crumbs instance '{instance_id}' not found"))?;
+    if instance.recording().incarnation != incarnation {
+        return Err("Crumbs incarnation mismatch".into());
+    }
     if instance.recording().mode.unwrap_or_default() != CrumbsMode::Record {
         return Err("Crumbs must be in Record mode".into());
     }
@@ -2241,10 +2262,13 @@ pub(crate) mod tests {
         }
         fn arm_pad(&self, id: &str, threshold: f32, target_pad: u8, duration: f32) -> String {
             crate::block_on_test(arm_recording(
-                id.into(),
-                threshold,
-                target_pad,
-                duration,
+                ArmRecordingRequest {
+                    instance_id: id.into(),
+                    threshold,
+                    target_pad,
+                    max_duration_secs: duration,
+                    expected_incarnation: self.snapshot(id).instance_incarnation,
+                },
                 &self.state,
                 &self.app,
                 self.events.clone(),
@@ -2419,10 +2443,13 @@ pub(crate) mod tests {
     fn native_take_admission_failures_never_strand_capture() {
         let mut f = NativeFixture::new(false);
         assert!(crate::block_on_test(arm_recording(
-            "sampler".into(),
-            f32::NAN,
-            0,
-            1.0,
+            ArmRecordingRequest {
+                instance_id: "sampler".into(),
+                threshold: f32::NAN,
+                target_pad: 0,
+                max_duration_secs: 1.0,
+                expected_incarnation: f.snapshot("sampler").instance_incarnation
+            },
             &f.state,
             &f.app,
             f.events.clone()
@@ -2434,10 +2461,13 @@ pub(crate) mod tests {
         }
         assert_eq!(
             crate::block_on_test(arm_recording(
-                "sampler".into(),
-                0.1,
-                0,
-                1.0,
+                ArmRecordingRequest {
+                    instance_id: "sampler".into(),
+                    threshold: 0.1,
+                    target_pad: 0,
+                    max_duration_secs: 1.0,
+                    expected_incarnation: f.snapshot("sampler").instance_incarnation
+                },
                 &f.state,
                 &f.app,
                 f.events.clone()
@@ -2456,10 +2486,13 @@ pub(crate) mod tests {
             while engine.set_track_mute(1, true).is_ok() {}
         }
         assert!(crate::block_on_test(arm_recording(
-            "sampler".into(),
-            0.1,
-            0,
-            1.0,
+            ArmRecordingRequest {
+                instance_id: "sampler".into(),
+                threshold: 0.1,
+                target_pad: 0,
+                max_duration_secs: 1.0,
+                expected_incarnation: f.snapshot("sampler").instance_incarnation
+            },
             &f.state,
             &f.app,
             f.events.clone()
@@ -2706,6 +2739,94 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn delayed_arm_does_not_record_on_recreated_instance() {
+        let mut f = NativeFixture::new(false);
+        let state = Arc::clone(&f.state);
+        let app = Arc::clone(&f.app);
+        let events = f.events.clone();
+        let old_incarnation = f.snapshot("sampler").instance_incarnation;
+        let pending = arm_recording(
+            ArmRecordingRequest {
+                instance_id: "sampler".into(),
+                threshold: 0.1,
+                target_pad: 0,
+                max_duration_secs: 1.0,
+                expected_incarnation: old_incarnation.clone(),
+            },
+            &state,
+            &app,
+            events,
+        );
+        crate::block_on_test(destroy_crumbs("sampler".into(), &f.state, &f.app)).unwrap();
+        f.create("sampler");
+        let before = f.snapshot("sampler");
+        assert_ne!(old_incarnation, before.instance_incarnation);
+        assert_eq!(before.phase, "idle");
+        let result = crate::block_on_test(pending);
+        f.driver.service_owner_commands();
+        let after = f.snapshot("sampler");
+        let input_unopened = f.driver.deliver_input(&[0.0; 1024], 2).is_err();
+        assert!(
+            result.is_err(),
+            "old arm admitted take {:?}; replacement phase {}, take {}, input unopened {}",
+            result.ok().map(|take| take.take_id),
+            after.phase,
+            after.take_id,
+            input_unopened
+        );
+        assert_eq!(after.phase, "idle");
+        assert_eq!(after.take_id, before.take_id);
+        assert!(input_unopened);
+        for invalid in ["", "0", "01", "+1", "18446744073709551616"] {
+            let error = crate::block_on_test(arm_recording(
+                ArmRecordingRequest {
+                    instance_id: "sampler".into(),
+                    threshold: 0.1,
+                    target_pad: 0,
+                    max_duration_secs: 1.0,
+                    expected_incarnation: invalid.into(),
+                },
+                &f.state,
+                &f.app,
+                f.events.clone(),
+            ))
+            .unwrap_err();
+            assert_eq!(error, "Invalid Crumbs incarnation");
+            let snapshot = f.snapshot("sampler");
+            assert_eq!(snapshot.phase, "idle");
+            assert_eq!(snapshot.take_id, before.take_id);
+            assert!(f.driver.deliver_input(&[0.0; 1024], 2).is_err());
+        }
+        let token = f.arm("sampler", 0.1, 1.0);
+        f.feed(0.5);
+        f.events.wait(&token, "recording");
+        let stale = crate::block_on_test(arm_recording(
+            ArmRecordingRequest {
+                instance_id: "sampler".into(),
+                threshold: 0.1,
+                target_pad: 0,
+                max_duration_secs: 1.0,
+                expected_incarnation: old_incarnation,
+            },
+            &f.state,
+            &f.app,
+            f.events.clone(),
+        ));
+        assert_eq!(stale.unwrap_err(), "Crumbs incarnation mismatch");
+        let recording = f.snapshot("sampler");
+        assert_eq!(recording.take_id, token);
+        assert_eq!(recording.phase, "recording");
+        f.stop("sampler", &token);
+        f.events.wait(&token, "completed");
+        f.driver.service_owner_commands();
+        assert!(f.period("sampler").snapshot().closed);
+        let instances = f.state.instances.lock().unwrap();
+        let sample = &instances["sampler"].samples[&1];
+        assert_eq!(sample.left[0], 0.5);
+        assert_eq!(sample.right[0], 0.25);
+    }
+
+    #[test]
     fn cancelled_take_cannot_reach_a_recreated_instance_or_engine() {
         let mut f = NativeFixture::new(false);
         let old = f.arm("sampler", 0.0, 1.0);
@@ -2800,14 +2921,18 @@ pub(crate) mod tests {
         let (send, receive) = std::sync::mpsc::channel();
         let state = Arc::clone(&f.state);
         let app = Arc::clone(&f.app);
+        let incarnation = f.snapshot("sampler").instance_incarnation;
         *f.events.on_completed.lock().unwrap() = Some((
             first.clone(),
             Box::new(move || {
                 let result = crate::block_on_test(arm_recording(
-                    "sampler".into(),
-                    0.1,
-                    0,
-                    1.0,
+                    ArmRecordingRequest {
+                        instance_id: "sampler".into(),
+                        threshold: 0.1,
+                        target_pad: 0,
+                        max_duration_secs: 1.0,
+                        expected_incarnation: incarnation,
+                    },
                     &state,
                     &app,
                     Arc::new(crate::events::NoopEventSink),
@@ -4291,10 +4416,18 @@ pub(crate) mod tests {
 
         assert_eq!(
             crate::block_on_test(arm_recording(
-                INSTANCE_ID.to_string(),
-                0.01,
-                0,
-                10.0,
+                ArmRecordingRequest {
+                    instance_id: INSTANCE_ID.to_string(),
+                    threshold: 0.01,
+                    target_pad: 0,
+                    max_duration_secs: 10.0,
+                    expected_incarnation: crate::block_on_test(get_crumbs_recording_state(
+                        INSTANCE_ID.to_string(),
+                        &state
+                    ))
+                    .unwrap()
+                    .instance_incarnation
+                },
                 &state,
                 &app_state,
                 Arc::new(crate::events::NoopEventSink)

@@ -103,8 +103,9 @@ after a stop. Other lanes may validate concurrently only when admitted.
 ## Checks
 
 Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. PR CI owns broad suites, lint, all TypeScript checks, builds, boundaries, barrel mocks
-and release inventory. Inspect those results, including boundaries on cross-module changes.
+code. Nightly owns the complete unit suite and coverage; PR CI owns lint, all TypeScript checks,
+builds, boundaries, barrel mocks and release inventory. Inspect those results, including
+boundaries on cross-module changes.
 Follow the [local checks](docs/06-testing.md#9-running-tests) and
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
@@ -131,8 +132,9 @@ Every changed head requires fresh CI and review.
 
 After ten `REQUEST_CHANGES` rounds, explain why and ask whether to continue or consolidate
 and supersede after replacement merges. The warning is advisory. Repair and confirmation
-remain available. For defects reaching `main`, identify what verification missed and add
-the regression lesson to each relevant domain guide.
+remain available. For defects reaching `main`, identify what verification missed and prevent recurrence with an
+executable test, boundary check or lint rule; update a skill only when a general rule is
+missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
 

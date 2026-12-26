@@ -61,6 +61,7 @@ pub struct CaptureLifecycleDriver {
     pub(super) retired_adoptions: Receiver<Consumer<RetiredGraphObjects>>,
     pub(super) output: Box<[f32; MAX_CALLBACK_FRAMES * 2]>,
     pub(super) refuse_input: bool,
+    pub(super) sample_rate: f32,
     pub(super) worker_shutdown: Sender<()>,
 }
 
@@ -78,10 +79,15 @@ pub(super) struct FixtureCaptureStream {
     pub(super) capture: CaptureFn,
     pub(super) _errors: StreamErrorFn,
     pub(super) qualification: Option<crate::device::SourceQualification>,
+    pub(super) channels: usize,
+    pub(super) sample_rate: f32,
 }
 
 #[cfg(feature = "command-capture-fixture")]
-thread_local! { static FIXTURE_STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+thread_local! {
+    static FIXTURE_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static FIXTURE_STARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(feature = "command-capture-fixture")]
 struct FixtureInput;
@@ -90,6 +96,7 @@ struct RefusedFixtureInput;
 #[cfg(feature = "command-capture-fixture")]
 struct FixtureOpenInput {
     rate: f32,
+    channels: usize,
     qualification: Option<crate::device::SourceQualification>,
 }
 
@@ -99,6 +106,7 @@ impl InputBackend for FixtureInput {
     fn open_default_input(request: InputOpenRequest) -> Result<Self::Open, InputOpenRefusal> {
         Ok(FixtureOpenInput {
             rate: request.engine_sample_rate,
+            channels: 2,
             qualification: None,
         })
     }
@@ -110,12 +118,20 @@ impl InputBackend for FixtureInput {
         static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
         let stream_epoch = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
         let anchor = match endpoint {
-            "first" => 100,
-            "second" | "missing" | "degraded" | "foreign" => 200,
+            "first" | "wide-first" => 100,
+            "second" | "wide-second" | "missing" | "degraded" | "foreign" => 200,
             _ => return Err(InputOpenRefusal::UnqualifiedClock),
         };
+        FIXTURE_OPENS.with(|count| count.set(count.get() + 1));
         Ok(FixtureOpenInput {
             rate: request.engine_sample_rate,
+            channels: if endpoint.starts_with("wide-") {
+                32
+            } else if endpoint == "missing" {
+                2
+            } else {
+                3
+            },
             qualification: if endpoint == "missing" {
                 None
             } else {
@@ -144,7 +160,7 @@ impl OpenInput for FixtureOpenInput {
     fn negotiated(&self) -> crate::device::NegotiatedInput {
         crate::device::NegotiatedInput {
             sample_rate: self.rate,
-            channels: if self.qualification.is_some() { 3 } else { 2 },
+            channels: self.channels,
             period_frames: 512,
         }
     }
@@ -161,6 +177,8 @@ impl OpenInput for FixtureOpenInput {
             capture,
             _errors: on_error,
             qualification: self.qualification,
+            channels: self.channels,
+            sample_rate: self.rate,
         })
     }
 }
@@ -182,7 +200,7 @@ impl CaptureLifecycleDriver {
             if self.refuse_input {
                 answer_project_or_capture::<RefusedFixtureInput>(
                     &mut self.project_take,
-                    48_000.0,
+                    self.sample_rate,
                     &mut self.capture,
                     &mut self.pending,
                     command,
@@ -190,7 +208,7 @@ impl CaptureLifecycleDriver {
             } else {
                 answer_project_or_capture::<FixtureInput>(
                     &mut self.project_take,
-                    48_000.0,
+                    self.sample_rate,
                     &mut self.capture,
                     &mut self.pending,
                     command,
@@ -200,7 +218,7 @@ impl CaptureLifecycleDriver {
         if self.refuse_input {
             answer_project_or_capture::<RefusedFixtureInput>(
                 &mut self.project_take,
-                48_000.0,
+                self.sample_rate,
                 &mut self.capture,
                 &mut self.pending,
                 OwnerCommand::ProjectTakeTick,
@@ -208,12 +226,16 @@ impl CaptureLifecycleDriver {
         } else {
             answer_project_or_capture::<FixtureInput>(
                 &mut self.project_take,
-                48_000.0,
+                self.sample_rate,
                 &mut self.capture,
                 &mut self.pending,
                 OwnerCommand::ProjectTakeTick,
             );
         }
+    }
+
+    pub fn fixture_open_count(&self) -> usize {
+        FIXTURE_OPENS.with(std::cell::Cell::get)
     }
 
     pub fn fixture_start_count(&self) -> usize {
@@ -224,6 +246,16 @@ impl CaptureLifecycleDriver {
         if let Some(take) = self.project_take.take() {
             take.interrupt();
         }
+    }
+
+    pub fn project_stream_rate(&mut self, route: usize) -> Option<f32> {
+        Some(
+            self.project_take
+                .as_mut()?
+                .fixture_streams()
+                .get(route)?
+                .sample_rate,
+        )
     }
 
     pub fn project_stream_epoch(&mut self, route: usize) -> Option<u64> {
@@ -253,7 +285,7 @@ impl CaptureLifecycleDriver {
             first_frame: stamp.source_frame,
             valid: stamp.valid,
         });
-        (stream.capture)(data, 3, block);
+        (stream.capture)(data, stream.channels, block);
         Ok(())
     }
 
@@ -272,7 +304,7 @@ impl CaptureLifecycleDriver {
             .ok_or(CaptureFixtureError::InputNotOpen)?;
         (stream.capture)(
             data,
-            3,
+            stream.channels,
             Some(crate::device::SourceBlock {
                 domain_id: 1,
                 engine_epoch,
@@ -375,6 +407,7 @@ pub(crate) fn capture_lifecycle_driver(
     retired_adoptions: Receiver<Consumer<RetiredGraphObjects>>,
     refuse_input: bool,
     capture_clock: CaptureClock,
+    sample_rate: f32,
 ) -> Result<super::CaptureLifecycleParts, AudioThreadError> {
     let (owner_tx, owner_commands) = mpsc::channel();
     let (watch_stop_tx, _) = mpsc::channel();
@@ -398,7 +431,7 @@ pub(crate) fn capture_lifecycle_driver(
         new_output_buffer_frames_slot(),
         new_output_path_frames_slot(),
         capture_clock,
-        48_000.0,
+        sample_rate,
     );
     renderer.retired_capture_tx = Some(retired_capture_tx);
     let (events_tx, events) = engine_event_channel();
@@ -413,7 +446,7 @@ pub(crate) fn capture_lifecycle_driver(
         project_take: None,
         pending: Some(PendingCapture {
             capture_event_tx: Some(events_tx),
-            sample_rate: 48_000.0,
+            sample_rate,
             feed_tx,
             input_latency_slot: Arc::clone(&latency),
             capture_refusal_slot: Arc::clone(&refusal),
@@ -430,6 +463,7 @@ pub(crate) fn capture_lifecycle_driver(
         retired_adoptions,
         output: Box::new([0.0; MAX_CALLBACK_FRAMES * 2]),
         refuse_input,
+        sample_rate,
         worker_shutdown,
     };
     Ok(CaptureLifecycleParts {

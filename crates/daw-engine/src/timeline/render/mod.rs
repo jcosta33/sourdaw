@@ -1,9 +1,12 @@
 use self::mix::{
-    apply_gain, apply_master_fader, apply_pan, clap_aux_destinations, pair_peak,
-    render_track_source, route_sum, run_device_chain, run_sends, ClapAuxScratch,
+    apply_gain, apply_master_fader, apply_pan, apply_vca_gain, clap_aux_destinations, pair_peak,
+    render_track_source, route_sum, run_device_chain, run_sends, vca_render_state, ClapAuxScratch,
 };
 use super::clips::LoopPass;
-use super::graph::{MixNode, RouteTarget, SendTap, TimelineGraph, MAX_TIMELINE_TRACKS};
+use super::graph::{
+    any_solo_active, strip_is_solo_gated, MixNode, RouteTarget, SendTap, TimelineGraph,
+    MAX_TIMELINE_TRACKS,
+};
 use super::strips::MonitorInput;
 use crate::plugin_slot::{ClapAuxOutputs, DetectorInput};
 use crate::scheduler::StripPeak;
@@ -64,9 +67,9 @@ impl TimelineGraph {
     pub(crate) fn prime_windowed_clips(&mut self, block_start: u64, frames: usize, pass: LoopPass) {
         if self.windowed_clips != 0 {
             for track in self.tracks.iter_mut().filter(|track| track.owns_source) {
-                for clip in &mut track.clips {
+                track.clips.for_each_mut(|clip| {
                     clip.prime_windows(block_start, frames, pass, self.window_playback_epoch);
-                }
+                });
             }
         }
     }
@@ -101,14 +104,15 @@ impl TimelineGraph {
     ) {
         if clip_pass.is_none() && self.windowed_clips != 0 {
             for track in &mut self.tracks {
-                for clip in &mut track.clips {
+                track.clips.for_each_mut(|clip| {
                     clip.idle_windows(self.window_playback_epoch);
-                }
+                });
             }
         }
         let Self {
             tracks,
             buses,
+            vcas,
             mix_order,
             detector_route,
             clap_aux_returns,
@@ -145,6 +149,8 @@ impl TimelineGraph {
         for bus in buses.iter_mut() {
             bus.clear_input(frames);
         }
+
+        let any_solo = any_solo_active(tracks, buses, vcas);
 
         for node in mix_order.iter() {
             match *node {
@@ -217,6 +223,18 @@ impl TimelineGraph {
                         );
                     }
 
+                    let solo_engaged = strip_is_solo_gated(
+                        tracks[index].solo_safe,
+                        tracks[index].solo_gated,
+                        tracks[index].soloed,
+                        tracks[index].vca_id,
+                        tracks[index].output,
+                        any_solo,
+                        tracks,
+                        buses,
+                        vcas,
+                    );
+                    let vca_state = vca_render_state(tracks[index].vca_id, vcas);
                     {
                         let track = &mut tracks[index];
                         // Solo-in-place, ahead of both send taps. Placed with the mute
@@ -225,7 +243,6 @@ impl TimelineGraph {
                         // `TimelineTrack`. The gate declicks rather than stepping:
                         // the send sees the glide, exactly as the web engine's
                         // `preFaderTap` does.
-                        let solo_engaged = track.solo_gated;
                         track.solo_gate.run(solo_engaged, left, right);
                         run_sends(
                             &mut track.sends,
@@ -247,8 +264,12 @@ impl TimelineGraph {
                             right,
                             diagnostics,
                         );
-                        let muted = track.muted;
-                        track.mute_gate.run(muted, left, right);
+                        if let Some((vca_gain, _)) = vca_state {
+                            apply_vca_gain(vca_gain, block_start, frames, left, right);
+                        }
+                        let effective_muted =
+                            track.muted || vca_state.is_some_and(|(_, vca_muted)| vca_muted);
+                        track.mute_gate.run(effective_muted, left, right);
                         apply_pan(
                             &mut track.pan,
                             block_start,
@@ -281,14 +302,14 @@ impl TimelineGraph {
                         if let Some(route) = detector_route.filter(|route| route.source == target) {
                             route.tap(left, right, detector_scratch);
                         }
-                        track.output_delay.run(left, right, frames);
-                        // What this strip hands its route, after the fader,
-                        // pan, mute and output delay above — the same pair
-                        // `route_sum` is about to sum. Folded into this
-                        // callback's running peak rather than replacing it,
-                        // because a callback can render this track over
-                        // several chunks.
+                        // Meter the strip before its output route delay so the
+                        // track meter matches the Web Audio tap point while the
+                        // master meter continues reading after all route delays.
+                        // Folded into this callback's running peak rather than
+                        // replacing it, because a callback can render this track
+                        // over several chunks.
                         track.callback_peak = track.callback_peak.max(pair_peak(left, right));
+                        track.output_delay.run(left, right, frames);
                     }
 
                     route_sum(
@@ -333,7 +354,18 @@ impl TimelineGraph {
 
                     // Solo-in-place, ahead of both send taps, matching the
                     // track law. The gate declicks like a track's.
-                    let solo_engaged = buses[index].solo_gated;
+                    let solo_engaged = strip_is_solo_gated(
+                        buses[index].solo_safe,
+                        buses[index].solo_gated,
+                        buses[index].soloed,
+                        buses[index].vca_id,
+                        buses[index].output,
+                        any_solo,
+                        tracks,
+                        buses,
+                        vcas,
+                    );
+                    let vca_state = vca_render_state(buses[index].vca_id, vcas);
                     buses[index].solo_gate.run(solo_engaged, left, right);
 
                     // The sends land on other buses in this same slice, so
@@ -357,8 +389,12 @@ impl TimelineGraph {
                     {
                         let bus = &mut buses[index];
                         apply_gain(&mut bus.gain, block_start, frames, left, right, diagnostics);
-                        let muted = bus.muted;
-                        bus.mute_gate.run(muted, left, right);
+                        if let Some((vca_gain, _)) = vca_state {
+                            apply_vca_gain(vca_gain, block_start, frames, left, right);
+                        }
+                        let effective_muted =
+                            bus.muted || vca_state.is_some_and(|(_, vca_muted)| vca_muted);
+                        bus.mute_gate.run(effective_muted, left, right);
                         apply_pan(&mut bus.pan, block_start, frames, left, right, diagnostics);
                     }
                     run_sends(
@@ -394,6 +430,16 @@ impl TimelineGraph {
                         master_left,
                         master_right,
                     );
+                }
+            }
+        }
+
+        if frames > 0 {
+            for vca in vcas.iter_mut() {
+                if vca.gain.block_constant(block_start, frames).is_none() {
+                    for index in 0..frames {
+                        let _ = vca.gain.value_at(block_start + index as u64, diagnostics);
+                    }
                 }
             }
         }

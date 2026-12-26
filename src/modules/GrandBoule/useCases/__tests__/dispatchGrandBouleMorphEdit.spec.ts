@@ -84,6 +84,7 @@ function storeWith(overrides: Partial<GrandBouleState>): Store<GrandBouleState> 
 function fakeEngine(): GrandBouleEngineHandle {
     return {
         setParam: vi.fn(),
+        setMorphParameters: vi.fn(),
         isReady: () => true,
     } as unknown as GrandBouleEngineHandle;
 }

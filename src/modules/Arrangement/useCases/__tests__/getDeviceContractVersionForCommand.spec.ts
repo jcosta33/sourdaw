@@ -42,15 +42,19 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     ...SYNTH_FAMILY_GUIDANCE_VERSION_BUMPS,
     ...FAUST_RENAME_VERSION_BUMPS,
     ...GRINDER_CONTRACT_VERSION_BUMP,
+    // Proof Lookahead is unavailable for latency-changing automation.
+    proof: 'descriptor-v1:e1e0d77a',
     // Gluten Lookahead is unavailable for latency-changing automation.
     gluten: 'descriptor-v1:03cf88ff',
-    bacteria: 'descriptor-v1:9d783f8c',
+    bacteria: 'descriptor-v1:68a92455',
     // Crust True Peak and Lookahead are unavailable for latency-changing automation.
     crust: 'descriptor-v1:391f1e97',
     // The compressor declares its Auto Makeup switch (ADR 0064).
     'builtin-compressor': 'descriptor-v1:e1a4ea97',
     // The limiter declares its Auto Makeup switch (ADR 0066).
     'builtin-limiter': 'descriptor-v1:29b3d345',
+    // Scoring guidance declares pitch analysis and clarifies reference tone and dry output mute.
+    'native-scoring': 'descriptor-v1:52d4d0f1',
     // The stereo widener declares its Steep Mono Bass switch (ADR 0067).
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
     // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.

@@ -2,7 +2,7 @@ use super::super::automation::RampedParam;
 use super::super::clips::TimelineClip;
 use super::super::compensation::{ActiveClapAuxReturn, ClapAuxCompensation};
 use super::super::diagnostics::{TimelineRtDiagnostics, TimelineRtDiagnosticsSnapshot};
-use super::super::strips::{MasterFader, TimelineBus, TimelineTrack};
+use super::super::strips::{MasterFader, TimelineBus, TimelineTrack, TimelineVca};
 use crate::audio_thread::MAX_CALLBACK_FRAMES;
 use crate::pdc::{CompensationDelay, MAX_COMPENSATION_FRAMES};
 use crate::plugin_slot::DetectorBinding;
@@ -12,6 +12,8 @@ use crate::plugin_slot::DetectorBinding;
 pub const MAX_TIMELINE_TRACKS: usize = 128;
 /// Buses the graph holds, on the same fixed-capacity contract as tracks.
 pub const MAX_TIMELINE_BUSES: usize = 64;
+/// VCA control tracks the graph holds, on the same fixed-capacity contract.
+pub const MAX_TIMELINE_VCAS: usize = 64;
 
 /// Nodes a mix-order rebuild visits: every track and every bus.
 const MIX_NODE_CAPACITY: usize = MAX_TIMELINE_TRACKS + MAX_TIMELINE_BUSES;
@@ -180,6 +182,7 @@ pub(in crate::timeline) enum SendSource {
 pub struct TimelineGraph {
     pub(in crate::timeline) tracks: Vec<Box<TimelineTrack>>,
     pub(in crate::timeline) buses: Vec<Box<TimelineBus>>,
+    pub(in crate::timeline) vcas: Vec<TimelineVca>,
     /// Strip indices in render order, sources before destinations. Rebuilt on
     /// the slow path (add/remove/rewire) into a buffer sized on the control
     /// thread, so the callback never allocates to walk the graph.
@@ -240,6 +243,7 @@ impl TimelineGraph {
         Self {
             tracks: Vec::with_capacity(MAX_TIMELINE_TRACKS),
             buses: Vec::with_capacity(MAX_TIMELINE_BUSES),
+            vcas: Vec::with_capacity(MAX_TIMELINE_VCAS),
             mix_order: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_in_degree: Vec::with_capacity(MIX_NODE_CAPACITY),
             mix_ready: Vec::with_capacity(MIX_NODE_CAPACITY),
@@ -277,6 +281,7 @@ impl TimelineGraph {
         Self {
             tracks: Vec::new(),
             buses: Vec::new(),
+            vcas: Vec::new(),
             mix_order: Vec::new(),
             mix_in_degree: Vec::new(),
             mix_ready: Vec::new(),
@@ -362,6 +367,74 @@ impl TimelineGraph {
         self.buses.iter().find(|bus| bus.id == id).map(|bus| &**bus)
     }
 
+    pub fn vca_count(&self) -> usize {
+        self.vcas.len()
+    }
+
+    pub fn vca(&self, id: usize) -> Option<&TimelineVca> {
+        self.vcas.iter().find(|vca| vca.id == id)
+    }
+
+    fn any_solo_active(&self) -> bool {
+        any_solo_active(&self.tracks, &self.buses, &self.vcas)
+    }
+
+    pub fn track_effective_muted(&self, id: usize) -> Option<bool> {
+        let track = self.track(id)?;
+        Some(track.muted || vca_is_muted(track.vca_id, &self.vcas))
+    }
+
+    pub fn track_effective_soloed(&self, id: usize) -> Option<bool> {
+        let track = self.track(id)?;
+        Some(strip_is_effectively_soloed(
+            track.soloed,
+            track.vca_id,
+            &self.vcas,
+        ))
+    }
+
+    pub fn track_effective_solo_gated(&self, id: usize) -> Option<bool> {
+        let track = self.track(id)?;
+        Some(strip_is_solo_gated(
+            track.solo_safe,
+            track.solo_gated,
+            track.soloed,
+            track.vca_id,
+            track.output,
+            self.any_solo_active(),
+            &self.tracks,
+            &self.buses,
+            &self.vcas,
+        ))
+    }
+
+    pub fn bus_effective_muted(&self, id: usize) -> Option<bool> {
+        let bus = self.bus(id)?;
+        Some(bus.muted || vca_is_muted(bus.vca_id, &self.vcas))
+    }
+
+    pub fn bus_effective_soloed(&self, id: usize) -> Option<bool> {
+        let bus = self.bus(id)?;
+        Some(strip_is_effectively_soloed(
+            bus.soloed, bus.vca_id, &self.vcas,
+        ))
+    }
+
+    pub fn bus_effective_solo_gated(&self, id: usize) -> Option<bool> {
+        let bus = self.bus(id)?;
+        Some(strip_is_solo_gated(
+            bus.solo_safe,
+            bus.solo_gated,
+            bus.soloed,
+            bus.vca_id,
+            bus.output,
+            self.any_solo_active(),
+            &self.tracks,
+            &self.buses,
+            &self.vcas,
+        ))
+    }
+
     pub const fn master_gain(&self) -> &RampedParam {
         &self.master_gain
     }
@@ -394,4 +467,89 @@ pub(super) fn visit_route_target(
             }
         }
     }
+}
+
+pub(in crate::timeline) fn any_solo_active(
+    tracks: &[Box<TimelineTrack>],
+    buses: &[Box<TimelineBus>],
+    vcas: &[TimelineVca],
+) -> bool {
+    vcas.iter().any(|vca| vca.soloed)
+        || tracks.iter().any(|track| track.soloed)
+        || buses.iter().any(|bus| bus.soloed)
+}
+
+fn vca_is_muted(vca_id: Option<usize>, vcas: &[TimelineVca]) -> bool {
+    vca_id.is_some_and(|id| vcas.iter().any(|vca| vca.id == id && vca.muted))
+}
+
+fn strip_is_effectively_soloed(
+    strip_soloed: bool,
+    vca_id: Option<usize>,
+    vcas: &[TimelineVca],
+) -> bool {
+    strip_soloed || vca_id.is_some_and(|id| vcas.iter().any(|vca| vca.id == id && vca.soloed))
+}
+
+fn routed_to_effectively_soloed(
+    mut target: RouteTarget,
+    tracks: &[Box<TimelineTrack>],
+    buses: &[Box<TimelineBus>],
+    vcas: &[TimelineVca],
+) -> bool {
+    for _ in 0..MIX_NODE_CAPACITY {
+        match target {
+            RouteTarget::Master => return false,
+            RouteTarget::Track(id) => {
+                let Some(track) = tracks.iter().find(|track| track.id == id) else {
+                    return false;
+                };
+                if strip_is_effectively_soloed(track.soloed, track.vca_id, vcas) {
+                    return true;
+                }
+                target = track.output;
+            }
+            RouteTarget::Bus(id) => {
+                let Some(bus) = buses.iter().find(|bus| bus.id == id) else {
+                    return false;
+                };
+                if strip_is_effectively_soloed(bus.soloed, bus.vca_id, vcas) {
+                    return true;
+                }
+                target = bus.output;
+            }
+        }
+    }
+    false
+}
+
+/// Compute whether a strip's pre-fader solo gate should close.
+///
+/// `explicit_solo_gated` (`SetTrackSoloGate` / `SetBusSoloGate`) is the explicit
+/// external gate override (used for disabled strips even when `solo_safe` is true,
+/// per `applySoloLogic.ts`, and for legacy external SIP gating), while `solo_safe`
+/// protects against native/VCA solo cascades.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::timeline) fn strip_is_solo_gated(
+    solo_safe: bool,
+    explicit_solo_gated: bool,
+    strip_soloed: bool,
+    vca_id: Option<usize>,
+    output: RouteTarget,
+    any_solo: bool,
+    tracks: &[Box<TimelineTrack>],
+    buses: &[Box<TimelineBus>],
+    vcas: &[TimelineVca],
+) -> bool {
+    if explicit_solo_gated {
+        return true;
+    }
+    if solo_safe {
+        return false;
+    }
+    if !any_solo {
+        return false;
+    }
+    !strip_is_effectively_soloed(strip_soloed, vca_id, vcas)
+        && !routed_to_effectively_soloed(output, tracks, buses, vcas)
 }

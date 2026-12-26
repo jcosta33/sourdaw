@@ -24,4 +24,10 @@ describe('setNotePitchBend', () => {
         setNotePitchBend('clip1', 'n1', -99999);
         expect(midiStore.value?.notesByClipId.clip1?.[0]?.pitchBend).toBe(-8192);
     });
+
+    it('removes the stored pitch bend when given undefined', () => {
+        setNotePitchBend('clip1', 'n1', 0);
+        setNotePitchBend('clip1', 'n1', undefined);
+        expect(midiStore.value?.notesByClipId.clip1?.[0]).not.toHaveProperty('pitchBend');
+    });
 });
