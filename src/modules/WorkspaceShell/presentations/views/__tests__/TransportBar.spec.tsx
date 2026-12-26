@@ -86,6 +86,10 @@ vi.mock('../Transport/PlayheadDisplay', () => ({
     PlayheadDisplay: () => <div data-testid="playhead-display">0:0:0</div>,
 }));
 
+vi.mock('../Transport/TransportOutputMeter', () => ({
+    TransportOutputMeter: () => <div data-testid="transport-output-meter" />,
+}));
+
 vi.mock('../Transport/AutoScrollToggle', () => ({
     AutoScrollToggle: () => <button data-testid="autoscroll-toggle">AutoScroll</button>,
 }));
@@ -129,6 +133,7 @@ vi.mock('#/modules/WorkspaceShell/useCases/windowChrome', () => ({
 
 /** A case that turns this on gets a first control with a tooltip, as the real Tempo field has. */
 const tempoEditorMock = vi.hoisted(() => ({ hasField: false }));
+const readoutPopover = vi.hoisted(() => ({ open: false, triggerClicked: vi.fn() }));
 vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
     const { Tooltip, TooltipContent, TooltipTrigger } = await import('#/components/ui/tooltip');
     return {
@@ -142,6 +147,19 @@ vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
                         </TooltipTrigger>
                         <TooltipContent>Tempo tooltip</TooltipContent>
                     </Tooltip>
+                ) : null}
+                {readoutPopover.open ? (
+                    <>
+                        <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-expanded
+                            onClick={readoutPopover.triggerClicked}
+                        >
+                            4/4
+                        </button>
+                        <div role="dialog" aria-label="Time signature" />
+                    </>
                 ) : null}
             </div>
         ),
@@ -326,6 +344,19 @@ describe('TransportBar', () => {
                 <TransportBar onReviewRun={() => undefined} />
             </TooltipProvider>
         );
+
+    it('holds the output meter from 1320 wide and not below', () => {
+        setViewportWidth(1320);
+        renderTransportBar();
+        expect(screen.getAllByTestId('transport-output-meter')).toHaveLength(1);
+
+        setViewportWidth(1319);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(screen.queryByTestId('transport-output-meter')).not.toBeInTheDocument();
+    });
 
     describe('timeline clip browsing', () => {
         let restoreBrowseFixture: (() => void) | null = null;
@@ -1120,6 +1151,22 @@ describe('TransportBar', () => {
         expect(settings.getByRole('button', { name: 'Count-in bars: 1. Click to cycle.' })).toBeInTheDocument();
         expect(settings.getByTestId('punch-recording')).toHaveAttribute('data-compact', 'true');
         expect(settings.getByRole('radiogroup', { name: 'Solo mode' })).toBeInTheDocument();
+    });
+
+    it('leaves Escape to an open readout popover when the focus is outside it', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        readoutPopover.open = true;
+        renderTransportBar();
+        fireEvent.click(screen.getByRole('button', { name: 'More transport controls' }));
+        const reachedDocument = vi.fn();
+        document.addEventListener('keydown', reachedDocument, true);
+
+        fireEvent.keyDown(document.body, { key: 'Escape' });
+
+        document.removeEventListener('keydown', reachedDocument, true);
+        readoutPopover.open = false;
+        expect(readoutPopover.triggerClicked).not.toHaveBeenCalled();
+        expect(reachedDocument).toHaveBeenCalledOnce();
     });
 
     it('closes nested punch settings on the first Escape and More on the second', async () => {

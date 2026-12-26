@@ -128,7 +128,7 @@ async function seekBeyondControl(page: Page): Promise<number> {
     assert(box);
     await ruler.click({ position: { x: 264, y: box.height / 2 } });
     const text = (await page.getByRole('button', { name: /^Playhead position/u }).textContent()) ?? '';
-    const match = /^bars\s*(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/iu.exec(text.trim());
+    const match = /^(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/u.exec(text.trim());
     assert(match);
     const beat = (Number(match[1]) - 1) * 4 + Number(match[2]) - 1;
     assert(beat > 16);

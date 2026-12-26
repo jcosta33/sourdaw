@@ -15840,14 +15840,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/TempoEditor.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1

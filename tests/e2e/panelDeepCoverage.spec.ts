@@ -123,8 +123,8 @@ test.describe('Tempo map editor', () => {
     });
 
     test('Adding a tempo change replaces the empty state with a change row', async ({ page }) => {
-        await page.getByRole('button', { name: 'Toggle tempo map' }).click();
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        await page.getByTestId('transport-tempo').click();
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText('No tempo changes')).toBeVisible();
 

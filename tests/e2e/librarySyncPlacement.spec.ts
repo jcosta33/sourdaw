@@ -190,9 +190,9 @@ async function readPlacement(page: Page) {
 }
 
 async function setProjectTempo(page: Page): Promise<void> {
-    const tempoToggle = page.getByRole('button', { name: 'Toggle tempo map' });
+    const tempoToggle = page.getByTestId('transport-tempo');
     await tempoToggle.click();
-    const tempo = page.getByRole('dialog', { name: 'Tempo map editor' });
+    const tempo = page.getByRole('region', { name: 'Tempo map editor' });
     await tempo.getByRole('spinbutton', { name: 'New tempo change beat' }).fill('0');
     await tempo.getByRole('spinbutton', { name: 'New tempo change BPM' }).fill(String(PROJECT_BPM));
     await tempo.getByRole('button', { name: 'Add tempo change', exact: true }).click();

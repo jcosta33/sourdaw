@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, open_audio_status, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import {
+    launch_from_template,
+    open_audio_status,
+    open_tempo_popover,
+    setupWorkspace,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 
 // ---------------------------------------------------------------------------
 // Chord track (Pop Song) — lane renders with chord content + its options.
@@ -37,6 +43,7 @@ test.describe('Tempo editor', () => {
     });
 
     test('Tempo BPM display shows the template tempo', async ({ page }) => {
+        await open_tempo_popover(page);
         const bpm = page.getByLabel('Tempo BPM');
         await expect(bpm).toBeVisible();
         await expect(bpm).toContainText(/128/);

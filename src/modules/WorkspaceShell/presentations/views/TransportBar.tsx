@@ -30,6 +30,7 @@ import { VoiceButton } from '../components/Transport/VoiceButton';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
 import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
+import { useHasTransportMeter } from '../hooks/useHasTransportMeter';
 import { useProjectState } from '../hooks/useProjectState';
 import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
@@ -44,6 +45,8 @@ import { ProjectName } from './Transport/ProjectName';
 import { SoloModeSelector } from './Transport/SoloModeSelector';
 import { TitlebarStrip } from './Transport/TitlebarStrip';
 import { TransportControls } from './Transport/TransportControls';
+import { TransportOutputMeter } from './Transport/TransportOutputMeter';
+import { TransportReadoutWell } from './Transport/TransportReadoutWell';
 import { UndoRedoButtons } from './Transport/UndoRedoButtons';
 import { WindowControls } from './Transport/WindowControls';
 
@@ -78,6 +81,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const [layout, setLayout] = useState(readTransportLayout);
     const layoutRef = useRef(layout);
     const compactMode = layout !== 'wide';
+    const hasTransportMeter = useHasTransportMeter();
     const {
         mode,
         sidebarOpen,
@@ -163,7 +167,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     moreSurfaceRef.current?.contains(activeElement) === true ||
                     (activeElement instanceof Element &&
                         activeElement.closest(
-                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"]'
+                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
                         ) !== null));
             layoutRef.current = nextLayout;
             if (compactChanged && moreOpenRef.current) {
@@ -213,13 +217,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         browseButtonRef.current?.focus();
     };
 
-    const playheadDisplay = (
-        <PlayheadDisplay
-            tempo={transport.tempo}
-            numerator={transport.timeSignatureNumerator}
-            timeDisplayMode={timeDisplayMode}
-        />
-    );
+    const playheadDisplay = <PlayheadDisplay tempo={transport.tempo} timeDisplayMode={timeDisplayMode} />;
 
     useEffect(() => {
         if (!moreOpen) {
@@ -231,6 +229,12 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             }
             const moreSurface = moreSurfaceRef.current;
             if (moreSurface === null) {
+                return;
+            }
+            // An open readout popover decides for itself what Escape cancels, wherever the focus is.
+            // Clicking its trigger shut from here would commit the time signature instead.
+            const readoutPopover = '[role="dialog"][aria-label="Tempo"], [role="dialog"][aria-label="Time signature"]';
+            if (document.querySelector(readoutPopover) !== null) {
                 return;
             }
             const openNestedTrigger = findOpenNestedTrigger(moreSurface);
@@ -351,7 +355,9 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             <div className="transport-bar__action-row daw-panel-surface rounded-lg">
                 <Row className="transport-bar__action-left min-w-0">
                     {compactMode ? (
-                        <span className="transport-bar__playhead">{playheadDisplay}</span>
+                        <div className="transport-bar__playhead">
+                            <TransportReadoutWell>{playheadDisplay}</TransportReadoutWell>
+                        </div>
                     ) : (
                         <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} />
                     )}
@@ -373,10 +379,10 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     loopOnly={layout === 'narrow'}
                     readouts={
                         compactMode ? null : (
-                            <Row gap={2} shrink={false}>
+                            <TransportReadoutWell>
                                 {playheadDisplay}
                                 <TempoEditor />
-                            </Row>
+                            </TransportReadoutWell>
                         )
                     }
                     settingsExtras={
@@ -444,7 +450,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                                     ref={moreSurfaceRef}
                                     align="end"
                                     aria-label="More transport controls"
-                                    className="transport-bar__more-surface"
+                                    className="daw-sheet-focus"
                                     // The first control's tooltip would open with focus and take the first Escape.
                                     onOpenAutoFocus={(event) => {
                                         event.preventDefault();
@@ -474,6 +480,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                             </Popover>
                         </div>
                     )}
+                    {hasTransportMeter ? <TransportOutputMeter /> : null}
                 </Row>
             </div>
         </Stack>

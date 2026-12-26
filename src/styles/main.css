@@ -198,15 +198,15 @@
     }
 }
 
-/* More opened from the keyboard holds focus on its sheet. Inside the edge, so the sheet keeps its shadow. */
-.transport-bar__more-surface:focus-visible {
+/* A sheet opened from the keyboard that holds focus itself. Inside the edge, so it keeps its shadow. */
+.daw-sheet-focus:focus-visible {
     outline: 1px solid var(--color-ring);
     outline-offset: -1px;
 }
 
 /* Forced colours: clear of the sheet's own border, which is drawn in a system colour too. */
 @media (forced-colors: active) {
-    .transport-bar__more-surface:focus-visible {
+    .daw-sheet-focus:focus-visible {
         outline: 2px solid Highlight;
         outline-offset: -4px;
     }
@@ -292,6 +292,11 @@
 @container (max-width: 727px) {
     .transport-bar__project-menu-control {
         max-width: 7.5rem;
+    }
+
+    /* The section column is the first of the readouts to go. */
+    .transport-bar__section {
+        display: none;
     }
 }
 

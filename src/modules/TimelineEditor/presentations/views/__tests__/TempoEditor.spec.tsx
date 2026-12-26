@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TempoEditor } from '../TempoEditor';
@@ -30,7 +30,6 @@ const mockState = {
     startTimeSigEdit: vi.fn(),
     commitTimeSig: vi.fn(),
     cancelTimeSigEdit: vi.fn(),
-    mapPanelRef: { current: null },
     newBeat: '',
     setNewBeat: vi.fn(),
     newTempo: '',
@@ -50,7 +49,8 @@ const mockState = {
 
 // Mock hooks
 vi.mock('../../hooks/useTempoEditorState', () => ({
-    useTempoEditorState: vi.fn(() => mockState),
+    // A new object each render, as the hook returns; the popover rows re-render only for one.
+    useTempoEditorState: vi.fn(() => ({ ...mockState })),
 }));
 
 // Mock child components
@@ -107,7 +107,8 @@ vi.mock('#/components/daw/ValueField', () => ({
 describe('TempoEditor', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mockState.mapOpen = false;
+        // The field, tap tempo and the map live in the Tempo popover.
+        mockState.mapOpen = true;
         mockState.editingTimeSig = false;
         mockState.numValue = '4';
         mockState.denValue = '4';
@@ -296,21 +297,59 @@ describe('TempoEditor', () => {
 
     it('should call handleTapTempo when TAP is clicked', () => {
         render(<TempoEditor />);
-        const tapButton = screen.getByText('TAP');
+        const tapButton = screen.getByText('Tap');
         fireEvent.click(tapButton);
 
         expect(mockState.handleTapTempo).toHaveBeenCalled();
     });
 
-    it('should toggle tempo map when map button is clicked', () => {
+    it('should draw Tap as a small key with the same variant and size as other keys', () => {
         render(<TempoEditor />);
-        const mapButton = screen.getByLabelText('Toggle tempo map');
-        fireEvent.click(mapButton);
+        const tapButton = screen.getByRole('button', { name: 'Tap tempo' });
+
+        expect(tapButton).toHaveTextContent(/^Tap$/);
+        expect(tapButton).toHaveAttribute('data-variant', 'default');
+        expect(tapButton).toHaveAttribute('data-size', 'sm');
+    });
+
+    it('should open the Tempo popover, which holds the map, from the BPM readout', () => {
+        mockState.mapOpen = false;
+        render(<TempoEditor />);
+        expect(screen.queryByRole('dialog', { name: 'Tempo' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Tempo: 120 BPM. Click to edit.' }));
+
+        expect(mockState.setMapOpen).toHaveBeenCalledWith(true);
+    });
+
+    it.each([
+        { tempo: 120, shown: '120' },
+        { tempo: 98.25, shown: '98.25' },
+        { tempo: 98.5, shown: '98.5' },
+        { tempo: 133.33333, shown: '133.33' },
+    ])('should read $tempo as $shown on the BPM readout', ({ tempo, shown }) => {
+        mockState.tempoField = { ...mapGovernedField, tempo };
+
+        render(<TempoEditor />);
+
+        expect(screen.getByTestId('transport-tempo')).toHaveTextContent(new RegExp(`^${shown}BPM$`));
+    });
+
+    it('should still open the popover, and say why in the bar, while a ramp locks the field', () => {
+        mockState.mapOpen = false;
+        mockState.tempoField = { ...mapGovernedField, editable: false, lockReason: 'tempo-ramp' };
+        render(<TempoEditor />);
+
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'Tempo field locked: the playhead is inside a tempo ramp.'
+        );
+        fireEvent.click(screen.getByTestId('transport-tempo'));
 
         expect(mockState.setMapOpen).toHaveBeenCalledWith(true);
     });
 
     it('should call startTimeSigEdit when time signature is clicked', () => {
+        mockState.mapOpen = false;
         render(<TempoEditor />);
         const timeSigButton = screen.getByText('4/4');
         fireEvent.click(timeSigButton);
@@ -319,6 +358,7 @@ describe('TempoEditor', () => {
     });
 
     it('should render time signature edit inputs and call setNumValue/setDenValue on change', () => {
+        mockState.mapOpen = false;
         mockState.editingTimeSig = true;
         mockState.numValue = '3';
         mockState.denValue = '8';
@@ -336,6 +376,7 @@ describe('TempoEditor', () => {
     });
 
     it('should commit time signature on Enter and cancel on Escape', () => {
+        mockState.mapOpen = false;
         mockState.editingTimeSig = true;
         render(<TempoEditor />);
         const numeratorInput = screen.getByLabelText('Time signature numerator');
@@ -351,6 +392,7 @@ describe('TempoEditor', () => {
     });
 
     it('should commit time signature when the denominator select loses focus', () => {
+        mockState.mapOpen = false;
         mockState.editingTimeSig = true;
         render(<TempoEditor />);
         fireEvent.blur(screen.getByLabelText('Time signature denominator'));
@@ -449,9 +491,11 @@ describe('TempoEditor', () => {
         mockState.newCurve = 'instant';
         render(<TempoEditor />);
 
-        const beatLabel = screen.getByText('Beat');
-        const bpmLabel = screen.getByText('BPM');
-        const curveLabel = screen.getByText('Curve');
+        // The BPM readout has the same caption, so the labels are read inside the map.
+        const map = within(screen.getByRole('region', { name: 'Tempo map editor' }));
+        const beatLabel = map.getByText('Beat');
+        const bpmLabel = map.getByText('BPM');
+        const curveLabel = map.getByText('Curve');
 
         const beatInput = screen.getByLabelText('New tempo change beat');
         const bpmInput = screen.getByLabelText('New tempo change BPM');
@@ -474,7 +518,7 @@ describe('TempoEditor', () => {
         };
         render(<TempoEditor />);
 
-        expect(screen.getByRole('dialog', { name: 'Tempo map editor' })).toHaveClass('w-[22rem]');
+        expect(screen.getByRole('dialog', { name: 'Tempo' })).toHaveClass('w-[22rem]');
 
         const singleDigitBeat = screen.getByText('Beat 8');
         const twoDigitBeat = screen.getByText('Beat 24');
@@ -494,13 +538,12 @@ describe('TempoEditor', () => {
             const { unmount } = render(<TempoEditor />);
             const tempoInput = screen.getByTestId('tempo-input');
             const tempoWrapper = screen.getByTestId('transport-tempo-bpm');
-            const readoutWell = tempoWrapper.closest('.daw-readout-well');
+            const readout = screen.getByTestId('transport-tempo').firstElementChild;
 
             expect(tempoInput).toHaveValue(tempo);
             expect(tempoWrapper).toHaveClass('min-w-24', 'shrink-0');
             expect(tempoWrapper).not.toHaveClass('w-16');
-            expect(readoutWell).not.toBeNull();
-            expect(readoutWell).toHaveClass('h-8', 'shrink-0');
+            expect(readout).toHaveClass('w-[5.5ch]', 'tabular-nums', 'text-[13px]');
 
             unmount();
         }

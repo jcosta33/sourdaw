@@ -1,8 +1,8 @@
 import { type ReactElement } from 'react';
 
-import { DawMeterBar } from '#/components/daw/DawMeterBar';
 import { Row } from '#/components/layout';
 
+import { useHasTransportMeter } from '../hooks/useHasTransportMeter';
 import { useStatusBarMetricRefs } from '../hooks/useStatusBarMetricRefs';
 import { useStatusBarMetrics } from '../hooks/useStatusBarMetrics';
 
@@ -10,6 +10,7 @@ import { AudioStatus } from './AudioStatus';
 import { CvOutputStatusBadge } from './CvOutputStatusBadge';
 import { MidiStatusBadge } from './MidiStatusBadge';
 import { MonitorStatusBadge } from './MonitorStatusBadge';
+import { StatusBarMasterOutput } from './StatusBarMasterOutput';
 import { CollaborationButton, SelectionReadout } from './StatusBarReadouts';
 
 const openThirdPartyLicenses = (): void => {
@@ -19,11 +20,12 @@ const openThirdPartyLicenses = (): void => {
 export const StatusBar = (): ReactElement => {
     const refs = useStatusBarMetricRefs();
     useStatusBarMetrics(refs);
+    const hasTransportMeter = useHasTransportMeter();
 
     return (
         // A plain <footer aria-label> is a contentinfo landmark — reachable on demand,
         // silent otherwise. role="status" here made the whole subtree an aria-live
-        // region while useStatusBarMetrics rewrites CPU / memory / latency / master-level
+        // region while the frame ticks rewrite CPU / memory / latency / master-level
         // text nodes at animation-frame rate, so a screen reader narrated meter noise
         // continuously during playback. role="status" is now scoped to the one readout
         // that changes at human pace and carries meaning: the clip-selection label.
@@ -60,23 +62,10 @@ export const StatusBar = (): ReactElement => {
                         –
                     </span>
                 </span>
-                {/* One item, so that a line never breaks between the word, the meter and the figure. */}
-                <Row aria-hidden="true" gap={1} shrink={false} className="h-5">
-                    <span>Out</span>
-                    <DawMeterBar className="w-16" fillRef={refs.masterLevelBar} fillClassName="duration-75" />
-                    <span
-                        ref={refs.masterLevelText}
-                        data-testid="status-level"
-                        title="Output level"
-                        className="w-[9ch] text-right"
-                    >
-                        {/* Before the first meter tick, no output level has been measured. */}
-                        n/a
-                    </span>
-                </Row>
                 {/* Sends what follows to the right edge. Its margin cancels the gap before it, so that it never
                     starts a line: what wraps starts at the left. */}
                 <div className="-ml-[18px] flex-1 @max-[680px]:-ml-2 @max-[400px]:-ml-1.5" />
+                {hasTransportMeter ? null : <StatusBarMasterOutput />}
                 <MonitorStatusBadge />
                 <CvOutputStatusBadge />
                 <MidiStatusBadge />

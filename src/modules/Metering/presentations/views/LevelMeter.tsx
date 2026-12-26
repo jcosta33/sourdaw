@@ -2,7 +2,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioEngine/useCases';
-import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
+import { METER_CLIP_DB, METER_FLOOR_DB, METER_HOT_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { cn } from '#/utils/Styles/cn';
 
@@ -119,10 +119,10 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             const clip = screenColor.meterClip();
             meterGradient = ctx.createLinearGradient(0, h, 0, 0);
             meterGradient.addColorStop(0, safe);
-            meterGradient.addColorStop(Math.min(1, dbToPercent(-12) / 100), safe);
-            meterGradient.addColorStop(Math.min(1, dbToPercent(-12) / 100 + 0.001), hot);
-            meterGradient.addColorStop(Math.min(1, dbToPercent(-3) / 100), hot);
-            meterGradient.addColorStop(Math.min(1, dbToPercent(-3) / 100 + 0.001), clip);
+            meterGradient.addColorStop(Math.min(1, dbToPercent(METER_HOT_DB) / 100), safe);
+            meterGradient.addColorStop(Math.min(1, dbToPercent(METER_HOT_DB) / 100 + 0.001), hot);
+            meterGradient.addColorStop(Math.min(1, dbToPercent(METER_CLIP_DB) / 100), hot);
+            meterGradient.addColorStop(Math.min(1, dbToPercent(METER_CLIP_DB) / 100 + 0.001), clip);
             meterGradient.addColorStop(1, clip);
         };
         rebuildGradient();
@@ -143,10 +143,10 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
         resizeObserver.observe(container);
 
         const getMeterColor = (db: number): string => {
-            if (db > -3) {
+            if (db > METER_CLIP_DB) {
                 return screenColor.meterClip();
             }
-            if (db > -12) {
+            if (db > METER_HOT_DB) {
                 return screenColor.meterHot();
             }
             return screenColor.meterSafe();

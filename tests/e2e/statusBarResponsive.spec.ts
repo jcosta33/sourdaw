@@ -7,22 +7,27 @@ import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 const CARD_LABELS = ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency'] as const;
-/** The footer widths under which a readout leaves the bar. The output level and its meter never do. */
-const READOUT_FLOORS = { latency: 900, rate: 830 } as const;
+/** The footer widths under which a readout leaves the bar. The output level in dB never leaves the screen. */
+const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
+/** From this window width the output meter is in the transport bar and the footer has no output. */
+const TRANSPORT_METER_MIN_WIDTH = 1320;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
 const LINE_HEIGHT = 20;
 /** The output meter's drawn width. */
-const METER_WIDTH = 64;
+const METER_WIDTH = 72;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type StatusGeometry = {
     footer: Rect | null;
+    windowWidth: number;
+    /** The transport meter's dB figure is on screen, inside the window. */
+    transportLevel: boolean;
     shown: { latency: boolean; rate: boolean; meterDrawing: boolean; level: boolean };
     controls: Array<{ name: string; rect: Rect }>;
     /** Elements holding more than their box shows, spoken-only text aside. */
     cutOff: string[];
-    /** The drawn width of the meter after "Out", or 0 where it is not drawn. */
+    /** The drawn width of the meter after "Output", or 0 where it is not drawn. */
     meterWidth: number;
     /** Where words start and end, against the insets the bar keeps for them. */
     placement: {
@@ -121,9 +126,12 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
             return element !== null && element !== undefined && visible(element);
         };
         const meterLabel = Array.from(footer?.querySelectorAll('span') ?? []).find(
-            (element) => element.children.length === 0 && element.textContent.trim() === 'Out'
+            (element) => element.children.length === 0 && element.textContent.trim() === 'Output'
         );
-        // The level stands for the whole Out group, so that its label and meter are checked with the figure.
+        const transportLevel = document.querySelector(
+            '[aria-label="Output peak level"] > div:first-child > span:last-child'
+        );
+        // The level stands for the whole Output group, so that its label and meter are checked with the figure.
         const box = (element: HTMLElement): Element =>
             element.dataset.testid === 'status-level' ? (element.parentElement ?? element) : element;
         const controls = Array.from(
@@ -175,6 +183,11 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
                 spacerBeyondGap: spacer ? pixels(spacer, 'margin-left') + pixels(row, 'column-gap') : null,
             },
             footer: footer ? copy(footer.getBoundingClientRect()) : null,
+            windowWidth: window.innerWidth,
+            transportLevel:
+                transportLevel !== null &&
+                visible(transportLevel) &&
+                transportLevel.getBoundingClientRect().right <= window.innerWidth,
             shown: {
                 latency: shown('[data-testid="status-latency"]'),
                 rate: shown('[data-testid="status-sample-rate"]'),
@@ -236,12 +249,13 @@ function isContained(inner: Rect, outer: Rect): boolean {
     );
 }
 
-/** The meter is drawn whole, and each line starts at the left inset while one line ends at the right one. */
+/** The meter is drawn whole where the bar draws one, and each line starts at the left inset while one line ends at the right one. */
 function expectPlacement(geometry: StatusGeometry): void {
     const footer = requireValue(geometry.footer, 'status footer');
     const { insetLeft, insetRight, lineStarts, collaborationEnd, spacerBeyondGap } = geometry.placement;
 
-    expect(geometry.meterWidth, 'drawn meter').toBeCloseTo(METER_WIDTH, 0);
+    const drawn = geometry.windowWidth < TRANSPORT_METER_MIN_WIDTH && footer.width >= READOUT_FLOORS.meterDrawing;
+    expect(geometry.meterWidth, 'drawn meter').toBeCloseTo(drawn ? METER_WIDTH : 0, 0);
     // The spacer would otherwise start a line by itself and push that line's words off the left inset.
     expect(spacerBeyondGap, 'spacer cancels the gap before it').toBe(0);
     expect(lineStarts).toHaveLength(Math.round(footer.height / LINE_HEIGHT));
@@ -260,12 +274,14 @@ function expectStatusLayout(geometry: StatusGeometry): void {
     } else {
         expect(Math.round(footer.height) % LINE_HEIGHT, 'whole lines').toBe(0);
     }
+    const inTransport = geometry.windowWidth >= TRANSPORT_METER_MIN_WIDTH;
     expect(geometry.shown).toEqual({
         latency: footer.width >= READOUT_FLOORS.latency,
         rate: footer.width >= READOUT_FLOORS.rate,
-        meterDrawing: true,
-        level: true,
+        meterDrawing: !inTransport && footer.width >= READOUT_FLOORS.meterDrawing,
+        level: !inTransport,
     });
+    expect(geometry.transportLevel, 'transport meter level').toBe(inTransport);
     expect(geometry.cutOff, 'status cut off').toEqual([]);
     expectPlacement(geometry);
 
@@ -331,9 +347,11 @@ for (const scale of [0.5, 1, 1.25, 2]) {
             evidence.geometry = geometry;
             expectStatusLayout(geometry);
 
-            const levelFit = await readoutFit(frame, 'status-level', '-897.1 dB');
-            evidence.levelFit = levelFit;
-            expect(levelFit.text, 'widest level fits its box').toBeLessThanOrEqual(levelFit.box);
+            if (geometry.shown.level) {
+                const levelFit = await readoutFit(frame, 'status-level', '−897.1 dB');
+                evidence.levelFit = levelFit;
+                expect(levelFit.text, 'widest level fits its box').toBeLessThanOrEqual(levelFit.box);
+            }
 
             const cpuAlertFit = await readoutFit(frame, 'status-cpu-alert', 'UI CPU 100%');
             evidence.cpuAlertFit = cpuAlertFit;
@@ -386,7 +404,7 @@ for (const scale of [0.5, 1, 1.25, 2]) {
 /** A footer width inside each band between the floors, where only the readouts under their floor have left. */
 const BAND_WIDTHS = [865, 800, 725] as const;
 
-test('keeps the drawn meter and the keys as latency and rate leave a narrowing footer', async ({ page }) => {
+test('keeps the level and the keys as latency, rate and the drawn meter leave a narrowing footer', async ({ page }) => {
     test.setTimeout(240_000);
     const { frame, app } = await openScaledApplication(page);
     await runPaletteCommand(page, app, 'Toggle Mono Monitoring');

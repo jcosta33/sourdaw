@@ -77,7 +77,7 @@ async function observeSignal(page: Page, mode: 'first' | 'loop') {
                 incomingBeat: number;
             }>((resolve, reject) => {
                 const tick = (): void => {
-                    const position = /^Bars\s*(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/.exec(cursor.textContent.trim());
+                    const position = /^(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/.exec(cursor.textContent.trim());
                     if (!position) {
                         reject(new Error('Musical cursor is unavailable'));
                         return;
@@ -209,7 +209,7 @@ test('MIDI-track Import Audio reaches Master during Play and on both sides of a 
     expect(imported.sampleRate).toBe(48_000);
     expect(imported.channels).toBe(1);
 
-    await expect(page.getByTestId('transport-playhead')).toHaveText(/Bars/);
+    await expect(page.getByTestId('transport-playhead')).toHaveText(/^\d+\.\d+\.\d{3}$/);
     const ordinaryBaseline = await projectSnapshot(page);
     await page.getByTestId('transport-play').click();
     const ordinary = await observeSignal(page, 'first');

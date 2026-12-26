@@ -1,0 +1,64 @@
+import { type ReactElement, useRef } from 'react';
+
+import { Button } from '#/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
+
+import { type TempoEditorState } from '../hooks/useTempoEditorState';
+
+import { TempoFieldRow } from './TempoFieldRow';
+import { TempoMapList } from './TempoMapList';
+
+export const TempoBpmReadout = ({ time }: { time: TempoEditorState }): ReactElement => {
+    // Shown with at most two decimals; the stored tempo is left as it is.
+    const shownTempo = Math.round(time.tempoField.tempo * 100) / 100;
+    const surfaceRef = useRef<HTMLDivElement>(null);
+
+    return (
+        <Popover open={time.mapOpen} onOpenChange={time.setMapOpen}>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <PopoverTrigger asChild>
+                        <Button
+                            variant="bare"
+                            size="bare"
+                            aria-label={`Tempo: ${shownTempo} BPM. Click to edit.`}
+                            data-testid="transport-tempo"
+                            className="grid justify-start justify-items-start gap-px rounded-sm font-normal"
+                        >
+                            {/* Wide enough for 132.45, so that a running ramp moves nothing. */}
+                            <span className="w-[5.5ch] text-left text-[13px] leading-4 tabular-nums">{shownTempo}</span>
+                            <span className="text-[11px] leading-[14px] tracking-[0.01em] text-text-tertiary">BPM</span>
+                        </Button>
+                    </PopoverTrigger>
+                </TooltipTrigger>
+                <TooltipContent>Tempo</TooltipContent>
+            </Tooltip>
+            <PopoverContent
+                ref={surfaceRef}
+                aria-label="Tempo"
+                className="daw-sheet-focus w-[22rem]"
+                onOpenAutoFocus={(event) => {
+                    // The tempo field's tooltip would open with focus and take the first Escape.
+                    event.preventDefault();
+                    surfaceRef.current?.focus();
+                }}
+                onEscapeKeyDown={(event) => {
+                    // Escape first gives up an open tempo-change edit, and only then closes.
+                    if (time.editingChangeId === null) {
+                        return;
+                    }
+                    event.preventDefault();
+                    // An Escape that ends a composition belongs to the input method.
+                    if (!event.isComposing) {
+                        time.cancelEditChange();
+                    }
+                }}
+            >
+                <h3 className="mb-1.5 text-xs font-semibold text-foreground">Tempo</h3>
+                <TempoFieldRow time={time} />
+                <TempoMapList time={time} />
+            </PopoverContent>
+        </Popover>
+    );
+};

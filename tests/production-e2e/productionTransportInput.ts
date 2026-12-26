@@ -522,7 +522,7 @@ async function assertPublicStopped(app: FrameLocator, controls: Locator, stop: L
     });
     await expect(controls.getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: 5_000 });
     await expect(stop).toBeVisible({ timeout: 5_000 });
-    await expect(app.getByTestId('transport-playhead')).toHaveText(/^Bars\s*27\s*\.\s*1\s*\.\s*000$/, {
+    await expect(app.getByTestId('transport-playhead')).toHaveText(/^27\s*\.\s*1\s*\.\s*000$/, {
         timeout: 5_000,
     });
 }

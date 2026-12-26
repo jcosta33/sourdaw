@@ -222,6 +222,11 @@ describe('parseMasterLevelDb', () => {
         expect(parseMasterLevelDb('-∞ dB')).toBe(Number.NEGATIVE_INFINITY);
     });
 
+    it('reads the true minus sign the meters write', () => {
+        expect(parseMasterLevelDb('−12.3 dB')).toBe(-12.3);
+        expect(parseMasterLevelDb('−∞ dB')).toBe(Number.NEGATIVE_INFINITY);
+    });
+
     it('reads a missing meter tap as no reading at all, not as silence', () => {
         expect(parseMasterLevelDb('n/a')).toBeNull();
     });
@@ -404,14 +409,13 @@ describe('readStatusBarInDocument', () => {
     const SELECTOR = 'footer[aria-label="Application status"]';
 
     // Mirrors `StatusBar.tsx`'s real DOM shape: the audio key carries the engine title, rate and latency
-    // are bare figures named by test id with their own titles, and the output level is a label span
-    // beside a value span.
+    // and the output level are bare figures named by test id.
     const FOOTER_HTML = `
         <footer aria-label="Application status">
             <button title="Engine: running">Audio running</button>
             <span data-testid="status-sample-rate">48 kHz</span>
             <span data-testid="status-latency" title="128 frames @ 48000Hz (native engine buffer)">2.7 ms</span>
-            <div><span>Out</span><span>-12.4 dB</span></div>
+            <div><span>Output</span><span data-testid="status-level">-12.4 dB</span></div>
         </footer>
     `;
 
@@ -427,7 +431,7 @@ describe('readStatusBarInDocument', () => {
         document.body.innerHTML = '';
     });
 
-    it('reads the rate, the latency and Out from the footer', () => {
+    it('reads the rate, the latency and the output level from the footer', () => {
         document.body.innerHTML = FOOTER_HTML;
         window.innerWidth = 1440;
 
@@ -445,8 +449,20 @@ describe('readStatusBarInDocument', () => {
         window.innerWidth = 1024;
 
         expect(() => readStatusBarInDocument({ selector: SELECTOR })).toThrow(
-            'the status bar has no readout labelled "Out"'
+            'the status bar has no "status-level" readout'
         );
+    });
+
+    it('reads the level from the transport meter when the footer has none', () => {
+        document.body.innerHTML = `
+            <div role="group" aria-label="Output peak level">
+                <div><span>Output</span><span>−6.8 dB</span></div>
+                <div></div>
+            </div>
+            ${NO_OUT_FOOTER_HTML}
+        `;
+
+        expect(readStatusBarInDocument({ selector: SELECTOR }).masterLevelText).toBe('−6.8 dB');
     });
 
     it('refuses when the status bar is not in the document', () => {
@@ -494,6 +510,8 @@ describe('readStatusBarInDocument', () => {
             document,
             window,
             Error,
+            // A missing figure is refused with a TypeError, which the check below reads against this realm.
+            TypeError,
             HTMLElement,
         }) as typeof readStatusBarInDocument;
 
