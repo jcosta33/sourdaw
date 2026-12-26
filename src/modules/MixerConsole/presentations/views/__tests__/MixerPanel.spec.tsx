@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { defaultTimelineEditingState, timelineEditingStore } from '#/modules/Arrangement/stores';
@@ -28,28 +28,6 @@ vi.mock('../../hooks/useWorkspaceState', () => ({
     })),
 }));
 
-// Mock useCases
-vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/WorkspaceShell/useCases')>()),
-    cycleChannelStripWidth: vi.fn(),
-}));
-
-vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
-    restoreMixerChannels: vi.fn(),
-    renameMixerSnapshot: vi.fn(),
-    deleteMixerSnapshot: vi.fn(),
-    getMixerSnapshots: vi.fn(() => [{ id: 'snap-1', name: 'Snapshot 1' }]),
-    recallMixerSnapshot: vi.fn(),
-    saveMixerSnapshot: vi.fn(),
-}));
-
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeUserAppAction: vi.fn(),
-    pushUndoEntry: vi.fn(),
-}));
-
 // Mock child components
 vi.mock('../Mixer/ExpandedChannelStrip', () => ({
     ExpandedChannelStrip: ({ track }: { track: { id: string; name: string } }) => (
@@ -71,9 +49,8 @@ vi.mock('../Mixer/MasterChannelStrip', () => ({
     ),
 }));
 
-vi.mock('../Mixer/MixHealthDialog', () => ({
-    MixHealthDialog: ({ open }: { open: boolean }) => <div data-testid="mix-health-dialog" data-open={open} />,
-}));
+const gridNamed = (count: number): HTMLElement =>
+    screen.getByRole('grid', { name: `Mixer channels, ${count} channels` });
 
 describe('MixerPanel', () => {
     beforeEach(() => {
@@ -85,52 +62,6 @@ describe('MixerPanel', () => {
         expect(screen.getByTestId('channel-strip-track-1')).toBeInTheDocument();
         expect(screen.getByTestId('channel-strip-track-2')).toBeInTheDocument();
         expect(screen.getByTestId('master-channel-strip')).toBeInTheDocument();
-    });
-
-    it('should call cycleChannelStripWidth on width button click', async () => {
-        render(<MixerPanel />);
-        const widthButton = screen.getByLabelText(/Channel width:/);
-        fireEvent.click(widthButton);
-
-        const { cycleChannelStripWidth } = await import('#/modules/WorkspaceShell/useCases');
-        expect(cycleChannelStripWidth).toHaveBeenCalled();
-    });
-
-    it('should show and hide snapshots panel', async () => {
-        render(<MixerPanel />);
-        const snapshotsButton = screen.getByLabelText('Recall mixer snapshot');
-
-        fireEvent.click(snapshotsButton);
-        expect(screen.getByText('Snapshot 1')).toBeInTheDocument();
-
-        // Click save snapshot
-        const saveButton = screen.getByLabelText('Save mixer snapshot');
-        fireEvent.click(saveButton);
-
-        const { saveMixerSnapshot } = await import('#/modules/Arrangement/useCases');
-        expect(saveMixerSnapshot).toHaveBeenCalled();
-    });
-
-    it('announces whether the snapshot list is open', () => {
-        render(<MixerPanel />);
-        const recall = screen.getByLabelText('Recall mixer snapshot');
-        expect(recall).toHaveAttribute('aria-expanded', 'false');
-
-        fireEvent.click(recall);
-        expect(recall).toHaveAttribute('aria-expanded', 'true');
-
-        fireEvent.click(recall);
-        expect(recall).toHaveAttribute('aria-expanded', 'false');
-    });
-
-    // The global shortcut layer gates Delete / Backspace on
-    // closest('[role="menu"]') (#3618): without a menu-role ancestor a Delete
-    // from inside the open dropdown deletes the arrangement clips behind it.
-    it('snapshot options sit inside a [role="menu"] surface', () => {
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-
-        expect(screen.getByText('Snapshot 1').closest('[role="menu"]')).not.toBeNull();
     });
 
     describe('hidden tracks', () => {
@@ -162,7 +93,7 @@ describe('MixerPanel', () => {
             expect(screen.getByTestId('channel-strip-track-1')).toBeInTheDocument();
             expect(screen.queryByTestId('channel-strip-track-2')).not.toBeInTheDocument();
             expect(screen.queryByTestId('channel-strip-in-folder')).not.toBeInTheDocument();
-            expect(screen.getByText(/Mixer - 1 channels/i)).toBeInTheDocument();
+            expect(gridNamed(1)).toBeInTheDocument();
             expect(screen.getByTestId('master-channel-strip')).toBeInTheDocument();
         });
 
@@ -173,138 +104,16 @@ describe('MixerPanel', () => {
 
             expect(screen.getByTestId('channel-strip-track-2')).toBeInTheDocument();
             expect(screen.getByTestId('channel-strip-in-folder')).toBeInTheDocument();
-            expect(screen.getByText(/Mixer - 3 channels/i)).toBeInTheDocument();
+            expect(gridNamed(3)).toBeInTheDocument();
         });
     });
 
-    it('should render correct title based on track count', () => {
+    it('should name the channel grid with the track count', () => {
         render(<MixerPanel />);
-        expect(screen.getByText(/Mixer - 2 channels/i)).toBeInTheDocument();
+        expect(gridNamed(2)).toBeInTheDocument();
     });
 
-    it('should push an undo entry that restores prior state and redoes the recall', async () => {
-        const { recallMixerSnapshot, restoreMixerChannels } = await import('#/modules/Arrangement/useCases');
-        const { pushUndoEntry } = await import('#/modules/Command/useCases');
-        const previousState = [{ trackId: 'track-1', gain: 0.8, pan: 0, muted: false, soloed: false }];
-        let capturedUndo: (() => void) | undefined;
-        let capturedRedo: (() => unknown) | undefined;
-        vi.mocked(recallMixerSnapshot).mockReturnValueOnce(previousState);
-        vi.mocked(pushUndoEntry).mockImplementationOnce((_label, undoFn, redoFn) => {
-            capturedUndo = undoFn;
-            capturedRedo = redoFn;
-        });
-
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-        fireEvent.click(screen.getByText('Snapshot 1'));
-
-        expect(pushUndoEntry).toHaveBeenCalledWith('Recall mixer snapshot', expect.any(Function), expect.any(Function));
-        expect(screen.queryByText('Snapshot 1')).not.toBeInTheDocument();
-
-        capturedUndo?.();
-        expect(restoreMixerChannels).toHaveBeenCalledWith(previousState);
-
-        capturedRedo?.();
-        expect(recallMixerSnapshot).toHaveBeenCalledWith('snap-1');
-    });
-
-    it('should delete a snapshot and refresh the snapshot list', async () => {
-        const { deleteMixerSnapshot, getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
-
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-        fireEvent.click(screen.getByLabelText('Delete Snapshot 1'));
-
-        expect(deleteMixerSnapshot).toHaveBeenCalledWith('snap-1');
-        expect(getMixerSnapshots).toHaveBeenCalledTimes(2);
-    });
-
-    it('closes the snapshot key when the last snapshot is deleted', async () => {
-        const { getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
-        vi.mocked(getMixerSnapshots)
-            .mockReturnValueOnce([{ id: 'snap-1', name: 'Snapshot 1', createdAt: 0, channels: [] }])
-            .mockReturnValueOnce([]);
-
-        render(<MixerPanel />);
-        const recall = screen.getByLabelText('Recall mixer snapshot');
-        fireEvent.click(recall);
-        fireEvent.click(screen.getByLabelText('Delete Snapshot 1'));
-
-        expect(recall).toBeDisabled();
-        expect(recall).toHaveAttribute('aria-expanded', 'false');
-        expect(recall).toHaveAttribute('data-variant', 'ghost');
-        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    });
-
-    it('should commit a trimmed rename on blur and exit edit mode', async () => {
-        const { renameMixerSnapshot, getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
-
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-        fireEvent.click(screen.getByLabelText('Rename Snapshot 1'));
-
-        const input = screen.getByDisplayValue('Snapshot 1');
-        fireEvent.blur(input, { target: { value: '  Drum bus  ' } });
-
-        expect(renameMixerSnapshot).toHaveBeenCalledWith('snap-1', 'Drum bus');
-        expect(getMixerSnapshots).toHaveBeenCalledTimes(2);
-        expect(screen.queryByDisplayValue('Snapshot 1')).not.toBeInTheDocument();
-    });
-
-    it('should discard a rename when the trimmed name is blank', async () => {
-        const { renameMixerSnapshot } = await import('#/modules/Arrangement/useCases');
-
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-        fireEvent.click(screen.getByLabelText('Rename Snapshot 1'));
-
-        const input = screen.getByDisplayValue('Snapshot 1');
-        fireEvent.blur(input, { target: { value: '   ' } });
-
-        expect(renameMixerSnapshot).not.toHaveBeenCalled();
-        expect(screen.getByText('Snapshot 1')).toBeInTheDocument();
-    });
-
-    it('should commit rename when Enter is pressed', async () => {
-        const { renameMixerSnapshot } = await import('#/modules/Arrangement/useCases');
-
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-        fireEvent.click(screen.getByLabelText('Rename Snapshot 1'));
-
-        const input = screen.getByDisplayValue('Snapshot 1');
-        fireEvent.change(input, { target: { value: 'Vocal bus' } });
-        fireEvent.keyDown(input, { key: 'Enter' });
-
-        expect(renameMixerSnapshot).toHaveBeenCalledWith('snap-1', 'Vocal bus');
-    });
-
-    it('should cancel rename without committing when Escape is pressed', async () => {
-        const { renameMixerSnapshot } = await import('#/modules/Arrangement/useCases');
-
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-        fireEvent.click(screen.getByLabelText('Rename Snapshot 1'));
-
-        const input = screen.getByDisplayValue('Snapshot 1');
-        fireEvent.change(input, { target: { value: 'Vocal bus' } });
-        fireEvent.keyDown(input, { key: 'Escape' });
-
-        expect(renameMixerSnapshot).not.toHaveBeenCalled();
-        // Escape also bubbles to the document-level dismiss listener, which closes the whole panel.
-        expect(screen.queryByText('Snapshot 1')).not.toBeInTheDocument();
-    });
-
-    it('should open the mix health dialog when the AI button is clicked', () => {
-        render(<MixerPanel />);
-        expect(screen.getByTestId('mix-health-dialog')).toHaveAttribute('data-open', 'false');
-
-        fireEvent.click(screen.getByLabelText('AI Mix Health Analysis'));
-
-        expect(screen.getByTestId('mix-health-dialog')).toHaveAttribute('data-open', 'true');
-    });
-
-    it('should exclude folder tracks from channel strips and the header count', () => {
+    it('should exclude folder tracks from channel strips and the channel count', () => {
         trackMocks.useTracks.mockReturnValueOnce({
             tracks: [
                 { id: 'track-1', kind: 'audio', name: 'Audio 1' },
@@ -317,7 +126,7 @@ describe('MixerPanel', () => {
 
         expect(screen.getByTestId('channel-strip-track-1')).toBeInTheDocument();
         expect(screen.queryByTestId('channel-strip-folder-1')).not.toBeInTheDocument();
-        expect(screen.getByText(/Mixer - 1 channels/i)).toBeInTheDocument();
+        expect(gridNamed(1)).toBeInTheDocument();
     });
 
     it('should render the master row only as the dedicated master strip', () => {
@@ -335,7 +144,7 @@ describe('MixerPanel', () => {
             'channel-strip-track-1',
         ]);
         expect(screen.getAllByTestId('master-channel-strip')).toHaveLength(1);
-        expect(screen.getByText(/Mixer - 1 channels/i)).toBeInTheDocument();
+        expect(gridNamed(1)).toBeInTheDocument();
     });
 
     it.each([
@@ -368,7 +177,7 @@ describe('MixerPanel', () => {
         expect(screen.getByText('No tracks in the oven yet')).toBeInTheDocument();
         expect(screen.getByTestId('master-channel-strip')).toBeInTheDocument();
         expect(screen.queryByTestId('channel-strip-master')).not.toBeInTheDocument();
-        expect(screen.getByText(/Mixer - 0 channels/i)).toBeInTheDocument();
+        expect(gridNamed(0)).toBeInTheDocument();
     });
 
     it('should render the blocked state when there are no tracks', () => {
@@ -393,27 +202,6 @@ describe('MixerPanel', () => {
         expect(screen.getByTestId('channel-strip-track-1')).toBeInTheDocument();
         expect(screen.getByTestId('vca-strip-vca-1')).toBeInTheDocument();
         expect(screen.queryByTestId('channel-strip-vca-1')).not.toBeInTheDocument();
-        expect(screen.getByText(/Mixer - 2 channels/i)).toBeInTheDocument();
-    });
-
-    it('dispatches addTrack(vca) when the Add VCA track button is clicked', async () => {
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByTestId('mixer-add-vca'));
-
-        const { executeUserAppAction } = await import('#/modules/Command/useCases');
-        expect(executeUserAppAction).toHaveBeenCalledWith({
-            type: 'addTrack',
-            payload: { kind: 'vca' },
-        });
-    });
-
-    it('should close the snapshots panel when clicking outside it', () => {
-        render(<MixerPanel />);
-        fireEvent.click(screen.getByLabelText('Recall mixer snapshot'));
-        expect(screen.getByText('Snapshot 1')).toBeInTheDocument();
-
-        fireEvent.mouseDown(document.body);
-
-        expect(screen.queryByText('Snapshot 1')).not.toBeInTheDocument();
+        expect(gridNamed(2)).toBeInTheDocument();
     });
 });

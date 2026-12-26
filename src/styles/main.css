@@ -1111,8 +1111,6 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
                 )
                 clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
         );
-
-        background: var(--color-surface-base);
     }
 
     .mixer-strip-ground[data-selected] {
@@ -1141,6 +1139,12 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
         /* Its left line lies over the last strip's, so the two read as one and strips scrolled under it end there. */
         margin-left: -1px;
         border-left: 1px solid var(--color-mixer-strip-line);
+        /* Strips scroll under it, so it is opaque: the dock plate's own gradient, started at the plate's
+         * top, which is one tab row above this strip. */
+        background:
+            linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)) 0
+                calc(-1 * var(--spacing-dock-tab-row)) / 100% calc(100% + var(--spacing-dock-tab-row)) no-repeat,
+            var(--surface-base);
     }
 
     .mixer-strip-name {

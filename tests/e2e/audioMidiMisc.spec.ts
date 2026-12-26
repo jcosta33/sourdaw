@@ -29,7 +29,7 @@ test.describe('Bottom dock routing', () => {
         await expect(routing.getByText('Routing matrix', { exact: true })).toBeVisible();
         await expect(routing.getByRole('columnheader', { name: 'Master', exact: true })).toBeVisible();
 
-        await page.getByRole('button', { name: 'Close bottom dock' }).click();
+        await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
         await expect(routing).toHaveCount(0);
     });
 });

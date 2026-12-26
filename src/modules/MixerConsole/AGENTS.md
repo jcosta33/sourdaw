@@ -9,6 +9,7 @@ Public surface: `presentations/views/index.ts` only. This is a pure presentation
 ## Key Subsystems
 
 - **Mixer Panel Container:** `MixerPanel` mounts into the Workspace AppShell, coordinating track channel strips, scrolling, and master bus layouts.
+- **Dock Actions:** `MixerDockActions` mounts in the dock's tab row while the Mixer tab is active: the solo count with Clear, and the mixer menu (strip sections and width, VCA, snapshots, Mix Health).
 - **Channel Strip Components:** `ExpandedChannelStrip`, `MasterChannelStrip`, `IOSection`, `DeviceChainSection`, `MidiFxSection`, `SendsSection`, `MixerLevelReadout`, `MixerPopupMenu`.
 - **Interaction Hooks:** `useChannelStripActions` (dispatches fader, pan, mute, solo gestures to Command handlers), `useTracks` (reads reactive trackStore and effective audibility), `useWorkspaceState`.
 - **Mix Health Diagnostics:** `MixHealthDialog` computes headroom, clipping warnings, and bus hierarchy integrity.

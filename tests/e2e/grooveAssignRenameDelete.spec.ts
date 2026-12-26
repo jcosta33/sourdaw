@@ -44,7 +44,7 @@ async function stampEligibleGrooveClip(page: Page): Promise<void> {
         await pianoRoll.click({ position: { x, y: 130 } });
     }
     await expect(noteCount).toHaveText('3 notes');
-    await page.getByRole('button', { name: 'Close bottom dock' }).click();
+    await page.getByRole('button', { name: 'Toggle bottom dock' }).click();
     await expect(page.getByLabel('Piano roll editor')).toHaveCount(0);
 }
 

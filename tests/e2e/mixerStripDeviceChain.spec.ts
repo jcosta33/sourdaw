@@ -51,7 +51,9 @@ test.describe('Mixer strip device chain', () => {
     });
 
     test('device shows on its strip; bypass flips, remove drops, undo restores', async ({ page }) => {
-        await page.getByRole('button', { name: 'Show inserts' }).click();
+        await page.getByRole('button', { name: 'Mixer options' }).click();
+        await page.getByRole('menuitemcheckbox', { name: 'Inserts' }).click();
+        await page.keyboard.press('Escape');
         const audio = page.getByRole('row', { name: 'Audio 1 channel' });
         // Device rows are named "≡<Device>" (drag handle glyph + name); the
         // double-click action lives in the title attribute.

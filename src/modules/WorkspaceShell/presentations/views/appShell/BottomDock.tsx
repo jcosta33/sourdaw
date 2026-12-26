@@ -1,11 +1,8 @@
 import { type ReactElement, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
-import { X } from 'lucide-react';
-
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { DawTabStrip, getDawTabId, type DawTabStripItem } from '#/components/daw/DawTabStrip';
-import { Button } from '#/components/ui/button';
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { TakeLanesView } from '#/modules/Arrangement/presentations/views';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -13,7 +10,7 @@ import { detectVariationLaneEnabling } from '#/modules/Arrangement/useCases';
 import { ModulationMatrix } from '#/modules/Automation/presentations/views';
 import { ElasticEditorPanel } from '#/modules/ElasticAudio/presentations/views';
 import { AnalysisPanel } from '#/modules/Metering/presentations/views';
-import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
+import { MixerDockActions, MixerPanel } from '#/modules/MixerConsole/presentations/views';
 import { RoutingMatrix } from '#/modules/Routing/presentations/views';
 import { LoopStationPanel, SessionView } from '#/modules/SessionLauncher/presentations/views';
 import { SetlistPanel } from '#/modules/Setlist/presentations/views';
@@ -23,7 +20,6 @@ import { clamp } from '#/utils/Math/clamp';
 
 import { onShowDevicePanel } from '../../../useCases/panels/devicePanels/onShowDevicePanel';
 import { openMixer } from '../../../useCases/togglePanel/panelToggles/openMixer';
-import { toggleMixer } from '../../../useCases/togglePanel/panelToggles/toggleMixer';
 import { toggleVirtualKeyboard } from '../../../useCases/togglePanel/panelToggles/toggleVirtualKeyboard';
 import { updateWorkspaceState } from '../../../useCases/workspaceState';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
@@ -273,7 +269,7 @@ export const BottomDock = ({
                 style={bottomDock.style}
             >
                 {/* Bottom panel tab bar */}
-                <DawHeaderBand compact className="flex items-center gap-0.5 px-2 py-0.5">
+                <DawHeaderBand compact className="flex h-(--spacing-dock-tab-row) items-center gap-2 px-1.5 py-0">
                     <DawTabStrip
                         label="Bottom dock"
                         idPrefix={BOTTOM_TAB_ID_PREFIX}
@@ -282,12 +278,10 @@ export const BottomDock = ({
                         panelId={BOTTOM_TABPANEL_ID}
                         onChange={setBottomTab}
                         className="flex-1"
-                        scrollerClassName="gap-0.5 py-px"
+                        scrollerClassName="gap-0"
                     />
 
-                    <Button variant="ghost" size="icon-xs" onClick={toggleMixer} aria-label="Close bottom dock">
-                        <X className="size-3.5" />
-                    </Button>
+                    {activeBottomTab === 'mixer' ? <MixerDockActions /> : null}
                 </DawHeaderBand>
                 {/* Panel content */}
                 <div

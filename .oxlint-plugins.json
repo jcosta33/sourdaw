@@ -677,7 +677,6 @@
                 "src/modules/MixerConsole/presentations/hooks/useChannelStripActions.ts",
                 "src/modules/MixerConsole/presentations/views/Mixer/DeviceChainSection.tsx",
                 "src/modules/MixerConsole/presentations/views/Mixer/MixHealthDialog.tsx",
-                "src/modules/MixerConsole/presentations/views/MixerPanel.tsx",
                 "src/modules/Onboarding/presentations/views/OnboardingTour.tsx",
                 "src/modules/PluginHost/stores/pluginScanStore.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",

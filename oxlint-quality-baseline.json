@@ -13945,11 +13945,6 @@
             "count": 1
         }
     },
-    "src/modules/MixerConsole/presentations/views/MixerPanel.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Onboarding/presentations/views/OnboardingTour.tsx": {
         "eslint/complexity": {
             "count": 1

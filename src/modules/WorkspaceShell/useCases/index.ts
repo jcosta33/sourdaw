@@ -43,7 +43,7 @@ export { toggleTrackList } from './togglePanel/panelToggles/toggleTrackList';
 export { toggleVirtualKeyboard } from './togglePanel/panelToggles/toggleVirtualKeyboard';
 export { toggleWorkspaceMode } from './togglePanel/panelToggles/toggleWorkspaceMode';
 export { openInspector } from './togglePanel/panelToggles/openInspector';
-export { cycleChannelStripWidth } from './togglePanel/panelToggles/cycleChannelStripWidth';
+export { setChannelStripWidth } from './togglePanel/panelToggles/setChannelStripWidth';
 export { toggleMixerSection } from './togglePanel/panelToggles/toggleMixerSection';
 export { closeScratchPad } from './togglePanel/panelToggles/closeScratchPad';
 export { setSessionViewWidth } from './togglePanel/panelToggles/setSessionViewWidth';
