@@ -87,6 +87,16 @@ describe('choice colours', () => {
     });
 });
 
+describe('choice fill', () => {
+    it.each([
+        { theme: 'dark', fill: 'rgb(255 238 214 / 0.06)', hover: 'rgb(255 238 214 / 0.03)' },
+        { theme: 'light', fill: 'rgb(60 40 20 / 0.08)', hover: 'rgb(60 40 20 / 0.04)' },
+    ] as const)('fills the chosen one quietly, and half as much under the pointer ($theme)', (expected) => {
+        expect(readThemeToken(expected.theme, '--color-choice-fill')).toBe(expected.fill);
+        expect(readThemeToken(expected.theme, '--color-choice-fill-hover')).toBe(expected.hover);
+    });
+});
+
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 

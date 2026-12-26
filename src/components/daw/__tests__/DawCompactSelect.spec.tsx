@@ -1,7 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
+import { parseStylesheet, type StylesheetRule } from '../../../styles/testing/mainStylesheetRules';
 import { DawCompactSelect } from '../DawCompactSelect';
+
+const chevronUtilityBody = (): string => {
+    const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    return /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
+};
+
+// The stylesheet scanner reads no utility, so the utility's block is rewritten as the two rules it compiles to.
+const chevronRules = (): readonly StylesheetRule[] => {
+    const [base = '', forced = ''] = chevronUtilityBody().split('@media (forced-colors: active) {');
+    return parseStylesheet(
+        `.daw-select-chevron {${base}}
+        @media (forced-colors: active) { .daw-select-chevron {${forced.replace(/\}\s*$/u, '')}} }`
+    );
+};
 
 describe('DawCompactSelect', () => {
     it('should render options', () => {
@@ -12,6 +30,69 @@ describe('DawCompactSelect', () => {
             </DawCompactSelect>
         );
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
+    });
+
+    it('draws the panel size 28px high with its own chevron and lighter text, the text only on that size', () => {
+        render(
+            <>
+                <DawCompactSelect size="panel" aria-label="Panel">
+                    <option value="a">A</option>
+                </DawCompactSelect>
+                <DawCompactSelect aria-label="Small">
+                    <option value="a">A</option>
+                </DawCompactSelect>
+            </>
+        );
+
+        expect(screen.getByRole('combobox', { name: 'Panel' })).toHaveClass(
+            'daw-select-chevron',
+            'h-7',
+            'px-[9px]',
+            'pr-[24px]',
+            '[--select-chevron-inset:10px]',
+            'text-xs',
+            'font-normal',
+            'leading-[1.3]'
+        );
+        expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('leading-[1.3]');
+        expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('font-normal');
+    });
+
+    it('draws the chevron from a theme token, and hands forced colours back to the system arrow', () => {
+        const rules = chevronRules();
+        const declared = (conditional: boolean): Map<string, string> =>
+            new Map(
+                rules
+                    .filter((rule) => rule.conditional.length > 0 === conditional)
+                    .flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]))
+            );
+
+        expect(declared(false).get('appearance')).toBe('none');
+        expect(declared(false).get('background-image')).toContain('var(--color-text-tertiary)');
+        expect(declared(false).get('background-image')).not.toMatch(/#|rgb|url\(/u);
+        expect(chevronUtilityBody().match(/@[a-z-]+[^{;]*(?=\{)/gu)).toEqual(['@media (forced-colors: active) ']);
+        expect(declared(true).get('appearance')).toBe('auto');
+        expect(declared(true).get('background-image')).toBe('none');
+    });
+
+    it('draws the chevron as two halves of one triangle pointing down', () => {
+        const declarations = chevronRules()
+            .filter((rule) => rule.conditional.length === 0)
+            .flatMap((rule) => rule.declarations);
+        const declared = (name: string): string | undefined =>
+            declarations.find(({ property }) => property === name)?.value.replaceAll(/\s+/gu, ' ');
+
+        // The left half fills its top right, the right half its top left.
+        expect(declared('background-image')).toBe(
+            'linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0), ' +
+                'linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0)'
+        );
+        // Two 4px halves side by side, once each.
+        expect(declared('background-position')).toBe(
+            'right calc(var(--select-chevron-inset, 10px) + 4px) center, right var(--select-chevron-inset, 10px) center'
+        );
+        expect(declared('background-size')).toBe('4px 4px');
+        expect(declared('background-repeat')).toBe('no-repeat');
     });
 
     it('draws the dialog size 28px high with 9px before its label and the chevron lane after it', () => {
