@@ -57,7 +57,7 @@ const DETAILS = {
     phaser: (patch) => `${formatRate(patch.phaserRate)}, depth ${formatPercent(patch.phaserDepth)}`,
     // One unit for the three gains, after the last.
     eq: (patch) =>
-        [patch.eqLowGain, patch.eqMidGain, patch.eqHighGain].map(formatDecibels).join(', ').replaceAll(/ dB,/gu, ','),
+        [patch.eqLowGain, patch.eqMidGain, patch.eqHighGain].map(formatDecibels).join(', ').replaceAll(' dB,', ','),
     output: (patch) => `Width ${formatWidth(patch.stereoWidth)}`,
 } satisfies Record<FermenterEffect, (patch: FermenterPatch) => string>;
 
