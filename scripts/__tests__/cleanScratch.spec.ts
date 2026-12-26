@@ -1095,6 +1095,28 @@ describe('runCleanScratch', () => {
         expect(existsSync(dir)).toBe(true);
     });
 
+    it('forwards caseInsensitivePaths to the apply-time census recheck', () => {
+        const root = tempDir();
+        const dir = makeDir(join(root, 'sourdaw-late-case-handle'));
+        const output: string[] = [];
+        let calls = 0;
+        const code = runCleanScratch(['--apply'], {
+            roots: [tmpRoot(root)],
+            now: staleNow(),
+            uid: UID,
+            caseInsensitivePaths: true,
+            readCensus: () => {
+                calls += 1;
+                return calls === 1 ? { ok: true, paths: [] } : { ok: true, paths: [join(dir.toUpperCase(), 'F.TXT')] };
+            },
+            write: (text) => output.push(text),
+        });
+        expect(calls).toBe(2);
+        expect(code).toBe(1);
+        expect(output.join('')).toContain(`failed: ${dir} (open handle appeared since planning)`);
+        expect(existsSync(dir)).toBe(true);
+    });
+
     it('passes case-insensitive matching to the planner, so an open path in another case keeps the entry', () => {
         const root = tempDir();
         const dir = makeDir(join(root, 'sourdaw-old'));

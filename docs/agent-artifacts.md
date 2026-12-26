@@ -65,7 +65,8 @@ reason.
   during planning and repeated immediately before each removal. On macOS, open paths
   match case-insensitively. The census sees only processes visible to the current
   user. Any non-zero `lsof` exit, a timeout or unreadable output counts as a failed
-  census: nothing is deleted, and `--apply` exits 1.
+  census: if the planning census fails, nothing is deleted and `--apply` exits 1;
+  if an apply-time census fails, that entry is refused and reported as failed.
 - Just before deletion the entry must have a normalized path sitting directly under
   a fixed root and matching that root's name rule, and the root must still resolve
   to itself, with no symlink in its path. The whole tree is rescanned and must still
