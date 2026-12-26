@@ -3,6 +3,7 @@ import { type ReactElement, useState } from 'react';
 import { Sparkles, Volume2, VolumeX, Loader2, Music, BarChart3 } from 'lucide-react';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
@@ -131,14 +132,13 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Row justify="between">
                         <span className="text-[10px] font-medium text-foreground/90">Denoise</span>
                         {hasDenoised ? (
-                            <Row gap={0.5} className="bg-surface-base rounded-md p-0.5">
+                            <DawKeySlot>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'original' ? 'secondary' : 'ghost'}
+                                            variant="segment"
+                                            size="icon-sm"
                                             aria-pressed={abMode === 'original'}
-                                            size="icon-xs"
-                                            className="h-5 w-7 text-[9px]"
                                             onClick={() => setAbMode('original')}
                                             aria-label="Listen to original audio"
                                         >
@@ -150,10 +150,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'processed' ? 'secondary' : 'ghost'}
+                                            variant="segment"
+                                            size="icon-sm"
                                             aria-pressed={abMode === 'processed'}
-                                            size="icon-xs"
-                                            className="h-5 w-7 text-[9px]"
                                             onClick={() => setAbMode('processed')}
                                             aria-label="Listen to denoised audio"
                                         >
@@ -162,7 +161,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                     </TooltipTrigger>
                                     <TooltipContent>Denoised (B)</TooltipContent>
                                 </Tooltip>
-                            </Row>
+                            </DawKeySlot>
                         ) : null}
                     </Row>
                     <Stack gap={1}>
@@ -177,9 +176,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         />
                     </Stack>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
-                        className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
                         onClick={handleDenoise}
                         disabled={isDenoising}
                     >
@@ -224,9 +223,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         Neural network detects chords, melodies, and pitch bends.
                     </p>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
-                        className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
                         onClick={handlePolyMidi}
                         disabled={isConvertingPoly}
                     >
@@ -248,9 +247,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         <span className="text-[10px] font-medium text-foreground/90">Audio Analysis</span>
                     </Row>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
-                        className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
+                        className="w-full h-6 bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/25 text-[var(--color-accent-lavender)]"
                         onClick={handleAnalyze}
                         disabled={isAnalyzing}
                     >

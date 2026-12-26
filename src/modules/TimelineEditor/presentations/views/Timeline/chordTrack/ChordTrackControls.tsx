@@ -1,13 +1,19 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
-import { Music2, Plus, Power, Trash2 } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuCheckboxItem,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
-import { ChordPickerPopover } from './ChordTrackMenu';
+import { ChordPickerCard } from './ChordPickerCard';
 import { type ChordQuality } from './chordTrackModel';
 
 export type ChordTrackControlsProps = {
@@ -16,103 +22,142 @@ export type ChordTrackControlsProps = {
     pending: boolean;
     showAddMenu: boolean;
     addRef: RefObject<HTMLDivElement | null>;
-    onToggleEnabled: () => void;
-    onToggleAddMenu: () => void;
+    /** The control the picker gives the focus back to. */
+    pickerOpenerRef: RefObject<HTMLElement | null>;
+    onToggleEnabled: (byKey: boolean) => void;
+    onOpenAddMenu: () => void;
+    onCloseAddMenu: () => void;
     onQuickAdd: (root: number, quality: ChordQuality) => void;
-    onClear: () => void;
+    onClear: (byKey: boolean) => void;
 };
 
-type ChordPowerToggleProps = { enabled: boolean; pending: boolean; onToggle: () => void };
+type ChordOptionsContentProps = Pick<
+    ChordTrackControlsProps,
+    'enabled' | 'eventCount' | 'pending' | 'onToggleEnabled' | 'onOpenAddMenu' | 'onClear'
+> & { pickerRef: RefObject<HTMLDivElement | null> };
 
-// Power toggle — matches mute/solo button styling
-const ChordPowerToggle = ({ enabled, pending, onToggle }: ChordPowerToggleProps): ReactElement => (
-    <Tooltip>
-        <TooltipTrigger asChild>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className={cn(
-                    'size-4 rounded-sm flex items-center justify-center transition-colors',
-                    enabled
-                        ? 'daw-inset-surface text-lit hover:bg-surface-raised'
-                        : 'text-text-tertiary hover:text-text-primary hover:bg-surface-raised'
-                )}
-                aria-label="Harmonic following"
-                aria-pressed={enabled}
+const ChordOptionsContent = ({
+    enabled,
+    eventCount,
+    pending,
+    pickerRef,
+    onToggleEnabled,
+    onOpenAddMenu,
+    onClear,
+}: ChordOptionsContentProps): ReactElement => {
+    /** Set by "Add chord": the one way out of this menu that goes into the picker. */
+    const opensPickerRef = useRef(false);
+    const handleAddChord = (): void => {
+        opensPickerRef.current = true;
+        onOpenAddMenu();
+    };
+    // The menu holds the focus until it has closed, then would give it to its key, not to the picker.
+    const handleCloseAutoFocus = (event: Event): void => {
+        if (opensPickerRef.current) {
+            opensPickerRef.current = false;
+            event.preventDefault();
+            pickerRef.current?.querySelector('button')?.focus();
+        }
+    };
+
+    return (
+        <DropdownMenuContent align="end" sideOffset={4} className="w-48" onCloseAutoFocus={handleCloseAutoFocus}>
+            <DropdownMenuCheckboxItem
+                checked={enabled}
                 disabled={pending}
-                onClick={onToggle}
+                // A key press reaches the item as a click that counts no presses.
+                onClick={(event) => onToggleEnabled(event.detail === 0)}
             >
-                <Power className="size-2.5" />
-            </Button>
-        </TooltipTrigger>
-        <TooltipContent side="top">{enabled ? 'Harmonic following ON' : 'Harmonic following OFF'}</TooltipContent>
-    </Tooltip>
-);
-
-/** Shared with the spacer that holds this button's place, so adding the first chord moves nothing. */
-const CLEAR_SLOT_CLASS = 'size-4 shrink-0';
-
-type ChordClearButtonProps = { pending: boolean; onClear: () => void };
-
-const ChordClearButton = ({ pending, onClear }: ChordClearButtonProps): ReactElement => (
-    <Tooltip>
-        <TooltipTrigger asChild>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className={cn(
-                    CLEAR_SLOT_CLASS,
-                    'rounded-sm flex items-center justify-center text-text-tertiary hover:text-destructive hover:bg-destructive/10 transition-colors'
-                )}
-                aria-label="Clear all chords"
-                disabled={pending}
-                onClick={onClear}
+                Harmonic following
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuItem inset disabled={pending} onClick={handleAddChord}>
+                Add chord
+            </DropdownMenuItem>
+            <DropdownMenuItem
+                inset
+                disabled={pending || eventCount === 0}
+                // A key press reaches the item as a click that counts no presses.
+                onClick={(event) => onClear(event.detail === 0)}
             >
-                <Trash2 className="size-2.5" />
-            </Button>
-        </TooltipTrigger>
-        <TooltipContent side="top">Clear chord track</TooltipContent>
-    </Tooltip>
-);
+                Clear all chords
+            </DropdownMenuItem>
+        </DropdownMenuContent>
+    );
+};
 
+/** Laid over the lane's right end, so that it takes no width from the blocks. */
 export const ChordTrackControls = ({
     enabled,
     eventCount,
     pending,
     showAddMenu,
     addRef,
+    pickerOpenerRef,
     onToggleEnabled,
-    onToggleAddMenu,
+    onOpenAddMenu,
+    onCloseAddMenu,
     onQuickAdd,
     onClear,
-}: ChordTrackControlsProps): ReactElement => (
-    <Row gap={1.5} shrink={false}>
-        <Music2 className="size-3 text-text-tertiary" aria-hidden="true" />
-        <span className="text-[11px] font-medium text-text-tertiary uppercase whitespace-nowrap">Chords</span>
-        <ChordPowerToggle enabled={enabled} pending={pending} onToggle={onToggleEnabled} />
-        <div className="relative" ref={addRef}>
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                className="size-4 rounded-sm flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-surface-raised transition-colors"
-                aria-label="Add chord event"
-                disabled={pending}
-                onClick={onToggleAddMenu}
-            >
-                <Plus className="size-2.5" />
-            </Button>
-            {showAddMenu ? <ChordPickerPopover onPick={onQuickAdd} /> : null}
+}: ChordTrackControlsProps): ReactElement => {
+    const pickerRef = useRef<HTMLDivElement>(null);
+    // The dot gives way to the key on hover and focus, so the key is what can say what the dot means.
+    const optionsName = enabled ? 'Chord track options: harmonic following is on' : 'Chord track options';
+
+    return (
+        <div className="absolute right-0 top-px z-30" ref={addRef}>
+            <Tooltip>
+                <DropdownMenu>
+                    {/* The tooltip takes over `data-state`, so the open menu is read from `aria-expanded`. */}
+                    <TooltipTrigger asChild>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="bare"
+                                size="bare"
+                                type="button"
+                                className={cn(
+                                    'flex h-[18px] w-6 items-center justify-center rounded-[2px] text-text-secondary hover:text-text-primary',
+                                    'opacity-0 group-hover/chords:opacity-100 group-focus-within/chords:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
+                                    // Without hover there is no dot, so the key's lamp is what says following is on.
+                                    enabled ? 'daw-key-on daw-lamp-line' : 'bg-timeline-chord-chip',
+                                    showAddMenu && 'opacity-100'
+                                )}
+                                aria-label={optionsName}
+                            >
+                                <Ellipsis className="size-3" aria-hidden="true" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    <ChordOptionsContent
+                        enabled={enabled}
+                        eventCount={eventCount}
+                        pending={pending}
+                        pickerRef={pickerRef}
+                        onToggleEnabled={onToggleEnabled}
+                        onOpenAddMenu={onOpenAddMenu}
+                        onClear={onClear}
+                    />
+                </DropdownMenu>
+                <TooltipContent side="top">{optionsName}</TooltipContent>
+            </Tooltip>
+            {enabled && !showAddMenu ? (
+                // After the key in the DOM so that it shows over it, until the key itself is shown.
+                <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit forced-colors:bg-[CanvasText] group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
+                />
+            ) : null}
+            {showAddMenu ? (
+                <ChordPickerCard
+                    cardRef={pickerRef}
+                    openerRef={pickerOpenerRef}
+                    pending={pending}
+                    onPick={onQuickAdd}
+                    onClose={onCloseAddMenu}
+                />
+            ) : null}
         </div>
-        {eventCount > 0 ? (
-            <ChordClearButton pending={pending} onClear={onClear} />
-        ) : (
-            <span aria-hidden="true" className={CLEAR_SLOT_CLASS} />
-        )}
-    </Row>
-);
+    );
+};
 
 type ChordTrackStatusProps = {
     pending: boolean;
@@ -120,17 +165,44 @@ type ChordTrackStatusProps = {
     actionError: string | null;
 };
 
+/** How long a finished action's text stays over the chords. */
+const STATUS_LINGER_MS = 4000;
+
+/** The text of a finished action until its time is up. Each action clears the text before it says one. */
+function useLingeringStatus(actionStatus: string | null): string | null {
+    const [lapsed, setLapsed] = useState<string | null>(null);
+    // Forgotten as the text changes, so that the same words said again are shown again.
+    if (lapsed !== null && lapsed !== actionStatus) {
+        setLapsed(null);
+    }
+
+    useEffect(() => {
+        if (actionStatus === null) {
+            return undefined;
+        }
+        const timer = setTimeout(() => setLapsed(actionStatus), STATUS_LINGER_MS);
+        return () => clearTimeout(timer);
+    }, [actionStatus]);
+
+    return lapsed === actionStatus ? null : actionStatus;
+}
+
 export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTrackStatusProps): ReactElement => {
+    const lingeringStatus = useLingeringStatus(actionStatus);
     let statusText: string | null = null;
     if (pending) {
         statusText = 'Applying chord change…';
-    } else if (actionStatus) {
-        statusText = actionStatus;
+    } else if (lingeringStatus) {
+        statusText = lingeringStatus;
     }
+    // Text stands over the chips, so it gets a ground of its own and takes none of their presses; an
+    // empty region paints nothing.
+    const ground = 'bg-surface-base px-1';
+    const overChips = 'pointer-events-none absolute right-7 z-40 text-[11px]';
     return (
-        <Row gap={2} className="min-w-0 justify-end">
+        <>
             <span
-                className="whitespace-nowrap truncate text-[11px] text-text-secondary"
+                className={cn(overChips, 'text-text-secondary', statusText && ground)}
                 role="status"
                 aria-atomic="true"
                 aria-live="polite"
@@ -138,13 +210,13 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
                 {statusText ?? ''}
             </span>
             <span
-                className="whitespace-nowrap truncate text-[11px] text-destructive"
+                className={cn(overChips, 'text-destructive', actionError && ground)}
                 role="alert"
                 aria-atomic="true"
                 aria-live="assertive"
             >
                 {actionError ?? ''}
             </span>
-        </Row>
+        </>
     );
 };

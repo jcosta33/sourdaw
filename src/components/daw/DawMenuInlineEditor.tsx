@@ -1,17 +1,18 @@
 import { type KeyboardEvent, type ReactElement, useId } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Stack } from '#/components/layout';
 
 import { DawCompactInput } from './DawCompactInput';
 
-type DawMenuInlineEditorProps = {
+type DawMenuInlineEditorProps = ClosedProps<{
     label: string;
     value: string;
     onChange: (value: string) => void;
     onSubmit: () => void;
     onCancel: () => void;
     autoFocus?: boolean;
-};
+}>;
 
 export const DawMenuInlineEditor = ({
     label,

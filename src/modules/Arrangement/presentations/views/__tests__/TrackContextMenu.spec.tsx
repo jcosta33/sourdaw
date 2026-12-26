@@ -33,18 +33,25 @@ import {
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { ArrangementSelector } from '#/modules/Project/presentations/views';
-import { arrangementStore } from '#/modules/Project/stores';
+import {
+    arrangementStore,
+    defaultProjectStoreState,
+    projectLoadFailureStore,
+    projectStore,
+} from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { takeLaneStore, trackStore, type Track } from '../../../stores';
-import { getArrangementHandlers } from '../../../useCases';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
 import { addClip } from '../../../useCases/clip/addClip';
 import { bounceTrack } from '../../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../../useCases/freezeBounce/cancelFreezeTrack';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { getTrackStoreState } from '../../../useCases/getTrackStoreState';
 import { importAudioClipToTrack } from '../../../useCases/importAudioClipToTrack';
 import { importMidiFile } from '../../../useCases/importMidiFile';
@@ -58,6 +65,7 @@ import { useTracks } from '../../hooks/useTracks';
 import { TrackContextMenu } from '../TrackContextMenu';
 
 import type { actionHistoryStore } from '#/modules/CrdtDocument/stores';
+import type { Track } from '../../../stores/trackStore';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -1123,6 +1131,23 @@ describe('TrackContextMenu', () => {
         expect(captureProjectTransitionAuthority).toHaveBeenCalledTimes(2);
     });
 
+    it("presses only the chip of the track's own color", () => {
+        const own = 2;
+        renderWithTooltip(
+            <TrackContextMenu track={{ ...mockTrack, color: TRACK_COLOR_PRESETS[own]! }}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+        fireEvent.click(screen.getByText('Track Color...'));
+
+        const chips = screen.getAllByRole('button', { name: 'Set color' });
+
+        expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(
+            TRACK_COLOR_PRESETS.map((_, index) => String(index === own))
+        );
+    });
+
     it('applies a color from the color picker', () => {
         renderWithTooltip(
             <TrackContextMenu track={mockTrack}>
@@ -1578,6 +1603,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        projectLoadFailureStore.set(null);
         clearHandlerRegistry();
         const handlers = getArrangementHandlers();
         registerHandlerMap({
@@ -1871,6 +1898,8 @@ describe('TrackContextMenu Flatten failure with canonical project truth', () => 
             ),
         });
         flushAutomergeStorageWrites();
+        expect(projectStore.value?.loading).toBe(false);
+        expect(projectLoadFailureStore.value).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Arrangement selector' }));
         fireEvent.click(screen.getByTitle('Arrangement A'));
         await vi.waitFor(() => expect(arrangementStore.value?.activeArrangementId).toBe(source.id));

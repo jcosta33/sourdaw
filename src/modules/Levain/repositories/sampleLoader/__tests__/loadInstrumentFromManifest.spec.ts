@@ -1,3 +1,5 @@
+import { setImmediate as drainEventLoop } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { closeLevainPort } from '#/infra/audioWorklet/levainPortLifetime';
@@ -224,10 +226,20 @@ function makePort(options: MakePortOptions = {}): FakePort {
                     return;
                 }
                 if (message.type === 'sampleChunk') {
-                    emit({ type: 'sampleChunkWritten', loadToken: message.loadToken, sampleId: message.sampleId });
+                    emit({
+                        type: 'sampleChunkWritten',
+                        loadToken: message.loadToken,
+                        sampleId: message.sampleId,
+                        floatOffset: message.floatOffset,
+                    });
                     return;
                 }
-                emit({ type: 'zoneTableChunkWritten', loadToken: message.loadToken });
+                emit({
+                    type: 'zoneTableChunkWritten',
+                    loadToken: message.loadToken,
+                    table: message.table,
+                    start: message.start,
+                });
             };
             const answers = options.chunkAnswers ?? 'now';
             if (answers === 'now') {
@@ -439,7 +451,17 @@ describe('loadInstrumentFromManifest', () => {
             await vi.waitFor(() => expect(postedTypes(port)).toContain('sampleChunk'));
             expect(activityEvents()).toHaveLength(grantActivities + 2);
             const decisionActivities = activityEvents().length;
-            port.emit({ type: 'sampleChunkWritten', loadToken: -1 });
+            const chunk = postedMessages(port).find((message) => message.type === 'sampleChunk');
+            if (!chunk) {
+                throw new Error('Expected sample chunk');
+            }
+            const chunkAck = {
+                type: 'sampleChunkWritten',
+                loadToken: begin.loadToken,
+                sampleId: chunk.sampleId,
+                floatOffset: chunk.floatOffset,
+            };
+            port.emit({ ...chunkAck, loadToken: -1 });
             expect(activityEvents()).toHaveLength(decisionActivities);
             port.drainWorklet();
             await vi.waitFor(() => {
@@ -449,13 +471,13 @@ describe('loadInstrumentFromManifest', () => {
             expect(activityEvents().length).toBeGreaterThan(decisionActivities);
             expect(decodedBankResource.getDiagnostics().activeLeases).toBe(1);
             const beforeCommit = progress.mock.calls.length;
-            port.emit({ type: 'sampleChunkWritten', loadToken: begin.loadToken });
+            port.emit(chunkAck);
             expect(progress).toHaveBeenCalledTimes(beforeCommit);
             port.emit({ type: 'sampleBankLoaded', loadToken: begin.loadToken });
             await loading;
             expect(decodedBankResource.getDiagnostics().activeLeases).toBe(0);
             const afterCommit = progress.mock.calls.length;
-            port.emit({ type: 'sampleChunkWritten', loadToken: begin.loadToken });
+            port.emit(chunkAck);
             expect(progress).toHaveBeenCalledTimes(afterCommit);
         } finally {
             controller.abort();
@@ -495,8 +517,8 @@ describe('loadInstrumentFromManifest', () => {
                 const ownerToken = postedMessages(owner).find(
                     (message) => message.type === 'beginSampleBank'
                 )!.loadToken;
-                owner.emit({ type: 'zoneTableChunkWritten', loadToken: ownerToken });
-                owner.emit({ type: 'zoneTableChunkWritten', loadToken: ownerToken });
+                owner.emit({ type: 'zoneTableChunkWritten', loadToken: ownerToken, table: 'lut', start: 0 });
+                owner.emit({ type: 'zoneTableChunkWritten', loadToken: ownerToken, table: 'arena', start: 0 });
                 let ownerLoadToken = ownerToken;
                 if (mode === 'other-owner') {
                     const independentOwner = makePort({ chunkAnswers: 'never', autoComplete: false });
@@ -506,8 +528,18 @@ describe('loadInstrumentFromManifest', () => {
                         (message) => message.type === 'beginSampleBank'
                     )!.loadToken;
                     expect(ownerLoadToken).not.toBe(ownerToken);
-                    independentOwner.emit({ type: 'zoneTableChunkWritten', loadToken: ownerLoadToken });
-                    independentOwner.emit({ type: 'zoneTableChunkWritten', loadToken: ownerLoadToken });
+                    independentOwner.emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: ownerLoadToken,
+                        table: 'lut',
+                        start: 0,
+                    });
+                    independentOwner.emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: ownerLoadToken,
+                        table: 'arena',
+                        start: 0,
+                    });
                 }
                 if (mode === 'prior-publication') {
                     const acquire = decodedBankResource.acquire.bind(decodedBankResource);
@@ -537,20 +569,25 @@ describe('loadInstrumentFromManifest', () => {
                 follower.emit(decision);
                 await vi.waitFor(() => expect(postedTypes(follower)).toContain('commitSampleBank'));
                 const count = onProgress.mock.calls.length;
-                owner.emit({ type: 'sampleChunkWritten', loadToken: -1, sampleId: 0 });
-                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 999 });
+                owner.emit({ type: 'sampleChunkWritten', loadToken: -1, sampleId: 0, floatOffset: 0 });
+                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 999, floatOffset: 0 });
                 expect(onProgress).toHaveBeenCalledTimes(count);
-                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 0 });
+                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 0, floatOffset: 0 });
                 expect(onProgress).toHaveBeenCalledTimes(count + (mode === 'dependent' ? 1 : 0));
                 const after = onProgress.mock.calls.length;
-                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 0 });
+                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 0, floatOffset: 0 });
                 expect(onProgress).toHaveBeenCalledTimes(after);
                 // PCM answers cannot consume a zone reservation or make this follower dependent.
-                follower.emit({ type: 'sampleChunkWritten', loadToken: followerToken, sampleId: 0 });
+                follower.emit({ type: 'sampleChunkWritten', loadToken: followerToken, sampleId: 0, floatOffset: 0 });
                 expect(onProgress).toHaveBeenCalledTimes(after);
                 if (mode === 'zone-pending') {
-                    follower.emit({ type: 'zoneTableChunkWritten', loadToken: followerToken });
-                    follower.emit({ type: 'zoneTableChunkWritten', loadToken: followerToken });
+                    follower.emit({ type: 'zoneTableChunkWritten', loadToken: followerToken, table: 'lut', start: 0 });
+                    follower.emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: followerToken,
+                        table: 'arena',
+                        start: 0,
+                    });
                     expect(onProgress).toHaveBeenCalledTimes(after + 2);
                 }
                 // The one-shot decision cannot replace the accepted dependency.
@@ -563,7 +600,7 @@ describe('loadInstrumentFromManifest', () => {
                 expect(onProgress).toHaveBeenCalledTimes(after + (mode === 'zone-pending' ? 2 : 0));
                 controllers[1]?.abort();
                 const aborted = onProgress.mock.calls.length;
-                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 0 });
+                owner.emit({ type: 'sampleChunkWritten', loadToken: ownerToken, sampleId: 0, floatOffset: 0 });
                 expect(onProgress).toHaveBeenCalledTimes(aborted);
             } finally {
                 for (const controller of controllers) {
@@ -838,6 +875,11 @@ describe('loadInstrumentFromManifest', () => {
                 5,
             ]);
             expect(chunks.every((message) => message.sampleId === 0)).toBe(true);
+            expect(chunks.map((message) => message.floatOffset)).toEqual([
+                0,
+                LEVAIN_SAMPLE_CHUNK_FLOATS,
+                2 * LEVAIN_SAMPLE_CHUNK_FLOATS,
+            ]);
             const rejoined = chunks.flatMap((message) => [...(message.data as Float32Array)]);
             expect(rejoined).toEqual([...source]);
         });
@@ -876,6 +918,47 @@ describe('loadInstrumentFromManifest', () => {
             function chunkCount(port: FakePort): number {
                 return postedTypes(port).filter((type) => type === 'sampleChunk').length;
             }
+
+            it('does not return another PCM credit for a duplicate active chunk acknowledgement', async () => {
+                stubManyChunks();
+                const port = makePort({ chunkAnswers: 'never' });
+                const pending = load(port);
+                const settled = Promise.allSettled([pending]);
+                try {
+                    await vi.waitFor(() => expect(chunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
+                    const first = postedMessages(port).find((message) => message.type === 'sampleChunk');
+                    if (!first) {
+                        throw new Error('Expected the first sample chunk');
+                    }
+                    const ack = {
+                        type: 'sampleChunkWritten',
+                        loadToken: first.loadToken,
+                        sampleId: first.sampleId,
+                        floatOffset: first.floatOffset,
+                    };
+                    expect(first.floatOffset).toBe(0);
+                    port.emit(ack);
+                    await vi.waitFor(() => expect(chunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1));
+                    port.emit(ack);
+                    await drainEventLoop();
+                    expect(chunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1);
+                    const second = postedMessages(port).filter((message) => message.type === 'sampleChunk')[1];
+                    if (!second) {
+                        throw new Error('Expected the second sample chunk');
+                    }
+                    expect(second.floatOffset).toBe(LEVAIN_SAMPLE_CHUNK_FLOATS);
+                    port.emit({
+                        type: 'sampleChunkWritten',
+                        loadToken: second.loadToken,
+                        sampleId: second.sampleId,
+                        floatOffset: second.floatOffset,
+                    });
+                    await vi.waitFor(() => expect(chunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 2));
+                } finally {
+                    port.emit({ type: 'disposed' });
+                    await settled;
+                }
+            });
 
             it('never has more chunks unacknowledged than the in-flight limit, and still posts them all', async () => {
                 stubManyChunks();
@@ -1144,7 +1227,7 @@ describe('loadInstrumentFromManifest', () => {
                 const holderToken = (postedMessages(holder)[0] as { loadToken: number }).loadToken;
 
                 waiterController.abort();
-                holder.emit({ type: 'sampleChunkWritten', loadToken: holderToken, sampleId: 0 });
+                holder.emit({ type: 'sampleChunkWritten', loadToken: holderToken, sampleId: 0, floatOffset: 0 });
 
                 await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
                 holderController.abort();
@@ -1202,7 +1285,12 @@ describe('loadInstrumentFromManifest', () => {
 
                         // Grant the queued reservation, then end its load in the
                         // same turn, before the reservation continuation can run.
-                        holder.emit({ type: 'sampleChunkWritten', loadToken: holderToken, sampleId: 0 });
+                        holder.emit({
+                            type: 'sampleChunkWritten',
+                            loadToken: holderToken,
+                            sampleId: 0,
+                            floatOffset: 0,
+                        });
                         if (terminal === 'abort') {
                             waiterController.abort();
                         } else {
@@ -1264,19 +1352,29 @@ describe('loadInstrumentFromManifest', () => {
                 // The holder asked first (its fifth chunk waits), then early, then late:
                 // each credit it gives back goes to the oldest asker, in turn.
                 const holderToken = (postedMessages(holder)[0] as { loadToken: number }).loadToken;
-                holder.emit({ type: 'sampleChunkWritten', loadToken: holderToken, sampleId: 0 });
+                holder.emit({ type: 'sampleChunkWritten', loadToken: holderToken, sampleId: 0, floatOffset: 0 });
                 await vi.waitFor(() => {
                     expect(chunkCount(holder)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1);
                 });
                 expect([chunkCount(early), chunkCount(late)]).toEqual([0, 0]);
 
-                holder.emit({ type: 'sampleChunkWritten', loadToken: holderToken, sampleId: 0 });
+                holder.emit({
+                    type: 'sampleChunkWritten',
+                    loadToken: holderToken,
+                    sampleId: 0,
+                    floatOffset: LEVAIN_SAMPLE_CHUNK_FLOATS,
+                });
                 await vi.waitFor(() => {
                     expect(chunkCount(early)).toBe(1);
                 });
                 expect(chunkCount(late)).toBe(0);
 
-                holder.emit({ type: 'sampleChunkWritten', loadToken: holderToken, sampleId: 0 });
+                holder.emit({
+                    type: 'sampleChunkWritten',
+                    loadToken: holderToken,
+                    sampleId: 0,
+                    floatOffset: 2 * LEVAIN_SAMPLE_CHUNK_FLOATS,
+                });
                 await vi.waitFor(() => {
                     expect(chunkCount(late)).toBe(1);
                 });
@@ -1305,15 +1403,37 @@ describe('loadInstrumentFromManifest', () => {
                 const loadToken = (postedMessages(port)[0] as { loadToken: number }).loadToken;
                 const foreignToken = loadToken + 1000;
 
-                port.emit({ type: 'sampleChunkWritten', loadToken: foreignToken, sampleId: 0 });
+                port.emit({ type: 'sampleChunkWritten', loadToken: foreignToken, sampleId: 0, floatOffset: 0 });
                 port.emit({ type: 'sampleBankError', loadToken: foreignToken, message: 'someone else failed' });
                 await pause(20);
 
                 expect(chunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT);
                 expect(outcome).toBe('pending');
 
+                const answered = new Set<Record<string, unknown>>();
                 while (outcome === 'pending') {
-                    port.emit({ type: 'sampleChunkWritten', loadToken, sampleId: 0 });
+                    for (const message of postedMessages(port)) {
+                        if (answered.has(message)) {
+                            continue;
+                        }
+                        if (message.type === 'sampleChunk') {
+                            answered.add(message);
+                            port.emit({
+                                type: 'sampleChunkWritten',
+                                loadToken,
+                                sampleId: message.sampleId,
+                                floatOffset: message.floatOffset,
+                            });
+                        } else if (message.type === 'zoneTableChunk') {
+                            answered.add(message);
+                            port.emit({
+                                type: 'zoneTableChunkWritten',
+                                loadToken,
+                                table: message.table,
+                                start: message.start,
+                            });
+                        }
+                    }
                     await pause(0);
                 }
                 await pending;
@@ -2922,6 +3042,50 @@ describe('loadInstrumentFromManifest', () => {
                 const loadToken = postedMessages(port)[0]!.loadToken;
                 return { building, port, pending, loadToken, builderSignal: buildZoneTables.mock.calls[0]![1] };
             }
+
+            it('ignores duplicate table acknowledgements across tables and within one table', async () => {
+                buildZoneTables.mockResolvedValueOnce({
+                    lut: new Uint32Array(2 * LEVAIN_ZONE_TABLE_CHUNK_ENTRIES),
+                    arena: new Uint32Array(6 * LEVAIN_ZONE_TABLE_CHUNK_ENTRIES),
+                });
+                const port = makePort({ uploadRequired: false, chunkAnswers: 'never' });
+                const pending = loadWithoutPcm(port, 'duplicate-table-ack');
+                const settled = Promise.allSettled([pending]);
+                try {
+                    await vi.waitFor(() => expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT));
+                    const chunks = postedMessages(port).filter((message) => message.type === 'zoneTableChunk');
+                    const lut = chunks.find((message) => message.table === 'lut' && message.start === 0);
+                    const arena = chunks.find((message) => message.table === 'arena' && message.start === 0);
+                    if (!lut || !arena) {
+                        throw new Error('Expected LUT and arena chunks at start zero');
+                    }
+                    const lutAck = {
+                        type: 'zoneTableChunkWritten',
+                        loadToken: lut.loadToken,
+                        table: lut.table,
+                        start: lut.start,
+                    };
+                    const arenaAck = {
+                        type: 'zoneTableChunkWritten',
+                        loadToken: arena.loadToken,
+                        table: arena.table,
+                        start: arena.start,
+                    };
+                    port.emit(lutAck);
+                    await vi.waitFor(() => expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1));
+                    port.emit(lutAck);
+                    await drainEventLoop();
+                    expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 1);
+                    port.emit(arenaAck);
+                    await vi.waitFor(() => expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 2));
+                    port.emit(arenaAck);
+                    await drainEventLoop();
+                    expect(tableChunkCount(port)).toBe(LEVAIN_SAMPLE_CHUNKS_IN_FLIGHT + 2);
+                } finally {
+                    port.emit({ type: 'disposed' });
+                    await settled;
+                }
+            });
 
             it('rejects as processor ended and stages nothing when the processor is disposed during the build', async () => {
                 const { building, port, pending, builderSignal } = await loadHeldAtItsBuild('ended-during-build');

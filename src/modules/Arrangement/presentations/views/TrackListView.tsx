@@ -10,40 +10,12 @@ import {
     useLayoutEffect,
 } from 'react';
 
-import {
-    Plus,
-    FolderPlus,
-    Rows3,
-    Music,
-    Mic2,
-    GitBranch,
-    FileStack,
-    Wand2,
-    Spline,
-    SlidersHorizontal,
-} from 'lucide-react';
-
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
-import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
-import { DawMenuSectionLabel } from '#/components/daw/DawMenuParts';
-import { Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-    DropdownMenuSeparator,
-} from '#/components/ui/dropdown-menu';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { useStore } from '#/infra/store/useStore';
+import { Stack } from '#/components/layout';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { injectPromptDraft } from '#/modules/AiRuntime/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isKeyboardEditableTarget } from '#/modules/CommandInterface/useCases';
-import { preferencesStore, type Preferences } from '#/modules/Preferences/stores';
-import { defaultPreferences, setTrackHeight } from '#/modules/Preferences/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
@@ -51,16 +23,12 @@ import { getInlineAutomationRows } from '../../models/InlineAutomationRows';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { timelineViewStore, setScrollY } from '../../stores/timelineViewStore';
 import { getTimelineRowTracks } from '../../useCases/getTimelineRowTracks';
-import { getTrackTemplates } from '../../useCases/getTrackTemplates';
-import { setShowHiddenTracks } from '../../useCases/timelineEditing/setShowHiddenTracks';
-import { toggleInlineAutomation } from '../../useCases/timelineEditing/toggleInlineAutomation';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { getTabStopTrackId } from '../helpers/getTabStopTrackId';
 import { useTrackListFocusRestore } from '../hooks/useTrackListFocusRestore';
 import { useTracks } from '../hooks/useTracks';
 
-import { MiniMasterSpectrum } from './MiniMasterSpectrum';
-import { ShowHiddenTracksButton } from './ShowHiddenTracksButton';
+import { TrackListHeader } from './TrackListHeader';
 import { TrackListRow } from './TrackListRow';
 
 /**
@@ -119,19 +87,14 @@ function clearTouchPointer(event: PointerEvent<HTMLDivElement>): void {
     }
 }
 
-const HEIGHT_CYCLE: Preferences['trackHeight'][] = ['compact', 'normal', 'large'];
-const HEIGHT_LABELS: Record<Preferences['trackHeight'], string> = {
-    compact: 'Compact',
-    normal: 'Normal',
-    large: 'Large',
-};
-
 export const TrackListView = ({
     style,
     extraHeaderHeight = 0,
+    onAddChord,
 }: {
     style?: CSSProperties;
     extraHeaderHeight?: number;
+    onAddChord?: (opener: HTMLElement | null) => void;
 }): ReactElement => {
     const { tracks, selectedTrackId } = useTracks();
     const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
@@ -140,8 +103,6 @@ export const TrackListView = ({
     const gridRef = useRef<HTMLDivElement>(null);
     const isSyncingRef = useRef(false);
     const scrollRafRef = useRef<number | null>(null);
-    const prefs = useStore(preferencesStore, defaultPreferences);
-    const currentHeight = prefs.trackHeight;
     const editing = useStoreSelector(timelineEditingStore, (state) => state);
     const inlineAutomationVisible = editing?.automationVisibility === 'overlay';
     const automationLanes = useStoreSelector(automationStore, (state) =>
@@ -216,9 +177,6 @@ export const TrackListView = ({
     }, []);
 
     const showHiddenTracks = editing?.showHiddenTracks ?? false;
-    const hiddenTrackCount = tracks.filter(
-        (track) => track.hidden && track.kind !== 'master' && track.kind !== 'vca'
-    ).length;
     const visibleTracks = getTimelineRowTracks(tracks, showHiddenTracks);
     const automationRows = getInlineAutomationRows(visibleTracks, automationLanes ?? [], editing);
 
@@ -351,103 +309,14 @@ export const TrackListView = ({
             data-onboarding="track-list"
             onKeyDown={claimDestructiveKey}
         >
-            <DawHeaderBand
-                className="group relative shrink-0 items-end px-2 pb-1 pt-2"
-                style={{ height: extraHeaderHeight }}
-                actions={
-                    <Row
-                        gap={0.5}
-                        className="relative z-20 ml-auto opacity-80 transition-opacity group-hover:opacity-100"
-                        onClick={(event) => event.stopPropagation()}
-                    >
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    aria-label="Inline automation"
-                                    aria-pressed={inlineAutomationVisible}
-                                    className="aria-pressed:bg-surface-well aria-pressed:text-[var(--color-accent-lavender)]"
-                                    onClick={toggleInlineAutomation}
-                                >
-                                    <Spline className="size-3" aria-hidden="true" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Inline automation</TooltipContent>
-                        </Tooltip>
-                        <ShowHiddenTracksButton
-                            hiddenCount={hiddenTrackCount}
-                            pressed={showHiddenTracks}
-                            onToggle={() => setShowHiddenTracks(!showHiddenTracks)}
-                        />
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    aria-label={`Track height: ${HEIGHT_LABELS[currentHeight]}`}
-                                    data-testid="track-height-cycle"
-                                    onClick={() => {
-                                        const idx = HEIGHT_CYCLE.indexOf(currentHeight);
-                                        const next = HEIGHT_CYCLE[(idx + 1) % HEIGHT_CYCLE.length]!;
-                                        setTrackHeight(next);
-                                    }}
-                                >
-                                    <Rows3 className="size-3" aria-hidden="true" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Track height: {HEIGHT_LABELS[currentHeight]}</TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    aria-label="Auto-organize with AI"
-                                    onClick={() =>
-                                        injectPromptDraft(
-                                            'Auto-organize my project into color-coded instrument folders and standardized names.'
-                                        )
-                                    }
-                                >
-                                    <Wand2 className="size-3 text-[var(--color-accent-lavender)]" aria-hidden="true" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Auto-organize with AI</TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    aria-label="Add folder"
-                                    data-testid="add-folder-button"
-                                    onClick={() =>
-                                        void executeUserAppAction({
-                                            type: 'createFolder',
-                                            payload: {
-                                                name: `Folder ${tracks.filter((time) => time.kind === 'folder').length + 1}`,
-                                            },
-                                        })
-                                    }
-                                >
-                                    <FolderPlus className="size-3" aria-hidden="true" />
-                                </Button>
-                            </TooltipTrigger>
-                            <TooltipContent>Add Folder</TooltipContent>
-                        </Tooltip>
-                        <AddTrackMenu />
-                    </Row>
-                }
-            >
-                <MiniMasterSpectrum />
-            </DawHeaderBand>
+            <TrackListHeader height={extraHeaderHeight} onAddChord={onAddChord} />
             {/* The handlers sit on this wrapper, not the grid: a focusable grid would take focus from a click on empty space and claim keys meant for the window shortcut layer. */}
             <div
                 ref={scrollRef}
                 role="presentation"
-                className={`min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] ${LIST_FOCUS_CLASS}`}
+                // The timeline's vertical scrollbar shows this list's offset too, so the rows take the whole
+                // width. Important, to win over `main.css`'s unlayered `scrollbar-width` rules.
+                className={`min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-width:none]! ${LIST_FOCUS_CLASS}`}
                 onScroll={handleScroll}
                 onKeyDown={(event) => {
                     if (!event.defaultPrevented) {
@@ -504,90 +373,5 @@ export const TrackListView = ({
                 />
             </div>
         </Stack>
-    );
-};
-
-const AddTrackMenu = (): ReactElement => {
-    const createTrackOfKind = (kind: 'audio' | 'midi' | 'bus' | 'vca') => {
-        // The undoable `addTrack` action, not the bare use case: the use case
-        // captures no inverse (issue #3696), so a menu-created track left no
-        // history. The handler's `discardCreatedTrack` inverse removes
-        // precisely the created track and redo restores its id. The handler
-        // also names it, numbering per kind.
-        void executeUserAppAction({ type: 'addTrack', payload: { kind } });
-    };
-
-    const templates = getTrackTemplates();
-
-    return (
-        <div data-testid="add-track-button">
-            <DropdownMenu>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon-xs" aria-label="Add track">
-                                <Plus className="size-3" aria-hidden="true" />
-                            </Button>
-                        </DropdownMenuTrigger>
-                    </TooltipTrigger>
-                    <TooltipContent>Add Track</TooltipContent>
-                </Tooltip>
-
-                <DropdownMenuContent align="end" sideOffset={4} className="w-44">
-                    <DropdownMenuItem
-                        onClick={() => createTrackOfKind('audio')}
-                        data-testid="add-track-audio"
-                        className="flex items-center gap-2 px-3 py-1.5 text-xs focus:bg-white/[0.06] cursor-pointer"
-                    >
-                        <Mic2 className="size-3 text-[var(--color-accent-cyan)]" />
-                        Audio Track
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                        onClick={() => createTrackOfKind('midi')}
-                        data-testid="add-track-midi"
-                        className="flex items-center gap-2 px-3 py-1.5 text-xs focus:bg-white/[0.06] cursor-pointer"
-                    >
-                        <Music className="size-3 text-[var(--color-accent-mint)]" />
-                        MIDI Track
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                        onClick={() => createTrackOfKind('bus')}
-                        className="flex items-center gap-2 px-3 py-1.5 text-xs focus:bg-white/[0.06] cursor-pointer"
-                    >
-                        <GitBranch className="size-3 text-[var(--color-accent-peach)]" />
-                        Bus Track
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                        onClick={() => createTrackOfKind('vca')}
-                        data-testid="add-track-vca"
-                        className="flex items-center gap-2 px-3 py-1.5 text-xs focus:bg-white/[0.06] cursor-pointer"
-                    >
-                        <SlidersHorizontal className="size-3 text-[var(--color-accent-cyan)]" />
-                        VCA Track
-                    </DropdownMenuItem>
-                    {templates.length > 0 ? (
-                        <>
-                            <DropdownMenuSeparator className="border-border/50" />
-                            <DawMenuSectionLabel>Templates</DawMenuSectionLabel>
-                            {templates.map((tmpl) => (
-                                <DropdownMenuItem
-                                    key={tmpl.id}
-                                    onClick={() =>
-                                        void executeUserAppAction({
-                                            type: 'loadTrackTemplate',
-                                            payload: { templateId: tmpl.id },
-                                        })
-                                    }
-                                    className="flex items-center gap-2 px-3 py-1.5 text-xs focus:bg-white/[0.06] cursor-pointer"
-                                >
-                                    <FileStack className="size-3 text-[var(--color-accent-lavender)]" />
-                                    {tmpl.name}
-                                </DropdownMenuItem>
-                            ))}
-                        </>
-                    ) : null}
-                </DropdownMenuContent>
-            </DropdownMenu>
-        </div>
     );
 };

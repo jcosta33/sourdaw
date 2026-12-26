@@ -3,16 +3,17 @@ import { isDesktopRuntime, desktopInvoke } from '#/utils/desktopBridge';
 import type { AcceptedCrumbsTake } from '../../stores/crumbsRecordingStore';
 
 /** Acceptance identifies the request; only native lifecycle events prove input. */
-export async function armRecording(
-    instanceId: string,
-    threshold: number,
-    targetPad: number,
-    maxDurationSecs: number
-): Promise<AcceptedCrumbsTake | null> {
+export async function armRecording(request: {
+    instanceId: string;
+    threshold: number;
+    targetPad: number;
+    maxDurationSecs: number;
+    expectedIncarnation: string;
+}): Promise<AcceptedCrumbsTake | null> {
     if (!isDesktopRuntime()) {
         return null;
     }
-    const result = await desktopInvoke('arm_recording', { instanceId, threshold, targetPad, maxDurationSecs });
+    const result = await desktopInvoke('arm_recording', request);
     if (
         typeof result !== 'object' ||
         result === null ||

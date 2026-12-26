@@ -1,17 +1,20 @@
 @theme {
-    --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
-    --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --font-sans: 'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+    --font-display: 'Barlow', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
+    --font-mono: 'Barlow', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --font-mono--font-feature-settings: 'tnum' 1;
 
-    /* Text weights: 400 body, captions and numbers, 450 labels, names and buttons, 500 titles. The heavier
-       Tailwind steps are capped here so existing `font-*` classes follow without call-site edits.
-       Never use a weight between 500 and 600: it draws as fake bold. */
-    --font-weight-normal: 400;
-    --font-weight-medium: 450;
-    --font-weight-semibold: 500;
-    --font-weight-bold: 500;
-    --font-weight-extrabold: 500;
-    --font-weight-black: 500;
+    /* Literal code, JSON and logs keep a system code font; the app font is not monospace. */
+    --font-code: ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', monospace;
+    --default-mono-font-family: var(--font-code);
+
+    /* Text weight follows the size as seen on screen: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
+       Font-weight utilities are removed, so no class or state changes weight; each size token carries its weight
+       below. The three weights are the only ones the app draws. */
+    --font-weight-*: initial;
+    --weight-small: 500;
+    --weight-medium: 400;
+    --weight-large: 300;
 
     /* == Layer 1: Core Surface Hierarchy (Warm Graphite Skeuomorphic) == */
     /* Canonical tokens */
@@ -71,6 +74,43 @@
     --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
     --color-timeline-row-line: rgba(255, 240, 218, 0.045);
     --color-timeline-folder-lane: #080807;
+    /* Timeline header: the slot its rows sit in, the track list band, and the well round the arrangement. */
+    --color-timeline-header-slot: #060505;
+    /* The ground inside the overview's view frame, one step above the strip. */
+    --color-timeline-overview-view: var(--surface-raised);
+    /* The view frame's line: in dark one faint neutral, at rest and under the pointer alike. */
+    --color-timeline-overview-frame: #837e78;
+    --color-timeline-overview-frame-bright: #837e78;
+    /* A clip on the tall overview: its strength, and the share of text colour mixed into it. */
+    --timeline-overview-clip-alpha: 0.8;
+    --timeline-overview-clip-ink-share: 0%;
+    --color-timeline-band-line: var(--color-edge-sheet);
+    /* A region's grips are hidden until wanted, so they stand at 3:1 whenever they show. */
+    --color-timeline-edge-grip: #736f69;
+    --color-timeline-fade-grip: #9f9993;
+    --color-timeline-loop: #d98a45;
+    --color-timeline-loop-off: #2b2927;
+    --color-timeline-ruler-bar: rgba(255, 240, 218, 0.2);
+    --color-timeline-chord-chip: #0f0e0d;
+    --color-timeline-section-base: #0b0a0a;
+    --color-timeline-section-ink: #fff0da;
+    --color-timeline-section-line: #0b0a0a;
+    --timeline-section-line-mix: 72%;
+    /* The same line along the top of a band (`SIGNAL_TOP_LINE_CLASS`). */
+    --signal-top-line-mix: 72%;
+    /* A marker flag: its cloth keeps 3:1, and its pole falls to the bar line it stands beside. */
+    --timeline-flag-cloth-mix: 75%;
+    --timeline-flag-pole-share: 0%;
+    --color-timeline-flag-pole-ground: var(--color-timeline-ruler-bar);
+    --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
+    /* The master display in the corner over the track list: the fill while the master is selected, its
+       bars then from top to low, and the single colour and share they rest in otherwise. */
+    --color-master-corner-wash: color-mix(in oklab, #cf9a5a 13%, #121110);
+    --color-master-corner-end: #171615;
+    --color-master-bar-top: #f4c47c;
+    --color-master-bar-low: #a5622c;
+    --color-master-bar-quiet: #8a6a45;
+    --master-bar-quiet-alpha: 0.5;
     /* What the timeline mixes a clip's body and notes with, and the colour it mixes: `raw` is the
        stored track colour, `lifted` the signal colour. */
     --color-clip-body-top-ground: #171412;
@@ -173,7 +213,13 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    /* The quiet fill under a chosen row that lies flat, and half of it under a row pointed at but not chosen. */
+    /* The label and icons of a key, choice or row that can't be used. Never a value. */
+    --color-label-unavailable: #88837d;
+    /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
+    --color-choice-edge: #76716c;
+    /* The ring of the chosen colour swatch: in each theme the faintest that keeps 3:1 on a menu. */
+    --color-swatch-ring: #66615b;
+    /* What lies flat under a chosen row, segment or card, and half of it under the one pointed at. */
     --color-choice-fill: rgb(255 238 214 / 0.06);
     --color-choice-fill-hover: rgb(255 238 214 / 0.03);
 
@@ -192,10 +238,9 @@
     --color-letter-solo: #ebdf66;
     /* The mute and solo line: how far above the foot it stands. */
     --lamp-line-foot: 1px;
-    /* What a lit lamp sits in: a dark socket and its lip in light, its own glow in dark. */
+    /* What a lit lamp sits in, in light: a dark socket and its lip. */
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;
-    --lamp-glow: 60%;
     /* A chip or key tone as its lamp's colour: its own lightness and colour strength here, fixed ones in
        light, where a dark accent has to read as lit. The hue is always the tone's. */
     --lamp-lightness: l;
@@ -228,8 +273,7 @@
        runs this far in from the slot's upper or left edge. */
     --slider-line-edge: 1px;
     --color-slider-slot: #030303;
-    /* Equals `--color-choice-edge`; one can point to the other once both are on main. */
-    --color-slider-line: #76716c;
+    --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #6bb3b4;
     --color-control-fill-peach: rgba(201, 160, 122, 0.92);
     --color-control-fill-lavender: rgba(170, 135, 200, 0.95);
@@ -424,6 +468,31 @@
     --text-value: 0.75rem;
     --text-body: 0.75rem;
 
+    /* Each size carries the weight for its on-screen size (`--text-<name>--font-weight`), so a utility
+       of that size sets it. The default Tailwind steps are listed too, since a size's weight is set here. */
+    --text-nano--font-weight: var(--weight-small);
+    --text-micro--font-weight: var(--weight-small);
+    --text-caption--font-weight: var(--weight-small);
+    --text-metadata--font-weight: var(--weight-small);
+    --text-dense--font-weight: var(--weight-small);
+    --text-compact--font-weight: var(--weight-small);
+    --text-label--font-weight: var(--weight-small);
+    --text-value--font-weight: var(--weight-small);
+    --text-body--font-weight: var(--weight-small);
+    --text-xs--font-weight: var(--weight-small);
+    --text-sm--font-weight: var(--weight-medium);
+    --text-base--font-weight: var(--weight-medium);
+    --text-lg--font-weight: var(--weight-large);
+    --text-xl--font-weight: var(--weight-large);
+    --text-2xl--font-weight: var(--weight-large);
+    --text-3xl--font-weight: var(--weight-large);
+    --text-4xl--font-weight: var(--weight-large);
+    --text-5xl--font-weight: var(--weight-large);
+    --text-6xl--font-weight: var(--weight-large);
+    --text-7xl--font-weight: var(--weight-large);
+    --text-8xl--font-weight: var(--weight-large);
+    --text-9xl--font-weight: var(--weight-large);
+
     /* Arrangement track rows: the lamp's light on the top edge; how much of the track colour the
        selected wash and the edge strip carry, and what each mixes it with. */
     --track-row-light: inset 0 1px var(--color-border-hairline);
@@ -514,6 +583,9 @@
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
+    --color-label-unavailable: #776d64;
+    --color-choice-edge: #776e66;
+    --color-swatch-ring: #8a8178;
     --color-choice-fill: rgb(60 40 20 / 0.08);
     --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 
@@ -531,7 +603,6 @@
     --lamp-line-foot: 1.5px;
     --color-lamp-seat: #2a231e;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
-    --lamp-glow: 0%;
     --lamp-lightness: 0.74;
     --lamp-chroma: 0.15;
 
@@ -571,6 +642,34 @@
     --timeline-clip-source: lifted;
     --track-color-max-chroma: 0.14;
     --color-clip-edge: #3d322a;
+    --color-timeline-header-slot: var(--color-bg-well);
+    --color-timeline-overview-view: var(--surface-base);
+    --color-timeline-overview-frame: var(--color-choice-idle);
+    --color-timeline-overview-frame-bright: var(--color-text-secondary);
+    --timeline-overview-clip-alpha: 1;
+    --timeline-overview-clip-ink-share: 10%;
+    --color-timeline-band-line: rgba(255, 254, 250, 0.5);
+    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 57%, transparent);
+    --color-timeline-fade-grip: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
+    --color-timeline-loop: #a35512;
+    --color-timeline-loop-off: #9a9187;
+    --color-timeline-ruler-bar: rgba(48, 42, 36, 0.3);
+    --color-timeline-chord-chip: var(--surface-base);
+    --color-timeline-section-base: var(--color-bg-well);
+    --color-timeline-section-ink: #26221f;
+    --color-timeline-section-line: #2a1a0e;
+    --timeline-section-line-mix: 72%;
+    --signal-top-line-mix: 100%;
+    --timeline-flag-cloth-mix: var(--timeline-section-line-mix);
+    --timeline-flag-pole-share: 40%;
+    --color-timeline-flag-pole-ground: transparent;
+    --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
+    --color-master-corner-wash: color-mix(in oklab, #a8622a 14%, #d7d3cd);
+    --color-master-corner-end: #d9d5cf;
+    --color-master-bar-top: #5e3608;
+    --color-master-bar-low: #a8622a;
+    --color-master-bar-quiet: #8d7a64;
+    --master-bar-quiet-alpha: 0.55;
     --timeline-clip-edge-weight: 70%;
     --timeline-clip-body-top-weight: 36%;
     --timeline-clip-body-bottom-weight: 25%;
@@ -604,7 +703,7 @@
     --color-scrollbar-thumb: #7b7368;
     --slider-line-edge: 0px;
     --color-slider-slot: #8f877d;
-    --color-slider-line: #776e66;
+    --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #085457;
     --color-control-fill-peach: #642d08;
     --color-control-fill-lavender: #472d78;

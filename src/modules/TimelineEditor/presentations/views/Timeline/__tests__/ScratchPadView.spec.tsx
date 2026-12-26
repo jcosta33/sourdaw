@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { ScratchPadView } from '../ScratchPadView';
@@ -67,7 +67,7 @@ describe('ScratchPadView', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
 
-        expect(screen.getByTitle('Verse — 8 beats')).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+        expect(screen.getByTitle('Verse — 8 beats')).toHaveClass(...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '));
     });
 
     it('dispatches commitScratchPad and clearScratchPad through the command bus from the header buttons', () => {

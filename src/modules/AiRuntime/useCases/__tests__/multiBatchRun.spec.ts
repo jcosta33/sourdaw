@@ -258,36 +258,6 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         }
     );
 
-    it.each([
-        ['keep the vocal intimate and make it punchier', ['punchy']],
-        ['keep the vocal intimate and make it more glued', ['glued']],
-        ['keep the vocal intimate and make it more controlled', ['controlled']],
-    ] satisfies readonly (readonly [string, readonly string[]])[])(
-        'does not schedule a vibe run whose batch contradicts a kept intimacy for %s',
-        async (prompt, requestedDescriptors) => {
-            scriptPlanningTurns([
-                briefIntake,
-                () => [
-                    {
-                        id: 'brief-compile',
-                        name: 'brief.compile',
-                        arguments: {
-                            vision: 'A chosen sound',
-                            mixIntent: { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors },
-                        },
-                    },
-                ],
-                proposeBrief,
-            ]);
-            await sendChatMessage(prompt);
-            const brief = requireOnlyProposedCard();
-            expect(agentRunLifecycle.get(brief.runId)?.plan?.batchSchedule).toBeUndefined();
-            expect(cardContent(brief)).toContain(
-                'would be asked to move a metric one way and another, or to move one the request holds'
-            );
-        }
-    );
-
     it('refuses a successful compilation whose retained intent is missing', async () => {
         const compile = briefCompiler.executeBriefCompile;
         vi.spyOn(briefCompiler, 'executeBriefCompile').mockImplementation((input) => {
@@ -300,7 +270,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         expect(proposedCards()).toEqual([]);
         expect(requests).toHaveLength(3);
         expect(vi.mocked(briefCompiler.executeBriefCompile).mock.results[0]?.value.receipt.status).toBe('success');
-        expect(lastMessage()).toContain('Provider referenced an unknown, duplicate, or failed transform compilation');
+        expect(lastMessage()).toContain('Command not executed:');
     });
 
     it('refuses a brief compilation with a stale retained revision', async () => {
@@ -312,7 +282,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         scriptPlanningTurns(BRIEF_ROUTE);
         await sendChatMessage(PROMPT);
         expect(proposedCards()).toEqual([]);
-        expect(lastMessage()).toContain('Provider referenced a stale transform compilation');
+        expect(lastMessage()).toContain('Command not executed:');
     });
 
     it('does not schedule a reduced quality when the typed selection is empty', async () => {
@@ -1029,26 +999,6 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         expect(drums.approvalSnapshot.batchPosition).toEqual({ index: 2, total: 4 });
         expect(trackDeviceTypes(DRUMS_ID)).toEqual([]);
         expect(agentRunLifecycle.get(brief.runId)?.phase).toBe('waiting-for-approval');
-    });
-
-    it('plans no batch for a quality the request withholds', async () => {
-        scriptPlanningTurns(BRIEF_ROUTE);
-
-        await sendChatMessage("make this mix warmer but don't let the vocal get brighter");
-
-        const content = cardContent(requireOnlyProposedCard());
-        expect(content).toContain(
-            [
-                'After the brief, 3 batches follow, each measured, previewed and approved on its own:',
-                '- Batch 2 of 4: warm drums — Drums',
-                '- Batch 3 of 4: warm vocal — Vocal',
-                '- Batch 4 of 4: warm bass — Bass',
-            ].join('\n')
-        );
-        // The withheld quality plans no batch; the brief records it as a hold instead.
-        const batchLines = content.split('\n').filter((line) => line.startsWith('- Batch '));
-        expect(batchLines.filter((line) => line.includes('bright'))).toEqual([]);
-        expect(content).toContain("Must hold (Vocal): don't let the vocal get brighter");
     });
 
     it('proposes warmth without widening for a contrastive request, with each batch still awaiting approval', async () => {

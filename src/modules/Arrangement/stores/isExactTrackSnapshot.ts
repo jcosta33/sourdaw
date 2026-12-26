@@ -77,7 +77,7 @@ const OPTIONAL_FREEZE_KEYS = [
 ] as const;
 
 const REQUIRED_RENDER_SETTINGS_KEYS = ['sampleRate', 'bitDepth', 'channelCount', 'tailLengthSeconds'] as const;
-const OPTIONAL_RENDER_SETTINGS_KEYS = ['bakeVersion'] as const;
+const OPTIONAL_RENDER_SETTINGS_KEYS = ['bakeVersion', 'printedLatencySeconds'] as const;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
     if (!isRecord(value)) {
@@ -263,7 +263,8 @@ function isRenderSettings(value: unknown): boolean {
         value.channelCount > 0 &&
         isFiniteNumber(value.tailLengthSeconds) &&
         value.tailLengthSeconds >= 0 &&
-        isOptionalField(value, 'bakeVersion', isFiniteNumber)
+        isOptionalField(value, 'bakeVersion', isFiniteNumber) &&
+        isOptionalField(value, 'printedLatencySeconds', isNonNegativeFinite)
     );
 }
 

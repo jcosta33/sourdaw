@@ -862,6 +862,15 @@ describe('RotaryKnob drawing', () => {
         expect(ring?.style.background).toContain('var(--color-accent-amber) 135deg');
         expect(ring?.style.background).toContain('var(--color-knob-track) 270deg');
     });
+
+    it.each(['sm', 'md', 'lg', 'xl'] as const)('gives the %s pointer a whole-pixel width', (size) => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size={size} />);
+        const pointer = container.querySelector<HTMLElement>('.bg-cap-pointer');
+        const width = Number.parseFloat(pointer?.style.width ?? '');
+
+        expect(width).toBeGreaterThan(0);
+        expect(Number.isInteger(width)).toBe(true);
+    });
 });
 
 describe('RotaryKnob under forced colours', () => {

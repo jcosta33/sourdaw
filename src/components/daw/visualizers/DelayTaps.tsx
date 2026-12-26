@@ -8,6 +8,7 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type DelayTapsProps = {
@@ -243,7 +244,7 @@ export const DelayTaps = ({
     width = 200,
     height = 50,
     onParamChange,
-}: DelayTapsProps): ReactElement => {
+}: ClosedProps<DelayTapsProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const isDraggingRef = useRef(false);
     const dragTargetRef = useRef<DragTarget | null>(null);

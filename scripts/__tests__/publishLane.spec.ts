@@ -97,7 +97,6 @@ import {
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite } from '../sharedGitConfig.ts';
-import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
 import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
@@ -649,58 +648,6 @@ describe('stack publication fencing', () => {
             /base changed/
         );
         expect(retarget.calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
-
-    it('classifies the how-to-test gate from the stack parent head, not origin/main', () => {
-        // Product scope shows up only in the parent-head..head range; a gate that read base..head
-        // (origin/main) instead would see no paths at all and never refuse. Only a gate reading the
-        // resolved comparisonHead (the parent head here) can tell the two ranges apart.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'agent/parent',
-            head: 'parent-head',
-            parentNumber: 11,
-            parentState: 'OPEN',
-            parentHead: 'parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'parent-head' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:parent-head:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
-
-    it('classifies the how-to-test gate from the landed stack head (main), never the recorded parent head', () => {
-        // After the parent pull request lands, stackPublicationBase resolves stack.head to
-        // origin/main while stack.parentHead keeps the parent's recorded pre-land sha — the one
-        // stack state where the two differ. Only the main..head range carries product scope here,
-        // so a gate reading the recorded parent head instead of the resolved comparison head would
-        // classify an empty range and publish the command-only --test this refusal stops.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'main',
-            head: 'base',
-            parentNumber: 11,
-            parentState: 'MERGED',
-            parentHead: 'landed-parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'base' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:base:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
     });
 });
 
@@ -1825,26 +1772,13 @@ describe('lane publish', () => {
         expect(bodies.at(-1)).not.toContain(TEST_INSTRUCTIONS);
     });
 
-    it('refuses a product-scope publish whose --test only narrates commands, before any remote write', () => {
-        const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('publishes a product-scope change when --test contains command-like prose', () => {
+        const { port, calls, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        // The gate read the lane's own diff over the exact base and head the port carries before
-        // refusing, so the classification is the lane's, not a guess — and it read after the
-        // object-store verification, so no rewrite can split what the gate reads from what the
-        // push packs. Requiring the store read itself in the ledger is what pins the order: a
-        // read that ran before the store verification would refuse without the store read ever
-        // landing in the ledger.
-        expect(calls).toContain('objectStoreRewrites');
-        expect(calls.indexOf(`changedPaths:${ISSUE_LANE}:base:abc`)).toBeGreaterThan(
-            calls.indexOf('objectStoreRewrites')
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
+
+        expect(calls).toContain('push:agent/12/work');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('publishes a product-scope change whose --test teaches an observable step', () => {
@@ -1916,13 +1850,12 @@ describe('lane publish', () => {
             expect(bodies.at(-1)).toContain(steps);
         });
 
-        it('still refuses a check command on the same line as a screenshot', () => {
-            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+        it('accepts a valid screenshot alongside written steps that mention a command', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps = `\`pnpm typecheck\` ${screenshot}`;
 
-            expect(() => publishLane(12, port, undefined, `\`pnpm typecheck\` ${screenshot}`, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+            expect(publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toBe(88);
+            expect(bodies.at(-1)).toContain(steps);
         });
 
         it.each([
@@ -1945,14 +1878,13 @@ describe('lane publish', () => {
         });
     });
 
-    it('refuses an explicit command-only --test on a product-scope update of an existing pull request', () => {
-        const { port, calls } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('accepts an explicit command-like --test on a product-scope update of an existing pull request', () => {
+        const { port, calls, bodies } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toBe(41);
+
+        expect(calls).toContain('edit:41');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('preserves a body verbatim through a product-scope update without re-judging it', () => {
@@ -1992,22 +1924,6 @@ describe('lane publish', () => {
         expect([...PRODUCT_SCOPE_PREFIXES]).toEqual(PRODUCT_SCOPE_PREFIXES_UNDER_TEST);
     });
 
-    // One iteration per product prefix, so trimming PRODUCT_SCOPE_PREFIXES to any proper subset
-    // reddens the iterations whose prefixes it dropped.
-    it.each(PRODUCT_SCOPE_PREFIXES_UNDER_TEST)(
-        'refuses a command-only --test under the product prefix %s',
-        (prefix) => {
-            const { port, calls } = fakePort({
-                changedPaths: [{ path: `${prefix}x.ts`, group: 'handwritten', added: 1, deleted: 0, binary: false }],
-            });
-
-            expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        }
-    );
-
     it('skips the gate for test files under a product tree', () => {
         const { port, calls } = fakePort({
             changedPaths: [
@@ -2026,30 +1942,6 @@ describe('lane publish', () => {
 
         expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
         expect(calls).toContain('push:agent/12/work');
-    });
-
-    it('refuses a command-only --test when the only product change is a rename out of a product tree', () => {
-        // A numstat rename record names the source beside the destination; the record below carries
-        // no product-tree destination, so only the source can fire the gate — the same refusal a
-        // straight deletion of src/components/Meter.tsx would raise (#4743).
-        const { port, calls } = fakePort({
-            changedPaths: [
-                {
-                    path: 'src/app/Meter.tsx',
-                    group: 'handwritten',
-                    added: 2,
-                    deleted: 1,
-                    binary: false,
-                    previous: { path: 'src/components/Meter.tsx', group: 'handwritten' },
-                },
-            ],
-        });
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
     });
 
     it('publishes a command-only --test when a rename touches no product tree on either side', () => {

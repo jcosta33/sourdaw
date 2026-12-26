@@ -30,14 +30,32 @@ const prefixesWithoutMerging = [
     'key',
     // Plain custom properties that no utility reads: the arrangement track row's light and shares.
     'track',
-    // Plain custom property that no utility reads: which colour the timeline mixes a clip from.
-    'timeline',
     'lamp',
+    // Tailwind reads `--default-*` as its fallback for a family, not as a utility.
+    'default',
+    // The size weights are read by the stylesheet's size rules; no utility is built from `--weight-*`.
+    'weight',
 ];
 
-// Exact names, not a prefix: `daw-inset-surface` reads the two inset tints as plain var()s, LUFSMeter reads
-// `--screen-dim-alpha` through resolveToken, and Tailwind builds no utility from any of them.
-const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom', '--screen-dim-alpha'];
+// Exact custom-property names, not a prefix: each is read by name, as a var() or through resolveToken, and
+// Tailwind builds no utility from it.
+const tokensWithoutMerging = [
+    '--screen-dim-alpha',
+    '--inset-tint-top',
+    '--inset-tint-bottom',
+    '--timeline-section-line-mix',
+    '--signal-top-line-mix',
+    '--timeline-flag-cloth-mix',
+    '--timeline-flag-pole-share',
+    '--timeline-overview-clip-alpha',
+    '--timeline-overview-clip-ink-share',
+    '--timeline-clip-source',
+    '--timeline-clip-edge-weight',
+    '--timeline-clip-body-top-weight',
+    '--timeline-clip-body-bottom-weight',
+    '--timeline-clip-handle-alpha',
+    '--master-bar-quiet-alpha',
+];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;

@@ -1,8 +1,7 @@
 import { type ReactElement, type RefObject } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Track } from '../../../../models/TrackViewTypes';
@@ -47,17 +46,13 @@ function StripColorOptions({ track, actions, act }: MenuOptionsProps): ReactElem
         <>
             <MixerPopupSeparator />
             <MixerPopupLabel>Color</MixerPopupLabel>
-            <Row align="stretch" gap={1} className="px-3 py-1">
-                {TRACK_COLOR_PRESETS.map((context) => (
-                    <DawSwatchButton
-                        key={context}
-                        color={context}
-                        active={context === track.color}
-                        onClick={act(() => actions.setColor(context))}
-                        aria-label="Set color"
-                    />
-                ))}
-            </Row>
+            <div className="px-3 pt-1 pb-1.5">
+                <DawSwatchRow
+                    colors={TRACK_COLOR_PRESETS.map((color) => ({ value: color, label: 'Set color' }))}
+                    value={track.color}
+                    onChange={(color) => act(() => actions.setColor(color))()}
+                />
+            </div>
         </>
     );
 }

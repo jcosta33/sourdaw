@@ -14,6 +14,19 @@ import { contrastRatio, mix, readThemeToken, THEMES } from '../testing/themeToke
 // Where a choice that was not taken lies: a sheet, from its lit top to its base, a raised header or the control strip.
 const SHEETS = ['--surface-base', '--surface-default', '--surface-plate-top', '--surface-raised'] as const;
 
+// Every sheet and well a checkbox or radio can sit on; `--color-bg-recess` is a well, as a field is.
+const BOX_GROUNDS = [...SHEETS, '--surface-overlay', '--surface-dialog', '--color-bg-recess'] as const;
+
+describe('choice edge', () => {
+    it.each(THEMES)('shows the line round an empty box at 3:1 on every ground it sits on (%s)', (theme) => {
+        const line = readThemeToken(theme, '--color-choice-edge');
+
+        const short = BOX_GROUNDS.filter((ground) => contrastRatio(line, readThemeToken(theme, ground)) < 3);
+
+        expect(short).toEqual([]);
+    });
+});
+
 describe('choice colours', () => {
     it('tells the chosen label from the others at 3:1 in dark', () => {
         const ratio = contrastRatio(

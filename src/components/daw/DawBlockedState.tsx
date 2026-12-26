@@ -1,20 +1,20 @@
 import { type ReactElement, type ReactNode } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
 import { DawEyebrowLabel } from './DawEyebrowLabel';
 
-type DawBlockedStateProps = {
+type DawBlockedStateProps = ClosedProps<{
     title: ReactNode;
     description?: ReactNode;
     eyebrow?: ReactNode;
     icon?: ReactNode;
     summary?: ReactNode;
     action?: ReactNode;
-    className?: string;
     compact?: boolean;
-};
+}>;
 
 export const DawBlockedState = ({
     title,
@@ -23,14 +23,13 @@ export const DawBlockedState = ({
     icon,
     summary,
     action,
-    className,
     compact = false,
 }: DawBlockedStateProps): ReactElement => (
     <Stack
         align="center"
         justify="center"
         gap={compact ? 2 : 3}
-        className={cn('daw-empty-state-surface rounded-md text-center', compact ? 'p-4' : 'p-5', className)}
+        className={cn('daw-empty-state-surface rounded-md text-center', compact ? 'p-4' : 'p-5')}
     >
         {eyebrow ? (
             <DawEyebrowLabel size="sm" className="text-text-tertiary">

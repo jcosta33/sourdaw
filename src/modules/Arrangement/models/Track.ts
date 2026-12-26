@@ -32,6 +32,8 @@ export type FreezeState = {
         bitDepth: number; // Always 32 for freeze
         channelCount: number;
         tailLengthSeconds: number;
+        /** Printed latency baked at the buffer's head, in seconds; absent on older freezes. */
+        printedLatencySeconds?: number;
         /**
          * Which set of freeze rules produced this buffer (`FREEZE_BAKE_VERSION`).
          *

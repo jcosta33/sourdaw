@@ -75,7 +75,7 @@ export const TempoEditor = (): ReactElement => {
             </span>
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <div data-testid="transport-tempo-bpm" className="shrink-0">
+                    <div data-testid="transport-tempo-bpm" className="min-w-24 shrink-0">
                         <ValueField
                             value={tempoField.tempo}
                             onChange={time.setTempoValue}
@@ -89,7 +89,6 @@ export const TempoEditor = (): ReactElement => {
                             step={1}
                             fineStep={0.01}
                             unit=" BPM"
-                            className="min-w-24 shrink-0"
                         />
                     </div>
                 </TooltipTrigger>
@@ -214,7 +213,7 @@ export const TempoEditor = (): ReactElement => {
                           ref={time.mapPanelRef}
                           role="dialog"
                           aria-label="Tempo map editor"
-                          className="daw-floating-surface fixed z-50 w-[22rem] rounded-md p-2"
+                          className="daw-floating-surface fixed z-50 w-[22rem] rounded-lg p-2"
                           style={{
                               ...time.mapPanelPosition,
                               maxWidth: 'min(22rem, calc(100vw - 1.5rem))',
@@ -290,9 +289,9 @@ export const TempoEditor = (): ReactElement => {
                                           </span>
 
                                           <Button
-                                              variant="ghost"
+                                              variant="ghost-danger"
                                               size="icon-xs"
-                                              className="ml-auto size-5 shrink-0 text-muted-foreground hover:text-destructive"
+                                              className="ml-auto shrink-0"
                                               onClick={() => time.removeChange(change.id)}
                                               aria-label={`Remove tempo change at beat ${change.beat}`}
                                           >

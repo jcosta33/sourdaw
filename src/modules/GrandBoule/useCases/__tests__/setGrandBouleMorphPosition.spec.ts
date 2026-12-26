@@ -19,6 +19,11 @@ function fakeEngine(): { handle: GrandBouleEngineHandle; setParam: Mock<GrandBou
             noteOnMidi2: vi.fn(),
             noteOff: vi.fn(),
             setParam,
+            setMorphParameters: (parameters) => {
+                for (const parameter of parameters) {
+                    setParam(parameter);
+                }
+            },
             setCalibration: vi.fn(),
             setSustain: vi.fn(),
             setUnaCorda: vi.fn(),

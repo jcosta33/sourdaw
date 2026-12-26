@@ -61,13 +61,14 @@ export const AutomationView = (): ReactElement => {
             <div className="flex-1 overflow-y-auto bg-surface-base/50" onWheel={handleWheel}>
                 {tracks.length === 0 ? (
                     <Row justify="center" className="h-full p-6">
-                        <DawBlockedState
-                            eyebrow="Automation"
-                            title="No tracks yet"
-                            description="Add tracks in Arrange first, then return here to shape automation."
-                            className="max-w-sm"
-                            summary="This view mirrors the arrangement timeline and exposes automation per track."
-                        />
+                        <div className="max-w-sm">
+                            <DawBlockedState
+                                eyebrow="Automation"
+                                title="No tracks yet"
+                                description="Add tracks in Arrange first, then return here to shape automation."
+                                summary="This view mirrors the arrangement timeline and exposes automation per track."
+                            />
+                        </div>
                     </Row>
                 ) : (
                     tracks.map((track) => (

@@ -25,7 +25,7 @@ import { useStore } from '#/infra/store/useStore';
 import { scratchPadStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { getScratchPadRenderedHeight, SCRATCH_PAD_COLLAPSED_HEIGHT } from './scratchPadHeight';
@@ -130,7 +130,7 @@ export const ScratchPadView = ({
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button
-                            variant="secondary"
+                            variant="default"
                             size="sm"
                             type="button"
                             onClick={() => void executeUserAppAction({ type: 'captureScratchPad' })}
@@ -147,7 +147,7 @@ export const ScratchPadView = ({
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
-                                variant="secondary"
+                                variant="default"
                                 size="sm"
                                 type="button"
                                 onClick={() => void executeUserAppAction({ type: 'commitScratchPad' })}
@@ -223,7 +223,7 @@ export const ScratchPadView = ({
                                             'min-w-[64px] px-2 py-1',
                                             SIGNAL_TINT_CLASS,
                                             SIGNAL_TOP_LINE_CLASS,
-                                            FORCED_EDGE_CLASS_NAME
+                                            FILLED_SHAPE_EDGE_CLASS_NAME
                                         )}
                                         style={{
                                             ...signalColorStyle(color),
@@ -297,7 +297,7 @@ export const ScratchPadView = ({
                         Rename
                     </DawMenuButton>
                     <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-2 pb-1">
+                    <Row align="stretch" gap={1} className="px-2 pb-1.5">
                         {SECTION_COLORS.map((context) => (
                             <DawSwatchButton
                                 key={context}

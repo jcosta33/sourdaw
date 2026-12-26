@@ -31,19 +31,6 @@ import {
 import { addClip, createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { getAudioContext, getTrackStrip, removeBusStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationStoreState } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    executeAppActionBatch,
-    executeUserAppAction,
-    reconcileSessionUndoForProject,
-    redo,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-    stampSessionUndoWitness,
-    undo,
-} from '#/modules/Command/useCases';
 import {
     captureDurableDocumentWitness,
     createCrdtDoc,
@@ -64,7 +51,20 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type ActionUndoEntry, type UndoEntry } from '../../models/UndoEntry';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { macroStore } from '../../stores/macroStore';
+import { undoStore as undoHistoryStore } from '../../stores/undoStore';
+import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
+import { clearUndoHistory } from '../clearUndoHistory';
+import { executeAppActionBatch } from '../executeAppActionBatch';
+import { executeUserAppAction } from '../executeUserAppAction';
 import { getCommandHandler } from '../getCommandHandler';
+import { reconcileSessionUndoForProject } from '../reconcileSessionUndoForProject';
+import { redo } from '../redo';
+import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
+import { stampSessionUndoWitness } from '../stampSessionUndoWitness';
+import { undo } from '../undo';
 
 beforeEach(() => {
     fillActionDispatchRegisteredPorts();

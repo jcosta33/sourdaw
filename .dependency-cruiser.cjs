@@ -57,6 +57,7 @@
 const {
     MODELS_MUST_BE_TITLE_CASE,
     MODULE_ROOT,
+    NO_INTERNAL_BARREL_IMPORT,
     SOURCE_FILE_RE,
     SPEC_FILE_RE,
     STORY_FILE_RE,
@@ -228,20 +229,7 @@ module.exports = {
             },
         },
 
-        {
-            name: 'no-internal-barrel-import',
-            severity: 'error',
-            comment:
-                'Files inside a module must not import any index.ts of their own module: the retired module-root ' +
-                'barrel, a contract-folder barrel, or a nested barrel. Import implementation files directly using ' +
-                'relative paths.',
-            from: {
-                path: '^' + MODULE_ROOT.slice(1),
-            },
-            to: {
-                path: '^$1$2/(?:index|.+/index)\\.ts$',
-            },
-        },
+        NO_INTERNAL_BARREL_IMPORT,
 
         {
             name: 'no-usecase-type-exports-on-index',

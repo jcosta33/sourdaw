@@ -10,6 +10,7 @@ import { captureWrittenPortableBundle } from '../../../../__tests__/portableBund
 import { CANONICAL_PROJECT_ID_VERSION } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
+import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
 import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
@@ -24,6 +25,7 @@ const captureExternalPluginStatesMock = vi.hoisted(() =>
     )
 );
 const agentProjectRepairStateStoreMock = vi.hoisted((): { value: unknown } => ({ value: null }));
+const projectLoading = vi.hoisted(() => ({ value: false }));
 const trackStoreMock = vi.hoisted((): { value: { tracks: Track[] } } => ({ value: { tracks: [] } }));
 
 vi.mock('../../../../repositories/project/downloadProjectFile', () => ({
@@ -93,15 +95,18 @@ vi.mock('../../../../stores/arrangementStore', () => ({
 }));
 vi.mock('../../../../stores/projectStore', () => ({
     projectStore: {
-        value: {
-            // buildProjectData refuses to serialize without a canonical
-            // project id; this fixture predates that guard.
-            projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
-            name: 'P',
-            createdAt: 1,
-            keyRoot: 0,
-            scaleName: 'major',
-            tuning: { name: '12-TET', frequencies: [] },
+        get value() {
+            return {
+                // buildProjectData refuses to serialize without a canonical
+                // project id; this fixture predates that guard.
+                projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+                name: 'P',
+                createdAt: 1,
+                keyRoot: 0,
+                scaleName: 'major',
+                tuning: { name: '12-TET', frequencies: [] },
+                loading: projectLoading.value,
+            };
         },
     },
 }));
@@ -191,6 +196,8 @@ describe('exportProjectFile', () => {
             activate: async () => undefined,
         });
         agentProjectRepairStateStoreMock.value = null;
+        projectLoading.value = false;
+        projectLoadFailureStore.set(null);
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(logger.error).mockClear();
         vi.mocked(notifyUser).mockClear();
@@ -198,6 +205,29 @@ describe('exportProjectFile', () => {
         vi.mocked(captureCachedAudioBuffersForExport).mockResolvedValue({});
         captureExternalPluginStatesMock.mockClear();
         trackStoreMock.value = { tracks: [] };
+    });
+
+    it.each(['loading', 'failed'] as const)('does not capture or export when the project is %s', async (state) => {
+        if (state === 'loading') {
+            projectLoading.value = true;
+        } else {
+            projectLoadFailureStore.set({ message: 'failed', projectName: 'project' });
+        }
+        await exportProjectFile();
+        expect(captureExternalPluginStatesMock).not.toHaveBeenCalled();
+        expect(captureCachedAudioBuffersForExport).not.toHaveBeenCalled();
+        expect(downloadProjectFile).not.toHaveBeenCalled();
+    });
+
+    it('does not read project audio if loading starts during plugin capture', async () => {
+        const capture = Promise.withResolvers<{ readonly rejectedPlugins: readonly string[] }>();
+        captureExternalPluginStatesMock.mockReturnValueOnce(capture.promise);
+        const exporting = exportProjectFile();
+        projectLoading.value = true;
+        capture.resolve({ rejectedPlugins: [] });
+        await exporting;
+        expect(captureCachedAudioBuffersForExport).not.toHaveBeenCalled();
+        expect(downloadProjectFile).not.toHaveBeenCalled();
     });
 
     it('writes the compatible canonical-ID version and discloses the live-only setup', async () => {

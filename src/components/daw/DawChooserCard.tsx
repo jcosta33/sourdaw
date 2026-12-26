@@ -36,15 +36,19 @@ type ChooserCardSurface = {
 };
 
 const chooserCardSurfaceClassName = ({ active, selection, compact, dimmed, className }: ChooserCardSurface): string => {
-    const idleClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', hoverRowClassName(selection));
+    const selectedClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].selected, 'daw-quiet-chosen');
+    const idleClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].idle, hoverRowClassName(selection));
 
     return cn(
-        'my-px w-full rounded-sm text-left transition-all disabled:pointer-events-none disabled:opacity-50',
+        'my-px w-full rounded-sm text-left transition-all',
+        // A card that cannot be used now takes the quiet look: every part turns quiet, and a chosen card keeps its
+        // fill and the label colour of a value.
+        'cursor-pointer daw-key-quiet disabled:pointer-events-none',
         FORCED_EDGE_CLASS_NAME,
         // No border: its pixel is padding, so the inset shadow reaches the top edge and the size is unchanged.
         compact ? 'px-[9px] py-[9px]' : 'px-[13px] py-[13px]',
         selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
-        active ? ROW_SELECTION_CLASS_NAMES[selection].selected : idleClassName,
+        active ? selectedClassName : idleClassName,
         FOCUS_ROW_CLASS_NAME,
         dimmed ? 'text-text-tertiary' : '',
         className
@@ -69,6 +73,7 @@ export const DawChooserCard = ({
     <button
         type={type}
         className={chooserCardSurfaceClassName({ active, selection, compact, dimmed, className })}
+        aria-pressed={selection === 'pick-one' ? active : undefined}
         {...props}
     >
         <Row align="start" gap={2.5} className="min-w-0 flex-1">

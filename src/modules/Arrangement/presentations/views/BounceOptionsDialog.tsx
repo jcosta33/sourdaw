@@ -58,8 +58,10 @@ export const BounceOptionsDialog = ({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-md p-0 overflow-hidden">
                 <DialogHeader className="p-6 pb-0">
-                    <DialogTitle>Bounce {track.name}</DialogTitle>
-                    <DialogDescription>Render this track to a high-quality audio clip.</DialogDescription>
+                    <DialogTitle className="text-base font-semibold">Bounce {track.name}</DialogTitle>
+                    <DialogDescription className="mt-0.5 text-xs tracking-wide text-muted-foreground">
+                        Render this track to a high-quality audio clip.
+                    </DialogDescription>
                 </DialogHeader>
 
                 <DawDialogBody className="p-6 pt-4 space-y-6">
@@ -97,7 +99,7 @@ export const BounceOptionsDialog = ({
                                     <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Inserts
                                     </span>
-                                    <span className="text-[9px] text-muted-foreground/60 leading-tight">
+                                    <span className="text-[11px] text-text-tertiary leading-tight">
                                         Bake all plugins into the audio
                                     </span>
                                 </Stack>
@@ -112,7 +114,7 @@ export const BounceOptionsDialog = ({
                                     <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Sends
                                     </span>
-                                    <span className="text-[9px] text-muted-foreground/60 leading-tight">
+                                    <span className="text-[11px] text-text-tertiary leading-tight">
                                         Capture return effects
                                     </span>
                                 </Stack>
@@ -129,7 +131,7 @@ export const BounceOptionsDialog = ({
                                     <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Automation
                                     </span>
-                                    <span className="text-[9px] text-muted-foreground/60 leading-tight">
+                                    <span className="text-[11px] text-text-tertiary leading-tight">
                                         Commit volume and pan movements
                                     </span>
                                 </Stack>
@@ -140,7 +142,8 @@ export const BounceOptionsDialog = ({
                     <Grid cols={2} gap={4}>
                         <DawDialogSection title="Normalization">
                             <DawCompactSelect
-                                className="w-full text-[11px] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+                                size="md"
+                                className="w-full"
                                 value={options.normalization}
                                 onChange={(event) => {
                                     if (isNormalization(event.target.value)) {
@@ -156,7 +159,8 @@ export const BounceOptionsDialog = ({
 
                         <DawDialogSection title="Tail Handling">
                             <DawCompactSelect
-                                className="w-full text-[11px] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+                                size="md"
+                                className="w-full"
                                 value={options.tailHandling}
                                 onChange={(event) => {
                                     if (isTailHandling(event.target.value)) {
@@ -172,7 +176,7 @@ export const BounceOptionsDialog = ({
                     </Grid>
                 </DawDialogBody>
 
-                <DawDialogFooter align="end">
+                <DawDialogFooter align="end" className="px-6">
                     <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>

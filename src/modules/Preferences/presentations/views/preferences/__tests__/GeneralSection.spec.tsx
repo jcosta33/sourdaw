@@ -19,8 +19,8 @@ describe('GeneralSection', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, trackHeight: 'compact' }} update={update} />);
 
-        expect(screen.getByRole('button', { name: 'compact' })).toHaveAttribute('data-variant', 'secondary');
-        expect(screen.getByRole('button', { name: 'normal' })).toHaveAttribute('data-variant', 'outline');
+        expect(screen.getByRole('button', { name: 'compact' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'normal' })).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(screen.getByRole('button', { name: 'large' }));
 
@@ -135,8 +135,10 @@ describe('GeneralSection', () => {
         const findCountIn = (label: string): HTMLElement | undefined =>
             countInButtons.find((button) => button.textContent === label);
 
-        expect(findCountIn('1')).toHaveAttribute('data-variant', 'secondary');
-        expect(findCountIn('Off')).toHaveAttribute('data-variant', 'ghost');
+        expect(findCountIn('1')).toHaveAttribute('aria-pressed', 'true');
+        expect(findCountIn('Off')).toHaveAttribute('aria-pressed', 'false');
+        expect(findCountIn('2')).toHaveAttribute('aria-pressed', 'false');
+        expect(findCountIn('4')).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(findCountIn('4') as HTMLElement);
 
@@ -181,7 +183,9 @@ describe('GeneralSection', () => {
         const findBar = (label: string): HTMLElement | undefined =>
             barButtons.find((button) => button.textContent === label);
 
-        expect(findBar('2')).toHaveAttribute('data-variant', 'secondary');
+        expect(findBar('2')).toHaveAttribute('aria-pressed', 'true');
+        expect(findBar('1')).toHaveAttribute('aria-pressed', 'false');
+        expect(findBar('4')).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(findBar('4') as HTMLElement);
 
@@ -192,9 +196,9 @@ describe('GeneralSection', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, soloMode: 'sip' }} update={update} />);
 
-        expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.queryByRole('button', { name: 'AFL' })).toBeNull();
-        expect(screen.getByRole('button', { name: 'PFL' })).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.getByRole('button', { name: 'PFL' })).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(screen.getByRole('button', { name: 'PFL' }));
 
@@ -238,6 +242,46 @@ describe('GeneralSection', () => {
 
         fireEvent.click(startingOption[0]!);
         expect(pressed()).toEqual(startingOption);
+    });
+
+    it.each([
+        { group: 'Count-In (bars)', options: ['Off', '1', '2', '4'], start: 'Off' },
+        { group: 'Pre-roll bars', options: ['1', '2', '4'], start: '1' },
+        { group: 'Solo Mode', options: ['SIP', 'PFL'], start: 'SIP' },
+    ])('draws $group as segments with exactly the chosen one pressed', ({ group, options, start }) => {
+        resetPreferences();
+        updatePreferences({ patch: { recordCountIn: 0, preRollEnabled: true, preRollBars: 1, soloMode: 'sip' } });
+        render(<StoredGeneralSection />);
+        const buttons = within(screen.getByRole('group', { name: group })).getAllByRole('button');
+        const pressed = () =>
+            buttons
+                .filter((button) => button.getAttribute('aria-pressed') === 'true')
+                .map((button) => button.textContent);
+
+        expect(buttons.map((button) => button.textContent)).toEqual(options);
+        for (const button of buttons) {
+            expect(button).toHaveAttribute('data-variant', 'segment');
+        }
+        expect(pressed()).toEqual([start]);
+
+        fireEvent.click(buttons.at(-1)!);
+
+        expect(pressed()).toEqual([options.at(-1)]);
+    });
+
+    it('names the pre-roll key "Pre-roll" whether it is on or off', () => {
+        resetPreferences();
+        updatePreferences({ patch: { preRollEnabled: false } });
+        render(<StoredGeneralSection />);
+        const key = screen.getByRole('button', { name: 'Pre-roll' });
+        expect(key).toHaveTextContent('Off');
+        expect(key).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(key);
+
+        expect(screen.getByRole('button', { name: 'Pre-roll' })).toBe(key);
+        expect(key).toHaveTextContent('On');
+        expect(key).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('presses exactly the chosen track height', () => {

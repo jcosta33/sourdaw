@@ -324,6 +324,15 @@ describe('LoopStationPanel', () => {
         expect(screen.getByRole('button', { name: label })).toBeDisabled();
     });
 
+    it.each([
+        { state: 'recording', label: 'Finish slot 1', filled: true },
+        { state: 'queuedRecord', label: 'Record or overdub slot 1', filled: false },
+    ] as const)('keeps the record dot its own stroke only when filled ($state)', ({ state, label, filled }) => {
+        renderRecordingSlot({ state, lengthBeats: 0, layers: [] });
+        const dot = screen.getByRole('button', { name: label }).querySelector('svg');
+        expect(dot?.classList.contains('icon-dot')).toBe(filled);
+    });
+
     it('announces recording and dispatches Finish for the slot', () => {
         renderRecordingSlot({ state: 'recording', lengthBeats: 0, layers: [] });
         expect(screen.getByRole('status')).toHaveTextContent('Rec');

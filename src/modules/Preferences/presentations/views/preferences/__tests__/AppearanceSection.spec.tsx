@@ -45,7 +45,7 @@ describe('AppearanceSection', () => {
 
         expect(screen.getByRole('button', { name: /dark/i })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: /system/i })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: /light/i })).toHaveAttribute('data-variant', 'outline');
+        expect(screen.getByRole('button', { name: /light/i })).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('lets the user return to system appearance', () => {

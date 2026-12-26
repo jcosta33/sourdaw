@@ -34,7 +34,6 @@ vi.mock('../../hooks/useTracks', () => ({
 const toggleMute = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('../../hooks/useTrackMuteToggle', () => ({ useTrackMuteToggle: () => toggleMute }));
 
-vi.mock('../MiniMasterSpectrum', () => ({ MiniMasterSpectrum: () => null }));
 vi.mock('../TrackHeader/ResizeHandle', () => ({ ResizeHandle: () => null }));
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () => null }));
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));

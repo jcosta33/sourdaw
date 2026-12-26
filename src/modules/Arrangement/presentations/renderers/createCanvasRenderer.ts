@@ -18,7 +18,7 @@ import { drawClip } from './clipDrawing';
 import { type ClipRow } from './clipDrawingTypes';
 import { CLIP_LABEL_FONT, fitClipLabel, measureFittedLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
-import { getPlayheadShape } from './playheadShape';
+import { paintPlayhead } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 import {
@@ -289,23 +289,12 @@ function drawInlineAutomation(frame: CanvasFrame): void {
     }
 }
 
-/** One line in screen space. The ruler above draws the head. */
+/** One line in screen space. */
 function drawPlayhead({ ctx, model, palette, height, dpr }: CanvasFrame): void {
     const { playheadPosition, viewportStartBeat, pixelsPerBeat } = model;
-    // Whole device pixels, so the line and each column of its glow stay sharp.
     const left = Math.round((playheadPosition - viewportStartBeat) * pixelsPerBeat * dpr);
-    const { thickness, glow } = getPlayheadShape(dpr);
-
-    ctx.fillStyle = palette.playheadGlow.css;
-    for (let index = 0; index < glow.length; index++) {
-        ctx.globalAlpha = glow[index]!;
-        ctx.fillRect((left - index - 1) / dpr, 0, 1 / dpr, height);
-        ctx.fillRect((left + thickness + index) / dpr, 0, 1 / dpr, height);
-    }
-    ctx.globalAlpha = 1;
-
-    ctx.fillStyle = palette.playhead.css;
-    ctx.fillRect(left / dpr, 0, thickness / dpr, height);
+    const colours = { line: palette.playhead.css, glow: palette.playheadGlow.css };
+    paintPlayhead(ctx, colours, { left, height, dpr });
 }
 
 /** A take's name, fitted, with where it is written and the box behind it. */

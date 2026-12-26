@@ -377,8 +377,10 @@ describe('CrumbsPanel', () => {
         await waitFor(() => expect(armRecordingMock).toHaveBeenCalledOnce());
         emitRecording({ phase: 'waiting' });
         expect(screen.getByText('Waiting...')).toBeInTheDocument();
+        expect(screen.getByText('Waiting...').previousElementSibling).not.toHaveClass('icon-dot');
         emitRecording({ phase: 'recording', revision: '2' });
         expect(screen.getByText('Recording...')).toBeInTheDocument();
+        expect(screen.getByText('Recording...').previousElementSibling).toHaveClass('icon-dot');
     });
 
     it('keeps Finishing until the accepted Stop reaches terminal state', async () => {
