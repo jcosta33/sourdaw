@@ -24,7 +24,6 @@ import { tempoMapStore } from '../../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
 import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
 import { stopPlayheadScheduler } from '../../../playheadScheduler/stopPlayheadScheduler';
-
 import { appliedAutomationBases, clearAppliedAutomationBases } from '../appliedAutomationBases';
 import { applyAutomation } from '../applyAutomation';
 import { readOwnedAppliedAutomationValue } from '../readOwnedAppliedAutomationValue';
