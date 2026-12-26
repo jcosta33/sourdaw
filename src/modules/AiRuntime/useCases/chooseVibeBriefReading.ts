@@ -16,7 +16,6 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 
 import { normalizeAgentFailure } from './agentErrorAndSaga';
-import { unionProposalProtectionFacts } from './agentReference/proposalGroundingBasis';
 import { createPromptConfirmationId } from './agentRequestOrchestration/createPromptConfirmationId';
 import { describeInitialMeasurementProgress } from './agentRequestOrchestration/describeInitialMeasurementProgress';
 import { materializePromptCommandPlan } from './agentRequestOrchestration/materializePromptCommandPlan';
@@ -30,6 +29,7 @@ import { agentRunCancellation } from './cancelAgentRun';
 import { describePendingActionConfirmation } from './describePendingActionConfirmation';
 import { getBriefMixIntentCatalog } from './getBriefMixIntentCatalog';
 import { getProjectContext } from './getProjectContext';
+import { unionProposalProtectionFacts } from './proposalShape/proposalGroundingBasis';
 import { type CatalogBriefMixIntent } from './readBriefMixIntent';
 import { readVibeBriefReadingAvailability } from './readVibeBriefReadingAvailability';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';

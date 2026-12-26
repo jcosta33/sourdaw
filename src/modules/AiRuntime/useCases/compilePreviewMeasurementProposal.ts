@@ -14,7 +14,7 @@ import {
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
 import { bridgeGroundedLlmToolCalls } from './agentReference/bridgeGroundedLlmToolCalls';
-import { materializeBatchLocalActionIdentities } from './agentReference/materializeBatchLocalActionIdentities';
+import { materializeBatchLocalActionIdentities } from './batchBindings/materializeBatchLocalActionIdentities';
 import { compileArbitraryCommandList } from './compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from './compilePlannedActionCommandBatch';
 import { describeProposalValidationRefusal } from './describeProposalValidationRefusal';

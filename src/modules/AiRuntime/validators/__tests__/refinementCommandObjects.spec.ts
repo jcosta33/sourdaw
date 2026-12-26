@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
-import { proposalCommandShape } from '../../useCases/agentReference/proposalCommandShape';
 import { readStoredCardRemoval } from '../../useCases/agentReference/readStoredCardRemoval';
+import { proposalCommandShape } from '../../useCases/proposalShape/proposalCommandShape';
 import { readStoredCommandObjects, validateRefinedProposalActions } from '../admitProposalRefinement';
 
 const context: ProjectContext = {

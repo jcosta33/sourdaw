@@ -46,12 +46,12 @@ import {
     clearPendingActionConfirmations,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { type AiChangeNotification } from '../aiChangeNotificationState';
 import { agentRunControls } from '../getAgentRunControlProjection';
 import { getProjectContext } from '../getProjectContext';
 import { planPromptActions } from '../planPromptActions';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 import { subscribeAiChangeNotification } from '../subscribeAiChangeNotification';
 

@@ -1,10 +1,12 @@
 import { type getAppActionExecutionPolicy } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../models/ProjectContext';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 import { maskQuotedTextContents } from '../../transformers/promptParser/promptQuotedText';
 import { getSelectedClipReferenceIds } from '../../transformers/promptParser/selectedClipReference';
+import { getAgentReferenceCapabilityKind } from '../batchBindings/agentReferenceCapabilityKinds';
+import { type AgentReferenceCapability } from '../batchBindings/isAgentReferenceCapabilityCandidate';
 
-import { getAgentReferenceCapabilityKind } from './agentReferenceCapabilityKinds';
 import {
     findAgentReferenceNameSpans,
     type AgentReferenceNameForms,
@@ -13,11 +15,9 @@ import {
 import { getAgentReferenceCandidates, type AgentReferenceCandidate } from './getAgentReferenceCandidates';
 import { getBestAgentReferenceNameRanges } from './getBestAgentReferenceNameRanges';
 import { LEVEL_DIRECTION_WORDS } from './groundingStrategies/classifyPromptDecibelFigures';
-import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { hasExplicitClipSelection } from './hasExplicitClipSelection';
 import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
-import { type AgentReferenceCapability } from './isAgentReferenceCapabilityCandidate';
 import { levenshteinDistance } from './levenshteinDistance';
 import { listAgentReferenceCandidateNames } from './listAgentReferenceCandidateNames';
 import { narrowAmbiguousTracksByKindNoun } from './narrowAmbiguousTracksByKindNoun';

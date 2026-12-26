@@ -527,7 +527,7 @@ function PlainTitleRow({
                 {...movement}
             >
                 <GripHorizontal aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                <span id={titleId} className={`truncate text-xs font-bold uppercase tracking-wider ${labelColor}`}>
+                <span id={titleId} className={`truncate text-xs uppercase tracking-wider ${labelColor}`}>
                     {label}
                 </span>
             </button>

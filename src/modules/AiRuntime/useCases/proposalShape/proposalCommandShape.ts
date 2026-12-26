@@ -233,7 +233,7 @@ function getValue(
     if (stated.length !== 1 || only === undefined) {
         return null;
     }
-    const levelForm = only.rule.kind === 'number-if-present' ? only.rule.levelForm : undefined;
+    const levelForm = only.rule.levelForm;
     return {
         argument: only.rule.argument,
         value: only.value,
@@ -287,6 +287,36 @@ function getDeclaredTouchedObjectIds(
     return [...new Set([...getObjectIds(actionType, payload), ...owners])];
 }
 
+function hasSourceOwnedControlScope(actionType: string, rules: GroundingRules | null): boolean {
+    if (rules === null) {
+        return false;
+    }
+    const mutations = rules.mutationIdentityRules.filter((rule) => rule.resourceReferenceOnly !== true);
+    const references = new Set(
+        rules.mutationIdentityRules
+            .filter((rule) => rule.resourceReferenceOnly === true)
+            .flatMap((rule) => rule.arguments.map((argument) => argument.argument))
+    );
+    const destinations = rules.targetRules.filter((rule) => rule.promptRole === 'destination');
+    const ownsTrackField =
+        mutations.some((rule) => rule.resourceFamily === 'track') &&
+        destinations.every((rule) => references.has(rule.argument));
+    const ownsSend =
+        mutations.some((rule) => rule.resourceFamily === 'send') &&
+        destinations.every((rule) => rule.capability === 'bus');
+    const sources = rules.targetRules.filter((rule) => rule.promptRole === 'source');
+    const ownsAutomatedSend =
+        getExecutableAppActionEffect(actionType)?.dimensions.includes('automation') === true &&
+        destinations.length > 0 &&
+        destinations.every((rule) => rule.capability === 'bus') &&
+        mutations.some((rule) =>
+            [...sources, ...destinations].every((target) =>
+                rule.arguments.some((argument) => argument.argument === target.argument)
+            )
+        );
+    return (ownsTrackField || ownsSend || ownsAutomatedSend) && sources.length > 0;
+}
+
 /**
  * A source-owned track field or send belongs to its declared source, even though its mutation
  * identity also names a referenced destination. Other operations retain every touched owner: a
@@ -299,32 +329,10 @@ function getDeclaredControlOwnerIds(
     context: ProjectContext
 ): string[] {
     const rules = getExecutableAppActionGroundingRules(actionType);
-    const mutations = rules?.mutationIdentityRules.filter((rule) => rule.resourceReferenceOnly !== true) ?? [];
-    const references = new Set(
-        (rules?.mutationIdentityRules ?? [])
-            .filter((rule) => rule.resourceReferenceOnly === true)
-            .flatMap((rule) => rule.arguments.map((argument) => argument.argument))
-    );
-    const destinations = rules?.targetRules.filter((rule) => rule.promptRole === 'destination') ?? [];
-    const ownsTrackField =
-        mutations.some((rule) => rule.resourceFamily === 'track') &&
-        destinations.every((rule) => references.has(rule.argument));
-    const ownsSend =
-        mutations.some((rule) => rule.resourceFamily === 'send') &&
-        destinations.every((rule) => rule.capability === 'bus');
-    const sources = rules?.targetRules.filter((rule) => rule.promptRole === 'source') ?? [];
-    const ownsAutomatedSend =
-        getExecutableAppActionEffect(actionType)?.dimensions.includes('automation') === true &&
-        destinations.length > 0 &&
-        destinations.every((rule) => rule.capability === 'bus') &&
-        mutations.some((rule) =>
-            [...sources, ...destinations].every((target) =>
-                rule.arguments.some((argument) => argument.argument === target.argument)
-            )
-        );
-    if ((!ownsTrackField && !ownsSend && !ownsAutomatedSend) || sources.length === 0) {
+    if (!hasSourceOwnedControlScope(actionType, rules) || rules === null) {
         return getDeclaredTouchedObjectIds(actionType, payload, context);
     }
+    const sources = rules.targetRules.filter((rule) => rule.promptRole === 'source');
     const targets = getTargetObjects(actionType, payload, sources);
     return [
         ...new Set(

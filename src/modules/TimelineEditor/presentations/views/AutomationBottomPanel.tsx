@@ -112,7 +112,7 @@ const LaneSparkline = ({
             >
                 {/* The name's ground is the lane's, so the curve ends at the name instead of running through it. */}
                 <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10 rounded-micro bg-surface-base px-0.5">
-                    <ChevronRight className="size-2.5 text-muted-foreground/50" />
+                    <ChevronRight className="size-2.5 text-muted-foreground" />
                     <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>
                 <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
@@ -340,7 +340,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                                     variant="bare"
                                     size="bare"
                                     type="button"
-                                    className="size-3.5 flex items-center justify-center text-muted-foreground/30 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 shrink-0"
+                                    className="size-3.5 flex items-center justify-center text-muted-foreground hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shrink-0"
                                     onClick={() => handleRemoveLane(lane.id)}
                                     aria-label={`Remove ${lane.parameterName} lane`}
                                 >

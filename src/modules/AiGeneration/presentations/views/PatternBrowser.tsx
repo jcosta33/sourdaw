@@ -210,7 +210,7 @@ const TemplateCard = ({
                 <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--color-accent-lavender)]/20 hover:text-[var(--color-accent-lavender)]"
+                    className="h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--color-accent-lavender)]/20 hover:text-[var(--color-accent-lavender)]"
                     onClick={() => onInsert(template, notes)}
                     title="Insert at playhead"
                     aria-label={`Insert ${template.name} at playhead`}
@@ -226,7 +226,7 @@ const TemplateCard = ({
                     >
                         {template.category}
                     </DawMicroBadge>
-                    <span className="text-[9px] text-muted-foreground/50">{template.lengthBeats}b</span>
+                    <span className="text-[11px] text-muted-foreground">{template.lengthBeats}b</span>
                 </Row>
             }
             description={template.description}

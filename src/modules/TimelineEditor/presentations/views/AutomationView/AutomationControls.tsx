@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactElement, useState } from 'react';
 import { Plus } from 'lucide-react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
@@ -117,7 +118,7 @@ export const AutomationModeControl = ({
                                     key={option.value}
                                     className={cn(
                                         'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-accent/50',
-                                        automationMode === option.value ? 'font-medium' : ''
+                                        automationMode === option.value ? PICK_ONE_ROW_CLASS_NAMES.selected : ''
                                     )}
                                     onClick={(event) => {
                                         event.stopPropagation();

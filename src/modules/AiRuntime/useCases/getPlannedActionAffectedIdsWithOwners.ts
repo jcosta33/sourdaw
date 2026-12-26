@@ -2,9 +2,9 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../models/ProjectContext';
 
-import { findTargetOwnerTrackIds } from './agentReference/findTargetOwnerTrackIds';
-import { proposalCommandShape } from './agentReference/proposalCommandShape';
 import { getPlannedActionAffectedIds } from './getPlannedActionAffectedIds';
+import { findTargetOwnerTrackIds } from './proposalShape/findTargetOwnerTrackIds';
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
 
 /**
  * The ids {@link getPlannedActionAffectedIds} names plus the live track that owns each existing

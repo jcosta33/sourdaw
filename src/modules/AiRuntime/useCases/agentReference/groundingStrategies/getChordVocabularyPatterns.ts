@@ -1,6 +1,7 @@
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
+
 import { CHORD_POSITION_PREPOSITION } from './chordPositionPreposition';
 import { getChordVocabulary, NUMBER_WORDS } from './chordReaderParts';
-import { escapeRegExp } from './escapeRegExp';
 import { longestFirst } from './longestFirst';
 
 const NOTE_BOUNDARY = String.raw`\p{L}\p{N}#♯♭`;

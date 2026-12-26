@@ -2,9 +2,9 @@ import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../models/ProjectContext';
+import { escapeRegExp } from '../transformers/escapeRegExp';
 import { scanPromptQuotedText } from '../transformers/promptParser/promptQuotedText';
 
-import { escapeRegExp } from './agentReference/groundingStrategies/escapeRegExp';
 import { maskProjectObjectNames } from './maskProjectObjectNames';
 import { maskTrackReferences } from './maskTrackReferences';
 import { compilePerceptualConstraints } from './perceptualConstraints/compilePerceptualConstraints';

@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { findIntroducedObjectRanges } from '../../transformers/promptParser/hasHighLevelCreationEvidence';
 
-import { CREATED_OBJECT_NOUN } from './batchLocalBindingProducers';
+import { CREATED_OBJECT_NOUN } from './createdObjectNouns';
 import { type Range } from './readProtectionSlots';
 
 /** A reference a comparison measures against ("brighter than the Snare"), which the request does not edit. */

@@ -1,4 +1,4 @@
-import { escapeRegExp } from '../agentReference/groundingStrategies/escapeRegExp';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 
 /** Any whitespace between a phrase's words: "louder or quieter". */
 const SPACED = String.raw`\s+`;

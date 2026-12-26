@@ -130,20 +130,6 @@ const runTick = (): void => {
     });
 };
 
-class OffscreenCanvasStub {
-    width: number;
-    height: number;
-
-    constructor(width: number, height: number) {
-        this.width = width;
-        this.height = height;
-    }
-
-    getContext(): CanvasRenderingContext2D | null {
-        return document.createElement('canvas').getContext('2d');
-    }
-}
-
 const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
     canvasRef: { current: document.createElement('canvas') },
     scrollRef: scrollContainer(),
@@ -241,7 +227,6 @@ describe('usePianoRollRenderer theme repaint integration', () => {
             return rafQueue.length;
         });
         vi.stubGlobal('cancelAnimationFrame', cancelRaf);
-        vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
         installThemeStylesheet();
         mocks.midiState = { notesByClipId: {} };
         mocks.trackState = {

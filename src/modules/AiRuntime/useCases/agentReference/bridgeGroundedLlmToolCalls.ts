@@ -24,13 +24,10 @@ import {
     type ProposalProtectionFacts,
 } from '../../models/ProposalGroundingBasis';
 import { type RetainedCommandSet } from '../../models/RetainedCompilation';
-import {
-    SEMANTIC_CLIP_MAX_BEATS,
-    SEMANTIC_CLIP_MAX_END_BEAT,
-    SEMANTIC_COMMAND_LIST_MAX_CREATIONS,
-} from '../../models/SemanticCommandList';
+import { SEMANTIC_COMMAND_LIST_MAX_CREATIONS } from '../../models/SemanticCommandList';
 import { type WorkflowCapabilityId } from '../../models/WorkflowCapability';
 import { containsMidiNoteEditCall } from '../../transformers/containsMidiNoteEditCall';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 import {
     bridgeLlmToolCalls,
     type LlmActionBridgeResult,
@@ -48,11 +45,32 @@ import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuot
 import { getSelectedClipReferenceIds } from '../../transformers/promptParser/selectedClipReference';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { unionProtectedObjects } from '../../transformers/unionProtectedObjects';
-import { validateNotesWithinClipWindow } from '../../transformers/validateNotesWithinClipWindow';
 import { normalizeSafeProjectName } from '../../validators/normalizeSafeProjectName';
+import { type BatchLocalActionIdentity } from '../batchBindings/BatchLocalActionIdentity';
+import {
+    BATCH_LOCAL_AUTOMATION_LANE_CAPABILITIES,
+    BATCH_LOCAL_BINDING_PRODUCER_NAMES,
+    BATCH_LOCAL_BUS_CAPABILITIES,
+    BATCH_LOCAL_CLIP_CAPABILITIES,
+    BATCH_LOCAL_TRACK_PRODUCERS_BY_KIND,
+    PLAN_CREATED_OBJECT_COMMANDS,
+    PROJECT_OBJECT_CREATING_COMMANDS,
+    type BatchLocalBindingProducerName,
+} from '../batchBindings/batchLocalBindingProducers';
+import {
+    batchLocalCreationBindings,
+    type BatchLocalCreationBinding,
+} from '../batchBindings/batchLocalCreationBindings';
+import { batchValidationHelpers } from '../batchBindings/batchValidationHelpers';
+import { getCompilerSidechainRouteDeviceAdmissions } from '../batchBindings/getCompilerSidechainRouteDeviceAdmissions';
+import { isAgentReferenceCapabilityCandidate } from '../batchBindings/isAgentReferenceCapabilityCandidate';
+import { isBatchLocalDeviceParameterTarget } from '../batchBindings/isBatchLocalDeviceParameterTarget';
+import { projectBatchLocalCreation } from '../batchBindings/projectBatchLocalCreation';
 import { type ArbitraryCommandListEvidence } from '../compileArbitraryCommandList';
 import { getCompiledTransformTargetIds } from '../getCompiledTransformTargetIds';
 import { materializeTransformToolCalls } from '../materializeTransformToolCalls';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
+import { proposalProtection } from '../proposalShape/proposalProtection';
 import {
     type CompilerResolvedTargetOverride,
     validateArbitraryCommandListEvidence,
@@ -66,22 +84,6 @@ import {
 } from './admitCompiledTargets';
 import { admitCreativeCommandBatch, type CreativeCallAdmission } from './admitCreativeCommandBatch';
 import { admitsCompiledTargetWithoutReferenceResolution } from './admitsCompiledTargetWithoutReferenceResolution';
-import { type BatchLocalActionIdentity } from './BatchLocalActionIdentity';
-import {
-    BATCH_LOCAL_BINDING_PATTERN,
-    BATCH_LOCAL_BINDING_PRODUCER_NAMES,
-    PLAN_CREATED_OBJECT_COMMANDS,
-    PROJECT_OBJECT_CREATING_COMMANDS,
-    BATCH_LOCAL_AUTOMATION_LANE_CAPABILITIES,
-    BATCH_LOCAL_BUS_CAPABILITIES,
-    BATCH_LOCAL_CLIP_CAPABILITIES,
-    BATCH_LOCAL_TRACK_PRODUCERS_BY_KIND,
-    CREATED_OBJECT_NOUNS,
-    GENERATED_BATCH_LOCAL_ID_PREFIXES,
-    type BatchLocalBindingProducer,
-    type BatchLocalBindingProducerName,
-    resolveBatchLocalBindingProducer,
-} from './batchLocalBindingProducers';
 import { type BoundRefinementValue, type RefinementClause } from './bindRefinementFigure';
 import { bridgeBackingVocalPlatePlan } from './bridgeBackingVocalPlatePlan';
 import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan';
@@ -90,11 +92,7 @@ import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
 import { buildCompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
 import { clipProtectionReading } from './clipProtectionReading';
 import { collectBatchWrittenValueTargets } from './collectBatchWrittenValueTargets';
-import {
-    getSpentCreationBudgetReason,
-    SPENT_CREATION_BUDGET_INFIX,
-    SPENT_CREATION_BUDGET_PREFIX,
-} from './creativeAuthorityReasons';
+import { CREATED_OBJECT_NOUNS } from './createdObjectNouns';
 import { type CoordinatedTrackList, findCoordinatedTrackLists } from './findCoordinatedTrackLists';
 import { getApplicationProtectedObjects } from './getApplicationProtectedObjects';
 import { getArticulationTransferPromptScope } from './getArticulationTransferPromptScope';
@@ -105,7 +103,6 @@ import {
 import { getBulkDeviceInsertionTrackScope } from './getBulkDeviceInsertionTrackScope';
 import { getCompiledSelectorTermsByCallIndex } from './getCompiledSelectorTermsByCallIndex';
 import { getCompiledTargetRefusalReason } from './getCompiledTargetRefusalReason';
-import { getCompilerSidechainRouteDeviceAdmissions } from './getCompilerSidechainRouteDeviceAdmissions';
 import {
     getDrumPreviewBranchesPromptScope,
     type DrumPreviewBranchesRequestScope,
@@ -142,7 +139,6 @@ import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeO
 import { continuesActionFaderLevel } from './groundingStrategies/continuesActionFaderLevel';
 import { crossFaderLevelContinuation } from './groundingStrategies/crossFaderLevelContinuation';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
-import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -217,12 +213,7 @@ import { withActionClause } from './groundingStrategies/withActionClause';
 import { withoutReferencedLevelPhrases } from './groundingStrategies/withoutReferencedLevelPhrases';
 import { resolveWorkflowShortcutScope } from './groundingStrategies/workflowShortcutScopeStrategy';
 import { hasCompiledSelectionNumericTrackConflict } from './hasCompiledSelectionNumericTrackConflict';
-import { isAgentReferenceCapabilityCandidate } from './isAgentReferenceCapabilityCandidate';
-import { isBatchLocalDeviceParameterTarget } from './isBatchLocalDeviceParameterTarget';
 import { popQualifiedLevelScope } from './popQualifiedLevelScope';
-import { projectBatchLocalCreation } from './projectBatchLocalCreation';
-import { proposalCommandShape } from './proposalCommandShape';
-import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
@@ -239,6 +230,23 @@ import { resolveCompleteClipReference } from './resolveCompleteClipReference';
 import { trackControlProtectionSpans } from './trackControlProtectionSpans';
 import { vcaTargetPromptScope } from './vcaTargetPromptScope';
 
+const {
+    collect: collectBatchLocalCreationBindings,
+    isActionType: isBatchLocalCreationActionType,
+    resolveReference: resolveBatchLocalCreationReference,
+    strip: stripBatchLocalBinding,
+    toActionIdentity: toBatchLocalActionIdentity,
+} = batchLocalCreationBindings;
+const {
+    countPlannedTrackCreations,
+    getAuthorityTrackCreationBudget,
+    getAutomationLaneValueRange,
+    getCreatedObjectTypes,
+    numbersMatch,
+    resolvePlanCreatedRideAlong,
+    validatePlanCreatedClipSpan,
+    validatePlanCreatedNotes,
+} = batchValidationHelpers;
 const { isTrackControlProtectionQualifier, isTrackControlProtectionVerb, stripTrackControlProtectionSpans } =
     trackControlProtectionSpans;
 const { getUnassignTrackVcaTargetPrompt, isTrackVcaUnassignTarget, stripProtectedVcaClausesFromTargetPrompt } =
@@ -340,35 +348,6 @@ type RefinementGroundingOutcome = {
     keptDirectionActionIndexes: number[];
 };
 
-type BatchLocalCreationBinding = BatchLocalBindingProducer & {
-    actionOrdinal: number;
-    actionType: BatchLocalBindingProducerName;
-    binding: string;
-    callIndex: number;
-    createdId: string;
-    initialDeviceId?: string;
-    name: string;
-};
-
-type PlannedTrackName = {
-    callIndex: number;
-    isBoundBus: boolean;
-    name: string;
-};
-
-type CollectBatchLocalCreationBindingsResult =
-    | {
-          status: 'accepted';
-          bindingsByCallIndex: ReadonlyMap<number, BatchLocalCreationBinding>;
-          bindingsByName: ReadonlyMap<string, BatchLocalCreationBinding>;
-      }
-    | { status: 'rejected'; rejection: LlmActionRejection };
-
-type ResolveBatchLocalCreationReferenceResult =
-    | { status: 'none' }
-    | { status: 'resolved'; binding: BatchLocalCreationBinding }
-    | { status: 'rejected'; reason: string };
-
 function hasExactCanonicalToolCallOrder(
     expected: readonly ToolCallResult[],
     actual: readonly ToolCallResult[]
@@ -405,176 +384,6 @@ type DirectionalTargetReferences = {
 
 function rejection(index: number, name: string, reason: string): LlmActionRejection {
     return { index, name, reason };
-}
-
-function isBatchLocalCreationActionType(name: string): name is BatchLocalBindingProducerName {
-    return BATCH_LOCAL_BINDING_PRODUCER_NAMES.has(name);
-}
-
-function namesOverlap(left: string, right: string): boolean {
-    const normalizedLeft = normalizePromptText(left);
-    const normalizedRight = normalizePromptText(right);
-    return (
-        ` ${normalizedLeft} `.includes(` ${normalizedRight} `) || ` ${normalizedRight} `.includes(` ${normalizedLeft} `)
-    );
-}
-
-function collectPlannedTrackNames(calls: readonly ToolCallResult[]): PlannedTrackName[] {
-    const plannedTrackNames: PlannedTrackName[] = [];
-    for (const [callIndex, call] of calls.entries()) {
-        if (call.name !== 'createBus' && call.name !== 'addTrack') {
-            continue;
-        }
-        const name = normalizeSafeProjectName(call.arguments.name);
-        if (!name) {
-            continue;
-        }
-        plannedTrackNames.push({
-            callIndex,
-            isBoundBus: call.name === 'createBus' && call.arguments.binding !== undefined,
-            name,
-        });
-    }
-    return plannedTrackNames;
-}
-
-/**
- * A bound bus takes a name from the plan, so it may not shadow a track the plan or the project
- * already names — an anaphoric reference to either would otherwise resolve to two candidates.
- */
-function findBoundBusNameCollision(input: {
-    callIndex: number;
-    name: string;
-    plannedTrackNames: readonly PlannedTrackName[];
-    reservedNames: ReadonlySet<string>;
-}): string | null {
-    const collidingUnboundTrack = input.plannedTrackNames.find(
-        (plannedTrack) =>
-            plannedTrack.callIndex !== input.callIndex &&
-            !plannedTrack.isBoundBus &&
-            namesOverlap(input.name, plannedTrack.name)
-    );
-    if (collidingUnboundTrack) {
-        return `Bound bus name collides with an unbound planned track: ${collidingUnboundTrack.name}`;
-    }
-    if (input.reservedNames.has(normalizePromptText(input.name))) {
-        return `Bound bus name collides with an existing or earlier planned track: ${input.name}`;
-    }
-    return null;
-}
-
-function collectBatchLocalCreationBindings(
-    calls: readonly ToolCallResult[],
-    context: ProjectContext
-): CollectBatchLocalCreationBindingsResult {
-    const bindingsByCallIndex = new Map<number, BatchLocalCreationBinding>();
-    const bindingsByName = new Map<string, BatchLocalCreationBinding>();
-    const plannedTrackNames = collectPlannedTrackNames(calls);
-    const reservedBusNames = new Set(context.tracks.map((track) => normalizePromptText(track.name)));
-    const ordinalsByActionType = new Map<string, number>();
-
-    for (const [callIndex, call] of calls.entries()) {
-        if (!isBatchLocalCreationActionType(call.name)) {
-            continue;
-        }
-        const actionOrdinal = ordinalsByActionType.get(call.name) ?? 0;
-        ordinalsByActionType.set(call.name, actionOrdinal + 1);
-        if (call.arguments.binding === undefined) {
-            continue;
-        }
-        if (typeof call.arguments.binding !== 'string' || !BATCH_LOCAL_BINDING_PATTERN.test(call.arguments.binding)) {
-            return {
-                status: 'rejected',
-                rejection: rejection(
-                    callIndex,
-                    call.name,
-                    'Batch-local binding must start with a lowercase letter and contain at most 64 lowercase letters, digits, or hyphens'
-                ),
-            };
-        }
-        if (bindingsByName.has(call.arguments.binding)) {
-            return {
-                status: 'rejected',
-                rejection: rejection(callIndex, call.name, `Duplicate batch-local binding: ${call.arguments.binding}`),
-            };
-        }
-        const producer = resolveBatchLocalBindingProducer({
-            arguments: call.arguments,
-            context,
-            name: call.name,
-            producersByBinding: bindingsByName,
-        });
-        if (producer === null) {
-            return {
-                status: 'rejected',
-                rejection: rejection(callIndex, call.name, 'A bound creation must declare one typed created object'),
-            };
-        }
-        const name = normalizeSafeProjectName(
-            producer.createdDeviceName ?? producer.createdAutomationLane?.parameterName ?? call.arguments.name
-        );
-        if (!name) {
-            return {
-                status: 'rejected',
-                rejection: rejection(callIndex, call.name, 'A bound creation requires one safe name'),
-            };
-        }
-        const collision =
-            call.name === 'createBus'
-                ? findBoundBusNameCollision({
-                      callIndex,
-                      name,
-                      plannedTrackNames,
-                      reservedNames: reservedBusNames,
-                  })
-                : null;
-        if (collision !== null) {
-            return { status: 'rejected', rejection: rejection(callIndex, call.name, collision) };
-        }
-        if (call.name === 'createBus') {
-            reservedBusNames.add(normalizePromptText(name));
-        }
-        const binding: BatchLocalCreationBinding = {
-            ...producer,
-            actionOrdinal,
-            actionType: call.name,
-            binding: call.arguments.binding,
-            callIndex,
-            createdId: `${GENERATED_BATCH_LOCAL_ID_PREFIXES[call.name]}${crypto.randomUUID()}`,
-            ...(call.name === 'addTrack' && producer.trackKind === 'midi'
-                ? { initialDeviceId: `device-command-${crypto.randomUUID()}` }
-                : {}),
-            name,
-        };
-        bindingsByCallIndex.set(callIndex, binding);
-        bindingsByName.set(binding.binding, binding);
-    }
-
-    return { status: 'accepted', bindingsByCallIndex, bindingsByName };
-}
-
-function resolveBatchLocalCreationReference(
-    assertedValue: unknown,
-    callIndex: number,
-    visibleBindings: ReadonlyMap<string, BatchLocalCreationBinding>,
-    declaredBindings: ReadonlyMap<string, BatchLocalCreationBinding>
-): ResolveBatchLocalCreationReferenceResult {
-    if (typeof assertedValue !== 'string' || !assertedValue.startsWith('$')) {
-        return { status: 'none' };
-    }
-    const bindingName = assertedValue.slice(1);
-    if (!BATCH_LOCAL_BINDING_PATTERN.test(bindingName)) {
-        return { status: 'rejected', reason: `Malformed batch-local reference: ${assertedValue}` };
-    }
-    const visible = visibleBindings.get(bindingName);
-    if (visible) {
-        return { status: 'resolved', binding: visible };
-    }
-    const declared = declaredBindings.get(bindingName);
-    if (declared && declared.callIndex > callIndex) {
-        return { status: 'rejected', reason: `Forward batch-local reference is not allowed: ${assertedValue}` };
-    }
-    return { status: 'rejected', reason: `Unknown batch-local reference: ${assertedValue}` };
 }
 
 const CREATION_ANAPHORA_PATTERNS: Readonly<Record<BatchLocalBindingProducerName, RegExp>> = {
@@ -688,37 +497,6 @@ function countCompatiblePlannedCreations(
         }
         return BATCH_LOCAL_TRACK_PRODUCERS_BY_KIND.get(call.arguments.kind)?.capabilities.includes(capability) ?? false;
     }).length;
-}
-
-function toBatchLocalActionIdentity(binding: BatchLocalCreationBinding): BatchLocalActionIdentity {
-    const { actionOrdinal, createdId } = binding;
-    if (binding.actionType === 'addTrack') {
-        return {
-            actionOrdinal,
-            actionType: 'addTrack',
-            ...(binding.initialDeviceId === undefined ? {} : { initialDeviceId: binding.initialDeviceId }),
-            trackId: createdId,
-        };
-    }
-    if (binding.actionType === 'addClip') {
-        return { actionOrdinal, actionType: 'addClip', clipId: createdId };
-    }
-    if (binding.actionType === 'addDevice') {
-        return { actionOrdinal, actionType: 'addDevice', deviceId: createdId };
-    }
-    if (binding.actionType === 'addAutomationLane') {
-        return { actionOrdinal, actionType: 'addAutomationLane', laneId: createdId };
-    }
-    return { actionOrdinal, actionType: 'createBus', busId: createdId };
-}
-
-function stripBatchLocalBinding(call: ToolCallResult): ToolCallResult {
-    if (!isBatchLocalCreationActionType(call.name) || call.arguments.binding === undefined) {
-        return call;
-    }
-    const args = { ...call.arguments };
-    delete args.binding;
-    return { ...call, arguments: args };
 }
 
 function getPromptActionSpans(
@@ -3252,29 +3030,6 @@ function validateQualitativeNumberDirection(
     return true;
 }
 
-function getAutomationLaneValueRange(
-    valueRule: NumberValueRule,
-    groundedArguments: Record<string, unknown>,
-    context: ProjectContext
-): AutomationLaneValueRange | null | undefined {
-    if (valueRule.scale !== 'automation-lane-range') {
-        return undefined;
-    }
-    const laneId = groundedArguments.laneId;
-    const lane = (context.automationLanes ?? []).find((candidate) => candidate.id === laneId);
-    if (!lane || !Number.isFinite(lane.minValue) || !Number.isFinite(lane.maxValue) || lane.maxValue < lane.minValue) {
-        return null;
-    }
-    return lane;
-}
-
-function numbersMatch(valueRule: NumberValueRule, expected: number, asserted: number): boolean {
-    if (valueRule.match === 'exact') {
-        return Object.is(expected, asserted);
-    }
-    return Math.abs(expected - asserted) < 0.000_001;
-}
-
 function validateDeviceParameterUnitAndBounds(
     valueRule: NumberValueRule,
     assertedValue: number,
@@ -4299,62 +4054,6 @@ function buildWholePromptActionScope(prompt: string, context: ProjectContext): A
 type PlanCreatedObjectAdmission =
     { status: 'admitted' } | { status: 'ordinary' } | { status: 'rejected'; reason: string };
 
-function validatePlanCreatedClipSpan(argumentsRecord: Readonly<Record<string, unknown>>): string | null {
-    const { startBeat, endBeat } = argumentsRecord;
-    if (startBeat === undefined && endBeat === undefined) {
-        return null;
-    }
-    if (
-        typeof startBeat !== 'number' ||
-        typeof endBeat !== 'number' ||
-        !Number.isFinite(startBeat) ||
-        !Number.isFinite(endBeat) ||
-        startBeat < 0 ||
-        endBeat <= startBeat
-    ) {
-        return 'Plan-created clip requires a finite beat range starting at or after zero';
-    }
-    if (endBeat - startBeat > SEMANTIC_CLIP_MAX_BEATS) {
-        return `Plan-created clip exceeds the batch clip span budget of ${String(SEMANTIC_CLIP_MAX_BEATS)} beats`;
-    }
-    if (endBeat > SEMANTIC_CLIP_MAX_END_BEAT) {
-        return `Plan-created clip ends past the batch timeline budget of ${String(SEMANTIC_CLIP_MAX_END_BEAT)} beats`;
-    }
-    return null;
-}
-
-/**
- * Every note an admitted `addNotes` writes must land inside the clip the same batch declared. The
- * ordinary route would have read those beats out of the request; on this route nothing did, and the
- * clip does not exist in any snapshot yet, so the span its producing item declared is the only
- * dimension available to bound them against. A clip this batch creates carries no MIDI offset and
- * does not loop, so its content window is that span counted from beat zero.
- */
-function validatePlanCreatedNotes(
-    argumentsRecord: Readonly<Record<string, unknown>>,
-    clipSpanBeats: number | undefined
-): string | null {
-    const { notes } = argumentsRecord;
-    if (!Array.isArray(notes)) {
-        return null;
-    }
-    if (clipSpanBeats === undefined) {
-        return 'Plan-created notes require a clip whose batch item declares its span';
-    }
-    return validateNotesWithinClipWindow(
-        notes,
-        {
-            endBeat: clipSpanBeats,
-            loopEnabled: undefined,
-            loopLength: undefined,
-            loopOriginBeat: undefined,
-            midiOffsetBeats: undefined,
-            startBeat: 0,
-        },
-        'Plan-created note'
-    );
-}
-
 function hasEmptyClipRestriction(prompt: string, clipName: string): boolean {
     const quoted = scanPromptQuotedText(prompt);
     const clauses = getPromptClauses(prompt, quoted.maskedText);
@@ -4494,73 +4193,6 @@ function resolvePlanCreatedObjectAdmission({
         return { status: 'rejected', reason: noteRejection };
     }
     return { status: 'admitted' };
-}
-
-/**
- * The objects a plan-created call may leave behind while riding the ordinary creation route under an
- * authority. Each hangs inside a track the same batch creates and carries no budget of its own, so
- * the published track slot the ride spends answers for it. A `device` is outside this set because
- * the authority publishes its own nested slot for one, and that slot's budget must bound it; a `bus`
- * and every other object stand outside the track slot altogether.
- */
-const TRACK_SLOT_COVERED_CREATIONS: ReadonlySet<string> = new Set(['clip', 'notes']);
-
-function getCreatedObjectTypes(actionName: string): readonly string[] {
-    return getExecutableAppActionEffect(actionName)?.creates ?? [];
-}
-
-function countPlannedTrackCreations(plannedCreations: readonly ToolCallResult[]): number {
-    return plannedCreations.filter((planned) => getCreatedObjectTypes(planned.name).includes('track')).length;
-}
-
-/**
- * What the authority published for tracks the batch creates itself: the summed budget of its
- * null-parent track slots. `null` says the run carries no authority at all, and `0` says the
- * admitted one published no such slot.
- */
-function getAuthorityTrackCreationBudget(authority: CreativeRequestAuthority | undefined): number | null {
-    if (authority === undefined) {
-        return null;
-    }
-    return authority.creationSlots.reduce(
-        (total, slot) => (slot.objectType === 'track' && slot.parentObjectId === null ? total + slot.budget : total),
-        0
-    );
-}
-
-/** Whether a refusal is the spent-budget statement, which no later route may override. */
-function isSpentCreationBudgetReason(reason: string): boolean {
-    return reason.startsWith(SPENT_CREATION_BUDGET_PREFIX) && reason.includes(SPENT_CREATION_BUDGET_INFIX);
-}
-
-/**
- * Whether a call the plan-created route admitted may still take that ordinary creation route after
- * the creative authority refused it. The authority's published track slot is what bounds the ride:
- * it is the record's own statement about tracks this batch creates, and a batch may not put more of
- * them in front of the musician than the admitted interpretation published. A refusal that already
- * names a spent creation budget is never ridden past: the ride is bounded by published slots, so it
- * cannot answer for one the batch has already emptied.
- */
-function resolvePlanCreatedRideAlong(input: {
-    createdObjectTypes: readonly string[];
-    creativeReason: string;
-    plannedTrackCreationCount: number;
-    trackCreationBudget: number;
-}): { status: 'rides' } | { status: 'refused'; reason: string } {
-    if (isSpentCreationBudgetReason(input.creativeReason)) {
-        return { status: 'refused', reason: input.creativeReason };
-    }
-    if (input.trackCreationBudget === 0) {
-        return { status: 'refused', reason: input.creativeReason };
-    }
-    if (input.createdObjectTypes.includes('track')) {
-        return input.plannedTrackCreationCount < input.trackCreationBudget
-            ? { status: 'rides' }
-            : { status: 'refused', reason: getSpentCreationBudgetReason('track', input.trackCreationBudget) };
-    }
-    return input.createdObjectTypes.every((objectType) => TRACK_SLOT_COVERED_CREATIONS.has(objectType))
-        ? { status: 'rides' }
-        : { status: 'refused', reason: input.creativeReason };
 }
 
 function groundToolCall({

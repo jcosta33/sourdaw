@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 
 import { type RefinementClause } from './bindRefinementFigure';
-import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { maskProjectReferences, reservedVcaGroupReferenceWords } from './groundingStrategies/maskProjectReferences';

@@ -1,11 +1,11 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type ProposalGroundingBasis } from '../../models/ProposalGroundingBasis';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 
 import { type RefinementClause } from './bindRefinementFigure';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { NAME_QUOTE_CLOSERS, NAME_QUOTE_OPENERS } from './groundingStrategies/findStatedNameSpans';
 import { getRetractionCues } from './groundingStrategies/getRetractionCues';
-import { proposalCommandShape } from './proposalCommandShape';
 import { readExplicitProtections, type ProtectionReading } from './readExplicitProtections';
 import { refinementCardCommands, type CommandView } from './refinementCardCommands';
 import { refinementProtectionForms } from './refinementProtectionForms';

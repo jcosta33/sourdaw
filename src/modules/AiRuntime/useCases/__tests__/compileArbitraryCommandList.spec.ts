@@ -16,7 +16,7 @@ import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { SEMANTIC_COMMAND_LIST_MAX_CREATIONS } from '../../models/SemanticCommandList';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { materializeBatchLocalActionIdentities } from '../agentReference/materializeBatchLocalActionIdentities';
+import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';
@@ -750,7 +750,7 @@ describe('compileArbitraryCommandList', () => {
             ]),
         });
 
-        const agentReferenceCandidate = await import('../agentReference/isAgentReferenceCapabilityCandidate');
+        const agentReferenceCandidate = await import('../batchBindings/isAgentReferenceCapabilityCandidate');
         const candidate = agentReferenceCandidate.isAgentReferenceCapabilityCandidate;
         vi.spyOn(agentReferenceCandidate, 'isAgentReferenceCapabilityCandidate').mockImplementation((input) =>
             input.capability === 'writable-midi-clip' ? false : candidate(input)

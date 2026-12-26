@@ -9,8 +9,10 @@ import {
     useSyncExternalStore,
 } from 'react';
 
+import { CURSOR_LIST_SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
+import { cn } from '#/utils/Styles/cn';
 
 import { clipSelectionStore, defaultClipSelectionState } from '../../stores/clipSelectionStore';
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
@@ -299,10 +301,14 @@ function TimelineClipNavigatorView({
                         aria-selected={selected.has(item.clip.id)}
                         aria-posinset={first + offset + 1}
                         aria-setsize={total}
-                        className={item.key === active?.key ? 'rounded bg-lit/15 px-2 py-1' : 'px-2 py-1'}
+                        className={cn(
+                            'rounded px-2 py-1',
+                            selected.has(item.clip.id) && CURSOR_LIST_SELECTED_ROW_CLASS_NAME,
+                            item.key === active?.key && 'bg-lit/15'
+                        )}
                     >
-                        {/* Selection lights the text; the active row is the tinted ground. */}
-                        <span className={selected.has(item.clip.id) ? 'font-medium text-lit' : undefined}>
+                        {/* Selection draws the leading line and lights the text; the active row is the tinted ground. */}
+                        <span className={selected.has(item.clip.id) ? 'text-lit' : undefined}>
                             {item.clip.name} · {item.track.name}
                         </span>
                     </div>

@@ -9,8 +9,6 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type AgentRunPhase, type AgentRunWorkTerminalState } from '../models/AgentRun';
 
 import { normalizeAgentFailure } from './agentErrorAndSaga';
-import { createStemImportConfirmationResourceLease } from './agentReference/createStemImportConfirmationResourceLease';
-import { preparedStemImportResources } from './agentReference/registerPreparedStemImportResources';
 import { settleAgentRunWorkLeaseSafely } from './agentRequestOrchestration/settleAgentRunWorkLeaseSafely';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { agentRunWorkLease } from './agentRunWorkLease';
@@ -20,6 +18,8 @@ import { issueAgentCommandApprovalBinding } from './issueAgentCommandApprovalBin
 import { notifyAiChange } from './notifyAiChange';
 import { recordAgentRunReceiptSaga } from './recordAgentRunReceiptSaga';
 import { recoverPreparedStemImportResources } from './recoverPreparedStemImportResources';
+import { createStemImportConfirmationResourceLease } from './stemImport/createStemImportConfirmationResourceLease';
+import { preparedStemImportResources } from './stemImport/registerPreparedStemImportResources';
 
 type ExecutePromptActionGroupInput = {
     actions: readonly AppAction[];

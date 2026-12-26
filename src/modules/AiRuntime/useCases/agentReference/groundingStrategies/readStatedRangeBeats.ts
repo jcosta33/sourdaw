@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 import { LOUDER_SCOPE_PHRASES, QUIETER_SCOPE_PHRASES } from './classifyPromptDecibelFigures';
-import { escapeRegExp } from './escapeRegExp';
 import { findRangePhrases, RANGE_CLOSING, RANGE_NUMBER, type RangeBeats } from './findRangePhrases';
 import { maskProjectReferences } from './maskProjectReferences';
 

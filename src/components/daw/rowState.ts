@@ -26,6 +26,10 @@ export const MULTI_SELECT_ROW_CLASS_NAMES = {
     idle: 'text-foreground',
 } as const;
 
+// A selected row in a listbox whose keyboard cursor paints its own ground: the leading line stays where the
+// cursor's ground covers the fill.
+export const CURSOR_LIST_SELECTED_ROW_CLASS_NAME = `${MULTI_SELECT_ROW_CLASS_NAMES.selected} shadow-[inset_2px_0_0_var(--color-lit)]`;
+
 export const ROW_SELECTION_CLASS_NAMES = {
     none: PLAIN_ROW_CLASS_NAMES,
     'pick-one': PICK_ONE_ROW_CLASS_NAMES,

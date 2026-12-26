@@ -46,14 +46,12 @@ const EqBandReadout = ({ band, isActive }: { band: EqBandRow; isActive: boolean 
     <div
         data-testid={`eq-band-readout-${band.id}`}
         data-active={isActive ? 'true' : undefined}
-        className={`rounded border px-2 py-1 ${isActive ? 'border-border bg-surface-raised ring-1 ring-border' : 'border-border/40 bg-bg-well/60'}`}
+        className={`rounded border px-2 py-1 ${isActive ? 'daw-forced-on border-border bg-surface-raised ring-1 ring-border' : 'border-border/40 bg-bg-well/60'}`}
     >
         <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
                 <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: band.color }} />
-                <span
-                    className={`text-[11px] ${isActive ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground'}`}
-                >
+                <span className={`text-[11px] ${isActive ? 'text-foreground' : 'text-muted-foreground'}`}>
                     {band.label}
                 </span>
             </div>

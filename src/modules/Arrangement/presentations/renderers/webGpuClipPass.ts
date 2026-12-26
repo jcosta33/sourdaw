@@ -18,7 +18,7 @@ import {
     outlineInset,
     showsClipName,
 } from './clipAppearance';
-import { CLIP_LABEL_INSET_CSS_PX, WEBGPU_GENERATING_LABEL_FONT, WEBGPU_LABEL_FONT } from './clipLabel';
+import { CLIP_LABEL_FONT, CLIP_LABEL_INSET_CSS_PX, GENERATING_LABEL_FONT } from './clipLabel';
 import {
     type ClipStacking,
     clipNameRoom,
@@ -119,7 +119,7 @@ function outlineBox({ dpr }: ClipPass, { box, selected }: DrawnClip): BoxEdges |
 
 function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
     const { batch, palette, now } = pass;
-    const { ink, selected, muted } = drawn;
+    const { ink, selected } = drawn;
     const pulse = generatingBodyAlpha(now);
     batch.gradient(ink.mark.rgba, ink.mark.rgba, pulse);
     bodyBand(pass, drawn, 0, pulse);
@@ -133,8 +133,9 @@ function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
     if (selected) {
         drawSelection(pass, drawn.box, ink.ring.rgba);
     }
-    const fill = palette.clipNameInk(muted).css;
-    addName(pass, drawn, { text: 'Generating...', font: WEBGPU_GENERATING_LABEL_FONT, fill });
+    // Never faded, on a muted clip either: a faded name cannot be read across the pulse.
+    const fill = palette.clipName.css;
+    addName(pass, drawn, { text: 'Generating...', font: GENERATING_LABEL_FONT, fill });
 }
 
 /** A ghost or a linked clip carries a dashed outline. */
@@ -164,7 +165,7 @@ function queueName(pass: ClipPass, drawn: DrawnClip): void {
         return;
     }
     const fill = palette.clipNameInk(muted).css;
-    const nameEnd = addName(pass, drawn, { text: clipDisplayName(clip), font: WEBGPU_LABEL_FONT, fill });
+    const nameEnd = addName(pass, drawn, { text: clipDisplayName(clip), font: CLIP_LABEL_FONT, fill });
     if (nameEnd !== null && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX * dpr) {
         drawn.veil = { right: nameEnd + NAME_VEIL_PAD_CSS_PX * dpr, share: fade.underName };
     }

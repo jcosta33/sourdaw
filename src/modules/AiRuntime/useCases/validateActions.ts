@@ -13,7 +13,7 @@ import {
 } from '../models/RuntimeAction';
 import { unawaitedAiActionByActionType } from '../models/UnawaitedAiActionByActionType';
 
-import { type BatchLocalActionIdentity } from './agentReference/BatchLocalActionIdentity';
+import { type BatchLocalActionIdentity } from './batchBindings/BatchLocalActionIdentity';
 import { PAYLOAD_VALIDATORS, type PayloadValidator } from './validateActionPayload';
 
 type RuntimePayloadOverrideType = keyof typeof RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS;

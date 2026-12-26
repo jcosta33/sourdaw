@@ -36,13 +36,7 @@ async function discardPreparedStemImportResources(
     }
 }
 
-async function prepareDiscardPreparedStemImportResources(
-    stems: readonly PreparedStemResource[],
-    promotionRecoveryId?: string
-) {
-    for (const stem of stems) {
-        releasePreviewAudioBuffer(stem.audioBufferId);
-    }
+function partitionPreparedStemLeases(stems: readonly PreparedStemResource[]) {
     const bindings: Array<{ leaseId: string; expectedHash: string }> = [];
     const legacyLeaseIds: string[] = [];
     for (const stem of stems) {
@@ -55,15 +49,30 @@ async function prepareDiscardPreparedStemImportResources(
         }
         bindings.push({ leaseId: stem.assetLeaseId, expectedHash: stem.assetHash });
     }
+    return { bindings, legacyLeaseIds };
+}
+
+function getRequiredAssetTransfer(bindings: readonly { leaseId: string }[], legacyLeaseIds: readonly string[]) {
+    const assetTransfer = getAssetTransfer();
+    if (!assetTransfer) {
+        const missingLeaseId = bindings[0]?.leaseId ?? legacyLeaseIds[0] ?? 'unknown';
+        throw new Error(`Asset transfer is unavailable for staged lease cleanup: ${missingLeaseId}`);
+    }
+    return assetTransfer;
+}
+
+async function prepareDiscardPreparedStemImportResources(
+    stems: readonly PreparedStemResource[],
+    promotionRecoveryId?: string
+) {
+    for (const stem of stems) {
+        releasePreviewAudioBuffer(stem.audioBufferId);
+    }
+    const { bindings, legacyLeaseIds } = partitionPreparedStemLeases(stems);
     if (bindings.length === 0 && legacyLeaseIds.length === 0) {
         return null;
     }
-    const assetTransfer = getAssetTransfer();
-    if (!assetTransfer) {
-        throw new Error(
-            `Asset transfer is unavailable for staged lease cleanup: ${bindings[0]?.leaseId ?? legacyLeaseIds[0]}`
-        );
-    }
+    const assetTransfer = getRequiredAssetTransfer(bindings, legacyLeaseIds);
     for (const leaseId of legacyLeaseIds) {
         assetTransfer.releaseStagedAsset(leaseId);
     }
@@ -71,9 +80,12 @@ async function prepareDiscardPreparedStemImportResources(
         return null;
     }
     const recoveryId = promotionRecoveryId ?? getCleanupRecoveryId(bindings);
-    const prepared = promotionRecoveryId
-        ? await assetTransfer.transitionDurablePromotionRecoveryToCleanup(recoveryId, bindings)
-        : await assetTransfer.prepareDurableCleanupRecovery(recoveryId, bindings);
+    let prepared;
+    if (promotionRecoveryId) {
+        prepared = await assetTransfer.transitionDurablePromotionRecoveryToCleanup(recoveryId, bindings);
+    } else {
+        prepared = await assetTransfer.prepareDurableCleanupRecovery(recoveryId, bindings);
+    }
     if (prepared.status === 'failed') {
         throw new Error(`Could not preserve prepared stem cleanup: ${prepared.reason}`);
     }

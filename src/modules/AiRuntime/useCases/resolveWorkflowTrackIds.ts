@@ -1,10 +1,11 @@
-import { type ProjectContext } from '../../models/ProjectContext';
-import { type SemanticCommandListMatch } from '../../models/SemanticCommandList';
+import { type ProjectContext } from '../models/ProjectContext';
+import { type SemanticCommandListMatch } from '../models/SemanticCommandList';
 import {
     collectSemanticCommandListCandidates,
     resolveSemanticCommandListSelector,
-} from '../../services/semanticCommandListCandidates';
-import { CANONICAL_ROLE_TO_RECIPE_ROLE } from '../canonicalRoleFamilies';
+} from '../services/semanticCommandListCandidates';
+
+import { CANONICAL_ROLE_TO_RECIPE_ROLE } from './canonicalRoleFamilies';
 
 /**
  * The tracks a workflow scope's candidate set names, resolved through the same selector resolver

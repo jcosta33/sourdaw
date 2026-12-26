@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 import { DECIBEL_UNIT_PATTERN, type PromptNumber } from './classifyPromptDecibelFigures';
-import { escapeRegExp } from './escapeRegExp';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { parsePromptNumberValue } from './parsePromptNumberValue';

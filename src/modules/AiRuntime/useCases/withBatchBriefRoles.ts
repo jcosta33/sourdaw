@@ -1,9 +1,10 @@
 import { type AppAction } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
-import { type ProjectContext } from '../../models/ProjectContext';
-import { withBriefRoleContext } from '../vibeRun/withBriefRoleContext';
-import { type BriefTrackRole } from '../vibeRun/withBriefTrackRoles';
+import { type ProjectContext } from '../models/ProjectContext';
+
+import { withBriefRoleContext } from './vibeRun/withBriefRoleContext';
+import { type BriefTrackRole } from './vibeRun/withBriefTrackRoles';
 
 function readTrackRoles(brief: unknown): BriefTrackRole[] {
     if (!isRecord(brief) || !Array.isArray(brief.trackRoles)) {

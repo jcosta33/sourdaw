@@ -414,7 +414,11 @@ export const SetlistPanel = (): ReactElement => {
                                         <TooltipContent>Auto-stop after this item finishes</TooltipContent>
                                     </Tooltip>
 
-                                    <Row gap={0.5} shrink={false} className="opacity-0 group-hover:opacity-100">
+                                    <Row
+                                        gap={0.5}
+                                        shrink={false}
+                                        className="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+                                    >
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <Button

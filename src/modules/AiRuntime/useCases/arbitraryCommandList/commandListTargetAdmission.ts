@@ -3,9 +3,9 @@ import { type SemanticCommandListItem } from '../../models/SemanticCommandList';
 import {
     BATCH_LOCAL_BINDING_PATTERN,
     CAPABILITIES_REQUIRING_CONCRETE_DEPENDENCY,
-} from '../agentReference/batchLocalBindingProducers';
-import { isAgentReferenceCapabilityCandidate } from '../agentReference/isAgentReferenceCapabilityCandidate';
-import { isBatchLocalDeviceParameterTarget } from '../agentReference/isBatchLocalDeviceParameterTarget';
+} from '../batchBindings/batchLocalBindingProducers';
+import { isAgentReferenceCapabilityCandidate } from '../batchBindings/isAgentReferenceCapabilityCandidate';
+import { isBatchLocalDeviceParameterTarget } from '../batchBindings/isBatchLocalDeviceParameterTarget';
 
 import { arbitraryCommandListRules } from './arbitraryCommandListRules';
 import {

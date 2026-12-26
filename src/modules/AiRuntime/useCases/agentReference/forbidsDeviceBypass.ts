@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
+import { escapeRegExp } from '../../transformers/escapeRegExp';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
-import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { deviceBypassScope, type TargetDevice } from './resolveDeviceBypassScope';

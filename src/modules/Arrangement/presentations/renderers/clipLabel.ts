@@ -10,13 +10,9 @@
 const LABEL_FONT_STACK = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
 
 /** Font of the clip name and of the lane, folder and take text, in Canvas 2D shorthand. */
-export const CLIP_LABEL_FONT = `450 11px ${LABEL_FONT_STACK}`;
+export const CLIP_LABEL_FONT = `500 11px ${LABEL_FONT_STACK}`;
 
 export const GENERATING_LABEL_FONT = `italic ${CLIP_LABEL_FONT}`;
-
-/** The same text for WebGPU, lighter because its rasterised labels look bolder than Canvas 2D text. */
-export const WEBGPU_LABEL_FONT = `400 11px ${LABEL_FONT_STACK}`;
-export const WEBGPU_GENERATING_LABEL_FONT = `italic ${WEBGPU_LABEL_FONT}`;
 
 const ELLIPSIS = '\u2026';
 const RIGHT_TO_LEFT_MARK = '\u200F';

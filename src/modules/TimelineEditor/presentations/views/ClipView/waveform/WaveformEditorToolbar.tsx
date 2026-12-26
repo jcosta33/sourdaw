@@ -38,7 +38,7 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
                 variant={warpState.enabled ? 'default' : 'ghost'}
                 size="xs"
                 onClick={handleToggleWarp}
-                className={cn('text-[10px] px-2', warpState.enabled && 'text-[var(--color-accent-peach)]')}
+                className={cn('px-2', warpState.enabled && 'text-[var(--color-accent-peach)]')}
                 aria-pressed={warpState.enabled}
                 aria-label="Toggle warp mode"
             >
@@ -54,7 +54,7 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
                                     variant={warpState.stretchMode === mode ? 'default' : 'ghost'}
                                     size="icon-xs"
                                     onClick={() => handleStretchMode(mode)}
-                                    className="text-[9px] w-auto px-1.5 h-5"
+                                    className="text-[11px] w-auto px-1.5 h-5"
                                     aria-pressed={warpState.stretchMode === mode}
                                 >
                                     {getStretchModeInfo(mode).name}

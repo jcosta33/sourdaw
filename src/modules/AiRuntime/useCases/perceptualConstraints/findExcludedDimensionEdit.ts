@@ -24,7 +24,7 @@ import {
     reachedChainDimensions,
     readSenderIds,
 } from '../../transformers/excludedDimensionEdits';
-import { proposalCommandShape } from '../agentReference/proposalCommandShape';
+import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 
 type ActionEffect = NonNullable<ReturnType<typeof getExecutableAppActionEffect>>;
 type EffectDimension = ActionEffect['dimensions'][number];

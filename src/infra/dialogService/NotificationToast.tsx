@@ -124,7 +124,7 @@ const NotificationHistory = ({
                         {unreadCount > 0 ? (
                             <span
                                 aria-hidden="true"
-                                className="min-w-4 rounded-full bg-[var(--color-accent-cyan)] px-1 text-center text-[10px] text-surface-default"
+                                className="min-w-4 rounded-full bg-[var(--color-accent-cyan)] px-1 text-center text-surface-default"
                             >
                                 {unreadCount}
                             </span>

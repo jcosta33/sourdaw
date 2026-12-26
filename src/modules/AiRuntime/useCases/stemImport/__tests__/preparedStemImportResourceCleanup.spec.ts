@@ -294,9 +294,7 @@ describe('prepared stem import resource cleanup', () => {
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();
         vi.clearAllMocks();
-        mocks.getVersionedCommandBatchCommitProof.mockImplementation(async () => ({
-            ...expectedDurableCommitProof,
-        }));
+        mocks.getVersionedCommandBatchCommitProof.mockImplementation(async () => expectedDurableCommitProof);
     });
 
     afterEach(() => {
@@ -898,13 +896,17 @@ describe('prepared stem import resource cleanup', () => {
                 { commandId: fixture.command.commandId, operation: importStemSetAction.type },
             ]);
             expect(fixture.persistedReceipt.resulting).toBeNull();
+            let expectedCommandCompensation: { available: true; strategy: 'inverse' } | undefined;
+            let expectedBatchCompensation: { available: boolean; commandIds: string[] } = {
+                available: false,
+                commandIds: [],
+            };
             if (receiptOutcome === 'committed') {
-                expect(fixture.commandReceipt?.compensation).toEqual({ available: true, strategy: 'inverse' });
-                expect(fixture.persistedReceipt.compensation).toEqual({
-                    available: true,
-                    commandIds: [fixture.command.commandId],
-                });
+                expectedCommandCompensation = { available: true, strategy: 'inverse' };
+                expectedBatchCompensation = { available: true, commandIds: [fixture.command.commandId] };
             }
+            expect(fixture.commandReceipt?.compensation).toEqual(expectedCommandCompensation);
+            expect(fixture.persistedReceipt.compensation).toEqual(expectedBatchCompensation);
             mocks.getVersionedCommandBatchIdempotentReplay.mockResolvedValueOnce(fixture.persistedReceipt);
 
             const settlements = await Promise.all([
@@ -950,19 +952,29 @@ describe('prepared stem import resource cleanup', () => {
             preparedStemImportResources.protect({ runId, stems, recovery: { batchId, commandBatch } });
             preparedStemImportResources.retainForRecovery({ runId, stems });
             let receipt: Awaited<ReturnType<typeof getVersionedCommandBatchIdempotentReplay>> = null;
+            let expectedReceipt: { batchId: string; contentHash: string; runId: string } | null = null;
             if (receiptKind === 'mismatched') {
                 const mismatchedBatch = createRecoveryCommandBatch('different-run', 'different-batch');
                 const mismatchedFixture = await createRecoveryReceiptFixture({
                     commandBatch: mismatchedBatch,
                     outcome: 'committed',
                 });
-                expect(mismatchedFixture.persistedReceipt).toMatchObject({
+                expectedReceipt = {
                     batchId: mismatchedFixture.proof.batchId,
                     contentHash: mismatchedFixture.proof.contentHash,
                     runId: mismatchedFixture.proof.runId,
-                });
+                };
                 receipt = mismatchedFixture.persistedReceipt;
             }
+            let receiptIdentity: { batchId: string; contentHash: string; runId: string } | null = null;
+            if (receipt !== null) {
+                receiptIdentity = {
+                    batchId: receipt.batchId,
+                    contentHash: receipt.contentHash,
+                    runId: receipt.runId,
+                };
+            }
+            expect(receiptIdentity).toEqual(expectedReceipt);
             mocks.getVersionedCommandBatchIdempotentReplay.mockResolvedValueOnce(receipt);
 
             await expect(

@@ -6,13 +6,13 @@ import { evaluateAutomationLaneAtBeat } from '#/utils/evaluateAutomationLaneAtBe
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { type ProposalProtectionFacts } from '../../../models/ProposalGroundingBasis';
 import { validateRefinedProposalActions } from '../../../validators/admitProposalRefinement';
+import { bridgeGroundedLlmToolCalls } from '../../agentReference/bridgeGroundedLlmToolCalls';
+import { readExplicitProtections } from '../../agentReference/readExplicitProtections';
+import { readStoredCardRemoval } from '../../agentReference/readStoredCardRemoval';
 import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
-import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
 import { proposalCommandShape } from '../proposalCommandShape';
 import { proposalProtection } from '../proposalProtection';
-import { readExplicitProtections } from '../readExplicitProtections';
-import { readStoredCardRemoval } from '../readStoredCardRemoval';
 
 registerDeviceEnginePorts();
 

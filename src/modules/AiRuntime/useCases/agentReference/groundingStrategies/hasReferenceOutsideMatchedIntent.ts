@@ -1,4 +1,4 @@
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 function normalizeRestrictionText(value: string): string {
     return value

@@ -3,9 +3,12 @@
  *
  * WebGPU has no text primitive. The conventional route is to rasterise the
  * string with a 2D context and upload the result as a texture, which is what
- * this cache does: one `OffscreenCanvas` `fillText` per distinct label, one
- * `GPUTexture` and one bind group held for as long as that label keeps being
- * asked for.
+ * this cache does: one `fillText` per distinct label, one `GPUTexture` and one
+ * bind group held for as long as that label keeps being asked for.
+ *
+ * One hidden canvas in the document measures and draws every label, so the
+ * glyphs weigh the same as page text (see `createAttachedCanvas`). Each raster
+ * is copied to its texture before the next one resizes and repaints it.
  *
  * Rasterising is far too expensive to redo per frame, so entries are keyed by
  * everything that can change the pixels — the string, the font, the fill, the
@@ -33,6 +36,8 @@
  * cliff without removing it, and any later change to the caller's per-frame
  * label budget would walk straight back off it.
  */
+
+import { createAttachedCanvas } from '#/utils/UI/createAttachedCanvas';
 
 import {
     CLIP_LABEL_ASCENT_CSS_PX,
@@ -95,7 +100,7 @@ export type ClipLabelTextureCache = {
      * legal once the command buffer using it has been submitted.
      */
     endFrame: () => void;
-    /** Destroy every held texture. */
+    /** Destroy every held texture and remove the label canvas. */
     dispose: () => void;
 };
 
@@ -160,34 +165,12 @@ export function createClipLabelTextureCache({
     // their bind groups are already committed to the frame being built.
     const pinnedThisFrame = new Set<string>();
 
-    // One 1x1 scratch context, kept for the cache's lifetime, purely to measure
-    // glyph runs before deciding how large the real raster needs to be. Its own
-    // size is irrelevant — `measureText` reads the font, not the backing store —
-    // and reusing it avoids allocating a canvas per measurement.
-    let measuringContext: OffscreenCanvasRenderingContext2D | null | undefined;
+    // Created on the first raster and removed by `dispose`. It measures a run
+    // before being resized to draw it: `measureText` reads the font, not the
+    // backing store.
+    let labelCanvas: HTMLCanvasElement | null = null;
 
-    function getMeasuringContext(font: string): OffscreenCanvasRenderingContext2D | null {
-        if (measuringContext === undefined) {
-            measuringContext = new OffscreenCanvas(1, 1).getContext('2d');
-        }
-        if (measuringContext) {
-            measuringContext.font = font;
-        }
-        return measuringContext;
-    }
-
-    function measureLabel(context: OffscreenCanvasRenderingContext2D | null, text: string): LabelMetrics {
-        if (!context) {
-            // No 2D context to measure with. Fall back to the caller's bound,
-            // which is the pre-existing behaviour: correct, merely wasteful.
-            return {
-                advanceCssPx: Number.POSITIVE_INFINITY,
-                inkLeftCssPx: null,
-                inkRightCssPx: null,
-                inkAscentCssPx: null,
-                inkDescentCssPx: null,
-            };
-        }
+    function measureLabel(context: CanvasRenderingContext2D, text: string): LabelMetrics {
         const metrics = context.measureText(text);
         return {
             advanceCssPx: metrics.width,
@@ -199,7 +182,7 @@ export function createClipLabelTextureCache({
     }
 
     function rasterise({ text, font, fill, maxWidthCssPx, dpr }: AcquireClipLabelInput): CacheEntry | null {
-        if (typeof OffscreenCanvas === 'undefined') {
+        if (typeof document === 'undefined') {
             return null;
         }
 
@@ -210,14 +193,19 @@ export function createClipLabelTextureCache({
         // of 8192, which is a validation error and a silently missing label.
         // The text needs no more than it occupies, so measure it first.
         //
-        // `measureText` runs under the same `scale(dpr, dpr)` the draw does, so
-        // its result is already CSS px.
-        const measurer = getMeasuringContext(font);
-        const fitted = measurer ? fitClipLabel(measurer, text, maxWidthCssPx) : text;
+        // `measureText` ignores the canvas transform, so its result is in CSS px
+        // although it runs before the resize and the draw's `scale(dpr, dpr)`.
+        labelCanvas ??= createAttachedCanvas();
+        const context = labelCanvas.getContext('2d');
+        if (!context) {
+            return null;
+        }
+        context.font = font;
+        const fitted = fitClipLabel(context, text, maxWidthCssPx);
         if (!fitted) {
             return null;
         }
-        const metrics = measureLabel(measurer, fitted);
+        const metrics = measureLabel(context, fitted);
         const deviceCeilingCssPx = device.limits.maxTextureDimension2D / dpr;
         const usedWidthCssPx = Math.min(metrics.advanceCssPx, maxWidthCssPx, deviceCeilingCssPx);
 
@@ -259,11 +247,10 @@ export function createClipLabelTextureCache({
             Math.max(1, padTopDevicePx + Math.ceil(CLIP_LABEL_BLOCK_HEIGHT_CSS_PX * dpr) + padBottomDevicePx)
         );
 
-        const offscreen = new OffscreenCanvas(widthDevicePx, heightDevicePx);
-        const context = offscreen.getContext('2d');
-        if (!context) {
-            return null;
-        }
+        // Resizing clears the canvas and resets the context, so all draw state
+        // is set after it.
+        labelCanvas.width = widthDevicePx;
+        labelCanvas.height = heightDevicePx;
 
         // Work in CSS px so the typography constants read the same here as they
         // do in the Canvas2D renderer.
@@ -280,7 +267,7 @@ export function createClipLabelTextureCache({
         });
 
         device.queue.copyExternalImageToTexture(
-            { source: offscreen },
+            { source: labelCanvas },
             // The canvas holds straight alpha; ask the copy to premultiply so it
             // matches the premultiplied blend the render pipeline uses.
             { texture, premultipliedAlpha: true },
@@ -393,6 +380,8 @@ export function createClipLabelTextureCache({
             }
             entries.clear();
             pinnedThisFrame.clear();
+            labelCanvas?.remove();
+            labelCanvas = null;
         },
     };
 }

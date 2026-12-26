@@ -15,9 +15,9 @@ import { tryParameterizedPath } from '../../../transformers/promptParser/parsing
 import { readApprovedProtectionFailure } from '../../agentRequestOrchestration/readApprovedProtectionFailure';
 import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
+import { proposalCommandShape } from '../../proposalShape/proposalCommandShape';
+import { proposalProtection } from '../../proposalShape/proposalProtection';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
-import { proposalCommandShape } from '../proposalCommandShape';
-import { proposalProtection } from '../proposalProtection';
 
 type Track = ProjectContext['tracks'][number];
 type Call = Parameters<typeof bridgeGroundedLlmToolCalls>[0]['calls'][number];

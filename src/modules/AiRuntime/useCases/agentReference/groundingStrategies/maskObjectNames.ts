@@ -1,6 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
-import { escapeRegExp } from './escapeRegExp';
 import { getRetractionCues } from './getRetractionCues';
 import { MASKED_REFERENCE_PATTERN, maskProjectReferences, PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { maskStatedNames } from './maskStatedNames';

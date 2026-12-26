@@ -1,13 +1,13 @@
 import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 import {
     createGroundingAdmissionStrategyRegistry,
     type GroundingAdmissionResult,
     type GroundingAdmissionStrategyDefinition,
 } from './createGroundingAdmissionStrategyRegistry';
-import { escapeRegExp } from './escapeRegExp';
 import { getAddClipPromptEvidence } from './getAddClipPromptEvidence';
 import { getMoveBeatAssertions } from './getMoveBeatAssertions';
 import { getTargetPromptScope } from './getTargetPromptScope';

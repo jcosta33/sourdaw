@@ -1,6 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
-import { escapeRegExp } from './escapeRegExp';
 import { normalizePromptText } from './normalizePromptText';
 
 export function getGlueClipPairTargetPattern(assertedClipIds: unknown, context: ProjectContext): string | null {

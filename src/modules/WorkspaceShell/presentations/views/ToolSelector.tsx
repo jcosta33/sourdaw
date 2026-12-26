@@ -153,7 +153,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                                 aria-pressed={rippleEditing}
                                 aria-label="Toggle ripple editing"
                             >
-                                <span className="text-[10px] font-bold">R</span>
+                                <span className="font-bold">R</span>
                             </Button>
                         </TooltipTrigger>
                         <TooltipContent>Ripple Editing (auto-shift clips on delete)</TooltipContent>

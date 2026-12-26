@@ -247,7 +247,7 @@ function layOutClip(
 }
 
 function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
-    const { ctx, palette, ink, covers, top, muted, selected } = drawn;
+    const { ctx, palette, ink, covers, top, selected } = drawn;
     ctx.globalAlpha = generatingBodyAlpha(now);
     ctx.fillStyle = ink.mark.css;
     traceClipBody(drawn, top);
@@ -263,11 +263,10 @@ function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
     drawDashes(drawn, ink.mark.css, [GENERATING_DASH_CSS_PX, GENERATING_DASH_CSS_PX]);
     ctx.lineDashOffset = 0;
 
-    // The name ink carries the muted fade itself.
-    const nameInk = palette.clipNameInk(muted).css;
+    // Never faded, on a muted clip either: a faded name cannot be read across the pulse.
     const layout = nameLayout(drawn);
     const label = fitClipName(ctx, 'Generating...', layout, GENERATING_LABEL_FONT);
-    drawClipName(ctx, label, layout, nameInk);
+    drawClipName(ctx, label, layout, palette.clipName.css);
     if (selected) {
         drawSelectionMark(drawn);
         ctx.globalAlpha = 1;

@@ -136,7 +136,7 @@ export const DawPluginChip = ({
         <button
             type={type}
             aria-pressed={props.role === 'radio' ? undefined : active}
-            style={{ fontSize: SIZE_FONT_SIZES[size], ...style }}
+            style={{ fontSize: SIZE_FONT_SIZES[size], fontWeight: 'var(--weight-small)', ...style }}
             className={cn(
                 oneOfSeveral ? '' : 'daw-lamp',
                 'inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',

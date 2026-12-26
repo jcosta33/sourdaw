@@ -171,8 +171,17 @@ describe('TimelineClipNavigator', () => {
         expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
         expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveAttribute('aria-selected', 'false');
         expect(within(listbox).getByText(/Fill/)).not.toHaveClass('text-lit');
+        expect(within(listbox).getByRole('option', { name: /Fill/ })).not.toHaveClass(
+            'shadow-[inset_2px_0_0_var(--color-lit)]'
+        );
 
         fireEvent.keyDown(listbox, { key: ' ' });
+        // The leading line stays on a row whose ground the cursor has painted.
+        expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveClass(
+            'bg-lit/15',
+            'daw-forced-on',
+            'shadow-[inset_2px_0_0_var(--color-lit)]'
+        );
         expect(clipSelectionStore.value?.selectedClipIds).toEqual(['fill']);
         expect(within(listbox).getByRole('option', { name: /Fill/ })).toHaveAttribute('aria-selected', 'true');
         // Selection is visible on its own, beside the tinted ground of the active row.

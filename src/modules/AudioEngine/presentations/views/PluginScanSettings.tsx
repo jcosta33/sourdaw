@@ -137,13 +137,13 @@ export const PluginScanSettings = (): ReactElement | null => {
                         {state.scanPaths.map((path) => (
                             <Row gap={1.5} className="group" key={path}>
                                 <FolderOpen className="size-3 text-muted-foreground shrink-0" aria-hidden="true" />
-                                <span className="flex-1 text-[10px] text-foreground truncate font-mono" title={path}>
+                                <span className="flex-1 text-[10px] text-foreground truncate font-code" title={path}>
                                     {path}
                                 </span>
                                 <Button
                                     variant="ghost"
                                     size="icon-xs"
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity"
+                                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                                     onClick={() => {
                                         removeScanPath(path);
                                     }}
@@ -168,7 +168,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                                             aria-hidden="true"
                                         />
                                         <span
-                                            className="flex-1 text-[10px] text-foreground truncate font-mono"
+                                            className="flex-1 text-[10px] text-foreground truncate font-code"
                                             title={folder.path}
                                         >
                                             {folder.path}
@@ -306,7 +306,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                         {state.quarantined.map((entry) => (
                             <span
                                 key={entry.path}
-                                className="text-[10px] text-muted-foreground truncate font-mono"
+                                className="text-[10px] text-muted-foreground truncate font-code"
                                 title={entry.reason}
                             >
                                 {entry.path}

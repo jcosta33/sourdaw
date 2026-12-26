@@ -7,6 +7,8 @@ import { describe, it, expect } from 'vitest';
 import { parseStylesheet, type StylesheetRule } from '../../../styles/testing/mainStylesheetRules';
 import { DawCompactSelect } from '../DawCompactSelect';
 
+const WEIGHT_CLASS = /(?:^|\s)(?:font-(?:normal|medium|semibold|bold|\[\d)|\[font-weight:)/u;
+
 const chevronUtilityBody = (): string => {
     const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
     return /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
@@ -32,7 +34,7 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
     });
 
-    it('draws the panel size 28px high with its own chevron and lighter text, the text only on that size', () => {
+    it('draws the panel size 28px high with its own chevron and line height, weighted by its size alone', () => {
         render(
             <>
                 <DawCompactSelect size="panel" aria-label="Panel">
@@ -51,11 +53,11 @@ describe('DawCompactSelect', () => {
             'pr-[24px]',
             '[--select-chevron-inset:10px]',
             'text-xs',
-            'font-normal',
             'leading-[1.3]'
         );
+        expect(screen.getByRole('combobox', { name: 'Panel' }).className).not.toMatch(WEIGHT_CLASS);
         expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('leading-[1.3]');
-        expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('font-normal');
+        expect(screen.getByRole('combobox', { name: 'Small' }).className).not.toMatch(WEIGHT_CLASS);
     });
 
     it('draws the chevron from a theme token, and hands forced colours back to the system arrow', () => {

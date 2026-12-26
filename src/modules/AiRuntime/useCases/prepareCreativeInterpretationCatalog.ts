@@ -21,7 +21,7 @@ import {
     scanPromptQuotedText,
 } from '../transformers/promptParser/promptQuotedText';
 
-import { CREATED_OBJECT_NOUN } from './agentReference/batchLocalBindingProducers';
+import { CREATED_OBJECT_NOUN } from './agentReference/createdObjectNouns';
 import { findNamedRoleFamilies } from './agentReference/findNamedRoleFamilies';
 import { getBestAgentReferenceNameRanges } from './agentReference/getBestAgentReferenceNameRanges';
 import { getExplicitClipProtection } from './agentReference/getExplicitlyProtectedClips';
@@ -30,10 +30,10 @@ import { namesWholeProject } from './agentReference/namesWholeProject';
 import { normalizeAgentReferenceText } from './agentReference/normalizeAgentReferenceText';
 import { readExplicitProtections } from './agentReference/readExplicitProtections';
 import { protectionSlots, type Range, type Slot } from './agentReference/readProtectionSlots';
-import { resolveWorkflowTrackIds } from './agentReference/resolveWorkflowTrackIds';
 import { findPlannableTrackExclusion } from './findPlannableTrackExclusion';
 import { maskTrackReferences } from './maskTrackReferences';
 import { readBriefProtectedTrackIds } from './readBriefProtectedTrackIds';
+import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 
 /**
  * Provisional ceilings on what one admitted creation slot may produce. They sit below the

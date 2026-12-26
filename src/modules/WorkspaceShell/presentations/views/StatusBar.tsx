@@ -203,20 +203,20 @@ export const StatusBar = (): ReactElement => {
     const renderAiModelValue = (): ReactElement => {
         if (llmStatus.state === 'generating') {
             return (
-                <span className="animate-pulse font-mono text-[10px] text-[var(--color-accent-lavender)]">active</span>
+                <span className="animate-pulse font-mono text-[11px] text-[var(--color-accent-lavender)]">active</span>
             );
         }
         if (llmStatus.state === 'loading') {
             return (
-                <span className="font-mono text-[10px] text-[var(--color-state-warning)]">
+                <span className="font-mono text-[11px] text-[var(--color-state-warning)]">
                     {Math.round(llmStatus.progress * 100)}%
                 </span>
             );
         }
         if (llmStatus.state === 'ready') {
-            return <span className="font-mono text-[10px] text-[var(--color-state-success)]/70">ready</span>;
+            return <span className="font-mono text-[11px] text-[var(--color-state-success)]">ready</span>;
         }
-        return <span className="font-mono text-[10px] text-muted-foreground/50">idle</span>;
+        return <span className="font-mono text-[11px] text-muted-foreground">idle</span>;
     };
 
     const renderMeterMetrics = (): ReactElement => (
@@ -232,7 +232,7 @@ export const StatusBar = (): ReactElement => {
                     <DawMeterBar className="w-10" fillClassName="bg-[var(--color-state-success)]" fillRef={cpuBarRef} />
                 }
                 value={
-                    <span ref={cpuTextRef} className="w-7 text-right font-mono text-[10px] text-muted-foreground">
+                    <span ref={cpuTextRef} className="w-7 text-right font-mono text-[11px] text-muted-foreground">
                         0%
                     </span>
                 }
@@ -259,7 +259,7 @@ export const StatusBar = (): ReactElement => {
                 <DawMetricCluster
                     label="AI Render"
                     value={
-                        <span className="animate-pulse font-mono text-[10px] text-[var(--color-accent-cyan)]">
+                        <span className="animate-pulse font-mono text-[11px] text-[var(--color-accent-cyan)]">
                             {String(activeRenderCount)} active
                         </span>
                     }
@@ -272,7 +272,7 @@ export const StatusBar = (): ReactElement => {
                 value={
                     <span
                         ref={masterLevelTextRef}
-                        className="w-[9ch] text-right font-mono text-[10px] text-muted-foreground"
+                        className="w-[9ch] text-right font-mono text-[11px] text-muted-foreground"
                     >
                         {/* Before the first meter tick, no output level has been measured. */}
                         n/a

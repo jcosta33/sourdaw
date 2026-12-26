@@ -1,4 +1,4 @@
-import { escapeRegExp } from './escapeRegExp';
+import { escapeRegExp } from '../../../transformers/escapeRegExp';
 
 /** One decibel figure after its `by` connector: "by 1.5 dB". */
 const FIGURE = String.raw`by\s+\+?(?:\d+(?:\.\d+)?|\.\d+)\s*d\s?b`;

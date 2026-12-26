@@ -2,6 +2,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type WorkflowCapabilityId } from '../../models/WorkflowCapability';
+import { withBatchBriefRoles } from '../withBatchBriefRoles';
 
 import { getArticulationTransferPromptScope } from './getArticulationTransferPromptScope';
 import { getBackingVocalPlatePromptScope } from './getBackingVocalPlatePromptScope';
@@ -18,7 +19,6 @@ import { getSharedVocalFxBusesPromptScope } from './getSharedVocalFxBusesPromptS
 import { getSidechainRoutingPromptScope } from './getSidechainRoutingPromptScope';
 import { getSyncopatedArpeggioPromptScope } from './getSyncopatedArpeggioPromptScope';
 import { readExplicitProtections } from './readExplicitProtections';
-import { withBatchBriefRoles } from './withBatchBriefRoles';
 
 export type ApplicationProtectedObject = { id: string; name: string };
 

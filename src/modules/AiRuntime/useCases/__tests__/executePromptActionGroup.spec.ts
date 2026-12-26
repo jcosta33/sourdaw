@@ -14,7 +14,6 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { readAgentRunState } from '../../stores/agentRunStore';
-import * as stemImportConfirmation from '../agentReference/createStemImportConfirmationResourceLease';
 import {
     AGENT_RUN_COMPLETION_PERSISTENCE_WARNING,
     AGENT_RUN_FAILURE_PERSISTENCE_WARNING,
@@ -26,6 +25,7 @@ import { compilePendingActionCommandEnvelopes } from '../compilePendingActionCom
 import { executePromptActionGroup } from '../executePromptActionGroup';
 import { getExactAgentActionHash } from '../getExactAgentActionHash';
 import * as receiptSaga from '../recordAgentRunReceiptSaga';
+import * as stemImportConfirmation from '../stemImport/createStemImportConfirmationResourceLease';
 
 const mocks = vi.hoisted(() => ({
     projectRevision: { value: 'revision-2' },
@@ -104,7 +104,7 @@ vi.mock('../notifyAiChange', () => ({ notifyAiChange: mocks.notifyAiChange }));
 vi.mock('../issueAgentCommandApprovalBinding', () => ({
     issueAgentCommandApprovalBinding: mocks.issueApprovalBinding,
 }));
-vi.mock('../agentReference/registerPreparedStemImportResources', () => ({
+vi.mock('../stemImport/registerPreparedStemImportResources', () => ({
     preparedStemImportResources: {
         protect: mocks.protectPreparedStemImportResources,
         retainForRecovery: mocks.retainPreparedStemImportResources,

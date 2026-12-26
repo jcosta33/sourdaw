@@ -61,9 +61,9 @@ const buttonVariants = cva(
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
                 /** A device panel's key. */
-                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
+                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs leading-[1.3]',
                 /** A device panel's key where the row is tight. */
-                'panel-sm': 'h-6 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
+                'panel-sm': 'h-6 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs leading-[1.3]',
                 /** One choice in a `panel` size `DawKeySlot`; the `segment` look sets its label and corner. */
                 'panel-segment': 'h-6 px-2.5',
                 icon: 'size-8 rounded-sm',
@@ -117,7 +117,7 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
     state !== undefined && state !== false && state !== 'false';
 
 /** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
-const SEGMENT_LABEL = 'text-xs font-[450] rounded-md';
+const SEGMENT_LABEL = 'text-xs rounded-md';
 
 /** A device panel's segment lies flat: a quiet fill says it is chosen, and holding it down presses nothing in. */
 const PANEL_SEGMENT_CLASS_NAMES = {

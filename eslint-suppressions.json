@@ -98,11 +98,6 @@
       "count": 4
     }
   },
-  "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveWorkflowTrackIds.spec.ts": {
-    "@eslint-react/naming-convention-context-name": {
-      "count": 1
-    }
-  },
   "src/modules/AiRuntime/useCases/executePromptActionGroup.ts": {
     "no-void": {
       "count": 1

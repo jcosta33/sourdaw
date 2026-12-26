@@ -231,15 +231,16 @@ describe('prepareStemImport budget admission', () => {
                 },
                 reopenDurableStagedAsset: async (leaseId: string, expectedHash: string) => {
                     const stored = durable.get(leaseId);
-                    return stored?.hash === expectedHash
-                        ? {
-                              status: 'opened' as const,
-                              leaseId,
-                              hash: stored.hash,
-                              blob: stored.file,
-                              name: stored.name,
-                          }
-                        : { status: 'failed' as const, reason: 'unknown-lease' as const };
+                    if (stored?.hash === expectedHash) {
+                        return {
+                            status: 'opened' as const,
+                            leaseId,
+                            hash: stored.hash,
+                            blob: stored.file,
+                            name: stored.name,
+                        };
+                    }
+                    return { status: 'failed' as const, reason: 'unknown-lease' as const };
                 },
                 prepareDurableCleanupRecovery: async () => ({ status: 'prepared' as const }),
                 completeDurableCleanupRecovery: async () => ({ status: 'completed' as const }),

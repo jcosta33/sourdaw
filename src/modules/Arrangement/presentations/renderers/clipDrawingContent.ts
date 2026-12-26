@@ -23,6 +23,7 @@ import {
     INLINE_BACKDROP_ALPHA,
     CONTENT_SHARE_BEHIND_TAKE_NAME,
     NAME_VEIL_FADE_CSS_PX,
+    noteEdgeInk,
     noteEdgePixels,
     PITCH_LINE_CSS_PX,
     waveformGeometry,
@@ -165,10 +166,11 @@ function drawPreviewShapes(drawn: DrawnCanvasClip, frame: InlineMidiFrame, pitch
 
 /** The inline editor keeps the clip's whole time span: a note in the last pixel stays in reach. */
 function drawInlineNotes(drawn: DrawnCanvasClip, frame: InlineMidiFrame, pitches: MidiPitchWindow): void {
-    const { ctx, clip, model, ink, dpr } = drawn;
+    const { ctx, clip, model, ink, palette, muted, dpr } = drawn;
     const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
     const devicePixel = 1 / dpr;
     const edge = noteEdgePixels(dpr) / dpr;
+    const edgeInk = noteEdgeInk(muted, ink.edge, palette.lane);
 
     forEachMidiNoteRect(clip, frame, pitches, { inline: true, visibleBeats }, (_note, { x, y, width, height }) => {
         const noteWidth = Math.max(width, devicePixel);
@@ -179,7 +181,7 @@ function drawInlineNotes(drawn: DrawnCanvasClip, frame: InlineMidiFrame, pitches
         ctx.fill();
         // An edge on the left keeps two touching notes of one pitch apart.
         if (noteWidth > edge * 2) {
-            ctx.fillStyle = ink.edge.css;
+            ctx.fillStyle = edgeInk.css;
             ctx.fillRect(x, y, edge, noteHeight);
         }
     });
