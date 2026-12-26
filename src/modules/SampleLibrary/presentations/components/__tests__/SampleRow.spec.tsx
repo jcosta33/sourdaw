@@ -274,13 +274,8 @@ describe('SampleRow — overlay and decode-warning contracts', () => {
     });
 });
 
-describe('SampleRow — key column fits the default sidebar', () => {
-    // Default sidebar (224px) minus aside border and paddings leaves a 199px
-    // listbox with overlay scrollbars; the key must show there. Raising the
-    // threshold above that width fails this case.
-    const DEFAULT_LISTBOX_WIDTH_PX = 199;
-
-    it('shows the key at or below the default listbox width', () => {
+describe('SampleRow — tempo and key show in the narrowest sidebar', () => {
+    it('shows the key without a container-width threshold', () => {
         render(
             <SampleRow
                 sample={createSample({ analysis: { key: makeMusicalKey('A', 'minor') } })}
@@ -289,8 +284,6 @@ describe('SampleRow — key column fits the default sidebar', () => {
             />
         );
         const keyClasses = screen.getByText('Am').className.split(/\s+/);
-        const threshold = keyClasses.map((c) => /^@\[([\d.]+)rem\]:/.exec(c)?.[1]).find((v) => v !== undefined);
-        expect(threshold).toBeDefined();
-        expect(Number(threshold) * 16).toBeLessThanOrEqual(DEFAULT_LISTBOX_WIDTH_PX);
+        expect(keyClasses.filter((c) => c === 'hidden' || c.startsWith('@['))).toEqual([]);
     });
 });

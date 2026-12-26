@@ -162,7 +162,7 @@ function LibraryBackControl({
             type="button"
             aria-label={ariaLabel}
             title={title}
-            className="flex min-w-0 max-w-full items-center gap-1 text-[12px] text-muted-foreground/60 hover:text-foreground transition-colors"
+            className="flex min-w-0 max-w-full items-center gap-1 text-[12px] text-foreground transition-colors"
             onClick={onClick}
         >
             <ChevronLeft className="size-3 shrink-0" aria-hidden="true" />
@@ -230,7 +230,7 @@ export function LibrarySamplesHeader({ fileCount }: { fileCount: number }): Reac
     return (
         <Row justify="between" className="px-1 pt-1.5 pb-0.5">
             <span className="text-[11px] text-muted-foreground">Samples</span>
-            <span className="text-[11px] text-text-tertiary">{fileCount}</span>
+            <span className="font-sans tabular-nums text-[11px] text-text-tertiary">{fileCount}</span>
         </Row>
     );
 }
@@ -259,8 +259,8 @@ export function LibraryFoldersList({
                     >
                         <Folder className={`size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`} aria-hidden="true" />
                         <span className="min-w-0 flex-1 truncate text-xs text-foreground">{name}</span>
-                        <span className="shrink-0 text-[11px] text-text-tertiary">{count}</span>
-                        <ChevronRight className="size-3 shrink-0 text-muted-foreground/20 group-hover:text-muted-foreground/60 transition-colors" />
+                        <span className="shrink-0 font-sans tabular-nums text-[11px] text-text-tertiary">{count}</span>
+                        <ChevronRight className="size-3 shrink-0 text-text-tertiary group-hover:text-foreground transition-colors" />
                     </Button>
                 );
             })}

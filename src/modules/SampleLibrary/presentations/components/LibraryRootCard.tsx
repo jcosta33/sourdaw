@@ -38,7 +38,7 @@ type RootStatus = {
     isOffline: boolean;
 };
 
-function describeNameClass(isActive: boolean, isOffline: boolean): string {
+function describeNameClass({ isActive, isOffline }: { isActive: boolean; isOffline: boolean }): string {
     if (isActive) {
         return 'text-choice';
     }
@@ -70,7 +70,7 @@ export const LibraryRootCard = ({
     onRequestPermission,
 }: LibraryRootCardProps): ReactElement => {
     const { statusText, isOffline } = describeRootStatus(root);
-    const nameClass = describeNameClass(isActive, isOffline);
+    const nameClass = describeNameClass({ isActive, isOffline });
 
     // Disconnecting deletes the folder's favorites, tags and analysis; the files on disk stay.
     const handleDisconnect = (): void => {

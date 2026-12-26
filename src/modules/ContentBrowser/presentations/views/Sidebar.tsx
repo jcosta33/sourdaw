@@ -74,11 +74,38 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
+type LibrarySubTab = 'mine' | 'find' | 'folders';
+
+/**
+ * The empty library state and the Imported list fill the panel's height: the list scrolls in its own
+ * region and the drop hint sits at the bottom. The scroll viewport's inner wrapper has no definite
+ * height, so those cases render outside it.
+ */
+function libraryPanelFillsHeight({
+    activeTab,
+    routeId,
+    libSubTab,
+    rootCount,
+}: {
+    activeTab: string;
+    routeId: string;
+    libSubTab: LibrarySubTab;
+    rootCount: number;
+}): boolean {
+    if (activeTab !== 'library' || routeId !== 'library') {
+        return false;
+    }
+    if (libSubTab === 'mine') {
+        return true;
+    }
+    return libSubTab === 'folders' && rootCount === 0;
+}
+
 const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
-    const [libSubTab, setLibSubTab] = useState<'mine' | 'find' | 'folders'>('folders');
+    const [libSubTab, setLibSubTab] = useState<LibrarySubTab>('folders');
     const [navStacks, setNavStacks] = useState<Record<string, SidebarRoute[]>>({
         library: [{ id: 'library', title: 'Library' }],
         instruments: [{ id: 'instruments', title: 'Instruments' }],
@@ -92,10 +119,10 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     const currentRoute = currentStack[currentStack.length - 1] as SidebarRoute;
 
     const pushRoute = (route: SidebarRoute) => {
-        setNavStacks((prev) => ({
-            ...prev,
-            [activeTab]: [...(prev[activeTab] ?? []), route],
-        }));
+        setNavStacks((prev) => {
+            const stack = prev[activeTab] ?? [];
+            return { ...prev, [activeTab]: [...stack, route] };
+        });
     };
 
     const popRoute = () => {
@@ -190,10 +217,13 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         (param) => !searchQuery.trim() || param.name.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
-    const selectedTrack = selectedTrackId ? (tracks.find((time) => time.id === selectedTrackId) ?? null) : null;
-    // With no folders connected the empty state must fill the panel's height. The scroll
-    // viewport's inner wrapper has no definite height, so that case renders outside it.
-    const libraryFillsPanel = isLibraryFolders && currentRoute.id === 'library' && libraryState.roots.length === 0;
+    const selectedTrack = tracks.find((track) => track.id === selectedTrackId) ?? null;
+    const libraryFillsPanel = libraryPanelFillsHeight({
+        activeTab,
+        routeId: currentRoute.id,
+        libSubTab,
+        rootCount: libraryState.roots.length,
+    });
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
@@ -204,7 +234,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         }
         if (libSubTab === 'mine') {
             return (
-                <div className="flex h-full min-h-0 flex-col px-2">
+                <div className="flex min-h-0 flex-1 flex-col px-2">
                     <input
                         ref={fileInputRef}
                         type="file"
@@ -257,15 +287,8 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         );
     };
 
-    const browserPanel = (
-        <div
-            role="tabpanel"
-            id={browserPanelId}
-            aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-            className={libraryFillsPanel ? 'flex min-h-0 flex-1 flex-col' : 'h-full pr-1.5'}
-        >
-            {renderLibraryTab()}
-
+    const renderTabBody = (): ReactElement => (
+        <>
             {currentRoute.id.startsWith('instruments') ? (
                 <InstrumentsTab
                     selectedTrackId={selectedTrackId}
@@ -296,6 +319,18 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
 
             {activeTab === 'macros' ? <MacrosPanel /> : null}
             {activeTab === 'project' ? <ProjectTab /> : null}
+        </>
+    );
+
+    const browserPanel = (
+        <div
+            role="tabpanel"
+            id={browserPanelId}
+            aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
+            className={libraryFillsPanel ? 'flex min-h-0 flex-1 flex-col' : 'h-full pr-1.5'}
+        >
+            {renderLibraryTab()}
+            {renderTabBody()}
         </div>
     );
 
