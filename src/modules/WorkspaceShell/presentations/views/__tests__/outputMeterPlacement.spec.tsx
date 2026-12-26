@@ -135,14 +135,14 @@ describe('master output meter', () => {
         expect(meter.ticks.size).toBe(0);
     });
 
-    it('mounts one meter, in the status bar at 1319 and in the transport bar at 1320', () => {
-        setWindowWidth(1319);
+    it('mounts one meter, in the status bar at 1295 and in the transport bar at 1296', () => {
+        setWindowWidth(1295);
         render(<Both />);
         expect(screen.getByTestId('status-level')).toBeInTheDocument();
         expect(screen.queryByRole('group', { name: 'Output peak level' })).not.toBeInTheDocument();
         expect(meter.ticks.size).toBe(1);
 
-        setWindowWidth(1320);
+        setWindowWidth(1296);
 
         expect(screen.queryByTestId('status-level')).not.toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Output peak level' })).toBeInTheDocument();

@@ -1,19 +1,15 @@
-import { type ReactElement, useEffect, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, useState } from 'react';
 
-import { Radio, Scissors, SlidersHorizontal } from 'lucide-react';
+import { Check } from 'lucide-react';
 
-import { DawTransportCluster } from '#/components/daw/DawTransportCluster';
-import { LatchButton } from '#/components/daw/LatchButton';
-import { Row } from '#/components/layout';
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { DawMenuButton } from '#/components/daw/DawMenuParts';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { transportStore } from '#/modules/Transport/stores';
-import { defaultTransportState } from '#/modules/Transport/useCases';
-import { cn } from '#/utils/Styles/cn';
+import { readBeatAtBarBeat, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, formatBarBeatTick } from '#/modules/Transport/useCases';
 
 import { punchRecordingStore, type PunchRecordingState } from '../../stores/punchRecordingStore';
 import { definePunchRegion } from '../../useCases/punchRecording/definePunchRegion';
@@ -29,86 +25,129 @@ const emptyPunchState: PunchRecordingState = {
     enabled: false,
 };
 
-type NumberFieldProps = {
-    label: string;
-    value: number;
-    min?: number;
-    step?: number;
-    onCommit: (value: number) => void | Promise<number | undefined>;
-    tooltip: string;
-    ariaLabel: string;
-    testId?: string;
+const BAR_BEAT_PATTERN = /^\s*(\d+)\.(\d+)(?:\.(\d+))?\s*$/u;
+
+/** The beat a typed `bar.beat` or `bar.beat.tick` names, or `null` for text that names none. */
+const readTypedPosition = (text: string): number | null => {
+    const match = BAR_BEAT_PATTERN.exec(text);
+    if (match === null) {
+        return null;
+    }
+    return readBeatAtBarBeat({ bar: Number(match[1]), beat: Number(match[2]), tick: Number(match[3] ?? 0) });
 };
 
-const NumberField = ({
-    label,
-    value,
-    min = 0,
-    step = 1,
-    onCommit,
-    tooltip,
-    ariaLabel,
-    testId,
-}: NumberFieldProps): ReactElement => {
-    const [draft, setDraft] = useState<string>(String(value));
+type DraftFieldProps = {
+    label: string;
+    ariaLabel: string;
+    testId: string;
+    type: 'text' | 'number';
+    title?: string;
+    /** The stored value as the field shows it; only text that differs from it is an edit. */
+    shown: string;
+    onEdit: (text: string) => void;
+};
 
-    useEffect(() => {
-        setDraft(String(value));
-    }, [value]);
+const DraftField = ({ label, ariaLabel, testId, type, title, shown, onEdit }: DraftFieldProps): ReactElement => {
+    const [draft, setDraft] = useState<string | null>(null);
+    const pending = draft !== null && draft !== shown;
 
-    const syncCommittedDraft = async (pending: Promise<number | undefined>): Promise<void> => {
-        const committed = await pending;
-        if (committed !== undefined) {
-            setDraft(String(committed));
+    const commit = (): void => {
+        setDraft(null);
+        if (pending) {
+            onEdit(draft);
         }
     };
 
-    const commit = (): void => {
-        const parsed = Number.parseFloat(draft);
-        const next = Number.isFinite(parsed) ? Math.max(min, parsed) : min;
-        setDraft(String(next));
-        const result = onCommit(next);
-        if (result && typeof result.then === 'function') {
-            void syncCommittedDraft(result);
+    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
+        if (event.key === 'Enter') {
+            commit();
+        }
+        if (event.key === 'Escape') {
+            setDraft(null);
         }
     };
 
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Row as="label" gap={1} className="text-[9px] uppercase tracking-wider text-muted-foreground">
-                    <span>{label}</span>
-                    <Input
-                        type="number"
-                        min={min}
-                        step={step}
-                        value={draft}
-                        onChange={(event) => setDraft(event.target.value)}
-                        onBlur={commit}
-                        onKeyDown={(event) => {
-                            if (event.nativeEvent.isComposing) {
-                                return;
-                            }
-                            if (event.key === 'Enter') {
-                                commit();
-                            }
-                        }}
-                        className="h-6 w-12 px-1 text-[10px]"
-                        aria-label={ariaLabel}
-                        data-testid={testId}
-                    />
-                </Row>
-            </TooltipTrigger>
-            <TooltipContent>{tooltip}</TooltipContent>
-        </Tooltip>
+        <label className="grid min-w-0 flex-1 gap-1">
+            <span className="text-[11px] leading-[14px] text-text-tertiary">{label}</span>
+            <DawCompactInput
+                size="micro"
+                type={type}
+                min={type === 'number' ? 0 : undefined}
+                title={title}
+                value={draft ?? shown}
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={commit}
+                onKeyDown={handleKeyDown}
+                // The surrounding popover leaves this Escape to the field.
+                data-pending-edit={pending ? '' : undefined}
+                className="px-1.5 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                aria-label={ariaLabel}
+                data-testid={testId}
+            />
+        </label>
     );
 };
 
-type PunchRecordingControlsProps = {
-    compact?: boolean;
+/** An edited roll length in beats; text that is no number writes nothing. */
+const writeRollBeats = (text: string, write: (beats: number) => void): void => {
+    const beats = Number.parseFloat(text);
+    if (Number.isFinite(beats)) {
+        write(Math.max(0, beats));
+    }
 };
 
-export const PunchRecordingControls = ({ compact = false }: PunchRecordingControlsProps): ReactElement => {
+const PunchPositionFields = (): ReactElement => {
+    const transport = useStore(transportStore, defaultTransportState);
+    const meterMap = useStore(timeSignatureMapStore, { changes: [] });
+
+    const showPosition = (beat: number): string =>
+        formatBarBeatTick({
+            beat,
+            changes: meterMap.changes,
+            defaultNumerator: transport.timeSignatureNumerator,
+            defaultDenominator: transport.timeSignatureDenominator,
+        });
+
+    const writePosition = (type: 'setPunchIn' | 'setPunchOut', text: string): void => {
+        const beat = readTypedPosition(text);
+        if (beat !== null) {
+            void executeUserAppAction({ type, payload: { beat } });
+        }
+    };
+
+    const punchIn = showPosition(transport.punchInBeat);
+    const punchOut = showPosition(transport.punchOutBeat);
+
+    // Each title carries the whole value, since a field may clip a position with ticks.
+    return (
+        <>
+            <DraftField
+                label="In"
+                ariaLabel="Punch-in position in bars and beats"
+                testId="punch-in-beat"
+                type="text"
+                title={punchIn}
+                shown={punchIn}
+                onEdit={(text) => writePosition('setPunchIn', text)}
+            />
+            <DraftField
+                label="Out"
+                ariaLabel="Punch-out position in bars and beats"
+                testId="punch-out-beat"
+                type="text"
+                title={punchOut}
+                shown={punchOut}
+                onEdit={(text) => writePosition('setPunchOut', text)}
+            />
+        </>
+    );
+};
+
+export const PunchRecordingControls = (): ReactElement => {
     const punch = useStore(punchRecordingStore, emptyPunchState);
     const transport = useStore(transportStore, defaultTransportState);
 
@@ -121,132 +160,53 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
         definePunchRegion(activeCapture.id, transport.punchInBeat, transport.punchOutBeat);
     };
 
-    const commitPunchIn = async (beat: number): Promise<number | undefined> => {
-        await executeUserAppAction({ type: 'setPunchIn', payload: { beat } });
-        return transportStore.value?.punchInBeat;
-    };
-
-    const commitPunchOut = async (beat: number): Promise<number | undefined> => {
-        await executeUserAppAction({ type: 'setPunchOut', payload: { beat } });
-        return transportStore.value?.punchOutBeat;
-    };
-
-    const punchFields = (
-        <>
-            <NumberField
-                label="In"
-                value={transport.punchInBeat}
-                step={0.25}
-                onCommit={commitPunchIn}
-                tooltip="Punch-in beat"
-                ariaLabel="Punch-in beat"
-                testId="punch-in-beat"
-            />
-            <NumberField
-                label="Out"
-                value={transport.punchOutBeat}
-                step={0.25}
-                onCommit={commitPunchOut}
-                tooltip="Punch-out beat"
-                ariaLabel="Punch-out beat"
-                testId="punch-out-beat"
-            />
-            <NumberField
-                label="Pre"
-                value={punch.defaultPreRoll}
-                step={1}
-                onCommit={setPreRoll}
-                tooltip="Pre-roll beats captured before punch-in"
-                ariaLabel="Pre-roll in beats"
-                testId="punch-pre-roll"
-            />
-            <NumberField
-                label="Post"
-                value={punch.defaultPostRoll}
-                step={1}
-                onCommit={setPostRoll}
-                tooltip="Post-roll beats captured after punch-out"
-                ariaLabel="Post-roll in beats"
-                testId="punch-post-roll"
-            />
-        </>
-    );
-    const markControl = (
-        <Tooltip>
-            <TooltipTrigger asChild>
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    className={cn(
-                        'inline-flex h-6 items-center gap-1 rounded-sm border border-border-soft px-1.5 text-[10px] uppercase tracking-wider text-text-secondary transition-colors',
-                        compact ? 'w-full justify-center' : '',
-                        activeCapture
-                            ? 'bg-[var(--color-state-record)]/15 text-[var(--color-state-record)] hover:bg-[var(--color-state-record)]/25'
-                            : 'opacity-60'
-                    )}
-                    aria-label="Mark punch region from current capture"
-                    disabled={!activeCapture}
-                    onClick={onDefineRegion}
-                >
-                    <Scissors className="size-3" aria-hidden="true" />
-                    <span>Mark</span>
-                </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-                {activeCapture
-                    ? 'Carve a punch region from the active background capture'
-                    : 'Start playback with background capture enabled to mark a region'}
-            </TooltipContent>
-        </Tooltip>
-    );
-
     return (
-        <DawTransportCluster tone="well" role="group" aria-label="Punch recording controls">
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <LatchButton
-                        active={punch.enabled}
-                        variant="record"
-                        size="icon-sm"
-                        aria-label={punch.enabled ? 'Disable background capture' : 'Enable background capture'}
-                        aria-pressed={punch.enabled}
-                        onClick={togglePunchRecording}
-                    >
-                        <Radio className="size-3" aria-hidden="true" />
-                    </LatchButton>
-                </TooltipTrigger>
-                <TooltipContent>{punch.enabled ? 'Background capture on' : 'Background capture off'}</TooltipContent>
-            </Tooltip>
-
-            {compact ? (
-                <Popover>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <PopoverTrigger asChild>
-                                <Button variant="ghost" size="icon-sm" aria-label="Punch recording settings">
-                                    <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-                                </Button>
-                            </PopoverTrigger>
-                        </TooltipTrigger>
-                        <TooltipContent>Punch recording settings</TooltipContent>
-                    </Tooltip>
-                    <PopoverContent align="start" aria-label="Punch recording settings">
-                        <div className="space-y-2">
-                            <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
-                                Punch recording
-                            </p>
-                            <div className="grid grid-cols-2 gap-2">{punchFields}</div>
-                            {markControl}
-                        </div>
-                    </PopoverContent>
-                </Popover>
-            ) : (
-                <>
-                    {punchFields}
-                    {markControl}
-                </>
-            )}
-        </DawTransportCluster>
+        <div role="group" aria-label="Punch recording controls">
+            <DawMenuButton
+                aria-pressed={punch.enabled}
+                leadingContent={punch.enabled ? <Check className="size-3" aria-hidden="true" /> : null}
+                onClick={togglePunchRecording}
+            >
+                Background Capture
+            </DawMenuButton>
+            <div className="flex items-end gap-1.5 pt-0.5 pr-2 pb-1.5 pl-[26px]">
+                <PunchPositionFields />
+                <DraftField
+                    label="Pre"
+                    ariaLabel="Pre-roll in beats"
+                    testId="punch-pre-roll"
+                    type="number"
+                    title="Pre-roll beats captured before punch-in"
+                    shown={String(punch.defaultPreRoll)}
+                    onEdit={(text) => writeRollBeats(text, setPreRoll)}
+                />
+                <DraftField
+                    label="Post"
+                    ariaLabel="Post-roll in beats"
+                    testId="punch-post-roll"
+                    type="number"
+                    title="Post-roll beats captured after punch-out"
+                    shown={String(punch.defaultPostRoll)}
+                    onEdit={(text) => writeRollBeats(text, setPostRoll)}
+                />
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            size="bar"
+                            aria-label="Mark punch region from current capture"
+                            disabled={!activeCapture}
+                            onClick={onDefineRegion}
+                        >
+                            Mark
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        {activeCapture
+                            ? 'Carve a punch region from the active background capture'
+                            : 'Start playback with background capture enabled to mark a region'}
+                    </TooltipContent>
+                </Tooltip>
+            </div>
+        </div>
     );
 };

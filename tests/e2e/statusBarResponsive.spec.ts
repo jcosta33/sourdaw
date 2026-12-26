@@ -10,7 +10,7 @@ const CARD_LABELS = ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'O
 /** The footer widths under which a readout leaves the bar. The output level in dB never leaves the screen. */
 const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
 /** From this window width the output meter is in the transport bar and the footer has no output. */
-const TRANSPORT_METER_MIN_WIDTH = 1320;
+const TRANSPORT_METER_MIN_WIDTH = 1296;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
 const LINE_HEIGHT = 20;

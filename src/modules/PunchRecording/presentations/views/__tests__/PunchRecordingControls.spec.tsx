@@ -37,10 +37,12 @@ let punchState: PunchRecordingState;
 let transportState: TransportState;
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((_store: unknown, defaultValue: unknown) => {
-        // punchRecordingStore and transportStore are passed positionally; distinguish
-        // by the shape of the default value.
+        // The stores are passed positionally; distinguish them by the shape of the default value.
         if (defaultValue && typeof defaultValue === 'object' && 'captures' in defaultValue) {
             return punchState;
+        }
+        if (defaultValue && typeof defaultValue === 'object' && 'changes' in defaultValue) {
+            return defaultValue;
         }
         return transportState;
     }),
@@ -56,13 +58,12 @@ const capture = (overrides: Partial<BackgroundCapture> = {}): BackgroundCapture 
     ...overrides,
 });
 
-function renderUi(compact = false): void {
-    render(<PunchRecordingControls compact={compact} />);
+function renderUi(): void {
+    render(<PunchRecordingControls />);
 }
 
-function openSettings(): void {
-    fireEvent.click(screen.getByRole('button', { name: 'Punch recording settings' }));
-}
+const punchIn = (): HTMLElement => screen.getByLabelText('Punch-in position in bars and beats');
+const punchOut = (): HTMLElement => screen.getByLabelText('Punch-out position in bars and beats');
 
 describe('PunchRecordingControls', () => {
     beforeEach(() => {
@@ -77,76 +78,89 @@ describe('PunchRecordingControls', () => {
         vi.clearAllMocks();
     });
 
-    describe('background-capture latch', () => {
-        it('reflects the disabled state in aria-label and aria-pressed', () => {
+    describe('background-capture tick row', () => {
+        it('is named Background Capture and not pressed while capture is off', () => {
             renderUi();
-            const latch = screen.getByRole('button', { name: 'Enable background capture' });
-            expect(latch.getAttribute('aria-pressed')).toBe('false');
+            const row = screen.getByRole('button', { name: 'Background Capture' });
+            expect(row.getAttribute('aria-pressed')).toBe('false');
         });
 
-        it('reflects the enabled state in aria-label and aria-pressed', () => {
+        it('is named Background Capture and pressed while capture is on', () => {
             punchState.enabled = true;
             renderUi();
-            const latch = screen.getByRole('button', { name: 'Disable background capture' });
-            expect(latch.getAttribute('aria-pressed')).toBe('true');
+            const row = screen.getByRole('button', { name: 'Background Capture' });
+            expect(row.getAttribute('aria-pressed')).toBe('true');
         });
 
-        it('calls togglePunchRecording when the latch is clicked', () => {
+        it('calls togglePunchRecording when the row is clicked', () => {
             renderUi();
-            fireEvent.click(screen.getByRole('button', { name: 'Enable background capture' }));
+            fireEvent.click(screen.getByRole('button', { name: 'Background Capture' }));
             expect(togglePunchRecording).toHaveBeenCalledTimes(1);
         });
     });
 
-    describe('number fields', () => {
-        it('renders the In/Out/Pre/Post fields seeded from store values', () => {
+    describe('punch fields', () => {
+        it('shows In and Out as bars and beats, Pre and Post as beats', () => {
             renderUi();
-            expect(screen.getByLabelText('Punch-in beat')).toHaveValue(4);
-            expect(screen.getByLabelText('Punch-out beat')).toHaveValue(16);
+            expect(punchIn()).toHaveValue('2.1');
+            expect(punchOut()).toHaveValue('5.1');
             expect(screen.getByLabelText('Pre-roll in beats')).toHaveValue(4);
             expect(screen.getByLabelText('Post-roll in beats')).toHaveValue(2);
         });
 
         it('commits the In field to setPunchIn on blur', () => {
             renderUi();
-            const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '8.5' } });
-            fireEvent.blur(input);
-            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchIn', payload: { beat: 8.5 } });
+            fireEvent.change(punchIn(), { target: { value: '3.2' } });
+            fireEvent.blur(punchIn());
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'setPunchIn',
+                payload: { beat: 9 },
+            });
         });
 
         it('commits the Out field to setPunchOut on Enter', () => {
             renderUi();
-            const input = screen.getByLabelText('Punch-out beat') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '24' } });
-            fireEvent.keyDown(input, { key: 'Enter' });
-            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchOut', payload: { beat: 24 } });
+            fireEvent.change(punchOut(), { target: { value: '7.1' } });
+            fireEvent.keyDown(punchOut(), { key: 'Enter' });
+            fireEvent.blur(punchOut());
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'setPunchOut',
+                payload: { beat: 24 },
+            });
         });
 
-        it('clamps a below-min value to the min (0) on commit for the In field', () => {
-            renderUi();
-            const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: '-10' } });
-            fireEvent.blur(input);
-            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchIn', payload: { beat: 0 } });
-        });
+        it.each(['-10', 'abc', '0.1', '2', '2.5', '2.0', ''])(
+            'writes nothing for %o in the In field and shows the stored position again',
+            (text) => {
+                renderUi();
+                fireEvent.change(punchIn(), { target: { value: text } });
+                fireEvent.blur(punchIn());
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+                expect(punchIn()).toHaveValue('2.1');
+            }
+        );
 
-        it('falls back to the min when the value is non-numeric', () => {
+        it('clamps a below-zero Pre to 0 and writes nothing for an emptied Post', () => {
             renderUi();
-            const input = screen.getByLabelText('Punch-in beat') as HTMLInputElement;
-            fireEvent.change(input, { target: { value: 'abc' } });
-            fireEvent.blur(input);
-            expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'setPunchIn', payload: { beat: 0 } });
+            const pre = screen.getByLabelText('Pre-roll in beats');
+            fireEvent.change(pre, { target: { value: '-10' } });
+            fireEvent.blur(pre);
+            expect(setPreRoll).toHaveBeenCalledExactlyOnceWith(0);
+
+            const post = screen.getByLabelText('Post-roll in beats');
+            fireEvent.change(post, { target: { value: '' } });
+            fireEvent.blur(post);
+            expect(setPostRoll).not.toHaveBeenCalled();
         });
 
         it('commits the Pre field to setPreRoll and Post to setPostRoll', () => {
             renderUi();
-            const pre = screen.getByLabelText('Pre-roll in beats') as HTMLInputElement;
+            const pre = screen.getByLabelText('Pre-roll in beats');
             fireEvent.change(pre, { target: { value: '8' } });
             fireEvent.blur(pre);
             expect(setPreRoll).toHaveBeenCalledWith(8);
 
-            const post = screen.getByLabelText('Post-roll in beats') as HTMLInputElement;
+            const post = screen.getByLabelText('Post-roll in beats');
             fireEvent.change(post, { target: { value: '3' } });
             fireEvent.blur(post);
             expect(setPostRoll).toHaveBeenCalledWith(3);
@@ -183,27 +197,6 @@ describe('PunchRecordingControls', () => {
             renderUi();
             fireEvent.click(screen.getByRole('button', { name: 'Mark punch region from current capture' }));
             expect(definePunchRegion).toHaveBeenCalledWith('cap-live', 4, 16);
-        });
-    });
-
-    describe('compact layout', () => {
-        it('hides punch fields until settings are opened', () => {
-            renderUi(true);
-            expect(screen.queryByTestId('punch-in-beat')).not.toBeInTheDocument();
-            expect(screen.queryByTestId('punch-out-beat')).not.toBeInTheDocument();
-            expect(screen.queryByTestId('punch-pre-roll')).not.toBeInTheDocument();
-            expect(screen.queryByTestId('punch-post-roll')).not.toBeInTheDocument();
-            expect(
-                screen.queryByRole('button', { name: 'Mark punch region from current capture' })
-            ).not.toBeInTheDocument();
-
-            openSettings();
-
-            expect(screen.getByTestId('punch-in-beat')).toBeInTheDocument();
-            expect(screen.getByTestId('punch-out-beat')).toBeInTheDocument();
-            expect(screen.getByTestId('punch-pre-roll')).toBeInTheDocument();
-            expect(screen.getByTestId('punch-post-roll')).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Mark punch region from current capture' })).toBeInTheDocument();
         });
     });
 });

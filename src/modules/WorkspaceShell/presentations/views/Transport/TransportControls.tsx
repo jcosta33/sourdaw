@@ -2,9 +2,10 @@ import { type ReactElement, type ReactNode } from 'react';
 
 import { Row } from '#/components/layout';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { toggleMetronome } from '#/modules/Transport/useCases';
 
+import { PlaybackOptions } from './PlaybackOptions';
 import { TransportPrimaryKeys } from './TransportPrimaryKeys';
-import { TransportSettings } from './TransportSettings';
 import { TransportToggleKeys } from './TransportToggleKeys';
 
 type TransportControlsProps = {
@@ -13,6 +14,7 @@ type TransportControlsProps = {
     isAudioRecording: boolean;
     isLooping: boolean;
     overdubEnabled: boolean;
+    /** A MIDI track is armed, so there is something to overdub onto. */
     showOverdub: boolean;
     anyTrackArmed: boolean;
     metronomeEnabled: boolean;
@@ -20,12 +22,13 @@ type TransportControlsProps = {
     punchInEnabled: boolean;
     countInEnabled: boolean;
     countInBars: number;
-    /** Leaves Loop as the only toggle in the row; the settings popover keeps them all. */
+    /** Leaves Loop as the only toggle in the row; the playback options keep them all. */
     loopOnly?: boolean;
+    /** The row has no Ripple and Follow keys, so the playback options hold them. */
+    holdsRippleAndFollow?: boolean;
+    hasTimelineSurface?: boolean;
     /** The readouts that sit between the transport keys and the toggles. */
     readouts?: ReactNode;
-    /** Controls the shell adds below the transport settings. */
-    settingsExtras?: ReactNode;
 };
 
 const getStatusAnnouncement = (isPlaying: boolean, isRecording: boolean): string => {
@@ -36,19 +39,6 @@ const getStatusAnnouncement = (isPlaying: boolean, isRecording: boolean): string
         return 'Playing';
     }
     return 'Stopped';
-};
-
-const getNextCountInBars = (bars: number): number => {
-    if (bars >= 4) {
-        return 1;
-    }
-    if (bars >= 2) {
-        return 4;
-    }
-    if (bars >= 1) {
-        return 2;
-    }
-    return 1;
 };
 
 export const TransportControls = ({
@@ -65,8 +55,9 @@ export const TransportControls = ({
     countInEnabled,
     countInBars,
     loopOnly = false,
+    holdsRippleAndFollow = false,
+    hasTimelineSurface = false,
     readouts,
-    settingsExtras,
 }: TransportControlsProps): ReactElement => {
     const dispatchTransportAction = (action: Parameters<typeof executeUserAppAction>[0]): void => {
         void executeUserAppAction(action).catch(() => undefined);
@@ -80,10 +71,12 @@ export const TransportControls = ({
     const toggleCountIn = (): void => {
         dispatchTransportAction({ type: 'toggleCountIn', payload: { enabled: !countInEnabled } });
     };
-    const cycleCountInBars = (): void => {
-        dispatchTransportAction({ type: 'setCountInBars', payload: { bars: getNextCountInBars(countInBars) } });
-    };
     const punchLocked = isPlaying || isRecording;
+    const narrowToggles = [
+        { label: 'Metronome', pressed: metronomeEnabled, onToggle: toggleMetronome },
+        { label: 'Punch', pressed: punchInEnabled, disabled: punchLocked, onToggle: setPunchEnabled },
+        { label: 'Count-in', pressed: countInEnabled, onToggle: toggleCountIn },
+    ];
 
     return (
         <Row shrink={false} className="transport-bar__keys" role="group" aria-label="Playback controls">
@@ -109,21 +102,15 @@ export const TransportControls = ({
                     onTogglePunch={setPunchEnabled}
                     onToggleCountIn={toggleCountIn}
                 />
-                <TransportSettings
+                <PlaybackOptions
+                    barToggles={loopOnly ? narrowToggles : []}
+                    holdsRippleAndFollow={holdsRippleAndFollow}
+                    hasTimelineSurface={hasTimelineSurface}
                     overdubEnabled={overdubEnabled}
-                    showOverdub={showOverdub}
-                    metronomeEnabled={metronomeEnabled}
+                    overdubAvailable={showOverdub}
                     metronomeVolume={metronomeVolume}
-                    punchInEnabled={punchInEnabled}
-                    countInEnabled={countInEnabled}
                     countInBars={countInBars}
-                    punchLocked={punchLocked}
-                    onTogglePunch={setPunchEnabled}
-                    onToggleCountIn={toggleCountIn}
-                    onCycleCountInBars={cycleCountInBars}
-                >
-                    {settingsExtras}
-                </TransportSettings>
+                />
             </Row>
         </Row>
     );

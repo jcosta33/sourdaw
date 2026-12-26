@@ -30,9 +30,19 @@ describe('readTransportLayout', () => {
         const windowWidth = compactGridMaxWidth() + 2 * SHELL_WINDOW_PADDING;
 
         vi.stubGlobal('innerWidth', windowWidth);
-        expect(readTransportLayout()).toBe('compact');
+        expect(readTransportLayout()).toBe('compact-title');
 
         vi.stubGlobal('innerWidth', windowWidth + 1);
         expect(readTransportLayout()).toBe('wide');
+    });
+
+    it.each([
+        { width: 1180, layout: 'compact-title' },
+        { width: 1179, layout: 'compact' },
+        { width: 1000, layout: 'compact' },
+        { width: 999, layout: 'narrow' },
+    ])('reads $layout at $width wide', ({ width, layout }) => {
+        vi.stubGlobal('innerWidth', width);
+        expect(readTransportLayout()).toBe(layout);
     });
 });

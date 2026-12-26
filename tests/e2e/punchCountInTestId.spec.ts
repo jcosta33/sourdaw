@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_playback_options, setupWorkspace } from './e2eUtils';
 
 test.describe('Punch recording & count-in — test-id targeted', () => {
     test.beforeEach(async ({ page }) => {
@@ -19,40 +19,35 @@ test.describe('Punch recording & count-in — test-id targeted', () => {
         await expect(punch).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('count-in toggle enables and shows bars pill via test ID', async ({ page }) => {
+    test('count-in toggle enables and playback options show the bars choice via test ID', async ({ page }) => {
         const countIn = page.getByTestId('transport-countin');
         await expect(countIn).toBeVisible({ timeout: 10_000 });
         await expect(countIn).toHaveAttribute('aria-pressed', 'false');
 
-        // Enable count-in — the bars pill should appear.
         await countIn.click();
         await expect(countIn).toHaveAttribute('aria-pressed', 'true');
 
-        // The count-in bars pill should be visible.
-        await open_transport_settings(page);
-        const barsPill = page.locator('[aria-label*="Count-in bars"]').first();
-        await expect(barsPill).toBeVisible({ timeout: 5000 });
+        await open_playback_options(page);
+        const bars = page.getByRole('radiogroup', { name: 'Count-in bars' });
+        await expect(bars).toBeVisible({ timeout: 5000 });
 
         // Default is 1 bar.
-        const text = (await barsPill.innerText()).trim();
-        expect(text).toContain('1');
+        await expect(bars.getByRole('radio', { name: '1 bar' })).toBeChecked();
     });
 
-    test('disabling count-in hides the bars pill', async ({ page }) => {
+    test('disabling count-in keeps the chosen bar count', async ({ page }) => {
         const countIn = page.getByTestId('transport-countin');
         await countIn.click();
-        await page.waitForTimeout(300);
 
-        const settings = await open_transport_settings(page);
-        const barsPill = page.locator('[aria-label*="Count-in bars"]').first();
-        await expect(barsPill).toBeVisible({ timeout: 5000 });
-        await settings.close();
+        const options = await open_playback_options(page);
+        const bars = page.getByRole('radiogroup', { name: 'Count-in bars' });
+        await bars.getByRole('radio', { name: '2' }).click();
+        await options.close();
 
         // Disable count-in.
         await countIn.click();
-        await page.waitForTimeout(300);
-        await open_transport_settings(page);
+        await open_playback_options(page);
 
-        await expect(barsPill).not.toBeVisible();
+        await expect(bars.getByRole('radio', { name: '2' })).toBeChecked();
     });
 });
