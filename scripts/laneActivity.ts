@@ -265,7 +265,7 @@ function identitySample(shell: Shell, uid: number): Map<number, ProcessIdentity>
         const canonical = new Date(birth)
             .toUTCString()
             .replace(/^(\w{3}), (\d{2}) (\w{3}) (\d{4}) (\S+) GMT$/, '$1 $3 $2 $5 $4');
-        if (canonical.replace(/ +/g, ' ') !== start.replace(/ +/g, ' ').replace(/ (\d) /, ' 0$1 ')) {
+        if (canonical.replaceAll(/ +/g, ' ') !== start.replaceAll(/ +/g, ' ').replace(/ (\d) /, ' 0$1 ')) {
             return undefined;
         }
         if (pid !== inspectorPid) {
