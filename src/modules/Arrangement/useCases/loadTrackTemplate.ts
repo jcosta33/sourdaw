@@ -41,9 +41,9 @@ export function loadTrackTemplate(templateId: string): void {
         midiFx: template.midiFx.map((effect) => ({
             ...effect,
             id: `midifx-${crypto.randomUUID()}`,
-            parameterValues: { ...effect.parameterValues },
+            parameterValues: structuredClone(effect.parameterValues),
         })),
-        sends: template.sends.map((send) => ({ ...send })),
+        sends: structuredClone(template.sends),
         gain: template.gain,
         pan: template.pan,
         color: template.color,
