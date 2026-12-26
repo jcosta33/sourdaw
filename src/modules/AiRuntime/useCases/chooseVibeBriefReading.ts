@@ -428,12 +428,7 @@ async function persistReadingCard(input: {
         supersedes: confirmation.id,
     });
     if (persisted === null) {
-        return failReading({
-            run,
-            assistantMessageId,
-            reading,
-            reason: 'the reading could not be retained for approval',
-        });
+        return failReading({ ...notPrepared, reason: 'the reading could not be retained for approval' });
     }
     return { status: 'chosen' };
 }
