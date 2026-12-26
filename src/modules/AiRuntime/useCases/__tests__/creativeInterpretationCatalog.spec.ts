@@ -226,7 +226,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
     });
 
     it('keeps an explicitly named target under a project-wide lock so admission can refuse it', () => {
-        const context = createContext({
+        const projectWideLockContext = createContext({
             tracks: [
                 {
                     ...track('track-keys', 'Keys', 'midi'),
@@ -263,12 +263,12 @@ describe('prepareCreativeInterpretationCatalog', () => {
 
         const explicit = prepareCreativeInterpretationCatalog({
             prompt: 'warm up Keys',
-            context,
+            context: projectWideLockContext,
             projectRevision: REVISION,
         });
         const agentDecided = prepareCreativeInterpretationCatalog({
             prompt: 'warm up the mix',
-            context,
+            context: projectWideLockContext,
             projectRevision: REVISION,
         });
 
@@ -312,7 +312,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
             createdAt: 1,
             updatedAt: 1,
         };
-        const objectLocked = createContext({
+        const objectLockedContext = createContext({
             tracks,
             productionBrief: {
                 ...baseBrief,
@@ -326,7 +326,7 @@ describe('prepareCreativeInterpretationCatalog', () => {
                 ],
             },
         });
-        const decisionLocked = createContext({
+        const decisionLockedContext = createContext({
             tracks,
             productionBrief: {
                 ...baseBrief,
@@ -346,10 +346,10 @@ describe('prepareCreativeInterpretationCatalog', () => {
             },
         });
 
-        for (const context of [objectLocked, decisionLocked]) {
+        for (const lockedContext of [objectLockedContext, decisionLockedContext]) {
             const catalog = prepareCreativeInterpretationCatalog({
                 prompt: 'warm up Keys',
-                context,
+                context: lockedContext,
                 projectRevision: REVISION,
             });
             expect(catalog.targets).toEqual([]);
