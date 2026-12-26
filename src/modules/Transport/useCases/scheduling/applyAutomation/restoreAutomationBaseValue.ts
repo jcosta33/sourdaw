@@ -148,6 +148,11 @@ export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInpu
         return;
     }
 
+    restoreDeviceAutomationBaseValue(input);
+}
+
+function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput): void {
+    const { lane, track } = input;
     const deviceIndex = resolveDeviceAutomationTargetIndex(
         lane.parameterId,
         track.devices,
