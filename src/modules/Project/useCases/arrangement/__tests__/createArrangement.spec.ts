@@ -9,6 +9,8 @@ import {
     defaultArrangementStoreState,
     type ArrangementStoreState,
 } from '../../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
+import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { createArrangement } from '../createArrangement';
 import { loadSnapshot } from '../loadSnapshot';
 import { switchArrangement } from '../switchArrangement';
@@ -30,6 +32,8 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 const ARRANGEMENT_ID_PATTERN = /^arr-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function seed(): void {
+    projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false });
+    projectLoadFailureStore.set(null);
     arrangementStore.set(structuredClone(defaultArrangementStoreState));
     loadSnapshot(defaultArrangementStoreState.arrangements[0]!);
 }
@@ -109,5 +113,16 @@ describe('createArrangement', () => {
         expect(arrangementStore.value?.activeArrangementId).toBe(defaultArrangementId);
         expect(trackStore.value?.tracks).toEqual([latestTrack]);
         expect(markerStore.value).toEqual(latestMarkers);
+    });
+
+    it('preserves vcaTracksMigrated when creating a new arrangement', () => {
+        arrangementStore.set({
+            ...structuredClone(defaultArrangementStoreState),
+            vcaTracksMigrated: true,
+        });
+
+        createArrangement('Chorus');
+
+        expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
     });
 });

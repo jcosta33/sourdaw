@@ -1,5 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 
+import { isPunchRegionArmed } from '../transportControls/isPunchRegionArmed';
 import { isTakeTargetTrack } from '../transportControls/isTakeTargetTrack';
 
 import { schedulerSession } from './schedulerSession';
@@ -15,11 +16,10 @@ type PunchInTransport = Pick<TransportState, 'punchInEnabled' | 'isRecording' | 
  */
 export function opensPunchIn(transport: PunchInTransport, scanBeat: number): boolean {
     return (
-        transport.punchInEnabled &&
+        isPunchRegionArmed(transport) &&
         !transport.isRecording &&
         !schedulerSession.punchRecordingActive &&
         (trackStore.value?.tracks.some(isTakeTargetTrack) ?? false) &&
-        transport.punchInBeat < transport.punchOutBeat &&
         scanBeat >= transport.punchInBeat &&
         // Upper bound. Without it, starting playback past the region fires
         // punch-in and punch-out on the same tick: a full-width clip and

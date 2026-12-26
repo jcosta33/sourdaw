@@ -24,7 +24,6 @@ import {
     isFolderPcmStageKey,
     requireCurrentImport,
     type FolderDurabilitySource,
-    type FolderPcmPayload,
     type ImportedPcmRow,
     type PersistFolderPcm,
 } from '../models/FolderPcmStorage';
@@ -52,6 +51,7 @@ import {
     isValidExportedAudioBuffer,
     type ExportedAudioBuffer,
 } from './audioBufferCacheArchive';
+import { captureAudioBuffersForExport, type ExportableAudioBuffer } from './audioBufferCacheBinaryExport';
 import {
     commitOrdinaryImportedPcmRows,
     enqueueImportedPcmRows,
@@ -68,6 +68,12 @@ import {
     createPreparedAudioBufferLifecycle,
     PreparedAudioStoragePhaseUnavailableError,
 } from './preparedAudioBufferLifecycle';
+import {
+    prepareDecodedFolderEntries,
+    prepareSourceOnlyFolderEntries,
+    type FolderPcmSource,
+    type ImportedAudioBufferEntry,
+} from './prepareFolderPcmImport';
 
 import type { BlobAudioPcm } from '../models/SerializedAudioBuffer';
 
@@ -92,6 +98,30 @@ type EvictionProtection = (id: string) => boolean;
 function isRehydratableFromStorage(id: string): boolean {
     const source = durabilitySourceById.get(id);
     return source?.status === 'durable' && source.isAuthoritative() && source.identity.status === 'authenticated';
+}
+
+function isCurrentStoredExport(
+    id: string,
+    source: CachedAudioDurabilitySource | undefined,
+    metadata: BufferMeta | undefined
+): boolean {
+    if (durabilitySourceById.get(id) !== source) {
+        return false;
+    }
+    if (!source) {
+        return true;
+    }
+    return (
+        isRehydratableFromStorage(id) &&
+        source.identity.status === 'authenticated' &&
+        source.identity.revision === readPersistentPcmRevision(metadata)
+    );
+}
+
+function captureStoredExportAuthority(id: string, metadata: BufferMeta | undefined): (() => boolean) | null {
+    const source = durabilitySourceById.get(id);
+    const isCurrent = () => isCurrentStoredExport(id, source, metadata);
+    return isCurrent() ? isCurrent : null;
 }
 
 /** Reads the injected references once for a whole eviction pass. */
@@ -422,22 +452,6 @@ type PersistentPcmIdentity =
     | { status: 'unauthenticated' };
 
 type CachedAudioPersistenceSettlement = { status: 'committed'; persistenceRevision: string } | { status: 'failed' };
-
-type FolderPcmSource = FolderPcmPayload & {
-    persist: PersistFolderPcm;
-    shouldContinue?: () => boolean;
-    signal?: AbortSignal;
-};
-
-type ImportedAudioBufferEntry = {
-    folderPcm?: FolderPcmSource;
-    id: string;
-    sampleRate: number;
-    numberOfChannels: number;
-    freezeProjectId?: number;
-    resident: AudioBuffer | null;
-    readChannels?: () => Float32Array[];
-};
 
 type CachedAudioDurabilitySource = {
     folderPcm?: FolderPcmSource;
@@ -2777,11 +2791,19 @@ export const audioBufferCache = {
                     ) {
                         continue;
                     }
+                    const isCurrent = captureStoredExportAuthority(id, metadata);
+                    if (!isCurrent) {
+                        continue;
+                    }
                     refreshAccessTime(id);
+                    const channelData = await encodeStoredPcmChannels(data);
+                    if (!isCurrent()) {
+                        continue;
+                    }
                     const exported: ExportedAudioBuffer = {
                         sampleRate: data.sampleRate,
                         numberOfChannels: data.numberOfChannels,
-                        channelData: await encodeStoredPcmChannels(data),
+                        channelData,
                     };
                     const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
                     if (freezeProjectId !== undefined) {
@@ -2815,10 +2837,23 @@ export const audioBufferCache = {
      * caller already decoded (the DAWproject importer decodes its assets with
      * `decodeAudioData`), so nothing on that path is encoded just to be decoded
      * again a few frames later. */
+    captureBuffersForExport(ids: string[]): Promise<Record<string, ExportableAudioBuffer>> {
+        return captureAudioBuffersForExport({
+            ids,
+            cache,
+            residentFreezeProjectIdById,
+            openDb,
+            refreshAccessTime,
+            preparedAudioBufferLifecycle,
+            captureStoredExportAuthority,
+        });
+    },
+
     importBuffers({
         buffers,
         decodedBuffers,
         decodedDurabilitySources,
+        decodedFreezeProjectIds,
         persistFolderPcm,
         cacheIds,
         signal,
@@ -2828,6 +2863,7 @@ export const audioBufferCache = {
         buffers: Record<string, ExportedAudioBuffer>;
         decodedBuffers?: Record<string, AudioBuffer>;
         decodedDurabilitySources?: Record<string, FolderDurabilitySource>;
+        decodedFreezeProjectIds?: Record<string, number>;
         persistFolderPcm?: PersistFolderPcm;
         cacheIds?: string[];
         signal?: AbortSignal;
@@ -2865,43 +2901,33 @@ export const audioBufferCache = {
             });
         }
 
-        for (const [id, buffer] of Object.entries(decodedBuffers ?? {})) {
-            if (shouldContinue?.() === false) {
-                return null;
-            }
-            if (buffer.numberOfChannels <= 0 || buffer.length <= 0) {
-                return null;
-            }
-            const authenticatedSource =
-                decodedDurabilitySources && Object.hasOwn(decodedDurabilitySources, id)
-                    ? decodedDurabilitySources[id]
-                    : undefined;
-            const entry: ImportedAudioBufferEntry = {
-                id,
-                sampleRate: buffer.sampleRate,
-                numberOfChannels: buffer.numberOfChannels,
-                resident: buffer,
-            };
-            if (authenticatedSource && persistFolderPcm) {
-                entry.folderPcm = {
-                    data: authenticatedSource,
-                    persist: persistFolderPcm,
-                    channelBytes: buffer.length * Float32Array.BYTES_PER_ELEMENT,
-                    numberOfChannels: buffer.numberOfChannels,
-                    sampleRate: buffer.sampleRate,
-                    shouldContinue,
-                    signal,
-                };
-            } else {
-                const immutableChannels = Array.from(
-                    { length: buffer.numberOfChannels },
-                    (_, channel) => new Float32Array(buffer.getChannelData(channel))
-                );
-                entry.readChannels = () => immutableChannels;
-            }
+        const decodedEntries = prepareDecodedFolderEntries({
+            decodedBuffers,
+            sources: decodedDurabilitySources,
+            freezeProjectIds: decodedFreezeProjectIds,
+            persistFolderPcm,
+            shouldContinue,
+            signal,
+        });
+        if (!decodedEntries) {
+            return null;
+        }
+        for (const entry of decodedEntries) {
             entries.push(entry);
         }
 
+        const sourceOnly = prepareSourceOnlyFolderEntries({
+            sources: decodedDurabilitySources,
+            buffers,
+            decodedBuffers,
+            persistFolderPcm,
+            shouldContinue,
+            signal,
+        });
+        if (!sourceOnly) {
+            return null;
+        }
+        entries.push(...sourceOnly);
         if (shouldContinue?.() === false) {
             return null;
         }
@@ -3005,6 +3031,9 @@ export const audioBufferCache = {
                 committedImportCandidateId = candidateId;
                 abortImportPersistenceExcept(candidateId);
                 for (const entry of entries) {
+                    if (entry.folderPcm && !entry.resident) {
+                        evictCachedBuffer(entry.id);
+                    }
                     const source = recordLazyCachedAudioDurabilitySource(
                         entry,
                         () => candidateId === committedImportCandidateId
@@ -3013,7 +3042,7 @@ export const audioBufferCache = {
                 }
                 entries.length = 0;
                 if (cacheIds) {
-                    replacePinnedBufferIds(cacheIds);
+                    replacePinnedBufferIds([...new Set([...cacheIds, ...Object.keys(decodedDurabilitySources ?? {})])]);
                 }
                 for (const { id, buffer } of staged) {
                     clearWaveformCachesForId(id);

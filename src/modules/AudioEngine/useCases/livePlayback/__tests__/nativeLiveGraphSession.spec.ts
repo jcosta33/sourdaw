@@ -90,6 +90,11 @@ import { updateNativeLiveGraphSessionTransportMaps } from '../updateNativeLiveGr
 
 registerDeviceEnginePorts();
 
+type ChasedControllerMessage = {
+    channel: number;
+    message: { kind: 'control-change'; controller: number; value: number };
+};
+
 const mocks = vi.hoisted(() => ({
     /** What `probeNativeGraphTransport` answers. The whole of the runtime gate. */
     availability: null as unknown,
@@ -152,6 +157,21 @@ const mocks = vi.hoisted(() => ({
      */
     programmeOverride: null as unknown,
     midiNoteSeconds: [0],
+    /**
+     * The state a hosted target holds wherever the engine enters, as the
+     * mocked programme folds it. `foldedAt` records each engine-clock position
+     * a fold was asked for: the eager entry fold of an arm made for a locate,
+     * and the roll's own fold at the position it rolls from. `foldedEntries`
+     * records, beside each, the entry of the pass that renders after the edge
+     * that the edge's caller handed the fold.
+     */
+    hostedChase: ((): ChasedControllerMessage[] => [
+        { channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+    ])(),
+    /** The state a hosted target holds, by its track, where it differs from `hostedChase`. */
+    hostedChaseByTrackId: new Map<string, ChasedControllerMessage[]>(),
+    foldedAt: new Array<number>(),
+    foldedEntries: new Array<{ admittedFromSeconds: number; loopStartSeconds: number | null }>(),
     warn: vi.fn<(message: string) => void>(),
     /** Every bridge call this session made, in order. */
     wireCalls: [] as string[],
@@ -278,6 +298,16 @@ vi.mock('../readLiveMidiProgramme', () => ({
             if (!sink) {
                 return [];
             }
+            const hosted = sink.externalInstanceId !== undefined;
+            const foldAt = (
+                engineSeconds: number,
+                entry: { admittedFromSeconds: number; loopStartSeconds: number | null }
+            ) => {
+                mocks.foldedAt.push(engineSeconds);
+                mocks.foldedEntries.push(entry);
+                const chase = mocks.hostedChaseByTrackId.get(track.id) ?? mocks.hostedChase;
+                return chase.map((entry) => ({ ...entry, time: engineSeconds }));
+            };
             return [
                 {
                     target: { trackId: track.id, deviceId: sink.id },
@@ -288,6 +318,7 @@ vi.mock('../readLiveMidiProgramme', () => ({
                         channel: 0,
                         isNoteOn: true,
                     })),
+                    chaseAt: hosted ? foldAt : undefined,
                 },
             ];
         }),
@@ -733,6 +764,10 @@ beforeEach(async () => {
     mocks.topologyOverride = null;
     mocks.programmeOverride = null;
     mocks.midiNoteSeconds = [0];
+    mocks.foldedAt = [];
+    mocks.foldedEntries = [];
+    mocks.hostedChase = [{ channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } }];
+    mocks.hostedChaseByTrackId.clear();
     mocks.warn.mockClear();
     mocks.markExternalPluginEngineAttached.mockReset();
     mocks.openedBackends = [];
@@ -3775,16 +3810,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             secondsAtBeat: (beat: number) => beat,
             beatAtSeconds: (seconds: number) => seconds,
         };
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({
-            outcome: 'applied',
-            applied: {
-                sampleRate: SAMPLE_RATE,
-                tempoSegments: 1,
-                timeSignatureSegments: 1,
-                loopEnabled: false,
-                admittedBatch: 7,
-            },
-        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, admittedBatch: 7, loopEnabled: false });
         expect(
             await updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: { ...FLAT_MAPS, tempo: [{ startSeconds: 0, beatsPerMinute: 60 }] },
@@ -3796,7 +3822,11 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         expect(admitted).toMatchObject({ admittedBatch: 7, located: false, geometry: edited });
         expect(admitted.geometry!.secondsAtBeat(12)).toBe(12);
         expect(nativeLiveAutomationWriter.pass).toBeNull();
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'queue full' });
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'queue full',
+        });
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS, recordingGeometry: geometry });
         expect(nativeLiveGraphSession.captureAdmissions.at(-1)).toBe(admitted);
         mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, admittedBatch: 9 });
@@ -3814,6 +3844,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
 
         expect(result).toEqual({ outcome: 'declined', reason: 'no live native graph session' });
         expect(mocks.setEngineTransportMaps).not.toHaveBeenCalled();
+        expect(mocks.applyGraphCommands).not.toHaveBeenCalled();
     });
 
     it('installs the edited region on a rolling session without touching its topology or its transport', async () => {
@@ -3824,11 +3855,15 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
 
         expect(result).toEqual({ outcome: 'updated' });
-        expect(mocks.setEngineTransportMaps).toHaveBeenCalledExactlyOnceWith(LOOPED_MAPS);
-        // No graph batch at all. A batch would have to carry `set-transport`,
-        // which is the one thing this must not state: the region changed, where
-        // the playhead stands and whether it is moving did not.
-        expect(appliedBatches()).toHaveLength(batchesBefore);
+        expect(mocks.setEngineTransportMaps).not.toHaveBeenCalled();
+        // Sent as one graph batch carrying set-transport-maps without
+        // set-transport or replaceTopology: where the playhead stands and
+        // whether it is moving did not change.
+        const added = appliedBatches().slice(batchesBefore);
+        expect(added).toHaveLength(1);
+        expect(added[0]?.replaceTopology).toBeUndefined();
+        expect(added[0]?.commands[0]).toEqual({ kind: 'set-transport-maps', maps: LOOPED_MAPS });
+        expect(added[0]?.commands.some((command) => command.kind === 'set-transport')).toBe(false);
     });
 
     it('re-arms the pass from where the engine stands when the install changes the region', async () => {
@@ -3842,16 +3877,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         // snapshots are dated against, because the region is not the engine's
         // until that batch has drained.
         nativeEnginePlayheadFeed.reading = rollingReading(3.25);
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({
-            outcome: 'applied',
-            applied: {
-                sampleRate: SAMPLE_RATE,
-                tempoSegments: 1,
-                timeSignatureSegments: 1,
-                loopEnabled: true,
-                admittedBatch: 7,
-            },
-        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, loopEnabled: true, admittedBatch: 7 });
 
         const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
 
@@ -3867,6 +3893,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
     it('replaces the stale pair on a session parked by declined maps, and still does not roll it', async () => {
         mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'malformed maps' });
         await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        mocks.setEngineTransportMaps.mockClear();
         const batchesBefore = appliedBatches().length;
 
         const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
@@ -3876,14 +3903,17 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         // here. What would not be is a transport command: `playing: true` would
         // set that engine rendering, which is the whole thing the park prevents.
         expect(result).toEqual({ outcome: 'updated' });
-        expect(mocks.setEngineTransportMaps).toHaveBeenLastCalledWith(LOOPED_MAPS);
-        expect(appliedBatches()).toHaveLength(batchesBefore);
+        expect(mocks.setEngineTransportMaps).not.toHaveBeenCalled();
+        const added = appliedBatches().slice(batchesBefore);
+        expect(added).toHaveLength(1);
+        expect(added[0]?.commands).toEqual([{ kind: 'set-transport-maps', maps: LOOPED_MAPS }]);
     });
 
     it('keeps the session when the engine refuses the maps', async () => {
         await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({
-            outcome: 'declined',
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
             reason: 'no native engine is running',
         });
 
@@ -3917,11 +3947,13 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         // decline — and then the start would install the region the musician had
         // already changed, leaving the engine looping at the old seam.
         expect(await update).toEqual({ outcome: 'updated' });
-        expect(mocks.setEngineTransportMaps.mock.calls).toEqual([[FLAT_MAPS], [LOOPED_MAPS]]);
+        expect(mocks.setEngineTransportMaps.mock.calls).toEqual([[FLAT_MAPS]]);
+        expect(appliedBatches().at(-1)?.commands[0]).toEqual({ kind: 'set-transport-maps', maps: LOOPED_MAPS });
     });
 
     it('leaves a burst of loop edits settled on the region issued last, not the one that resolved last', async () => {
         await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        mocks.applyGraphCommands.mockClear();
 
         // Dragging a loop brace commits a region per gesture, and the engine
         // keeps whichever pair reached it *last*. Round trips that resolve out
@@ -3935,28 +3967,22 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             [12, 0],
         ]);
         const reached: number[] = [];
-        const settleByRegion = (maps: unknown): Promise<SetEngineTransportMapsResult> => {
-            const endSeconds = (maps as typeof LOOPED_MAPS).loopRegion.endSeconds;
+        const settleByRegion = (input: { batch: unknown }): Promise<unknown> => {
+            const batch = input.batch as NativeGraphWireBatch;
+            const mapsCommand = batch.commands.find((command) => command.kind === 'set-transport-maps');
+            const endSeconds =
+                mapsCommand?.kind === 'set-transport-maps' ? (mapsCommand.maps.loopRegion?.endSeconds ?? 0) : 0;
             return new Promise((resolve) => {
                 setTimeout(
                     () => {
                         reached.push(endSeconds);
-                        resolve({
-                            outcome: 'applied',
-                            applied: {
-                                sampleRate: 48_000,
-                                tempoSegments: 1,
-                                timeSignatureSegments: 1,
-                                loopEnabled: true,
-                                admittedBatch: 1,
-                            },
-                        });
+                        resolve({ ...APPLIED, loopEnabled: true, admittedBatch: 1 });
                     },
                     settleMs.get(endSeconds) ?? 0
                 );
             });
         };
-        mocks.setEngineTransportMaps
+        mocks.applyGraphCommands
             .mockImplementationOnce(settleByRegion)
             .mockImplementationOnce(settleByRegion)
             .mockImplementationOnce(settleByRegion);
@@ -5326,7 +5352,469 @@ describe('a hosted note sink removed during playback (#7685)', () => {
         });
 
         expect(refusals).toBe(0);
+        expect(wireBatches()[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }]);
         // The note past the locate, once, and not the one the playhead passed.
         expect(scheduledNoteTimesOn('midi-2', wireBatches().flat())).toEqual([13]);
+    });
+});
+
+describe('the state a hosted instrument is chased to at each edge (#7685)', () => {
+    /** A MIDI strip whose only instrument is an attached hosted plugin, so its target is hosted. */
+    async function startHostedSession(
+        input: Partial<StartNativeLiveGraphSessionInput> & { positionSeconds: number }
+    ): Promise<void> {
+        attachReportedInstancesInStore();
+        offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
+        trackStore.set({
+            tracks: [
+                createTrack({
+                    id: 'midi-1',
+                    kind: 'midi',
+                    devices: [externalPluginDevice('i-midi')],
+                    clips: [midiClip('clip-1', 'midi-1')],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        mocks.applyGraphCommands.mockResolvedValue({
+            ...APPLIED,
+            reports: [{ kind: 'track', id: 'midi-1', deviceIds: ['device-i-midi'] }],
+        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            ...APPLIED,
+            attachedPlugins: [{ instanceId: 'i-midi' }],
+            reports: [{ kind: 'track', id: 'midi-1', deviceIds: ['device-i-midi'] }],
+        });
+        await startNativeLiveGraphSession({
+            transport: { kind: 'held', webAudioRollingSince: () => null },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            ...input,
+        });
+    }
+
+    /** Every wire command of every batch the engine was handed, in order, batch by batch. */
+    function isWireBatch(batch: unknown): batch is NativeGraphWireBatch {
+        return typeof batch === 'object' && batch !== null && 'commands' in batch && Array.isArray(batch.commands);
+    }
+
+    function wireBatches(): NativeGraphWireBatch['commands'][] {
+        return mocks.applyGraphCommands.mock.calls.map(([input]) => {
+            if (!isWireBatch(input.batch)) {
+                throw new Error('the engine was handed a batch with no commands');
+            }
+            return input.batch.commands;
+        });
+    }
+
+    const CHASED_PEDAL = {
+        kind: 'chase-midi-channel',
+        trackId: 'midi-1',
+        deviceId: 'device-i-midi',
+        channel: 0,
+        message: { kind: 'control-change', controller: 64, value: 127 },
+    } as const;
+
+    function chaseCommandCount(commands: NativeGraphWireBatch['commands']): number {
+        return commands.filter((command) => command.kind === 'chase-midi-channel').length;
+    }
+
+    it('sends a play start’s chase in the roll’s own batch, after its set-transport, and in no earlier batch', async () => {
+        await startHostedSession({ positionSeconds: 2.5 });
+
+        const batches = wireBatches();
+        const rollIndex = batches.findIndex((commands) =>
+            commands.some((command) => command.kind === 'set-transport' && command.playing)
+        );
+        expect(batches[rollIndex]).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: 2.5, locate: false },
+            CHASED_PEDAL,
+        ]);
+        expect(batches.slice(0, rollIndex).map(chaseCommandCount)).toEqual(batches.slice(0, rollIndex).map(() => 0));
+    });
+
+    it('folds a locating roll’s chase at the position the engine rolls from, not the one the start asked for', async () => {
+        mocks.contextSeconds = 10;
+        mocks.mapsInstallSeconds = 0.08;
+
+        await startHostedSession({
+            positionSeconds: 2.5,
+            transport: { kind: 'rolling', anchoredAtContextSeconds: 10 },
+        });
+
+        const roll = wireBatches().find((commands) =>
+            commands.some((command) => command.kind === 'set-transport' && command.playing)
+        );
+        expect(roll).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: expect.closeTo(2.58, 9) },
+            CHASED_PEDAL,
+        ]);
+        expect(mocks.foldedAt).toEqual([expect.closeTo(2.58, 9)]);
+        // The pass that renders after the roll was armed at the asked-for position, not the landed one.
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 2.5, loopStartSeconds: null }]);
+    });
+
+    it('rolls with no locate when the position it lands on is the same engine frame as the one asked for', async () => {
+        mocks.contextSeconds = 10;
+        mocks.mapsInstallSeconds = 0;
+        const asked = 2.5 + 0.3 / SAMPLE_RATE;
+
+        await startHostedSession({
+            positionSeconds: asked,
+            transport: { kind: 'rolling', anchoredAtContextSeconds: 10 },
+        });
+
+        const roll = wireBatches()
+            .flat()
+            .find((command) => command.kind === 'set-transport' && command.playing);
+        expect(roll).toEqual({
+            kind: 'set-transport',
+            playing: true,
+            positionSeconds: expect.any(Number),
+            locate: false,
+        });
+        expect(roll?.kind === 'set-transport' ? roll.positionSeconds : asked).not.toBe(asked);
+    });
+
+    it('hands a roll’s chase the entry and loop start of the pass it armed: the loop start only when the pass enters before the loop end', async () => {
+        await startHostedSession({ positionSeconds: 1, transportMaps: LOOPED_MAPS });
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 1, loopStartSeconds: 2 }]);
+
+        mocks.foldedEntries = [];
+        await startHostedSession({ positionSeconds: 4, transportMaps: LOOPED_MAPS });
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 4, loopStartSeconds: null }]);
+    });
+
+    it('hands a locate into the loop from a pass armed past its end the looping pass it re-arms', async () => {
+        await startHostedSession({ positionSeconds: 5, transportMaps: LOOPED_MAPS });
+        mocks.foldedEntries = [];
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 3 });
+
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 3, loopStartSeconds: 2 }]);
+    });
+
+    it('sends a locate’s chase in the locate’s own batch, right after its set-transport, and in no batch after it', async () => {
+        await startHostedSession({ positionSeconds: 0 });
+        mocks.applyGraphCommands.mockClear();
+        mocks.foldedAt = [];
+        mocks.foldedEntries = [];
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+
+        const batches = wireBatches();
+        expect(batches[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }, CHASED_PEDAL]);
+        expect(batches.slice(1).map(chaseCommandCount)).toEqual(batches.slice(1).map(() => 0));
+        expect(mocks.foldedAt).toEqual([12.5]);
+        expect(mocks.foldedEntries).toEqual([{ admittedFromSeconds: 12.5, loopStartSeconds: null }]);
+    });
+
+    /**
+     * The batch each chase of the hosted chase entry table rides in
+     * (`projectLiveMidiProgramme.spec.ts` owns its content): the batch that
+     * moves the transport, in the chase's own order, right after the
+     * `set-transport`, with nothing of it in any other batch.
+     */
+    const ENTRY_CHASES: readonly (readonly [name: string, chase: readonly (readonly [number, number])[]])[] = [
+        ['a sustain press', [[64, 127]]],
+        ['a controller write', [[1, 40]]],
+        [
+            'a registered parameter and its data increment',
+            [
+                [101, 0],
+                [100, 0],
+                [6, 2],
+                [96, 0],
+            ],
+        ],
+        ['nothing', []],
+    ];
+
+    function chasedBy(chase: readonly (readonly [number, number])[]): NativeGraphWireBatch['commands'] {
+        return chase.map(([controller, value]) => ({
+            kind: 'chase-midi-channel',
+            trackId: 'midi-1',
+            deviceId: 'device-i-midi',
+            channel: 0,
+            message: { kind: 'control-change', controller, value },
+        }));
+    }
+
+    function setChase(chase: readonly (readonly [number, number])[]): void {
+        mocks.hostedChase = chase.map(([controller, value]) => ({
+            channel: 0,
+            message: { kind: 'control-change', controller, value },
+        }));
+    }
+
+    it.each(ENTRY_CHASES)('rides a play start’s batch after its set-transport: %s', async (_name, chase) => {
+        setChase(chase);
+
+        await startHostedSession({ positionSeconds: 2.5 });
+
+        const batches = wireBatches();
+        const rollIndex = batches.findIndex((commands) =>
+            commands.some((command) => command.kind === 'set-transport' && command.playing)
+        );
+        expect(batches[rollIndex]).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: 2.5, locate: false },
+            ...chasedBy(chase),
+        ]);
+        expect(batches.map(chaseCommandCount).reduce((sum, count) => sum + count, 0)).toBe(chase.length);
+    });
+
+    it.each(ENTRY_CHASES)('rides a locate’s batch after its set-transport: %s', async (_name, chase) => {
+        await startHostedSession({ positionSeconds: 0 });
+        mocks.applyGraphCommands.mockClear();
+        setChase(chase);
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+
+        const batches = wireBatches();
+        expect(batches[0]).toEqual([
+            { kind: 'set-transport', playing: true, positionSeconds: 12.5 },
+            ...chasedBy(chase),
+        ]);
+        expect(batches.map(chaseCommandCount).reduce((sum, count) => sum + count, 0)).toBe(chase.length);
+    });
+
+    describe('with two hosted strips', () => {
+        const SECOND_PEDAL = { controller: 1, value: 40 } as const;
+
+        async function startTwoHostedSession(positionSeconds: number): Promise<void> {
+            attachReportedInstancesInStore();
+            offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+            offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
+            trackStore.set({
+                tracks: [
+                    createTrack({
+                        id: 'midi-1',
+                        kind: 'midi',
+                        devices: [externalPluginDevice('i-midi')],
+                        clips: [midiClip('clip-1', 'midi-1')],
+                    }),
+                    createTrack({
+                        id: 'midi-2',
+                        kind: 'midi',
+                        devices: [externalPluginDevice('i-midi-2')],
+                        clips: [midiClip('clip-2', 'midi-2')],
+                    }),
+                ],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+            const reports = [
+                { kind: 'track', id: 'midi-1', deviceIds: ['device-i-midi'] },
+                { kind: 'track', id: 'midi-2', deviceIds: ['device-i-midi-2'] },
+            ];
+            mocks.applyGraphCommands.mockResolvedValue({ ...APPLIED, reports });
+            mocks.applyGraphCommands.mockResolvedValueOnce({
+                ...APPLIED,
+                attachedPlugins: [{ instanceId: 'i-midi' }, { instanceId: 'i-midi-2' }],
+                reports,
+            });
+            mocks.hostedChaseByTrackId.set('midi-2', [
+                { channel: 0, message: { kind: 'control-change', ...SECOND_PEDAL } },
+            ]);
+            await startNativeLiveGraphSession({
+                transport: { kind: 'held', webAudioRollingSince: () => null },
+                transportMaps: FLAT_MAPS,
+                sampleRate: SAMPLE_RATE,
+                positionSeconds,
+            });
+        }
+
+        const SECOND_CHASE = {
+            kind: 'chase-midi-channel',
+            trackId: 'midi-2',
+            deviceId: 'device-i-midi-2',
+            channel: 0,
+            message: { kind: 'control-change', ...SECOND_PEDAL },
+        } as const;
+
+        it('rides each device’s own chase in a roll’s batch, addressed to its own track and device', async () => {
+            await startTwoHostedSession(2.5);
+
+            const roll = wireBatches().find((commands) =>
+                commands.some((command) => command.kind === 'set-transport' && command.playing)
+            );
+            expect(roll).toEqual([
+                { kind: 'set-transport', playing: true, positionSeconds: 2.5, locate: false },
+                CHASED_PEDAL,
+                SECOND_CHASE,
+            ]);
+        });
+
+        it('rides each device’s own chase in a locate’s batch, addressed to its own track and device', async () => {
+            await startTwoHostedSession(0);
+            mocks.applyGraphCommands.mockClear();
+
+            await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+
+            expect(wireBatches()[0]).toEqual([
+                { kind: 'set-transport', playing: true, positionSeconds: 12.5 },
+                CHASED_PEDAL,
+                SECOND_CHASE,
+            ]);
+        });
+    });
+
+    it('chases no device the session no longer holds in a locate, even when the MIDI pass still names it', async () => {
+        await startHostedSession({ positionSeconds: 0 });
+        // The engine's chain record drops the instrument with no re-arm of the pass: the stale pass on purpose.
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['midi-1', []]]);
+        mocks.applyGraphCommands.mockClear();
+
+        await repositionNativeLiveGraphSession({ positionSeconds: 12.5 });
+
+        expect(wireBatches()[0]).toEqual([{ kind: 'set-transport', playing: true, positionSeconds: 12.5 }]);
+    });
+
+    it('chases nothing when a loop region edit re-arms the pass, because the playhead already holds the state', async () => {
+        mocks.midiNoteSeconds = [3];
+        await startHostedSession({ positionSeconds: 0 });
+        mocks.applyGraphCommands.mockClear();
+        mocks.foldedAt = [];
+        nativeEnginePlayheadFeed.reading = rollingReading(3.25);
+
+        await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
+
+        expect(wireBatches().map(chaseCommandCount)).toEqual(wireBatches().map(() => 0));
+        expect(mocks.foldedAt).toEqual([]);
+        expect(
+            wireBatches()
+                .flat()
+                .some((command) => command.kind === 'schedule-midi')
+        ).toBe(true);
+    });
+
+    it('invokes held transport beforeRoll after maps install and MIDI arm, immediately before rolling', async () => {
+        const order: string[] = [];
+        mocks.setEngineTransportMaps.mockImplementationOnce((maps: unknown) => {
+            order.push('maps');
+            return Promise.resolve({
+                outcome: 'applied',
+                applied: {
+                    sampleRate: SAMPLE_RATE,
+                    tempoSegments: 1,
+                    timeSignatureSegments: 1,
+                    loopEnabled: (maps as EngineTransportMaps).loopRegion?.enabled === true,
+                    admittedBatch: 1,
+                },
+            });
+        });
+        mocks.applyGraphCommands.mockImplementation(async ({ batch }) => {
+            const wire = batch as NativeGraphWireBatch;
+            if (wire.commands.some((command) => command.kind === 'schedule-midi')) {
+                order.push('midi-arm');
+            }
+            if (wire.commands.some((command) => command.kind === 'set-transport' && command.playing)) {
+                order.push('roll');
+            }
+            return APPLIED;
+        });
+
+        offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
+        trackStore.set({
+            tracks: [
+                createTrack({
+                    id: 'midi-1',
+                    kind: 'midi',
+                    devices: [
+                        { id: 'f-1', name: 'Fermenter', type: 'fermenter', bypassed: false, parameterValues: {} },
+                    ],
+                    clips: [midiClip('clip-1', 'midi-1')],
+                }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+
+        let midiPassArmedAtBeforeRoll = false;
+        const result = await startNativeLiveGraphSession({
+            positionSeconds: 0,
+            transport: {
+                kind: 'held',
+                webAudioRollingSince: () => null,
+                beforeRoll: async () => {
+                    midiPassArmedAtBeforeRoll = nativeLiveMidiWriter.pass !== null;
+                    order.push('before-roll');
+                    return true;
+                },
+            },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(result.outcome).toBe('started');
+        expect(midiPassArmedAtBeforeRoll).toBe(true);
+        expect(order).toEqual(['maps', 'midi-arm', 'before-roll', 'roll']);
+    });
+
+    it('stays parked quietly without rolling when held transport beforeRoll returns false', async () => {
+        mocks.topologyOverride = [
+            CARRIED_STRIP,
+            {
+                ...SCHEDULED_CLIP,
+                playback: { ...SCHEDULED_CLIP.playback, source: { sourceId: 'sample-1', buffer: MATERIAL } },
+            },
+        ];
+        let midiPassArmedAtBeforeRoll = false;
+        const result = await startNativeLiveGraphSession({
+            positionSeconds: 0,
+            transport: {
+                kind: 'held',
+                webAudioRollingSince: () => null,
+                beforeRoll: async () => {
+                    midiPassArmedAtBeforeRoll = nativeLiveMidiWriter.pass !== null;
+                    return false;
+                },
+            },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            monitor: 'audible',
+        });
+
+        expect(result).toEqual({ outcome: 'declined', reason: 'transport start cancelled' });
+        expect(midiPassArmedAtBeforeRoll).toBe(true);
+        expect(nativeLiveMidiWriter.pass).toBeNull();
+        expect(nativeLiveGraphSession.carriedStripIds.size).toBe(0);
+        expect(nativeLiveGraphSession.audibleCarrier).toBe(false);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(
+            appliedBatches().some((batch) =>
+                batch.commands.some((command) => command.kind === 'set-transport' && command.playing)
+            )
+        ).toBe(false);
+    });
+
+    it('disarms the MIDI writer and does not roll when held transport beforeRoll rejects', async () => {
+        const failure = new Error('beforeRoll failed');
+        let midiPassArmedAtBeforeRoll = false;
+        const resultPromise = startNativeLiveGraphSession({
+            positionSeconds: 0,
+            transport: {
+                kind: 'held',
+                webAudioRollingSince: () => null,
+                beforeRoll: async () => {
+                    midiPassArmedAtBeforeRoll = nativeLiveMidiWriter.pass !== null;
+                    throw failure;
+                },
+            },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        await expect(resultPromise).rejects.toBe(failure);
+        expect(midiPassArmedAtBeforeRoll).toBe(true);
+        expect(nativeLiveMidiWriter.pass).toBeNull();
+        expect(
+            appliedBatches().some((batch) =>
+                batch.commands.some((command) => command.kind === 'set-transport' && command.playing)
+            )
+        ).toBe(false);
     });
 });

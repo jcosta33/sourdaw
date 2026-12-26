@@ -2,7 +2,7 @@
 type: adr
 id: 0042
 title: A high-level request compiles through the bounded catalog or declines
-status: accepted
+status: accepted; superseded in part by 0076 (per-action prompt-vocabulary grounding and Plan-created object evidence clauses)
 date: 2026-09-03
 owner: The Sourdaw team
 sources:

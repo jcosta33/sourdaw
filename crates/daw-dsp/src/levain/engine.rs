@@ -1315,15 +1315,9 @@ impl LevainEngine {
 
             // ── Expression / Vibrato ─────────────────────────────────
             "vibrato_depth" => self.expression.vibrato.set_depth_cc((value * 127.0) as u8),
-            "expression_vibrato_depth_max" => {
-                self.expression.vibrato.config.vibrato_depth_max = value.max(0.0)
-            }
-            "expression_vibrato_rate_max" => {
-                self.expression.vibrato.config.vibrato_rate_max = value.clamp(0.0, 20.0)
-            }
-            "expression_vibrato_rate_min" => {
-                self.expression.vibrato.config.vibrato_rate_min = value.clamp(0.0, 20.0)
-            }
+            "expression_vibrato_depth_max" => self.expression.vibrato.set_depth_max(value),
+            "expression_vibrato_rate_max" => self.expression.vibrato.set_rate_max(value),
+            "expression_vibrato_rate_min" => self.expression.vibrato.set_rate_min(value),
             "expression_vibrato_onset_delay" => {
                 self.expression.vibrato.onset_delay = value.clamp(0.0, 2.0)
             }

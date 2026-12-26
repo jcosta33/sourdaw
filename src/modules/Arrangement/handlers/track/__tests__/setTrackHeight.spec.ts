@@ -59,8 +59,22 @@ describe('handleSetTrackHeight', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares canReportConflict', () => {
         expect(handleSetTrackHeight.undoable).toBe(true);
+        expect(handleSetTrackHeight.canReportConflict).toBe(true);
+    });
+
+    it('returns a null inverse instead of throwing when describing a guarded replay for a missing track in a batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+        const replay = {
+            type: 'setTrackHeight' as const,
+            payload: { trackId: 'missing', height: 80, expectedHeight: 120 },
+        };
+
+        expect(handleSetTrackHeight.describe(replay, { actions: [replay], actionIndex: 0 })).toEqual({
+            label: 'Set track height',
+            inverseAction: null,
+        });
     });
 
     describe('guarded replay', () => {
@@ -80,6 +94,30 @@ describe('handleSetTrackHeight', () => {
             }
             expect(handleSetTrackHeight.validate?.(forward(30), context(forward(30)))).toBe(true);
             expect(handleSetTrackHeight.validate?.(forward(300), context(forward(300)))).toBe(true);
+        });
+
+        it('refuses a guarded out-of-range or non-finite height outside recorded history replay and admits saved heights during replay', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', height: 80 }] });
+
+            for (const height of [29, 301, Number.NaN]) {
+                const action = forward(height, 80);
+                for (const replaysRecordedHistory of [undefined, false] as const) {
+                    const batch = { actions: [action], actionIndex: 0, replaysRecordedHistory };
+                    expect(handleSetTrackHeight.validate?.(action, batch)).toBe(false);
+                    expect(handleSetTrackHeight.validationRefusalReason?.(action, batch)).toContain(
+                        'is outside 30 to 300'
+                    );
+                }
+            }
+            const savedReplay = forward(301, 80);
+            expect(
+                handleSetTrackHeight.validate?.(savedReplay, {
+                    actions: [savedReplay],
+                    actionIndex: 0,
+                    replaysRecordedHistory: true,
+                })
+            ).toBe(true);
+            expect(mocks.setTrackHeight).not.toHaveBeenCalled();
         });
 
         it('refuses a track the project does not hold, naming it', () => {

@@ -12,7 +12,6 @@ import {
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { normalizeAgentFailure } from '../agentErrorAndSaga';
-import { createStemImportConfirmationResourceLease } from '../agentReference/createStemImportConfirmationResourceLease';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { bindMeasuredPreviewToBatch } from '../bindMeasuredPreviewToBatch';
 import { deriveAudibleImpact } from '../deriveAudibleImpact';
@@ -20,6 +19,7 @@ import { UNDISPLAYED_MEASUREMENT_REASON } from '../deriveMeasuredAudibleImpact';
 import { describeAgentRiskApproval } from '../describeAgentRiskApproval';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { readMetricCreativeAuthorityIds } from '../readMetricCreativeAuthorityIds';
+import { createStemImportConfirmationResourceLease } from '../stemImport/createStemImportConfirmationResourceLease';
 
 import { createPromptConfirmationId } from './createPromptConfirmationId';
 
@@ -48,8 +48,6 @@ type PersistPromptActionConfirmationInput = {
     metricGoalState?: string;
     /** Which of the run's successive batches this proposal is; absent for a request that fits one batch. */
     batchPosition?: ConfirmationProposal['batchPosition'];
-    /** What a terse refinement of this card inherits; present only for an ordinary card. */
-    groundingBasis?: ConfirmationProposal['groundingBasis'];
     protectionFacts?: ConfirmationProposal['protectionFacts'];
     /** The readings an ambiguous brief request offers on this card. */
     briefReadings?: ConfirmationProposal['briefReadings'];
@@ -245,7 +243,6 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
             metricGoalState: input.metricGoalState ?? input.agentApproval.metricGoalState ?? undefined,
             measuredPreview: bindMeasuredPreviewToBatch(input.measuredPreview, input.parsedCommandBatch.envelope),
             batchPosition: input.batchPosition,
-            groundingBasis: input.groundingBasis,
             protectionFacts: input.protectionFacts,
             briefReadings: input.briefReadings,
             vibeValueChoice: input.vibeValueChoice,

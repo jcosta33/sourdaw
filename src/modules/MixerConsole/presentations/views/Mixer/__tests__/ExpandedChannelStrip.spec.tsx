@@ -3,16 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
 
 import type { Track } from '../../../../models/TrackViewTypes';
-
-// `VcaGroup` is a use-case-private shape (not re-exported from the barrel);
-// duplicate the fields this suite needs rather than reaching into `vca/getVcaGroups`.
-type TestVcaGroup = { id: string; name: string; gain: number; muted: boolean; trackIds: string[] };
 
 const mocks = vi.hoisted(() => ({
     muteTrack: vi.fn(),
@@ -22,9 +19,9 @@ const mocks = vi.hoisted(() => ({
     selectTrack: vi.fn(),
     executeAppAction: vi.fn(),
     executeUserAppAction: vi.fn(),
+    executeUserAppActionBatch: vi.fn(),
     removeTrack: vi.fn(),
     renameTrack: vi.fn(),
-    getVcaGroups: vi.fn<() => TestVcaGroup[]>(() => []),
     confirmUser: vi.fn<() => Promise<boolean>>(),
     releaseTouchAutomation: vi.fn(),
     promptUser: vi.fn<() => Promise<string | null>>(),
@@ -41,7 +38,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     selectTrack: mocks.selectTrack,
     removeTrack: mocks.removeTrack,
     renameTrack: mocks.renameTrack,
-    getVcaGroups: mocks.getVcaGroups,
 }));
 
 vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
@@ -53,6 +49,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: mocks.executeAppAction,
     executeUserAppAction: mocks.executeUserAppAction,
+    executeUserAppActionBatch: mocks.executeUserAppActionBatch,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
     clearUndoHistory: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
@@ -163,7 +160,6 @@ describe('ExpandedChannelStrip', () => {
         vi.clearAllMocks();
         fillAudioEngineToken();
         mocks.projectEpoch = 0;
-        mocks.getVcaGroups.mockReturnValue([{ id: 'vca-1', name: 'Drums VCA', gain: 1, muted: false, trackIds: [] }]);
         mocks.confirmUser.mockResolvedValue(true);
         // The pad-child case below seeds the store with a Toaster parent, so
         // each case starts from an empty list rather than inheriting the
@@ -172,6 +168,44 @@ describe('ExpandedChannelStrip', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, muted: on, soloed: on }}
+                isSelected={false}
+                widthClass="w-40"
+            />
+        );
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unsolo' : 'Solo' }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
+    });
+
+    it.each([true, false])('draws Arm and Monitor as latch keys lit by their meaning (on: %s)', (on) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, armed: on, inputMonitoring: on ? 'on' : 'off' }}
+                isSelected={false}
+                widthClass="w-40"
+            />
+        );
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }))).toEqual(
+            expectedLatchKey({ light: 'record', on })
+        );
+        // The filled arm dot keeps its own stroke; the empty ring takes the icon line.
+        const armDot = screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }).querySelector('svg');
+        expect(armDot?.classList.contains('icon-dot')).toBe(on);
+        const monitor = on ? 'Disable monitoring' : 'Enable monitoring';
+        expect(latchKeyPaint(screen.getByRole('button', { name: monitor }))).toEqual(
+            expectedLatchKey({ light: 'play', on })
+        );
+    });
 
     it('renders identity, gain readout, and pan readout', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
@@ -388,6 +422,15 @@ describe('ExpandedChannelStrip', () => {
         expect(screen.queryByDisplayValue('Kick In')).not.toBeInTheDocument();
     });
 
+    it('leaves 6px under the context menu’s colour swatches for the chosen ring', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        openContextMenu();
+
+        const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
+
+        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+    });
+
     it('opens a context menu at the click position and closes it after choosing Mute', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
 
@@ -422,13 +465,27 @@ describe('ExpandedChannelStrip', () => {
         );
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Reset to Default' }));
+        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1));
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
+            {
+                type: 'setTrackGain',
+                payload: {
+                    trackId: 'track-1',
+                    gain: 1,
+                    expectedGain: 0.8,
+                    automationRecordingPolicy: 'suppressed',
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), onCommitted: expect.any(Function) })
+        );
+
         open();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
         expect(mocks.promptUser).toHaveBeenCalledTimes(1);
         expect(trackStore.value?.tracks[0]?.gain).toBe(0.8);
         expect(trackStore.value?.tracks[0]).toBe(target);
-        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1));
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2));
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
             {
                 type: 'setTrackGain',
                 payload: {
@@ -447,7 +504,7 @@ describe('ExpandedChannelStrip', () => {
         open();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         expect(trackStore.value?.tracks[0]?.gain).toBe(0.8);
-        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(3));
         expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
             {
                 type: 'setTrackGain',
@@ -964,21 +1021,41 @@ describe('ExpandedChannelStrip', () => {
     // The strip writes through the canonical action path, so these pin the
     // dispatched actions rather than the bare VCA use cases (which the strip
     // no longer calls).
-    it('assigns the track to a VCA group and creates a new one from the context menu', () => {
+    it('assigns the track to a canonical VCA track and creates a new one from the context menu', () => {
+        const vcaTrack = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' as const, gain: 1 };
+        trackStore.set({
+            tracks: [mockTrack, vcaTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
 
         openContextMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Drums VCA' }));
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'assignToVca',
-            payload: { trackId: 'track-1', vcaGroupId: 'vca-1' },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
 
         openContextMenu();
-        fireEvent.click(screen.getByRole('menuitem', { name: '+ New VCA Group' }));
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'createVcaGroup',
-            payload: { name: 'VCA 1', trackIds: ['track-1'] },
+        fireEvent.click(screen.getByRole('menuitem', { name: '+ New VCA Track' }));
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [batchActions] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(batchActions).toHaveLength(2);
+        expect(batchActions[0]).toMatchObject({
+            type: 'addTrack',
+            payload: { name: 'VCA 2', kind: 'vca', select: false },
+        });
+        expect(batchActions[1]).toEqual({
+            type: 'setTrackVca',
+            payload: {
+                trackId: 'track-1',
+                vcaTrackId: batchActions[0].payload.id,
+                expectedVcaTrackId: null,
+            },
         });
     });
 

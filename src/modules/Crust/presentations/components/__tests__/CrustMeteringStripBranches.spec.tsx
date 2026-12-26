@@ -82,7 +82,9 @@ describe('CrustMeteringStrip — true peak LED', () => {
         render(<CrustMeteringStrip {...defaultProps()} />);
 
         const reset = screen.getByRole('button', { name: 'Reset true peak indicator' });
-        expect(reset).toHaveClass('size-6');
+        expect(reset.parentElement).toHaveClass('size-6');
+        expect(reset).toHaveClass('w-full');
+        expect(reset.firstElementChild).toHaveClass('size-6');
         expect(reset.querySelector('[data-testid="true-peak-status-light"]')).toHaveClass('size-2');
     });
 });
@@ -107,14 +109,12 @@ describe('CrustMeteringStrip — GR display', () => {
 });
 
 describe('CrustMeteringStrip — semantic meter text', () => {
-    it('uses theme-aware roles for neutral status, channel labels, and normal GR text', () => {
+    it('uses theme-aware roles for neutral status, peak label, and normal GR text', () => {
         render(<CrustMeteringStrip {...defaultProps({ grDb: 0 })} />);
 
-        expect(screen.getByText('Clear')).toHaveClass('bg-surface-default', 'text-text-secondary');
-        for (const label of ['L', 'R']) {
-            expect(screen.getByText(label)).toHaveClass('text-muted-foreground');
-            expect(screen.getByText(label)).not.toHaveClass('text-muted-foreground/50');
-        }
+        expect(screen.getByText('Clear')).toHaveClass('bg-surface-inset', 'text-text-secondary');
+        expect(screen.getByText('Peak')).toHaveClass('text-muted-foreground');
+        expect(screen.getByText('Peak')).not.toHaveClass('text-muted-foreground/50');
         expect(screen.getByLabelText('Gain reduction: 0.0 dB').style.color).toBe('var(--color-text-primary)');
     });
 });
@@ -152,4 +152,33 @@ describe('CrustMeteringStrip — semantic loudness colors', () => {
 
         expect(screen.getByText(props.text).style.color).toBe(props.color);
     });
+});
+
+it('shows one pooled processed sample peak alongside gain reduction', () => {
+    render(<CrustMeteringStrip {...defaultProps({ outputDb: -6, grDb: -4.5 })} />);
+    const peak = screen.getByRole('meter', { name: 'Processed peak' });
+    expect(peak).toHaveAttribute('aria-valuenow', '-6');
+    expect(peak).toHaveAttribute('aria-valuetext', '-6.0 dBFS');
+    expect(screen.getAllByRole('meter')).toHaveLength(1);
+    expect(screen.getByText('-6.0 dBFS')).toBeVisible();
+    expect(screen.getByLabelText('Gain reduction: 4.5 dB')).toBeVisible();
+});
+
+it('distinguishes the output floor from unavailable telemetry', () => {
+    const { rerender } = render(<CrustMeteringStrip {...defaultProps({ outputDb: -100 })} />);
+    expect(screen.getByRole('meter', { name: 'Processed peak' })).toHaveAttribute(
+        'aria-valuetext',
+        'Below meter floor'
+    );
+    rerender(<CrustMeteringStrip {...defaultProps({ outputDb: Number.NaN })} />);
+    expect(screen.getByRole('img', { name: 'Processed peak: No data' })).toBeVisible();
+    expect(screen.queryByRole('meter', { name: 'Processed peak' })).toBeNull();
+});
+
+it('retains a measured peak below the display scale', () => {
+    render(<CrustMeteringStrip {...defaultProps({ outputDb: -145.1227 })} />);
+    const peak = screen.getByRole('meter', { name: 'Processed peak' });
+    expect(peak).toHaveAttribute('aria-valuenow', '-60');
+    expect(peak).toHaveAttribute('aria-valuetext', '-145.1 dBFS');
+    expect(screen.getByText('-145.1 dBFS')).toBeVisible();
 });

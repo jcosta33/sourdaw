@@ -10,12 +10,14 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 import { diffProposalCommands } from '../transformers/diffProposalCommands';
 
-import { proposalCommandShape } from './agentReference/proposalCommandShape';
 import { approvedProjectRevision } from './approvedProjectRevision';
 import { evaluateMetricGoalAdmission } from './evaluateMetricGoalAdmission';
 import { getProviderRouteView } from './getProviderRouteView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { OBJECTIVE_METRIC_LABELS, OBJECTIVE_METRIC_UNITS } from './objectiveMetricProjection';
+import { proposalCommandShape } from './proposalShape/proposalCommandShape';
+import { readConfirmationAdoptedRecipes } from './readConfirmationAdoptedRecipes';
+import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 import { readVibeBatchSkipAvailability } from './readVibeBatchSkipAvailability';
 import { readVibeBriefReadingAvailability } from './readVibeBriefReadingAvailability';
 import { validateAgentRiskApproval } from './validateAgentRiskApproval';
@@ -193,6 +195,14 @@ function toApprovalDestructiveChange(change: SemanticDestructiveChange): Approva
     };
 }
 
+function readRetiredApprovalActionRefusal(confirmation: PendingAppActionConfirmation): string | null {
+    return readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: confirmation.approvalSnapshot.actions,
+        commandBatch: confirmation.approvalSnapshot.commandBatch,
+    });
+}
+
 function getFreshness(confirmation: PendingAppActionConfirmation): ApprovalFreshness {
     const { agentApproval, commandBatch } = confirmation.approvalSnapshot;
     let currentRevision: string;
@@ -211,6 +221,18 @@ function getFreshness(confirmation: PendingAppActionConfirmation): ApprovalFresh
     if (confirmation.status !== 'proposed' || !commandBatch || !agentApproval) {
         return { status: 'settled', currentRevision };
     }
+    const retiredActionRefusal = readRetiredApprovalActionRefusal(confirmation);
+    if (retiredActionRefusal !== null) {
+        return { status: 'mismatched', reason: retiredActionRefusal, currentRevision };
+    }
+    return readValidatedFreshness(confirmation, commandBatch, agentApproval);
+}
+
+function readValidatedFreshness(
+    confirmation: PendingAppActionConfirmation,
+    commandBatch: NonNullable<ApprovalSnapshot['commandBatch']>,
+    agentApproval: NonNullable<ApprovalSnapshot['agentApproval']>
+): ApprovalFreshness {
     try {
         // Confirm validates against the same revision, so the card never disables a Confirm the
         // route would run, nor offers one it would refuse.
@@ -253,6 +275,10 @@ function getRePreviewAvailability(
 ): { available: boolean; reason: string | null } {
     if (confirmation.status !== 'proposed' || confirmation.supersededBy !== null) {
         return { available: false, reason: rePreviewRefusalReason(confirmation) };
+    }
+    const retiredActionRefusal = readRetiredApprovalActionRefusal(confirmation);
+    if (retiredActionRefusal !== null) {
+        return { available: false, reason: retiredActionRefusal };
     }
     if (!confirmation.approvalSnapshot.commandBatch) {
         return { available: false, reason: 'The confirmation has no approved command batch to re-preview.' };
@@ -525,14 +551,10 @@ export function getAgentApprovalView(input: GetAgentApprovalViewInput): AgentApp
     if (!confirmation) {
         return null;
     }
-    const { adoptedRecipes, agentApproval, batchPosition, commandBatch, measuredPreview, semanticDiff } =
-        confirmation.approvalSnapshot;
+    const { agentApproval, batchPosition, commandBatch, measuredPreview, semanticDiff } = confirmation.approvalSnapshot;
     const freshness = getFreshness(confirmation);
     const routeView = getProviderRouteView({ runId: confirmation.runId });
-    const recipes = Array.from(adoptedRecipes ?? []);
-    if (measuredPreview?.revision === confirmation.projectRevision && measuredPreview.recipeSource !== undefined) {
-        recipes.push(measuredPreview.recipeSource);
-    }
+    const recipes = readConfirmationAdoptedRecipes(confirmation);
     let metricEvaluation: MetricGoalEvaluation = {
         status: 'blocked',
         failure: 'missing',

@@ -7,6 +7,7 @@ import type { DeviceSnapshot } from './audioDevices';
 import type { BuildInput } from './buildInputs';
 import type { EngineObservation } from './engineProbe';
 import type { QuitReport } from './launchApp';
+import type { RecoveredRestore } from './pendingRecovery';
 import type { LocationSummary, ScopeFile } from './registryVerification';
 
 export const RUN_SCHEMA = 'sourdaw.listening-run/v1';
@@ -67,10 +68,24 @@ export type RunRecord = {
     failure: string | null;
     buildInputs: BuildInput[];
     lock: { path: string; tookOverStale: unknown };
+    /** The pending-restore record this run writes before holding the output on BlackHole (#8651). */
+    restorePath: string;
+    /** What this run did about the record a killed run left behind; null when there was none. */
+    recoveredRestore: RecoveredRestore | null;
     devices: { before: DeviceSnapshot | null; during: DeviceSnapshot | null; after: DeviceSnapshot | null };
     deviceRestore: { ok: boolean; readBack: string | null; error: string | null } | null;
-    /** True when the end-of-run settle left the output on BlackHole because app processes were not confirmed gone. */
+    /**
+     * True only when a hold read back BlackHole: the end-of-run settle or an emergency cleanup held
+     * the output because app processes were not confirmed gone, or a refused start found or left it
+     * held. `assembleLiveRun` presets it true until the settle overwrites it. A restore that fails
+     * after a confirmed stop leaves it false: the record stays (`deviceRestore.ok` is false) and the
+     * batch may go on. A failed hold leaves it false too, with the tree unconfirmed.
+     */
     outputHeld: boolean;
+    /** Recovery or preparation refused the run before anything was launched; `failure` holds the refusal. */
+    refusedAtStart: boolean;
+    /** The refusal was an output already on BlackHole with no record: set the real device by hand. */
+    refusedNoRecord: boolean;
     /** The end-of-run stop of the launched app's whole process tree; null when no app was launched. */
     appTree: TreeStop | null;
     routingChecks: RoutingCheck[];
@@ -110,6 +125,43 @@ export type RunRecord = {
     analyses: AnalysisRecord[];
 };
 
+/**
+ * Why a finished run must stop the batch, or null when it need not:
+ * - `held`: the output reads BlackHole, silent; run `pnpm listen:restore` once the app is gone;
+ * - `not-confirmed-held`: a failed hold, or a refusal that attempted none, so it may be audible;
+ * - `manual-reset`: the output already read BlackHole with no record; only the user can fix it.
+ */
+export type OutputStop = 'held' | 'not-confirmed-held' | 'manual-reset';
+
+export function outputStopOf(record: RunRecord): OutputStop | null {
+    if (record.refusedAtStart && record.refusedNoRecord) {
+        return 'manual-reset';
+    }
+    if (record.outputHeld) {
+        return 'held';
+    }
+    if (record.refusedAtStart || (record.appTree !== null && !record.appTree.confirmed)) {
+        return 'not-confirmed-held';
+    }
+    return null;
+}
+
+/**
+ * The full classification that `summary.md` and the `run.json` failure text state: an
+ * `OutputStop`, or `restore-failed` (the tree is gone but the restore did not read back, so the
+ * record stays and the batch may go on), or `restored`. The batch headline is driven only by the
+ * stop subset (`outputStopOf`); the other two print no headline.
+ */
+export type OutputOutcome = OutputStop | 'restore-failed' | 'restored';
+
+export function outputOutcomeOf(record: RunRecord): OutputOutcome {
+    const stop = outputStopOf(record);
+    if (stop !== null) {
+        return stop;
+    }
+    return record.deviceRestore !== null && !record.deviceRestore.ok ? 'restore-failed' : 'restored';
+}
+
 export function createRunRecord(initial: {
     scenarioId: string;
     scenarioPath: string;
@@ -117,6 +169,7 @@ export function createRunRecord(initial: {
     laneHead: string;
     buildInputs: BuildInput[];
     lockPath: string;
+    restorePath: string;
 }): RunRecord {
     return {
         schema: RUN_SCHEMA,
@@ -130,9 +183,13 @@ export function createRunRecord(initial: {
         failure: null,
         buildInputs: initial.buildInputs,
         lock: { path: initial.lockPath, tookOverStale: null },
+        restorePath: initial.restorePath,
+        recoveredRestore: null,
         devices: { before: null, during: null, after: null },
         deviceRestore: null,
         outputHeld: false,
+        refusedAtStart: false,
+        refusedNoRecord: false,
         appTree: null,
         routingChecks: [],
         engines: {},

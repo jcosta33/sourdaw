@@ -2,6 +2,8 @@ import { type BrowserContext, type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 
+import type { ConfirmPayload, NotifyPayload, PromptPayload } from '../../src/utils/Notification/notificationEventBus';
+
 const CRDT_MODULE_DOCUMENT = '/src/modules/CrdtDocument/models/CrdtRootLineage.ts';
 const CRDT_DATABASE_NAME = 'sourdaw-crdt-docs';
 const TRANSACTION_GATE_KEY = '__sourdawCrdtTransactionGate';
@@ -11,10 +13,48 @@ async function openRealm(context: BrowserContext): Promise<Page> {
     const page = await context.newPage();
     await page.goto(CRDT_MODULE_DOCUMENT);
     await page.evaluate(async () => {
-        const { registerCommandPorts } = await import('/src/app/registerCommandPorts.ts');
+        const [{ createEventBus }, { setNotificationEventBus }, { registerCommandPorts }] = await Promise.all([
+            import('/src/infra/events/createEventBus.ts'),
+            import('/src/utils/Notification/notificationEventBus.ts'),
+            import('/src/app/registerCommandPorts.ts'),
+        ]);
+        type NotificationEvents = {
+            'ui.notify': NotifyPayload;
+            'ui.confirm': ConfirmPayload;
+            'ui.prompt': PromptPayload;
+        };
+        const eventBus = createEventBus<NotificationEvents>();
+        const notifications: NotificationEvents['ui.notify'][] = [];
+        eventBus.on('ui.notify', (payload) => {
+            notifications.push(payload);
+        });
+        setNotificationEventBus(eventBus);
+        Reflect.set(globalThis, '__sourdawNotifications', notifications);
         registerCommandPorts();
     });
     return page;
+}
+
+async function readNotifications(page: Page): Promise<ReadonlyArray<{ message: string; level: string }>> {
+    return page.evaluate(() => {
+        const notifications: unknown = Reflect.get(globalThis, '__sourdawNotifications');
+        if (!Array.isArray(notifications)) {
+            throw new TypeError('Expected the captured notifications to be an array');
+        }
+        return notifications.map((notification) => {
+            if (
+                typeof notification !== 'object' ||
+                notification === null ||
+                !('message' in notification) ||
+                typeof notification.message !== 'string' ||
+                !('level' in notification) ||
+                typeof notification.level !== 'string'
+            ) {
+                throw new TypeError('Expected a captured notification with a message and level');
+            }
+            return { message: notification.message, level: notification.level };
+        });
+    });
 }
 
 async function clearCrdtDatabase(page: Page): Promise<void> {
@@ -74,8 +114,7 @@ async function readRoot(page: Page): Promise<Record<string, unknown> | null> {
         if (!root) {
             return null;
         }
-        const rootJson = JSON.stringify(root);
-        return JSON.parse(rootJson) as Record<string, unknown>;
+        return structuredClone(root);
     });
 }
 
@@ -226,7 +265,9 @@ test.describe('CRDT persistence with native IndexedDB', () => {
         expect(durableRoot).not.toHaveProperty('abortedGeneration');
     });
 
-    test('merges same-lineage realms and rejects a stale different-lineage root', async ({ context }) => {
+    test('merges same-lineage realms and recovers a stale different-lineage root without replacing main', async ({
+        context,
+    }) => {
         const realmA = await openRealm(context);
         const realmB = await openRealm(context);
         await clearCrdtDatabase(realmA);
@@ -249,14 +290,44 @@ test.describe('CRDT persistence with native IndexedDB', () => {
                 doc.staleFeatureEdit = true;
             });
         });
-        const firstRejection = await compactOutcome(realmB);
-        const retryRejection = await compactOutcome(realmB);
-        expect(firstRejection.message).toContain('Active root lineage changed in another realm');
-        expect(retryRejection.message).toContain('Active root lineage changed in another realm');
+        await expect(compactOutcome(realmB)).resolves.toEqual({ name: 'none', message: '' });
+        await expect(compactOutcome(realmB)).resolves.toEqual({ name: 'none', message: '' });
+        const notifications = await readNotifications(realmB);
+        expect(notifications).toHaveLength(1);
+        expect(notifications[0]).toMatchObject({
+            message: 'Another tab changed the active branch. Your edits here are being saved to "Recovered branch".',
+            level: 'warning',
+        });
 
         await expect(loadProject(realmB)).resolves.toBe(true);
         const durableMain = await readRoot(realmB);
         expect(durableMain).toMatchObject({ lineageMarker: 'main' });
         expect(durableMain).not.toHaveProperty('staleFeatureEdit');
+
+        const recoveredBranch = await realmB.evaluate(async () => {
+            const [{ branchStore }, { automergeRepository }] = await Promise.all([
+                import('/src/modules/CrdtDocument/stores/index.ts'),
+                import('/src/modules/CrdtDocument/repositories/automergeRepository.ts'),
+            ]);
+            const state = branchStore.value;
+            if (state === null) {
+                throw new Error('Expected branch state');
+            }
+            const branch = state.branches.find((entry) => entry.branchId === 'feature-native');
+            if (branch === undefined) {
+                throw new Error('Expected the recovered feature branch');
+            }
+            const doc = automergeRepository.getDoc(branch.rootDocId);
+            return {
+                activeBranchId: state.activeBranchId,
+                name: branch.name,
+                data: doc === undefined ? null : structuredClone(doc),
+            };
+        });
+        expect(recoveredBranch).toMatchObject({
+            activeBranchId: 'main',
+            name: 'Recovered branch',
+            data: { lineageMarker: 'feature', staleFeatureEdit: true },
+        });
     });
 });

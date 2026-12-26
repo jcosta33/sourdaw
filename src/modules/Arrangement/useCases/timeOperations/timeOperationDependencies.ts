@@ -46,7 +46,7 @@ type MidiOwnerSnapshot = {
     }[];
 };
 
-type MidiSplitOperation = {
+export type MidiSplitOperation = {
     sourceClipId: string;
     newClipId: string;
     splitBeat: number;

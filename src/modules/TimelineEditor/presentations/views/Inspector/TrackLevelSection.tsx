@@ -75,7 +75,7 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="Level" />
+            <DawHeaderBand compact placement="inPanel" title="Level" />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard className="w-full p-3">
                     <Stack gap={2} className="w-full">
@@ -150,50 +150,55 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                         </Row>
                     </Stack>
                 </SurfaceCard>
-                <SurfaceCard className="w-full p-3">
-                    <Row gap={3} className="w-full">
-                        <Stack justify="center" grow gap={1.5} className="min-w-0 overflow-hidden">
-                            <span className="text-[10px] font-medium text-foreground truncate w-full">Pan</span>
-                            <span className="text-[10px] font-mono text-muted-foreground">{formatPan(activePan)}</span>
-                            <Row gap={1.5} className="mt-0.5">
-                                <MidiLearnButton targetType="trackPan" trackId={track.id} />
-                            </Row>
-                        </Stack>
-                        <Row
-                            justify="center"
-                            shrink={false}
-                            data-testid="inspector-track-pan"
-                            onPointerUp={() => releaseTouch(track, 'pan')}
-                            onKeyUp={() => releaseTouch(track, 'pan')}
-                        >
-                            <RotaryKnob
-                                value={activePan}
-                                onChange={(value, isTransient) => {
-                                    if (isTransient) {
+                {track.kind === 'vca' ? null : (
+                    <SurfaceCard className="w-full p-3">
+                        <Row gap={3} className="w-full">
+                            <Stack justify="center" grow gap={1.5} className="min-w-0 overflow-hidden">
+                                <span className="text-[10px] font-medium text-foreground truncate w-full">Pan</span>
+                                <span className="text-[10px] font-mono text-muted-foreground">
+                                    {formatPan(activePan)}
+                                </span>
+                                <Row gap={1.5} className="mt-0.5">
+                                    <MidiLearnButton targetType="trackPan" trackId={track.id} />
+                                </Row>
+                            </Stack>
+                            <Row
+                                justify="center"
+                                shrink={false}
+                                data-testid="inspector-track-pan"
+                                onPointerUp={() => releaseTouch(track, 'pan')}
+                                onKeyUp={() => releaseTouch(track, 'pan')}
+                            >
+                                <RotaryKnob
+                                    value={activePan}
+                                    onChange={(value, isTransient) => {
+                                        if (isTransient) {
+                                            setLocalPan(value);
+                                            setTrackPan(track.id, value, true);
+                                            return;
+                                        }
                                         setLocalPan(value);
-                                        setTrackPan(track.id, value, true);
-                                        return;
-                                    }
-                                    setLocalPan(value);
-                                    commitLevelGesture(
-                                        {
-                                            type: 'setTrackPan',
-                                            payload: { trackId: track.id, pan: value, expectedPan: track.pan },
-                                        },
-                                        track,
-                                        'pan',
-                                        () => setLocalPan(null)
-                                    );
-                                }}
-                                min={-50}
-                                max={50}
-                                size="md"
-                                aria-label={`${track.name} pan`}
-                                bipolar
-                            />
+                                        commitLevelGesture(
+                                            {
+                                                type: 'setTrackPan',
+                                                payload: { trackId: track.id, pan: value, expectedPan: track.pan },
+                                            },
+                                            track,
+                                            'pan',
+                                            () => setLocalPan(null)
+                                        );
+                                    }}
+                                    min={-50}
+                                    max={50}
+                                    defaultValue={0}
+                                    size="md"
+                                    aria-label={`${track.name} pan`}
+                                    bipolar
+                                />
+                            </Row>
                         </Row>
-                    </Row>
-                </SurfaceCard>
+                    </SurfaceCard>
+                )}
             </div>
         </div>
     );

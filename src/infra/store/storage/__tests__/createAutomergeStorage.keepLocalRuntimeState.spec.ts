@@ -2,6 +2,7 @@ import * as Automerge from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    AutomergeStorageWriteConflictError,
     configureAutomergeStoragePort,
     countPendingAutomergeStorageWrites,
     createAutomergeStoragePreview,
@@ -352,5 +353,381 @@ describe('createAutomergeStorage hydrate with keepLocalRuntimeState', () => {
         expect(countPendingAutomergeStorageWrites()).toBe(1);
         flushAutomergeStorageWrites();
         expect(storage.get()).toBeNull();
+    });
+});
+
+function configureConflictOnCommitPort(
+    doc: TestDoc,
+    options: { conflictTempo: number; shouldConflict: () => boolean }
+): void {
+    let headsCounter = 0;
+    const port: TestPort = {
+        getDoc: () => doc,
+        getDocHeads: () => [`head-${headsCounter++}`],
+        getSemanticMessage: () => undefined,
+        hasDoc: () => true,
+        mutateDoc: ({ changeFn }) => {
+            if (options.shouldConflict()) {
+                doc.state = { tempo: options.conflictTempo };
+                throw new AutomergeStorageWriteConflictError('conflict');
+            }
+            changeFn(doc);
+        },
+    };
+    configureAutomergeStoragePort(port);
+}
+
+function commitConflictingTransaction(
+    storage: ReturnType<typeof createAutomergeStorage<Transport>>,
+    nextValue: Transport,
+    setConflictActive: (active: boolean) => void
+): unknown {
+    const tx3 = runWithAutomergeStorageTransaction(undefined, () => {
+        storage.set(nextValue);
+    });
+    setConflictActive(true);
+    try {
+        tx3.commit();
+        return undefined;
+    } catch (error) {
+        return error;
+    } finally {
+        setConflictActive(false);
+    }
+}
+
+describe('createAutomergeStorage settleStaleCommittedWrite local runtime preservation', () => {
+    beforeEach(() => {
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn(() => 1)
+        );
+        vi.stubGlobal(
+            'cancelAnimationFrame',
+            vi.fn(() => undefined)
+        );
+        configureAutomergeStoragePort(null);
+    });
+
+    afterEach(() => {
+        flushAutomergeStorageWrites();
+        configureAutomergeStoragePort(null);
+        vi.unstubAllGlobals();
+    });
+
+    it('preserves committed local runtime fields when a re-entrant write conflicts before tx2 accepts its baseline', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+        storage.hydrate?.();
+        expect(storage.get()).toEqual({ tempo: 90, playing: false });
+
+        const observedPlaying: (boolean | undefined)[] = [];
+        storage.subscribe?.(() => {
+            observedPlaying.push(storage.get()?.playing);
+        });
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(doc.state).toEqual({ tempo: 150 });
+        expect(storage.get()).toEqual({ tempo: 150, playing: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+        expect(observedPlaying).not.toContain(false);
+    });
+
+    it('respects resetAutomergeStorageProjections called before the re-entrant conflict', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+        storage.hydrate?.();
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                resetAutomergeStorageProjections('root');
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(storage.get()).toEqual({ tempo: 150, playing: false });
+    });
+
+    it('respects resetAutomergeStorageProjections called after the re-entrant conflict', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+        storage.hydrate?.();
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+                resetAutomergeStorageProjections('root');
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(storage.get()).toEqual(DEFAULT_TRANSPORT);
+    });
+
+    it('respects hydrate({ keepLocalRuntimeState: false }) called before the re-entrant conflict', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+        storage.hydrate?.();
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                doc.state = { tempo: 175 };
+                storage.hydrate?.({ keepLocalRuntimeState: false });
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(storage.get()).toEqual({ tempo: 150, playing: false });
+    });
+
+    it('respects hydrate({ keepLocalRuntimeState: false }) called after the re-entrant conflict', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+        storage.hydrate?.();
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+                doc.state = { tempo: 175 };
+                storage.hydrate?.({ keepLocalRuntimeState: false });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(storage.get()).toEqual({ tempo: 175, playing: false });
+    });
+
+    it('preserves tx2 local runtime fields on a baseline conflict behind an open later transaction', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+        storage.hydrate?.();
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'baseline' && value?.tempo === 120) {
+                injected = true;
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        const txLater = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 140, playing: false });
+        });
+
+        tx2.commit();
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(storage.get()).toEqual({ tempo: 140, playing: false });
+
+        txLater.abort();
+        expect(storage.get()).toEqual({ tempo: 150, playing: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('preserves tx2 local runtime fields on a first write conflict when committedCacheValue is null', () => {
+        const doc: TestDoc = {};
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(doc.state).toEqual({ tempo: 150 });
+        expect(storage.get()).toEqual({ tempo: 150, playing: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('does not leak pre-tx2 or conflicting tx3 provisional local runtime fields', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createOptedInRuntimeStorage();
+        storage.hydrate?.();
+        storage.set({ tempo: 90, playing: true });
+        expect(storage.get()).toEqual({ tempo: 90, playing: true });
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: true }, (active) => {
+                    conflictActive = active;
+                });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: false });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(doc.state).toEqual({ tempo: 150 });
+        expect(storage.get()).toEqual({ tempo: 150, playing: false });
+        expect(countPendingAutomergeStorageWrites()).toBe(0);
+    });
+
+    it('leaves non-opt-in adapters dropping local runtime fields on conflict', () => {
+        const doc: TestDoc = { state: { tempo: 90 } };
+        let conflictActive = false;
+        let conflictError: unknown;
+        let injected = false;
+        configureConflictOnCommitPort(doc, {
+            conflictTempo: 150,
+            shouldConflict: () => conflictActive,
+        });
+        const storage = createRuntimeKeepingStorage();
+        storage.hydrate?.();
+
+        storage.registerInboundProjector?.(({ value, purpose }) => {
+            if (!injected && purpose === 'visible' && value?.tempo === 120) {
+                injected = true;
+                conflictError = commitConflictingTransaction(storage, { tempo: 130, playing: false }, (active) => {
+                    conflictActive = active;
+                });
+            }
+            return value === null ? null : { ...value, playing: false };
+        });
+
+        const tx2 = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ tempo: 120, playing: true });
+        });
+        tx2.commit();
+
+        expect(injected).toBe(true);
+        expect(conflictError).toBeInstanceOf(AutomergeStorageWriteConflictError);
+        expect(doc.state).toEqual({ tempo: 150 });
+        expect(storage.get()).toEqual({ tempo: 150, playing: false });
     });
 });

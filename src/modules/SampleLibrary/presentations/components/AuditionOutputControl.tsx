@@ -1,5 +1,7 @@
 import { type ReactElement, useId } from 'react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+
 const REASONS = {
     native: 'Cue is unavailable while native playback owns the output.',
     stereo: 'Cue needs an output with at least four channels.',
@@ -14,13 +16,15 @@ type AuditionOutputControlProps = {
 };
 
 export function AuditionOutputControl({ output, availability, onChange }: AuditionOutputControlProps): ReactElement {
+    const outputId = useId();
     const helpId = useId();
     const reason = REASONS[availability];
     return (
         <>
-            <label className="flex items-center gap-1.5">
+            <label className="flex items-center gap-1.5" htmlFor={outputId}>
                 Audition output
-                <select
+                <DawCompactSelect
+                    id={outputId}
                     value={output}
                     aria-describedby={reason ? helpId : undefined}
                     onChange={(event) => {
@@ -32,7 +36,7 @@ export function AuditionOutputControl({ output, availability, onChange }: Auditi
                     <option value="cue" disabled={availability !== 'available'}>
                         Cue 3/4
                     </option>
-                </select>
+                </DawCompactSelect>
             </label>
             {reason ? <p id={helpId}>{reason}</p> : null}
         </>

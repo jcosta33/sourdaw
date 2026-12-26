@@ -1473,8 +1473,10 @@ impl LevainVoice {
             return;
         }
 
-        // A real CC2 change replaces only the unrendered part of the last
-        // projection. Splits with unchanged CC2 never get here.
+        // A vibrato-settings change — a CC2 or vibrato_depth move, or a range
+        // edit whose re-derived depth/rate differs — replaces only the
+        // unrendered part of the last projection. Splits with unchanged
+        // settings never get here.
         let previous = &self.vibrato_projection;
         self.vibrato_phase = advance_vibrato_phase(
             previous.start_phase,
