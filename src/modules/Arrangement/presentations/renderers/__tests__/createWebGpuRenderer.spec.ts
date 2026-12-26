@@ -205,6 +205,12 @@ function measured_width(text: string, fixed: number): number {
 /** Set `per_char_css_px` for a case that needs names of their own lengths; 0 measures every name alike. */
 const label_metrics = { per_char_css_px: 0 };
 
+type GetContext2d = (
+    this: HTMLCanvasElement,
+    contextId: '2d',
+    options?: CanvasRenderingContext2DSettings
+) => CanvasRenderingContext2D | null;
+
 function install_label_canvas_stub(
     labelFillText: ReturnType<typeof vi.fn>,
     measuredWidthCssPx = 10,
@@ -228,15 +234,13 @@ function install_label_canvas_stub(
             ...inkMetrics,
         })),
     });
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
-        this: HTMLCanvasElement,
-        contextId: string
-    ) {
+    const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+    vi.spyOn(proto, 'getContext').mockImplementation(function (this: HTMLCanvasElement, contextId: string) {
         if (contextId !== '2d') {
             return null;
         }
         // The double covers only the members the label cache uses.
-        return labelContext(this) as unknown as RenderingContext;
+        return labelContext(this) as unknown as CanvasRenderingContext2D;
     });
 }
 

@@ -33,6 +33,12 @@ type StubTextMetrics = {
     actualBoundingBoxDescent?: number;
 };
 
+type GetContext2d = (
+    this: HTMLCanvasElement,
+    contextId: '2d',
+    options?: CanvasRenderingContext2DSettings
+) => CanvasRenderingContext2D | null;
+
 function install_label_canvas_stub(measured: (text: string) => StubTextMetrics): {
     fillTextAll: ReturnType<typeof vi.fn>;
     measuredOn: HTMLCanvasElement[];
@@ -64,15 +70,13 @@ function install_label_canvas_stub(measured: (text: string) => StubTextMetrics):
         contexts.set(canvas, context);
         return context;
     };
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
-        this: HTMLCanvasElement,
-        contextId: string
-    ) {
+    const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+    vi.spyOn(proto, 'getContext').mockImplementation(function (this: HTMLCanvasElement, contextId: string) {
         if (contextId !== '2d') {
             return null;
         }
         // The double covers only the members the cache uses.
-        return contextFor(this) as unknown as RenderingContext;
+        return contextFor(this) as unknown as CanvasRenderingContext2D;
     });
     return { fillTextAll, measuredOn, drawnOn };
 }

@@ -10,6 +10,8 @@ import { useWaveformEditorRenderer } from '../useWaveformEditorRenderer';
 const FIRST_SANS = "'First Sans', sans-serif";
 const LATER_SANS = "'Later Sans', sans-serif";
 
+type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
+
 const setSansToken = (value: string): void => {
     document.documentElement.style.setProperty('--font-sans', value);
     resetResolvedTokenCache();
@@ -56,7 +58,8 @@ describe('useWaveformEditorRenderer fonts', () => {
         if (!ctx) {
             throw new Error('expected the 2d canvas stub');
         }
-        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
+        const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
+        vi.spyOn(proto, 'getContext').mockReturnValue(ctx);
         render(<WaveformHost />);
         expect(ctx.font).toContain('First Sans');
 

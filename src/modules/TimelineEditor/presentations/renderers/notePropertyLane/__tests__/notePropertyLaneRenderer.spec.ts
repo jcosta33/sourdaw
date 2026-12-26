@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
-import { type MidiNote } from '../../../models/MidiNoteViewTypes';
+import { type MidiNote } from '../../../views/AutomationLane/notePropertyLane/notePropertyLaneModel';
 import { drawNotePropertyLane } from '../notePropertyLaneRenderer';
 
 const SANS_LIST = "'Made Up Sans', sans-serif";

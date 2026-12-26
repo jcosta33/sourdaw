@@ -25,7 +25,7 @@ describe('drawKneadCanvas fonts', () => {
             height: 80,
             backingWidth: 200,
             pixelsPerSecond: 100,
-            window: { startSeconds: 0, durationSeconds: 2 },
+            window: { startSeconds: 0, endSeconds: 2 },
             kneadState: undefined,
             contour: undefined,
             hoveredBlobId: null,

@@ -31,6 +31,8 @@ const SHORT_SUFFIX_BY_QUALITY: Record<ChordQuality, string | null> = {
 
 const fMinor = { fullName: 'Fminor', rootName: 'F', quality: 'minor' } as const;
 
+type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
+
 describe('measureChordLabel', () => {
     it('measures in the app font, and again once a new font revision arrives', () => {
         let advance = 6;
@@ -38,8 +40,9 @@ describe('measureChordLabel', () => {
             font: '',
             measureText: (text: string) => ({ width: text.length * advance }),
         };
+        const proto: { getContext: GetContext2d } = HTMLCanvasElement.prototype;
         const getContext = vi
-            .spyOn(HTMLCanvasElement.prototype, 'getContext')
+            .spyOn(proto, 'getContext')
             .mockReturnValue(context as unknown as CanvasRenderingContext2D);
         document.documentElement.style.setProperty('--font-sans', 'Barlow, sans-serif');
         resetResolvedTokenCache();
