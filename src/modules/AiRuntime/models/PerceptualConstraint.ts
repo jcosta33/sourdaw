@@ -126,7 +126,7 @@ export const PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA = {
                         type: 'object',
                         properties: {
                             kind: { type: 'string', enum: ['measured', 'exclude-dimension'] },
-                            dimension: { type: 'string', enum: ['low-frequency-band', 'ambience'] },
+                            dimension: { enum: ['low-frequency-band', 'ambience'] },
                         },
                         required: ['kind'],
                         additionalProperties: false,

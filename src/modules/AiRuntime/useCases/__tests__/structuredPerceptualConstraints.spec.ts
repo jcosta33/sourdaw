@@ -15,6 +15,7 @@ import { projectOpenAiStrictToolSchema } from '../../repositories/cloudLlm/cloud
 import { selectAnthropicStrictTools } from '../../repositories/cloudLlm/cloudInference/selectAnthropicStrictTools';
 import { compactWebLlmToolSchema } from '../../transformers/compactWebLlmToolSchema';
 import { unionPerceptualConstraintReadings } from '../../transformers/unionPerceptualConstraintReadings';
+import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
 import { readToolPerceptualConstraintReading } from '../../validators/readToolPerceptualConstraintReading';
 import {
     BRIEF_COMPILE_TOOL_NAME,
@@ -364,6 +365,25 @@ describe('tool catalog schemas and proposal validation with structured constrain
         expect(openAiPropose.function.parameters.required).toContain('constraints');
         expect(openAiBrief.function.parameters.required).toContain('constraints');
         expect(openAiBrief.function.parameters.properties.constraints).toBeDefined();
+
+        for (const projected of [openAiPropose, openAiBrief]) {
+            const constraintsSchema = projected.function.parameters.properties.constraints as {
+                anyOf?: Array<{
+                    properties?: {
+                        constraints?: {
+                            items?: { properties?: { protection?: { properties?: { dimension?: unknown } } } };
+                        };
+                    };
+                }>;
+            };
+            const objectBranch = constraintsSchema.anyOf?.find((branch) => branch.properties !== undefined);
+            const dimensionSchema = objectBranch?.properties?.constraints?.items?.properties?.protection?.properties
+                ?.dimension as Record<string, unknown>;
+            expect(dimensionSchema).toBeDefined();
+            expect(matchesJsonSchema(null, dimensionSchema)).toBe(true);
+            expect(matchesJsonSchema('ambience', dimensionSchema)).toBe(true);
+            expect(matchesJsonSchema('other', dimensionSchema)).toBe(false);
+        }
 
         expect(projectAnthropicStrictToolSchema(propose!).function.name).toBe(COMMAND_BATCH_PROPOSAL_TOOL_NAME);
         expect(projectAnthropicStrictToolSchema(brief!).function.name).toBe(BRIEF_COMPILE_TOOL_NAME);
