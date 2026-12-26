@@ -73,6 +73,7 @@ struct ProjectTakeWireRequest {
     first_frame: u64,
     frame_count: u32,
     endpoints: Vec<ProjectTakeWireEndpoint>,
+    wav_path: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -528,6 +529,7 @@ impl SourdawNative {
     pub async fn capture_project_take(&self, request: Value) -> Result<ProjectTakeWireResult> {
         let request: ProjectTakeWireRequest =
             serde_json::from_value(request).map_err(|_| Error::from_reason("InvalidRequest"))?;
+        let wav_path = request.wav_path;
         let request = daw_engine::ProjectTakeRequest {
             first_frame: request.first_frame,
             frame_count: request.frame_count,
@@ -541,27 +543,41 @@ impl SourdawNative {
                 })
                 .collect(),
         };
-        let ticket = commands::native_project_take::capture_project_take(
-            request,
-            &self.singletons.app_state,
-        )
-        .map_err(|error| {
-            Error::from_reason(match error {
-                commands::native_project_take::CaptureProjectTakeError::NoEngine => {
-                    "NoEngine".to_owned()
-                }
-                commands::native_project_take::CaptureProjectTakeError::EngineLock => {
-                    "EngineLock".to_owned()
-                }
-                commands::native_project_take::CaptureProjectTakeError::Capture(error) => {
-                    format!("{error:?}")
-                }
+        let take = if let Some(path) = wav_path {
+            let singletons = Arc::clone(&self.singletons);
+            tokio::task::spawn_blocking(move || {
+                commands::native_project_take::capture_project_take_to_wav(
+                    request,
+                    path,
+                    &singletons.app_state,
+                )
             })
-        })?;
-        let take = tokio::task::spawn_blocking(move || ticket.wait())
             .await
             .map_err(|_| Error::from_reason("Interrupted"))?
-            .map_err(|error| Error::from_reason(format!("{error:?}")))?;
+            .map_err(Error::from_reason)?
+        } else {
+            let ticket = commands::native_project_take::capture_project_take(
+                request,
+                &self.singletons.app_state,
+            )
+            .map_err(|error| {
+                Error::from_reason(match error {
+                    commands::native_project_take::CaptureProjectTakeError::NoEngine => {
+                        "NoEngine".to_owned()
+                    }
+                    commands::native_project_take::CaptureProjectTakeError::EngineLock => {
+                        "EngineLock".to_owned()
+                    }
+                    commands::native_project_take::CaptureProjectTakeError::Capture(error) => {
+                        format!("{error:?}")
+                    }
+                })
+            })?;
+            tokio::task::spawn_blocking(move || ticket.wait())
+                .await
+                .map_err(|_| Error::from_reason("Interrupted"))?
+                .map_err(|error| Error::from_reason(format!("{error:?}")))?
+        };
         Ok(ProjectTakeWireResult {
             first_frame: take.first_frame as f64,
             channels: take
@@ -1884,5 +1900,25 @@ impl SourdawNative {
         json(reason(commands::tuning::parse_scl(
             content, root_note, root_freq,
         ))?)
+    }
+}
+
+#[cfg(test)]
+mod project_take_wire_tests {
+    use super::ProjectTakeWireRequest;
+    use serde_json::json;
+
+    #[test]
+    fn accepts_host_wav_destination_and_preserves_strict_wire_shape() {
+        let base = json!({"first_frame": 0, "frame_count": 2, "endpoints": [{"endpoint": "first", "left": 0, "right": 1}]});
+        let legacy = serde_json::from_value::<ProjectTakeWireRequest>(base.clone()).unwrap();
+        assert!(legacy.wav_path.is_none());
+        let mut with_path = base.clone();
+        with_path["wav_path"] = json!("/tmp/take.wav");
+        let with_path = serde_json::from_value::<ProjectTakeWireRequest>(with_path).unwrap();
+        assert_eq!(with_path.wav_path.as_deref(), Some("/tmp/take.wav"));
+        let mut unknown = base;
+        unknown["unexpected"] = json!(true);
+        assert!(serde_json::from_value::<ProjectTakeWireRequest>(unknown).is_err());
     }
 }

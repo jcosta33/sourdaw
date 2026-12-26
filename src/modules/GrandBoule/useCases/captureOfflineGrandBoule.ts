@@ -1,3 +1,4 @@
+import { GRAND_BOULE_CALIBRATION_DSP_PARAM_NAMES } from '../models/GrandBouleCalibrationDspParamNames';
 import {
     type GrandBoulePersistedState,
     type TemperamentIndex,
@@ -47,12 +48,30 @@ function captureVoicing(
 
 function captureCalibration({ deviceId, calibration, projectOnly = false }: CaptureOfflineGrandBouleInput) {
     if (calibration !== undefined) {
-        return calibration;
+        if (calibration === null) {
+            return null;
+        }
+        const { sustainThreshold, ccSmoothingMs } = GRAND_BOULE_CALIBRATION_DSP_PARAM_NAMES;
+        const result: Record<string, number> = {};
+        if (calibration[sustainThreshold] !== undefined) {
+            result[sustainThreshold] = calibration[sustainThreshold];
+        }
+        if (calibration[ccSmoothingMs] !== undefined) {
+            result[ccSmoothingMs] = calibration[ccSmoothingMs];
+        }
+        return result;
     }
     return projectGrandBouleCalibrationToNativePatch({ deviceId, projectOnly });
 }
 
-/** Capture independent project morph, voicing and owner calibration before offline setup yields. */
+function captureSessionVoicing(state: GrandBouleState | null | undefined) {
+    if (!state) {
+        return null;
+    }
+    return { stretchAmount: state.config.stretchAmount, attackBite: state.config.attackBite };
+}
+
+/** Capture project morph and voicing alongside session-only controls and calibration before setup yields. */
 export function captureOfflineGrandBoule(input: CaptureOfflineGrandBouleInput) {
     const persisted = readGrandBouleDeviceState(input.deviceState);
     const liveState = input.projectOnly === true ? null : peekGrandBouleStore(input.deviceId)?.value;
@@ -60,5 +79,6 @@ export function captureOfflineGrandBoule(input: CaptureOfflineGrandBouleInput) {
         morph: persisted.morph,
         calibration: captureCalibration(input),
         voicing: captureVoicing(liveState, persisted),
+        sessionVoicing: captureSessionVoicing(liveState),
     });
 }
