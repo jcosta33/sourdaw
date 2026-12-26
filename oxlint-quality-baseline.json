@@ -17139,11 +17139,6 @@
             "count": 4
         }
     },
-    "tests/e2e/crdtPersistence.native.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        }
-    },
     "tests/e2e/crustPresetSelectTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 4
