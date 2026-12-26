@@ -2098,7 +2098,19 @@ mod project_take_wire_tests {
             .deliver_project_input(1, 100, &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0], epoch, first)
             .unwrap();
         fixture.driver.service_owner_commands();
-        let take = future.await.unwrap();
+        let take = match tokio::time::timeout(std::time::Duration::from_secs(5), future.as_mut())
+            .await
+        {
+            Ok(result) => result.unwrap(),
+            Err(_) => {
+                fixture.driver.service_owner_commands();
+                fixture.driver.interrupt_project_take();
+                let drained =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), future.as_mut()).await;
+                assert!(drained.is_ok(), "interrupted capture did not drain");
+                panic!("grouped capture did not complete before deadline");
+            }
+        };
         assert_eq!(take.first_frame, 12.0);
         assert_eq!(
             take.tracks
