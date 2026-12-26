@@ -42,7 +42,7 @@ describe('WASM package build arguments', () => {
         expect(hasPathLeak(Buffer.from('/private/cargo-testing/a'), ['/private/cargo-test'])).toBe(false);
     });
 
-    it('remaps nested and symlinked registry roots and recognizes Unicode and Windows paths', () => {
+    it('remaps nested and symlinked registry roots and recognizes Unicode paths', () => {
         const dir = mkdtempSync(join(tmpdir(), 'wasm-roots-'));
         try {
             const cargo = join(dir, 'cargo');
