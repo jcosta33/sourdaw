@@ -455,8 +455,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // scopes on `candidateNode.deviceId === input.deviceId`; the
         // handle-member prose that used to add a third match sits in a doc
         // comment and no longer counts.
-        // The morph batch adds one Web scalar sink.
-        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 5,
+        // Morph and saved preset batches each add one Web scalar sink: 6 executable matches.
+        'src/modules/GrandBoule/useCases/resolveGrandBouleEngine.ts': 6,
         'src/modules/GrandBoule/useCases/setGrandBouleAttackBite.ts': 1,
         // Count provenance: 0 in code, was 1 lexical — the file delegates to
         // the command/runtime split, and its remaining match was the
@@ -466,12 +466,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/GrandBoule/useCases/setGrandBoulePerNoteParam/setGrandBoulePerNoteParam.ts': 1,
         'src/modules/GrandBoule/useCases/setGrandBouleStretchAmount.ts': 1,
         'src/modules/GrandBoule/useCases/setGrandBouleVelocityCurve.ts': 1,
-        // Count provenance: new file entry, measured 4 — the four preset
-        // parameters the load-replay sync pushes through the engine handle
-        // (#4727), so a reloaded piano is voiced like the saved project. The
-        // temperament rides `setTemperament`, which this family does not
-        // count, and the calibration sync beside it stays in its own row.
-        'src/modules/GrandBoule/useCases/syncGrandBouleVoicingToEngine.ts': 4,
+        // Saved preset replay now delegates to the resolver's two-carrier batch: 0 matches.
         // Count provenance: measured 2 in code, was 8 — the `LevainDevice`
         // handle's own `setParam` field and the one call through it. The six
         // retired matches were the macro fan-out's direct `device.setParam`
