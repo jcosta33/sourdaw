@@ -945,7 +945,7 @@ fn crust_scheduled_mix_process_does_not_allocate() {
     instance.set_param("sat_enabled", 1.0);
     instance.set_param("sat_drive", 12.0);
     instance.set_param("sat_mix", 50.0);
-    // SAFETY: the instance owns fixed 4096-frame buffers and BLOCK is 128.
+    // SAFETY: the input pointers each reference 4096 frames; BLOCK is 128.
     unsafe {
         fill_input(
             instance.get_input_left_ptr(),
@@ -953,6 +953,10 @@ fn crust_scheduled_mix_process_does_not_allocate() {
             BLOCK,
             0,
         );
+    }
+    // SAFETY: the mix pointer references 4096 frames; BLOCK is 128, and
+    // the resulting slice is used before the instance is accessed again.
+    unsafe {
         std::slice::from_raw_parts_mut(instance.get_sat_mix_automation_ptr(), BLOCK).fill(50.0);
     }
     instance.process_with_sat_mix_automation(BLOCK as u32, 0);

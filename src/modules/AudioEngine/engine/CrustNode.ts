@@ -266,7 +266,6 @@ export async function createCrustNode(
                 destroyed ||
                 planClosed ||
                 scheduled !== null ||
-                horizon === null ||
                 !isValidCrustOfflineSchedule(segments, horizon) ||
                 !registerOfflinePlan
             ) {

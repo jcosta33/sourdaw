@@ -1352,6 +1352,10 @@ describe('wasmDeviceRegistry descriptors', () => {
         function makeCrustResult(): CrustNodeResult {
             return {
                 workletNode: makeWorkletNode(),
+                acceptsScheduledParam: () => false,
+                scheduleParam: () => {
+                    throw new Error('Live Crust does not schedule offline automation');
+                },
                 setParam: vi.fn(),
                 setBypass: vi.fn(),
                 onMeterData: vi.fn(),
