@@ -110,10 +110,12 @@ describe('createNativeLiveGraphBackend', () => {
             application: 'not-applied',
             reason: 'capacity',
             phaseFallback: 'capacity',
+            phaseFallbackFence: 6,
         });
         await expect(backend.apply(batch)).resolves.toMatchObject({
             application: 'not-applied',
             phaseFallback: 'capacity',
+            phaseFallbackFence: 6,
         });
         const declinedLease = applyGraphCommands.mock.calls[1]?.[0].batch.timelineLease;
         expect(declinedLease).not.toBe(acceptedLease);
@@ -129,6 +131,9 @@ describe('createNativeLiveGraphBackend', () => {
             { acceptance: 'rejected', application: 'not-applied', loopEnabled: true },
             { acceptance: 'rejected', application: 'not-applied', phaseContinuityQualified: true },
             { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'capacity', admissionUnknown: true },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'capacity' },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'capacity', phaseFallbackFence: -1 },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallbackFence: 6 },
             { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'other' },
         ]) {
             applyGraphCommands.mockResolvedValueOnce(reply);
@@ -152,6 +157,20 @@ describe('createNativeLiveGraphBackend', () => {
         expect(
             timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')
         ).not.toContainEqual([{ action: 'release', lease: acceptedUnknownLease }]);
+        applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 4,
+            admittedBatch: 9,
+            engineIncarnation: identity,
+            loopEnabled: true,
+            phaseContinuityQualified: false,
+            phaseFallbackFence: 6,
+            reports: [],
+        });
+        const contradictory = await backend.apply(batch);
+        expect(contradictory).toMatchObject({ application: 'applied', admittedBatch: 9 });
+        expect(contradictory).not.toHaveProperty('phaseContinuityQualified');
         backend.dispose();
     });
 

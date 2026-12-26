@@ -294,6 +294,23 @@ function readOptionalLoopEnabled(value: unknown): { loopEnabled?: boolean } {
     return {};
 }
 
+function readPhaseFallback(
+    payload: Record<string, unknown>
+): { phaseFallback: 'capacity'; phaseFallbackFence: number } | null {
+    if (payload.phaseFallback === undefined && payload.phaseFallbackFence === undefined) {
+        return null;
+    }
+    if (
+        payload.phaseFallback !== 'capacity' ||
+        typeof payload.phaseFallbackFence !== 'number' ||
+        !Number.isSafeInteger(payload.phaseFallbackFence) ||
+        payload.phaseFallbackFence < 0
+    ) {
+        throw new Error('Native phase transition returned a contradictory refusal');
+    }
+    return { phaseFallback: 'capacity', phaseFallbackFence: payload.phaseFallbackFence };
+}
+
 function readPhaseRefusal(
     payload: Record<string, unknown>
 ): Extract<AudioGraphApplyResult, { application: 'not-applied' }> {
@@ -305,8 +322,7 @@ function readPhaseRefusal(
         'loopEnabled' in payload ||
         'authoredLoopFramesMatch' in payload ||
         'phaseContinuityQualified' in payload ||
-        'admissionUnknown' in payload ||
-        (payload.phaseFallback !== undefined && payload.phaseFallback !== 'capacity')
+        'admissionUnknown' in payload
     ) {
         throw new Error('Native phase transition returned a contradictory refusal');
     }
@@ -314,8 +330,9 @@ function readPhaseRefusal(
         typeof payload.reason === 'string' ? payload.reason : 'refused without a reason',
         readAttachedCrumbsInstances(payload.attachedCrumbs)
     );
-    if (payload.phaseFallback === 'capacity') {
-        return { ...result, phaseFallback: 'capacity' };
+    const fallback = readPhaseFallback(payload);
+    if (fallback) {
+        return { ...result, ...fallback };
     }
     return result;
 }
@@ -379,7 +396,11 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
             attachedCrumbs: readAttachedCrumbsInstances(payload.attachedCrumbs),
         };
-        if (typeof payload.phaseContinuityQualified === 'boolean' && payload.phaseFallback === undefined) {
+        if (
+            typeof payload.phaseContinuityQualified === 'boolean' &&
+            payload.phaseFallback === undefined &&
+            payload.phaseFallbackFence === undefined
+        ) {
             return readNativeModelAdmission(payload, batch, {
                 ...result,
                 phaseContinuityQualified: payload.phaseContinuityQualified,

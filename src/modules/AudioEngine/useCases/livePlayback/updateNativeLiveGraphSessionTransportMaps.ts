@@ -205,14 +205,28 @@ type LoopAttemptInput = Readonly<{
     held: HeldAdmission | null;
 }>;
 
+type PhaseFallback = Readonly<{ phase: PhaseAdmission; fence: number }>;
+
 function prepareLoopAttemptBatch(
     input: LoopAttemptInput,
     attempt: LoopAttempt,
     phase: PhaseAdmission | null,
-    fallback: PhaseAdmission | null
+    fallback: PhaseFallback | null
 ): AudioGraphCommandBatch {
     let commands = attempt.commands;
-    if (phase && input.mapsCommand.kind === 'set-transport-maps') {
+    if (fallback && input.mapsCommand.kind === 'set-transport-maps') {
+        commands = [
+            {
+                ...input.mapsCommand,
+                phaseContinuity: {
+                    previousLoopRegion: fallback.phase.previous,
+                    engineIncarnation: fallback.phase.incarnation,
+                    recoveryFence: fallback.fence,
+                },
+            },
+            ...attempt.commands.slice(1),
+        ];
+    } else if (phase && input.mapsCommand.kind === 'set-transport-maps') {
         commands = [
             {
                 ...input.mapsCommand,
@@ -227,7 +241,7 @@ function prepareLoopAttemptBatch(
         batch = {
             ...batch,
             nativeLiveTempoLoopAdmission: () => {
-                if (!phaseFallbackCurrent(fallback)) {
+                if (!phaseFallbackCurrent(fallback.phase)) {
                     throw new Error('Native tempo loop fallback authority changed during admission');
                 }
                 if (input.held) {
@@ -276,7 +290,13 @@ function phaseMayFallback(input: LoopAttemptInput, phase: PhaseAdmission, result
     } catch {
         current = false;
     }
-    if (result.phaseFallback !== 'capacity' || !current) {
+    if (
+        result.phaseFallback !== 'capacity' ||
+        typeof result.phaseFallbackFence !== 'number' ||
+        !Number.isSafeInteger(result.phaseFallbackFence) ||
+        result.phaseFallbackFence < 0 ||
+        !current
+    ) {
         nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
         if (current) {
             notifyUser('Stop and play again to refresh native playback for this tempo edit.', 'warning');
@@ -335,7 +355,7 @@ type LoopAttemptStep = Readonly<{
     input: LoopAttemptInput;
     attempt: LoopAttempt;
     phase: PhaseAdmission | null;
-    fallback: PhaseAdmission | null;
+    fallback: PhaseFallback | null;
     clipRefusalReason: string | null;
     midiRefusalReason: string | null;
 }>;
@@ -345,7 +365,7 @@ type LoopAttemptDecision =
     | Readonly<{
           kind: 'retry';
           reason: string;
-          fallback: PhaseAdmission | null;
+          fallback: PhaseFallback | null;
       }>;
 
 function appliedLoopAttempt(
@@ -365,6 +385,24 @@ function appliedLoopAttempt(
     };
 }
 
+function recoveryReceiptMatches(result: AppliedResult, fallback: PhaseFallback): boolean {
+    return (
+        result.phaseContinuityQualified === false &&
+        result.engineIncarnation === fallback.phase.incarnation &&
+        typeof result.admittedBatch === 'number' &&
+        Number.isSafeInteger(result.admittedBatch) &&
+        result.admittedBatch > fallback.fence &&
+        typeof result.loopEnabled === 'boolean'
+    );
+}
+
+function nextPhaseFallback(phase: PhaseAdmission | null, result: AudioGraphApplyResult): PhaseFallback | null {
+    if (!phase || phase.wasDowngraded() || !isCleanRefusal(result) || typeof result.phaseFallbackFence !== 'number') {
+        return null;
+    }
+    return { phase, fence: result.phaseFallbackFence };
+}
+
 async function executeLoopAttempt(step: LoopAttemptStep): Promise<LoopAttemptDecision> {
     const { input, attempt, phase, fallback } = step;
     const batch = prepareLoopAttemptBatch(input, attempt, phase, fallback);
@@ -372,30 +410,30 @@ async function executeLoopAttempt(step: LoopAttemptStep): Promise<LoopAttemptDec
     try {
         result = await input.owner.apply(batch);
     } catch (error) {
-        settleUnknownLoopAttempt(input, attempt, phase ?? fallback);
+        settleUnknownLoopAttempt(input, attempt, phase ?? fallback?.phase ?? null);
         throw error;
     }
     if (result.application === 'applied') {
+        if (fallback && !recoveryReceiptMatches(result, fallback)) {
+            settleUnknownLoopAttempt(input, attempt, fallback.phase);
+            return { kind: 'declined', reason: 'native tempo loop recovery receipt is uncertain' };
+        }
         return appliedLoopAttempt(step, result);
     }
     reportAttachedPlugins(result);
     if (fallback && !isCleanRefusal(result)) {
-        settleUnknownLoopAttempt(input, attempt, fallback);
+        settleUnknownLoopAttempt(input, attempt, fallback.phase);
         return { kind: 'declined', reason: result.reason };
     }
     const refusal = decideLoopRefusal(input, attempt, phase, result);
     if (refusal) {
         return refusal;
     }
-    if (fallback && !phaseFallbackCurrent(fallback)) {
+    if (fallback) {
         nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
-        return { kind: 'declined', reason: 'native tempo loop fallback authority changed' };
+        return { kind: 'declined', reason: result.reason };
     }
-    let nextFallback = fallback;
-    if (phase && !phase.wasDowngraded()) {
-        nextFallback = phase;
-    }
-    return { kind: 'retry', reason: result.reason, fallback: nextFallback };
+    return { kind: 'retry', reason: result.reason, fallback: nextPhaseFallback(phase, result) };
 }
 
 async function runLoopAttempts(input: LoopAttemptInput): Promise<AttemptOutcome> {
@@ -403,7 +441,7 @@ async function runLoopAttempts(input: LoopAttemptInput): Promise<AttemptOutcome>
     let lastReason = 'transport maps batch declined';
     let clipRefusalReason: string | null = null;
     let midiRefusalReason: string | null = null;
-    let fallback: PhaseAdmission | null = null;
+    let fallback: PhaseFallback | null = null;
 
     for (const [index, attempt] of attempts.entries()) {
         const phase = index === 0 && attempt.withClips && !attempt.withMidi ? input.phase : null;
@@ -873,8 +911,15 @@ async function prepareChangedLoopAdmission(input: ChangedLoopInput, plan: LoopPl
 
 async function applyChangedLoopMaps(input: ChangedLoopInput): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
     const effectiveLoopRegion = input.predictedLoopEnabled ? input.region : null;
-    const plan = prepareLoopPlan(effectiveLoopRegion);
-    const admission = await prepareChangedLoopAdmission(input, plan);
+    let plan: LoopPlan;
+    let admission: Awaited<ReturnType<typeof prepareChangedLoopAdmission>>;
+    try {
+        plan = prepareLoopPlan(effectiveLoopRegion);
+        admission = await prepareChangedLoopAdmission(input, plan);
+    } catch (error) {
+        nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'rejected');
+        throw error;
+    }
     if (admission.kind === 'declined') {
         return { outcome: 'declined', reason: admission.reason };
     }

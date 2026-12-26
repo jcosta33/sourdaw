@@ -1139,6 +1139,7 @@ export type AudioGraphSetTransportMapsCommand = Readonly<{
     phaseContinuity?: Readonly<{
         previousLoopRegion: NonNullable<EngineTransportMaps['loopRegion']>;
         engineIncarnation: string;
+        recoveryFence?: number;
     }>;
 }>;
 
@@ -1322,6 +1323,7 @@ export type AudioGraphApplyResult =
           /** The transport may have admitted the batch before its reply failed. */
           admissionUnknown?: true;
           phaseFallback?: 'capacity';
+          phaseFallbackFence?: number;
           reason: string;
       }> &
           AudioGraphCallAttachedCrumbs)

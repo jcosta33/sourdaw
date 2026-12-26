@@ -914,6 +914,8 @@ pub enum GraphCommandPayload {
 pub struct LoopContinuityPayload {
     previous_loop_region: crate::commands::engine_transport::LoopRegionPayload,
     engine_incarnation: String,
+    #[serde(default)]
+    recovery_fence: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1558,6 +1560,8 @@ pub struct GraphApplyResultPayload {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase_fallback: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_fallback_fence: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub phase_continuity_qualified: Option<bool>,
 }
 
@@ -1652,6 +1656,7 @@ impl GraphApplyResultPayload {
             loop_enabled: None,
             authored_loop_frames_match: None,
             phase_fallback: None,
+            phase_fallback_fence: None,
             phase_continuity_qualified: None,
         }
     }
@@ -1703,6 +1708,7 @@ impl GraphApplyResultPayload {
             loop_enabled: None,
             authored_loop_frames_match: None,
             phase_fallback: None,
+            phase_fallback_fence: None,
             phase_continuity_qualified: None,
         }
     }
@@ -1731,6 +1737,7 @@ impl GraphApplyResultPayload {
             loop_enabled: None,
             authored_loop_frames_match: None,
             phase_fallback: None,
+            phase_fallback_fence: None,
             phase_continuity_qualified: None,
         }
     }
@@ -1758,6 +1765,7 @@ impl GraphApplyResultPayload {
             loop_enabled: None,
             authored_loop_frames_match: None,
             phase_fallback: None,
+            phase_fallback_fence: None,
             phase_continuity_qualified: None,
         }
     }
@@ -7720,6 +7728,12 @@ fn phase_continuity_request(
     if requests != 1 || batch.replace_topology || batch.timeline_lease.is_none() {
         return Err("phase continuity requires one leased clip replacement".into());
     }
+    if phase.recovery_fence.is_some() {
+        if batch.commands.len() != 1 {
+            return Err("phase recovery requires only transport maps".into());
+        }
+        return Ok(Some((phase, HashSet::new())));
+    }
     let strips = canonical_clip_commands(&batch.commands[1..])
         .filter(|strips| !strips.is_empty())
         .ok_or_else(|| "phase continuity requires a canonical clip replacement".to_string())?;
@@ -7737,6 +7751,12 @@ fn phase_continuity_eligible(
     use daw_engine::transport_map::AuthoredLoopBounds;
 
     let (phase, strips) = request;
+    if phase
+        .recovery_fence
+        .is_some_and(|fence| fence != registry.batches_sent)
+    {
+        return Err("phase recovery fence changed".into());
+    }
     if registry.engine_incarnation().as_deref() != Some(phase.engine_incarnation.as_str())
         || !engine.is_rendering()
     {
@@ -7769,10 +7789,12 @@ fn phase_continuity_eligible(
     {
         return Err("phase continuity loop or fence changed".into());
     }
-    for (id, strip) in &registry.strips {
-        if strip.kind == StripKind::Track && !strip.clips.is_empty() {
-            if strip.contributes_audio != strips.contains(id.as_str()) {
-                return Err("phase continuity clip coverage changed".into());
+    if phase.recovery_fence.is_none() {
+        for (id, strip) in &registry.strips {
+            if strip.kind == StripKind::Track && !strip.clips.is_empty() {
+                if strip.contributes_audio != strips.contains(id.as_str()) {
+                    return Err("phase continuity clip coverage changed".into());
+                }
             }
         }
     }
@@ -8335,13 +8357,24 @@ pub(super) async fn apply_live_batch(
     let baseline_fence = registry_guard.batches_sent;
     let phase_request = match phase_continuity_request(&batch) {
         Ok(request) => request,
-        Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason)),
+        Err(reason) => {
+            return result_json(
+                &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                    attached_crumbs.named_with(&attached_crumbs_this_batch),
+                ),
+            )
+        }
     };
-    let phase_requested = phase_request.is_some();
     let phase_eligible = if let Some(request) = &phase_request {
         match phase_continuity_eligible(&batch, request, &registry_guard, engine, &samples) {
             Ok(eligible) => eligible,
-            Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason)),
+            Err(reason) => {
+                return result_json(
+                    &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                        attached_crumbs.named_with(&attached_crumbs_this_batch),
+                    ),
+                )
+            }
         }
     } else {
         false
@@ -8386,8 +8419,13 @@ pub(super) async fn apply_live_batch(
         // instance is engine-owned from here on whatever this batch answers.
         Err(reason) => {
             let mut refusal = GraphApplyResultPayload::rejected(reason.to_string());
-            if phase_requested && phase_clip_capacity_refusal(&reason) {
+            if phase_request
+                .as_ref()
+                .is_some_and(|(phase, _)| phase.recovery_fence.is_none())
+                && phase_clip_capacity_refusal(&reason)
+            {
                 refusal.phase_fallback = Some("capacity");
+                refusal.phase_fallback_fence = Some(baseline_fence);
             }
             return result_json(&refusal.reporting_attached_crumbs(
                 attached_crumbs.named_with(&attached_crumbs_this_batch),
@@ -8480,18 +8518,24 @@ pub(super) async fn apply_live_batch(
         receipts
     };
     let Some(engine) = engine_guard.as_mut() else {
-        return result_json(&GraphApplyResultPayload::rejected(
-            "Native engine retired during model preparation".into(),
-        ));
+        return result_json(
+            &GraphApplyResultPayload::rejected(
+                "Native engine retired during model preparation".into(),
+            )
+            .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+        );
     };
     if engine.instance_id() != engine_id
         || engine.sample_rate() != sample_rate
         || registry_guard.runtime_revision != baseline_revision
         || registry_guard.batches_sent != baseline_fence
     {
-        return result_json(&GraphApplyResultPayload::rejected(
-            "Native graph/engine generation changed during preparation".into(),
-        ));
+        return result_json(
+            &GraphApplyResultPayload::rejected(
+                "Native graph/engine generation changed during preparation".into(),
+            )
+            .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+        );
     }
 
     // Prefix mapping resolves the event where it occurs in command order.
@@ -8571,17 +8615,27 @@ pub(super) async fn apply_live_batch(
         let eligible_now =
             match phase_continuity_eligible(&batch, request, &registry_guard, engine, &samples) {
                 Ok(eligible) => eligible,
-                Err(reason) => return result_json(&GraphApplyResultPayload::rejected(reason)),
+                Err(reason) => {
+                    return result_json(
+                        &GraphApplyResultPayload::rejected(reason).reporting_attached_crumbs(
+                            attached_crumbs.named_with(&attached_crumbs_this_batch),
+                        ),
+                    )
+                }
             };
         let (phase, strips) = request;
         if working.strips.iter().any(|(id, strip)| {
             strips.contains(id.as_str()) && !strip.contributes_audio && !strip.clips.is_empty()
         }) {
-            return result_json(&GraphApplyResultPayload::rejected(
-                "phase continuity populates a noncontributing clip strip".into(),
-            ));
+            return result_json(
+                &GraphApplyResultPayload::rejected(
+                    "phase continuity populates a noncontributing clip strip".into(),
+                )
+                .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch)),
+            );
         }
-        let qualified = phase_eligible
+        let qualified = phase.recovery_fence.is_none()
+            && phase_eligible
             && eligible_now
             && phase_projection_matches(phase, sample_rate, &mapped.ops);
         if qualified {
@@ -8590,9 +8644,14 @@ pub(super) async fn apply_live_batch(
                 .iter_mut()
                 .find(|op| matches!(op, GraphCommand::InstallTransportMaps { .. }))
             else {
-                return result_json(&GraphApplyResultPayload::rejected(
-                    "phase continuity map was not installed".into(),
-                ));
+                return result_json(
+                    &GraphApplyResultPayload::rejected(
+                        "phase continuity map was not installed".into(),
+                    )
+                    .reporting_attached_crumbs(
+                        attached_crumbs.named_with(&attached_crumbs_this_batch),
+                    ),
+                );
             };
             *mode = daw_engine::scheduler::LoopInstallMode::PreparedContinuity;
         }
@@ -8626,8 +8685,13 @@ pub(super) async fn apply_live_batch(
             // rejection. The attach's own registration went onto the ring
             // ahead of it, so the report still belongs to this answer.
             let mut refusal = GraphApplyResultPayload::rejected(reason.to_string());
-            if phase_requested && phase_ring_capacity_refusal(&reason) {
+            if phase_request
+                .as_ref()
+                .is_some_and(|(phase, _)| phase.recovery_fence.is_none())
+                && phase_ring_capacity_refusal(&reason)
+            {
                 refusal.phase_fallback = Some("capacity");
+                refusal.phase_fallback_fence = Some(baseline_fence);
             }
             return result_json(&refusal.reporting_attached_crumbs(
                 attached_crumbs.named_with(&attached_crumbs_this_batch),
@@ -9716,7 +9780,25 @@ mod tests {
         .unwrap();
         assert_eq!(capacity["application"], "not-applied", "{capacity}");
         assert_eq!(capacity["phaseFallback"], "capacity");
+        assert_eq!(capacity["phaseFallbackFence"], before);
         assert!(capacity.get("admittedBatch").is_none());
+        let mut recovery = request(lease, true);
+        recovery["commands"][0]["phaseContinuity"]["recoveryFence"] = json!(before);
+        recovery["commands"].as_array_mut().unwrap().truncate(1);
+        let mut stale_recovery = recovery.clone();
+        stale_recovery["commands"][0]["phaseContinuity"]["recoveryFence"] = json!(before + 1);
+        let stale_recovery = block_on_test(apply_graph_commands(
+            stale_recovery,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(
+            stale_recovery["application"], "not-applied",
+            "{stale_recovery}"
+        );
+        assert!(stale_recovery.get("phaseFallback").is_none());
+        assert_eq!(state.graph.lock().unwrap().batches_sent, before);
         let mut populated = request(lease, true);
         let commands = populated["commands"].as_array_mut().unwrap();
         commands.push(json!({"kind":"clear-clips","trackId":"t2"}));
@@ -9766,9 +9848,48 @@ mod tests {
             .transport_position_snapshot();
         assert_eq!(position.playhead_frame, 154_414);
         assert_eq!(position.batches_applied, before + 1);
+        let outdated = block_on_test(apply_graph_commands(
+            recovery.clone(),
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(outdated["application"], "not-applied", "{outdated}");
+        assert!(outdated.get("phaseFallback").is_none());
+        assert_eq!(state.graph.lock().unwrap().batches_sent, before + 1);
+        recovery["commands"][0]["maps"]["tempo"][0]["beatsPerMinute"] = json!(160);
+        recovery["commands"][0]["maps"]["loopRegion"]["endSeconds"] = json!(3);
+        recovery["commands"][0]["phaseContinuity"]["previousLoopRegion"] = json!({
+            "enabled":true,"startSeconds":0,"endSeconds":8.0*60.0/140.0,
+            "authoredBounds":{"startBeat":0,"endBeat":8}
+        });
+        recovery["commands"][0]["phaseContinuity"]["recoveryFence"] = json!(before + 1);
+        let recovered = block_on_test(apply_graph_commands(
+            recovery,
+            &state,
+            &CrumbsState::default(),
+        ))
+        .unwrap();
+        assert_eq!(recovered["application"], "applied", "{recovered}");
+        assert_eq!(recovered["phaseContinuityQualified"], false);
+        assert_eq!(recovered["admittedBatch"], before + 2);
+        assert!(driver
+            .render_pcm(64)
+            .unwrap()
+            .iter()
+            .all(|sample| (*sample - 0.75).abs() < 0.0001));
+        let continued = state
+            .engine
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .transport_position_snapshot();
+        assert_eq!(continued.playhead_frame, 154_478);
+        assert_eq!(continued.batches_applied, before + 2);
         let mut inactive = request(lease, false);
         inactive["commands"][0]["phaseContinuity"]["previousLoopRegion"] = json!({
-            "enabled":true,"startSeconds":0,"endSeconds":8.0*60.0/140.0,
+            "enabled":true,"startSeconds":0,"endSeconds":3,
             "authoredBounds":{"startBeat":0,"endBeat":8}
         });
         let inactive = block_on_test(apply_graph_commands(
@@ -19038,6 +19159,40 @@ mod tests {
             !crumbs::attached_crumbs_instances(&crumbs).is_empty(),
             "and the instance really is attached, so no later batch would report it"
         );
+    }
+
+    #[test]
+    fn a_phase_refusal_after_dormant_crumbs_attach_reports_the_attach() {
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        block_on_test(crumbs::create_crumbs(
+            "phase-crumbs".into(),
+            &crumbs,
+            &state,
+        ))
+        .unwrap();
+        let (engine, mut command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(256).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+
+        let rejected = block_on_test(apply_graph_commands(
+            json!({"schemaVersion":1,"commands":[{
+                "kind":"set-transport-maps",
+                "maps":{"tempo":[{"startSeconds":0,"beatsPerMinute":140}],
+                    "timeSignature":[{"startSeconds":0,"numerator":4,"denominator":4}]},
+                "phaseContinuity":{"engineIncarnation":"retired-engine",
+                    "previousLoopRegion":{"enabled":true,"startSeconds":0,"endSeconds":4}}
+            }]}),
+            &state,
+            &crumbs,
+        ))
+        .unwrap();
+        assert_eq!(rejected["application"], "not-applied", "{rejected}");
+        assert_eq!(
+            rejected["attachedCrumbs"],
+            json!([{ "instanceId": "phase-crumbs" }])
+        );
+        assert_eq!(drain_counting_fences(&mut command_rx), 1);
     }
 
     /// And every batch names the instances it finds the engine already
