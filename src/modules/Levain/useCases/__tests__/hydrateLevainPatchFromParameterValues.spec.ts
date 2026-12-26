@@ -119,3 +119,37 @@ describe('hydrateLevainPatchFromParameterValues — vibrato rate min/max orderin
         expect(result.expression.vibratoRateMin).toBeLessThanOrEqual(result.expression.vibratoRateMax);
     });
 });
+
+describe('release trigger hydration', () => {
+    it('reads legacy values and preserves absent settings', () => {
+        const result = hydrateLevainPatchFromParameterValues({
+            parameterValues: {
+                release_triggers_enabled: 0,
+                release_triggers_dynamic_scale: 0,
+                release_triggers_duration_scale_max: 0.32,
+            },
+            patch: DEFAULT_PATCH,
+        });
+        expect(result.releaseTriggers).toEqual({ enabled: false, dynamicScale: false, durationScaleMax: 0.32 });
+        expect(
+            hydrateLevainPatchFromParameterValues({ parameterValues: {}, patch: DEFAULT_PATCH }).releaseTriggers
+        ).toEqual(DEFAULT_PATCH.releaseTriggers);
+    });
+    it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+        'preserves the default for invalid duration %s',
+        (duration) => {
+            const result = hydrateLevainPatchFromParameterValues({
+                parameterValues: { release_triggers_duration_scale_max: duration },
+                patch: DEFAULT_PATCH,
+            });
+            expect(result.releaseTriggers.durationScaleMax).toBe(DEFAULT_PATCH.releaseTriggers.durationScaleMax);
+        }
+    );
+    it('preserves a large positive duration', () => {
+        const result = hydrateLevainPatchFromParameterValues({
+            parameterValues: { release_triggers_duration_scale_max: 1000 },
+            patch: DEFAULT_PATCH,
+        });
+        expect(result.releaseTriggers.durationScaleMax).toBe(1000);
+    });
+});

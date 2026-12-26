@@ -24,6 +24,7 @@ const arrangementMocks = vi.hoisted(() => ({
     getFactoryPresets: vi.fn<() => FactoryPresetMock[]>(() => []),
     getUserPresets: vi.fn<() => FactoryPresetMock[]>(() => []),
     saveCurrentAsPreset: vi.fn(),
+    deleteUserPreset: vi.fn(),
 }));
 
 const notificationMocks = vi.hoisted(() => ({
@@ -69,7 +70,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getFactoryPresets: arrangementMocks.getFactoryPresets,
     getUserPresets: arrangementMocks.getUserPresets,
     saveCurrentAsPreset: arrangementMocks.saveCurrentAsPreset,
-    deleteUserPreset: vi.fn(),
+    deleteUserPreset: arrangementMocks.deleteUserPreset,
     compileLoadPresetActions: arrangementMocks.compileLoadPresetActions,
     executeAddDeviceAction: vi.fn(),
 }));
@@ -162,6 +163,7 @@ describe('InstrumentsTab', () => {
         arrangementMocks.getFactoryPresets.mockReturnValue([]);
         arrangementMocks.getUserPresets.mockReturnValue([]);
         arrangementMocks.saveCurrentAsPreset.mockReturnValue({ id: 'saved-preset' });
+        arrangementMocks.deleteUserPreset.mockReset();
         commandMocks.executeUserAppAction.mockResolvedValue(undefined);
         commandMocks.executeAppActionBatch.mockResolvedValue({ status: 'committed', actions: [] });
     });
@@ -588,6 +590,106 @@ describe('InstrumentsTab', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
         expect(screen.getByDisplayValue('Withheld preset')).toBeInTheDocument();
+    });
+
+    it('refreshes the User Library count and saved preset row after saving without changing the search query', () => {
+        const userPresets: FactoryPresetMock[] = [];
+        arrangementMocks.getUserPresets.mockReturnValue(userPresets);
+        arrangementMocks.saveCurrentAsPreset.mockImplementation(
+            (input: { name: string; category: string; trackKind: string; devices: FactoryPresetMock['devices'] }) => {
+                const savedPreset: FactoryPresetMock = {
+                    id: 'saved-preset',
+                    name: input.name,
+                    category: input.category,
+                    description: '',
+                    trackKind: input.trackKind,
+                    devices: input.devices,
+                    tags: [],
+                    author: 'user',
+                    isFactory: false,
+                };
+                userPresets.push(savedPreset);
+                return savedPreset;
+            }
+        );
+
+        const { rerender } = renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+        expect(screen.getByText('0 saved')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Save "Track 1" as preset' }));
+        fireEvent.change(screen.getByPlaceholderText('Preset name…'), { target: { value: 'Saved Synth' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        expect(screen.getByText('1 saved')).toBeInTheDocument();
+        rerender(
+            <TooltipProvider>
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments-user', title: 'My Presets' }}
+                    pushRoute={vi.fn()}
+                />
+            </TooltipProvider>
+        );
+        expect(screen.getByText('Saved Synth')).toBeInTheDocument();
+    });
+
+    it('refreshes the User Library after deleting a user preset without changing the search query', () => {
+        const userPresets: FactoryPresetMock[] = [
+            {
+                id: 'stored-preset',
+                name: 'Stored Preset',
+                category: 'synth',
+                description: '',
+                trackKind: 'audio',
+                devices: [],
+                tags: [],
+                author: 'user',
+                isFactory: false,
+            },
+        ];
+        arrangementMocks.getUserPresets.mockReturnValue(userPresets);
+        arrangementMocks.deleteUserPreset.mockImplementation((presetId: string) => {
+            const index = userPresets.findIndex((preset) => preset.id === presetId);
+            if (index !== -1) {
+                userPresets.splice(index, 1);
+            }
+        });
+
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={{ id: 'instruments-user', title: 'My Presets' }}
+                pushRoute={vi.fn()}
+            />
+        );
+        expect(screen.getByText('Stored Preset')).toBeInTheDocument();
+
+        fireEvent.contextMenu(screen.getByText('Stored Preset'));
+
+        expect(arrangementMocks.deleteUserPreset).toHaveBeenCalledWith('stored-preset');
+        expect(screen.queryByText('Stored Preset')).not.toBeInTheDocument();
+        expect(screen.getByText('No presets in this category.')).toBeInTheDocument();
     });
 
     describe('route spacing', () => {

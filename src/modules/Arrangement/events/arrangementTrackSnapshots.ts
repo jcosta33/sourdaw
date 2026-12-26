@@ -12,7 +12,7 @@ import {
 
 export type DeviceChainTopologySnapshot = {
     readonly id: string;
-    readonly kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    readonly kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     readonly devices: readonly {
         readonly id: string;
         readonly type: string;
@@ -38,6 +38,11 @@ export type TrackRoutingPatchSnapshot = {
     readonly trackId: string;
     readonly expected: TrackRoutingStateSnapshot;
     readonly replacement: TrackRoutingStateSnapshot;
+};
+export type TrackVcaMemberPatchSnapshot = {
+    readonly trackId: string;
+    readonly expectedVcaGroupId: string | null;
+    readonly replacementVcaGroupId: string | null;
 };
 export type SidechainRouteSnapshot = {
     readonly id: string;
@@ -72,6 +77,7 @@ export type FreezeStateSnapshot = {
             readonly bitDepth: number;
             readonly channelCount: number;
             readonly tailLengthSeconds: number;
+            readonly printedLatencySeconds?: number;
             readonly bakeVersion?: number;
         };
         readonly compensationSeconds?: number;
@@ -80,7 +86,7 @@ export type FreezeStateSnapshot = {
         readonly renderedAt?: number;
     };
 };
-export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 /**
  * One track's clip collection plus the MIDI satellite state those clips own. Clip
  * edits that rewrite a whole track — cut, paste, strip silence, flatten, bounce —
@@ -111,6 +117,8 @@ export type TrackCollectionFieldsSnapshot = {
      *  restore refuses when a device was added, removed, reordered, bypassed or
      *  reparameterised since capture, and it can only see that through these fields. */
     readonly devices: readonly DeviceSnapshot[];
+    readonly gain?: number;
+    readonly pan?: number;
     readonly frozen: boolean;
     readonly frozenBufferId?: string;
     readonly freezeState: FreezeStateSnapshot['freezeState'];
@@ -144,6 +152,8 @@ export type TrackClipStateSnapshot = {
     readonly clipSatellites: readonly ClipSatelliteEntrySnapshot[];
     /** Clip-scoped automation lanes, deleted by the same `removeClipSatelliteData` path. */
     readonly clipAutomationLanes: readonly ClipAutomationLaneSnapshot[];
+    /** Track-level mixer (`gain`/`pan`) automation lanes retired when a consolidation bakes them into audio. */
+    readonly mixerAutomationLanes?: readonly ClipAutomationLaneSnapshot[];
     /**
      * The take lanes this snapshot's forward action retires — `removeClip` takes
      * the retired clip's takes with it, and only a capture made before that write
@@ -152,6 +162,15 @@ export type TrackClipStateSnapshot = {
      * this payload still decode; absent means the action retired no takes.
      */
     readonly retiredTakeLanes?: readonly RetiredTakeLaneSnapshot[];
+};
+
+/** The id order of each list `removeTrack` takes rows out of, as it was before the removal. */
+export type RemovedTrackListOrderSnapshot = {
+    readonly trackIds: readonly string[];
+    readonly automationLaneIds: readonly string[];
+    readonly takeLaneIds: readonly string[];
+    readonly sidechainRouteIds: readonly string[];
+    readonly modulatorIds: readonly string[];
 };
 /** Everything `removeTrack` deletes, so one track can be put back exactly as it was. */
 export type RestoreTrackPayloadSnapshot = {
@@ -166,6 +185,7 @@ export type RestoreTrackPayloadSnapshot = {
     batchRestoreTracks?: readonly BatchRestoreTrackSnapshot[];
     wasSelected: boolean;
     routingPatches: readonly TrackRoutingPatchSnapshot[];
+    vcaMemberPatches?: readonly TrackVcaMemberPatchSnapshot[];
     automationLaneSnapshots: readonly AutomationLaneSnapshot[];
     clipSatellites: readonly ClipSatelliteEntrySnapshot[];
     midiNotesByClipId: Record<string, MidiNotesSnapshot>;
@@ -175,4 +195,6 @@ export type RestoreTrackPayloadSnapshot = {
     sidechainRouteSnapshots: readonly SidechainRouteSnapshot[];
     ownedModulatorSnapshots: readonly ModulatorSnapshot[];
     incomingModulationMappingSnapshots: readonly IncomingModulationMappingSnapshot[];
+    /** Absent from older history entries: their track returns at `trackIndex` and its rows at the end. */
+    listOrder?: RemovedTrackListOrderSnapshot;
 };

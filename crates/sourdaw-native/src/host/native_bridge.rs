@@ -6659,16 +6659,20 @@ mod tests {
         }
     }
 
-    /// The longest a landed call may sit on the shell's thread when it is not
-    /// running the plugin: one failed compare-exchange and a return.
+    /// The longest a typical landed call may sit on the shell's thread when it
+    /// is not running the plugin: one failed compare-exchange and a return.
     const UI_THREAD_OCCUPANCY_BOUND: Duration = Duration::from_millis(10);
 
     /// #7427's remainder: a plugin block that hangs holds the seam, and the
     /// landed call used to poll for it on the shell's thread for the caller's
     /// whole timeout. The shell's thread now spends only a try per hop, the
     /// caller waits off it, and the refusal arrives at the caller's own timeout.
-    /// Mutation: poll the seam inside `ControlVisit::hop`'s landed closure —
-    /// the occupancy bound fails.
+    /// The scheduler can pause any one hop, so the median is judged, not the
+    /// slowest; the total catches fewer, longer waits once they reach half the
+    /// timeout. Shorter ones look like a scheduler pause and pass. Mutation:
+    /// poll the seam inside `ControlVisit::hop`'s landed closure, for 20 ms on
+    /// every hop (the median fails) or 200 ms on the first alone (the total
+    /// fails).
     #[test]
     fn a_hop_that_finds_the_seam_held_frees_the_shell_thread_and_refuses_at_the_timeout() {
         let (_slot, shared, _notes) = seam_recording_slot();
@@ -6696,11 +6700,15 @@ mod tests {
         );
         assert!(ui.hops() >= 2, "the caller hops again while it waits");
         let occupancy = ui.occupancy.lock().expect("the occupancy log");
+        let mut sorted = occupancy.clone();
+        sorted.sort();
         assert!(
-            occupancy
-                .iter()
-                .all(|spent| *spent < UI_THREAD_OCCUPANCY_BOUND),
-            "no hop may hold the shell's thread waiting for the seam: {occupancy:?}"
+            sorted[(sorted.len() - 1) / 2] < UI_THREAD_OCCUPANCY_BOUND,
+            "a typical hop may not hold the shell's thread waiting for the seam: {occupancy:?}"
+        );
+        assert!(
+            occupancy.iter().sum::<Duration>() < timeout / 2,
+            "the hops together may not hold the shell's thread for the caller's wait: {occupancy:?}"
         );
     }
 

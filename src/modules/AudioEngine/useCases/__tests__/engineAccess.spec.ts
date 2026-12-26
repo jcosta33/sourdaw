@@ -5,7 +5,9 @@ const engineMocks = vi.hoisted(() => {
     const masterAnalyser = { fftSize: 2048 };
     const masterAnalyserLeft = { fftSize: 256 };
     const masterAnalyserRight = { fftSize: 256 };
+    const masterSpectrumAnalyser = { fftSize: 4096 };
     const trackAnalyser = { fftSize: 256 };
+    const trackSpectrumAnalyser = { fftSize: 4096 };
     const trackStrip = { trackId: 't1', analyserNode: trackAnalyser };
     const toasterControls = { ready: true, noteOn: vi.fn() };
     const engineState = { tracks: [], buses: [] };
@@ -15,7 +17,9 @@ const engineMocks = vi.hoisted(() => {
         masterAnalyser,
         masterAnalyserLeft,
         masterAnalyserRight,
+        masterSpectrumAnalyser,
         trackAnalyser,
+        trackSpectrumAnalyser,
         trackStrip,
         toasterControls,
         engineState,
@@ -24,9 +28,11 @@ const engineMocks = vi.hoisted(() => {
             masterAnalyser,
             masterAnalyserLeft,
             masterAnalyserRight,
+            masterSpectrumAnalyser,
             getState: vi.fn(() => engineState),
             getMasterPeakLevel: vi.fn(() => 0.42),
             getTrackStrip: vi.fn(),
+            getTrackSpectrumAnalyser: vi.fn(),
             findToasterControls: vi.fn(),
             setMasterGain: vi.fn(),
             setSend: vi.fn(),
@@ -51,9 +57,11 @@ import { getAudioTime } from '../engineAccess/getAudioTime';
 import { getEngineState } from '../engineAccess/getEngineState';
 import { getMasterAnalyser } from '../engineAccess/getMasterAnalyser';
 import { getMasterPeakLevel } from '../engineAccess/getMasterPeakLevel';
+import { getMasterSpectrumAnalyser } from '../engineAccess/getMasterSpectrumAnalyser';
 import { getMasterStereoAnalysers } from '../engineAccess/getMasterStereoAnalysers';
 import { getToasterDeviceControls } from '../engineAccess/getToasterDeviceControls';
 import { getTrackAnalyser } from '../engineAccess/getTrackAnalyser';
+import { getTrackSpectrumAnalyser } from '../engineAccess/getTrackSpectrumAnalyser';
 import { getTrackStrip } from '../engineAccess/getTrackStrip';
 import { removeBusStrip } from '../engineAccess/removeBusStrip';
 import { removeSend } from '../engineAccess/removeSend';
@@ -104,6 +112,10 @@ describe('engineAccess', () => {
         expect(getMasterAnalyser()).toBe(engineMocks.masterAnalyser);
     });
 
+    it('getMasterSpectrumAnalyser exposes the engine high-resolution master spectrum analyser', () => {
+        expect(getMasterSpectrumAnalyser()).toBe(engineMocks.masterSpectrumAnalyser);
+    });
+
     it('getMasterStereoAnalysers exposes the engine left/right stereo tap nodes', () => {
         const stereo = getMasterStereoAnalysers();
         expect(stereo.left).toBe(engineMocks.masterAnalyserLeft);
@@ -127,6 +139,15 @@ describe('engineAccess', () => {
 
         engineMocks.engine.getTrackStrip.mockReturnValue(undefined);
         expect(getTrackAnalyser('ghost')).toBeNull();
+    });
+
+    it('getTrackSpectrumAnalyser delegates to the engine track spectrum tap', () => {
+        engineMocks.engine.getTrackSpectrumAnalyser.mockReturnValue(engineMocks.trackSpectrumAnalyser);
+        expect(getTrackSpectrumAnalyser('t1')).toBe(engineMocks.trackSpectrumAnalyser);
+        expect(engineMocks.engine.getTrackSpectrumAnalyser).toHaveBeenCalledWith('t1');
+
+        engineMocks.engine.getTrackSpectrumAnalyser.mockReturnValue(null);
+        expect(getTrackSpectrumAnalyser('ghost')).toBeNull();
     });
 
     it('getToasterDeviceControls resolves loaded toaster controls and undefined otherwise', () => {

@@ -15,6 +15,7 @@ function freshRecord(): RunRecord {
         laneHead: 'deadbeef',
         buildInputs: [],
         lockPath: '/locks/live.lock',
+        restorePath: '/locks/live.restore.json',
     });
 }
 

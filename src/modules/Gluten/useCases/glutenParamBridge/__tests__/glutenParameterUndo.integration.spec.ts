@@ -47,6 +47,7 @@ const engineWrites: { trackId: string; deviceId: string; paramId: string; value:
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -114,6 +115,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
@@ -299,6 +301,34 @@ describe('Gluten parameter changes are undoable', () => {
         expect(storedThreshold()).toBe(-24);
         expect(undoDepth()).toBe(before);
     });
+
+    it.each([false, true])(
+        'restores the saved threshold on release with queued return preview: %s',
+        async (queueReturnPreview) => {
+            const saved = storedThreshold();
+            const before = undoDepth();
+            expect(saved).toBe(-24);
+
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -30, true);
+            await flushRafBatch();
+            expect(engineWrites).toEqual([
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -30 },
+            ]);
+
+            if (queueReturnPreview) {
+                setGlutenParamWithAudio(DEVICE_ID, 'threshold', -24, true);
+            }
+            setGlutenParamWithAudio(DEVICE_ID, 'threshold', -24);
+            await flushRafBatch();
+
+            expect(storedThreshold()).toBe(saved);
+            expect(undoDepth()).toBe(before);
+            expect(engineWrites).toEqual([
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -30 },
+                { trackId: TRACK_ID, deviceId: DEVICE_ID, paramId: 'threshold', value: -24 },
+            ]);
+        }
+    );
 
     it('gives two parameters two entries, so undo unwinds them one at a time', async () => {
         setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);

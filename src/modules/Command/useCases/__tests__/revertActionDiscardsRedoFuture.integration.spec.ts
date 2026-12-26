@@ -147,7 +147,7 @@ describe('revertAction discards the redo future once its inverse lands', () => {
         expect(undoStore.value?.future).toEqual([]);
     });
 
-    it('keeps the redo future when the reverted entry is already undone by a later edit', async () => {
+    it('keeps the redo future when reverting an entry whose target was changed by a later edit conflicts', async () => {
         await executeAppAction({ type: 'renameSection', payload: { sectionId: 's1', name: 'Hook' } });
         const rename = actionHistoryStore.value?.entries.find((entry) => entry.actionKind === 'renameSection');
         if (!rename) {
@@ -158,7 +158,7 @@ describe('revertAction discards the redo future once its inverse lands', () => {
         await undo({ stepOverConflicts: false });
         expect(sectionOrder()).toEqual(['s1', 's2', 's3']);
 
-        await expect(revertAction(rename.id)).resolves.toEqual({ status: 'executed' });
+        await expect(revertAction(rename.id)).resolves.toEqual({ status: 'conflict' });
         expect(undoStore.value?.future).toHaveLength(1);
 
         await redo();

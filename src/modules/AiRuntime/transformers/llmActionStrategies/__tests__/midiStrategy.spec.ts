@@ -74,6 +74,40 @@ describe('midiStrategy', () => {
         expect(new Set(midiStrategyRegistry.keys())).toEqual(new Set(midiActionNames));
     });
 
+    describe('chord add arguments', () => {
+        function bridge(args: Record<string, unknown>) {
+            return bridgeMidiToolCall({
+                call: { name: 'addChordEvent', arguments: args },
+                context: projectContext,
+                index: 13,
+            });
+        }
+
+        it('admits addChordEvent with and without a duration', () => {
+            expect(bridge({ beat: 4, root: 7, quality: 'min7' })).toEqual({
+                type: 'addChordEvent',
+                payload: { beat: 4, root: 7, quality: 'min7' },
+            });
+            expect(bridge({ beat: 0, root: 0, quality: 'major', duration: 0.25 })).toEqual({
+                type: 'addChordEvent',
+                payload: { beat: 0, root: 0, quality: 'major', duration: 0.25 },
+            });
+        });
+
+        it.each([
+            { beat: -1, root: 0, quality: 'major' },
+            { beat: 0, root: 12, quality: 'major' },
+            { beat: 0, root: 0, quality: 'power' },
+            { beat: 0, root: 0, quality: 'major', duration: 0.2 },
+            { beat: 0, root: 0, quality: 'major', eventId: 'chord-command-1' },
+        ])('refuses addChordEvent arguments outside the contract: %j', (args) => {
+            expect(bridge(args)).toMatchObject({
+                name: 'addChordEvent',
+                reason: expect.stringContaining('a known chord quality'),
+            });
+        });
+    });
+
     it('returns null for a name owned by another family', () => {
         expect(bridgeMidiToolCall({ call: foreignCall, context: projectContext, index: 0 })).toBeNull();
     });

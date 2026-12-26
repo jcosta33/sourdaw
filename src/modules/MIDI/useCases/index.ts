@@ -2,7 +2,9 @@
 // Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
 
 // ── Arpeggiator ───────────────────────────────────────────────────────────────
-export { arpeggiate } from './arpeggiator';
+export { matchesArpeggioProjection } from './matchesArpeggioProjection';
+export { projectArpeggio } from './projectArpeggio';
+export { readArpeggioSettings } from './readArpeggioSettings';
 
 export { stampChord } from './chordStamps/stampChord';
 export { removeNotesByIds } from './chordStamps/removeNotesByIds';
@@ -34,6 +36,7 @@ export { discardRecordedControllers } from './recordedControllerTake/discardReco
 export { endRecordedControllerTake } from './recordedControllerTake/endRecordedControllerTake';
 export { isOverdubLanding } from './recordedControllerTake/isOverdubLanding';
 export { planRecordedControllers } from './recordedControllerTake/planRecordedControllers';
+export { takePendingOverdubPass } from './recordedControllerTake/takePendingOverdubPass';
 export { waitForOverdubLanding } from './recordedControllerTake/waitForOverdubLanding';
 
 // ── File I/O ──────────────────────────────────────────────────────────────────
@@ -55,6 +58,7 @@ export { duplicateMidiClipData } from './midiClipData/duplicateMidiClipData';
 export { glueMidiClipData } from './midiClipData/glueMidiClipData';
 export { canPrepareMidiClipGlueState } from './midiClipData/canPrepareMidiClipGlueState';
 export { prepareMidiClipFanOutState } from './midiClipData/prepareMidiClipFanOutState';
+export { isValidMidiClipGlueTransition } from './midiClipData/isValidMidiClipGlueTransition';
 export { prepareMidiClipGlueState } from './midiClipData/prepareMidiClipGlueState';
 export { projectMidiClipWindow } from './midiClipData/projectMidiClipWindow';
 export { projectFrozenMidiTakeWindow } from './midiClipData/projectFrozenMidiTakeWindow';
@@ -66,6 +70,8 @@ export { snapshotMidiClipData } from './midiClipData/snapshotMidiClipData';
 export { projectClipControllerEvents } from './midiClipData/projectClipControllerEvents';
 export { projectClipControllerRestore } from './midiClipData/projectClipControllerRestore';
 export { projectChannelBend } from './midiClipData/projectChannelBend';
+export { projectChasedRegisteredParameters } from './midiClipData/projectChasedRegisteredParameters';
+export { decodeRegisteredParameterState } from './midiClipData/decodeRegisteredParameterState';
 export { midiClipGlueStateMatches } from './midiClipData/midiClipGlueStateMatches';
 export { restoreMidiClipGlueState } from './midiClipData/restoreMidiClipGlueState';
 export { removeMidiClipData } from './midiClipData/removeMidiClipData';
@@ -91,6 +97,7 @@ export { resolveGrooveExtractionTemplateId } from './grooveTemplates/resolveGroo
 export { getGrooveTemplate } from './grooveTemplates/getGrooveTemplate';
 export { getSupportedGrooveSubdivisions } from './grooveTemplates/getSupportedGrooveSubdivisions';
 export { getStraightGrooveTemplateId } from './grooveTemplates/getStraightGrooveTemplateId';
+export { listApplicableGrooveTemplates } from './grooveTemplates/listApplicableGrooveTemplates';
 export { hydrateGrooveTemplates } from './grooveTemplates/hydrateGrooveTemplates';
 export { previewGrooveTemplate } from './grooveTemplates/previewGrooveTemplate';
 export { prepareGrooveExtraction } from './grooveTemplates/prepareGrooveExtraction';
@@ -132,6 +139,7 @@ export { duplicateClipNotes } from './midiNoteCrud/duplicateClipNotes';
 export { findEditableBaseMidiClip } from './midiNoteCrud/findEditableBaseMidiClip';
 export { getNotesForClip } from './midiNoteCrud/getNotesForClip';
 export { isMidiRowCoordinateCapture } from './midiNoteCrud/isMidiRowCoordinateCapture';
+export { areMidiNoteSnapshotsEqual } from './midiNoteTransforms/areMidiNoteSnapshotsEqual';
 export { getMidiClipNotesSnapshot } from './midiNoteTransforms/getMidiClipNotesSnapshot';
 export { migrateAbsoluteMidiNotes } from './midiNoteCrud/migrateAbsoluteMidiNotes';
 export { moveMidiNote } from './midiNoteCrud/moveMidiNote';
@@ -191,6 +199,7 @@ export { projectPianoRollTakeNotes } from './midiClipData/projectPianoRollTakeNo
 export { clearPianoRollSelection } from './clearPianoRollSelection';
 export { readPianoRollSelection } from './readPianoRollSelection';
 export { setPianoRollSelection } from './setPianoRollSelection';
+export { setPianoRollGridSnap } from './setPianoRollGridSnap';
 export { getMidiTransformProtocolContract } from './getMidiTransformProtocolContract';
 export { getMidiGrooveHandlers } from './getMidiGrooveHandlers';
 

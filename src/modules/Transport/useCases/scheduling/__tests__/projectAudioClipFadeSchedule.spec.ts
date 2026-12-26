@@ -46,6 +46,25 @@ describe('projectAudioClipFadeSchedule', () => {
         });
     });
 
+    it('sets the drawn release no earlier than the attack ends when both fades fill half the clip', () => {
+        const segment = { ...first, soundStartTime: 274 / 48_000, audibleStartTime: 274 / 48_000 };
+        const clip = { ...segment, playDuration: 4_862 / 48_000 };
+        const endTime = clip.soundStartTime + clip.playDuration;
+
+        const { events } = projectAudioClipFadeSchedule({
+            ...programme,
+            first: clip,
+            last: clip,
+            fadeInEndTime: endTime,
+            fadeOut: { endTime, duration: clip.playDuration },
+        });
+
+        const [, attackEnd, releaseStart] = events;
+        expect(attackEnd!.kind).toBe('linear');
+        expect(releaseStart!.kind).toBe('set');
+        expect(releaseStart!.time).toBeGreaterThanOrEqual(attackEnd!.time);
+    });
+
     it('keeps the plateau after an elapsed drawn attack without preroll', () => {
         const result = projectAudioClipFadeSchedule({ ...programme, now: 5.5, fadeInEndTime: 5 });
         expect(result.initialGain).toBe(0.25);
@@ -100,5 +119,223 @@ describe('projectAudioClipFadeSchedule', () => {
             { kind: 'set', gain: 0.25, time: 7.997 },
             { kind: 'linear', gain: 0, time: 8 },
         ]);
+    });
+
+    it('starts a partial fade-out piece immediately at fadeOut.startGain without a 0 micro-fade-in', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: false,
+            fadeOut: { endTime: 6, duration: 2, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0.125,
+            events: [
+                { kind: 'set', gain: 0.125, time: 4 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('interpolates mid-clip seek inside a partial fade-out', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            now: 5,
+            microFadeIn: false,
+            fadeOut: { endTime: 6, duration: 2, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0.0625,
+            events: [
+                { kind: 'set', gain: 0.0625, time: 5 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('keeps a partial fade-in end gain and allows it to exceed half the clip duration', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: false,
+            fadeInEndTime: 6,
+            fadeIn: { startGain: 0, endGain: 0.6 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.15, time: 6 },
+            ],
+        });
+    });
+
+    it('does not emit a stray 3 ms micro-fade-in when a partial fade-out starts at soundStartTime with +1e-15 overshoot', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: true,
+            fadeOut: { endTime: 6, duration: 2 - 1e-15, startGain: 1, endGain: 0 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0.25,
+            events: [
+                { kind: 'set', gain: 0.25, time: 4 + 1e-15 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('does not emit a colliding trailing micro-fade-out when a partial fade-in ends at the clip end', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: true,
+            fadeInEndTime: 6,
+            fadeIn: { startGain: 0, endGain: 1 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.25, time: 6 },
+            ],
+        });
+    });
+
+    it('still half-clamps a non-partial full-length fade-in and emits the trailing micro-fade-out', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: true,
+            fadeInEndTime: 6,
+            fadeOut: null,
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.25, time: 5 },
+                { kind: 'set', gain: 0.25, time: 5.997 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('uses fadeIn.endGain as the trailing micro-fade-out plateau on an extended partial fade-in piece', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: true,
+            fadeInEndTime: 5,
+            fadeIn: { startGain: 0, endGain: 0.5 },
+            fadeOut: null,
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.125, time: 5 },
+                { kind: 'set', gain: 0.125, time: 5.997 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('uses fadeOut.startGain as the head plateau and micro-fade-in target on an extended partial fade-out piece', () => {
+        const withMicroFade = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: true,
+            fadeInEndTime: null,
+            fadeOut: { endTime: 6, duration: 1, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(withMicroFade).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.125, time: 4.003 },
+                { kind: 'set', gain: 0.125, time: 5 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+
+        const withoutMicroFade = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: false,
+            fadeInEndTime: null,
+            fadeOut: { endTime: 6, duration: 1, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(withoutMicroFade).toEqual({
+            initialGain: 0.125,
+            events: [
+                { kind: 'set', gain: 0.125, time: 4 },
+                { kind: 'set', gain: 0.125, time: 5 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('interpolates partial fade-in slope when playDuration is shorter than fadeInEndTime - soundStartTime', () => {
+        const truncated = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            first: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            last: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            microFadeOut: false,
+            fadeInEndTime: 8,
+            fadeIn: { startGain: 0.2, endGain: 1 },
+            fadeOut: null,
+        });
+
+        expect(truncated.initialGain).toBeCloseTo(0.2, 10);
+        expect(truncated.events).toHaveLength(2);
+        expect(truncated.events[0]).toEqual({ kind: 'set', gain: 0.2, time: 4 });
+        expect(truncated.events[1]?.kind).toBe('linear');
+        expect(truncated.events[1]?.gain).toBeCloseTo(0.6, 10);
+        expect(truncated.events[1]?.time).toBe(6);
+
+        const midRamp = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            now: 5,
+            first: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            last: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            microFadeOut: false,
+            fadeInEndTime: 8,
+            fadeIn: { startGain: 0.2, endGain: 1 },
+            fadeOut: null,
+        });
+
+        expect(midRamp.initialGain).toBeCloseTo(0.4, 10);
+        expect(midRamp.events).toHaveLength(2);
+        expect(midRamp.events[0]?.kind).toBe('set');
+        expect(midRamp.events[0]?.gain).toBeCloseTo(0.4, 10);
+        expect(midRamp.events[0]?.time).toBe(5);
+        expect(midRamp.events[1]?.kind).toBe('linear');
+        expect(midRamp.events[1]?.gain).toBeCloseTo(0.6, 10);
+        expect(midRamp.events[1]?.time).toBe(6);
+    });
+
+    it('ramps pre-rolled starts past a partial fade-in end to fadeIn.endGain * clipGain', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            first: { soundStartTime: 4, playDuration: 2, audibleStartTime: 5.5, preRollSeconds: 1.5 },
+            last: { soundStartTime: 4, playDuration: 2, audibleStartTime: 5.5, preRollSeconds: 1.5 },
+            microFadeOut: false,
+            fadeInEndTime: 5,
+            fadeIn: { startGain: 0, endGain: 0.5 },
+            fadeOut: null,
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 5.5 },
+                { kind: 'linear', gain: 0.125, time: 5.503 },
+            ],
+        });
     });
 });

@@ -32,6 +32,7 @@ import { setAutoSaveHandle } from './helpers/autoSaveHandle';
 import { collectTrackStateAudioBufferIds } from './helpers/collectTrackStateAudioBufferIds';
 import { loadIncomingProjectSource, type PreparedDirectoryAudio } from './helpers/loadIncomingProjectSource';
 import { markProjectDurabilityPending } from './helpers/markProjectDurabilityPending';
+import { migrateLoadedLegacyVcaGroups } from './helpers/migrateLoadedLegacyVcaGroups';
 import {
     type OutgoingProjectDisposition,
     type ReplacedProject,
@@ -127,6 +128,7 @@ async function hydrateLoadedProject({
             projectCrdtToStores({ resetProjections: true });
             migrateAbsoluteMidiNotes();
             migrateTrimmedClipPassTakes();
+            migrateLoadedLegacyVcaGroups();
 
             // Buffers that failed to resolve out of IndexedDB are simply absent from
             // the cache — nothing above throws for them. Scan the hydrated track

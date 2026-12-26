@@ -41,6 +41,7 @@ import {
     type TrackerMigrationRetireBlocked,
     type TrackerMigrationRetireResult,
 } from './trackerStatusMigrationGh.ts';
+import { runResumeApply } from './trackerStatusResumeApply.ts';
 
 /** Parses the operator-confirmed allowlist: a non-empty JSON array of unique positive issue numbers. */
 export function parseLegacyAllowlist(source: string): number[] {
@@ -83,6 +84,8 @@ export type MigrateStatusRunOptions = {
     resolveReadyConflicts?: boolean;
     legacyAllowlist?: readonly number[];
     only?: number;
+    resumeApply?: 'ordinary' | 'conflicts';
+    limit?: number;
 };
 
 type LegacyAllowlistReport = {
@@ -438,6 +441,9 @@ export function runTrackerStatusMigration(
     if (options.legacyAllowlist !== undefined && !options.apply) {
         fail('--legacy-allowlist requires --apply');
     }
+    if (options.resumeApply !== undefined) {
+        return runResumeApply(options, gh, human, writeStdout);
+    }
     const before = readTrackerStatusMigrationPlan(gh);
     if (options.resolveActiveClaims === true) {
         if (resolveReadyConflicts || options.legacyAllowlist !== undefined || options.retireLabels) {
@@ -555,6 +561,12 @@ function migrateTrackerStatusFromCli(args: string[], deps?: MigrateStatusCliDeps
         console.log(
             '--legacy-allowlist <path> (only with --apply) sets Backlog for listed legacy-label-only-active issues without claim comments or label changes; all entries must be valid or the whole batch is refused.'
         );
+        console.log(
+            '--resume-apply ordinary|conflicts (with --apply and --limit) reads only structurally eligible candidate metadata, re-checks each candidate before writing, and verifies only rows it applied.'
+        );
+        console.log(
+            '--limit <n> caps how many resume-apply candidates one invocation examines; a rate-limit stop emits a partial JSON report.'
+        );
         return 0;
     }
     const runOptions: MigrateStatusRunOptions = {
@@ -569,6 +581,12 @@ function migrateTrackerStatusFromCli(args: string[], deps?: MigrateStatusCliDeps
     }
     if (parsed.only !== undefined) {
         runOptions.only = parsed.only;
+    }
+    if (parsed.resumeApply !== undefined) {
+        runOptions.resumeApply = parsed.resumeApply;
+    }
+    if (parsed.limit !== undefined) {
+        runOptions.limit = parsed.limit;
     }
     const wired = deps ?? realMigrateStatusCliDeps(parsed);
     if (parsed.apply || parsed.retireLabels) {

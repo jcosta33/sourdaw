@@ -4,6 +4,15 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { renameTrack } from '../../useCases/renameTrack';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
+
+const isRenameTrackSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'renameTrack' ? action.payload : null),
+    readValue: (payload) => payload.name,
+    readExpected: (payload) => payload.expectedName,
+    forbidForwardGuard: false,
+});
+
 export const handleRenameTrack = createHandler<'renameTrack'>({
     // Conflicts when `expectedName` no longer matches the live track. Proven by
     // the `canReportConflict` registry honesty spec; undo step-over (#2881)
@@ -14,6 +23,7 @@ export const handleRenameTrack = createHandler<'renameTrack'>({
         const currentName = getPlannedTrackState(context, action.payload.trackId)?.name;
         return action.payload.expectedName === undefined || currentName === action.payload.expectedName;
     },
+    validateSessionEntry: isRenameTrackSessionEntry,
     execute: (action) => {
         const currentName = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.name;
         if (action.payload.expectedName !== undefined && currentName !== action.payload.expectedName) {

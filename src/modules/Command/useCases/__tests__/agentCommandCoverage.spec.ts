@@ -46,8 +46,8 @@ function buildActionTypeOwnerMap(): Map<string, RegisteringFactory> {
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         ],
         ['MIDI', 'getMidiNoteTransformHandlers', getMidiNoteTransformHandlers()],
-        ['MIDI', 'getMidiGrooveHandlers', getMidiGrooveHandlers()],
         ['MIDI', 'getChordTrackHandlers', getChordTrackHandlers()],
+        ['MIDI', 'getMidiGrooveHandlers', getMidiGrooveHandlers()],
         ['Project', 'getProjectHandlers', getProjectHandlers()],
         ['Transport', 'getTransportHandlers', getTransportHandlers()],
         ['Yeast', 'getYeastHandlers', getYeastHandlers()],
@@ -217,7 +217,6 @@ describe('runtime action census', () => {
         }
 
         expect(packetByActionType).toEqual({
-            addChordEvent: '#7980',
             clearChordTrack: '#8043',
             createPatternInstance: '#8043',
             deleteTime: '#8054',
@@ -242,7 +241,6 @@ describe('runtime action census', () => {
             .flatMap((record) => record.actionTypes);
 
         expect([...interim].sort()).toEqual([
-            'addChordEvent',
             'clearChordTrack',
             'createPatternInstance',
             'deleteTime',
@@ -271,8 +269,8 @@ describe('agent command ledger coverage', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
-            getMidiGrooveHandlers(),
             getChordTrackHandlers(),
+            getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),

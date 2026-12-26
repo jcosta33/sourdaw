@@ -35,6 +35,7 @@ type ExecutePlannedActionsInput = CommandBatchInput & {
     executionMode?: 'atomic';
     signal?: AbortSignal;
     successVerb?: 'Executed' | 'Confirmed';
+    unplannedChordNotice?: string | null;
     group?: ReturnType<typeof generateGroupId>;
     onProjectCommitPrepared?: () => void;
     getApprovalBindingRejection?: () => { reason: string; stale: boolean } | null;
@@ -73,6 +74,16 @@ type ExecutePlannedActionsResult =
 
 function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+function appendChordNotice(summary: string, notice: string | null | undefined): string {
+    const chordNotice = notice?.trim();
+    if (!chordNotice) {
+        return summary;
+    }
+    const trimmedSummary = summary.trimEnd();
+    const separator = /[.!?]["'”’)]?$/u.test(trimmedSummary) ? ' ' : '. ';
+    return `${trimmedSummary}${separator}${chordNotice}`;
 }
 
 // The pre-execution gate attaches its own divergence classification to the
@@ -237,9 +248,10 @@ export async function executePlannedActions(input: ExecutePlannedActionsInput): 
         if (executionWarning) {
             successSummary = `${successSummary}. Executed with follow-up warning: ${executionWarning}`;
         }
+        successSummary = appendChordNotice(successSummary, input.unplannedChordNotice);
         notifyAiChange(
             successSummary,
-            actions.map((entry) => entry.actionType)
+            actions.map((entry) => entry.label)
         );
     } catch (error) {
         reportingFailures.push(`notification: ${failureReason(error)}`);

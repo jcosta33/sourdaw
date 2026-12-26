@@ -244,6 +244,7 @@ export const EXPOSED_COMMANDS = [
 export const DENIED_COMMANDS = [
     'begin_renderer_session',
     'cancel_dictation',
+    'capture_grouped_project_take',
     'capture_project_take',
     'close_all_plugin_guis',
     'collab_apply_change',

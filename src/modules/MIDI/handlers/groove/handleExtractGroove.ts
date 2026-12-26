@@ -187,5 +187,6 @@ export const handleExtractGroove = createHandler<'extractGroove'>({
             inverseAction: null,
         };
     },
+    canReportConflict: true,
     undoable: true,
 });

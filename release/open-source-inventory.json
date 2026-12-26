@@ -158,7 +158,7 @@
             "digests": [
                 "sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4:LICENSE",
                 "sha256:c148064afc3d904d474c5f20ee39052ff86085a02d148552ce59f4d0ebd7aeb9:NOTICE",
-                "sha256:f5e98b3b4d2312b2547fd7c1e3a24fe0e2f18fd250b0f0defd2fc00523c24693:public/legal/DEPENDENCY-LICENSES.txt",
+                "sha256:d88474bc8138963fda744357389c29da5340aa382d5d7c73b71baa024a1492bc:public/legal/DEPENDENCY-LICENSES.txt",
                 "sha256:7ff0851fcf10cc371cc0df9dd416354a4d7682392110397a5641e58ee8eb6b07:@curated-packages:release/dependency-license-proofs.json"
             ],
             "licenses": [
@@ -287,10 +287,10 @@
                 "exact collaboration-server npm lock graph"
             ],
             "digests": [
-                "sha256:5a75a67b011c3c853f95594ff7050869b7c01c1a1c90aff2473bfae7e8220c32",
+                "sha256:a0124fb2d7c9c253ecb32e344abe20ac16f6e531e696c5f8969c248959a89d3c",
                 "sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
-                "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:9055f325c03cf68a7c8faf62784818fe15b72a4a6f7ed7e329b01fb0a4c6a5e4:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "per-package declared terms, retained legal files, or assembled license records"
@@ -330,7 +330,10 @@
                 "src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "src/modules/BrowserAi/services/computeDdspSessionKey.ts",
                 "src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
-                "src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts"
+                "src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
+                "src/modules/BrowserAi/workers/tfjs/artifactSchema.ts",
+                "src/modules/BrowserAi/workers/tfjs/sessions.ts",
+                "src/modules/BrowserAi/workers/tfjs/webGpuAdmission.ts"
             ],
             "sources": [
                 "git:github.com/tensorflow/tfjs@e5d5e9371ed1fd0a4df6d7cd0b947d2a820cefd7",
@@ -361,12 +364,15 @@
                 "sha256:c4e4e5ba9ceb16f7da586195bbc498d4235fefaae49f068f934234bf5fbb723b:src/modules/BrowserAi/repositories/inferenceWorkerBridge.ts",
                 "sha256:7e5f06c67a7824cf43f307d7e1c92d8de1c1396759c52f43d7564f05c17a8848:src/modules/BrowserAi/services/computeDdspSessionKey.ts",
                 "sha256:79825048a714b52c3da3ef8059f9d5ae8bbd956e9a5429b4f6cd835b9d4b34cb:src/modules/BrowserAi/workers/tfjsInferenceWorker.ts",
-                "sha256:1b6fe44a6e8a6a2e284bbc5ffd046f351ffb133a10d99d9821663067ddd22d85:src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
+                "sha256:4ca8247600f2ca71acaea7eb4269da043d100268b32a200eb8950f7d274c83b8:src/modules/BrowserAi/workers/tfjsInferenceWorkerRuntime.ts",
+                "sha256:98e7e51a748d7682e40641b0900c3d24c51841a5909b2218478bff6ab1ded4a7:src/modules/BrowserAi/workers/tfjs/artifactSchema.ts",
+                "sha256:e60470a259d6312007330c3aef12090c6a17887108ff722d5f5b6a9a8b3e7d9b:src/modules/BrowserAi/workers/tfjs/sessions.ts",
+                "sha256:05b96a753bd297c8245eed00a8e27f1135bb8362035c3dc1a66b51990b25029a:src/modules/BrowserAi/workers/tfjs/webGpuAdmission.ts",
                 "sha256:84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1:public/legal/Apache-2.0.txt",
                 "sha256:bf221c27635dc00ee3f1bc6c9797fe660f68869520fdf36aa18392cc4ad2220c:public/legal/Magenta.js-NOTICE.txt",
                 "sha256:f287e3fb4298afb4cef22ba892eb1b26a199f5752fce597a3f37d75615f0627c:public/legal/TensorFlow.js-NOTICE.txt",
                 "sha256:f712cedc36337b85cba55f34746f24a51cb713f6a69fdc352bfffda17a277982:public/legal/seedrandom-MIT.txt",
-                "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:9055f325c03cf68a7c8faf62784818fe15b72a4a6f7ed7e329b01fb0a4c6a5e4:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "Apache-2.0:TensorFlow.js",
@@ -413,7 +419,7 @@
                 "exact Cargo lock graph"
             ],
             "digests": [
-                "sha256:5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b",
+                "sha256:583c641c1c4462cf36eae32ca8955431981dff3e5e42894f4c250490315ded06",
                 "sha256:57f5b3fc8207b24fad956e3a8a52cfd2d527420cb753257bbd5f698d0cfc3e1e:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
@@ -579,7 +585,7 @@
                 "sha256:84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1:public/legal/Apache-2.0.txt",
                 "sha256:b9adf0d5d38c111db457713cb7d8684ec9a255c848f75671fed5dd632805f431:public/legal/Qwen-NOTICE.txt",
                 "sha256:ddc80f2bc383f7e8a5eeef4dc39a1545f4154cb8a82fcb71af761bdac1d661c0:public/legal/Llama-NOTICE.txt",
-                "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:9055f325c03cf68a7c8faf62784818fe15b72a4a6f7ed7e329b01fb0a4c6a5e4:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:a8c02294f8d3c23e7ff2a9174d3a575e7809c7463870b6e23d2d6e6f1dac7991",
                 "sha256:363f4dbb789f0518e52295d1f4685d2d61feae4ac4e2a6a95621e4af29450bd7:6589747:web-llm-models/v0_2_87/base/Qwen3-1.7B-q4f16_1_cs1k-webgpu.wasm",
                 "sha256:2e136079f88bb3aea4289642db64fef8d77a0cb4c503ca6ca90a4030e0b75756",
@@ -797,6 +803,9 @@
                 "src/modules/BrowserAi/repositories/withDdspInstrumentLock.ts",
                 "src/modules/BrowserAi/workers/modelStorageWorker.ts",
                 "src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts",
+                "src/modules/BrowserAi/workers/modelStorage/locks.ts",
+                "src/modules/BrowserAi/workers/modelStorage/reads.ts",
+                "src/modules/BrowserAi/workers/modelStorage/writes.ts",
                 "src/infra/release/modelReleaseAdmission.ts",
                 "src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
                 "src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
@@ -823,7 +832,7 @@
                 "sha256:f77d905d3e620445e1016fa0d8021f5490c9ae3a5daf681ee030464a9fbec5c0:.agents/decisions/0035-admit-direct-magenta-ddsp-checkpoint-downloads.md",
                 "sha256:f09ba74cf3d2213f7d69c8370aaeedf6414c57d7c00578c8a2ca94261a5c8ac5:electron/protocol.ts",
                 "sha256:6f39f28c5ad181ce246a368bb4764d5faf5c48c433150482b4429832eb3424ec:src/modules/BrowserAi/models/DdspArtifactManifest.ts",
-                "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:9055f325c03cf68a7c8faf62784818fe15b72a4a6f7ed7e329b01fb0a4c6a5e4:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:c05c0f10685919a7045fa160a6df7fbea08c7d71af7b5110ebbabdb09084c8c0:src/modules/BrowserAi/repositories/modelDownloadManager.ts",
                 "sha256:f764dafcb6a2fc5f328d023726c09d17aa5e39ca48bc5740f08aa10d4d01d496:src/modules/BrowserAi/useCases/downloadDdspInstrument.ts",
                 "sha256:93020ca3edba6d1712fa3d68779fc0e1ade24b9c12cd9919e24c780ee43386f7:src/modules/BrowserAi/repositories/stageDdspInstrumentGeneration.ts",
@@ -834,10 +843,13 @@
                 "sha256:556d1e1b766aba32aa3ef0cadbbf45e6dabb321b2178b59988d60862a339cdf7:src/modules/BrowserAi/repositories/modelStorageWorkerBridge.ts",
                 "sha256:2eda85bf62b8b8b63bef3a86f7b10009ab0e4c6a1e17cac7e1897943d3ca1ca0:src/modules/BrowserAi/repositories/withDdspInstrumentLock.ts",
                 "sha256:6c7d4d4b94518787ed0d28ccaef0e60019cd71c0305cc513e344fe049fc8a9b2:src/modules/BrowserAi/workers/modelStorageWorker.ts",
-                "sha256:c4f9201285fcf2d327bee859dc47f2c0a3a4e7001cfbec33029adfa37246779c:src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts",
+                "sha256:74e2c2f2a3271de4fb75263b3c9cceaa8d95dae2c1cadf4f4868ad42f09070bf:src/modules/BrowserAi/workers/modelStorageWorkerRuntime.ts",
+                "sha256:84cfcaaf28417960b537d49b74760fe6f9fa1324b13d82ff1cb34129616ef252:src/modules/BrowserAi/workers/modelStorage/locks.ts",
+                "sha256:4999ac3549271153a70c9920972a3c75a94510f3d0849f5cc00f556905f89a91:src/modules/BrowserAi/workers/modelStorage/reads.ts",
+                "sha256:baa63486b4260c285cece311e25c2d26d07dcb18ac64526e8983bd1d2aa3d35a:src/modules/BrowserAi/workers/modelStorage/writes.ts",
                 "sha256:c6df6f09c03d695c05eee4b411f46bfd5cd6d661415d0f51da293ee06000d6e6:src/infra/release/modelReleaseAdmission.ts",
                 "sha256:18b18d9f09369884d0a41b78fa584c04858c167e1738fe56f7cf524960511a8a:src/modules/BrowserAi/models/DdspInstrumentCatalog.ts",
-                "sha256:cf08e9ea6716c0a9f82b5f91f6ba7b370ac804d55f823cfe6fc140d03db816b2:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
+                "sha256:d573d9a780eaf545d8bd8808de2f7494605b087f4c20d23331831b3e05c52928:src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
                 "sha256:ff966a7faa3d3dd4869be77f717af0f0b237a442b6d992af386eb5f69b3baf0e:src/modules/BrowserAi/repositories/removeDdspInstrumentGenerations.ts",
                 "sha256:6da80760b2f0457d3aac04463423c7167a5753c1031eed57f405a9c3911bb023:src/modules/BrowserAi/useCases/downloadModel.ts",
                 "sha256:9c203c47da8270554775737be5517f111078d809ea9c31d1bcf96dd2e7f97a49:src/modules/BrowserAi/useCases/initBrowserAi.ts",
@@ -1150,7 +1162,7 @@
                 "sha256:46e03e356685b20e7444b6979ad61579d962f4a4a08a748142fdc497ecaa23ea:git:github.com/pichenettes/eurorack@99432f2bf443219b3eb77e65e1a18583faad422e:plaits/dsp/drums/analog_bass_drum.h",
                 "sha256:46e03e356685b20e7444b6979ad61579d962f4a4a08a748142fdc497ecaa23ea:release/upstream-proofs/mutable-instruments-analog_bass_drum.h",
                 "sha256:22f658d32f65c7c535005368d589dc056c0f8417f3f15190d151233de60957a0:public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt",
-                "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:9055f325c03cf68a7c8faf62784818fe15b72a4a6f7ed7e329b01fb0a4c6a5e4:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "MIT"
@@ -1182,6 +1194,11 @@
                 "src/modules/Arrangement/models/PluginDescriptors/GrandBouleDescriptorGuidance.ts",
                 "src/modules/Arrangement/useCases/preset/sidebarInstrumentPresets.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/premiumInstrumentCards.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/useInstrumentPresetActions.ts",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/SavePresetForm.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/InstrumentsTabViews.tsx",
                 "src/infra/release/deviceReleaseAdmission.ts",
                 "src/modules/AudioEngine/repositories/deviceStrategy/nativeDspDeviceFactories.ts",
                 "src/modules/AudioEngine/repositories/deviceStrategy/unrenderableCatalogDeviceTypes.ts",
@@ -1392,13 +1409,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:db2e40f7c2807ab457b8a58e5422cffc98ce7b6891697010aa64fd6ba0a783cf",
+                "daw-dsp sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
-                "proof-chamber sha256:f877ed630dabc825a53134f49cc80f1851c08d1fcfcda019606353580bd71191",
-                "scoring sha256:5f8053eef505f554c617a98a40a2d530e25c538ccbb2c8f8bc6818802f8c8602"
+                "proof-chamber sha256:44c9c6a2db0f765a664e6e63195515a95e8144e7924c52f37cfb67a049754942",
+                "scoring sha256:8a0377c1c47be63323aa168e18543de279e3b575032381e59bc9a917b21d440d"
             ],
             "digests": [
-                "sha256:66969699b29b3e9ef27ceeef3a950859da64b3c432de8fe1567048f90569ea46:public/wasm/manifest.json"
+                "sha256:daf75d4ba35dd6f852648e5249ff1c24806a6038d001968b418888ff18bf4a95:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1470,7 +1487,7 @@
                 "not-applicable:direct-project-source"
             ],
             "digests": [
-                "sha256:a6c90c62675f2ae94810be1eebd6d5061a9baa9d11ff2d5fb57068c3999a2405:public/themePrepaint.js"
+                "sha256:4a1bea47b5d0ad1b62675863d8e0907fbaab7b4d50f4bea2574cf56d34bda592:public/themePrepaint.js"
             ],
             "licenses": [
                 "Apache-2.0"
@@ -1633,13 +1650,12 @@
                 "public/legal/TRADEMARKS.md",
                 "src/modules/AiRuntime/models/PerceptualDimensionByDeviceType.ts",
                 "src/modules/AiRuntime/models/PresetActions/Presets/Midi.ts",
-                "src/modules/AiRuntime/useCases/agentReference/getBackingVocalPlatePromptScope.ts",
-                "src/modules/AiRuntime/useCases/agentReference/getSharedVocalFxBusesPromptScope.ts",
-                "src/modules/AiRuntime/useCases/agentReference/readFamilyStatement.ts",
-                "src/modules/AiRuntime/useCases/perceptualConstraints/constraintClauseWords.ts",
+                "src/modules/AiRuntime/useCases/workflowScopes/getBackingVocalPlatePromptScope.ts",
+                "src/modules/AiRuntime/useCases/workflowScopes/getSharedVocalFxBusesPromptScope.ts",
                 "src/modules/Arrangement/models/DeviceParameter.ts",
                 "src/modules/Arrangement/models/DevicePatchOwnerTrackingByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
+                "src/modules/Arrangement/models/LinkedParametersByDeviceType.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptors.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustEffectDescriptorsGuidance.ts",
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
@@ -1654,7 +1670,7 @@
                 "src/modules/AudioEngine/models/StoredControllerHostingByDeviceType.ts",
                 "src/modules/ContentBrowser/models/DevicePresetExplorerByDeviceType.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/EffectsTab.tsx",
-                "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/ContentBrowser/presentations/views/Sidebar/OnlineSampleBrowser.tsx",
                 "src/modules/FactorySynthesis/transformers/bass.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
@@ -1890,7 +1906,7 @@
                 "sha256:4e3ab01320777977abfccaedaf0166a2b1ea49e8adf12831996c570b7461bbe2:release/upstream-proofs/audio-export-codecs/BUILD.md",
                 "sha256:95c070480aa027041f59caa2b7b4b989f8c0fbf85195cfd681716de5c2ce7a96:release/upstream-proofs/audio-export-codecs/reproduction-commands.json",
                 "sha256:dff24941db687b3a453063d7647cf4ea67c78a4c651eaceba481615ccb0c1133:release/upstream-proofs/audio-export-codecs/provenance.json",
-                "sha256:2823e4069598991f322be59e18fff42cffbd2c9c8b29897516bf4d9a5b8d8576:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:9055f325c03cf68a7c8faf62784818fe15b72a4a6f7ed7e329b01fb0a4c6a5e4:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:c4bd7e21a0acd609df3f850f98a6eb006626a41cea907a0af0232b69e8ee3d6c:release/upstream-proofs/audio-export-codecs/vorbis-primer-page.patch",
                 "sha256:49ddc53f865c69d4ec9e6cb4d4594afe22ffc805a5920d828d8009cc68c09789:release/upstream-proofs/audio-export-codecs/vorbis-short-leading-context.patch"
             ],
@@ -1925,7 +1941,7 @@
     "snapshots": [
         {
             "path": "package.json",
-            "sha256": "203ec235530cf9486a835aa3a56eb4259f585fb3af5daabf00b4833720acf875",
+            "sha256": "3a04f38104b0288946fbb1a6701c9d9ff63520f953000d51e2425a23c4b94ec3",
             "projection": "package-json-packaging"
         },
         {
@@ -1938,7 +1954,7 @@
         },
         {
             "path": "pnpm-lock.yaml",
-            "sha256": "5a75a67b011c3c853f95594ff7050869b7c01c1a1c90aff2473bfae7e8220c32"
+            "sha256": "a0124fb2d7c9c253ecb32e344abe20ac16f6e531e696c5f8969c248959a89d3c"
         },
         {
             "path": "Cargo.toml",
@@ -1947,7 +1963,7 @@
         },
         {
             "path": "Cargo.lock",
-            "sha256": "5729d6db4b5c20c657398ebbac0cea7556d20f5b3dfc81d17c15f4379d3d577b"
+            "sha256": "583c641c1c4462cf36eae32ca8955431981dff3e5e42894f4c250490315ded06"
         },
         {
             "path": "src/modules/AiRuntime/repositories/webLlm/webLlmArtifactManifest.generated.json",
@@ -1955,7 +1971,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "66969699b29b3e9ef27ceeef3a950859da64b3c432de8fe1567048f90569ea46"
+            "sha256": "daf75d4ba35dd6f852648e5249ff1c24806a6038d001968b418888ff18bf4a95"
         }
     ],
     "externalReferences": [
@@ -2313,6 +2329,11 @@
         },
         {
             "surface": "project-source",
+            "file": "scripts/guestKernelArchives.py",
+            "value": "http://archive.ubuntu.com/ubuntu/"
+        },
+        {
+            "surface": "project-source",
             "file": "scripts/assert-deployment-isolation.sh",
             "value": "https://$alias/"
         },
@@ -2488,12 +2509,6 @@
         {
             "surface": "project-source",
             "file": "scripts/test-health-gate-scripts.sh",
-            "value": "https://github.com/gitleaks/gitleaks/releases/download/v${slot}/gitleaks_${slot}_linux_x64.tar.gz",
-            "templateSha256": "cd2621ab9d84245475d6cb77f9d11a1663552fbcc42a5873573cab2e7daafee4"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/test-health-gate-scripts.sh",
             "value": "https://moved.sourdaw.studio/"
         },
         {
@@ -2525,11 +2540,6 @@
             "surface": "project-source",
             "file": "scripts/test-health-gate-scripts.sh",
             "value": "https://vercel.com/sso-api?url=https%3A%2F%2Frestricted.vercel.app%2F"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/test-health-gate-scripts.sh",
-            "value": "https://www.rfc-editor.org/rfc/rfc6455.html#section-1.2"
         },
         {
             "surface": "project-wasm",
@@ -2641,11 +2651,6 @@
             "file": "scripts/fileTrackerIssue.ts",
             "value": "https://github.com/${slot}/issues/",
             "templateSha256": "4dac8c716f67ea8c5bf1c01a68e562332081ee1bf826480b03b68752e0a8b836"
-        },
-        {
-            "surface": "project-source",
-            "file": "scripts/test-health-gate-scripts.sh",
-            "value": "https://github.com/%s/issues/43"
         }
     ],
     "marks": [
@@ -2699,7 +2704,7 @@
                 "src/modules/Arrangement/models/PluginDescriptors/FaustInstrumentDescriptors.ts",
                 "src/modules/Arrangement/repositories/presets/expandedPresets.ts",
                 "src/modules/Arrangement/repositories/presets/faustInstrumentPresets.ts",
-                "src/modules/ContentBrowser/presentations/views/Sidebar/InstrumentsTab.tsx",
+                "src/modules/ContentBrowser/presentations/views/Sidebar/instrumentsTab/catalog.ts",
                 "src/modules/FactorySynthesis/transformers/keys.ts",
                 "src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/addAmberCrumbHarmony.ts",
@@ -2831,6 +2836,7 @@
                 "src/modules/Arrangement/models/DeviceParameter.ts",
                 "src/modules/Arrangement/models/DevicePatchOwnerTrackingByDeviceType.ts",
                 "src/modules/Arrangement/models/DeviceStateSignatureByDeviceType.ts",
+                "src/modules/Arrangement/models/LinkedParametersByDeviceType.ts",
                 "src/modules/AudioEngine/models/DeviceRolesByDeviceType.ts",
                 "src/modules/AudioEngine/models/LiveNoteControlsByDeviceType.ts",
                 "src/modules/AudioEngine/models/NativeCalibrationByDeviceType.ts",
@@ -2912,10 +2918,8 @@
             "value": "Vox",
             "paths": [
                 "docs/manual/devices/11-grinder.md",
-                "src/modules/AiRuntime/useCases/agentReference/getBackingVocalPlatePromptScope.ts",
-                "src/modules/AiRuntime/useCases/agentReference/getSharedVocalFxBusesPromptScope.ts",
-                "src/modules/AiRuntime/useCases/agentReference/readFamilyStatement.ts",
-                "src/modules/AiRuntime/useCases/perceptualConstraints/constraintClauseWords.ts",
+                "src/modules/AiRuntime/useCases/workflowScopes/getBackingVocalPlatePromptScope.ts",
+                "src/modules/AiRuntime/useCases/workflowScopes/getSharedVocalFxBusesPromptScope.ts",
                 "src/modules/Grinder/models/GrinderPatch.ts",
                 "src/modules/Grinder/models/GrinderProjectParameterMap.ts",
                 "src/modules/Grinder/useCases/grinderParamBridge/helpers.ts",

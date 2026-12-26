@@ -1,5 +1,7 @@
 import { stepRecordStore } from '../../stores/stepRecordStore';
 
+import { getStepLengthBeats } from './getStepLengthBeats';
+
 export function stepRecordAdvance(): void {
     const state = stepRecordStore.value;
     if (!state || !state.active) {
@@ -8,6 +10,6 @@ export function stepRecordAdvance(): void {
 
     stepRecordStore.set({
         ...state,
-        currentBeat: state.currentBeat + state.stepSize,
+        currentBeat: state.currentBeat + getStepLengthBeats(),
     });
 }

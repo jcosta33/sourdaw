@@ -93,10 +93,33 @@ export type TransportAppAction =
       }
     | { type: 'toggleLoop'; payload?: undefined }
     | { type: 'toggleMetronome'; payload?: undefined }
-    | { type: 'setMetronomeVolume'; payload: { volume?: number; volumeDb?: number; deltaDb?: number } }
+    | {
+          type: 'setMetronomeVolume';
+          payload: {
+              volume?: number;
+              volumeDb?: number;
+              deltaDb?: number;
+              /** Internal compare-and-swap guard. AiRuntime payload validation rejects this field. */
+              expectedVolume?: number;
+          };
+      }
     | { type: 'setLoopRegion'; payload: { startBeat: number; endBeat: number } }
-    | { type: 'setLoopEnabled'; payload: { enabled: boolean } }
-    | { type: 'setMetronomeEnabled'; payload: { enabled: boolean } }
+    | {
+          type: 'setLoopEnabled';
+          payload: {
+              enabled: boolean;
+              /** Internal compare-and-swap guard. AiRuntime payload validation rejects this field. */
+              expectedEnabled?: boolean;
+          };
+      }
+    | {
+          type: 'setMetronomeEnabled';
+          payload: {
+              enabled: boolean;
+              /** Internal compare-and-swap guard. AiRuntime payload validation rejects this field. */
+              expectedEnabled?: boolean;
+          };
+      }
     | {
           type: 'restoreLoopRegion';
           payload: {

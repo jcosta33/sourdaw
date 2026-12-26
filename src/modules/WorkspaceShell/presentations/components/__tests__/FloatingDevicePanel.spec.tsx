@@ -20,8 +20,8 @@ function Workspace({ children }: { children?: ReactNode }) {
             {open ? (
                 <FloatingDevicePanel
                     label="Sampler"
-                    labelColor="text-primary"
-                    borderColor="border-primary"
+                    labelColor="text-lit"
+                    borderColor="border-lit"
                     otherSurfaceOwnsEscape={() => false}
                     geometry={geometry}
                     setGeometry={setGeometry}
@@ -422,8 +422,8 @@ describe('FloatingDevicePanel', () => {
         render(
             <FloatingDevicePanel
                 label="Sampler"
-                labelColor="text-primary"
-                borderColor="border-primary"
+                labelColor="text-lit"
+                borderColor="border-lit"
                 otherSurfaceOwnsEscape={() => false}
                 geometry={null}
                 setGeometry={setGeometry}

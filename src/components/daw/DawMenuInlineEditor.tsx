@@ -1,17 +1,18 @@
 import { type KeyboardEvent, type ReactElement, useId } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Stack } from '#/components/layout';
 
 import { DawCompactInput } from './DawCompactInput';
 
-type DawMenuInlineEditorProps = {
+type DawMenuInlineEditorProps = ClosedProps<{
     label: string;
     value: string;
     onChange: (value: string) => void;
     onSubmit: () => void;
     onCancel: () => void;
     autoFocus?: boolean;
-};
+}>;
 
 export const DawMenuInlineEditor = ({
     label,
@@ -40,8 +41,8 @@ export const DawMenuInlineEditor = ({
     };
 
     return (
-        <Stack gap={1} className="mx-1 my-0.5 rounded bg-surface-raised/80 px-2 py-1.5">
-            <label htmlFor={inputId} className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">
+        <Stack gap={1} className="mx-1 my-0.5 rounded px-2 py-1.5">
+            <label htmlFor={inputId} className="text-caption font-medium text-text-tertiary">
                 {label}
             </label>
             <DawCompactInput
@@ -53,7 +54,7 @@ export const DawMenuInlineEditor = ({
                 onKeyDown={handleKeyDown}
                 onBlur={onSubmit}
                 size="micro"
-                className="w-full text-[10px]"
+                className="w-full text-caption"
             />
         </Stack>
     );

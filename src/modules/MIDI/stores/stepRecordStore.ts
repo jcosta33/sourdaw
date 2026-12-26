@@ -5,7 +5,6 @@ export type StepRecordState = {
     clipId: string | null;
     currentBeat: number;
     currentPitch: number; // For keyboard-only entry cursor
-    stepSize: number; // grid division, e.g. 0.25 for 1/16
     velocity: number;
     quantizeToScale: boolean; // if true, notes played will snap to the nearest scale degree
     advanceOnNoteOff: boolean; // standard mode: advance when all notes are released
@@ -17,7 +16,6 @@ export const defaultStepRecordState: StepRecordState = {
     clipId: null,
     currentBeat: 0,
     currentPitch: 60,
-    stepSize: 0.25,
     velocity: 100,
     quantizeToScale: true,
     advanceOnNoteOff: true,

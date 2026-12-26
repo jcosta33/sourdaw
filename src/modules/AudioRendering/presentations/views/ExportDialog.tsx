@@ -2,16 +2,19 @@ import { type ReactElement, useEffect, useState, useRef } from 'react';
 
 import { Flame, X, CheckCircle2 } from 'lucide-react';
 
+import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
-import { Input } from '#/components/ui/input';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import {
@@ -44,7 +47,10 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCases';
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
+import { type ExportAudioSource } from '../../models/ExportAudioSource';
 import {
     EXPORT_SAMPLE_RATES,
     MAX_MANUAL_TAIL_SECONDS,
@@ -69,10 +75,13 @@ import { renderToClip } from '../../useCases/renderToClip';
 import { resolveDeliveryTargets } from '../../useCases/resolveDeliveryTargets';
 import { saveExportSettings } from '../../useCases/saveExportSettings';
 
+import { BROWSER_EXPORT_UNAVAILABLE_ID, BrowserExportUnavailableNotice } from './BrowserExportUnavailableNotice';
 import { deriveStemFileBaseNames } from './deriveStemFileBaseNames';
 import { ExportFidelityLoudness } from './ExportFidelityLoudness';
+import { LoweredFilesNotice } from './LoweredFilesNotice';
 import { resolveExportBitDepths } from './resolveExportBitDepths';
 import { resolveExportDither } from './resolveExportDither';
+import { useLoweredFilesNotice } from './useLoweredFilesNotice';
 
 type ExportMode = 'mixdown' | 'stems' | 'render-to-clip';
 type ExportRange = 'project' | 'loop' | 'marquee';
@@ -85,9 +94,7 @@ type TailDetectionSnapshot = {
 };
 
 const DEFAULT_EXPORT_TAIL_SECONDS = 2;
-const BROWSER_EXPORT_UNAVAILABLE_ID = 'export-browser-unavailable';
-const BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION =
-    'Audio export needs a browser with the Save File picker and writable file storage. Open Sourdaw in Chrome with file saving enabled. Export Project File still works in this browser.';
+const EMPTY_PROJECT_EXPORT_BEATS = 16;
 const deliveryPresets = getDeliveryPresets();
 type DeliveryDraft = { settings: ReturnType<typeof applyDeliveryPreset>; dither: ExportDither };
 
@@ -121,27 +128,6 @@ const getBrowserExportDescriptionId = (browserExportUnavailable: boolean): strin
     }
     return BROWSER_EXPORT_UNAVAILABLE_ID;
 };
-
-const BrowserExportUnavailableNotice = ({ unavailable }: { unavailable: boolean }): ReactElement => (
-    <Stack
-        id={BROWSER_EXPORT_UNAVAILABLE_ID}
-        gap={1}
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        shrink={false}
-        className={unavailable ? 'animate-in fade-in duration-300' : 'sr-only'}
-    >
-        {unavailable ? (
-            <>
-                <span className="text-xs font-medium text-amber-300">Audio export unavailable in this browser</span>
-                <Row className="rounded-lg border border-amber-900/30 bg-amber-950/20 px-3 text-xs text-amber-300">
-                    {BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION}
-                </Row>
-            </>
-        ) : null}
-    </Stack>
-);
 
 const clearTimers = (timers: Set<ReturnType<typeof setTimeout>>): void => {
     for (const timer of timers) {
@@ -189,7 +175,7 @@ const DetectedTailLabel = ({
 }): ReactElement => {
     if (detected.clamped) {
         return (
-            <span className="text-[10px] text-amber-400">
+            <span className="text-caption text-accent-amber">
                 capped at {detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve,
                 so it will be cut short
             </span>
@@ -198,13 +184,13 @@ const DetectedTailLabel = ({
 
     if (detected.seconds < minimumSeconds) {
         return (
-            <span className="text-[10px] text-orange-400/70">
+            <span className="text-caption text-text-tertiary">
                 {minimumSeconds.toFixed(2)}s minimum ({detected.seconds.toFixed(2)}s detected)
             </span>
         );
     }
 
-    return <span className="text-[10px] text-orange-400/70">{detected.seconds.toFixed(2)}s detected</span>;
+    return <span className="text-caption text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
 };
 
 const AutoDetectedTailLabel = ({
@@ -283,6 +269,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const [progress, setProgress] = useState(0);
     const [statusText, setStatusText] = useState('');
     const [errorText, setErrorText] = useState('');
+    const lowered = useLoweredFilesNotice(open);
     // The success auto-close timers must belong to the export session that armed
     // them: the props each timer closes over come from the render that started
     // the export — `open` always true — so a user closing and reopening within
@@ -360,7 +347,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const browserExportDescriptionId = getBrowserExportDescriptionId(browserExportUnavailable);
 
     const resolveRange = (tracks: readonly Track[]): { startBeat: number; durationBeats: number } => {
-        const projectMaxBeat = Math.max(16, ...tracks.flatMap((t) => t.clips.map((c) => c.endBeat)));
+        const clipEndBeats = tracks.flatMap((t) => t.clips.map((c) => c.endBeat));
+        const projectBeats = clipEndBeats.length > 0 ? Math.max(...clipEndBeats) : EMPTY_PROJECT_EXPORT_BEATS;
         if (range === 'loop' && loopAvailable) {
             return {
                 startBeat: transport.loopStart,
@@ -374,7 +362,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 durationBeats: Math.max(0.0001, sel.endBeat - sel.startBeat),
             };
         }
-        return { startBeat: 0, durationBeats: projectMaxBeat };
+        return { startBeat: 0, durationBeats: projectBeats };
     };
 
     // The descriptor lookup happens here because this view sits
@@ -562,6 +550,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         cancelledRef.current = false;
         commitStartedRef.current = false;
+        const loweredRun = lowered.startExport({ mode: exportMode, targets: targetPlan });
         const cancellation = new AbortController();
         const activeExport = { session, cancellation };
         activeExportRef.current = activeExport;
@@ -775,8 +764,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             // Stems keep muted tracks, so they may need a longer tail than the
             // mixdown of the same project.
             const tail = effectiveTailSeconds(mode !== 'stems', tailSnapshot);
+            // Stems held for a common gain all render before any is written; the bar gives each half.
+            let encodingStartsAt = 0;
             const serializeAudio = async (
-                buffer: Parameters<NonNullable<Parameters<typeof renderOffline>[0]['onRendered']>>[0],
+                buffer: ExportAudioSource,
                 name: string,
                 index: number,
                 total: number,
@@ -788,7 +779,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 const passes = targetPlan.flatMap((target) =>
                     target.formats.map((format) => ({ id: target.id, format }))
                 );
-                await output.writeAudio({
+                const written = await output.writeAudio({
                     source: buffer,
                     name,
                     stemId,
@@ -798,7 +789,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         );
                         const target = targetPlan.find((candidate) => candidate.id === targetId)!;
                         setStatusText(`Encoding ${name} — ${target.name} (${format.toUpperCase()})…`);
-                        setProgress(((index + (pass + fraction) / passes.length) / total) * 100);
+                        const encoded = (index + (pass + fraction) / passes.length) / total;
+                        setProgress(encodingStartsAt + encoded * (100 - encodingStartsAt));
                     }),
                     onLimited: (target) =>
                         notifyUser(
@@ -807,6 +799,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             'warning'
                         ),
                 });
+                loweredRun.add(written.lowered, passes.length);
             };
 
             // ── ACTUAL PROCESS ORCHESTRATION ──
@@ -866,33 +859,44 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 // Accumulate warnings and emit a single summary toast to avoid notification spam
                 const stemWarnings = new Set<string>();
                 let stemBaseNames = new Map<string, string>();
+                const stemSet = output?.holdStems((source, stem) =>
+                    serializeAudio(source, stem.name, stem.index, stem.total, stem.stemId)
+                );
+                if (!stemSet) {
+                    throw new Error('Export storage is unavailable.');
+                }
+                const renderShare = stemSet.holds ? 50 : 100;
+                encodingStartsAt = 100 - renderShare;
                 await exportStems({
                     durationBeats,
                     startBeat,
                     tailSeconds: tail,
                     sampleRate: canonicalSampleRate,
-                    onStemPlan: (ids) => {
+                    onStemPlan: async (ids, shape) => {
                         stemBaseNames = deriveStemFileBaseNames({ stemTrackIds: ids, orderedTracks: tracks });
+                        await stemSet.plan({ stemCount: ids.length, ...shape });
                     },
                     onStem: async (trackId, buffer, index, total) => {
-                        await serializeAudio(buffer, stemBaseNames.get(trackId) ?? trackId, index, total, trackId);
+                        const name = stemBaseNames.get(trackId) ?? trackId;
+                        await stemSet.add(buffer, { name, index, total, stemId: trackId });
                     },
-                    onProgress: whileNotCancelled((fraction: number) => setProgress(fraction * 100)),
+                    onProgress: whileNotCancelled((fraction: number) => setProgress(fraction * renderShare)),
                     onWarning: whileNotCancelled((message: string) => {
                         logger.warn(message);
                         stemWarnings.add(message);
                     }),
                 });
-                if (stemWarnings.size > 0) {
+                if (endedCancelled()) {
+                    return;
+                }
+                await stemSet.writeHeld();
+                if (stemWarnings.size > 0 && !endedCancelled()) {
                     notifyUser(
                         stemWarnings.size === 1
                             ? `Export warning: ${[...stemWarnings][0]}`
                             : `Export completed with ${stemWarnings.size} warnings — check the console for details.`,
                         'warning'
                     );
-                }
-                if (endedCancelled()) {
-                    return;
                 }
             } else {
                 setStatusText('Rendering mixdown…');
@@ -956,8 +960,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 notifyUser('Audio exported', 'success');
             }
 
-            // Auto-close after 2.5s, only if this export's session still owns the dialog
-            scheduleForSession(session, 2500, onClose);
+            // Auto-close after 2.5s unless a lowered file is left to read, and only if this session still owns the dialog
+            loweredRun.publish(() => scheduleForSession(session, 2500, onClose));
         } catch (error) {
             // A Cancel's own failure is reported by the finally below.
             if (!endedCancelled() && currentSession()) {
@@ -1026,36 +1030,32 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
     const exportStatusDetail = getExportStatusDetail({ errorShown: showExportError, browserExportUnavailable });
+    // The name beside a box that can't be used goes quiet; the tick is the value and keeps its own colour.
+    const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
 
     const renderExportStatus = (): ReactElement => {
         if (exporting || progress === 100) {
             return (
                 <Stack gap={1.5} className="animate-in fade-in duration-300">
                     <Row align="end" justify="between" className="text-xs">
-                        <span className={`font-medium ${progress === 100 ? 'text-green-400' : 'text-orange-400'}`}>
+                        <span className={`font-medium ${progress === 100 ? 'text-accent-mint' : 'text-foreground'}`}>
                             {statusText}
                         </span>
-                        <span className="font-mono text-[10px] text-orange-500/50">{progress.toFixed(0)}%</span>
+                        <span className="font-mono text-caption text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
-                        className="h-2 w-full overflow-hidden rounded-full border border-border-hairline bg-surface-well shadow-inner"
+                        className={`h-2 w-full overflow-hidden rounded-full daw-recess p-px ${FORCED_EDGE_CLASS_NAME}`}
                         role="progressbar"
                         aria-valuenow={Math.round(progress)}
                         aria-valuemin={0}
                         aria-valuemax={100}
                     >
                         <div
-                            className={`h-full rounded-full transition-all duration-300 ease-out ${
-                                progress === 100
-                                    ? 'bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.4)]'
-                                    : 'bg-gradient-to-r from-amber-600 to-orange-400 shadow-[0_0_12px_rgba(251,146,60,0.6)]'
+                            className={`h-full rounded-full transition-colors duration-300 forced-colors:bg-[Highlight] ${
+                                progress === 100 ? 'bg-state-success' : 'bg-lit'
                             }`}
                             style={{ width: `${progress}%` }}
-                        >
-                            {progress < 100 ? (
-                                <div className="absolute inset-0 w-[30%] animate-[shimmer_1.5s_infinite] bg-[linear-gradient(90deg,transparent_0%,rgba(255,255,255,0.4)_50%,transparent_100%)]" />
-                            ) : null}
-                        </div>
+                        />
                     </div>
                 </Stack>
             );
@@ -1066,8 +1066,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             // the error detail.
             return (
                 <Stack gap={1} className="animate-in fade-in duration-300">
-                    <span className="text-xs font-medium text-red-400">{statusText}</span>
-                    <Row className="rounded-lg border border-red-900/30 bg-red-950/20 px-3 text-xs text-red-400">
+                    <span className="text-xs font-medium text-state-danger">{statusText}</span>
+                    <Row className="rounded-lg border border-edge-sheet bg-state-danger/10 px-3 text-xs text-state-danger">
                         {errorText}
                     </Row>
                 </Stack>
@@ -1075,19 +1075,13 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         if (browserExportUnavailable) {
             return (
-                <Stack
-                    justify="center"
-                    className="h-full text-center text-dense uppercase tracking-widest text-muted-foreground"
-                >
+                <Stack justify="center" className="h-full text-center text-dense text-text-tertiary">
                     Audio export unavailable
                 </Stack>
             );
         }
         return (
-            <Stack
-                justify="center"
-                className="h-full text-center text-dense uppercase tracking-widest text-muted-foreground"
-            >
+            <Stack justify="center" className="h-full text-center text-dense text-text-tertiary">
                 {isNativeProjectRuntimeAvailable() ? 'Ready to export on desktop' : 'Ready to export in browser'}
             </Stack>
         );
@@ -1096,25 +1090,15 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const renderFooter = (): ReactElement => {
         if (exporting) {
             return (
-                <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={handleCancel}
-                    className="border border-red-900/50 bg-red-950 text-red-400 hover:bg-red-900 hover:text-red-200"
-                >
-                    <X className="mr-1 size-3.5" />
+                <Button variant="default" size="sm" onClick={handleCancel}>
+                    <X className="size-3.5" />
                     Cancel export
                 </Button>
             );
         }
         if (progress === 100) {
             return (
-                <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClose}
-                    className="border-green-900/50 text-green-400 hover:bg-green-950/30 hover:text-green-300"
-                >
+                <Button variant="default" size="sm" onClick={handleClose}>
                     <CheckCircle2 className="mr-1 size-3.5" />
                     Close
                 </Button>
@@ -1142,9 +1126,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         isExportActive()
                     }
                     aria-describedby={browserExportDescriptionId}
-                    className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
-                    <Flame className="mr-1.5 size-3.5 opacity-80" />
+                    <Flame className="size-3.5" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
                 </Button>
             </>
@@ -1162,83 +1145,58 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         >
             <DialogContent
                 aria-describedby={browserExportDescriptionId}
-                className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 shadow-[0_0_40px_rgba(234,88,12,0.1)] sm:max-w-[620px]"
+                size="lg"
+                frame="flush"
+                className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
                 showCloseButton={!exporting && progress !== 100}
             >
-                <DialogHeader
-                    className="relative overflow-hidden px-6 pb-4 pt-6 rounded-t-xl"
-                    style={{
-                        background: 'linear-gradient(180deg, rgba(120,53,15,0.4) 0%, rgba(10,10,10,1) 100%)',
-                        boxShadow: 'inset 0 1px 0 rgba(251,146,60,0.1), inset 0 -1px rgba(251,146,60,0.05)',
-                        margin: '-1.5rem -1.5rem 0 -1.5rem',
-                    }}
-                >
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent" />
-                    <DialogTitle className="relative flex items-center gap-2 text-base font-semibold text-orange-50/90">
+                <DialogHeader className="px-6 pb-4 pt-6 border-b border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]">
+                    <DialogTitle className="flex items-center gap-2 text-base font-semibold">
                         <Flame className="size-4 text-orange-500" />
                         Export audio
                     </DialogTitle>
-                    <p className="mt-0.5 text-xs tracking-wide text-orange-500/70">
+                    <p className="mt-0.5 text-xs tracking-wide text-muted-foreground">
                         The Sourdaw bakery — fresh mixes, ready to share.
                     </p>
                 </DialogHeader>
 
-                <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
+                <DawDialogBody scrollable className="gap-4 px-6 py-5 scroll-pb-5">
                     <BrowserExportUnavailableNotice unavailable={browserExportUnavailable} />
-                    <DawDialogSection tone="warm" title="Export type">
-                        <Grid cols={3} gap={2}>
+                    <DawDialogSection title="Export type">
+                        <DawKeySlot fullWidth>
                             <Button
-                                variant={mode === 'mixdown' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
+                                aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
-                                className={
-                                    mode === 'mixdown'
-                                        ? 'w-full border-orange-500/30 bg-orange-700/20 text-orange-300 hover:bg-orange-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-orange-500/20 hover:bg-orange-950/20 hover:text-orange-200'
-                                }
                                 disabled={exporting}
-                                style={mode === 'mixdown' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
                             >
-                                Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
+                                Mixdown <span className="ml-1 text-[11px]">(Whole loaf)</span>
                             </Button>
                             <Button
-                                variant={mode === 'stems' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
+                                aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
-                                className={
-                                    mode === 'stems'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
                                 disabled={exporting}
-                                style={mode === 'stems' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
                             >
-                                Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
+                                Stems <span className="ml-1 text-[11px]">(Slices)</span>
                             </Button>
                             <Button
-                                variant={mode === 'render-to-clip' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
+                                aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
-                                className={
-                                    mode === 'render-to-clip'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
                                 disabled={exporting}
-                                style={
-                                    mode === 'render-to-clip'
-                                        ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' }
-                                        : {}
-                                }
                             >
-                                Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
+                                Render to clip <span className="ml-1 text-[11px]">(Inline)</span>
                             </Button>
-                        </Grid>
+                        </DawKeySlot>
                     </DawDialogSection>
 
-                    <DawDialogSection tone="warm" title="Render Range">
+                    <DawDialogSection title="Render Range">
                         <Stack gap={1.5} role="radiogroup" aria-label="Render range">
                             <RangeRadio
                                 label="Whole project"
@@ -1272,10 +1230,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         </Stack>
                     </DawDialogSection>
 
-                    <DawDialogSection tone="warm" title="Tail" detail="Extra seconds so reverb/delay can ring out.">
+                    <DawDialogSection title="Tail" detail="Extra seconds so reverb/delay can ring out.">
                         <Row gap={3}>
                             <Row gap={2}>
-                                <Input
+                                <DawCompactInput
                                     type="number"
                                     min={0}
                                     max={MAX_MANUAL_TAIL_SECONDS}
@@ -1289,7 +1247,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         }
                                     }}
                                     aria-label="Tail seconds"
-                                    className="h-auto w-20 rounded-md border border-border-hairline bg-surface-well px-2 py-1 text-xs text-foreground disabled:opacity-40"
+                                    className="w-20"
                                 />
                                 <span className="text-dense text-muted-foreground">seconds</span>
                             </Row>
@@ -1299,9 +1257,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     checked={autoTail}
                                     onChange={(e) => setAutoTail(e.target.checked)}
                                     disabled={exporting}
-                                    className="accent-orange-500"
                                 />
-                                Auto-detect
+                                <span className={optionNameClassName}>Auto-detect</span>
                             </Row>
                             {autoTail ? (
                                 <AutoDetectedTailLabel
@@ -1315,17 +1272,14 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     </DawDialogSection>
 
                     {mode === 'render-to-clip' ? (
-                        <DawDialogSection
-                            tone="warm"
-                            title="Target Track"
-                            detail="Where to place the rendered audio clip."
-                        >
+                        <DawDialogSection title="Target Track" detail="Where to place the rendered audio clip.">
                             <DawCompactSelect
                                 value={renderTargetTrackId}
                                 onChange={(e) => setRenderTargetTrackId(e.target.value)}
                                 disabled={exporting}
                                 aria-label="Target track"
-                                className="w-full rounded-md border border-border-hairline bg-surface-well px-2 py-1.5 text-xs text-foreground"
+                                size="md"
+                                className="w-full"
                             >
                                 <option value="new">New audio track</option>
                                 {audioTracks.map((t) => (
@@ -1338,9 +1292,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     ) : null}
 
                     {mode !== 'render-to-clip' ? (
-                        <DawDialogSection tone="warm" title="Delivery targets">
+                        <DawDialogSection title="Delivery targets">
                             <DawCompactSelect
                                 aria-label="Delivery preset"
+                                size="md"
                                 value={deliveryPreset}
                                 disabled={exporting}
                                 onChange={(event) => selectDeliveryPreset(event.target.value)}
@@ -1361,13 +1316,13 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             disabled={exporting}
                                             onChange={() => toggleDeliveryTarget(preset.id)}
                                         />
-                                        <span>{preset.name}</span>
+                                        <span className={optionNameClassName}>{preset.name}</span>
                                     </Row>
                                 ))}
                             </Stack>
                             {activeFactory ? (
                                 <>
-                                    <p className="mt-2 text-dense text-muted-foreground">{activeFactory.description}</p>
+                                    <p className="mt-2 text-dense text-text-tertiary">{activeFactory.description}</p>
                                     <Button
                                         type="button"
                                         variant="ghost"
@@ -1379,15 +1334,15 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     </Button>
                                 </>
                             ) : null}
-                            <p className="mt-2 text-dense text-muted-foreground">
+                            <p className="mt-2 text-dense text-text-tertiary">
                                 {channels === 2 ? 'Stereo (2 channels)' : 'Mono (1 channel)'}
                             </p>
                             {deliveryPreset === 'podcast-rss-mp3' ? (
                                 <Stack gap={2}>
-                                    <p className="text-dense text-muted-foreground">
+                                    <p className="text-dense text-text-tertiary">
                                         Loudness and peak targets apply before encoding. MP3 encoding can alter peaks.
                                     </p>
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Episode title"
                                         placeholder="Episode title"
                                         disabled={exporting}
@@ -1396,7 +1351,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             setPodcastMetadata({ ...podcastMetadata, title: event.target.value })
                                         }
                                     />
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Artist"
                                         placeholder="Artist"
                                         disabled={exporting}
@@ -1405,7 +1360,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             setPodcastMetadata({ ...podcastMetadata, artist: event.target.value })
                                         }
                                     />
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Description"
                                         placeholder="Description"
                                         disabled={exporting}
@@ -1422,7 +1377,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     {mode !== 'render-to-clip' ? (
                         <>
                             <DawDialogSection
-                                tone="warm"
                                 title="Loudness reports"
                                 detail="Stems, WAV only: a .loudness.json beside each stem measures the exact file written."
                             >
@@ -1433,61 +1387,49 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         disabled={exporting}
                                         onChange={(event) => setIncludeWavLoudnessReports(event.target.checked)}
                                     />
-                                    <span>WAV loudness reports</span>
+                                    <span className={optionNameClassName}>WAV loudness reports</span>
                                 </Row>
                             </DawDialogSection>
 
-                            <DawDialogSection tone="warm" title="Ingredients">
+                            <DawDialogSection title="Ingredients">
                                 <Grid cols={3} gap={2}>
                                     {FORMAT_OPTIONS.map((freq) => {
                                         const active = formats.has(freq.value);
                                         return (
-                                            <Button
-                                                variant="bare"
-                                                size="bare"
+                                            <DawChooserCard
                                                 type="button"
                                                 key={freq.value}
                                                 data-testid={`export-format-${freq.value}`}
-                                                className={`flex-col items-stretch justify-start gap-0 whitespace-normal rounded-lg border px-3 py-2.5 text-left transition-all ${
-                                                    active
-                                                        ? 'border-primary/50 bg-primary/10 shadow-[inset_0_1px_0_var(--color-light-edge)]'
-                                                        : 'border-border-hairline bg-surface-panel hover:border-border hover:bg-surface-raised'
-                                                }`}
+                                                title={freq.label}
+                                                description={freq.desc}
+                                                compact
+                                                active={active}
+                                                selection="multi-select"
                                                 onClick={() => toggleFormat(freq.value)}
                                                 role="checkbox"
                                                 aria-checked={active}
                                                 disabled={exporting}
-                                            >
-                                                <div
-                                                    className={`min-w-0 text-sm font-semibold ${active ? 'text-primary' : 'text-text-secondary'}`}
-                                                >
-                                                    {freq.label}
-                                                </div>
-                                                <div className="mt-0.5 min-w-0 text-[10px] text-text-secondary">
-                                                    {freq.desc}
-                                                </div>
-                                            </Button>
+                                            />
                                         );
                                     })}
                                 </Grid>
                             </DawDialogSection>
 
                             <DawDialogSection
-                                tone="warm"
                                 title="Fidelity"
                                 detail="Choose sample rate, bit depth, and compression quality."
-                                bodyClassName="grid grid-cols-2 items-start gap-4"
+                                bodyClassName="grid grid-cols-2 items-start gap-x-4 gap-y-8"
                             >
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                    <label
-                                        className="text-dense text-muted-foreground"
-                                        htmlFor="export-output-channels"
-                                    >
-                                        Output channels
+                                <div>
+                                    <label className="mb-2 flex" htmlFor="export-output-channels">
+                                        <DawEyebrowLabel size="sm" className="text-foreground">
+                                            Output channels
+                                        </DawEyebrowLabel>
                                     </label>
                                     <DawCompactSelect
                                         id="export-output-channels"
                                         aria-label="Output channels"
+                                        size="md"
                                         value={channels}
                                         disabled={exporting}
                                         onChange={(event) =>
@@ -1501,31 +1443,23 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         <option value="2">Stereo</option>
                                     </DawCompactSelect>
                                 </div>
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Sample Rate
                                     </DawEyebrowLabel>
                                     {activeDraft.settings.sampleRate === 'source' ? (
-                                        <p className="text-dense text-muted-foreground">
+                                        <p className="text-dense text-text-tertiary">
                                             {sampleRate
                                                 ? `Source rate (${(sampleRate / 1000).toFixed(1)}k)`
                                                 : 'Source rate unavailable — choose an output rate'}
                                         </p>
                                     ) : null}
-                                    <Row align="stretch" wrap gap={1}>
+                                    <DawKeySlot>
                                         {sampleRates.map((sr) => (
                                             <Button
                                                 key={sr}
-                                                variant="ghost"
+                                                variant="segment"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    sampleRate === sr
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                                                }`}
                                                 onClick={() => updateSampleRate(sr)}
                                                 aria-pressed={sampleRate === sr}
                                                 disabled={exporting}
@@ -1533,78 +1467,68 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 {(sr / 1000).toFixed(1)}k
                                             </Button>
                                         ))}
-                                    </Row>
+                                    </DawKeySlot>
                                     {formats.has('opus') ? (
-                                        <p className="mt-1.5 text-dense text-muted-foreground/70">
+                                        <p className="mt-1.5 text-dense text-text-tertiary">
                                             Opus is always 48 kHz, prepared directly from the rendered source. Other
                                             formats use the selected rate.
                                         </p>
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         {exportBitDepthLabel}
                                     </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
-                                        {(hasPcmControls ? availableBitDepths : []).map((bd) => (
-                                            <Button
-                                                key={bd}
-                                                variant="ghost"
-                                                size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    effectiveBitDepth === bd
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                                                }`}
-                                                onClick={() => updateBitDepth(bd)}
-                                                disabled={exporting}
-                                            >
-                                                {bd}-bit
-                                            </Button>
-                                        ))}
-                                    </Row>
-                                    {!hasPcmControls ? (
-                                        <p>Vorbis and Opus do not encode a PCM bit depth or dither.</p>
-                                    ) : null}
+                                    {hasPcmControls ? (
+                                        <DawKeySlot>
+                                            {availableBitDepths.map((bd) => (
+                                                <Button
+                                                    key={bd}
+                                                    variant="segment"
+                                                    size="sm"
+                                                    aria-pressed={effectiveBitDepth === bd}
+                                                    onClick={() => updateBitDepth(bd)}
+                                                    disabled={exporting}
+                                                >
+                                                    {bd}-bit
+                                                </Button>
+                                            ))}
+                                        </DawKeySlot>
+                                    ) : (
+                                        <p className="text-dense text-text-tertiary">
+                                            Vorbis and Opus do not encode a PCM bit depth or dither.
+                                        </p>
+                                    )}
                                 </div>
 
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Dither
                                     </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
-                                        {(hasPcmControls
-                                            ? ([
-                                                  { value: 'random', label: 'Random' },
-                                                  { value: 'seeded', label: 'Repeatable' },
-                                                  { value: 'none', label: 'Off' },
-                                              ] as const)
-                                            : []
-                                        ).map((option) => (
-                                            <Button
-                                                key={option.value}
-                                                variant="ghost"
-                                                size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
-                                                    dither === option.value
-                                                        ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                        : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                                                }`}
-                                                onClick={() => updateDither(option.value)}
-                                                disabled={exporting}
-                                            >
-                                                {option.label}
-                                            </Button>
-                                        ))}
-                                    </Row>
-                                    <p className="mt-1.5 text-dense text-muted-foreground/70">
+                                    {hasPcmControls ? (
+                                        <DawKeySlot>
+                                            {(
+                                                [
+                                                    { value: 'random', label: 'Random' },
+                                                    { value: 'seeded', label: 'Repeatable' },
+                                                    { value: 'none', label: 'Off' },
+                                                ] as const
+                                            ).map((option) => (
+                                                <Button
+                                                    key={option.value}
+                                                    variant="segment"
+                                                    size="sm"
+                                                    aria-pressed={dither === option.value}
+                                                    onClick={() => updateDither(option.value)}
+                                                    disabled={exporting}
+                                                >
+                                                    {option.label}
+                                                </Button>
+                                            ))}
+                                        </DawKeySlot>
+                                    ) : null}
+                                    <p className="mt-1.5 text-dense text-text-tertiary">
                                         {hasPcmControls
                                             ? 'Repeatable re-exports the same project to identical bytes. Off skips dither entirely for a bit-exact bounce.'
                                             : 'Dither applies to PCM formats; Vorbis and Opus use float input.'}
@@ -1622,42 +1546,37 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 />
 
                                 {formats.has('mp3') ? (
-                                    <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                        <DawEyebrowLabel
-                                            size="sm"
-                                            className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                        >
+                                    <div className="col-span-2">
+                                        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                             MP3 Quality
                                         </DawEyebrowLabel>
-                                        <Row align="stretch" wrap gap={1}>
+                                        <DawKeySlot>
                                             {([96, 128, 192, 320] as Mp3BitRate[]).map((br) => (
                                                 <Button
                                                     key={br}
-                                                    variant="ghost"
+                                                    variant="segment"
                                                     size="sm"
-                                                    className={`h-6 rounded-md px-2 text-[10px] ${
-                                                        mp3BitRate === br
-                                                            ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                                                            : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                                                    }`}
+                                                    aria-pressed={mp3BitRate === br}
                                                     onClick={() => updateMp3BitRate(br)}
                                                     disabled={exporting}
                                                 >
                                                     {br}k
                                                 </Button>
                                             ))}
-                                        </Row>
+                                        </DawKeySlot>
                                     </div>
                                 ) : null}
                             </DawDialogSection>
                         </>
                     ) : null}
 
-                    <DawDialogSection tone="warm" title="Export status" detail={exportStatusDetail}>
+                    <DawDialogSection title="Export status" detail={exportStatusDetail}>
                         <div className={showExportError || browserExportUnavailable ? 'min-h-10' : 'h-10'}>
                             {renderExportStatus()}
                         </div>
                     </DawDialogSection>
+
+                    <LoweredFilesNotice {...lowered.notice} />
 
                     {unbakedToasterPatterns.length > 0 ? (
                         <Stack gap={1.5}>
@@ -1665,7 +1584,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 <Row
                                     key={`${entry.trackId}-${entry.deviceName}`}
                                     role="status"
-                                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+                                    className="rounded-lg border border-edge-sheet bg-accent-amber/10 px-3 py-2 text-xs text-accent-amber"
                                 >
                                     Toaster &quot;{entry.deviceName}&quot; on &quot;{entry.trackName}&quot; has a
                                     sequencer pattern that is not in the arrangement. Use To timeline on the device to
@@ -1676,7 +1595,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     ) : null}
                 </DawDialogBody>
 
-                <DawDialogFooter tone="warm" align="end" className="px-6">
+                <DawDialogFooter align="end" className="px-6">
                     {renderFooter()}
                 </DawDialogFooter>
             </DialogContent>
@@ -1694,22 +1613,36 @@ type RangeRadioProps = {
 
 const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadioProps): ReactElement => {
     const active = activeValue === value;
+
+    let stateClassName = 'cursor-pointer text-text-primary hover:bg-choice-fill-hover';
+    if (active) {
+        stateClassName = cn('cursor-pointer', PICK_ONE_ROW_CLASS_NAMES.selected);
+    }
+    // Not now: the label goes quiet at full strength, and the chosen row keeps its flat fill.
+    if (disabled && active) {
+        stateClassName = cn(
+            PICK_ONE_ROW_CLASS_NAMES.selected,
+            'daw-quiet-chosen cursor-not-allowed text-(--quiet-label)'
+        );
+    } else if (disabled) {
+        stateClassName = 'cursor-not-allowed text-label-unavailable';
+    }
+
     return (
         <label
-            className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-compact transition-all ${
-                active
-                    ? 'border-orange-500/30 bg-orange-950/40 text-orange-200'
-                    : 'border-border-hairline bg-surface-raised text-muted-foreground hover:border-border hover:text-foreground'
-            } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+            className={cn(
+                'flex items-center gap-2 rounded-md px-[9px] py-[7px] text-compact transition-all',
+                FORCED_EDGE_CLASS_NAME,
+                stateClassName
+            )}
         >
-            <input
+            <DawCompactCheckbox
                 type="radio"
                 name="export-range"
                 value={value}
                 checked={active}
                 disabled={disabled}
                 onChange={() => onChange(value)}
-                className="accent-orange-500"
             />
             {label}
         </label>

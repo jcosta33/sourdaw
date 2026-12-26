@@ -33,10 +33,14 @@ export function subscribeToPublishedActionHistory({
         onHistory(entries);
     };
 
-    const unsubscribeChanges = automergeRepository.onChange((docId) => {
-        if (docId === undefined || docId === DOC_PREFIX_ROOT) {
-            publish();
+    const unsubscribeChanges = automergeRepository.onChange((docId, hint) => {
+        if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
+            return;
         }
+        if (docId === DOC_PREFIX_ROOT && hint !== undefined && !hint.localSlots.includes('actionHistory')) {
+            return;
+        }
+        publish();
     });
     const unsubscribeRoot = automergeRepository.onRootInstallation(() => {
         const nextIdentity = automergeRepository.getRootIdentityEpoch();

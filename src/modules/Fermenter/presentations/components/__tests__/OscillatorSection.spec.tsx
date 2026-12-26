@@ -47,16 +47,12 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
         coarse: 0,
         fine: 0,
         pulseWidth: 0.5,
-        noiseLevel: 0,
-        noiseColor: 0,
         onEngineChange: vi.fn(),
         onWaveformChange: vi.fn(),
         onLevelChange: vi.fn(),
         onCoarseChange: vi.fn(),
         onFineChange: vi.fn(),
         onPulseWidthChange: vi.fn(),
-        onNoiseLevelChange: vi.fn(),
-        onNoiseColorChange: vi.fn(),
         ...overrides,
     };
 }
@@ -111,18 +107,6 @@ describe('OscillatorSection', () => {
             expect(onWaveformChange).toHaveBeenLastCalledWith(1);
             fireEvent.click(screen.getByText('Triangle'));
             expect(onWaveformChange).toHaveBeenLastCalledWith(3);
-        });
-    });
-
-    describe('noise color selection', () => {
-        it('routes a noise-color chip click to onNoiseColorChange with the clicked index', () => {
-            const onNoiseColorChange = vi.fn();
-            render(<OscillatorSection {...defaultProps({ onNoiseColorChange })} />);
-            // NOISE_COLOR_NAMES = ['White','Pink','Brown']
-            fireEvent.click(screen.getByText('White'));
-            expect(onNoiseColorChange).toHaveBeenLastCalledWith(0);
-            fireEvent.click(screen.getByText('Brown'));
-            expect(onNoiseColorChange).toHaveBeenLastCalledWith(2);
         });
     });
 
@@ -182,17 +166,6 @@ describe('OscillatorSection', () => {
             expect(onCoarseChange).toHaveBeenCalledWith(0.9);
             fireEvent.click(knobs[2]!);
             expect(onFineChange).toHaveBeenCalledWith(0.9);
-        });
-
-        it('routes the Noise level knob to onNoiseLevelChange', () => {
-            const onNoiseLevelChange = vi.fn();
-            render(<OscillatorSection {...defaultProps({ onNoiseLevelChange })} />);
-            const knobs = screen.getAllByTestId('knob');
-            // noise knob is the last (no PW in engine=0 config)
-            const noiseKnob = knobs[knobs.length - 1]!;
-            expect(noiseKnob.dataset.paramid).toBe('noiseLevel');
-            fireEvent.click(noiseKnob);
-            expect(onNoiseLevelChange).toHaveBeenCalledWith(0.9);
         });
     });
 

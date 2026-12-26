@@ -29,12 +29,13 @@ jobs:
     name: Plan required checks
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 32
+    timeout-minutes: 36
     outputs:
       profile: ${{ steps.plan.outputs.profile }}
-      codeql: ${{ steps.plan.outputs.codeql }}
       lint: ${{ steps.plan.outputs.lint }}
     steps:
+      # Fetch only the checkout commit and its direct parents with full blobs;
+      # the next step deepens ancestry to BASE_SHA only when needed.
       - name: Checkout
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,8 +43,100 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: '1000'
           GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
+      - name: Fetch planning history
+        timeout-minutes: 4
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_SHA" =~ ^[a-f0-9]{40}$ || ! "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            printf '%s\n' '::error title=Invalid revision::BASE_SHA and HEAD_SHA must be 40-character hex commit SHAs'
+            exit 1
+          fi
+          fetch_with_retry() {
+            local attempt
+            for attempt in 1 2; do
+              if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 2 ]; then
+                return 1
+              fi
+              sleep 5
+            done
+          }
+          fetch_unshallow_with_retry() {
+            local attempt
+            local -a fetch_args
+            local is_shallow
+            for attempt in 1 2; do
+              is_shallow=$(git rev-parse --is-shallow-repository)
+              fetch_args=(--no-tags --no-recurse-submodules)
+              if [ "$is_shallow" = true ]; then
+                fetch_args+=(--unshallow)
+              fi
+              fetch_args+=("$@")
+              if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 2 ]; then
+                return 1
+              fi
+              sleep 5
+            done
+          }
+          checkout=$(git rev-parse HEAD)
+          if [ "$checkout" != "$HEAD_SHA" ]; then
+            read -r -a parents <<< "$(git rev-list --parents -n 1 "$checkout")"
+            if [ "${#parents[@]}" -ne 3 ] || [ "${parents[0]}" != "$checkout" ] || [ "${parents[2]}" != "$HEAD_SHA" ]; then
+              printf '%s\n' '::error title=Invalid integration commit::HEAD is not a two-parent merge of HEAD_SHA'
+              exit 1
+            fi
+            first_parent="${parents[1]}"
+            has_base_ancestry() {
+              git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+                [ "$(git merge-base "$BASE_SHA" "$first_parent" 2>/dev/null || true)" = "$BASE_SHA" ]
+            }
+            if ! has_base_ancestry; then
+              for deepen in 64 256; do
+                if [ "$(git rev-parse --is-shallow-repository)" != true ] || has_base_ancestry; then
+                  break
+                fi
+                fetch_with_retry --deepen="$deepen" origin "$first_parent"
+              done
+              if [ "$(git rev-parse --is-shallow-repository)" = true ] && ! has_base_ancestry; then
+                fetch_unshallow_with_retry --filter=blob:none origin "$first_parent" "$BASE_SHA"
+              fi
+            fi
+            git cat-file -e "$BASE_SHA^{commit}"
+            git cat-file -e "$first_parent^{commit}"
+            if [ "$(git merge-base "$BASE_SHA" "$first_parent")" != "$BASE_SHA" ]; then
+              printf '%s\n' '::error title=Invalid ancestry::first parent does not descend from BASE_SHA'
+              exit 1
+            fi
+          else
+            has_merge_base() {
+              git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+                git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null 2>&1
+            }
+            if ! has_merge_base; then
+              for deepen in 64 256; do
+                if [ "$(git rev-parse --is-shallow-repository)" != true ] || has_merge_base; then
+                  break
+                fi
+                fetch_with_retry --deepen="$deepen" origin "$BASE_SHA" "$HEAD_SHA"
+              done
+              if ! has_merge_base; then
+                fetch_unshallow_with_retry origin "$BASE_SHA" "$HEAD_SHA"
+              fi
+            fi
+            git cat-file -e "$BASE_SHA^{commit}"
+            git cat-file -e "$HEAD_SHA^{commit}"
+            git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null
+          fi
       - name: Enable Corepack
         timeout-minutes: 1
         run: corepack enable
@@ -92,39 +185,12 @@ jobs:
       profile: ${{ needs.scope.outputs.profile }}
       lint: ${{ needs.scope.outputs.lint }}
 
-  codeql:
-    name: CodeQL
-    needs: scope
-    if: needs.scope.outputs.codeql == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Initialise CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          languages: javascript-typescript
-          queries: security-extended
-
-      - name: Analyse
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          # Match the existing nightly main analysis for PR alert comparison.
-          category: .github/workflows/nightly.yml:codeql
-
   gate:
     name: Gate
     if: ${{ always() }}
     needs:
       - scope
       - validation
-      - codeql
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -140,8 +206,5 @@ jobs:
             exit 1
           fi
           printf '%s' "$RESULTS" | jq -e '
-            (keys | sort) == ["codeql", "scope", "validation"] and
-            .scope.result == "success" and .validation.result == "success" and
-            (if .scope.outputs.codeql == "true" then .codeql.result == "success"
-             elif .scope.outputs.codeql == "false" then .codeql.result == "skipped"
-             else false end)'
+            (keys | sort) == ["scope", "validation"] and
+            .scope.result == "success" and .validation.result == "success"'

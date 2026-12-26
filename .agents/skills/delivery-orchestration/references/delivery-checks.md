@@ -44,20 +44,27 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   `ready_for_review`, and `converted_to_draft`, and mints `Gate`. Its `gate` job and its assertion
   step carry `always()` so cancellation cannot skip the verdict. A draft still fails `Gate`: a
   skipped required check passes. Selected checks run only when the pull request is not a draft.
-  The assertion requires successful scope and validation, plus the exact selected CodeQL result; cancelled or unexpectedly skipped checks fail. Do not add a
+  The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to this file, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- `.github/workflows/validation.yml` runs types, lint, boundaries, unit matrix, build, Rust,
+- `.github/workflows/validation.yml` runs types, lint, boundaries, build, Rust,
   native checks, release inventory, PR diff secret scanning and dependency review
-  for every non-draft pull request. Nightly and `release:proof:assemble` also run release inventory;
-  the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
+  for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
+  Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
+  probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
+  inventory; the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
 - No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
-  smoke job or shared E2E build. CodeQL has a separately permissioned required
-  job in `health-gates.yml`; full-history secret scanning remains in the nightly.
+  smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
+  security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
+  after merge. Full-history secret scanning remains in the nightly.
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
-  nightly failure report. It owns the full end-to-end train and the Browser AI WebGPU hardware
-  proof, and both gate there. It is the only production web deploy — `vercel.json` disables the Git
-  integration, so reaching `main` deploys nothing by itself.
+  nightly failure report. It owns the complete unit suite, its coverage collection and aggregate
+  (required by `deploy-web` and `nightly-report`), the full end-to-end train and the Browser AI WebGPU hardware
+  proof, which gate the production deploy, and the macOS native addon parity proof
+  (`native-parity` builds the addon, requires the artifact the parity specs probe for, and runs
+  those specs), which the nightly failure report observes without blocking deploy. It is the only
+  production web deploy — `vercel.json` disables the Git integration, so reaching `main` deploys
+  nothing by itself.
 - `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
   `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
   the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
@@ -73,7 +80,7 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 
 No job outside `health-gates.yml` may be named `Gate`.
 
-`scripts/prValidationScope.ts` records the affected validation profile, CodeQL selection and lint
+`scripts/prValidationScope.ts` records the affected validation profile and lint
 plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
 everything else keeps broad validation. No path selects end-to-end tests. An author who changes
 browser-visible behavior runs the exact affected specs locally through the guard
@@ -308,7 +315,7 @@ must change, then rewrite and verify the manifest. PR CI checks committed WASM f
 
 - **Agent evidence manifest**: `evidence/agent-campaign/manifest.json` pins the SHA-256 of every
   fixture its suites read, and `scripts/__tests__/agentCampaignHarness.spec.ts` fails in the
-  pull request's unit validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
+  pull request's static validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
   lists stale digests; regenerate with
   `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json --write` and commit the
   rewrite.

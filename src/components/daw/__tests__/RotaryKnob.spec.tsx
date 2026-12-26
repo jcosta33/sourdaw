@@ -733,8 +733,8 @@ describe('RotaryKnob', () => {
 
     it('should render xl size indicator dimensions', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size="xl" />);
-        const indicator = container.querySelector('[style*="12%"]');
-        expect(indicator).toBeTruthy();
+        const indicator = container.querySelector('.bg-cap-pointer');
+        expect(indicator).toHaveStyle({ width: '3px', height: '25%' });
     });
 
     it('should render without label', () => {
@@ -835,5 +835,49 @@ describe('RotaryKnob', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} aria-label="Gain" />);
         const root = getRoot(container);
         expect(root).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-border-focus');
+    });
+});
+
+describe('RotaryKnob drawing', () => {
+    it.each([
+        ['sm', '2px', '4px'],
+        ['md', '3px', '5px'],
+        ['lg', '3px', '5px'],
+    ] as const)(
+        'sets the %s dome %s inside the value ring and the pointer %s inside the knob',
+        (size, dome, pointer) => {
+            const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size={size} />);
+            const face = container.querySelector<HTMLElement>('.daw-knob-cap');
+            const turning = container.querySelector<HTMLElement>('.bg-cap-pointer')?.parentElement;
+
+            expect(face?.style.inset).toBe(dome);
+            expect(turning?.style.inset).toBe(pointer);
+        }
+    );
+
+    it('lights the sweep in the tone over the knob track', () => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone="amber" />);
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain('var(--color-accent-amber) 135deg');
+        expect(ring?.style.background).toContain('var(--color-knob-track) 270deg');
+    });
+
+    it.each(['sm', 'md', 'lg', 'xl'] as const)('gives the %s pointer a whole-pixel width', (size) => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size={size} />);
+        const pointer = container.querySelector<HTMLElement>('.bg-cap-pointer');
+        const width = Number.parseFloat(pointer?.style.width ?? '');
+
+        expect(width).toBeGreaterThan(0);
+        expect(Number.isInteger(width)).toBe(true);
+    });
+});
+
+describe('RotaryKnob under forced colours', () => {
+    // Its own fill is replaced there, and without the pointer the value cannot be read.
+    it('paints the pointer in a system colour', () => {
+        const { container } = render(<RotaryKnob value={0.5} onChange={() => {}} />);
+
+        expect(container.querySelector('.bg-cap-pointer')).toHaveClass('forced-colors:bg-[CanvasText]');
     });
 });
