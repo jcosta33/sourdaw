@@ -3386,17 +3386,22 @@ describe('repo-test boundary rules', () => {
         expect(gates.tests.roots).toEqual(['src', 'tests', 'scripts/__tests__']);
     });
 
-    it('applies repo-tests-contract-only to tests/ and scripts/__tests__/ while excluding fixtures', () => {
+    it('applies repo-tests-contract-only to tests/ and scripts-tests-contract-only to scripts/__tests__/ while excluding fixtures', () => {
         const deepTarget = 'src/modules/AudioEngine/models/RecordingRingChunk.ts';
         const barrelTarget = 'src/modules/AudioEngine/useCases/index.ts';
 
-        for (const from of [
-            'tests/e2e/sample.spec.ts',
-            'tests/production-e2e/sample.ts',
-            'scripts/__tests__/sample.spec.ts',
-        ]) {
+        for (const from of ['tests/e2e/sample.spec.ts', 'tests/production-e2e/sample.ts']) {
             expect(repoTestRulesReporting(from, deepTarget, ['local'])).toContain('repo-tests-contract-only');
             expect(repoTestRulesReporting(from, barrelTarget, ['local'])).not.toContain('repo-tests-contract-only');
+        }
+
+        for (const depTypes of [['local'], ['local', 'dynamic-import'], ['local', 'type-import']]) {
+            expect(repoTestRulesReporting('scripts/__tests__/sample.spec.ts', deepTarget, depTypes)).toContain(
+                'scripts-tests-contract-only'
+            );
+            expect(repoTestRulesReporting('scripts/__tests__/sample.spec.ts', barrelTarget, depTypes)).not.toContain(
+                'scripts-tests-contract-only'
+            );
         }
 
         expect(repoTestRulesReporting('tests/e2e/fixtures/hmrDisconnect/entry.js', deepTarget, ['local'])).toEqual([]);
@@ -3419,12 +3424,14 @@ describe('repo-test boundary rules', () => {
         expect(
             repoTestRulesReporting(latencySpec, 'src/modules/AudioEngine/models/EngineRtDiagnostics.ts', ['local'])
         ).toEqual([]);
-        expect(
-            repoTestRulesReporting(latencySpec, 'src/modules/AudioEngine/models/RecordingRingChunk.ts', ['local'])
-        ).toContain('desktop-latency-readings-wire-parity-only');
+        for (const depTypes of [['local'], ['local', 'dynamic-import'], ['local', 'type-import']]) {
+            expect(
+                repoTestRulesReporting(latencySpec, 'src/modules/AudioEngine/models/RecordingRingChunk.ts', depTypes)
+            ).toContain('desktop-latency-readings-wire-parity-only');
+        }
     });
 
-    it('flags static deep import and import type under tests/e2e/ and scripts/__tests__/ via cruise()', async () => {
+    it('flags deep static, dynamic, and type-import edges under tests/e2e/ and scripts/__tests__/ via cruise()', async () => {
         const root = realpathSync(mkdtempSync(join(tmpdir(), 'repo-tests-boundary-')));
         try {
             mkdirSync(join(root, 'src/modules/Foo/models'), { recursive: true });
@@ -3444,6 +3451,7 @@ describe('repo-test boundary rules', () => {
                     include: ['src/**/*', 'tests/**/*', 'scripts/__tests__/**/*'],
                 }),
                 'src/modules/Foo/models/Thing.ts': 'export type Thing = { id: string };\n',
+                'src/modules/Foo/models/Other.ts': 'export type Other = { count: number };\n',
                 'src/modules/Foo/useCases/run.ts': 'export const run = 1;\n',
                 'src/modules/Foo/useCases/index.ts': "export { run } from './run';\n",
                 'tests/e2e/sample.spec.ts': [
@@ -3453,7 +3461,9 @@ describe('repo-test boundary rules', () => {
                 ],
                 'scripts/__tests__/sample.spec.ts': [
                     "import { run } from '../../src/modules/Foo/useCases/run';",
-                    'export const value = run;',
+                    "type DynamicType = import('../../src/modules/Foo/models/Other').Other;",
+                    "export const loadThing = () => import('../../src/modules/Foo/models/Thing');",
+                    'export const value = (other: DynamicType) => [run, other.count];',
                 ],
             });
 
@@ -3471,8 +3481,10 @@ describe('repo-test boundary rules', () => {
             const violations = parsed.summary.violations.map((v) => `${v.rule.name}:${v.from}->${v.to}`).sort();
 
             expect(violations).toEqual([
-                'repo-tests-contract-only:scripts/__tests__/sample.spec.ts->src/modules/Foo/useCases/run.ts',
                 'repo-tests-contract-only:tests/e2e/sample.spec.ts->src/modules/Foo/models/Thing.ts',
+                'scripts-tests-contract-only:scripts/__tests__/sample.spec.ts->src/modules/Foo/models/Other.ts',
+                'scripts-tests-contract-only:scripts/__tests__/sample.spec.ts->src/modules/Foo/models/Thing.ts',
+                'scripts-tests-contract-only:scripts/__tests__/sample.spec.ts->src/modules/Foo/useCases/run.ts',
             ]);
         } finally {
             rmSync(root, { force: true, recursive: true });

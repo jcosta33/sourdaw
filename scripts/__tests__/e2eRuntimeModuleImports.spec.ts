@@ -63,6 +63,9 @@ function scriptKindFor(filePath: string): ts.ScriptKind {
 }
 
 function scanSource(file: string, text: string): RuntimeModuleImportCensus {
+    if (!text.includes('/modules/')) {
+        return { runtimeModuleLoads: [], typeImportExpressions: [] };
+    }
     const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKindFor(file));
     const runtimeLoads = new Map<string, ImportEntry>();
     const typeImports = new Map<string, ImportEntry>();
@@ -73,12 +76,36 @@ function scanSource(file: string, text: string): RuntimeModuleImportCensus {
 
     function visit(node: ts.Node): void {
         if (ts.isImportTypeNode(node)) {
-            if (ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+            if (ts.isLiteralTypeNode(node.argument) && ts.isStringLiteralLike(node.argument.literal)) {
                 const specifier = node.argument.literal.text;
                 if (modulePathPattern.test(specifier) && !typeContractBarrel.test(specifier)) {
                     record(typeImports, specifier);
                 }
             }
+            for (const typeArg of node.typeArguments ?? []) {
+                visit(typeArg);
+            }
+            return;
+        }
+
+        if (
+            ts.isCallExpression(node) &&
+            node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+            node.arguments.length >= 1
+        ) {
+            const arg = node.arguments[0];
+            if (arg && ts.isStringLiteralLike(arg)) {
+                const specifier = arg.text;
+                if (modulePathPattern.test(specifier) && !typeContractBarrel.test(specifier)) {
+                    record(runtimeLoads, specifier);
+                }
+            } else if (arg && ts.isTemplateExpression(arg)) {
+                const specifier = `${arg.head.text}...`;
+                if (modulePathPattern.test(arg.head.text) && !typeContractBarrel.test(arg.head.text)) {
+                    record(runtimeLoads, specifier);
+                }
+            }
+            ts.forEachChild(node, visit);
             return;
         }
 
@@ -152,8 +179,15 @@ function diffEntries(actual: ImportEntry[], expected: ImportEntry[]): { added: I
     };
 }
 
+let cachedRepositoryScan: RuntimeModuleImportCensus | undefined;
+
+function getRepositoryScan(): RuntimeModuleImportCensus {
+    cachedRepositoryScan ??= scanRepositoryTests();
+    return cachedRepositoryScan;
+}
+
 describe('e2e runtime module imports census', () => {
-    it('detects inline dynamic imports, URL variables, page.goto URLs, and typeof import() type expressions', () => {
+    it('detects inline dynamic imports, URL variables, page.goto URLs, nested/backtick import() types, and relative/alias dynamic imports', () => {
         const fixture = [
             '// const commented = "/src/modules/Ignored/models/Comment.ts";',
             '/* type Ignored = typeof import("../../src/modules/Ignored/models/Comment"); */',
@@ -161,29 +195,39 @@ describe('e2e runtime module imports census', () => {
             "const assigned = '/src/modules/Beta/useCases/helper.ts';",
             "await page.goto('/src/modules/Gamma/presentations/probe.html');",
             "type Deep = typeof import('../../src/modules/Delta/models/Deep');",
+            "const relDyn = await import('../../src/modules/Epsilon/useCases/run');",
+            "const aliasDyn = await import('#/modules/Zeta/useCases/run');",
+            "type Nested = import('#/modules/Ok/useCases').Box<typeof import('#/modules/Eta/models/Secret')>;",
+            'type Backtick = typeof import(`../../src/modules/Theta/models/Secret`);',
             "const okRuntime = import('/src/modules/Ok/useCases/index.ts');",
             "const okRuntimeNoIndex = import('/src/modules/Ok/stores');",
+            "const okAliasDyn = await import('#/modules/Ok/useCases');",
+            "const okRelDyn = await import('../../src/modules/Ok/stores');",
             "type OkType = typeof import('../../src/modules/Ok/useCases');",
             "type OkAliasType = typeof import('#/modules/Ok/stores');",
-            'void [inline, assigned, okRuntime, okRuntimeNoIndex];',
-            'type Keep = Deep | OkType | OkAliasType;',
+            'void [inline, assigned, relDyn, aliasDyn, okRuntime, okRuntimeNoIndex, okAliasDyn, okRelDyn];',
+            'type Keep = Deep | Nested | Backtick | OkType | OkAliasType;',
             'export type { Keep };',
         ].join('\n');
 
         expect(scanSource('tests/e2e/sample.spec.ts', fixture)).toEqual({
             runtimeModuleLoads: [
+                { file: 'tests/e2e/sample.spec.ts', specifier: '#/modules/Zeta/useCases/run' },
+                { file: 'tests/e2e/sample.spec.ts', specifier: '../../src/modules/Epsilon/useCases/run' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '/src/modules/Alpha/models/Inline.ts' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '/src/modules/Beta/useCases/helper.ts' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '/src/modules/Gamma/presentations/probe.html' },
             ],
             typeImportExpressions: [
+                { file: 'tests/e2e/sample.spec.ts', specifier: '#/modules/Eta/models/Secret' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '../../src/modules/Delta/models/Deep' },
+                { file: 'tests/e2e/sample.spec.ts', specifier: '../../src/modules/Theta/models/Secret' },
             ],
         });
     });
 
     it('matches the recorded runtimeModuleLoads census exactly', () => {
-        const actual = scanRepositoryTests().runtimeModuleLoads;
+        const actual = getRepositoryScan().runtimeModuleLoads;
         const diff = diffEntries(actual, census.runtimeModuleLoads);
 
         expect(diff.added, 'new non-barrel runtime /src/modules/ loads in tests/').toEqual([]);
@@ -193,7 +237,7 @@ describe('e2e runtime module imports census', () => {
     });
 
     it('matches the recorded typeImportExpressions census exactly', () => {
-        const actual = scanRepositoryTests().typeImportExpressions;
+        const actual = getRepositoryScan().typeImportExpressions;
         const diff = diffEntries(actual, census.typeImportExpressions);
 
         expect(diff.added, 'new non-barrel import(...) type expressions in tests/').toEqual([]);

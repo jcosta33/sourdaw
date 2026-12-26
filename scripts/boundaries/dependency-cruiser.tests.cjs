@@ -43,7 +43,8 @@ const CONTRACT_BARREL_RE = '^src/modules/[^/]+/(useCases|events|stores|ports|pre
 
 const FROM_ANY_TEST = [...FROM_MODULE_TEST, ...FROM_EXTERNAL_TEST];
 
-const FROM_REPO_TEST = ['^tests/.*' + SOURCE_FILE_RE, '^scripts/__tests__/.*' + SOURCE_FILE_RE];
+const FROM_TESTS_DIR = ['^tests/.*' + SOURCE_FILE_RE];
+const FROM_SCRIPTS_TEST = ['^scripts/__tests__/.*' + SOURCE_FILE_RE];
 const REPO_TEST_FIXTURE_PATH = '^tests/e2e/fixtures/';
 const EXPORT_OGG_CODECS_SPEC = '^tests/e2e/exportOggCodecs\\.spec\\.ts$';
 const DESKTOP_LATENCY_SPEC = '^scripts/__tests__/desktopLatencyReadings\\.spec\\.ts$';
@@ -63,7 +64,7 @@ module.exports = {
                 'Test imports and vi.mock() targets must resolve. An unresolved target cannot be checked against ' +
                 'module boundaries and may hide a retired barrel or misspelled private path.',
             from: {
-                path: [...FROM_ANY_TEST, ...FROM_REPO_TEST],
+                path: [...FROM_ANY_TEST, ...FROM_TESTS_DIR, ...FROM_SCRIPTS_TEST],
                 pathNot: REPO_TEST_FIXTURE_PATH,
             },
             to: {
@@ -171,19 +172,34 @@ module.exports = {
             name: 'repo-tests-contract-only',
             severity: 'error',
             comment:
-                'Tests under tests/ and scripts/__tests__/ must import src/modules/ through contract-folder barrels. ' +
+                'Tests under tests/ must import src/modules/ through contract-folder barrels. ' +
                 'Static import, import type, export, and vi.mock() targets are blocked here; runtime /src/modules/ ' +
                 'dynamic-import loads and import(...) type-import expressions in tests/ are ratcheted separately by ' +
                 'scripts/__tests__/e2eRuntimeModuleImports.spec.ts because dependency-cruiser cannot see ' +
                 'variable-assigned URL strings or page.goto() loads.',
             from: {
-                path: FROM_REPO_TEST,
-                pathNot: [REPO_TEST_FIXTURE_PATH, EXPORT_OGG_CODECS_SPEC, DESKTOP_LATENCY_SPEC],
+                path: FROM_TESTS_DIR,
+                pathNot: [REPO_TEST_FIXTURE_PATH, EXPORT_OGG_CODECS_SPEC],
             },
             to: {
                 path: '^src/modules/',
                 pathNot: CONTRACT_BARREL_RE,
                 dependencyTypesNot: ['dynamic-import', 'type-import'],
+            },
+        },
+        {
+            name: 'scripts-tests-contract-only',
+            severity: 'error',
+            comment:
+                'Tests under scripts/__tests__/ must import src/modules/ through contract-folder barrels ' +
+                'across all dependency types including dynamic-import and type-import.',
+            from: {
+                path: FROM_SCRIPTS_TEST,
+                pathNot: [DESKTOP_LATENCY_SPEC],
+            },
+            to: {
+                path: '^src/modules/',
+                pathNot: CONTRACT_BARREL_RE,
             },
         },
         {
@@ -216,7 +232,6 @@ module.exports = {
             to: {
                 path: '^src/modules/',
                 pathNot: [CONTRACT_BARREL_RE, '^src/modules/AudioEngine/models/EngineRtDiagnostics\\.ts$'],
-                dependencyTypesNot: ['dynamic-import', 'type-import'],
             },
         },
     ],
