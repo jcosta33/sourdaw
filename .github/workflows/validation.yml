@@ -578,8 +578,11 @@ jobs:
                           continue
                       try:
                           role = roles.get((entry / 'comm').read_text().strip())
-                          if role is None:
-                              continue
+                      except FileNotFoundError:
+                          continue
+                      if role is None:
+                          continue
+                      try:
                           identity = (entry / 'stat').read_text().rsplit(')', 1)[1].split()[19]
                           cwd = (entry / 'cwd').resolve(strict=True)
                           if cwd != workspace and workspace not in cwd.parents:
@@ -595,7 +598,7 @@ jobs:
                           if (entry / 'stat').read_text().rsplit(')', 1)[1].split()[19] != identity:
                               raise ValueError('identity changed')
                       except FileNotFoundError:
-                          tcp_available = False
+                          raise ValueError('candidate disappeared')
               except (OSError, ValueError, IndexError):
                   counts = 'unavailable'
                   tcp_available = False

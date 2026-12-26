@@ -619,6 +619,7 @@ describe('health-gate workflow contracts', () => {
         const directory = mkdtempSync(join(tmpdir(), 'checkout-observer-'));
         const observer = join(directory, 'lint-checkout-observation');
         const environment = { ...process.env, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
+        const failures: unknown[] = [];
         try {
             const harness = String.raw`
 import json, os, pathlib, sys
@@ -646,6 +647,24 @@ namespace['proc'] = proc
 namespace['workspace'] = workspace
 row = namespace['sample'](90)
 assert row == {'elapsed_seconds': 90, 'roles': {'git': 0, 'remote': 1, 'index': 0}, 'sockets': [{'state': 'established', 'send_queue_bytes': 3, 'receive_queue_bytes': 4}], 'pack_bytes': 5}, row
+original_read = pathlib.Path.read_text
+for failing_read in (1, 2):
+    reads = [0]
+    def vanish(path, *args, **kwargs):
+        if path == process / 'stat':
+            reads[0] += 1
+            if reads[0] == failing_read:
+                raise FileNotFoundError()
+        return original_read(path, *args, **kwargs)
+    pathlib.Path.read_text = vanish
+    row = namespace['sample'](90)
+    assert row['roles'] == 'unavailable' and row['sockets'] == 'unavailable' and row['pack_bytes'] == 5, row
+    pathlib.Path.read_text = original_read
+irrelevant = proc / '124'
+irrelevant.mkdir()
+row = namespace['sample'](90)
+assert row['roles']['remote'] == 1 and row['sockets'][0]['state'] == 'established', row
+irrelevant.rmdir()
 original_inodes = namespace['socket_inodes']
 calls = 0
 def changed_inodes(entry):
@@ -705,19 +724,34 @@ print('fixture passed')
             });
             expect(invalid.status, invalid.stderr).toBe(0);
             expect(invalid.stdout.trim()).toBe('checkout observation unavailable');
+        } catch (error) {
+            failures.push(error);
         } finally {
-            if (existsSync(observer)) {
-                writeFileSync(join(observer, 'stop'), '');
-                spawnSync('bash', ['-c', reportRun], {
-                    encoding: 'utf8',
-                    env: environment,
-                    timeout: SPAWN_CEILING_MS,
-                });
-                if (!existsSync(join(observer, 'done'))) {
-                    throw new Error('observer did not stop; fixture retained');
+            try {
+                if (existsSync(observer)) {
+                    writeFileSync(join(observer, 'stop'), '');
+                    spawnSync('bash', ['-c', reportRun], {
+                        encoding: 'utf8',
+                        env: environment,
+                        timeout: SPAWN_CEILING_MS,
+                    });
+                    if (!existsSync(join(observer, 'done'))) {
+                        failures.push(new Error('observer did not stop; fixture retained'));
+                    } else {
+                        rmSync(directory, { recursive: true, force: true });
+                    }
+                } else {
+                    rmSync(directory, { recursive: true, force: true });
                 }
+            } catch (error) {
+                failures.push(error);
             }
-            rmSync(directory, { recursive: true, force: true });
+        }
+        if (failures.length === 1) {
+            throw failures[0];
+        }
+        if (failures.length > 1) {
+            throw new AggregateError(failures, 'observer fixture and cleanup failed');
         }
     });
 
