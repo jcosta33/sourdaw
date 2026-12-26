@@ -4,6 +4,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
 import { createFolder } from '../../useCases/folder/createFolder';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 
 import { captureCreatedTrackGuards } from './captureCreatedTrackGuards';
 import { pinCreationIdentity } from './pinTrackCreationInputs';
@@ -43,13 +44,18 @@ function describeCreatedFolder(pending: MutableDescribeResult, folderTrackId: st
 export const handleCreateFolder = createHandler<'createFolder'>({
     canReportConflict: true,
     batchExecution: 'singleton',
-    validate: (action) => {
+    validate: (action, context) => {
         const state = getTrackStoreState();
         if (!state) {
             return false;
         }
         const { folderTrackId } = action.payload;
-        return !folderTrackId || !state.tracks.some((track) => track.id === folderTrackId);
+        if (folderTrackId && state.tracks.some((track) => track.id === folderTrackId)) {
+            return false;
+        }
+        const { initialAlternativeId } = pinCreationIdentity(action.payload);
+        const ids = folderTrackId === undefined ? [initialAlternativeId] : [folderTrackId, initialAlternativeId];
+        return !hasAnyProjectEntityIdCollision(ids, context);
     },
     execute: (action) => {
         const folderTrackId = action.payload.folderTrackId;

@@ -1,6 +1,7 @@
 import { copyPartialFadeEndpoints, type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { loopOriginEntry } from '#/utils/clipLoopOrigin';
 
+import { projectUsesEntityId } from '../../models/ProjectEntityIds';
 import { getNextClipId } from '../../repositories/clipIdCounter';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
@@ -108,14 +109,7 @@ export function addClip(input: AddClipInput): Clip | null {
         return null;
     }
     const clipId = input.id ?? getNextClipId();
-    const clipIdExists =
-        state.ghostClips?.some((clip) => clip.id === clipId) === true ||
-        state.tracks.some(
-            (candidate) =>
-                candidate.clips.some((clip) => clip.id === clipId) ||
-                candidate.alternatives.some((alternative) => alternative.clips.some((clip) => clip.id === clipId))
-        );
-    if (clipIdExists) {
+    if (projectUsesEntityId(state, clipId)) {
         return null;
     }
     const inferredType = input.type ?? (track.kind === 'midi' ? 'midi' : 'audio');

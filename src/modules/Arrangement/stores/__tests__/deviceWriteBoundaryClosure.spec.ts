@@ -1341,7 +1341,12 @@ const DEVICE_DATA_COUNTS = {
         // with the save-written fields set aside, compared against the restore's
         // expected snapshot. A pure comparison; nothing is published.
         'src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts': 1,
-        'src/modules/Arrangement/useCases/duplicateTrack.ts': 1,
+        // Count provenance: 1 -> 3, measured. The entity-id guard extraction added
+        // two read-only id-source descriptors: the `DuplicateTrackCopies` type's
+        // `devices` field and the `copiedTrackParts` return property. Both copy
+        // device rows to mint ids; neither is a device-data write. The remaining
+        // `devices:` is still the updateTrack call's duplicated track shape.
+        'src/modules/Arrangement/useCases/duplicateTrack.ts': 3,
         'src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts': 1,
         // Count provenance: 0 -> 1. Freeze now sizes its tail from the device
         // tail declarations instead of a substring test on the device type, so

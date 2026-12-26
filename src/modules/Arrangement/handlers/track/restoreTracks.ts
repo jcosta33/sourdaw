@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerAfterCommit } from '#/utils/handlerContract';
+import { type AppAction, type HandlerAfterCommit, type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -7,6 +7,57 @@ import { handleRestoreTrack } from '../restore/handleRestoreTrack';
 import { isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
 
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from './discardedPluginStateCarry';
+
+type RestoreTracksAction = Extract<AppAction, { type: 'restoreTracks' }>;
+type RestoreTrackSnapshot = RestoreTracksAction['payload']['restores'][number];
+
+function sortRestores(restores: readonly RestoreTrackSnapshot[]): RestoreTrackSnapshot[] {
+    return [...restores].sort((first, second) => first.trackIndex - second.trackIndex);
+}
+
+function batchRestoreTracksFor(ordered: readonly RestoreTrackSnapshot[]): { trackId: string; trackIndex: number }[] {
+    return ordered.map((restore) => ({ trackId: restore.trackId, trackIndex: restore.trackIndex }));
+}
+
+function validateRestoreTracks(action: RestoreTracksAction, context: HandlerValidationContext): boolean {
+    const { restores } = action.payload;
+    if (restores.length === 0) {
+        return true;
+    }
+    const state = getTrackStoreState();
+    if (!state || new Set(restores.map((restore) => restore.trackId)).size !== restores.length) {
+        return false;
+    }
+    const ordered = sortRestores(restores);
+    if (ordered.some((restore) => state.tracks.some((track) => track.id === restore.trackId))) {
+        return false;
+    }
+    if (!handleRestoreTrack.validate) {
+        return true;
+    }
+    const batchRestoreTracks = batchRestoreTracksFor(ordered);
+    const prefix = context.actions.slice(0, context.actionIndex);
+    const orderedActions: Extract<AppAction, { type: 'restoreTrack' }>[] = ordered.map((restore) => ({
+        type: 'restoreTrack',
+        payload: { ...restore, batchRestoreTracks },
+    }));
+    for (const [index, currentRestore] of orderedActions.entries()) {
+        const priorRestores = orderedActions.slice(0, index);
+        const valid = handleRestoreTrack.validate(currentRestore, {
+            ...context,
+            actions: [...prefix, ...priorRestores, currentRestore],
+            actionIndex: context.actionIndex + index,
+        });
+        if (!valid) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function canRestoreTracksInContext(action: RestoreTracksAction, context?: HandlerValidationContext): boolean {
+    return validateRestoreTracks(action, context ?? { actions: [action], actionIndex: 0 });
+}
 
 /**
  * Inverse-action handler for `removeAllTracks`. Replays one `restoreTrack` snapshot
@@ -19,41 +70,7 @@ export const handleRestoreTracks = createHandler<'restoreTracks'>({
     canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validateSessionActionArguments: isRestoreTracksSessionPayload,
-    validate: (action, context) => {
-        const { restores } = action.payload;
-        if (restores.length === 0) {
-            return true;
-        }
-        const state = getTrackStoreState();
-        if (!state || new Set(restores.map((restore) => restore.trackId)).size !== restores.length) {
-            return false;
-        }
-        const ordered = [...restores].sort((first, second) => first.trackIndex - second.trackIndex);
-        if (!handleRestoreTrack.validate) {
-            return !ordered.some((restore) => state.tracks.some((track) => track.id === restore.trackId));
-        }
-        const batchRestoreTracks = ordered.map((restore) => ({
-            trackId: restore.trackId,
-            trackIndex: restore.trackIndex,
-        }));
-        const prefix = context.actions.slice(0, context.actionIndex);
-        const orderedActions: Extract<AppAction, { type: 'restoreTrack' }>[] = ordered.map((restore) => ({
-            type: 'restoreTrack',
-            payload: { ...restore, batchRestoreTracks },
-        }));
-        for (const [index, currentRestore] of orderedActions.entries()) {
-            const priorRestores = orderedActions.slice(0, index);
-            const valid = handleRestoreTrack.validate(currentRestore, {
-                ...context,
-                actions: [...prefix, ...priorRestores, currentRestore],
-                actionIndex: context.actionIndex + index,
-            });
-            if (!valid) {
-                return false;
-            }
-        }
-        return true;
-    },
+    validate: validateRestoreTracks,
     // A redo of a created track: the discard that undid it recorded the plugin state a
     // save captured after the snapshot was taken.
     materializeCommandArguments: (action, context) => {
@@ -66,11 +83,14 @@ export const handleRestoreTracks = createHandler<'restoreTracks'>({
         if (restores.length === 0) {
             return { status: 'no-write' };
         }
+        if (!canRestoreTracksInContext(action, context)) {
+            return { status: 'conflict' };
+        }
 
         // Restore ascending by the index each track held: a parent folder must exist
         // before a child references it, and each track lands back at its own slot.
         // Sort defensively rather than trusting the payload's order.
-        const ordered = [...restores].sort((first, second) => first.trackIndex - second.trackIndex);
+        const ordered = sortRestores(restores);
 
         const state = getTrackStoreState();
         if (!state) {
@@ -87,10 +107,7 @@ export const handleRestoreTracks = createHandler<'restoreTracks'>({
         // Every sibling in the batch, so `restoreTrack` skips the current-state check
         // on routing patches that target another track being restored in this same
         // batch — that track does not exist yet either.
-        const batchRestoreTracks = ordered.map((restore) => ({
-            trackId: restore.trackId,
-            trackIndex: restore.trackIndex,
-        }));
+        const batchRestoreTracks = batchRestoreTracksFor(ordered);
 
         const afterCommits: HandlerAfterCommit[] = [];
         const afterAmbiguousCommits: HandlerAfterCommit[] = [];

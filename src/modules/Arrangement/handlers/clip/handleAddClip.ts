@@ -8,6 +8,7 @@ import { addClip } from '../../useCases/clip/addClip';
 import { getNextAppActionClipId } from '../../useCases/clip/getNextAppActionClipId';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isAddClipSessionEntry } from '../validateCreationSessionEntries';
 
@@ -46,22 +47,6 @@ function hasValidClipSpan(startBeat: number, endBeat: number): boolean {
     return Number.isFinite(startBeat) && Number.isFinite(endBeat) && startBeat >= 0 && endBeat > startBeat;
 }
 
-function priorActionRetiresClipId(priorActions: readonly AppAction[], clipId: string): boolean {
-    const owningTrackId = getTrackStoreState()?.tracks.find(
-        (track) =>
-            track.clips.some((clip) => clip.id === clipId) ||
-            track.alternatives.some((alternative) => alternative.clips.some((clip) => clip.id === clipId))
-    )?.id;
-    return priorActions.some(
-        (prior) =>
-            ((prior.type === 'removeClip' ||
-                prior.type === 'discardDuplicatedClip' ||
-                prior.type === 'discardDrawnClip') &&
-                prior.payload.clipId === clipId) ||
-            (owningTrackId !== undefined && prior.type === 'removeTrack' && prior.payload.trackId === owningTrackId)
-    );
-}
-
 function canReplayAddClipOnTrack(
     alpha: Extract<AppAction, { type: 'addClip' }>,
     liveTrack: ReturnType<typeof findLiveTrack>
@@ -89,10 +74,7 @@ export const handleAddClip = createHandler<'addClip'>({
         ) {
             return false;
         }
-        if (action.payload.id !== undefined && clipIdExists(action.payload.id)) {
-            return priorActionRetiresClipId(context.actions.slice(0, context.actionIndex), action.payload.id);
-        }
-        return true;
+        return !hasProjectEntityIdCollision(getAddClipState(action).clipId, context);
     },
     execute: (alpha, context) => {
         const state = getAddClipState(alpha);

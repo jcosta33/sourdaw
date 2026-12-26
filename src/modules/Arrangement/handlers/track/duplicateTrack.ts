@@ -11,6 +11,8 @@ import { activateCreatedTrackHostedPlugins } from '../../useCases/device/activat
 import { collectHostedPluginInstances } from '../../useCases/device/collectHostedPluginInstances';
 import { duplicateTrack } from '../../useCases/duplicateTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 
 import { isDuplicateTrackSessionEntry } from './isTrackLifecycleSessionEntry';
 
@@ -69,20 +71,20 @@ export const handleDuplicateTrack = createHandler<'duplicateTrack'>({
     canReportConflict: true,
     batchExecution: 'singleton',
     validateSessionEntry: isDuplicateTrackSessionEntry,
-    validate: (action) => {
+    materializeCommandArguments: (action) => {
+        ensureTargetTrackId(action);
+    },
+    validate: (action, context) => {
         const tracks = getTrackStoreState()?.tracks;
         if (!tracks) {
             return false;
         }
-        const source = tracks.find((track) => track.id === action.payload.trackId);
+        const source = getPlannedTrackState(context, action.payload.trackId);
         if (!source || !duplicableTrackKinds.has(source.kind)) {
             return false;
         }
-        const targetTrackId = action.payload.targetTrackId;
-        return !targetTrackId || !tracks.some((track) => track.id === targetTrackId);
-    },
-    materializeCommandArguments: (action) => {
-        ensureTargetTrackId(action);
+        const targetTrackId = ensureTargetTrackId(action);
+        return !hasProjectEntityIdCollision(targetTrackId, context);
     },
     execute: (action) => {
         const tracks = getTrackStoreState()?.tracks;
@@ -115,12 +117,25 @@ export const handleDuplicateTrack = createHandler<'duplicateTrack'>({
         const activate = () => activateCreatedTrackHostedPlugins(track.id);
         return { status: 'written', afterCommit: activate, afterAmbiguousCommit: activate };
     },
-    describe: (action) => {
+    describe: (action, context) => {
         const targetTrackId = ensureTargetTrackId(action);
         const tracks = getTrackStoreState()?.tracks;
-        const source = tracks?.find((track) => track.id === action.payload.trackId);
+        if (!tracks) {
+            return { label: 'Duplicate track', inverseAction: null };
+        }
+        let source: Track | null | undefined;
+        if (context !== undefined) {
+            source = getPlannedTrackState(context, action.payload.trackId);
+        } else {
+            source = tracks.find((track) => track.id === action.payload.trackId);
+        }
         const sourceIsDuplicable = source ? duplicableTrackKinds.has(source.kind) : false;
-        const targetExists = tracks?.some((track) => track.id === targetTrackId) ?? true;
+        let targetExists: boolean;
+        if (context !== undefined) {
+            targetExists = hasProjectEntityIdCollision(targetTrackId, context);
+        } else {
+            targetExists = tracks.some((track) => track.id === targetTrackId);
+        }
         if (!sourceIsDuplicable || targetExists) {
             return { label: 'Duplicate track', inverseAction: null };
         }
