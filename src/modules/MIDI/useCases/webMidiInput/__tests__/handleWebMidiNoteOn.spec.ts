@@ -1581,7 +1581,7 @@ describe('handleWebMidiNoteOn', () => {
                         selectedTrackId: 'track-1',
                     }),
                     isDeviceCarriedByNativeSession: () => true,
-                    takesCarriedNativeNotes: (type) => type === 'grand-boule',
+                    takesCarriedNativeNotes: (type: string) => type === 'grand-boule',
                     sendNativeLiveMidiNote: send,
                     stepRecordNoteOn: step,
                 })
@@ -1630,7 +1630,7 @@ describe('handleWebMidiNoteOn', () => {
                         selectedTrackId: 'track-1',
                     }),
                     isDeviceCarriedByNativeSession: () => true,
-                    takesCarriedNativeNotes: (type) => type === 'grand-boule',
+                    takesCarriedNativeNotes: (type: string) => type === 'grand-boule',
                     sendNativeLiveMidiNote: send,
                     handleWebMidiNoteOff: release,
                 })
