@@ -41,6 +41,7 @@ import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/
 import { isRecord } from '#/utils/structuralEquality';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { createTake } from '../../../models/TakeLane';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
@@ -168,6 +169,30 @@ function corruptRecordingEntry(entries: unknown[], corruption: string): void {
         case 'inverse':
             storedPayload(entry, 'inverseAction').clipId = 'foreign-clip';
             return;
+        case 'inverse-take-owner': {
+            const inverse = storedPayload(entry, 'inverseAction');
+            if (
+                !Array.isArray(inverse.retiredTakeLanes) ||
+                !isRecord(inverse.retiredTakeLanes[0]) ||
+                !isRecord(inverse.retiredTakeLanes[0].lane)
+            ) {
+                throw new Error('Expected a captured recording inverse lane');
+            }
+            inverse.retiredTakeLanes[0].lane.trackId = AUDIO;
+            return;
+        }
+        case 'inverse-take': {
+            const inverse = storedPayload(entry, 'inverseAction');
+            if (
+                !Array.isArray(inverse.retiredTakeLanes) ||
+                !isRecord(inverse.retiredTakeLanes[0]) ||
+                !Array.isArray(inverse.retiredTakeLanes[0].retiredTakeIds)
+            ) {
+                throw new Error('Expected captured recording inverse take ownership');
+            }
+            inverse.retiredTakeLanes[0].retiredTakeIds.push('foreign-take');
+            return;
+        }
         case 'family':
             entry.inverseAction = { type: 'removeClip', payload: { clipId: clip.id } };
             return;
@@ -330,9 +355,93 @@ describe('recording production session mirror', () => {
             expect(isExecutableAppActionType(type)).toBe(false);
         }
     });
+
+    it('keeps a post-commit peer take and comp edit through the serialized undo and redo', async () => {
+        trackStore.set({
+            tracks: (trackStore.value?.tracks ?? []).map((track) => ({ ...track, armed: track.id === AUDIO })),
+            selectedTrackId: AUDIO,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        const [provisional] = startRecording(4);
+        if (!provisional) {
+            throw new Error('expected a provisional recording clip');
+        }
+        flushAutomergeStorageWrites();
+        await commitRecording({ ...provisional, audioBufferId: 'session-pcm', startBeat: 4, endBeat: 6 });
+        flushAutomergeStorageWrites();
+
+        const [recordedLane] = takeLaneStore.value?.lanes ?? [];
+        if (!recordedLane || recordedLane.takes.length !== 1) {
+            throw new Error('expected the recorded take lane');
+        }
+        const recordedTakeId = recordedLane.takes[0]!.id;
+        const peerTake = {
+            ...createTake(provisional.id, 'Mirrored peer take', 6, 10, 5),
+            selected: true,
+            recordingPassIndex: 2,
+        };
+        const editedLane = {
+            ...recordedLane,
+            takes: [...recordedLane.takes, peerTake],
+            activeCompRegions: [
+                { startBeat: 0, endBeat: 3, takeId: recordedTakeId },
+                {
+                    startBeat: 3,
+                    endBeat: 6,
+                    takeId: peerTake.id,
+                    audioSource: {
+                        startBeat: 0,
+                        audioOffsetSeconds: 0.5,
+                        audioLoopStartSeconds: 0,
+                        audioLoopPassEntrySeconds: 0.25,
+                        audioLoopPassOriginBeat: 0,
+                        loopOriginBeat: 0,
+                        loopLength: 4,
+                    },
+                },
+            ],
+        };
+        takeLaneStore.set({ lanes: [editedLane] });
+        flushAutomergeStorageWrites();
+        stampSessionUndoWitness();
+        const recorded = snapshot();
+
+        undoHistoryStore.set({ past: [], future: [] });
+        registerProductionSession();
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(trackStore.value?.tracks.flatMap((track) => track.clips)).toEqual([]);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+        stampSessionUndoWitness();
+        expect(savedMirror().future).toHaveLength(1);
+
+        undoHistoryStore.set({ past: [], future: [] });
+        registerProductionSession();
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(snapshot()).toEqual(recorded);
+        expect(takeLaneStore.value?.lanes[0]?.takes.map((take) => take.id)).toEqual([recordedTakeId, peerTake.id]);
+        expect(takeLaneStore.value?.lanes[0]?.activeCompRegions).toEqual(editedLane.activeCompRegions);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(undoHistoryStore.value?.future).toEqual([]);
+        const [entry] = undoHistoryStore.value?.past ?? [];
+        if (entry?.kind !== 'action') {
+            throw new Error('expected one recording gesture entry');
+        }
+        expect(entry.action.type).toBe('commitRecording');
+        expect(entry.inverseAction?.type).toBe('discardRecording');
+        expect(entry.redoAction?.type).toBe('restoreRecording');
+    });
     for (const side of ['past', 'future'] as const) {
         it.each([
             'inverse',
+            'inverse-take',
+            'inverse-take-owner',
             'family',
             'orphan-restore',
             'missing-redo',

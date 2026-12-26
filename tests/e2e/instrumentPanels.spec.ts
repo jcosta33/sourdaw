@@ -70,4 +70,80 @@ test.describe('Instrument Panels — Synths & Samplers', () => {
         await expect(browser).toBeVisible();
         await expect(browser.getByRole('button').first()).toBeVisible();
     });
+
+    test('keeps Grand Boule performance labels beside their controls when resized', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        const browser = page.getByRole('complementary', { name: 'Browser panel' });
+        await browser.getByRole('button', { name: /^Grand Boule\b/i }).click();
+        const panel = page.getByRole('region', { name: 'Grand Boule controls' });
+        await panel.getByRole('button', { name: 'Warm Crumb', exact: true }).click();
+
+        const checkAdjacency = async () => {
+            for (const [role, name] of [
+                ['button', 'Una corda'],
+                ['button', 'Sostenuto'],
+                ['combobox', 'Temperament'],
+            ] as const) {
+                const label = panel.getByText(name, { exact: true });
+                const control = panel.getByRole(role, { name, exact: true });
+                await expect(label).toBeVisible();
+                await expect(control).toBeVisible();
+                const text = await label.evaluate((element) => {
+                    const node = [...element.childNodes].find(
+                        (child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim()
+                    );
+                    if (!node) {
+                        throw new Error('Label text node missing');
+                    }
+                    const range = document.createRange();
+                    range.selectNodeContents(node);
+                    const rect = range.getBoundingClientRect();
+                    return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+                });
+                const box = await control.boundingBox();
+                if (!box) {
+                    throw new Error('Control bounds missing');
+                }
+                const xGap = Math.max(0, box.x - text.right, text.left - (box.x + box.width));
+                const yGap = Math.max(0, box.y - text.bottom, text.top - (box.y + box.height));
+                // A close horizontal or wrapped vertical neighbour must overlap on the other axis.
+                expect(
+                    (xGap <= 32 && yGap === 0) || (yGap <= 32 && xGap === 0),
+                    `${name} gap x=${xGap} y=${yGap}`
+                ).toBe(true);
+            }
+            const widths = await panel.evaluate((element) => ({
+                scroll: element.scrollWidth,
+                client: element.clientWidth,
+            }));
+            expect(widths.scroll).toBeLessThanOrEqual(widths.client);
+        };
+        await checkAdjacency();
+        const widthHandle = page.getByRole('separator', { name: 'Resize Grand Boule width' });
+        await widthHandle.focus();
+        await page.keyboard.press('Home');
+        await expect
+            .poll(async () => [
+                await widthHandle.getAttribute('aria-valuenow'),
+                await widthHandle.getAttribute('aria-valuemin'),
+            ])
+            .toEqual([
+                await widthHandle.getAttribute('aria-valuemin'),
+                await widthHandle.getAttribute('aria-valuemin'),
+            ]);
+        await checkAdjacency();
+        await page.keyboard.press('End');
+        await expect
+            .poll(async () => Number(await widthHandle.getAttribute('aria-valuenow')))
+            .toBeGreaterThan(Number(await widthHandle.getAttribute('aria-valuemin')));
+        await checkAdjacency();
+        const toggle = panel.getByRole('button', { name: 'Una corda', exact: true });
+        const otherToggle = panel.getByRole('button', { name: 'Sostenuto', exact: true });
+        await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        await expect(otherToggle).toHaveAttribute('aria-pressed', 'false');
+        await toggle.focus();
+        await page.keyboard.press('Space');
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        await expect(otherToggle).toHaveAttribute('aria-pressed', 'false');
+    });
 });

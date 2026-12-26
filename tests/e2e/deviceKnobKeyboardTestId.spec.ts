@@ -16,7 +16,7 @@ async function addMidiTrack(page: Page): Promise<void> {
         .getByRole('row')
         .filter({ has: page.getByText('MIDI 1', { exact: true }) })
         .first()
-        .click();
+        .click({ position: { x: 8, y: 8 } });
 }
 
 function inspector(page: Page) {

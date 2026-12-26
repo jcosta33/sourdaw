@@ -32,7 +32,7 @@ const VoiceSetupProgress = ({ status }: { status: VoiceSetupStatus }): ReactElem
     <span
         role="status"
         data-testid="voice-setup-progress"
-        className="inline-flex h-6 items-center gap-1 px-2 text-[10px] font-medium text-primary whitespace-nowrap tabular-nums"
+        className="daw-readout-well inline-flex h-6 items-center gap-1 rounded-sm px-2 text-caption font-medium text-lit whitespace-nowrap tabular-nums"
     >
         <Loader2 className="size-3 animate-spin" aria-hidden="true" />
         {status.state === 'downloading' ? `${String(Math.round(status.progress * 100))}%` : 'Enabling…'}
@@ -66,7 +66,7 @@ const VoiceSetupAffordance = ({ status, onEnableVoice }: VoiceSetupAffordancePro
                 align="center"
                 sideOffset={8}
                 aria-label="Voice input setup"
-                className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
             >
                 <div className="px-3 pt-3 pb-2 border-b border-border/50 bg-surface-raised/50">
                     <span className="text-xs font-semibold text-foreground">Voice Input</span>

@@ -161,8 +161,28 @@ describe('Faust poly instruments voice timeline/audition keyOn dispatch (#3721)'
         const processor = await freshProcessor(rhodes);
         processor.keyOn(0, PITCH_A4, 127);
 
-        // Measured peak for keyOn(0, 69, 127) on this DSP: ~0.93.
-        expect(peakAbs(renderBlocks(processor, 48))).toBeGreaterThan(0.5);
+        // Measured peak for keyOn(0, 69, 127) on this DSP: ~0.4445.
+        expect(peakAbs(renderBlocks(processor, 48))).toBeGreaterThan(0.3);
+    });
+
+    it('keeps the bell FM index at one twenty-eighth of the body index', async () => {
+        const processor = await freshProcessor(rhodes);
+        processor.setParamValue(rhodesAddresses.get('brightness') ?? 'brightness', 1);
+        processor.setParamValue(rhodesAddresses.get('bell_decay') ?? 'bell_decay', 1);
+        processor.keyOn(0, PITCH_A4, 127);
+        const out = renderBlocks(processor, 96);
+        const from = Math.floor(0.3 * SAMPLE_RATE);
+        const to = Math.floor(0.9 * SAMPLE_RATE);
+        const bellCarrier = sinusoidalAmplitude(out, 14 * FREQ_A4, from, to);
+        const bellSecond = sinusoidalAmplitude(out, 28 * FREQ_A4, from, to);
+
+        // At brightness 1 the body index is 3.5, so the documented bell index is
+        // 0.125. Measured 14f carrier: 0.0538; 28f/14f ratio: 0.0628 with that
+        // index and 8.956 when it was 14x too large. The 0.03–0.2 band rejects
+        // both a zero/absent bell sideband and the 14x-too-large index.
+        expect(bellCarrier).toBeGreaterThan(0.01);
+        expect(bellSecond / bellCarrier).toBeGreaterThan(0.03);
+        expect(bellSecond / bellCarrier).toBeLessThan(0.2);
     });
 
     it('FM Synth keyOn dispatch voices the note with nonzero PCM', async () => {
@@ -191,8 +211,9 @@ describe('Faust poly instruments voice timeline/audition keyOn dispatch (#3721)'
         // The second keyOn must not take over the first voice: A4 survives at
         // least half its solo level, and C5 sounds on its own voice.
         expect(chordA4).toBeGreaterThan(0.5 * soloA4);
-        expect(chordA4).toBeGreaterThan(0.03);
-        expect(chordC5).toBeGreaterThan(0.03);
+        // Measured chordA4: 0.02323 (soloA4 0.02338); chordC5: 0.03091.
+        expect(chordA4).toBeGreaterThan(0.015);
+        expect(chordC5).toBeGreaterThan(0.015);
     });
 
     it('keyOff releases only its own note', async () => {
@@ -204,7 +225,8 @@ describe('Faust poly instruments voice timeline/audition keyOn dispatch (#3721)'
         const sustained = { from: Math.floor(0.3 * SAMPLE_RATE), to: before.length };
         const a4Before = sinusoidalAmplitude(before, FREQ_A4, sustained.from, sustained.to);
         const c5Before = sinusoidalAmplitude(before, FREQ_C5, sustained.from, sustained.to);
-        expect(a4Before).toBeGreaterThan(0.03);
+        // Measured a4Before: 0.03125 (c5Before 0.04161).
+        expect(a4Before).toBeGreaterThan(0.015);
         expect(c5Before).toBeGreaterThan(0.03);
 
         processor.keyOff(0, PITCH_A4, 0);
@@ -217,6 +239,55 @@ describe('Faust poly instruments voice timeline/audition keyOn dispatch (#3721)'
         // A4 is released (>40 dB down); C5 keeps sounding on its held voice.
         expect(a4After).toBeLessThan(0.01 * a4Before);
         expect(c5After).toBeGreaterThan(20 * a4After);
-        expect(c5After).toBeGreaterThan(0.02);
+        // Measured c5After: 0.01224.
+        expect(c5After).toBeGreaterThan(0.01);
+    });
+
+    it('keeps the Amber Crumb demo chord free of DC and within full scale', async () => {
+        const processor = await freshProcessor(rhodes);
+        const controls: Record<string, number> = {
+            brightness: 0.32,
+            body_decay: 3.2,
+            bell_decay: 0.08,
+            gain: 0.42,
+        };
+        for (const [name, value] of Object.entries(controls)) {
+            processor.setParamValue(rhodesAddresses.get(name) ?? name, value);
+        }
+
+        const pitches = [50, 53, 57, 60, 64];
+        const velocities = [90, 86, 82, 78, 74];
+        const onFrames = pitches.map((_, index) => Math.round(index * 0.02 * (60 / 84) * SAMPLE_RATE));
+        const offFrame = Math.round(1.5 * (60 / 84) * SAMPLE_RATE);
+        const blocks = Math.ceil((3 * SAMPLE_RATE) / BLOCK_SIZE);
+        const outputs = Array.from({ length: processor.getNumOutputs() }, () => new Float32Array(BLOCK_SIZE));
+        const out = new Float32Array(blocks * BLOCK_SIZE);
+        let nextOn = 0;
+        let released = false;
+
+        for (let block = 0; block < blocks; block++) {
+            const startFrame = block * BLOCK_SIZE;
+            while (nextOn < pitches.length && startFrame >= (onFrames[nextOn] ?? Number.POSITIVE_INFINITY)) {
+                processor.keyOn(0, pitches[nextOn] ?? 0, velocities[nextOn] ?? 0);
+                nextOn++;
+            }
+            if (!released && startFrame >= offFrame) {
+                for (const pitch of pitches) {
+                    processor.keyOff(0, pitch, 0);
+                }
+                released = true;
+            }
+            processor.compute([], outputs);
+            for (let sample = 0; sample < BLOCK_SIZE; sample++) {
+                out[startFrame + sample] = outputs[0]?.[sample] ?? 0;
+            }
+        }
+
+        let sum = 0;
+        for (const sample of out) {
+            sum += sample;
+        }
+        expect(Math.abs(sum / out.length)).toBeLessThan(0.01);
+        expect(peakAbs(out)).toBeLessThan(1);
     });
 });

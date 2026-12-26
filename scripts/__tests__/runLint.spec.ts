@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -51,7 +52,14 @@ describe('full-run lint targets', () => {
             [
                 'eslint',
                 undefined,
-                ['src/**/*.{ts,tsx}', 'scripts/**/*.ts', 'electron/**/*.ts', 'scripts/lint/sourdaw.mjs'],
+                [
+                    'src/**/*.{ts,tsx}',
+                    'scripts/**/*.ts',
+                    'electron/**/*.ts',
+                    'scripts/lint/releasingTypeScriptParser.mjs',
+                    'scripts/lint/reportPeakHeap.mjs',
+                    'scripts/lint/sourdaw.mjs',
+                ],
             ],
             ['eslint e2e-server', 'e2e-server', ['tests/e2e/**/*.ts', 'server/**/*.ts']],
         ]);
@@ -233,7 +241,9 @@ esac
         const args = result.stdout.split('\n').filter((line) => line.startsWith('eslint-args='));
         expect(args).toHaveLength(2);
         expect(args[0]).toContain('node_modules/.cache/eslint/check/ ');
-        expect(args[0]).toContain('src/**/*.{ts,tsx} scripts/**/*.ts electron/**/*.ts scripts/lint/sourdaw.mjs');
+        expect(args[0]).toContain(
+            'src/**/*.{ts,tsx} scripts/**/*.ts electron/**/*.ts scripts/lint/releasingTypeScriptParser.mjs scripts/lint/reportPeakHeap.mjs scripts/lint/sourdaw.mjs'
+        );
         expect(args[0]).not.toContain('tests/e2e');
         expect(args[1]).toContain('node_modules/.cache/eslint/check/e2e-server/ ');
         expect(args[1]).toMatch(/tests\/e2e\/\*\*\/\*\.ts server\/\*\*\/\*\.ts$/);
@@ -438,8 +448,10 @@ describe('linter parallelism', () => {
 });
 
 describe('eslint heap ceiling', () => {
+    const preload = `--import=${pathToFileURL(resolve('scripts/lint/reportPeakHeap.mjs')).href}`;
+
     it('raises the ceiling when nothing else has set one', () => {
-        expect(eslintEnvironment({}).NODE_OPTIONS).toBe('--max-old-space-size=6144');
+        expect(eslintEnvironment({}).NODE_OPTIONS).toBe(`--max-old-space-size=8192 ${preload}`);
     });
 
     it('defers to an ancestor that already set one', () => {
@@ -448,13 +460,13 @@ describe('eslint heap ceiling', () => {
         // ceiling rather than raise a default.
         const guarded = { NODE_OPTIONS: '--max-old-space-size=2048' };
 
-        expect(eslintEnvironment(guarded).NODE_OPTIONS).toBe(guarded.NODE_OPTIONS);
+        expect(eslintEnvironment(guarded).NODE_OPTIONS).toBe(`--max-old-space-size=2048 ${preload}`);
         expect(guarded).toEqual({ NODE_OPTIONS: '--max-old-space-size=2048' });
     });
 
     it('keeps unrelated node options', () => {
         expect(eslintEnvironment({ NODE_OPTIONS: '--enable-source-maps' }).NODE_OPTIONS).toBe(
-            '--enable-source-maps --max-old-space-size=6144'
+            `--enable-source-maps --max-old-space-size=8192 ${preload}`
         );
     });
 

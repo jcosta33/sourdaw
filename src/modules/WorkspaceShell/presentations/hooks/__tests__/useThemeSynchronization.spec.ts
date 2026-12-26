@@ -33,7 +33,7 @@ describe('useThemeSynchronization', () => {
         mocks.preferences.current = { theme: 'light' };
         document.documentElement.classList.remove('dark', 'light');
         document.documentElement.style.colorScheme = '';
-        document.head.innerHTML = '<meta name="theme-color" content="#020100" />';
+        document.head.innerHTML = '<meta name="theme-color" content="#000000" />';
     });
 
     it('applies every browser theme channel after mount and follows preference changes until cleanup', () => {
@@ -42,7 +42,7 @@ describe('useThemeSynchronization', () => {
         expect(document.documentElement).toHaveClass('light');
         expect(document.documentElement).not.toHaveClass('dark');
         expect(document.documentElement.style.colorScheme).toBe('light');
-        expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', '#ded8cf');
+        expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', '#d8d1c7');
 
         mocks.preferences.current = { theme: 'dark' };
         act(() => {
@@ -54,7 +54,7 @@ describe('useThemeSynchronization', () => {
         expect(document.documentElement).toHaveClass('dark');
         expect(document.documentElement).not.toHaveClass('light');
         expect(document.documentElement.style.colorScheme).toBe('dark');
-        expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', '#020100');
+        expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute('content', '#000000');
         unmount();
         expect(mocks.listeners.size).toBe(0);
     });

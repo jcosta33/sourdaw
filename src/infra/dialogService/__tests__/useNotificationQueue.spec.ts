@@ -83,6 +83,62 @@ describe('useNotificationQueue — dismissCurrent clears the displayed head (#11
     });
 });
 
+describe('useNotificationQueue — repeated messages', () => {
+    const action = { label: 'Retry', isValid: () => true, execute: () => true };
+
+    it('shows a repeat without an action once, with one history entry', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({ message: 'same', level: 'info' });
+            emit!({ message: 'same', level: 'info' });
+        });
+
+        expect(result.current.items).toHaveLength(1);
+        expect(result.current.history).toHaveLength(1);
+    });
+
+    it('replaces a queued notice in its place when the repeat has an action', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({ message: 'first', level: 'info' });
+            emit!({ message: 'same', level: 'error', action });
+            emit!({ message: 'third', level: 'info' });
+        });
+        const replaced = result.current.items[1]!;
+
+        act(() => {
+            emit!({ message: 'same', level: 'error', action });
+        });
+
+        expect(result.current.items.map((item) => item.message)).toEqual(['first', 'same', 'third']);
+        expect(result.current.items[1]!.id).not.toBe(replaced.id);
+        expect(result.current.history.map((item) => item.message)).toEqual(['same', 'third', 'same', 'first']);
+        expect(result.current.history[0]!.id).toBe(result.current.items[1]!.id);
+        expect(result.current.history[2]).toEqual(replaced);
+    });
+
+    it('gives a replaced head its own 8 seconds', () => {
+        const { result } = renderHook(() => useNotificationQueue());
+        act(() => {
+            emit!({ message: 'same', level: 'error', action });
+        });
+        act(() => {
+            vi.advanceTimersByTime(5000);
+            emit!({ message: 'same', level: 'error', action });
+        });
+
+        act(() => {
+            vi.advanceTimersByTime(7999);
+        });
+        expect(result.current.items).toHaveLength(1);
+
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(result.current.items).toHaveLength(0);
+    });
+});
+
 describe('useNotificationQueue — session history', () => {
     it('retains auto-dismissed entries as unread history', () => {
         const { result } = renderHook(() => useNotificationQueue());

@@ -35,6 +35,11 @@ function flushStoreNotifications(): void {
     }
 }
 
+/** Whether a store write now would queue its notification instead of delivering it. */
+export function areStoreNotificationsDeferred(): boolean {
+    return storeBatchDepth > 0 || flushingStoreNotifications;
+}
+
 export function batchStoreUpdates<TResult>(update: () => TResult): TResult {
     storeBatchDepth++;
     try {

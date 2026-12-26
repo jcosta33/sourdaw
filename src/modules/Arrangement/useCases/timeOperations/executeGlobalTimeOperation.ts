@@ -3,25 +3,32 @@ import { continuesLoopingMidiPhase, loopingMidiLengthEntry, shiftLoopOriginEntry
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
 import { type Clip, type Track } from '../../models/Track';
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { type ClipSatelliteMigration, type ClipSatelliteTransition } from '../../stores/clipSatelliteState';
 import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
-import { createClipWriteTargetIndex } from '../../stores/resolveEligibleClipWriteTarget';
 import { removeClipSatelliteData } from '../clip/removeClipSatelliteData';
+import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureRetiredTakeLanes } from '../comping/captureRetiredTakeLanes';
 import { captureTrackTakeReKeyTransitions } from '../comping/captureTrackTakeReKeyTransitions';
-import { collectCompPlayedMediaWindows } from '../comping/collectCompPlayedMediaWindows';
 import { removeTakesForClips } from '../comping/removeTakesForClips';
 import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 
 import { createTakeLaneTransitionPlan } from './createTakeLaneTransitionPlan';
 import { deletedRightContentEntry } from './deletedRightContentEntry';
 import { insertAudioSplitHelpers, type SplitAudioInsertRecord } from './insertAudioSplitHelpers';
+import { planMidiDeleteSplit } from './planMidiDeleteSplit';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
-import { timeOperationDependencies, type TimeOperationDependencies } from './timeOperationDependencies';
+import { timeOperationAlternativeOwners } from './timeOperationAlternativeOwners';
+import {
+    type MidiSplitOperation,
+    timeOperationDependencies,
+    type TimeOperationDependencies,
+} from './timeOperationDependencies';
 import { timeOperationStateCodec } from './timeOperationStateCodec';
 
 type InsertGlobalTimeOperation = {
@@ -121,14 +128,7 @@ type PlannedLocalState = {
     midiOperation:
         | InsertGlobalTimeOperation
         | (DeleteGlobalTimeOperation & {
-              splits: readonly {
-                  sourceClipId: string;
-                  newClipId: string;
-                  splitBeat: number;
-                  discardBeforeBeat?: number;
-                  retainOnSourceWindows?: readonly { start: number; end: number }[];
-                  copiesLoopMaterial?: true;
-              }[];
+              splits: readonly MidiSplitOperation[];
               removeClipIds: readonly string[];
           })
         | (DuplicateGlobalTimeOperation & {
@@ -309,19 +309,19 @@ function validateClip(value: unknown): value is Clip {
 }
 
 function validateOwners(state: TrackState): readonly NormalizedOwner[] | null {
-    const normalized = createClipWriteTargetIndex(state);
-    if (normalized.status !== 'valid') {
+    const owners = timeOperationAlternativeOwners.normalizeTimeOperationOwners(state);
+    if (!owners) {
         return null;
     }
 
-    for (const owner of normalized.tracks) {
+    for (const owner of owners) {
         for (const normalizedClip of owner.clips) {
             if (!validateClip(normalizedClip.source)) {
                 return null;
             }
         }
     }
-    return normalized.tracks;
+    return owners;
 }
 
 function isValidComputedTime(value: number): boolean {
@@ -418,6 +418,23 @@ function hasValidDeletedClipTimes(clip: Clip, operation: DeleteGlobalTimeOperati
 function hasValidInsertedMarkerTimes(state: MarkerStoreState, operation: InsertGlobalTimeOperation): boolean {
     for (const marker of state.markers) {
         if (marker.beat >= operation.atBeat && !isValidComputedTime(marker.beat + operation.durationBeats)) {
+            return false;
+        }
+    }
+    for (const section of state.sections) {
+        if (section.endBeat <= operation.atBeat) {
+            continue;
+        }
+        if (section.startBeat >= operation.atBeat) {
+            if (!isValidComputedTime(section.startBeat + operation.durationBeats)) {
+                return false;
+            }
+            if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
+                return false;
+            }
+            continue;
+        }
+        if (!isValidComputedTime(section.endBeat + operation.durationBeats)) {
             return false;
         }
     }
@@ -722,7 +739,7 @@ function captureDeleteTakeReKeyTransitions(
 ): readonly TakeReKeyLaneTransition[] {
     return captureTrackTakeReKeyTransitions({
         owners: owners.filter((owner) => owner.acceptsClipUpdate),
-        afterTracks: nextTrackState.tracks,
+        afterTracks: nextTrackState.tracks.map((track) => ({ ...track, clips: getHeldClips(track) })),
         reKeyTargets: new Map(
             identities
                 .filter((identity) => identity.role === 'delete-right')
@@ -732,16 +749,6 @@ function captureDeleteTakeReKeyTransitions(
         deleteStartBeat: operation.startBeat,
         deleteEndBeat: operation.endBeat,
     });
-}
-
-function collectTrackStateClipIds(state: TrackState): ReadonlySet<string> {
-    const clipIds = new Set<string>();
-    for (const track of state.tracks) {
-        for (const clip of track.clips) {
-            clipIds.add(clip.id);
-        }
-    }
-    return clipIds;
 }
 
 /**
@@ -756,7 +763,7 @@ function clipIdentityTransitionMatchesPreparedState(
     existingClipIds: ReadonlySet<string>,
     nextTrackState: TrackState
 ): boolean {
-    const survivingClipIds = collectTrackStateClipIds(nextTrackState);
+    const survivingClipIds = timeOperationAlternativeOwners.collectTrackStateClipIds(nextTrackState);
     const retiredClipIds = collectRetiredClipIds(transition);
     const retired = new Set(retiredClipIds);
     if (retired.size !== retiredClipIds.length) {
@@ -873,44 +880,19 @@ function getClipIdentity(
     return identity;
 }
 
-/** A looping MIDI source's cut: the target copies the whole loop and the source keeps it. */
-function loopCopyingSplit(clip: Clip, newClipId: string, cutBeat: number) {
-    return {
-        sourceClipId: clip.id,
-        newClipId,
-        splitBeat: cutBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-        copiesLoopMaterial: true as const,
-    };
-}
-
 function prepareDeletedTracks(
     state: TrackState,
     owners: readonly NormalizedOwner[],
     operation: DeleteGlobalTimeOperation,
-    identities: readonly ClipReplayIdentity[],
-    retainWindowsFor: (clip: Clip) => readonly { start: number; end: number }[]
+    identities: readonly ClipReplayIdentity[]
 ): {
     state: TrackState;
-    splits: Array<{
-        sourceClipId: string;
-        newClipId: string;
-        splitBeat: number;
-        discardBeforeBeat?: number;
-        retainOnSourceWindows?: readonly { start: number; end: number }[];
-        copiesLoopMaterial?: true;
-    }>;
+    splits: MidiSplitOperation[];
     removeClipIds: string[];
 } | null {
     const duration = operation.endBeat - operation.startBeat;
     const identityIndex = indexClipIdentities(identities);
-    const splits: Array<{
-        sourceClipId: string;
-        newClipId: string;
-        splitBeat: number;
-        discardBeforeBeat?: number;
-        retainOnSourceWindows?: readonly { start: number; end: number }[];
-        copiesLoopMaterial?: true;
-    }> = [];
+    const splits: MidiSplitOperation[] = [];
     const removeClipIds: string[] = [];
     let changed = false;
     const tracks: Track[] = [];
@@ -965,42 +947,38 @@ function prepareDeletedTracks(
                 // `deletedRightContentEntry`. A looping MIDI source keeps its
                 // whole loop on both fragments, each with the loop length the
                 // source played.
+                const left = {
+                    ...clip,
+                    endBeat: operation.startBeat,
+                    name: `${clip.name} (L)`,
+                    ...cutEdgeFadeEntry({ start: false, end: true }),
+                    ...loopingMidiLengthEntry(clip),
+                    ...leftSource,
+                };
+                const right = {
+                    ...clip,
+                    id: identity.targetClipId,
+                    startBeat: operation.startBeat,
+                    endBeat: clip.endBeat - duration,
+                    name: `${clip.name} (R)`,
+                    audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
+                    ...deletedRightContentEntry(clip, operation),
+                    ...rightSource,
+                };
                 clips.push(
-                    {
-                        ...clip,
-                        endBeat: operation.startBeat,
-                        name: `${clip.name} (L)`,
-                        ...loopingMidiLengthEntry(clip),
-                        ...leftSource,
-                    },
-                    {
-                        ...clip,
-                        id: identity.targetClipId,
-                        startBeat: operation.startBeat,
-                        endBeat: clip.endBeat - duration,
-                        name: `${clip.name} (R)`,
-                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
-                        ...deletedRightContentEntry(clip, operation),
-                        ...rightSource,
-                    }
+                    stripCutEdgeMicroFades(left, { start: false, end: true }),
+                    stripCutEdgeMicroFades(right, { start: true, end: false })
                 );
-                if (continuesLoopingMidiPhase(clip)) {
-                    splits.push(loopCopyingSplit(clip, identity.targetClipId, operation.endBeat));
-                } else if (clip.type === 'midi') {
-                    // #5112 — the left fragment keeps the media its comp
-                    // regions play across the cut, not only what is stored
-                    // before it.
-                    const retainWindows = retainWindowsFor(clip);
-                    const split: (typeof splits)[number] = {
-                        sourceClipId: clip.id,
-                        newClipId: identity.targetClipId,
-                        splitBeat: operation.endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                        discardBeforeBeat: operation.startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                    };
-                    if (retainWindows.length > 0) {
-                        split.retainOnSourceWindows = retainWindows;
-                    }
-                    splits.push(split);
+                const midiSplit = planMidiDeleteSplit({
+                    trackId: owner.id,
+                    clip,
+                    newClipId: identity.targetClipId,
+                    splitTimelineBeat: operation.endBeat,
+                    discardBeforeTimelineBeat: operation.startBeat,
+                    retainLeftPieceEndBeat: operation.startBeat,
+                });
+                if (midiSplit) {
+                    splits.push(midiSplit);
                 }
                 continue;
             }
@@ -1010,27 +988,27 @@ function prepareDeletedTracks(
                     return null;
                 }
                 trackChanged = true;
-                clips.push({ ...clip, endBeat: operation.startBeat, ...loopingMidiLengthEntry(clip), ...source });
-                if (continuesLoopingMidiPhase(clip)) {
-                    // A looping clip keeps its whole loop: the discard copy
-                    // takes the rows only to be removed, leaving the source's.
+                const left = {
+                    ...clip,
+                    endBeat: operation.startBeat,
+                    ...cutEdgeFadeEntry({ start: false, end: true }),
+                    ...loopingMidiLengthEntry(clip),
+                    ...source,
+                };
+                clips.push(stripCutEdgeMicroFades(left, { start: false, end: true }));
+                if (continuesLoopingMidiPhase(clip) || clip.type === 'midi') {
                     const identity = getClipIdentity(identityIndex, 'delete-discard', owner.id, clip.id);
-                    splits.push(loopCopyingSplit(clip, identity.targetClipId, operation.startBeat));
-                    removeClipIds.push(identity.targetClipId);
-                } else if (clip.type === 'midi') {
-                    const mediaSplit = operation.startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
-                    const identity = getClipIdentity(identityIndex, 'delete-discard', owner.id, clip.id);
-                    const retainWindows = retainWindowsFor(clip);
-                    const split: (typeof splits)[number] = {
-                        sourceClipId: clip.id,
+                    const midiSplit = planMidiDeleteSplit({
+                        trackId: owner.id,
+                        clip,
                         newClipId: identity.targetClipId,
-                        splitBeat: mediaSplit,
-                        discardBeforeBeat: mediaSplit,
-                    };
-                    if (retainWindows.length > 0) {
-                        split.retainOnSourceWindows = retainWindows;
+                        splitTimelineBeat: operation.startBeat,
+                        discardBeforeTimelineBeat: operation.startBeat,
+                        retainLeftPieceEndBeat: operation.startBeat,
+                    });
+                    if (midiSplit) {
+                        splits.push(midiSplit);
                     }
-                    splits.push(split);
                     removeClipIds.push(identity.targetClipId);
                 }
                 continue;
@@ -1043,7 +1021,7 @@ function prepareDeletedTracks(
                 return null;
             }
             // Same per-basis law as the spanning fragment above (#4988).
-            clips.push({
+            const right = {
                 ...clip,
                 id: identity.targetClipId,
                 startBeat: operation.startBeat,
@@ -1051,18 +1029,17 @@ function prepareDeletedTracks(
                 audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
                 ...deletedRightContentEntry(clip, operation),
                 ...source,
+            };
+            clips.push(stripCutEdgeMicroFades(right, { start: true, end: false }));
+            const midiSplit = planMidiDeleteSplit({
+                trackId: owner.id,
+                clip,
+                newClipId: identity.targetClipId,
+                splitTimelineBeat: operation.endBeat,
+                discardBeforeTimelineBeat: operation.endBeat,
             });
-            if (continuesLoopingMidiPhase(clip)) {
-                splits.push(loopCopyingSplit(clip, identity.targetClipId, operation.endBeat));
-                removeClipIds.push(clip.id);
-            } else if (clip.type === 'midi') {
-                const mediaSplit = operation.endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
-                splits.push({
-                    sourceClipId: clip.id,
-                    newClipId: identity.targetClipId,
-                    splitBeat: mediaSplit,
-                    discardBeforeBeat: mediaSplit,
-                });
+            if (midiSplit) {
+                splits.push(midiSplit);
                 removeClipIds.push(clip.id);
             }
         }
@@ -1160,18 +1137,38 @@ function prepareDuplicatedTracks(
 }
 
 function prepareInsertedMarkerState(state: MarkerStoreState, operation: InsertGlobalTimeOperation): MarkerStoreState {
+    let changed = false;
     const markers = [];
     for (const marker of state.markers) {
         if (marker.beat < operation.atBeat) {
             markers.push(marker);
             continue;
         }
+        changed = true;
         markers.push({ ...marker, beat: marker.beat + operation.durationBeats });
     }
-    if (markers.every((marker, index) => marker === state.markers[index])) {
+    const sections = [];
+    for (const section of state.sections) {
+        if (section.endBeat <= operation.atBeat) {
+            sections.push(section);
+            continue;
+        }
+        if (section.startBeat >= operation.atBeat) {
+            changed = true;
+            sections.push({
+                ...section,
+                startBeat: section.startBeat + operation.durationBeats,
+                endBeat: section.endBeat + operation.durationBeats,
+            });
+            continue;
+        }
+        changed = true;
+        sections.push({ ...section, endBeat: section.endBeat + operation.durationBeats });
+    }
+    if (!changed) {
         return state;
     }
-    return { ...state, markers };
+    return { ...state, markers, sections };
 }
 
 function allocateRightSectionFragmentId(input: {
@@ -1274,15 +1271,19 @@ function prepareLocalState(
     markerState: MarkerStoreState,
     owners: readonly NormalizedOwner[],
     operation: GlobalTimeOperation,
-    clipIdentities: readonly ClipReplayIdentity[],
-    retainWindowsFor: (clip: Clip) => readonly { start: number; end: number }[]
+    clipIdentities: readonly ClipReplayIdentity[]
 ): PlannedLocalState | null {
     if (operation.type === 'insert') {
-        const inserted = insertAudioSplitHelpers.prepareInsertedTracks({
+        const inserted = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
             state: trackState,
             owners,
-            operation,
-            identities: clipIdentities,
+            run: (bucketOwners) =>
+                insertAudioSplitHelpers.prepareInsertedTracks({
+                    state: trackState,
+                    owners: bucketOwners,
+                    operation,
+                    identities: clipIdentities,
+                }),
         });
         if (!inserted) {
             return null;
@@ -1296,7 +1297,14 @@ function prepareLocalState(
         };
     }
     if (operation.type === 'duplicate') {
-        const duplicated = prepareDuplicatedTracks(trackState, owners, operation, clipIdentities);
+        const duplicated = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
+            state: trackState,
+            owners,
+            run: (bucketOwners) => prepareDuplicatedTracks(trackState, bucketOwners, operation, clipIdentities),
+        });
+        if (!duplicated) {
+            return null;
+        }
         const insertOperation: InsertGlobalTimeOperation = {
             type: 'insert',
             atBeat: operation.endBeat,
@@ -1314,7 +1322,11 @@ function prepareLocalState(
         };
     }
 
-    const deleted = prepareDeletedTracks(trackState, owners, operation, clipIdentities, retainWindowsFor);
+    const deleted = timeOperationAlternativeOwners.runAlternativeBucketGeometry({
+        state: trackState,
+        owners,
+        run: (bucketOwners) => prepareDeletedTracks(trackState, bucketOwners, operation, clipIdentities),
+    });
     if (!deleted) {
         return null;
     }
@@ -1441,16 +1453,6 @@ function asPreparedHandle(
         apply: preparation.apply,
         revert: preparation.revert,
     };
-}
-
-function collectExistingClipIds(owners: readonly NormalizedOwner[]): ReadonlySet<string> {
-    const ids = new Set<string>();
-    for (const owner of owners) {
-        for (const clip of owner.clips) {
-            ids.add(clip.id);
-        }
-    }
-    return ids;
 }
 
 function compensateAppliedHandles(applied: readonly PreparedHandle[]): unknown[] {
@@ -1604,13 +1606,13 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
 
     const ownerOperation = toOwnerTimeOperation(validatedInput.operation);
     const transportPreparation = deps.prepareTimelineMapTimeOperation({
-        operation: ownerOperation,
+        operation: validatedInput.operation,
     });
     if (transportPreparation.status !== 'ready') {
         return rejectResult();
     }
 
-    const existingClipIds = collectExistingClipIds(owners);
+    const existingClipIds = timeOperationAlternativeOwners.collectExistingClipIds(owners);
     const clipRequests = createClipIdentityRequests(owners, validatedInput.operation);
     let clipIdentities: readonly ClipReplayIdentity[];
     let suppliedReplayPlan: GlobalTimeReplayPlan | null = null;
@@ -1635,27 +1637,7 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         clipIdentities = suppliedReplayPlan.clips;
     }
 
-    // #5112 — a comped loop-pass clip's surviving left piece plays pass media
-    // stored deeper in the shared note array than the cut. Read from the lane
-    // before any handle publishes — the same pre-publication live read the
-    // take re-key capture below makes — so the splits can keep the played
-    // windows on the fragments that resolve them.
-    const deleteOperation = validatedInput.operation.type === 'delete' ? validatedInput.operation : null;
-    function retainWindowsFor(clip: Clip): readonly { start: number; end: number }[] {
-        if (!deleteOperation) {
-            return [];
-        }
-        return collectCompPlayedMediaWindows({ trackId: clip.trackId, clip, pieceEndBeat: deleteOperation.startBeat });
-    }
-
-    const local = prepareLocalState(
-        trackState,
-        markerState,
-        owners,
-        validatedInput.operation,
-        clipIdentities,
-        retainWindowsFor
-    );
+    const local = prepareLocalState(trackState, markerState, owners, validatedInput.operation, clipIdentities);
     if (!local) {
         return rejectResult();
     }

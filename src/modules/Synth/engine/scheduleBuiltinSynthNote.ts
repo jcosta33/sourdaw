@@ -7,6 +7,7 @@ import { clampMidiData7, MAX_MIDI_DATA_7BIT, PITCH_BEND_CENTER } from '#/utils/m
 import { midiNoteToFrequency, SEMITONES_PER_OCTAVE, STANDARD_A4_HZ } from '#/utils/pitch';
 
 import { type BuiltinSynthMpeParams, type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
+import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { fillSeededNoise, NOISE_STREAM_SEEDS } from './fillSeededNoise';
 
@@ -36,6 +37,8 @@ type ScheduleBuiltinSynthNoteInput = {
     params: BuiltinSynthParams;
     mpe?: BuiltinSynthMpeParams;
     clipGain: number;
+    /** Offline-only deterministic sum; live callers leave it unset and connect directly. */
+    connectSum?: OfflineSumConnector;
 };
 
 export function scheduleBuiltinSynthNote({
@@ -48,6 +51,7 @@ export function scheduleBuiltinSynthNote({
     params,
     mpe,
     clipGain,
+    connectSum,
 }: ScheduleBuiltinSynthNoteInput): OscillatorNode & { _env: GainNode } {
     // Clamp velocity to MIDI range before it drives any timing/gain math. An
     // out-of-range value would make velAttack negative (velocity > 190.5),
@@ -72,6 +76,13 @@ export function scheduleBuiltinSynthNote({
 
     // Mixer before filter
     const mixer = ctx.createGain();
+    const connectToMixer = (source: AudioNode): void => {
+        if (connectSum) {
+            connectSum(source, mixer);
+        } else {
+            source.connect(mixer);
+        }
+    };
 
     // Track all nodes for cleanup
     const cleanupNodes: AudioNode[] = [mixer];
@@ -92,10 +103,10 @@ export function scheduleBuiltinSynthNote({
     if (params.stereoSpread > 0 && params.osc2Mix > 0) {
         const pan1 = new StereoPannerNode(ctx, { pan: -params.stereoSpread });
         osc1Gain.connect(pan1);
-        pan1.connect(mixer);
+        connectToMixer(pan1);
         cleanupNodes.push(pan1);
     } else {
-        osc1Gain.connect(mixer);
+        connectToMixer(osc1Gain);
     }
 
     // -- Second oscillator (if osc2Mix > 0) --
@@ -112,10 +123,10 @@ export function scheduleBuiltinSynthNote({
         if (params.stereoSpread > 0) {
             const pan2 = new StereoPannerNode(ctx, { pan: params.stereoSpread });
             osc2Gain.connect(pan2);
-            pan2.connect(mixer);
+            connectToMixer(pan2);
             cleanupNodes.push(pan2);
         } else {
-            osc2Gain.connect(mixer);
+            connectToMixer(osc2Gain);
         }
         cleanupNodes.push(osc2, osc2Gain);
     }
@@ -128,7 +139,7 @@ export function scheduleBuiltinSynthNote({
         const subGain = ctx.createGain();
         subGain.gain.value = params.subOscLevel;
         subOsc.connect(subGain);
-        subGain.connect(mixer);
+        connectToMixer(subGain);
         cleanupNodes.push(subOsc, subGain);
     }
 
@@ -144,7 +155,7 @@ export function scheduleBuiltinSynthNote({
         noiseGain.gain.setValueAtTime(params.noiseLevel * 0.5, startTime);
         noiseGain.gain.exponentialRampToValueAtTime(0.001, startTime + noiseAttackDecay);
         noiseSource.connect(noiseGain);
-        noiseGain.connect(mixer);
+        connectToMixer(noiseGain);
         cleanupNodes.push(noiseGain);
     }
 

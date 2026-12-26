@@ -15,6 +15,7 @@
 import { MAX_MIDI_DATA_7BIT } from '#/utils/midiData';
 
 import { type DrumVoiceType } from '../models/DrumSynthTypes';
+import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { fillSeededNoise, NOISE_STREAM_SEEDS } from './fillSeededNoise';
 
@@ -81,8 +82,9 @@ function schedule808Kick(
 
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-        const x = i / 128 - 1;
+    const lastIndex = curve.length - 1;
+    for (let i = 0; i < curve.length; i++) {
+        const x = (2 * i - lastIndex) / lastIndex;
         curve[i] = ((Math.PI + 3) * x) / (Math.PI + 3 * Math.abs(x));
     }
     shaper.curve = curve;
@@ -146,7 +148,8 @@ function schedule808Clap(
     dest: AudioNode,
     startTime: number,
     velocity: number,
-    outputGain: number
+    outputGain: number,
+    connectSum?: OfflineSumConnector
 ): void {
     const vel = velocity / MAX_MIDI_DATA_7BIT;
     const noiseBuffer = createNoiseBuffer(ctx, 0.4, NOISE_STREAM_SEEDS.clap);
@@ -155,6 +158,13 @@ function schedule808Clap(
     filter.type = 'bandpass';
     filter.frequency.value = 2500;
     filter.Q.value = 3;
+    const connectToFilter = (source: AudioNode): void => {
+        if (connectSum) {
+            connectSum(source, filter);
+        } else {
+            source.connect(filter);
+        }
+    };
 
     const burstTimes = [0, 0.015, 0.03];
     for (const offset of burstTimes) {
@@ -165,7 +175,7 @@ function schedule808Clap(
         env.gain.linearRampToValueAtTime(vel * 0.6 * outputGain, startTime + offset + 0.001);
         env.gain.exponentialRampToValueAtTime(0.001 * outputGain, startTime + offset + 0.02);
         noise.connect(env);
-        env.connect(filter);
+        connectToFilter(env);
         noise.start(startTime + offset);
         noise.stop(startTime + offset + 0.03);
         disconnectOnEnded(noise, [noise, env]);
@@ -177,7 +187,7 @@ function schedule808Clap(
     tailEnv.gain.setValueAtTime(vel * 0.5 * outputGain, startTime + 0.04);
     tailEnv.gain.exponentialRampToValueAtTime(0.001 * outputGain, startTime + 0.3);
     tailNoise.connect(tailEnv);
-    tailEnv.connect(filter);
+    connectToFilter(tailEnv);
     tailNoise.start(startTime + 0.04);
     tailNoise.stop(startTime + 0.35);
 
@@ -192,7 +202,8 @@ function schedule808HiHat(
     startTime: number,
     velocity: number,
     outputGain: number,
-    isOpen: boolean
+    isOpen: boolean,
+    connectSum?: OfflineSumConnector
 ): void {
     const vel = velocity / MAX_MIDI_DATA_7BIT;
     const decayTime = isOpen ? 0.4 : 0.06;
@@ -207,7 +218,11 @@ function schedule808HiHat(
         const osc = ctx.createOscillator();
         osc.type = 'square';
         osc.frequency.value = freq;
-        osc.connect(oscGain);
+        if (connectSum) {
+            connectSum(osc, oscGain);
+        } else {
+            osc.connect(oscGain);
+        }
         osc.start(startTime);
         osc.stop(startTime + decayTime + 0.01);
         oscillators.push(osc);
@@ -431,7 +446,8 @@ export function scheduleDrumVoice(
     voiceType: DrumVoiceType,
     startTime: number,
     velocity: number,
-    outputGain = 1
+    outputGain = 1,
+    connectSum?: OfflineSumConnector
 ): void {
     switch (voiceType) {
         case 'kick':
@@ -441,13 +457,13 @@ export function scheduleDrumVoice(
             schedule808Snare(ctx, dest, startTime, velocity, outputGain);
             break;
         case 'clap':
-            schedule808Clap(ctx, dest, startTime, velocity, outputGain);
+            schedule808Clap(ctx, dest, startTime, velocity, outputGain, connectSum);
             break;
         case 'closed-hh':
-            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, false);
+            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, false, connectSum);
             break;
         case 'open-hh':
-            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, true);
+            schedule808HiHat(ctx, dest, startTime, velocity, outputGain, true, connectSum);
             break;
         case 'tom-low':
             schedule808Tom(ctx, dest, startTime, velocity, outputGain, 'low');

@@ -1,6 +1,6 @@
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { captureRecordedControllerRetirement } from '#/modules/MIDI/useCases';
+import { captureRecordedControllerRetirement, type takePendingOverdubPass } from '#/modules/MIDI/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { valuesEqual } from '#/utils/structuralEquality';
@@ -23,7 +23,14 @@ type Slot = {
     retireControllers: ReturnType<typeof captureRecordedControllerRetirement> | null;
     completion: PromiseWithResolvers<void>;
 };
-type Group = { root: string; id: string; slots: Slot[]; publishing: boolean };
+type PendingOverdubPass = NonNullable<ReturnType<typeof takePendingOverdubPass>>;
+type Group = {
+    root: string;
+    id: string;
+    slots: Slot[];
+    publishing: boolean;
+    overdubPass: PendingOverdubPass | null;
+};
 const current = new Map<string, Slot>();
 let activeGroup: Group | null = null;
 
@@ -74,6 +81,61 @@ function warnCommitted(status: 'ambiguous' | 'committed-with-warning'): void {
     );
 }
 
+function isCommittedGroupStatus(status: string): boolean {
+    return status === 'committed' || status === 'committed-with-warning' || status === 'ambiguous';
+}
+
+async function executeGroupBatch(group: Group, valid: readonly Slot[], sourceChangedRef: { value: boolean }) {
+    const clipActions = valid.map((slot) => slot.prepared!.action);
+    const batchOptions = {
+        groupId: group.id,
+        groupLabel: 'Record tracks',
+        authorizeFirstHandler: () => {
+            sourceChangedRef.value = valid.some(
+                (slot) => JSON.stringify(liveClip(slot.clipId) ?? null) !== slot.prepared!.before
+            );
+            return sourceChangedRef.value ? 'Recording changed while its sibling captures were finishing' : null;
+        },
+        shouldExecute: () => {
+            if (captureProjectRootIdentity() !== group.root) {
+                throw new RecordingRootMovedRefusal();
+            }
+            return valid.every(
+                (slot) => clipObjectId(slot.clipId) === slot.objectId && slot.prepared!.shouldExecute?.() !== false
+            );
+        },
+    };
+    const overdubPass = group.overdubPass;
+    if (!overdubPass) {
+        return executeAppActionBatch(clipActions, batchOptions);
+    }
+    return overdubPass.runInOrder(
+        async (overdubAction) => {
+            if (!overdubAction) {
+                return executeAppActionBatch(clipActions, batchOptions);
+            }
+            const combined = await executeAppActionBatch([...clipActions, overdubAction], batchOptions);
+            if (
+                isCommittedGroupStatus(combined.status) ||
+                captureProjectRootIdentity() !== group.root ||
+                sourceChangedRef.value
+            ) {
+                return combined;
+            }
+            const retry = await executeAppActionBatch(clipActions, batchOptions);
+            if (captureProjectRootIdentity() === group.root && !sourceChangedRef.value) {
+                overdubPass.reportFailure(new Error('reason' in combined ? combined.reason : combined.status));
+            }
+            return retry;
+        },
+        () => captureProjectRootIdentity() === group.root
+    );
+}
+
+function reportOverdubOwnershipRefusal(group: Group): void {
+    group.overdubPass?.reportFailure(new RecordingCommitOwnershipRefusal());
+}
+
 async function publish(group: Group): Promise<void> {
     const active = group.slots.filter((slot) => !slot.retired);
     try {
@@ -93,38 +155,19 @@ async function publish(group: Group): Promise<void> {
             }
         }
         if (valid.length === 0) {
+            reportOverdubOwnershipRefusal(group);
             return;
         }
-        let sourceChanged = false;
-        const result = await executeAppActionBatch(
-            valid.map((slot) => slot.prepared!.action),
-            {
-                groupId: group.id,
-                groupLabel: 'Record tracks',
-                authorizeFirstHandler: () => {
-                    sourceChanged = valid.some(
-                        (slot) => JSON.stringify(liveClip(slot.clipId) ?? null) !== slot.prepared!.before
-                    );
-                    return sourceChanged ? 'Recording changed while its sibling captures were finishing' : null;
-                },
-                shouldExecute: () => {
-                    if (captureProjectRootIdentity() !== group.root) {
-                        throw new RecordingRootMovedRefusal();
-                    }
-                    return valid.every(
-                        (slot) =>
-                            clipObjectId(slot.clipId) === slot.objectId && slot.prepared!.shouldExecute?.() !== false
-                    );
-                },
-            }
-        );
+        const sourceChangedRef = { value: false };
+        const result = await executeGroupBatch(group, valid, sourceChangedRef);
         if (result.status === 'ambiguous' || result.status === 'committed-with-warning') {
             warnCommitted(result.status);
         } else if (result.status !== 'committed') {
             if (captureProjectRootIdentity() !== group.root) {
                 throw new RecordingRootMovedRefusal();
             }
-            if (sourceChanged) {
+            if (sourceChangedRef.value) {
+                reportOverdubOwnershipRefusal(group);
                 throw new RecordingCommitOwnershipRefusal();
             }
             throw new Error(
@@ -192,6 +235,7 @@ function beginRecordingCommitGroup(clips: readonly Clip[]): void {
         id: `recording-${crypto.randomUUID()}`,
         slots: [],
         publishing: false,
+        overdubPass: null,
     };
     activeGroup = group;
     for (const clip of clips) {
@@ -237,6 +281,17 @@ function captureControllerRetirement(clipId: string) {
 /** The admitted group already owns its one controller retirement capability. */
 function hasRecordingCommitGroup(clipId: string): boolean {
     return current.has(clipId);
+}
+
+function attachOverdubPass(clipIds: readonly string[], overdubPass: PendingOverdubPass): boolean {
+    for (const clipId of clipIds) {
+        const slot = current.get(clipId);
+        if (slot && !slot.group.publishing && !slot.group.overdubPass) {
+            slot.group.overdubPass = overdubPass;
+            return true;
+        }
+    }
+    return false;
 }
 
 /** Capture the slot incarnation before IO; a stale result cannot retire a replacement. */
@@ -335,6 +390,7 @@ function reconcileRecordingAdmission(clipId?: string, trackId?: string | null): 
 export const recordingCommitGroups = {
     begin: beginRecordingCommitGroup,
     has: hasRecordingCommitGroup,
+    attachOverdubPass,
     captureRetirement: captureRecordingCommitRetirement,
     settleActive: settleActiveRecordingCommitGroup,
     refuse: refuseRecordingCommitGroups,

@@ -155,6 +155,7 @@ class PrintingOfflineAudioContext {
             buffer: null,
             playbackRate: makeParam(),
             connect: vi.fn(),
+            disconnect: vi.fn(),
             start: (when: number, offset = 0, duration = Infinity) => {
                 this.started.push({ buffer: source.buffer, when, offset, duration });
             },
@@ -163,11 +164,11 @@ class PrintingOfflineAudioContext {
     }
 
     createGain() {
-        return { gain: makeParam(), connect: vi.fn() };
+        return { gain: makeParam(), connect: vi.fn(), disconnect: vi.fn() };
     }
 
     createDelay() {
-        return { delayTime: { value: 0 }, connect: vi.fn() };
+        return { delayTime: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
     }
 
     startRendering(): Promise<AudioBuffer> {
@@ -189,14 +190,19 @@ class PrintingOfflineAudioContext {
 }
 
 function makeStrip(trackId: string): OfflineTrackStrip {
-    const makeNode = () => ({ connect: vi.fn(), gain: makeParam() });
+    const makeNode = () => ({ connect: vi.fn(), disconnect: vi.fn(), gain: makeParam() });
     return {
         trackId,
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
+        vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
-        panNode: { connect: vi.fn(), pan: { ...makeParam(), value: 0 } } as unknown as StereoPannerNode,
+        panNode: {
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+            pan: { ...makeParam(), value: 0 },
+        } as unknown as StereoPannerNode,
         outputNode: makeNode() as unknown as GainNode,
         deviceEntries: [],
     };
@@ -256,6 +262,7 @@ function makeContext(tracks: readonly Track[]): OfflineRenderContext {
         changes: [],
         startBeat: 0,
         durationSeconds: REGION_SECONDS,
+        regionEndSeconds: REGION_SECONDS,
         tailSeconds: 0,
         projectMidiEvents: ({ events }) => events,
         selectMidiEventProbability: () => true,

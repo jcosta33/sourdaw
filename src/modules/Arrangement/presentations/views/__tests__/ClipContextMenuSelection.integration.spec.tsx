@@ -8,7 +8,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     redo,
@@ -230,27 +230,63 @@ describe('clip menu Delete and Duplicate on a selection (#8033)', () => {
         await vi.waitFor(() => expect(spans()).toEqual([`${KEYS}:0-4`, `${KEYS}:4-8`, `${KEYS}:5-9`, `${KEYS}:10-14`]));
     });
 
-    it('treats a locked clip and a clip on a frozen track as the single-clip menu and keyboard do', async () => {
+    it('refuses a selection delete containing a locked clip and a clip on a frozen track, naming both and removing nothing', async () => {
         seedProject({ lockMiddle: true, frozenClip: true });
         const before = placements();
         select(['a', 'b', 'c', 'f']);
 
         chooseFromMenu('a', /^Delete \(4\)/);
 
-        await vi.waitFor(() => expect(placements()).toEqual([]));
-        expect(notifications).toEqual([]);
-        await undo();
+        await vi.waitFor(() => expect(notifications).toHaveLength(1));
+        expect(notifications[0]?.level).toBe('warning');
+        expect(notifications[0]?.message).toContain('Delete 4 clips was refused:');
+        expect(notifications[0]?.message).toContain('Clip "Clip b" on track "Keys"');
+        expect(notifications[0]?.message).toContain('is locked');
+        expect(notifications[0]?.message).toContain('Track "Frozen" is frozen');
+        expect(notifications[0]?.message).toContain('Clip "Clip f" on track "Frozen"');
         expect(placements()).toEqual(before);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+    });
 
-        select(['a', 'b', 'c', 'f']);
-        chooseFromMenu('a', /^Duplicate \(4\)/);
+    it('duplicates a selection containing a locked clip and carries the lock to the copy', async () => {
+        seedProject({ lockMiddle: true });
+        select(['a', 'b', 'c']);
 
-        await vi.waitFor(() => expect(placements()).toHaveLength(8));
+        chooseFromMenu('b', /^Duplicate \(3\)/);
+
+        await vi.waitFor(() => expect(placements()).toHaveLength(6));
         expect(placements().filter((clip) => clip.locked)).toEqual([
             expect.objectContaining({ id: 'b', startBeat: 5 }),
             expect.objectContaining({ trackId: KEYS, startBeat: 19, endBeat: 23 }),
         ]);
         expect(notifications).toEqual([]);
+    });
+
+    it('refuses a selection duplicate that would place a copy on a frozen track, adding nothing', async () => {
+        seedProject({ frozenClip: true });
+        const before = placements();
+        select(['a', 'c', 'f']);
+
+        chooseFromMenu('a', /^Duplicate \(3\)/);
+
+        await vi.waitFor(() => expect(notifications).toHaveLength(1));
+        expect(notifications[0]?.level).toBe('warning');
+        expect(notifications[0]?.message).toContain('Duplicate clips forward was refused:');
+        expect(notifications[0]?.message).toContain('Track "Frozen" is frozen');
+        expect(placements()).toEqual(before);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+    });
+
+    it('refuses single-clip Duplicate of a clip on a frozen track, adding nothing', async () => {
+        seedProject({ frozenClip: true });
+        const before = placements();
+
+        chooseFromMenu('f', /^Duplicate ⌘D$/);
+
+        await vi.waitFor(() => expect(notifications).toHaveLength(1));
+        expect(notifications[0]?.message).toContain('Duplicate clip was refused: Track "Frozen" is frozen.');
+        expect(placements()).toEqual(before);
+        expect(undoHistoryStore.value?.past).toEqual([]);
     });
 
     it('refuses the whole gesture with its reason, leaving every clip in place', async () => {

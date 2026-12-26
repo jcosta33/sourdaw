@@ -12,7 +12,7 @@ async function addMidiTrack(page: Page): Promise<void> {
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
     await page.getByRole('option', { name: 'Add MIDI Track' }).click();
     await expect.poll(() => trackList.getByRole('row').count()).toBeGreaterThan(before);
-    await trackList.getByText('MIDI 1', { exact: true }).click();
+    await trackList.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
 }
 
 async function midiLaneY(page: Page): Promise<number> {
@@ -63,7 +63,7 @@ test.describe('Transport toggles — test-id targeted', () => {
         await expect(autoScroll).toBeVisible();
         await expect(autoScroll).toHaveAttribute('data-testid', 'transport-auto-scroll');
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'secondary');
+        await expect(autoScroll).toHaveAttribute('data-variant', 'default');
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'false');
@@ -71,7 +71,7 @@ test.describe('Transport toggles — test-id targeted', () => {
 
         await autoScroll.click();
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
-        await expect(autoScroll).toHaveAttribute('data-variant', 'secondary');
+        await expect(autoScroll).toHaveAttribute('data-variant', 'default');
     });
 
     test('undo and redo buttons are present via test IDs', async ({ page }) => {

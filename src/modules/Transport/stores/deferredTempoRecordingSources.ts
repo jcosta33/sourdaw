@@ -1,10 +1,11 @@
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import {
-    captureTempoSourceOwnerValue,
+    type captureTempoSourceOwnerValue,
+    captureTempoSourceOwnerValues,
     normalizeTempoSourceOwnerContext,
-    type TempoSourceOwner,
 } from './tempoAudioSourcePromotion';
+import { type TempoSourceOwner } from './tempoSourceOwnerContext';
 
 type SourceContext = { readonly tracks?: unknown; readonly takeLanes?: unknown };
 export type DeferredTempoRecordingSources = readonly {
@@ -23,11 +24,11 @@ export function withoutDeferredTempoRecordingSources<Context extends SourceConte
     if (!sources?.length) {
         return context;
     }
+    const values = captureTempoSourceOwnerValues(context, sources);
     if (
-        sources.some((source) => {
-            const actual = captureTempoSourceOwnerValue(context, source.owner, source.fields);
-            return !valuesEqual(actual, source.value) && !valuesEqual(actual, source.staged);
-        })
+        sources.some(
+            (source, index) => !valuesEqual(values[index], source.value) && !valuesEqual(values[index], source.staged)
+        )
     ) {
         return null;
     }

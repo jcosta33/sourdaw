@@ -13,6 +13,7 @@ import {
     getClapAuxReturns,
     isClapAuxReturn,
     readClapAuxReturn,
+    readClapAuxReturnFromDocument,
     readClapAuxReturnRowIds,
 } from '../../stores/clapAuxReturnStore';
 import { readClapAuxReturnWitness } from '../../stores/clapAuxReturnWitnessStore';
@@ -137,6 +138,80 @@ function guardPromotion(witness: PromotionWitness): HandlerCommitValidation {
     };
 }
 
+type ReturnWriteIntent = { busId: string; key: string };
+
+/** What a setClapAuxReturn actually writes: one bus set, one removal, or a legacy cross-Bus replacement's two. */
+function returnWriteIntents(action: ReturnAction): ReturnWriteIntent[] {
+    const { route, expectedRoute } = action.payload;
+    if (route === null) {
+        return expectedRoute ? [{ busId: expectedRoute.busId, key: clapAuxReturnKey(null) }] : [];
+    }
+    const written = { busId: route.busId, key: clapAuxReturnKey(route) };
+    if (expectedRoute === null || expectedRoute.busId === route.busId) {
+        return [written];
+    }
+    // Old history recorded replacing the only return across Buses as one action.
+    return [{ busId: expectedRoute.busId, key: clapAuxReturnKey(null) }, written];
+}
+
+function isIdempotentReturnAction(action: ReturnAction): boolean {
+    return clapAuxReturnKey(action.payload.route) === clapAuxReturnKey(action.payload.expectedRoute);
+}
+
+function laterReturnEditWritesBus(context: HandlerValidationContext | undefined, busId: string): boolean {
+    if (!context) {
+        return false;
+    }
+    return context.actions.slice(context.actionIndex + 1).some((later) => {
+        if (later.type !== 'setClapAuxReturn' || !hasStableRoutes(later.payload) || isIdempotentReturnAction(later)) {
+            return false;
+        }
+        return returnWriteIntents(later).some((intent) => intent.busId === busId);
+    });
+}
+
+function guardReturnWrite(
+    action: ReturnAction,
+    promotion: PromotionWitness | undefined,
+    context: HandlerValidationContext | undefined
+): HandlerCommitValidation {
+    const promotionGuard = promotion ? guardPromotion(promotion) : null;
+    // A later action of the same batch that actually writes this Bus owns its
+    // final value; its own guard checks where that write landed. An idempotent
+    // later action writes nothing and registers no guard, so it owns nothing.
+    const guarded = returnWriteIntents(action).filter((intent) => !laterReturnEditWritesBus(context, intent.busId));
+    return {
+        documentId: 'root',
+        beforeCommit: () => {
+            const promotionReason = promotionGuard?.beforeCommit() ?? null;
+            if (promotionReason) {
+                return promotionReason;
+            }
+            for (const intent of guarded) {
+                const actual = clapAuxReturnKey(readClapAuxReturn(intent.busId));
+                if (actual !== intent.key) {
+                    return 'The CLAP auxiliary return changed before commit.';
+                }
+            }
+            return null;
+        },
+        validateDocument: (document) => {
+            const promotionReason = promotionGuard?.validateDocument(document) ?? null;
+            if (promotionReason) {
+                return promotionReason;
+            }
+            for (const intent of guarded) {
+                const writtenKey = clapAuxReturnKey(readClapAuxReturnFromDocument(document, intent.busId));
+                if (writtenKey !== intent.key) {
+                    return 'The CLAP auxiliary return edit did not reach the document.';
+                }
+            }
+            return null;
+        },
+        release: () => {},
+    };
+}
+
 function projectEdit(routes: RoutesByBusId, action: ReturnAction, context?: ReplayContext): ReturnEdit {
     const { route, expectedRoute } = action.payload;
     const busId = expectedRoute?.busId ?? route?.busId;
@@ -177,6 +252,7 @@ function routesBeforeAction(context?: HandlerValidationContext): RoutesByBusId {
 }
 
 export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validate: (action, context) =>
         hasStableRoutes(action.payload) &&
@@ -200,7 +276,7 @@ export const handleSetClapAuxReturn = createHandler<'setClapAuxReturn'>({
         const clearParked = () => (previous ? clearParkedNativeClapAuxReturn(previous) : undefined);
         return {
             status: 'written',
-            commitValidation: edit.promotion ? guardPromotion(edit.promotion) : undefined,
+            commitValidation: guardReturnWrite(action, edit.promotion, context),
             postCommitEffect: { kind: 'runtime-graph', remediation: 'retry' },
             afterCommit: clearParked,
             afterAmbiguousCommit: clearParked,

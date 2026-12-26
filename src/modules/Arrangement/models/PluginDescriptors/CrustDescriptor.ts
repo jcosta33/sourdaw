@@ -83,10 +83,13 @@ const CRUST_DESCRIPTOR_DATA: PluginDescriptor = {
             maxValue: param.max,
             legalSet: param.legalSet,
             unit: param.unit,
-            automatable: param.id !== 'lookahead',
+            automatable: param.id !== 'truePeak' && param.id !== 'lookahead',
             hasAutomation: false,
         };
-        if (param.id === 'lookahead') {
+        if (param.id === 'truePeak') {
+            parameter.automationUnavailableReason =
+                'Changing Crust True Peak can change its processing latency, and Sourdaw cannot align this automation yet.';
+        } else if (param.id === 'lookahead') {
             parameter.automationUnavailableReason =
                 'Changing Crust Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
         }

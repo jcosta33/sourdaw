@@ -3,7 +3,7 @@ import { assert, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
-import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     isDeviceParameterAutomatable,
@@ -24,6 +24,7 @@ import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/
 import { projectChannelBend, projectClipControllerEvents } from '#/modules/MIDI/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
+import { createDefaultToasterDeviceState, hydrateToasterKitFromProject } from '#/modules/Toaster/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
@@ -80,8 +81,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Toaster Cowbell',
         'Toaster Clave',
         'Toaster Shaker',
-        'Toaster Perc 1',
-        'Toaster Perc 2',
+        'Toaster FM Block',
+        'Toaster FM Bell',
         'Rolling Bass',
         'Sequences & Chords',
         'Hypnotic Sequence',
@@ -96,8 +97,34 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Atmosphere & Metal',
         'Warehouse Atmosphere',
         'Metal Dialogue',
+        'Drums VCA',
+        'Bass VCA',
+        'Music VCA',
+        'Texture VCA',
     ]);
-    expect(new Set(tracks.map((track) => track.id)).size).toBe(43);
+    expect(new Set(tracks.map((track) => track.id)).size).toBe(47);
+
+    const toasterFolder = tracks.find((track) => track.name === 'Toaster Kit');
+    assert.isDefined(toasterFolder);
+    const toasterDevice = toasterFolder.devices[0];
+    assert.isDefined(toasterDevice);
+    expect(toasterDevice.deviceState).toEqual(createDefaultToasterDeviceState());
+    const hydratedToasterKit = hydrateToasterKitFromProject(toasterDevice.id);
+    if (hydratedToasterKit === null) {
+        throw new Error('The Toaster device did not hydrate from its seeded project state.');
+    }
+    expect(hydratedToasterKit.pads[9]?.engineParams.cymbal_articulation).toBe(2);
+    expect(hydratedToasterKit.pads[10]?.engineParams.cymbal_articulation).toBe(1);
+    expect(hydratedToasterKit.pads[13]?.engineParams.hand_percussion_articulation).toBe(4);
+    expect(hydratedToasterKit.pads.slice(0, 6).map((pad) => pad.volume)).toEqual([
+        0.475, 0.641, 0.514, 0.514, 0.589, 0.641,
+    ]);
+    expect(hydratedToasterKit.pads.slice(14).map((pad) => pad.name)).toEqual(['FM Block', 'FM Bell']);
+    const toasterPadTracks = tracks.filter((track) => track.outputId === toasterFolder.id);
+    expect(toasterPadTracks).toHaveLength(16);
+    expect(toasterPadTracks.map((track) => track.name)).toEqual(
+        hydratedToasterKit.pads.map((pad) => `Toaster ${pad.name}`)
+    );
 
     const trackNameById = new Map(tracks.map((track) => [track.id, track.name]));
     expect(
@@ -126,8 +153,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             'Toaster Cowbell',
             'Toaster Clave',
             'Toaster Shaker',
-            'Toaster Perc 1',
-            'Toaster Perc 2',
+            'Toaster FM Block',
+            'Toaster FM Bell',
         ].map((trackName) => [trackName, 'Proof Chamber', 0.08]),
         ['Hypnotic Sequence', 'Dotted Delay', 0.34],
         ['Hypnotic Sequence', 'Concrete Hall', 0.14],
@@ -306,13 +333,12 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         { index: 14, timingOffset: -0.032, dynamicsOffset: 0 },
         { index: 15, timingOffset: 0.104, dynamicsOffset: 0 },
     ]);
-    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
-        'Drums VCA',
-        'Bass VCA',
-        'Music VCA',
-        'Texture VCA',
-    ]);
-    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    const vcaTracks = tracks.filter((track) => track.kind === 'vca');
+    expect(vcaTracks.map((track) => track.name)).toEqual(['Drums VCA', 'Bass VCA', 'Music VCA', 'Texture VCA']);
+    const vcaIds = new Set(vcaTracks.map((track) => track.id));
+    const vcaMembership = tracks
+        .filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId))
+        .map((track) => track.id);
     expect(new Set(vcaMembership).size).toBe(33);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 
@@ -540,14 +566,9 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(arrangement.tracks.tracks.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
 
     expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-        ['Signal', 0],
         ['Bass In', 32],
         ['Cowbell Lift', 96],
         ['Beatless', 128],
-        ['Ignition', 160],
-        ['Full Circuit', 176],
-        ['Redline', 272],
-        ['Decay', 352],
         ['Last Bar', 444],
     ]);
     expect(markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])).toEqual([
@@ -592,8 +613,8 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             'Toaster Cowbell',
             'Toaster Clave',
             'Toaster Shaker',
-            'Toaster Perc 1',
-            'Toaster Perc 2',
+            'Toaster FM Block',
+            'Toaster FM Bell',
         ].map((trackName) => [trackName, 'gain']),
         ['Sub Harmonics', 'gain'],
         ['Sub Harmonics', 'filterCutoff'],
@@ -815,7 +836,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             [352, 0.48],
             [448, 0.24],
         ],
-        'Toaster Perc 1': [
+        'Toaster FM Block': [
             [0, 0.5],
             [32, 0.6],
             [128, 0.28],
@@ -824,7 +845,7 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
             [352, 0.52],
             [448, 0.24],
         ],
-        'Toaster Perc 2': [
+        'Toaster FM Bell': [
             [0, 0.54],
             [32, 0.52],
             [128, 0.2],

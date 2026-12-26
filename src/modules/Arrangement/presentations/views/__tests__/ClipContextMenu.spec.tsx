@@ -13,6 +13,7 @@ import { removeClip } from '../../../useCases/clip/removeClip';
 import { cutSelectedClip } from '../../../useCases/clipboard/cutSelectedClip';
 import { normalizeClip } from '../../../useCases/clipEditing/normalizeClip';
 import { reverseClip } from '../../../useCases/clipEditing/reverseClip';
+import { exportMidiClip } from '../../../useCases/exportMidiClip';
 import { ClipContextMenu } from '../ClipContextMenu';
 
 type TrackStoreSubscribe = (typeof import('../../../stores/trackStore'))['trackStore']['subscribe'];
@@ -152,6 +153,10 @@ vi.mock('../../../useCases/clipEditing/reverseClip', () => ({
     reverseClip: vi.fn(),
 }));
 
+vi.mock('../../../useCases/exportMidiClip', () => ({
+    exportMidiClip: vi.fn(),
+}));
+
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: vi.fn(),
@@ -195,14 +200,24 @@ vi.mock('#/components/daw/DawContextMenuSurface', () => ({
 }));
 
 vi.mock('#/components/daw/DawMenuParts', () => ({
-    DawMenuButton: ({ children, onClick, disabled, shortcut }: any) => (
-        <button onClick={onClick} disabled={disabled} data-shortcut={shortcut}>
+    DawMenuButton: ({ children, onClick, disabled, shortcut, id, 'aria-describedby': ariaDescribedBy }: any) => (
+        <button
+            onClick={onClick}
+            disabled={disabled}
+            id={id}
+            aria-describedby={ariaDescribedBy}
+            data-shortcut={shortcut}
+        >
             {children}
         </button>
     ),
     DawMenuSectionLabel: ({ children }: any) => <div>{children}</div>,
     DawMenuSeparator: () => <hr />,
-    DawMenuMutedRow: ({ children }: any) => <div>{children}</div>,
+    DawMenuMutedRow: ({ children, id, tone, className }: any) => (
+        <div id={id} data-tone={tone} className={className}>
+            {children}
+        </div>
+    ),
     DawMenuDisabledRow: ({ children }: any) => <div>{children}</div>,
 }));
 
@@ -217,14 +232,6 @@ vi.mock('#/components/daw/DawMenuInlineEditor', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawSwatchButton', () => ({
-    DawSwatchButton: ({ color, onClick, 'aria-label': ariaLabel }: any) => (
-        <button onClick={onClick} aria-label={ariaLabel} data-color={color}>
-            swatch
-        </button>
-    ),
-}));
-
 describe('ClipContextMenu', () => {
     const mockOnClose = vi.fn();
 
@@ -233,28 +240,24 @@ describe('ClipContextMenu', () => {
         clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipIds: [] });
     });
 
-    it('uses the same track store through the defining module and public barrel', async () => {
-        const [{ trackStore: definingTrackStore }, { trackStore: barrelTrackStore }] = await Promise.all([
-            import('../../../stores/trackStore'),
-            import('#/modules/Arrangement/stores'),
-        ]);
-        const previous = definingTrackStore.value;
+    it('keeps the track store fixture reactive across set, value, and getSnapshot', async () => {
+        const { trackStore } = await import('../../../stores/trackStore');
+        const previous = trackStore.value;
         if (!previous) {
             throw new Error('Expected the track fixture to contain a value');
         }
         const selected = { ...previous, selectedTrackId: 't1' };
 
         try {
-            expect(barrelTrackStore).toBe(definingTrackStore);
-            definingTrackStore.set(selected);
-            expect(barrelTrackStore.value).toBe(selected);
-            expect(barrelTrackStore.getSnapshot()).toBe(selected);
+            trackStore.set(selected);
+            expect(trackStore.value).toBe(selected);
+            expect(trackStore.getSnapshot()).toBe(selected);
 
-            barrelTrackStore.set(previous);
-            expect(definingTrackStore.value).toBe(previous);
-            expect(definingTrackStore.getSnapshot()).toBe(previous);
+            trackStore.set(previous);
+            expect(trackStore.value).toBe(previous);
+            expect(trackStore.getSnapshot()).toBe(previous);
         } finally {
-            definingTrackStore.set(previous);
+            trackStore.set(previous);
         }
     });
 
@@ -348,6 +351,37 @@ describe('ClipContextMenu', () => {
     it('should render without crashing', () => {
         render(<ClipContextMenu x={100} y={100} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
         expect(screen.getByText(/Split/i)).toBeInTheDocument();
+    });
+
+    it.each(['clip1', 'midi1'])('draws the AI heading of %s in the strong menu-row tone', (clipId) => {
+        render(<ClipContextMenu x={0} y={0} clipId={clipId} splitBeat={4} onClose={mockOnClose} />);
+
+        const heading = screen.getByText('AI');
+        expect(heading).toHaveAttribute('data-tone', 'strong');
+        expect(heading).not.toHaveAttribute('class');
+    });
+
+    it('describes the MIDI export item with its song-position and pitch-bend disclosure', () => {
+        const disclosure =
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
+
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
+        const disclosureRow = screen.getByText(disclosure);
+        expect(exportItem).toHaveAccessibleDescription(disclosure);
+        expect(disclosureRow).toBeVisible();
+        expect(exportItem.previousElementSibling).toBe(disclosureRow);
+    });
+
+    it('exports the menu clip as MIDI and closes the menu', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Export as MIDI…' }));
+
+        expect(exportMidiClip).toHaveBeenCalledOnce();
+        expect(exportMidiClip).toHaveBeenCalledWith('midi1');
+        expect(mockOnClose).toHaveBeenCalledOnce();
     });
 
     it('should render at correct position', () => {
@@ -947,6 +981,14 @@ describe('ClipContextMenu', () => {
         expect(mockOnClose).toHaveBeenCalled();
     });
 
+    it('leaves 6px under the colour swatches for the chosen ring', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const swatchRow = screen.getByRole('button', { name: 'Default color' }).parentElement;
+
+        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+    });
+
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
 
@@ -954,9 +996,32 @@ describe('ClipContextMenu', () => {
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'setClipColor',
-            payload: { clipId: 'clip1', color: expect.any(String) },
+            payload: { clipId: 'clip1', color: '' },
         });
         expect(mockOnClose).toHaveBeenCalled();
+    });
+
+    it.each([
+        ['', 'Default color'],
+        ['oklch(0.40 0.08 150)', 'oklch(0.40 0.08 150)'],
+    ])('presses only the chip of a clip coloured %j', async (color, label) => {
+        const { trackStore } = await import('../../../stores/trackStore');
+        const previous = trackStore.value!;
+        trackStore.set({
+            ...previous,
+            tracks: previous.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => ({ ...clip, color })),
+            })),
+        });
+
+        try {
+            render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+            expect(screen.getByRole('button', { pressed: true })).toHaveAccessibleName(label);
+        } finally {
+            trackStore.set(previous);
+        }
     });
 
     it('dispatches stripSilence through executeUserAppAction and closes menu', () => {

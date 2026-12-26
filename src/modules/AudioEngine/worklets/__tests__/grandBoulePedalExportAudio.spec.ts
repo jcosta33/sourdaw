@@ -16,6 +16,7 @@ import {
     createOfflineWorkletRenderHarness,
     harnessRmsBetween,
 } from '../../../../helpers/__tests__/offlineWorkletRenderHarness';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../../useCases/configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../../useCases/configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../useCases/configureOfflinePpqEndpointProjection';
@@ -184,6 +185,7 @@ beforeEach(() => {
             };
         },
     });
+    registeredParameterChase.fill(() => []);
     configureOfflineMidiEventProjection({
         createProjector: () => (input) => input.events,
         selectProbability: () => true,

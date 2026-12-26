@@ -1,10 +1,11 @@
-import { from } from '@automerge/automerge';
+import { change, from } from '@automerge/automerge';
 import { describe, expect, it } from 'vitest';
 
 import { type TempoAudioSourcePromotionSnapshot } from '../../events/tempoAudioSourceSnapshots';
 import {
     captureTempoSourceOwnerValue,
     isTempoAudioSourcePromotion,
+    normalizeTempoSourceOwnerContext,
     readTempoSourceClockValue,
     tempoSourcePromotionsEqual,
 } from '../tempoAudioSourcePromotion';
@@ -95,6 +96,505 @@ function plan(): TempoAudioSourcePromotionSnapshot {
         gapFieldPresence: [{ trackId: 'audio', laneId: 'lane', before: false, after: true }],
     };
 }
+
+describe('tempo source owner normalization work', () => {
+    it('normalizes dense sources on a mutable Automerge draft without changing the draft', () => {
+        const tracks = Array.from({ length: 24 }, (_, trackIndex) => ({
+            id: `track-${trackIndex}`,
+            activeAlternativeId: 'main',
+            clips: Array.from({ length: 32 }, (_, clipIndex) => ({
+                id: `clip-${clipIndex}`,
+                startBeat: clipIndex,
+                endBeat: clipIndex + 4,
+                type: 'audio',
+                fileId: `file-${trackIndex}-${clipIndex}`,
+            })),
+        }));
+        const rows = tracks.flatMap((track) =>
+            track.clips.map((clip) => {
+                const owner = {
+                    kind: 'clip' as const,
+                    trackId: track.id,
+                    collection: 'active' as const,
+                    alternativeId: 'main',
+                    clipId: clip.id,
+                };
+                const before = { present: true as const, value: { startBeat: clip.startBeat } };
+                const read = { present: true as const, value: { startBeat: clip.startBeat + 100 } };
+                return { owner, fields: ['startBeat'], before, read, after: read };
+            })
+        );
+        const doc = from({ tracks: { tracks } });
+        change(doc, (draft) => {
+            const result = normalizeTempoSourceOwnerContext(draft, { rows });
+            expect(result?.tracks.tracks[23]?.clips[31]).toMatchObject({ fileId: 'file-23-31', startBeat: 131 });
+            expect(draft.tracks.tracks[23]?.clips[31]?.startBeat).toBe(31);
+        });
+    });
+
+    it('bounds raw clip identity reads while preserving every normalized row', () => {
+        let identityReads = 0;
+        let trackIdentityReads = 0;
+        const tracks = Array.from({ length: 8 }, (_, trackIndex) => ({
+            get id() {
+                trackIdentityReads += 1;
+                return `track-${trackIndex}`;
+            },
+            activeAlternativeId: 'main',
+            clips: Array.from({ length: 16 }, (_, clipIndex) => ({
+                get id() {
+                    identityReads += 1;
+                    return `clip-${clipIndex}`;
+                },
+                startBeat: clipIndex,
+                name: `untouched-${trackIndex}-${clipIndex}`,
+            })),
+        }));
+        const rows = tracks.flatMap((track) =>
+            track.clips.map((clip) => {
+                const owner = {
+                    kind: 'clip' as const,
+                    trackId: track.id,
+                    collection: 'active' as const,
+                    alternativeId: 'main',
+                    clipId: clip.id,
+                };
+                const before = { present: true as const, value: { startBeat: clip.startBeat } };
+                const read = { present: true as const, value: { startBeat: clip.startBeat + 100 } };
+                const after = { present: true as const, value: { startBeat: clip.startBeat + 200 } };
+                return { owner, fields: ['startBeat'], before, read, after };
+            })
+        );
+        identityReads = 0;
+        trackIdentityReads = 0;
+        const normalized = normalizeTempoSourceOwnerContext({ tracks: { tracks } }, { rows });
+        const reads = identityReads;
+        const trackReads = trackIdentityReads;
+        expect(
+            normalized?.tracks.tracks.map((track) =>
+                track.clips.map(({ id, startBeat, name }) => ({ id, startBeat, name }))
+            )
+        ).toStrictEqual(
+            tracks.map((track) =>
+                track.clips.map(({ id, startBeat, name }) => ({ id, startBeat: startBeat + 100, name }))
+            )
+        );
+        expect(tracks.map((track) => track.clips.map((clip) => clip.startBeat))).toStrictEqual(
+            Array.from({ length: 8 }, () => Array.from({ length: 16 }, (_, index) => index))
+        );
+        // Ten identity reads per row permits several linear source passes.
+        expect(reads).toBeLessThanOrEqual(rows.length * 10);
+        expect(trackReads).toBeLessThanOrEqual(tracks.length * 10);
+    });
+});
+
+describe('source owner projection boundaries', () => {
+    const present = (value: Readonly<Record<string, unknown>>) => ({ present: true as const, value });
+    const absent = { present: false as const };
+
+    it('distinguishes absent, duplicate, invalid and active alternative owners', () => {
+        const owner = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'active' as const,
+            alternativeId: 'a',
+            clipId: 'c',
+        };
+        const context = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 't',
+                        activeAlternativeId: 'a',
+                        clips: [{ id: 'c' }],
+                        alternatives: [
+                            { id: 'a', clips: [{ id: 'c' }] },
+                            { id: 'b', clips: [{ id: 'd' }] },
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(captureTempoSourceOwnerValue(context, owner, ['id'])).toEqual(present({ id: 'c' }));
+        expect(captureTempoSourceOwnerValue(context, { ...owner, clipId: 'missing' }, ['id'])).toEqual(absent);
+        expect(captureTempoSourceOwnerValue(context, { ...owner, collection: 'alternative' }, ['id'])).toBeNull();
+        expect(
+            captureTempoSourceOwnerValue(
+                context,
+                { ...owner, collection: 'alternative', alternativeId: 'b', clipId: 'd' },
+                ['id']
+            )
+        ).toEqual(present({ id: 'd' }));
+        expect(
+            captureTempoSourceOwnerValue(
+                { tracks: { tracks: [context.tracks.tracks[0], context.tracks.tracks[0]] } },
+                owner,
+                ['id']
+            )
+        ).toBeNull();
+        expect(
+            captureTempoSourceOwnerValue(
+                { tracks: { tracks: [{ ...context.tracks.tracks[0], clips: [{ id: 'c' }, { id: 'c' }] }] } },
+                owner,
+                ['id']
+            )
+        ).toBeNull();
+    });
+
+    it('keeps sparse and malformed rows while resolving a later valid owner', () => {
+        const owner = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'active' as const,
+            alternativeId: 'a',
+            clipId: 'c',
+        };
+        const clips: unknown[] = ['malformed', { startBeat: 9 }, { id: 'c', startBeat: 1, name: 'kept' }];
+        const tracks: unknown[] = ['malformed'];
+        tracks[2] = { id: 't', activeAlternativeId: 'a', clips };
+        const context = { tracks: { tracks } };
+        const before = present({ startBeat: 1 });
+        const read = present({ startBeat: 2 });
+        expect(captureTempoSourceOwnerValue(context, owner, ['startBeat'])).toEqual(before);
+        expect(captureTempoSourceOwnerValue({}, owner, ['startBeat'])).toBeNull();
+        expect(
+            captureTempoSourceOwnerValue({}, { kind: 'take', trackId: 't', laneId: 'l', takeId: 'x' }, [])
+        ).toBeNull();
+        const result = normalizeTempoSourceOwnerContext(context, {
+            rows: [{ owner, fields: ['startBeat'], before, read, after: before }],
+        });
+        expect(Object.hasOwn(tracks, 1)).toBe(false);
+        expect(Object.hasOwn(result?.tracks.tracks ?? [], 1)).toBe(false);
+        expect(result?.tracks.tracks[0]).toBe('malformed');
+        expect(result?.tracks.tracks[2]).toEqual({
+            id: 't',
+            activeAlternativeId: 'a',
+            clips: ['malformed', { startBeat: 9 }, { id: 'c', startBeat: 2, name: 'kept' }],
+        });
+        expect(clips[2]).toEqual({ id: 'c', startBeat: 1, name: 'kept' });
+        const alternatives: unknown[] = [];
+        alternatives[1] = { id: 'b', clips: [{ id: 'alt', startBeat: 1 }] };
+        const lanes: unknown[] = [];
+        lanes[1] = { id: 'l', trackId: 't', takes: [{ id: 'take', sourceOffsetSeconds: 1 }] };
+        const other = {
+            tracks: { tracks: [{ id: 't', activeAlternativeId: 'a', alternatives }] },
+            takeLanes: { lanes },
+        };
+        const alt = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'alternative' as const,
+            alternativeId: 'b',
+            clipId: 'alt',
+        };
+        const take = { kind: 'take' as const, trackId: 't', laneId: 'l', takeId: 'take' };
+        const projected = normalizeTempoSourceOwnerContext(other, {
+            rows: [
+                { owner: alt, fields: ['startBeat'], before, read, after: before },
+                {
+                    owner: take,
+                    fields: ['sourceOffsetSeconds'],
+                    before: present({ sourceOffsetSeconds: 1 }),
+                    read: present({ sourceOffsetSeconds: 2 }),
+                    after: present({ sourceOffsetSeconds: 1 }),
+                },
+            ],
+        });
+        expect(Object.hasOwn(projected?.tracks.tracks[0]?.alternatives ?? [], 0)).toBe(false);
+        expect(Object.hasOwn(projected?.takeLanes.lanes ?? [], 0)).toBe(false);
+        expect(projected?.tracks.tracks[0]?.alternatives[1]).toEqual({ id: 'b', clips: [{ id: 'alt', startBeat: 2 }] });
+        expect(projected?.takeLanes.lanes[1]).toEqual({
+            id: 'l',
+            trackId: 't',
+            takes: [{ id: 'take', sourceOffsetSeconds: 2 }],
+        });
+    });
+
+    it('retains canonical selected values and rejects present unsupported fields', () => {
+        const owner = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'active' as const,
+            alternativeId: 'a',
+            clipId: 'c',
+        };
+        const context = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 't',
+                        activeAlternativeId: 'a',
+                        clips: [{ id: 'c', startBeat: -0, endBeat: Infinity, extra: 'x' }],
+                    },
+                ],
+            },
+        };
+        expect(captureTempoSourceOwnerValue(context, owner, ['startBeat', 'endBeat', 'missing'])).toEqual(
+            present({ startBeat: 0, endBeat: null })
+        );
+        expect(captureTempoSourceOwnerValue(context, owner, ['extra'])).toBeNull();
+    });
+
+    it('projects missing gaps explicitly, rejects missing take and region collections, and inserts in order', () => {
+        const gap = { kind: 'gap' as const, trackId: 't', laneId: 'l', clipId: 'c', startBeat: 2, endBeat: 3 };
+        const context = { takeLanes: { lanes: [{ id: 'l', trackId: 't', label: 'keep' }] } };
+        const empty = normalizeTempoSourceOwnerContext(context, {
+            rows: [{ owner: gap, fields: [], before: absent, read: absent, after: absent }],
+        });
+        expect(empty?.takeLanes.lanes[0]).toEqual({ id: 'l', trackId: 't', label: 'keep', baseGapAudioSources: [] });
+        const inheritedLane = Object.assign(
+            Object.create({ baseGapAudioSources: [{ clipId: 'c', startBeat: 2, endBeat: 3 }] }),
+            { id: 'l', trackId: 't' }
+        );
+        expect(captureTempoSourceOwnerValue({ takeLanes: { lanes: [inheritedLane] } }, gap, [])).toEqual(absent);
+        expect(normalizeTempoSourceOwnerContext(context, { rows: [] })).toBe(context);
+        expect(
+            captureTempoSourceOwnerValue(context, { kind: 'take', trackId: 't', laneId: 'l', takeId: 'x' }, [])
+        ).toBeNull();
+        expect(
+            captureTempoSourceOwnerValue(
+                context,
+                { kind: 'region', trackId: 't', laneId: 'l', takeId: 'x', startBeat: 2, endBeat: 3 },
+                []
+            )
+        ).toBeNull();
+        const existing = {
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'l',
+                        trackId: 't',
+                        baseGapAudioSources: [{ clipId: 'c', startBeat: 4, endBeat: 5, name: 'later' }],
+                    },
+                ],
+            },
+        };
+        const read = present({ clipId: 'c', startBeat: 2, endBeat: 3 });
+        const result = normalizeTempoSourceOwnerContext(existing, {
+            rows: [{ owner: gap, fields: ['clipId', 'startBeat', 'endBeat'], before: absent, read, after: absent }],
+        });
+        expect(result?.takeLanes.lanes[0]?.baseGapAudioSources).toEqual([
+            { clipId: 'c', startBeat: 2, endBeat: 3 },
+            { clipId: 'c', startBeat: 4, endBeat: 5, name: 'later' },
+        ]);
+    });
+
+    it('projects active and inactive clips, takes, regions and gaps together on a mutable draft', () => {
+        const context = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 't',
+                        activeAlternativeId: 'a',
+                        clips: [{ id: 'active', startBeat: 1, name: 'main' }],
+                        alternatives: [{ id: 'b', clips: [{ id: 'other', startBeat: 2, name: 'alt' }] }],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'l',
+                        trackId: 't',
+                        takes: [{ id: 'take', sourceOffsetSeconds: 1, name: 'take' }],
+                        activeCompRegions: [{ takeId: 'take', startBeat: 1, endBeat: 2, sourceOffsetSeconds: 1 }],
+                        baseGapAudioSources: [{ clipId: 'active', startBeat: 2, endBeat: 3, sourceOffsetSeconds: 1 }],
+                    },
+                ],
+            },
+        };
+        const values = (value: number) => ({
+            before: present({ sourceOffsetSeconds: value }),
+            read: present({ sourceOffsetSeconds: value + 1 }),
+            after: present({ sourceOffsetSeconds: value }),
+        });
+        const clipValues = (value: number) => ({
+            before: present({ startBeat: value }),
+            read: present({ startBeat: value + 10 }),
+            after: present({ startBeat: value }),
+        });
+        const rows = [
+            {
+                owner: {
+                    kind: 'clip' as const,
+                    trackId: 't',
+                    collection: 'active' as const,
+                    alternativeId: 'a',
+                    clipId: 'active',
+                },
+                fields: ['startBeat'],
+                ...clipValues(1),
+            },
+            {
+                owner: {
+                    kind: 'clip' as const,
+                    trackId: 't',
+                    collection: 'alternative' as const,
+                    alternativeId: 'b',
+                    clipId: 'other',
+                },
+                fields: ['startBeat'],
+                ...clipValues(2),
+            },
+            {
+                owner: { kind: 'take' as const, trackId: 't', laneId: 'l', takeId: 'take' },
+                fields: ['sourceOffsetSeconds'],
+                ...values(1),
+            },
+            {
+                owner: { kind: 'region' as const, trackId: 't', laneId: 'l', takeId: 'take', startBeat: 1, endBeat: 2 },
+                fields: ['sourceOffsetSeconds'],
+                ...values(1),
+            },
+            {
+                owner: { kind: 'gap' as const, trackId: 't', laneId: 'l', clipId: 'active', startBeat: 2, endBeat: 3 },
+                fields: ['sourceOffsetSeconds'],
+                ...values(1),
+            },
+        ];
+        change(from(context), (draft) => {
+            const result = normalizeTempoSourceOwnerContext(draft, { rows });
+            expect(result?.tracks.tracks[0]?.clips[0]).toEqual({ id: 'active', startBeat: 11, name: 'main' });
+            expect(result?.tracks.tracks[0]?.alternatives[0]?.clips[0]).toEqual({
+                id: 'other',
+                startBeat: 12,
+                name: 'alt',
+            });
+            expect(result?.takeLanes.lanes[0]?.takes[0]).toEqual({ id: 'take', sourceOffsetSeconds: 2, name: 'take' });
+            expect(result?.takeLanes.lanes[0]?.activeCompRegions[0]?.sourceOffsetSeconds).toBe(2);
+            expect(result?.takeLanes.lanes[0]?.baseGapAudioSources[0]?.sourceOffsetSeconds).toBe(2);
+            expect(draft.takeLanes.lanes[0]?.takes[0]?.sourceOffsetSeconds).toBe(1);
+        });
+        const duplicateLane = { takeLanes: { lanes: [context.takeLanes.lanes[0], context.takeLanes.lanes[0]] } };
+        expect(captureTempoSourceOwnerValue(duplicateLane, rows[2]!.owner, ['sourceOffsetSeconds'])).toBeNull();
+        const duplicateRegion = {
+            takeLanes: {
+                lanes: [
+                    {
+                        ...context.takeLanes.lanes[0],
+                        activeCompRegions: [
+                            context.takeLanes.lanes[0]!.activeCompRegions[0],
+                            context.takeLanes.lanes[0]!.activeCompRegions[0],
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(captureTempoSourceOwnerValue(duplicateRegion, rows[3]!.owner, ['sourceOffsetSeconds'])).toBeNull();
+        const duplicateAlternative = {
+            tracks: {
+                tracks: [
+                    {
+                        ...context.tracks.tracks[0],
+                        alternatives: [
+                            context.tracks.tracks[0]!.alternatives[0],
+                            context.tracks.tracks[0]!.alternatives[0],
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(captureTempoSourceOwnerValue(duplicateAlternative, rows[1]!.owner, ['startBeat'])).toBeNull();
+    });
+
+    it('rejects ambiguity introduced by an earlier projected rekey', () => {
+        const owner = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'active' as const,
+            alternativeId: 'a',
+            clipId: 'old',
+        };
+        const occupied = { ...owner, clipId: 'occupied' };
+        const context = {
+            tracks: { tracks: [{ id: 't', activeAlternativeId: 'a', clips: [{ id: 'old' }, { id: 'occupied' }] }] },
+        };
+        const witness = {
+            rows: [
+                {
+                    owner,
+                    fields: ['id'],
+                    before: present({ id: 'old' }),
+                    read: present({ id: 'occupied' }),
+                    after: present({ id: 'old' }),
+                },
+                {
+                    owner: occupied,
+                    fields: ['id'],
+                    before: present({ id: 'occupied' }),
+                    read: present({ id: 'occupied' }),
+                    after: present({ id: 'occupied' }),
+                },
+            ],
+        };
+        expect(normalizeTempoSourceOwnerContext(context, witness)).toBeNull();
+        expect(context.tracks.tracks[0]?.clips).toEqual([{ id: 'old' }, { id: 'occupied' }]);
+    });
+
+    it('matches signed zero range identities but never matches NaN', () => {
+        const owner = {
+            kind: 'region' as const,
+            trackId: 't',
+            laneId: 'l',
+            takeId: 'take',
+            startBeat: -0,
+            endBeat: Infinity,
+        };
+        const context = {
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'l',
+                        trackId: 't',
+                        activeCompRegions: [
+                            { takeId: 'take', startBeat: 0, endBeat: Infinity, sourceOffsetSeconds: 1 },
+                            { takeId: 'take', startBeat: NaN, endBeat: 2 },
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(captureTempoSourceOwnerValue(context, owner, ['sourceOffsetSeconds'])).toEqual(
+            present({ sourceOffsetSeconds: 1 })
+        );
+        expect(captureTempoSourceOwnerValue(context, { ...owner, startBeat: NaN, endBeat: 2 }, [])).toEqual(absent);
+    });
+
+    it('applies rekeys in sequence and reads a fresh draft on each call', () => {
+        const owner = {
+            kind: 'clip' as const,
+            trackId: 't',
+            collection: 'active' as const,
+            alternativeId: 'a',
+            clipId: 'old',
+        };
+        const newer = { ...owner, clipId: 'new' };
+        const initial = {
+            tracks: { tracks: [{ id: 't', activeAlternativeId: 'a', clips: [{ id: 'old', name: 'keep' }] }] },
+        };
+        const witness = {
+            rows: [
+                {
+                    owner,
+                    fields: ['id'],
+                    before: present({ id: 'old' }),
+                    read: present({ id: 'new' }),
+                    after: present({ id: 'old' }),
+                },
+                { owner: newer, fields: ['id'], before: absent, read: present({ id: 'final' }), after: absent },
+            ],
+        };
+        const result = normalizeTempoSourceOwnerContext(initial, witness);
+        expect(result?.tracks.tracks[0]?.clips).toEqual([{ id: 'final', name: 'keep' }]);
+        const doc = from(initial);
+        change(doc, (draft) => {
+            expect(captureTempoSourceOwnerValue(draft, owner, ['id'])).toEqual(present({ id: 'old' }));
+            draft.tracks.tracks[0]!.clips[0]!.id = 'new';
+            expect(captureTempoSourceOwnerValue(draft, owner, ['id'])).toEqual(absent);
+            expect(captureTempoSourceOwnerValue(draft, newer, ['id'])).toEqual(present({ id: 'new' }));
+        });
+    });
+});
 
 describe('tempo source-promotion value decoder', () => {
     it('captures selected raw source fields with the former JSON number representation', () => {

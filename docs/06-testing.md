@@ -447,7 +447,7 @@ Subject: `src/modules/AudioEngine/engine/TrackNode.ts` — constructs an audio g
 
 Pass a mock `AudioContext` (see §7.4) via the constructor `deps`. Assert on the node connections and parameter calls — these are the only observable outputs of the class until the audio thread runs.
 
-Assert a parameter call's time only when the claim is timing, and then assert the frame it lands on, never the raw `ctx.currentTime` (`.agents/skills/review-stances/audio-timing-format-laws.md` probes 5 to 7). The clamp case below claims the value, so its time argument is `expect.any(Number)`.
+Assert a parameter call's time only when the claim is timing, and then assert the frame it lands on, never the raw `ctx.currentTime` (see `.agents/skills/test-design/SKILL.md` rule 8). The clamp case below claims the value, so its time argument is `expect.any(Number)`.
 
 ```typescript
 // src/modules/AudioEngine/engine/__tests__/TrackNode.spec.ts
@@ -775,25 +775,29 @@ Rewrite modes are forbidden.
 | Command                                                                      | Purpose                                                                                                                               |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm test:watch`                                                            | Vitest watch mode for active development                                                                                              |
-| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec. PR CI owns the broader unit matrix                                                    |
-| `pnpm test:coverage`                                                         | Full Vitest coverage run; PR CI owns routine repository-wide validation                                                               |
+| `pnpm guard --profile focused -- pnpm test:run <target>`                     | Focused local run; pass the exact changed spec. Nightly owns the full unit matrix                                                     |
+| `pnpm test:coverage`                                                         | Full Vitest coverage run; Nightly owns routine repository-wide coverage validation                                                    |
 | `pnpm guard --profile broad -- pnpm test:e2e <spec>`                         | Focused local run of the exact affected specs; PR CI runs no E2E. Bare command runs the full suite and is for explicit debugging only |
 | `pnpm guard --profile focused -- pnpm cargo:test --package <crate> <filter>` | Run affected Rust tests in debug mode                                                                                                 |
 
 Run only checks affected by the changed files. Keep local verification focused on tests and
-formatting; CI owns lint, TypeScript typechecks, module boundaries, barrel-mock coverage, builds,
-and broad unit and Rust suites. Use PR CI for those results; run a broader check locally only
-for an explicit, targeted debugging need. Run checks sequentially
+formatting; PR CI owns lint, TypeScript typechecks, module boundaries, barrel-mock coverage,
+builds and the hosted Rust suite, and Nightly owns the complete application unit suite and unit
+coverage. Use PR CI for those results and Nightly for unit coverage; run a broader check locally
+only for an explicit, targeted debugging need. Run checks sequentially
 within each lane through `package.json`. Other lanes may validate concurrently only when the guard admits them.
 Wrap compute-heavy agent runs with
 `pnpm guard --profile <focused|broad|extended> [--max-rss-mib <estimate>] [--require-target] -- <command>`.
 Estimate peak RAM from the
-latest observed guard peak or the nearest command; without an estimate the guard applies the
-profile ceiling, raised to the measured budget it records for known heavy scripts, and an RSS
+latest observed guard peak or the nearest command; without an estimate the guard uses the
+measured budget it records for known scripts (with a lower focused budget for a single ordinary
+Vitest spec file), or the profile ceiling otherwise, and an RSS
 kill prints the budget it applied — record a budget above the observed peak in the guard's
 `measuredScriptBudgets`, never in a note. The guard reserves that budget and waits until measured
 free RAM covers active unused headroom, the new command, and the 2 GiB system reserve. It still
-enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Never bypass it.
+enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Admission waits up to
+30 seconds for each continuous validation-lock recovery contention, then fails with the recovery cause.
+Never bypass it.
 
 Each guarded command inherits `TMPDIR`, `TMP`, and `TEMP` before startup, pointing to its own
 private directory under `<root>/.agents/artifacts/sourdaw/guard-storage/`, the artifacts root on the
@@ -825,6 +829,28 @@ still block this outcome. Storage with a live holder stays in place and the guar
 
 The warning names the actual payload path, including under `.claims/` after a reclaim moved it. Later
 guarded starts can reclaim retained storage after its supervisor dies and the census proves it free.
+Each start's automatic recovery has a bounded pass window for its candidates, leaves the rest for
+later starts, and never reclaims a payload it cannot prove free. The direct and claimed-payload
+passes each list and sort their candidate tokens (and the claims pass ensures its root) before
+setting their deadline, so O(entries) enumeration and sort is uninterrupted startup work before the
+pass window. Startup cost is that O(entries) enumeration and sort plus the pass window plus one
+in-flight candidate's proof/rechecks, independently for each pass. It sorts the candidate tokens and
+starts after the token recorded in a durable, advisory, non-UUID cursor file under the storage root,
+wrapping to the first token at the end; each chosen candidate is persisted to the cursor before its
+proof runs, so an interrupted guard keeps the advance. A stored cursor orders work only while its
+destination can still be atomically rewritten. With a persistable cursor, sorted-token order and wrap
+carry attempts through every candidate across starts. A missing, untrusted or unreplaceable cursor —
+including a non-empty directory at the cursor path, or a failed cursor write — falls back to a start
+offset drawn from a random source for that pass, so later starts vary in expectation; without a
+persistable cursor there is no deterministic every-candidate guarantee, for example under a read-only
+root. An empty non-symlink directory at the cursor path is removed only to place the atomic rename;
+symlinks are never followed and no other path content is removed. Where no-follow, nonblocking opens
+are unavailable, cursor inspection is unavailable and the pass uses its random fallback start.
+Cursor state never proves an owner
+free. A candidate in flight may finish its own proof and reclaim rechecks — on the dead-and-reclaimed
+path up to three `sessionState` censuses, each with its own roughly five-second deadline — because
+the window only gates starting the next candidate. Startup is therefore bounded by the enumeration
+and sort plus the pass window plus that candidate's proof/rechecks, independently for each pass.
 The guard never deletes old unowned system-temp caches.
 Before claiming or deleting storage, Unix command/environment census also vetoes removal when a
 process references its original temp path. This protects detached descendants that replace their
@@ -901,7 +927,7 @@ Observed owned identities with another or uncertain UID retain storage. Privileg
 elevated descendants are outside this automatic proof: unrelated other-account processes cannot
 be inspected reliably without additional authority. No file-use match grants signal authority.
 
-Required hosted Linux unit shards prepare a fresh unprivileged account before installing dependencies.
+Hosted Linux unit shards prepare a fresh unprivileged account before installing dependencies.
 A complete process census must show its numeric UID unused. The runner checkout stays unchanged.
 An independent mirror transport preserves its actual checked-out HEAD, complete history and refs
 in a fresh physical `0700` execution root under `/var/tmp`; shared objects and alternates are refused.
@@ -921,7 +947,7 @@ access, and read/execute access to Node and the complete bounded pnpm closure. E
 and unavailable access fail. Runtime admission repeats identity and private storage checks before pnpm; unavailable
 tools or authority fail the job. The account uses its own frozen-install store.
 
-Before each required unit shard starts parallel workers, the admitted helper runs the whole
+Before each nightly unit shard starts parallel workers, the admitted helper runs the whole
 `scripts/__tests__/resourceGuardStorage.spec.ts`, `scripts/__tests__/resourceGuard.spec.ts`, and
 `scripts/__tests__/resourceGuardShowOutput.spec.ts` sequentially through the zero-assertion wrapper,
 with one worker for each command. These real guard callers share conservative complete same-UID
@@ -933,10 +959,13 @@ Each other selected specification runs in exactly one shard.
 
 No hosted Linux route runs those three files as the runner account. That account holds same-UID
 processes the guard cannot fully inspect, so the guard correctly retains the storage it creates
-there and each cleanup case reports a leak. The nightly unit shards therefore use the same
-fresh-account helper route as the required shards. The review tooling script suite excludes the
-three files: guard sources are not review tooling, so a head that changes them takes the broad
-profile and its isolated unit shards.
+there and each cleanup case reports a leak. The nightly unit shards are the only hosted Linux unit
+route and use this fresh-account helper. To exercise the Darwin-only `lsof` and file-use census
+cases directly, `guard-storage-macos` runs the whole `scripts/__tests__/resourceGuardStorage.spec.ts`
+on `macos-latest` with `VITEST_MAX_WORKERS: 1` in pull-request validation when its closure, test
+configuration or workflow definitions change, and unconditionally in Nightly. The review tooling
+script suite excludes the three files: guard sources are not review tooling, so a head that changes
+them takes the broad profile; Nightly then runs its isolated unit shards and `guard-storage-macos`.
 
 Before install or Vitest concurrency, mandatory native verification starts a nondumpable same-UID
 Python consumer with cwd and an open file in owned storage. It requires denied cwd inspection and
@@ -1031,7 +1060,7 @@ Do not:
 
 ## Required pull-request scope and nightly coverage
 
-`Gate` requires scope resolution, validation, and applicable CodeQL execution. The aggregate and
+`Gate` requires scope resolution and validation. The aggregate and
 its assertion step always run, including after cancellation, and reject cancelled or unexpectedly
 skipped dependencies. Every non-draft pull request runs that full path. A draft fails `Gate`
 without running the selected checks, because a skipped required check would pass.
@@ -1043,16 +1072,17 @@ that evidence; reviewers rely on those runs and the latest nightly.
 
 The deterministic selector in `scripts/prValidationScope.ts` reads the complete Git diff between
 immutable base/head revisions, including both rename paths. It publishes `pr-validation-scope`
-with the selected profile, CodeQL and lint plan and the reasons per path. Documentation and known
+with the selected profile and lint plan and the reasons per path. Documentation and known
 review tooling take the narrow profiles: a documentation-only pull request runs the standing static
 and security jobs; explicitly known review tooling also runs script types, lint, the script unit
-suite and review contracts. Application builds, application unit shards and native checks require a
-product or unclassified change. Unknown scripts, build configuration and mixed product changes keep
+suite and review contracts. Application builds and native checks require a product or unclassified
+change; Nightly owns the complete application unit suite. Unknown scripts, build configuration and mixed product changes keep
 broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
 and boundaries. A forced full validation run and the nightly retain their full scope. An AI judgment
 cannot waive deterministic coverage. Missing selected files and malformed plans fail.
-CodeQL runs for JavaScript/TypeScript and relevant workflow or security configuration changes;
-the PR secret scan and dependency review remain in required validation even when CodeQL is skipped.
+Pull requests run no CodeQL analysis and get no per-pull-request introduced-alert comparison: the
+Nightly security-extended CodeQL job is the only CodeQL producer, so its findings are detected after
+merge. The PR secret scan and dependency review remain in required validation.
 
 ### Required PR lint
 
@@ -1073,37 +1103,42 @@ exports. A change can combine qualifying test and product edits.
 Structural edits, unrecognized file paths, lint configuration and ledger changes, and unavailable
 or unrecognized lint plans take the full lint route. Nightly always runs full lint.
 
-### Required PR unit coverage
+### Nightly unit coverage
 
-The isolated PR unit shards run the existing test suite with Istanbul coverage. Istanbul
-instruments production sources selectively so test helpers, dependencies and compiler tooling
-run without coverage instrumentation. The coverage job requires exactly one report from each shard
-for the current run attempt and tested revision, merges them into one production report and
-contributes its result to the required `Gate`. The unit coverage artifact contains the HTML report, exact
-covered/total counts, the uncovered changed file and line list in `gate.json`, and shard
-wall-clock durations.
+The isolated Nightly unit shards run the existing test suite with Istanbul coverage, in the
+measured 8-shard configuration. Istanbul instruments production sources selectively so test
+helpers, dependencies and compiler tooling run without coverage instrumentation. Each shard uploads
+one coverage packet. The `unit-coverage` aggregate job requires exactly one report from each shard
+for the current run attempt and tested revision, merges them into one production report and gates
+web deployment and the nightly failure report on its result. The unit coverage artifact contains
+the HTML report, exact covered/total counts, the uncovered changed file and line list in `gate.json`,
+and shard wall-clock durations. Pull requests run no application unit matrix and no unit coverage
+job; `tooling-unit` remains.
 
-The isolated PR coverage child computes shard assignments from the collected Vitest specs. It
+The isolated coverage child computes shard assignments from the collected Vitest specs. It
 requires exactly one copy of `src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts` and
 reserves its measured cost on the final shard. It places the other measured expensive specs from longest
 to shortest on the lightest shard. The remaining specs start in equal path-hash ranges. Each shard
 keeps the portion of its range that fits its estimated capacity, and the excess fills the other
 shards. Every collected project occurrence keeps its own specification. Vitest still orders the
-selected files for dispatch. Nightly and local runs use Vitest's default sequencer.
+selected files for dispatch. Nightly coverage shards reuse this measured balanced 8-shard sequencer,
+the measured PR 8-shard layout, selected by the shard env `SOURDAW_PR_UNIT_COVERAGE_SHARD`; 22–31
+minutes per shard were observed. Local runs use Vitest's default ordering.
 
-The isolated PR coverage runner checks the copied integration commit against its first parent.
-A clean delta consisting entirely of existing collected unit specs with only eligible test
-callback body edits uses the same body proof as focused lint. The coverage sequencer moves those
-files ahead within their assigned shard, retaining Vitest's order within each group. It enables
-Vitest's native bail in that shard so a test failure stops queued work and returns a failing
-status. The other worker may complete ordinary files while an affected file is running.
-Ambiguous provenance, mixed changes, uncollected targets, and shards without affected specs
-take the normal full dispatch. A passing shard runs every assigned specification once and
-produces its full Istanbul report. Static import edges alone cannot justify dropping green-run
-specs that read files, expand globs, or invoke tools. Narrowing successful runs would require
-proven dependency evidence for those inputs and an independent full coverage check.
+The isolated coverage-shard runner checks the copied tested commit against its first parent.
+On a two-parent integration checkout, a clean delta consisting entirely of existing collected
+unit specs with only eligible test callback body edits uses the same body proof as focused lint.
+The coverage sequencer moves those files ahead within their assigned shard, retaining Vitest's
+order within each group. It enables Vitest's native bail in that shard so a test failure stops
+queued work and returns a failing status. The other worker may complete ordinary files while an
+affected file is running. A normal Nightly single-parent main commit, ambiguous provenance,
+mixed changes, uncollected targets, and shards without affected specs take the normal full
+dispatch. A passing shard runs every assigned specification once and produces its full Istanbul
+report. Static import edges alone cannot justify dropping green-run specs that read files, expand
+globs, or invoke tools. Narrowing successful runs would require proven dependency evidence for
+those inputs and an independent full coverage check.
 
-Refresh `scripts/prUnitTestDurations.ts` from successful full PR coverage runs on the hosted
+Refresh `scripts/prUnitTestDurations.ts` from successful full coverage runs on the hosted
 Linux runners. Use per-file Vitest durations from the parallel coverage invocation in each
 `Run shard` log. Take the median across runs and retain specs present in every source run with
 at least 15 seconds of median test time, rounded to the nearest second. The sequencer also budgets
@@ -1114,13 +1149,15 @@ these estimates and compare any refresh against separate full runs.
 
 Coverage applies to production TypeScript and TSX under `src/`. It excludes declarations, test
 specs and test helpers, the test setup and the app bootstrap entry point. The coverage configuration
-includes files the shards never import. The PR must cover at least 90% of changed executable lines,
-counted once each using Istanbul statement-start line coverage. The diff uses the tested integration
-commit and its first parent, so reported lines match the tested tree even when the base advances.
-A change without executable lines has an explicit zero-line result. If Istanbul omits a file, the
-gate verifies that its tested Git blob has no Istanbul-instrumentable body. It permits an empty
-body, static import and export declarations, and empty undecorated classes without a base class.
-A missing executable file or shard fails the check.
+includes files the shards never import. The tested revision must cover at least 90% of changed executable
+lines, counted once each using Istanbul statement-start line coverage. In main-commit mode the
+aggregate requires the checkout to equal `GITHUB_SHA`, derives the base from the tested commit's
+first parent and records the tested revision as `head`; it reads no base or head environment. The
+diff uses the tested commit and its first parent, so reported lines match the tested tree even when
+the base advances. A change without executable lines has an explicit zero-line result. If Istanbul
+omits a file, the gate verifies that its tested Git blob has no Istanbul-instrumentable body. It
+permits an empty body, static import and export declarations, and empty undecorated classes without
+a base class. A missing executable file or shard fails the check.
 
 The overall floors for lines, statements, branches and functions live in
 `scripts/unitCoverageFloors.json`. They are measured from the merged report, in hundredths of
@@ -1130,9 +1167,13 @@ suite's measured baseline. To raise them, review `measured-floors.json` in the u
 artifact and commit the desired increases. A successful change must meet the proposed floors
 as well as the changed-line minimum.
 
-The nightly owns the full E2E matrix, Browser AI hardware admission, platform and desktop proofs,
-full-history secret scan and security analysis. Production deployment remains downstream of that
-full successful train. Scoped PR coverage supplements rather than replaces this full-load gate.
+The nightly owns the full E2E matrix, Browser AI hardware admission, platform and desktop proofs
+including the macOS native addon parity proof, full-history secret scan and security analysis. The
+`native-parity` job builds the addon, requires the artifact the parity specs probe for, and runs the
+addon parity specs; pull-request validation does not carry it. Production deployment waits on its
+web-artifact legs. The nightly failure report observes every nightly leg, including `native-parity`,
+without that proof blocking deploy. The Nightly unit-coverage aggregate is required by `deploy-web`
+and `nightly-report`; a failure or skip blocks both.
 
 The native render-invariance suite is nightly-only. Its cases live in
 `crates/sourdaw-native/src/commands/graph/tests/render_invariance.rs`, are `#[ignore]`d and are
@@ -1149,12 +1190,34 @@ join it once they land on their own frame.
 The export conformance suites
 (`src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance.*.spec.ts`) are
 nightly-only. They sit behind `describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')` and
-load their product imports dynamically inside that gate, so PR CI collects and skips them. The
-nightly `static` job runs them in its `Export conformance` step. Run them locally with:
+load their product imports dynamically inside that gate, so Nightly's unit shards collect and skip
+them. The nightly `static` job runs them in its `Export conformance` step. Run them locally with:
 
 ```sh
 SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
 ```
 
-They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
-normalisation on the written file, and headers, channel layout and length.
+They prove dither, sample-rate conversion, Vorbis and MP3 alignment, exact length and gapless
+loops, loudness normalisation on the written file, and headers, channel layout and length.
+
+### Nightly parity with PR validation
+
+Nightly carries the non-diff-specific proofs that pull-request validation also runs, with the
+same commands: the complete `native-linux` and `native-windows-crate` jobs, `guard-storage-macos`,
+the macOS native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
+Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts`. A scheduled checkout's
+`origin/main` equals `HEAD`, so an `origin/main` merge base would compare `HEAD` with itself.
+Nightly static's `Resolve the Nightly size baseline base` step keeps the `origin/main` merge base
+whenever it is a real base, so a workflow dispatch of a branch compares the whole dispatch diff
+against `origin/main`; only when that merge base equals `HEAD` does it fall back to the
+immediately prior main revision (the first parent, `HEAD^1`). It verifies the chosen base is a
+strict ancestor of `HEAD` and passes it as `SOURDAW_SIZE_BASELINE_BASE`. The size-baseline,
+quality-budget and native-exception comparisons all use that explicit base. Pull-request
+validation keeps the default per-PR `origin/main` merge-base comparison. The two new native legs and `guard-storage-macos` join `nightly-report` needs but never
+`deploy-web` needs, because they validate the desktop shell and guard tooling rather than the web
+artifact.
+
+The pull-request-only checks stay PR-only because they judge the pull request's base, head or
+payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), native transport mutation
+sensitivity, and the PR scope/decide/validation-gate path. Moving them to Nightly would judge
+the wrong revision or payload.

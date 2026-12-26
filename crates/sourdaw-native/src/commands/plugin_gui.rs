@@ -28,9 +28,11 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, MutexGuard, PoisonError, TryLockError};
 
-use super::plugins::lock_plugin_lifecycle;
+use super::plugins::{lock_plugin_lifecycle, try_lock_plugin_lifecycle, PluginLifecycleLease};
 use crate::events::{EventSink, EventSinkExt};
-use crate::host::dormant_attach_wake::{DormantRuntimeRelease, RuntimeClone};
+use crate::host::dormant_attach_wake::{
+    note_hold_released, AttachHold, DormantRuntimeRelease, RuntimeClone,
+};
 use crate::host::native_bridge::{PluginControlError, PluginControlRefusal, SharedHostedPlugin};
 use crate::host::plugin_editor_asks::editor_window_host;
 use crate::host::plugin_window::{
@@ -135,6 +137,12 @@ pub(crate) enum PluginGuiError {
     UiThread(UiThreadError),
     /// The window host could not create or expose the editor's window.
     Window(PluginWindowError),
+    /// Another lifecycle operation held the instance's lease while closing all
+    /// editors, so the editor could not be reached.
+    LifecycleHeld,
+    /// The command-owned store was held while closing all editors on the UI
+    /// thread, so the editor could not be reached.
+    CommandStoreBusy,
 }
 
 impl From<PluginControlRefusal> for PluginGuiError {
@@ -198,6 +206,12 @@ impl fmt::Display for PluginGuiError {
             Self::EngineUiCall(error) => write!(f, "{error}"),
             Self::UiThread(error) => write!(f, "{error}"),
             Self::Window(error) => write!(f, "{error}"),
+            Self::LifecycleHeld => f.write_str(
+                "Plugin instance is busy in a lifecycle transition; its editor was not closed",
+            ),
+            Self::CommandStoreBusy => {
+                f.write_str("Command-owned plugin store is busy; editor was not closed")
+            }
         }
     }
 }
@@ -222,6 +236,8 @@ struct OpenedEditor {
     /// Whether the user may drag this window's edges. Unknowable before the
     /// open: both formats answer it through a view that does not exist yet.
     can_resize: bool,
+    /// Optional aspect ratio (`width / height`) to preserve while resizing.
+    aspect_ratio: Option<f64>,
 }
 
 /// How long an editor call waits on the RT seam once it holds the control gate,
@@ -567,6 +583,7 @@ async fn open_editor_in_new_window(
     let OpenedEditor {
         size: (width, height),
         can_resize,
+        aspect_ratio,
     } = match gui_size_result {
         Ok(opened) => opened,
         Err(error) => {
@@ -593,6 +610,7 @@ async fn open_editor_in_new_window(
                 // Before the window is shown, so a fixed-size editor never
                 // appears with edges the user can drag and the plugin refuses.
                 plugin_window.set_resizable(can_resize);
+                plugin_window.set_aspect_ratio(aspect_ratio);
                 plugin_window.set_size(width, height);
                 plugin_window.show_and_focus();
             },
@@ -673,6 +691,7 @@ fn open_editor_reporting_resizability(
     Ok(OpenedEditor {
         size,
         can_resize: plugin.editor_can_resize(),
+        aspect_ratio: plugin.editor_aspect_ratio(),
     })
 }
 
@@ -1088,15 +1107,16 @@ async fn close_editor_and_window(
     Ok(())
 }
 
-/// Record one engine-owned instance's close attempt into the closed/failed
-/// report.
+/// Record one plugin instance's close attempt into the closed/failed report.
 ///
 /// A close of *all* editors is a convergence operation across independent
 /// instances: one that is mid-unload, or that holds its control lock past the
 /// 2 s timeout, says nothing about the others. Propagating its error abandoned
 /// every remaining instance AND the window destruction that follows, so a
 /// single slow plugin left native windows on screen with no owner and no way to
-/// close them. Each outcome is recorded and the pass continues.
+/// close them. Each outcome is recorded and the pass continues; reached
+/// instances have their windows destroyed, while unreached instances keep their
+/// window record and native window.
 fn record_plugin_gui_close_outcome(
     report: &mut PluginGuiCloseReport,
     instance_id: &str,
@@ -1116,13 +1136,20 @@ fn record_plugin_gui_close_outcome(
 ///
 /// The report speaks only about editors: an instance with no recorded editor
 /// window has nothing to close and appears in neither list. Returns the
-/// instances whose editors closed and, per failing instance, the reason. Native
-/// windows are destroyed either way.
+/// instances whose editors closed and, per failing instance, the reason. On a
+/// worker, an instance missing from both stores waits up to
+/// [`ATTACH_TRANSIT_WAIT`] for an attach's lifecycle lease before deciding it
+/// is absent. Native windows are destroyed for reached instances (including
+/// ones whose plugin refused `close_gui`) and for genuinely absent orphan
+/// records; an unreached instance keeps its recorded window and is named in
+/// `errors`.
 pub async fn close_all_plugin_guis(
     windows_host: &dyn PluginWindowHost,
     state: &AppState,
 ) -> Result<PluginGuiCloseReport, String> {
-    close_every_plugin_gui(Some(windows_host), state).map_err(|error| error.to_string())
+    close_every_plugin_gui_async(Some(windows_host), state)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// Take the command-owned instances, without parking the shell's UI thread on a
@@ -1154,9 +1181,34 @@ fn claim_command_owned_instances<'stores>(
     }
 }
 
-/// Close one command-owned editor, without parking the shell's UI thread on the
-/// instance's control gate, for the reason [`close_engine_owned_editor`] gives.
-fn close_command_owned_editor(
+/// A lease acquired via `try_lock_plugin_lifecycle` (which sets
+/// `wakes_reattach: false` for the attach pass itself) wrapped so dropping it
+/// releases the guard and then notifies the dormant re-attach wake.
+struct WakingLifecycleLease(Option<PluginLifecycleLease>);
+
+impl WakingLifecycleLease {
+    fn new(lease: PluginLifecycleLease) -> Self {
+        Self(Some(lease))
+    }
+}
+
+impl Drop for WakingLifecycleLease {
+    fn drop(&mut self) {
+        drop(self.0.take());
+        note_hold_released(AttachHold::LifecycleLease);
+    }
+}
+
+/// Close one plugin runtime's editor, without parking the shell's UI thread on
+/// the instance's control gate.
+///
+/// The gate's wait is far longer than the editor hop's, which is the whole
+/// ordering that keeps a quit survivable: a worker holding this gate may be
+/// waiting for the UI thread, so the UI thread claiming it would close the
+/// cycle. It refuses instead, and the refusal is reported rather than swallowed
+/// — an editor that did not get its `gui.destroy` is exactly what the exit
+/// report exists to name.
+fn close_runtime_editor(
     runtime: &SharedHostedPlugin,
     editor_thread: &dyn PluginWindowHost,
 ) -> Result<(), PluginGuiError> {
@@ -1172,112 +1224,259 @@ fn close_command_owned_editor(
         .map_err(PluginGuiError::from)
 }
 
-/// Close one engine-owned editor, without parking the shell's UI thread on the
-/// instance's control gate.
-///
-/// The gate's wait is far longer than the editor hop's, which is the whole
-/// ordering that keeps a quit survivable: a worker holding this gate may be
-/// waiting for the UI thread, so the UI thread claiming it would close the
-/// cycle. It refuses instead, and the refusal is reported rather than swallowed
-/// — an editor that did not get its `gui.destroy` is exactly what the exit
-/// report exists to name.
-fn close_engine_owned_editor(
-    instance_id: &str,
-    editor_thread: &dyn PluginWindowHost,
-    state: &AppState,
-) -> Result<(), PluginGuiError> {
-    let close = |plugin: &mut HostedRuntime| plugin.close_gui();
-
-    if editor_thread.is_ui_thread() {
-        return state
-            .try_with_engine_plugin_on_ui_thread(instance_id, editor_thread, close)
-            .map_err(PluginGuiError::from);
-    }
-    state
-        .with_engine_plugin_on_ui_thread(instance_id, editor_thread, close)
-        .map_err(PluginGuiError::from)
+struct CloseAllPass {
+    recorded_windows: HashMap<String, String>,
+    unreached: std::collections::BTreeSet<String>,
+    command_owned_busy: bool,
+    command_store_kept_window: bool,
+    keep_windows: std::collections::HashSet<String>,
+    report: PluginGuiCloseReport,
 }
 
-/// The window host is optional because the exit path may run after the shell's
-/// windows are already gone: the CLAP `gui.destroy` still has to happen, and a
-/// missing window server is not a reason to skip it.
-///
-/// Runs on the shell's UI thread at exit and on a worker when the webview asks,
-/// and the difference matters: on the UI thread nothing here may wait for a lock
-/// a worker holds, because that worker may be waiting for this thread to run its
-/// editor call.
-pub(crate) fn close_every_plugin_gui(
-    windows_host: Option<&dyn PluginWindowHost>,
-    state: &AppState,
-) -> Result<PluginGuiCloseReport, PluginGuiError> {
-    let mut report = PluginGuiCloseReport::default();
-    // An exit that has already lost its windows has also lost the shell thread
-    // they lived on, and `NoWindowHost` says so: the editor calls run here,
-    // which is the only thread left to run them on.
-    let editor_thread = windows_host.unwrap_or(&NoWindowHost);
+enum NonBlockingLookup {
+    Found(RuntimeClone),
+    CommandStoreBusy,
+    NotFound,
+}
 
+enum UnreachedOutcome {
+    Found(RuntimeClone),
+    Absent,
+    KeepWindowAlreadyReported,
+    Unreachable(PluginGuiError),
+}
+
+fn begin_close_every_plugin_gui(
+    editor_thread: &dyn PluginWindowHost,
+    state: &AppState,
+) -> Result<CloseAllPass, PluginGuiError> {
     // Membership in `plugin_windows` is what "has an editor" means. Reporting an
     // instance with no editor as closed, or as failing to close, describes work
     // that was never owed — and on the exit path that noise is the only signal a
     // real failure has.
-    let instances_with_editors: std::collections::HashSet<String> = {
+    let recorded_windows: HashMap<String, String> = {
         let windows = state
             .plugin_windows
             .lock()
             .map_err(PluginGuiError::lock("plugin_windows"))?;
-        windows.instance_ids().map(str::to_string).collect()
+        windows
+            .instance_ids()
+            .filter_map(|instance_id| {
+                windows
+                    .get(instance_id)
+                    .map(|label| (instance_id.to_string(), label.clone()))
+            })
+            .collect()
     };
+    let mut unreached: std::collections::BTreeSet<String> =
+        recorded_windows.keys().cloned().collect();
+    let mut command_owned_busy = false;
+    let mut report = PluginGuiCloseReport::default();
 
-    // Close all CLAP GUIs. The command-owned runtimes are cloned out and the
-    // store released before any editor call, so a dormant instance that never
-    // returns holds only its own gate.
+    // Close all command-owned GUIs. The runtimes are cloned out and the store
+    // released before any editor call, so a dormant instance that never returns
+    // holds only its own gate.
     match claim_command_owned_instances(state, editor_thread)? {
         Some(plugins) => {
             let command_owned: Vec<(String, Arc<SharedHostedPlugin>)> = plugins
                 .iter()
-                .filter(|(instance_id, _)| instances_with_editors.contains(*instance_id))
+                .filter(|(instance_id, _)| unreached.contains(*instance_id))
                 .map(|(instance_id, instance)| (instance_id.clone(), Arc::clone(&instance.plugin)))
                 .collect();
             drop(plugins);
+            for (instance_id, _) in &command_owned {
+                unreached.remove(instance_id);
+            }
             // Bound after the clones, so it drops after the loop has let each
             // of them go: the attach those clones refused is woken by it.
             let _dormant_release =
                 DormantRuntimeRelease::watching(command_owned.iter().map(|(_, runtime)| runtime));
             for (instance_id, runtime) in command_owned {
-                let close_result = close_command_owned_editor(&runtime, editor_thread);
+                let close_result = close_runtime_editor(&runtime, editor_thread);
                 record_plugin_gui_close_outcome(&mut report, &instance_id, close_result);
             }
         }
-        None => report.errors.push(
-            "Command-owned plugin instances were busy; their editors were not closed".to_string(),
-        ),
+        None => {
+            command_owned_busy = true;
+        }
     }
 
-    let engine_instance_ids: Vec<String> = {
+    let engine_owned: Vec<(String, Arc<SharedHostedPlugin>)> = {
         let engine_plugins = state
             .engine_plugins
             .lock()
             .map_err(PluginGuiError::lock("engine_plugins"))?;
         engine_plugins
-            .keys()
-            .filter(|instance_id| instances_with_editors.contains(*instance_id))
-            .cloned()
+            .iter()
+            .filter(|(instance_id, _)| unreached.contains(*instance_id))
+            .map(|(instance_id, instance)| (instance_id.clone(), Arc::clone(&instance.runtime)))
             .collect()
     };
-
-    for instance_id in engine_instance_ids {
-        let close_result = close_engine_owned_editor(&instance_id, editor_thread, state);
+    for (instance_id, _) in &engine_owned {
+        unreached.remove(instance_id);
+    }
+    for (instance_id, runtime) in engine_owned {
+        let close_result = close_runtime_editor(&runtime, editor_thread);
         record_plugin_gui_close_outcome(&mut report, &instance_id, close_result);
     }
 
-    // Destroy all native windows. Unconditional: a window whose plugin refused
-    // to close its editor is exactly the window that must not be left behind.
+    Ok(CloseAllPass {
+        recorded_windows,
+        unreached,
+        command_owned_busy,
+        command_store_kept_window: false,
+        keep_windows: std::collections::HashSet::new(),
+        report,
+    })
+}
+
+fn lookup_runtime_non_blocking(
+    instance_id: &str,
+    state: &AppState,
+    editor_thread: &dyn PluginWindowHost,
+) -> Result<NonBlockingLookup, PluginGuiError> {
+    let command_store_busy = match claim_command_owned_instances(state, editor_thread)? {
+        Some(plugins) => {
+            if let Some(instance) = plugins.get(instance_id) {
+                return Ok(NonBlockingLookup::Found(RuntimeClone::dormant(
+                    &instance.plugin,
+                )));
+            }
+            false
+        }
+        None => true,
+    };
+
+    let engine_plugins = state
+        .engine_plugins
+        .lock()
+        .map_err(PluginGuiError::lock("engine_plugins"))?;
+    if let Some(instance) = engine_plugins.get(instance_id) {
+        return Ok(NonBlockingLookup::Found(RuntimeClone::engine_owned(
+            &instance.runtime,
+        )));
+    }
+
+    if command_store_busy {
+        Ok(NonBlockingLookup::CommandStoreBusy)
+    } else {
+        Ok(NonBlockingLookup::NotFound)
+    }
+}
+
+fn resolve_unreached_without_waiting(
+    instance_id: &str,
+    state: &AppState,
+    editor_thread: &dyn PluginWindowHost,
+    command_owned_busy: bool,
+) -> Result<UnreachedOutcome, PluginGuiError> {
+    let lease = try_lock_plugin_lifecycle(instance_id).map(WakingLifecycleLease::new);
+    let lease_was_acquired = lease.is_some();
+    let lookup = lookup_runtime_non_blocking(instance_id, state, editor_thread)?;
+    drop(lease);
+
+    Ok(match lookup {
+        NonBlockingLookup::Found(runtime) => UnreachedOutcome::Found(runtime),
+        NonBlockingLookup::CommandStoreBusy if !lease_was_acquired => {
+            UnreachedOutcome::Unreachable(PluginGuiError::LifecycleHeld)
+        }
+        NonBlockingLookup::CommandStoreBusy if command_owned_busy => {
+            UnreachedOutcome::KeepWindowAlreadyReported
+        }
+        NonBlockingLookup::CommandStoreBusy => {
+            UnreachedOutcome::Unreachable(PluginGuiError::CommandStoreBusy)
+        }
+        NonBlockingLookup::NotFound if lease_was_acquired => UnreachedOutcome::Absent,
+        NonBlockingLookup::NotFound => UnreachedOutcome::Unreachable(PluginGuiError::LifecycleHeld),
+    })
+}
+
+async fn resolve_unreached_after_attach_transit(
+    instance_id: &str,
+    state: &AppState,
+) -> Result<UnreachedOutcome, PluginGuiError> {
+    if let Some(runtime) = owning_runtime(state, instance_id)? {
+        return Ok(UnreachedOutcome::Found(runtime));
+    }
+
+    let lease = tokio::time::timeout(ATTACH_TRANSIT_WAIT, lock_plugin_lifecycle(instance_id))
+        .await
+        .ok();
+    let runtime = owning_runtime(state, instance_id)?;
+    let lease_was_acquired = lease.is_some();
+    drop(lease);
+
+    Ok(match runtime {
+        Some(runtime) => UnreachedOutcome::Found(runtime),
+        None if lease_was_acquired => UnreachedOutcome::Absent,
+        None => UnreachedOutcome::Unreachable(PluginGuiError::LifecycleHeld),
+    })
+}
+
+fn apply_unreached_outcome(
+    pass: &mut CloseAllPass,
+    instance_id: String,
+    outcome: UnreachedOutcome,
+    editor_thread: &dyn PluginWindowHost,
+    state: &AppState,
+) -> Result<(), PluginGuiError> {
+    match outcome {
+        UnreachedOutcome::Found(runtime) => {
+            let expected_label = pass.recorded_windows.get(&instance_id).map(String::as_str);
+            let still_matches = state
+                .plugin_windows
+                .lock()
+                .map_err(PluginGuiError::lock("plugin_windows"))?
+                .get(&instance_id)
+                .map(String::as_str)
+                == expected_label;
+            if !still_matches {
+                return Ok(());
+            }
+            let close_result = close_runtime_editor(&runtime, editor_thread);
+            record_plugin_gui_close_outcome(&mut pass.report, &instance_id, close_result);
+        }
+        UnreachedOutcome::Absent => {}
+        UnreachedOutcome::KeepWindowAlreadyReported => {
+            pass.command_store_kept_window = true;
+            pass.keep_windows.insert(instance_id);
+        }
+        UnreachedOutcome::Unreachable(error) => {
+            pass.keep_windows.insert(instance_id.clone());
+            record_plugin_gui_close_outcome(&mut pass.report, &instance_id, Err(error));
+        }
+    }
+
+    Ok(())
+}
+
+/// Remove recorded windows for every instance except those that could not be
+/// reached, then destroy them outside the `plugin_windows` lock.
+///
+/// Reached instances whose plugins refused `close_gui` and genuinely absent
+/// orphan records are removed only when the record still carries the label this
+/// pass snapshotted; an unreached instance keeps its record and window so a
+/// later pass can still find and close it.
+fn finish_close_every_plugin_gui(
+    mut pass: CloseAllPass,
+    windows_host: Option<&dyn PluginWindowHost>,
+    state: &AppState,
+) -> Result<PluginGuiCloseReport, PluginGuiError> {
     let labels: Vec<String> = {
         let mut windows = state
             .plugin_windows
             .lock()
             .map_err(PluginGuiError::lock("plugin_windows"))?;
-        windows.take_labels()
+        let mut labels = Vec::new();
+        for (instance_id, label) in &pass.recorded_windows {
+            if pass.keep_windows.contains(instance_id) {
+                continue;
+            }
+            if remove_recorded_editor_window(&mut windows, instance_id, label) {
+                labels.push(label.clone());
+            }
+        }
+        labels
     };
 
     for label in labels {
@@ -1286,7 +1485,63 @@ pub(crate) fn close_every_plugin_gui(
         }
     }
 
-    Ok(report)
+    if pass.command_store_kept_window {
+        pass.report.errors.push(
+            "Command-owned plugin instances were busy; their editors were not closed".to_string(),
+        );
+    }
+
+    Ok(pass.report)
+}
+
+async fn close_every_plugin_gui_async(
+    windows_host: Option<&dyn PluginWindowHost>,
+    state: &AppState,
+) -> Result<PluginGuiCloseReport, PluginGuiError> {
+    let editor_thread = windows_host.unwrap_or(&NoWindowHost);
+    if editor_thread.is_ui_thread() {
+        return close_every_plugin_gui(windows_host, state);
+    }
+
+    let mut pass = begin_close_every_plugin_gui(editor_thread, state)?;
+    let unreached = std::mem::take(&mut pass.unreached);
+    for instance_id in unreached {
+        let outcome = resolve_unreached_after_attach_transit(&instance_id, state).await?;
+        apply_unreached_outcome(&mut pass, instance_id, outcome, editor_thread, state)?;
+    }
+    finish_close_every_plugin_gui(pass, windows_host, state)
+}
+
+/// The window host is optional because the exit path may run after the shell's
+/// windows are already gone: the CLAP `gui.destroy` still has to happen, and a
+/// missing window server is not a reason to skip it.
+///
+/// Runs on the shell's UI thread at exit and on a worker when the webview asks
+/// (through [`close_all_plugin_guis`]), and the difference matters: on the UI
+/// thread nothing here may wait for a lock or lifecycle lease a worker holds,
+/// because that worker may be waiting for this thread to run its editor call.
+/// An instance that could not be reached keeps its window record and native
+/// window and is named in `errors`.
+pub(crate) fn close_every_plugin_gui(
+    windows_host: Option<&dyn PluginWindowHost>,
+    state: &AppState,
+) -> Result<PluginGuiCloseReport, PluginGuiError> {
+    // An exit that has already lost its windows has also lost the shell thread
+    // they lived on, and `NoWindowHost` says so: the editor calls run here,
+    // which is the only thread left to run them on.
+    let editor_thread = windows_host.unwrap_or(&NoWindowHost);
+    let mut pass = begin_close_every_plugin_gui(editor_thread, state)?;
+    let unreached = std::mem::take(&mut pass.unreached);
+    for instance_id in unreached {
+        let outcome = resolve_unreached_without_waiting(
+            &instance_id,
+            state,
+            editor_thread,
+            pass.command_owned_busy,
+        )?;
+        apply_unreached_outcome(&mut pass, instance_id, outcome, editor_thread, state)?;
+    }
+    finish_close_every_plugin_gui(pass, windows_host, state)
 }
 
 /// Hide all plugin GUI windows (called when DAW is minimized).
@@ -1620,6 +1875,11 @@ mod tests {
                 Some(editor_resizable),
                 "the window must be told the plugin's own answer"
             );
+            assert_eq!(
+                windows.editor_aspect_ratio(),
+                Some(None),
+                "the window must be told the plugin's aspect ratio answer on open"
+            );
         }
     }
 
@@ -1643,11 +1903,12 @@ mod tests {
     /// for every plugin.
     #[test]
     fn an_opened_editor_reports_the_plugins_own_resize_answer() {
-        for can_resize in [true, false] {
+        for (can_resize, aspect_ratio) in [(true, Some(16.0 / 9.0)), (true, None), (false, None)] {
             let mut plugin = RecordingPlugin {
                 opens: Some((640, 480)),
                 calls: Vec::new(),
                 can_resize,
+                aspect_ratio,
                 editor_window: None,
             };
 
@@ -1665,6 +1926,10 @@ mod tests {
             assert_eq!(
                 opened.can_resize, can_resize,
                 "the opened editor must report the plugin's own answer"
+            );
+            assert_eq!(
+                opened.aspect_ratio, aspect_ratio,
+                "the opened editor must report the plugin's own aspect ratio"
             );
         }
     }
@@ -1699,6 +1964,7 @@ mod tests {
             opens: Some((640, 480)),
             calls: Vec::new(),
             can_resize: false,
+            aspect_ratio: None,
             editor_window: None,
         };
 
@@ -2642,6 +2908,10 @@ mod tests {
             self.inner.set_resizable(resizable);
         }
 
+        fn set_aspect_ratio(&self, aspect_ratio: Option<f64>) {
+            self.inner.set_aspect_ratio(aspect_ratio);
+        }
+
         fn show_and_focus(&self) {
             self.inner.show_and_focus();
         }
@@ -3415,6 +3685,7 @@ mod tests {
         /// What this plugin answers when asked whether its editor accepts a
         /// host-chosen size.
         can_resize: bool,
+        aspect_ratio: Option<f64>,
         /// The window the open handed it, where its later asks are answered.
         editor_window: Option<SharedEditorWindow>,
     }
@@ -3426,6 +3697,10 @@ mod tests {
 
         fn editor_can_resize(&self) -> bool {
             self.can_resize
+        }
+
+        fn editor_aspect_ratio(&self) -> Option<f64> {
+            self.aspect_ratio
         }
 
         fn process(&mut self, _: &[&[f32]], _: &mut [&mut [f32]], _: usize) {}
@@ -3472,6 +3747,7 @@ mod tests {
             opens: None,
             calls: Vec::new(),
             can_resize: false,
+            aspect_ratio: None,
             editor_window: None,
         };
 
@@ -3493,6 +3769,7 @@ mod tests {
             opens: Some((640, 480)),
             calls: Vec::new(),
             can_resize: false,
+            aspect_ratio: None,
             editor_window: None,
         };
 
@@ -3826,5 +4103,763 @@ mod tests {
 
         assert_only_the_held_instance_was_held(map_was_free, other_answer);
         assert_eq!(opened, Ok(true));
+    }
+
+    #[derive(Default)]
+    struct DestroyTrackingUiHost {
+        destroyed: Mutex<Vec<String>>,
+    }
+
+    impl DestroyTrackingUiHost {
+        fn destroyed_labels(&self) -> Vec<String> {
+            self.destroyed.lock().expect("destroyed labels").clone()
+        }
+    }
+
+    impl UiThread for DestroyTrackingUiHost {}
+
+    impl PluginWindowHost for DestroyTrackingUiHost {
+        fn window_exists(&self, _label: &str) -> bool {
+            false
+        }
+
+        fn create_editor_window(
+            &self,
+            _label: &str,
+            _title: &str,
+            _instance_id: &str,
+        ) -> Result<Box<dyn PluginEditorWindow>, PluginWindowError> {
+            Err(PluginWindowError::NoWindowServer)
+        }
+
+        fn destroy_window(&self, label: &str) {
+            self.destroyed
+                .lock()
+                .expect("destroyed labels")
+                .push(label.to_string());
+        }
+
+        fn hide_window(&self, _label: &str) {}
+
+        fn show_window(&self, _label: &str) {}
+    }
+
+    #[test]
+    fn close_all_waits_out_an_attach_in_transit_closes_its_gui_and_allows_reopen() {
+        let state = AppState::default();
+        let wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("In Transit Fixture", vec![], true);
+        let gui_threads = wrapper
+            .engine_owned_command_fixture_gui_threads()
+            .expect("the command fixture records its editor lifecycle threads");
+        state.plugins.lock().expect("plugins lock").insert(
+            "in-transit-close-all".to_string(),
+            PluginInstanceData::dormant_fixture(wrapper.into()),
+        );
+        let windows = DedicatedUiWindowHost::start();
+        crate::block_on_test(open_plugin_gui(
+            "in-transit-close-all".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("the dormant editor should open");
+        let first_label = state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .get("in-transit-close-all")
+            .cloned()
+            .expect("the open must record a window label");
+
+        let attach_lease = super::super::plugins::try_lock_plugin_lifecycle("in-transit-close-all")
+            .expect("nothing else holds the lifecycle lease");
+        let dormant = state
+            .plugins
+            .lock()
+            .expect("plugins lock")
+            .remove("in-transit-close-all")
+            .expect("the dormant fixture should exist");
+        let in_transit = EnginePluginInstanceData {
+            engine_plugin_id: 42,
+            runtime: dormant.plugin,
+            name: "In Transit Fixture".to_string(),
+            parameters: Vec::new(),
+            has_gui: true,
+            chain_kind: DeviceKind::Effect,
+            parameter_events: None,
+            load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+        };
+        let gate = super::super::plugins::plugin_lifecycle_gate("in-transit-close-all");
+        let idle_holders = Arc::strong_count(&gate);
+
+        let report = std::thread::scope(|scope| {
+            let closing =
+                scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while Arc::strong_count(&gate) < idle_holders + 2 {
+                assert!(
+                    !closing.is_finished(),
+                    "close_all_plugin_guis finished inside the attach move instead of waiting for it"
+                );
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "close_all_plugin_guis never reached the lifecycle lease"
+                );
+                std::thread::yield_now();
+            }
+
+            state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock")
+                .insert("in-transit-close-all".to_string(), in_transit);
+            drop(attach_lease);
+            closing
+                .join()
+                .expect("the close-all thread should not panic")
+                .expect("close_all_plugin_guis should succeed once the attach completes")
+        });
+
+        assert_eq!(report.closed_instance_ids, ["in-transit-close-all"]);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(
+            recorded_threads(&gui_threads),
+            [windows.thread_id, windows.thread_id],
+            "the editor close must reach the plugin on the shell's thread"
+        );
+        assert!(state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .is_empty());
+        assert!(!windows.window_exists(&first_label));
+
+        let reopened = crate::block_on_test(open_plugin_gui(
+            "in-transit-close-all".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("reopening after close_all must succeed");
+        assert!(reopened.is_open);
+        assert_eq!(recorded_threads(&gui_threads).len(), 3);
+    }
+
+    #[test]
+    fn close_all_on_ui_thread_does_not_wait_on_held_lease_names_instance_and_keeps_window() {
+        let state = Arc::new(AppState::default());
+        insert_engine_owned_fixture(&state, "healthy-ui-instance", true);
+        {
+            let mut windows = state.plugin_windows.lock().expect("plugin_windows lock");
+            windows.insert(
+                "healthy-ui-instance".to_string(),
+                "plugin-healthy:1".to_string(),
+            );
+            windows.insert(
+                "in-transit-instance".to_string(),
+                "plugin-in-transit:2".to_string(),
+            );
+        }
+        let attach_lease = super::super::plugins::try_lock_plugin_lifecycle("in-transit-instance")
+            .expect("nothing else holds the lifecycle lease");
+        let host = Arc::new(DestroyTrackingUiHost::default());
+
+        let (answer, answered) = std::sync::mpsc::channel();
+        let worker = {
+            let state = Arc::clone(&state);
+            let host = Arc::clone(&host);
+            std::thread::spawn(move || {
+                let _ = answer.send(close_every_plugin_gui(Some(host.as_ref()), &state));
+            })
+        };
+        let report = answered
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("close_every_plugin_gui on the UI thread must not wait on a held lease")
+            .expect("close_every_plugin_gui should succeed");
+
+        assert_eq!(report.closed_instance_ids, ["healthy-ui-instance"]);
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert!(
+            report.errors[0].starts_with("in-transit-instance: "),
+            "the error must name the unreached instance, got: {:?}",
+            report.errors
+        );
+        assert_eq!(host.destroyed_labels(), ["plugin-healthy:1"]);
+        {
+            let windows = state.plugin_windows.lock().expect("plugin_windows lock");
+            assert_eq!(
+                windows.get("in-transit-instance").map(String::as_str),
+                Some("plugin-in-transit:2"),
+                "the unreached instance's window record must be kept"
+            );
+            assert!(windows.get("healthy-ui-instance").is_none());
+        }
+
+        drop(attach_lease);
+        worker
+            .join()
+            .expect("the close-every worker should not panic");
+    }
+
+    #[test]
+    fn close_all_on_worker_keeps_window_and_names_instance_when_lease_held_past_transit_wait() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "healthy-worker", true);
+        insert_engine_owned_fixture(&state, "stuck-in-transit", true);
+        let windows = DedicatedUiWindowHost::start();
+        crate::block_on_test(open_plugin_gui(
+            "healthy-worker".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("healthy editor should open");
+        crate::block_on_test(open_plugin_gui(
+            "stuck-in-transit".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("stuck editor should open");
+        let (healthy_label, stuck_label) = {
+            let records = state.plugin_windows.lock().expect("plugin_windows lock");
+            (
+                records
+                    .get("healthy-worker")
+                    .cloned()
+                    .expect("healthy label recorded"),
+                records
+                    .get("stuck-in-transit")
+                    .cloned()
+                    .expect("stuck label recorded"),
+            )
+        };
+
+        let stuck_lease = super::super::plugins::try_lock_plugin_lifecycle("stuck-in-transit")
+            .expect("nothing else holds the lifecycle lease");
+        let in_transit = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .remove("stuck-in-transit")
+            .expect("stuck fixture should be engine-owned");
+
+        let (waited, report) = std::thread::scope(|scope| {
+            let started = std::time::Instant::now();
+            let closing =
+                scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+            let report = closing
+                .join()
+                .expect("the close-all thread should not panic")
+                .expect("close_all_plugin_guis should return a report");
+            let waited = started.elapsed();
+            (waited, report)
+        });
+
+        assert!(
+            waited >= ATTACH_TRANSIT_WAIT,
+            "close_all_plugin_guis must wait out ATTACH_TRANSIT_WAIT before giving up: {waited:?}"
+        );
+        assert_eq!(report.closed_instance_ids, ["healthy-worker"]);
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert!(
+            report.errors[0].starts_with("stuck-in-transit: "),
+            "the error must name the unreached instance, got: {:?}",
+            report.errors
+        );
+        {
+            let records = state.plugin_windows.lock().expect("plugin_windows lock");
+            assert_eq!(
+                records.get("stuck-in-transit").map(String::as_str),
+                Some(stuck_label.as_str())
+            );
+            assert!(records.get("healthy-worker").is_none());
+        }
+        assert!(windows.window_exists(&stuck_label));
+        assert!(!windows.window_exists(&healthy_label));
+
+        state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .insert("stuck-in-transit".to_string(), in_transit);
+        drop(stuck_lease);
+
+        let retry = crate::block_on_test(close_all_plugin_guis(&windows, &state))
+            .expect("second close_all_plugin_guis should succeed");
+        assert_eq!(retry.closed_instance_ids, ["stuck-in-transit"]);
+        assert!(retry.errors.is_empty(), "{:?}", retry.errors);
+        assert!(state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .is_empty());
+        assert!(!windows.window_exists(&stuck_label));
+
+        let reopened = crate::block_on_test(open_plugin_gui(
+            "stuck-in-transit".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("reopening after retry close must succeed");
+        assert!(reopened.is_open);
+    }
+
+    #[test]
+    fn close_all_on_worker_destroys_genuinely_absent_orphan_window_without_error() {
+        let state = AppState::default();
+        let windows = DedicatedUiWindowHost::start();
+        let label = "plugin-ghost-orphan:1";
+        let _orphan = windows
+            .create_editor_window(label, "Ghost Orphan", "ghost-orphan")
+            .expect("test window host should create orphan window");
+        assert!(windows.window_exists(label));
+        state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .insert("ghost-orphan".to_string(), label.to_string());
+
+        let report = crate::block_on_test(close_all_plugin_guis(&windows, &state))
+            .expect("close_all_plugin_guis should clean up an absent orphan window");
+
+        assert!(report.closed_instance_ids.is_empty());
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .is_empty());
+        assert!(!windows.window_exists(label));
+    }
+
+    #[test]
+    fn close_all_on_ui_thread_keeps_unreached_command_owned_window_when_store_is_busy() {
+        let state = Arc::new(AppState::default());
+        state.plugins.lock().expect("plugins lock").insert(
+            "command-busy".to_string(),
+            PluginInstanceData::dormant_fixture(
+                ClapWrapper::new_engine_owned_command_fixture("Command Busy", vec![], true).into(),
+            ),
+        );
+        state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .insert(
+                "command-busy".to_string(),
+                "plugin-command-busy:1".to_string(),
+            );
+        let host = Arc::new(DestroyTrackingUiHost::default());
+
+        let held = state.plugins.lock().expect("plugins lock");
+        let (answer, answered) = std::sync::mpsc::channel();
+        let worker = {
+            let state = Arc::clone(&state);
+            let host = Arc::clone(&host);
+            std::thread::spawn(move || {
+                let _ = answer.send(close_every_plugin_gui(Some(host.as_ref()), &state));
+            })
+        };
+        let report = answered
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("close_every_plugin_gui on the UI thread must not block on plugins lock")
+            .expect("close_every_plugin_gui should return a report");
+        drop(held);
+        worker
+            .join()
+            .expect("the close-every worker should not panic");
+
+        assert!(host.destroyed_labels().is_empty());
+        assert_eq!(
+            state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .get("command-busy")
+                .map(String::as_str),
+            Some("plugin-command-busy:1")
+        );
+        assert_eq!(
+            report.errors,
+            ["Command-owned plugin instances were busy; their editors were not closed"]
+        );
+    }
+
+    #[test]
+    fn close_all_spares_a_replacement_window_opened_while_waiting_for_another_instance_in_transit()
+    {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "reopened-during-wait", true);
+        insert_engine_owned_fixture(&state, "in-transit-blocker", true);
+        let windows = DedicatedUiWindowHost::start();
+        crate::block_on_test(open_plugin_gui(
+            "reopened-during-wait".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("reopened-during-wait should open");
+        crate::block_on_test(open_plugin_gui(
+            "in-transit-blocker".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("in-transit-blocker should open");
+        let (label1, blocker_label) = {
+            let records = state.plugin_windows.lock().expect("plugin_windows lock");
+            (
+                records
+                    .get("reopened-during-wait")
+                    .cloned()
+                    .expect("label1 recorded"),
+                records
+                    .get("in-transit-blocker")
+                    .cloned()
+                    .expect("blocker_label recorded"),
+            )
+        };
+
+        let attach_lease = super::super::plugins::try_lock_plugin_lifecycle("in-transit-blocker")
+            .expect("nothing else holds the lifecycle lease");
+        let in_transit = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .remove("in-transit-blocker")
+            .expect("blocker fixture should be engine-owned");
+        let gate = super::super::plugins::plugin_lifecycle_gate("in-transit-blocker");
+        let idle_holders = Arc::strong_count(&gate);
+
+        let (label2, report) = std::thread::scope(|scope| {
+            let closing =
+                scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while Arc::strong_count(&gate) < idle_holders + 2 {
+                assert!(
+                    !closing.is_finished(),
+                    "close_all_plugin_guis finished without waiting on the blocker's lease"
+                );
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "close_all_plugin_guis never reached the blocker's lifecycle lease"
+                );
+                std::thread::yield_now();
+            }
+
+            windows.os_closed(&label1);
+            crate::block_on_test(open_plugin_gui(
+                "reopened-during-wait".to_string(),
+                &windows,
+                &state,
+            ))
+            .expect("reopening while close-all waits on another instance should succeed");
+            let label2 = state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .get("reopened-during-wait")
+                .cloned()
+                .expect("label2 recorded");
+            assert_ne!(label2, label1);
+
+            state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock")
+                .insert("in-transit-blocker".to_string(), in_transit);
+            drop(attach_lease);
+            let report = closing
+                .join()
+                .expect("close-all thread should not panic")
+                .expect("close_all_plugin_guis should succeed");
+            (label2, report)
+        });
+
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        {
+            let records = state.plugin_windows.lock().expect("plugin_windows lock");
+            assert_eq!(
+                records.get("reopened-during-wait").map(String::as_str),
+                Some(label2.as_str()),
+                "replacement window record must be preserved"
+            );
+            assert!(records.get("in-transit-blocker").is_none());
+        }
+        assert!(windows.window_exists(&label2));
+        assert!(!windows.window_exists(&blocker_label));
+    }
+
+    #[test]
+    fn close_all_plugin_guis_on_ui_thread_does_not_wait_on_held_lease_and_keeps_window() {
+        let state = AppState::default();
+        state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .insert(
+                "ui-async-held".to_string(),
+                "plugin-ui-async-held:1".to_string(),
+            );
+        let attach_lease = super::super::plugins::try_lock_plugin_lifecycle("ui-async-held")
+            .expect("nothing else holds the lifecycle lease");
+        let host = DestroyTrackingUiHost::default();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        let _entered = runtime.enter();
+        let mut closing = std::pin::pin!(close_all_plugin_guis(&host, &state));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let std::task::Poll::Ready(result) = closing.as_mut().poll(&mut context) else {
+            panic!("close_all_plugin_guis on the UI thread must resolve immediately without waiting on a held lease");
+        };
+        let report = result.expect("close_all_plugin_guis should return a report");
+
+        assert!(report.closed_instance_ids.is_empty());
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert!(
+            report.errors[0].starts_with("ui-async-held: "),
+            "expected unreached instance error, got: {:?}",
+            report.errors
+        );
+        assert!(host.destroyed_labels().is_empty());
+        assert_eq!(
+            state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .get("ui-async-held")
+                .map(String::as_str),
+            Some("plugin-ui-async-held:1")
+        );
+
+        drop(attach_lease);
+    }
+
+    #[test]
+    fn close_all_spares_an_unreached_instance_whose_window_was_replaced_during_transit() {
+        let state = AppState::default();
+        let gui_threads =
+            insert_engine_owned_fixture_watching_gui_threads(&state, "replaced-in-transit", true);
+        let runtime = engine_fixture_runtime(&state, "replaced-in-transit");
+        let windows = DedicatedUiWindowHost::start();
+        crate::block_on_test(open_plugin_gui(
+            "replaced-in-transit".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("initial editor should open");
+        let label1 = state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .get("replaced-in-transit")
+            .cloned()
+            .expect("label1 recorded");
+
+        let attach_lease = super::super::plugins::try_lock_plugin_lifecycle("replaced-in-transit")
+            .expect("nothing else holds the lifecycle lease");
+        let in_transit = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .remove("replaced-in-transit")
+            .expect("fixture should be engine-owned");
+        let gate = super::super::plugins::plugin_lifecycle_gate("replaced-in-transit");
+        let idle_holders = Arc::strong_count(&gate);
+
+        let (label2, report) = std::thread::scope(|scope| {
+            let closing =
+                scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while Arc::strong_count(&gate) < idle_holders + 2 {
+                assert!(
+                    !closing.is_finished(),
+                    "close_all_plugin_guis finished inside the transit move instead of waiting"
+                );
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "close_all_plugin_guis never reached the lifecycle lease"
+                );
+                std::thread::yield_now();
+            }
+
+            state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock")
+                .insert("replaced-in-transit".to_string(), in_transit);
+            runtime
+                .with_control_on_ui_thread(EDITOR_CONTROL_TIMEOUT, &windows, |plugin| {
+                    plugin.close_gui()
+                })
+                .expect("ending the first editor should succeed");
+            windows.os_closed(&label1);
+            state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .remove("replaced-in-transit");
+
+            crate::block_on_test(open_plugin_gui(
+                "replaced-in-transit".to_string(),
+                &windows,
+                &state,
+            ))
+            .expect("replacement editor should open during transit wait");
+            let label2 = state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .get("replaced-in-transit")
+                .cloned()
+                .expect("label2 recorded");
+            assert_ne!(label2, label1);
+
+            drop(attach_lease);
+            let report = closing
+                .join()
+                .expect("close-all thread should not panic")
+                .expect("close_all_plugin_guis should succeed");
+            (label2, report)
+        });
+
+        assert!(report.closed_instance_ids.is_empty());
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(
+            recorded_threads(&gui_threads).len(),
+            3,
+            "open, first close, and reopen — no close of the replacement editor"
+        );
+        assert_eq!(
+            state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .get("replaced-in-transit")
+                .map(String::as_str),
+            Some(label2.as_str())
+        );
+        assert!(windows.window_exists(&label2));
+    }
+
+    #[test]
+    fn close_all_on_ui_thread_reports_no_store_busy_error_when_only_engine_editors_exist() {
+        let state = Arc::new(AppState::default());
+        insert_engine_owned_fixture(&state, "engine-only", true);
+        state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .insert(
+                "engine-only".to_string(),
+                "plugin-engine-only:1".to_string(),
+            );
+        let host = Arc::new(DestroyTrackingUiHost::default());
+
+        let held = state.plugins.lock().expect("plugins lock");
+        let (answer, answered) = std::sync::mpsc::channel();
+        let worker = {
+            let state = Arc::clone(&state);
+            let host = Arc::clone(&host);
+            std::thread::spawn(move || {
+                let _ = answer.send(close_every_plugin_gui(Some(host.as_ref()), &state));
+            })
+        };
+        let report = answered
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("close_every_plugin_gui must not block on plugins lock")
+            .expect("close_every_plugin_gui should succeed");
+        drop(held);
+        worker
+            .join()
+            .expect("the close-every worker should not panic");
+
+        assert_eq!(report.closed_instance_ids, ["engine-only"]);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(host.destroyed_labels(), ["plugin-engine-only:1"]);
+        assert!(state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .is_empty());
+    }
+
+    #[test]
+    fn resolve_unreached_without_waiting_pays_an_owed_lifecycle_lease_reattach_wake() {
+        let _gate_serial = crate::commands::plugins::serialize_against_exclusive_gate_holds();
+        let _ = crate::host::dormant_attach_wake::take_due_reattach_wake();
+        let before = crate::host::dormant_attach_wake::release_counts();
+        crate::host::dormant_attach_wake::owe_reattach([AttachHold::LifecycleLease], before);
+        assert!(!crate::host::dormant_attach_wake::take_due_reattach_wake());
+
+        let state = AppState::default();
+        let outcome =
+            resolve_unreached_without_waiting("waking-lease-check", &state, &NoWindowHost, false)
+                .expect("lookup should succeed");
+        assert!(matches!(outcome, UnreachedOutcome::Absent));
+        assert!(
+            crate::host::dormant_attach_wake::take_due_reattach_wake(),
+            "dropping WakingLifecycleLease must wake an owed lifecycle-lease re-attach"
+        );
+    }
+
+    #[test]
+    fn resolve_unreached_without_waiting_distinguishes_found_absent_and_held_lease() {
+        let state = AppState::default();
+        insert_engine_owned_fixture(&state, "landed-free", true);
+        insert_engine_owned_fixture(&state, "landed-settling", true);
+
+        let landed_free =
+            resolve_unreached_without_waiting("landed-free", &state, &NoWindowHost, false)
+                .expect("lookup should succeed");
+        assert!(matches!(landed_free, UnreachedOutcome::Found(_)));
+
+        let settling_lease = super::super::plugins::try_lock_plugin_lifecycle("landed-settling")
+            .expect("nothing else holds the lifecycle lease");
+        let landed_settling =
+            resolve_unreached_without_waiting("landed-settling", &state, &NoWindowHost, false)
+                .expect("lookup should succeed while lease is held");
+        assert!(matches!(landed_settling, UnreachedOutcome::Found(_)));
+        drop(settling_lease);
+
+        let absent = resolve_unreached_without_waiting("truly-gone", &state, &NoWindowHost, false)
+            .expect("lookup should succeed");
+        assert!(matches!(absent, UnreachedOutcome::Absent));
+
+        let held_lease = super::super::plugins::try_lock_plugin_lifecycle("in-flight-absent")
+            .expect("nothing else holds the lifecycle lease");
+        let held =
+            resolve_unreached_without_waiting("in-flight-absent", &state, &NoWindowHost, false)
+                .expect("lookup should succeed while lease is held");
+        assert!(matches!(
+            held,
+            UnreachedOutcome::Unreachable(PluginGuiError::LifecycleHeld)
+        ));
+        drop(held_lease);
+
+        let held_plugins = state.plugins.lock().expect("plugins lock");
+        let busy_free_lease =
+            resolve_unreached_without_waiting("missing-while-busy", &state, &NoWindowHost, false)
+                .expect("lookup should succeed without blocking");
+        match busy_free_lease {
+            UnreachedOutcome::Unreachable(error @ PluginGuiError::CommandStoreBusy) => {
+                assert_eq!(
+                    error.to_string(),
+                    "Command-owned plugin store is busy; editor was not closed"
+                );
+            }
+            _ => panic!("expected Unreachable(CommandStoreBusy) with free lease"),
+        }
+
+        let busy_lease = super::super::plugins::try_lock_plugin_lifecycle("missing-while-busy")
+            .expect("nothing else holds the lifecycle lease");
+        let busy_held_lease =
+            resolve_unreached_without_waiting("missing-while-busy", &state, &NoWindowHost, false)
+                .expect("lookup should succeed without blocking");
+        assert!(matches!(
+            busy_held_lease,
+            UnreachedOutcome::Unreachable(PluginGuiError::LifecycleHeld)
+        ));
+        drop(busy_lease);
+        drop(held_plugins);
     }
 }

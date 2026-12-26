@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { batchStoreUpdates } from '#/infra/store/createStore';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -10,7 +11,13 @@ import {
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, selectTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
+import {
+    executeAppAction,
+    isAppActionConflictError,
+    redo,
+    registerProductionCommandHandlers,
+    undo,
+} from '#/modules/Command/useCases';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
 import { publishYeastRuntimeStatus } from '../../useCases/publishYeastRuntimeStatus';
@@ -266,6 +273,49 @@ describe('a Yeast parameter edit committed while the selection moves to another 
 
         expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(EDITED_RATE);
         expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
+    });
+
+    it('keeps the edited device rack out of the selected device when a peer change hydrates inside the selection batch', async () => {
+        // B is the viewed device and holds a pending, uncommitted edit.
+        const pending = yeastStore.value?.processors.map((processor) => ({
+            ...processor,
+            params: { ...processor.params, rate_denom: EDITED_RATE },
+        }));
+        yeastStore.set({ processors: pending ?? [], uiLevel: 1 });
+
+        batchStoreUpdates(() => {
+            // The selection moves to A, but the track-store notification, and so the projection, is
+            // deferred to the end of the batch; a peer's change to the yeast slot hydrates meanwhile.
+            selectTrack(TRACK_A);
+            document = change(document, (draft) => {
+                const slot = draft.yeast as { racks: Record<string, unknown> };
+                slot.racks['yeast-peer'] = { schemaVersion: 1, processors: {} };
+            });
+            yeastStore.hydrate();
+
+            // The hydrate does not move the view: it still shows B with its pending edit, and A's rack
+            // stays A's own, so a write addressed to A cannot be built from B's processors.
+            expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([ARP_B]);
+            expect(yeastStore.value?.processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+            expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+            expect(readYeastRack(DEVICE_B).processors[0]?.params?.rate_denom).toBe(EDITED_RATE);
+        });
+
+        // The view follows the selection to A without carrying B's pending rack along.
+        expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([CHORD_A]);
+
+        // A's rack holds no such processor, so the edit conflicts with the project instead of landing.
+        await expect(
+            executeAppAction({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: ARP_B, paramId: 'rate_denom', value: EDITED_RATE, deviceId: DEVICE_A },
+            })
+        ).rejects.toSatisfy(isAppActionConflictError);
+        flushAutomergeStorageWrites();
+
+        expect(persistedRack(document, DEVICE_A)).toEqual(rackABefore);
+        expect(persistedRate(document, DEVICE_B, ARP_B)).toBe(EDITED_RATE);
     });
 
     it('shows the edited value once the selection returns to the edited device', async () => {
