@@ -393,7 +393,12 @@ describe('track templates with Yeast', () => {
             const beforeHistory = undoHistoryStore.value?.past.length;
             let reads = 0;
             productionBriefAdmissionPort.setGuard(() => {
-                return { allowsCurrent: () => stage === 'at commit' && reads++ === 0 };
+                return {
+                    allowsCurrent: () => {
+                        reads += 1;
+                        return stage === 'at commit' && reads === 1;
+                    },
+                };
             });
 
             const failure = await executeAppAction({
@@ -406,9 +411,8 @@ describe('track templates with Yeast', () => {
                 (error: unknown) => error
             );
             expect(isAppActionConflictError(failure)).toBe(true);
-            if (stage === 'at commit') {
-                expect(reads).toBeGreaterThanOrEqual(2);
-            }
+            const minimumReads = stage === 'at commit' ? 2 : 1;
+            expect(reads).toBeGreaterThanOrEqual(minimumReads);
             flushAutomergeStorageWrites();
             expect(trackStore.value?.tracks).toEqual(beforeTracks);
             expect(getCrdtDoc<{ yeast?: unknown }>('root')?.yeast).toEqual(beforeDoc);
@@ -446,6 +450,19 @@ describe('track templates with Yeast', () => {
                     ]),
                 })
             );
+            const expectedRacks = [
+                [
+                    expect.objectContaining({
+                        order: 0,
+                        value: expect.objectContaining({
+                            type: 'arpeggiator',
+                            params: expect.objectContaining({ rate_denom: 14 }),
+                        }),
+                    }),
+                    expect.objectContaining({ order: 1, value: expect.objectContaining({ type: 'velocity' }) }),
+                ],
+                [expect.objectContaining({ order: 0, value: expect.objectContaining({ type: 'transposer' }) })],
+            ];
             for (const [index, id] of ids.entries()) {
                 expect(holdsKeyedYeastRack(document, id)).toBe(true);
                 const rack = readStoredYeastRack(document, id);
@@ -459,27 +476,10 @@ describe('track templates with Yeast', () => {
                 ) {
                     throw new Error('Prospective rack has no processors');
                 }
-                const expected =
-                    index === 0
-                        ? [
-                              expect.objectContaining({
-                                  order: 0,
-                                  value: expect.objectContaining({
-                                      type: 'arpeggiator',
-                                      params: expect.objectContaining({ rate_denom: 14 }),
-                                  }),
-                              }),
-                              expect.objectContaining({
-                                  order: 1,
-                                  value: expect.objectContaining({ type: 'velocity' }),
-                              }),
-                          ]
-                        : [
-                              expect.objectContaining({
-                                  order: 0,
-                                  value: expect.objectContaining({ type: 'transposer' }),
-                              }),
-                          ];
+                const expected = expectedRacks[index];
+                if (!expected) {
+                    throw new Error('Unexpected rack index');
+                }
                 expect(Object.values(rack.processors)).toEqual(expect.arrayContaining(expected));
                 expect(Object.keys(rack.processors)).toHaveLength(expected.length);
             }
@@ -545,15 +545,15 @@ describe('track templates with Yeast', () => {
         expect.soft(readAllYeastRacks()).toEqual(beforeRacks);
         expect.soft(undoHistoryStore.value?.past.length).toBe(beforeHistory);
 
-        const diagnostic =
-            failure instanceof Error
-                ? `${failure.name}: ${failure.message}; cause: ${String(failure.cause)}`
-                : String(failure);
+        let diagnostic = String(failure);
+        let causeMatches = true;
+        if (failure instanceof Error) {
+            diagnostic = `${failure.name}: ${failure.message}; cause: ${String(failure.cause)}`;
+            causeMatches = failure.cause === undefined || String(failure.cause).includes('test refusal');
+        }
         expect.soft(diagnostic).not.toContain('runtime compensation failed');
         expect.soft(diagnostic).not.toContain('abort rollback failed');
-        if (failure instanceof Error && failure.cause !== undefined) {
-            expect.soft(String(failure.cause)).toContain('test refusal');
-        }
+        expect.soft(causeMatches, diagnostic).toBe(true);
         expect.soft(isAppActionConflictError(failure), diagnostic).toBe(true);
     });
 

@@ -8,7 +8,7 @@ export function captureYeastTemplateState(deviceId: string) {
         type: processor.type,
         name: processor.name,
         bypassed: processor.bypassed,
-        params: { ...processor.params },
+        params: structuredClone(processor.params ?? {}),
     }));
 
     if (processors.length === 0) {

@@ -234,19 +234,22 @@ function validateStoredTrackTemplate(value: unknown): TrackTemplate | null {
         return null;
     }
 
-    return {
+    const template: TrackTemplate = {
         id: value.id,
         name: value.name,
         category: value.category,
         trackKind: value.trackKind,
         devices,
-        ...(deviceSidecarStates === undefined ? {} : { deviceSidecarStates }),
         sends,
         gain: value.gain,
         pan: value.pan,
         color: value.color,
         createdAt: value.createdAt,
     };
+    if (deviceSidecarStates !== undefined) {
+        template.deviceSidecarStates = deviceSidecarStates;
+    }
+    return template;
 }
 
 function validateStoredTrackTemplates(value: unknown): TrackTemplate[] {
