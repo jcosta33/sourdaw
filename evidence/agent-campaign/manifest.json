@@ -147,7 +147,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/bridgeLlmCommandBatch.spec.ts",
-                    "digest": "5c72cce2c8de4f18393fc7c49102e86954433a3a755d51b229d810d41eeb30a2"
+                    "digest": "ad0333a8ccd81e0a0ce25b0822973d9fad72845755e9ebd428dca0eb3374ea82"
                 }
             ]
         },
@@ -243,7 +243,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentRiskApproval.spec.ts",
-                    "digest": "c818ab671e12bcda6a7a44c9bf115a37740e4ad999c789b0d26932438a638c07"
+                    "digest": "b8335f49136229c49ca40d1bf4905faecfe38061e46cf5e45081013bd05d2082"
                 }
             ]
         },
@@ -367,7 +367,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/applicationOwnedToolLoop.spec.ts",
-                    "digest": "c6cfcbba906cb149d593251ed84391e8d6222a4dd30c34ec81c50e747fe0d20e"
+                    "digest": "e3808a6bcd74a501241db0a38301e2920d6a17d8feee4878e1a48402b28a96fb"
                 }
             ]
         },
@@ -515,7 +515,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/agentToolCatalog.spec.ts",
-                    "digest": "56f8b2f2318ff10c4dad929ae0c82438a4c845ccba9952c6594eeac73e91ed85"
+                    "digest": "fc32ab0ac86cd0044f099da4219092a88c66c56721461431a2cb1bddd29b0d98"
                 }
             ]
         },
@@ -527,7 +527,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/buildAgentContext.spec.ts",
-                    "digest": "590d230a77575fe2755d50ef3feba8659ad4e4bb421cd86b57fa2b4b7149a936"
+                    "digest": "fd3bd1d0254447f1388a43bda1fa0fdb67ff326cdd87d5e69618e6093a2f4704"
                 }
             ]
         },
@@ -667,7 +667,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/vibeMixingControlLoop.spec.ts",
-                    "digest": "bc27c8d65eb2dcdd7bf0770bedb91dcc9701cd286316a240397ed0dad0752620"
+                    "digest": "b1df441d27aa493ce6e169e320a97ee21e0a9d4326dbda41ab9179b05fb9b042"
                 }
             ]
         },
@@ -679,7 +679,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/wholeProjectVibeMixPlan.spec.ts",
-                    "digest": "de9ce96c677b741f11a5ea9957fe8d5e914904f6697afc7e6ed911812eb38c18"
+                    "digest": "140a1242a1a9ba854b288848cdb0b93b3566cf63c12602b254bc57b3bc247eac"
                 }
             ]
         },
@@ -795,7 +795,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts",
-                    "digest": "79a03bd4a595453defb0be1c860e7eeff60b1e3627be649563b1ffcbb9b6e394"
+                    "digest": "912b0f48c0ea395a91a698c154859a5ee8618265a2fdd17dacb29a5841e322d6"
                 }
             ]
         },
@@ -827,7 +827,7 @@
                 },
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts",
-                    "digest": "8e1cdbd0fa4778d1e6c476a89c553757f7d3ed4d46996d4d46850e2fe18b3756"
+                    "digest": "69b2deca748e5ab93afb00e91672e757def039ae55a85068b633484a2ce129c3"
                 }
             ]
         },

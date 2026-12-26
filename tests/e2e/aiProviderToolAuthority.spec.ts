@@ -3,7 +3,7 @@ import { type Page } from '@playwright/test';
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
-import { literalWholeRequestIntake, startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
+import { startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
 
 type Target = { id: string; name: string; gain: number };
 
@@ -175,7 +175,7 @@ async function expectGains(page: Page, expected: Array<{ id: string; gain: numbe
 
 test.describe('provider tool authority through the live chat composition', () => {
     test.use({ actionTimeout: 15_000 });
-    for (const scenario of ['approved', 'malformed', 'undisclosed'] as const) {
+    for (const scenario of ['approved', 'malformed', 'unknown-command'] as const) {
         test(`${scenario}: provider discovery, proposal and exact user approval`, async ({ page }, testInfo) => {
             test.setTimeout(120_000);
             await setupWorkspace(page);
@@ -196,15 +196,9 @@ test.describe('provider tool authority through the live chat composition', () =>
             let proposalCommands: Array<{ name: string; arguments: Record<string, unknown> }> = [];
             const provider = await startScriptedToolProvider((request, turn) => {
                 expect(request.model).toBe(provider.model);
-                expect(turn).toBeLessThan(scenario === 'malformed' ? 8 : 4);
-                // Grounding admits one correction attempt, which plans again from its own
-                // whole-request intake; repeat the malformed proposal there.
-                const attemptTurn = scenario === 'malformed' ? turn % 4 : turn;
+                expect(turn).toBeLessThan(scenario === 'malformed' ? 6 : 3);
+                const attemptTurn = scenario === 'malformed' ? turn % 3 : turn;
                 if (attemptTurn === 0) {
-                    return [literalWholeRequestIntake(request)];
-                }
-                const planningTurn = attemptTurn - 1;
-                if (planningTurn === 0) {
                     return [
                         {
                             id: 'project-read',
@@ -214,7 +208,7 @@ test.describe('provider tool authority through the live chat composition', () =>
                     ];
                 }
                 disclosedTargets = targetsFromReceipt(request, names);
-                if (scenario !== 'undisclosed' && planningTurn === 1) {
+                if (scenario !== 'unknown-command' && attemptTurn === 1) {
                     return [
                         {
                             id: 'command-discovery',
@@ -223,8 +217,8 @@ test.describe('provider tool authority through the live chat composition', () =>
                         },
                     ];
                 }
-                let commandName = 'setTrackGain';
-                if (scenario !== 'undisclosed') {
+                let commandName = 'unknownCatalogCommand';
+                if (scenario !== 'unknown-command') {
                     const catalog = receiptData(request, 'command-discovery');
                     expect(catalog.schema).toBe('sourdaw.agent-tool-catalog');
                     expect(catalog.nextCursor).toBeNull();
@@ -247,7 +241,7 @@ test.describe('provider tool authority through the live chat composition', () =>
                     name: commandName,
                     arguments: { trackId: track.id, gainDb: scenario === 'malformed' ? 'quiet' : [-6, -9][index] },
                 }));
-                expect(planningTurn).toBe(scenario === 'undisclosed' ? 1 : 2);
+                expect(attemptTurn).toBe(scenario === 'unknown-command' ? 1 : 2);
                 return [
                     {
                         id: 'gain-proposal',
@@ -287,21 +281,21 @@ test.describe('provider tool authority through the live chat composition', () =>
                 await composer.press('Enter');
                 await expect
                     .poll(() => provider.requests.length, { timeout: 30_000 })
-                    .toBe({ approved: 4, malformed: 8, undisclosed: 3 }[scenario]);
+                    .toBe({ approved: 3, malformed: 6, 'unknown-command': 2 }[scenario]);
                 expect(provider.failures).toEqual([]);
                 expect(disclosedTargets.map((track) => track.id)).toEqual(targets.map((track) => track.id));
                 const confirm = page.getByRole('button', { name: 'Confirm pending actions', exact: true });
                 if (scenario !== 'approved') {
                     await expect(page.getByRole('log', { name: 'Chat conversation' })).toContainText(
-                        scenario === 'undisclosed'
+                        scenario === 'unknown-command'
                             ? /Command not executed: The assistant could not complete this request\. Try rephrasing or submitting it again\./
                             : /reject|invalid|does not match/i,
                         { timeout: 20_000 }
                     );
-                    if (scenario === 'undisclosed') {
+                    if (scenario === 'unknown-command') {
                         const rejected = (await readChatMessages(page)).at(-1);
                         expect(rejected?.role).toBe('assistant');
-                        expect(rejected?.error).toContain('undiscovered catalog command');
+                        expect(rejected?.error).toContain('unavailable catalog command');
                     }
                     await expect(composer).toBeEnabled();
                     await expect(confirm).toHaveCount(0);

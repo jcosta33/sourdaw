@@ -33,7 +33,9 @@ import {
 import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 import { midiStore } from '#/modules/MIDI/stores';
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { digest } from '#/utils/canonicalDigest';
 
+import { getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
@@ -42,14 +44,11 @@ import {
     getPendingActionConfirmation,
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
 import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getProjectContext } from '../getProjectContext';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
+import { type MetricRequestAuthority } from '../metricGoalContractTypes';
 
 import {
     configureAiWorkflowCommandCheckpointRuntime,
@@ -61,17 +60,6 @@ beforeEach(() => {
 });
 
 registerDeviceEnginePorts();
-
-function hasMetricAuthority(result: ReturnType<typeof admitPlanningInterpretation>): result is ReturnType<
-    typeof admitPlanningInterpretation
-> & {
-    metricAuthority: Extract<
-        ReturnType<typeof import('../admitMetricIntent').admitMetricIntent>,
-        { status: 'admitted' }
-    >['authority'];
-} {
-    return 'metricAuthority' in result && result.metricAuthority !== undefined && result.metricAuthority !== null;
-}
 
 const fixtureStorageOwners = vi.hoisted(() => new Map<string, { flushPendingUnscopedWrite(): void }>());
 
@@ -230,46 +218,48 @@ function propose(input: { actions: ExecutableRuntimeAction[]; id: string; protec
     });
     // This fixture approves a bounded MIDI transform, with no acoustic quality claim or fabricated proof.
     const context = getProjectContext();
-    const catalogInput = { prompt, context, projectRevision };
-    const creative = prepareCreativeInterpretationCatalog(catalogInput);
-    const answer = prepareAnswerInterpretationCatalog(catalogInput);
-    const metric = prepareMetricIntentCatalog({ prompt, answer });
-    const target = creative.targets.find((entry) => entry.objectIds.includes('track-lead'));
-    const dimension = creative.dimensions.find((entry) => entry.dimension === 'midi-content');
-    if (target === undefined || dimension === undefined) {
-        throw new TypeError('Expected the actual selected Lead target and MIDI edit dimension.');
-    }
-    const admitted = admitPlanningInterpretation({
-        creative,
-        answer,
-        metric,
-        projectRevision,
+    const selection = getCreativeSelectionSnapshot(context);
+    const metricAuthority: MetricRequestAuthority = {
+        schemaVersion: 1,
+        authorityId: 'protected-midi-authority',
+        origin: 'configured-joint-intake',
+        callId: 'protected-midi-intake',
         turn: 1,
-        call: {
-            id: 'protected-midi-intake',
-            name: 'selectCreativeInterpretation',
-            arguments: {
-                catalogId: creative.catalogId,
-                modeId: 'edit',
-                targetCandidateIds: [target.candidateId],
-                editDimensionCandidateIds: [dimension.candidateId],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                uncertainty: 'none',
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', objectives: [], uncertainty: 'none' },
-            },
+        catalogId: 'protected-midi-catalog',
+        requestDigest: digest(prompt),
+        revision: projectRevision,
+        projectId: captureProjectIdentity(),
+        selection,
+        kind: 'non-acoustic',
+        goals: [],
+        creativeAuthority: {
+            schemaVersion: 1,
+            authorityId: 'protected-midi-authority',
+            catalogId: 'protected-midi-catalog',
+            requestDigest: digest(prompt),
+            revision: projectRevision,
+            selection,
+            mode: 'edit',
+            targets: [
+                {
+                    provenance: 'explicit-reference',
+                    objectType: 'track',
+                    objectIds: ['track-lead'],
+                    parentTrackId: null,
+                },
+            ],
+            editDimensions: ['midi-content'],
+            prohibitions: [],
+            creationSlots: [],
+            uncertainty: 'none',
         },
-    });
-    if (admitted.status !== 'admitted' || admitted.kind !== 'creative' || !hasMetricAuthority(admitted)) {
-        throw new TypeError('Expected genuine non-acoustic MIDI intake.');
-    }
+    };
     const metricGoalState = JSON.stringify(
         bindMetricGoalsToBatch({
             commandBatch,
             state: {
                 schemaVersion: 1,
-                authorities: [admitted.metricAuthority],
+                authorities: [metricAuthority],
                 steps: [],
                 proofs: [],
                 binding: null,

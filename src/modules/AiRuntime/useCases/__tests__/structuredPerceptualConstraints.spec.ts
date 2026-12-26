@@ -402,7 +402,6 @@ describe('tool catalog schemas and proposal validation with structured constrain
                     constraints: { constraints: [{ bad: true }], unsupported: [] },
                 },
             },
-            new Map(),
             new Map()
         );
 
@@ -554,7 +553,6 @@ describe('structured perceptual constraint enforcement and confirmation renderin
             context,
             sourceRunId: null,
             isBriefOffered: true,
-            isBriefRequested: () => true,
         });
         expect(valid.receipt.status).toBe('success');
         expect(valid.constraintReading).toEqual(validConstraints);
@@ -582,7 +580,6 @@ describe('structured perceptual constraint enforcement and confirmation renderin
             context,
             sourceRunId: null,
             isBriefOffered: true,
-            isBriefRequested: () => true,
         });
         expect(invalid.receipt.status).toBe('failure');
         expect(invalid.receipt.error?.code).toBe('invalid-tool-arguments');

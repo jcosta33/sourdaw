@@ -97,10 +97,10 @@ describe('project.query filters under strict tool schemas', () => {
                 'transform.compile',
                 'device.factory-manifest.read',
                 'command.batch.decline',
+                'answer.respond',
                 'command.history',
                 'render.request',
                 'analysis.request',
-                'analysis.detectTransients',
             ])
         );
     });

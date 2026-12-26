@@ -19,168 +19,20 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { digest } from '#/utils/canonicalDigest';
 
+import { getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { chatStore } from '../../stores/chatStore';
 import { clearPendingActionConfirmations } from '../../stores/pendingActionConfirmationStore';
-import { matchesJsonSchema } from '../../validators/matchesJsonSchema';
-import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
 import { getProjectContext } from '../getProjectContext';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
+import { type MetricRequestAuthority } from '../metricGoalContractTypes';
 
 import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
-import {
-    type ScriptedTurn,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
-
-function object(value: unknown): Record<string, unknown> {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-        throw new TypeError('Expected a published object.');
-    }
-    return value as Record<string, unknown>;
-}
-function array(value: unknown): unknown[] {
-    if (!Array.isArray(value)) {
-        throw new TypeError('Expected a published array.');
-    }
-    return value;
-}
-function text(value: unknown): string {
-    if (typeof value !== 'string') {
-        throw new TypeError('Expected a published string.');
-    }
-    return value;
-}
-function index(value: unknown): number {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-        throw new TypeError('Expected a published table index.');
-    }
-    return value;
-}
-function numberOrNull(value: unknown): number | null {
-    if (value === null) {
-        return null;
-    }
-    if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new TypeError('Expected a finite published number.');
-    }
-    return value;
-}
-function textOrNull(value: unknown): string | null {
-    return value === null ? null : text(value);
-}
-
-/** Decode only the actual provider bytes/strict enum; no app-private source records complete this inverse. */
-export function readMetricPublication(schema: { function: { description?: string; parameters: unknown } }) {
-    const description = schema.function.description ?? '';
-    const printed: unknown = JSON.parse(description.slice(description.lastIndexOf('View: ') + 'View: '.length));
-    const view = object(printed);
-    const parameters = object(schema.function.parameters);
-    const definitions = parameters.$defs === undefined ? {} : object(parameters.$defs);
-    function resolved(value: unknown, seen = new Set<string>()): Record<string, unknown> {
-        const node = object(value);
-        if (typeof node.$ref !== 'string') {
-            return node;
-        }
-        if (!node.$ref.startsWith('#/$defs/') || seen.has(node.$ref)) {
-            throw new TypeError('Expected an in-document non-cyclic schema reference.');
-        }
-        seen.add(node.$ref);
-        return resolved(definitions[node.$ref.slice('#/$defs/'.length)], seen);
-    }
-    function objectBranch(value: unknown): Record<string, unknown> | null {
-        const node = resolved(value);
-        if (
-            (node.type === 'object' || (Array.isArray(node.type) && node.type.includes('object'))) &&
-            node.additionalProperties === false &&
-            node.properties !== null &&
-            typeof node.properties === 'object' &&
-            !Array.isArray(node.properties)
-        ) {
-            return node;
-        }
-        for (const keyword of ['anyOf', 'oneOf', 'allOf']) {
-            if (!Array.isArray(node[keyword])) {
-                continue;
-            }
-            for (const composed of array(node[keyword])) {
-                const found = objectBranch(composed);
-                if (found !== null) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
-    const branch = objectBranch(object(parameters.properties).metricIntent);
-    if (branch === null) {
-        throw new TypeError('Expected the closed metric branch.');
-    }
-    const rowProperties = object(resolved(resolved(object(branch.properties).objectives).items).properties);
-    const ids = array(resolved(rowProperties.objectiveId).enum).map(text);
-    const scopes = array(resolved(rowProperties.scopeCandidateId).enum)
-        .filter((entry) => entry !== null)
-        .map(text);
-    const eligibility = array(view.metricEligibility).map((entry) => array(entry).map(index));
-    const roles = array(view.metricRoles).map(text);
-    const roleSets = array(view.metricRoleSets).map((entry) => array(entry).map(index));
-    const metrics = array(view.metricMetrics).map(array);
-    const expectations = array(view.metricExpectations).map(array);
-    const policies = array(view.metricPolicies).map(text);
-    const recipeScopes = view.metricRecipeScopes === undefined ? [] : array(view.metricRecipeScopes).map(array);
-    return array(view.metricObjectives).map((entry, ordinal) => {
-        const row = array(entry);
-        if (row.length === 2) {
-            // A discovered recipe row prints its id and scopes; its title and goals are read through recipe.discover.
-            const [eligibilityRef, defaultRef, roleSetRef] = recipeScopes[index(row[1])]!;
-            return {
-                id: ids[ordinal],
-                kind: 'recipe',
-                recipeId: text(row[0]),
-                label: null,
-                eligibleScopeIds: eligibility[index(eligibilityRef)]!.map((reference) => scopes[reference]),
-                defaultScopeIds: eligibility[index(defaultRef)]!.map((reference) => scopes[reference]),
-                roles: roleSets[index(roleSetRef)]!.map((reference) => roles[reference]),
-                goals: [],
-            };
-        }
-        return {
-            id: ids[ordinal],
-            kind: text(row[0]),
-            recipeId: textOrNull(row[1]),
-            label: text(row[2]),
-            eligibleScopeIds: eligibility[index(row[3])]!.map((reference) => scopes[reference]),
-            defaultScopeIds: eligibility[index(row[4])]!.map((reference) => scopes[reference]),
-            roles: roleSets[index(row[5])]!.map((reference) => roles[reference]),
-            goals: array(row[6]).map((reference) => {
-                const expectation = expectations[index(reference)]!;
-                const metric = metrics[index(expectation[0])]!;
-                let policyId: string | null = null;
-                if (expectation[5] !== null) {
-                    policyId = policies[index(expectation[5])] ?? null;
-                }
-                return {
-                    metricName: text(metric[0]),
-                    unit: textOrNull(metric[1]),
-                    band: textOrNull(expectation[1]),
-                    relation: text(expectation[2]),
-                    targetValue: numberOrNull(expectation[3]),
-                    tolerance: numberOrNull(expectation[4]),
-                    policyId,
-                };
-            }),
-        };
-    });
-}
 
 /**
  * jsdom has no Web Audio buffers, while a measurement copies each range it reads out of a wider
@@ -324,49 +176,6 @@ export function metricGoalProviderPlan(objective: string, targetIds: readonly st
     };
 }
 
-/** A configured provider positively admits a whole literal request using its actual published catalog. */
-export const literalMetricIntakeTurn: ScriptedTurn = (userMessage, providerView) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, providerView);
-    const call = selectCreativeInterpretationCall({ catalog, modeId: 'literal' });
-    return [
-        {
-            ...call,
-            arguments: {
-                ...call.arguments,
-                answer: null,
-                metricIntent: { kind: 'literal', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
-/** A fixture declares creative work with no acoustic claim; the provider still consumes live candidate ids. */
-export function nonAcousticMetricIntakeTurn(input: {
-    modeId: 'edit' | 'create';
-    targetObjectIds?: readonly string[];
-    dimensions?: readonly string[];
-    creationSlotObjectTypes?: readonly string[];
-    nestedCreationSlotObjectTypes?: readonly string[];
-}): ScriptedTurn {
-    return (userMessage, providerView) => {
-        const catalog = readCreativeInterpretationCatalog(userMessage, providerView);
-        const base = selectCreativeInterpretationCall({ catalog, ...input });
-        const call = {
-            ...base,
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        };
-        const schema = advertisedAnswerSchema(providerView);
-        if (!matchesJsonSchema(call.arguments, schema.parameters)) {
-            throw new TypeError('The declared non-acoustic intake does not match the published selector.');
-        }
-        return [call];
-    };
-}
-
 /** Call only for an explicitly authored whole literal fixture; batch shape never classifies intent. */
 export function configuredLiteralMetricState(commandBatch: {
     serialized: string;
@@ -376,43 +185,26 @@ export function configuredLiteralMetricState(commandBatch: {
     if (parsed.status !== 'valid') {
         throw new TypeError(parsed.reason);
     }
-    const input = {
-        prompt: parsed.envelope.intent,
-        context: getProjectContext(),
-        projectRevision: parsed.envelope.baseRevision,
+    const context = getProjectContext();
+    const authority: MetricRequestAuthority = {
+        schemaVersion: 1,
+        authorityId: 'fixture-literal-authority',
+        origin: 'complete-literal-parser',
+        callId: null,
+        turn: null,
+        catalogId: 'fixture-literal-catalog',
+        requestDigest: digest(parsed.envelope.intent),
+        revision: parsed.envelope.baseRevision,
+        projectId: parsed.envelope.projectId,
+        selection: getCreativeSelectionSnapshot(context),
+        kind: 'literal',
+        goals: [],
+        creativeAuthority: null,
     };
-    const creative = prepareCreativeInterpretationCatalog(input);
-    const answer = prepareAnswerInterpretationCatalog(input);
-    const metric = prepareMetricIntentCatalog({ prompt: input.prompt, answer });
-    const admitted = admitPlanningInterpretation({
-        creative,
-        answer,
-        metric,
-        projectRevision: input.projectRevision,
-        turn: 1,
-        call: {
-            id: 'fixture-literal-intake',
-            name: 'selectCreativeInterpretation',
-            arguments: {
-                catalogId: creative.catalogId,
-                modeId: 'literal',
-                uncertainty: 'none',
-                targetCandidateIds: [],
-                editDimensionCandidateIds: [],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                answer: null,
-                metricIntent: { kind: 'literal', uncertainty: 'none', objectives: [] },
-            },
-        },
-    });
-    if (admitted.status !== 'admitted' || admitted.kind !== 'literal') {
-        throw new Error('The declared literal fixture did not pass actual joint intake.');
-    }
     return JSON.stringify(
         bindMetricGoalsToBatch({
             commandBatch,
-            state: { schemaVersion: 1, authorities: [admitted.metricAuthority], steps: [], proofs: [], binding: null },
+            state: { schemaVersion: 1, authorities: [authority], steps: [], proofs: [], binding: null },
         })
     );
 }

@@ -364,6 +364,7 @@ function readCompiledMidiEditAuthority(input: GroundCompiledCommandBatchInput) {
         call: command,
         proof: input.musicalReadProof,
         authority: input.creativeAuthority,
+        context: input.context,
         revision: input.projectRevision,
     });
 }
