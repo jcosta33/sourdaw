@@ -330,19 +330,21 @@ export function LibraryBrowserExplorer({ state, preview, onAddSample }: LibraryB
 
     return (
         <Stack className="h-full">
-            <LibraryBrowserToolbar
-                title={<LibraryCrumbTitle activeRoot={activeRoot} currentFolder={currentFolder} />}
-                folderAvailable={folderAvailable}
-                showSearch={showSearch}
-                showMap={showMap}
-                favoritesOnly={favoritesOnly}
-                onConnectFolder={() => {
-                    void connectFolder();
-                }}
-                onToggleSearch={() => setShowSearch(!showSearch)}
-                onToggleMap={() => setShowMap(!showMap)}
-                onToggleFavorites={() => setFavoritesOnly(!favoritesOnly)}
-            />
+            {roots.length > 0 ? (
+                <LibraryBrowserToolbar
+                    title={<LibraryCrumbTitle activeRoot={activeRoot} currentFolder={currentFolder} />}
+                    folderAvailable={folderAvailable}
+                    showSearch={showSearch}
+                    showMap={showMap}
+                    favoritesOnly={favoritesOnly}
+                    onConnectFolder={() => {
+                        void connectFolder();
+                    }}
+                    onToggleSearch={() => setShowSearch(!showSearch)}
+                    onToggleMap={() => setShowMap(!showMap)}
+                    onToggleFavorites={() => setFavoritesOnly(!favoritesOnly)}
+                />
+            ) : null}
             {showSearch ? <LibrarySearchBar searchQuery={searchQuery} /> : null}
             {scanning ? <LibraryScanProgress scanProgress={scanProgress} /> : null}
             {roots.length === 0 ? (

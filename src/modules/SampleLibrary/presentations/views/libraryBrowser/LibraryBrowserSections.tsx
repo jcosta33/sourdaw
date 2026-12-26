@@ -14,7 +14,7 @@ import { setActiveRoot, setCurrentFolder, setSearchQuery } from '../../../stores
 import { disconnectLibraryRoot } from '../../../useCases/connectFolder/disconnectLibraryRoot';
 import { rescanRoot } from '../../../useCases/connectFolder/rescanRoot';
 import { requestPermission } from '../../../useCases/requestPermission';
-import { LibraryRootCard } from '../../components/LibraryRootCard';
+import { LIBRARY_FOLDER_ICON_CLASS, LibraryRootCard } from '../../components/LibraryRootCard';
 import { SpatialMapRenderer } from '../SpatialMapRenderer';
 
 import { formatLibraryStatus, resultCountLabel, UMAP_UNAVAILABLE_LABEL } from './catalog';
@@ -179,28 +179,28 @@ export function LibraryBreadcrumb({
                 variant="bare"
                 size="bare"
                 type="button"
-                className="text-[9px] text-muted-foreground/50 hover:text-foreground transition-colors"
+                className="min-w-0 max-w-full text-[9px] text-muted-foreground/50 hover:text-foreground transition-colors"
                 onClick={() => setCurrentFolder(null)}
             >
-                {rootName}
+                <span className="truncate">{rootName}</span>
             </Button>
             {currentFolder.split('/').map((part, index, parts) => {
                 const partPath = parts.slice(0, index + 1).join('/');
                 return (
-                    <Row as="span" gap={1} key={partPath}>
+                    <Row as="span" gap={1} key={partPath} className="min-w-0 max-w-full">
                         <span className="text-[9px] text-muted-foreground/30">/</span>
                         <Button
                             variant="bare"
                             size="bare"
                             type="button"
-                            className={`text-[9px] transition-colors ${
+                            className={`min-w-0 max-w-full text-[9px] transition-colors ${
                                 index === parts.length - 1
                                     ? 'text-foreground font-medium'
                                     : 'text-muted-foreground/50 hover:text-foreground'
                             }`}
                             onClick={() => setCurrentFolder(partPath)}
                         >
-                            {part}
+                            <span className="truncate">{part}</span>
                         </Button>
                     </Row>
                 );
@@ -281,10 +281,13 @@ export function LibraryFoldersList({
                         className={`w-full flex items-start gap-2 px-1 py-1.5 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
                         onClick={() => setCurrentFolder(subPath)}
                     >
-                        <Folder className="mt-0.5 size-3.5 shrink-0 text-amber-500/60" aria-hidden="true" />
+                        <Folder
+                            className={`mt-0.5 size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`}
+                            aria-hidden="true"
+                        />
                         <span className="grid flex-1 min-w-0 gap-px">
                             <span className="truncate text-xs text-foreground">{name}</span>
-                            <span className="truncate text-[11px] text-muted-foreground/60">
+                            <span className="truncate text-[11px] text-text-tertiary">
                                 {resultCountLabel(count, 'file')}
                             </span>
                         </span>

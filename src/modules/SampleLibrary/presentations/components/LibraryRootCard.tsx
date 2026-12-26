@@ -1,10 +1,11 @@
 /**
- * LibraryRootCard — a connected folder root: its name and status on two lines, a restore-access key
- * on its own line when access lapsed, and an options menu with Rescan and Disconnect.
+ * LibraryRootCard — a connected folder root: its name and status on two lines, a chevron at rest and an
+ * options menu with Rescan and Disconnect that shows on hover, focus within, while open, and always on
+ * touch. A restore-access key sits on its own line when access lapsed.
  */
 import { type ReactElement } from 'react';
 
-import { Ellipsis, Folder } from 'lucide-react';
+import { ChevronRight, Ellipsis, Folder } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
@@ -19,6 +20,9 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
 
+/** The folder icons' one neutral warm colour, as drawn: sand in the dark theme, umber in the light. */
+export const LIBRARY_FOLDER_ICON_CLASS = 'text-[#cbb594] [:root.light_&]:text-[#5a4a36]';
+
 type LibraryRootCardProps = {
     root: LibraryRoot;
     isActive: boolean;
@@ -30,29 +34,20 @@ type LibraryRootCardProps = {
 
 type RootStatus = {
     statusText: string;
-    iconClass: string;
     isOffline: boolean;
 };
 
 function describeRootStatus(root: LibraryRoot): RootStatus {
     if (root.status === 'ready') {
-        return {
-            statusText: `${root.fileCount.toLocaleString()} files`,
-            iconClass: 'text-emerald-400',
-            isOffline: false,
-        };
+        return { statusText: `${root.fileCount.toLocaleString()} files`, isOffline: false };
     }
     if (root.status === 'scanning') {
-        return { statusText: 'Scanning...', iconClass: 'text-amber-400 animate-pulse', isOffline: false };
+        return { statusText: 'Scanning...', isOffline: false };
     }
     if (root.status === 'permission_required') {
-        return { statusText: 'Access needed', iconClass: 'text-amber-500', isOffline: false };
+        return { statusText: 'Access needed', isOffline: false };
     }
-    return {
-        statusText: `Offline, ${root.fileCount.toLocaleString()} files known`,
-        iconClass: 'text-muted-foreground/30',
-        isOffline: true,
-    };
+    return { statusText: `Offline, ${root.fileCount.toLocaleString()} files known`, isOffline: true };
 }
 
 export const LibraryRootCard = ({
@@ -63,59 +58,61 @@ export const LibraryRootCard = ({
     onRemove,
     onRequestPermission,
 }: LibraryRootCardProps): ReactElement => {
-    const { statusText, iconClass, isOffline } = describeRootStatus(root);
+    const { statusText, isOffline } = describeRootStatus(root);
     const nameClass = isActive ? 'text-choice' : isOffline ? 'text-muted-foreground' : 'text-foreground';
 
     return (
-        <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-1">
-                <button
-                    type="button"
-                    aria-pressed={isActive}
-                    aria-label={`Library folder ${root.name}, ${statusText}`}
-                    className={`flex flex-1 min-w-0 items-start gap-2 rounded-md px-1 py-1.5 text-left transition-colors ${FOCUS_ROW_CLASS_NAME} ${FORCED_EDGE_CLASS_NAME} ${
-                        isActive ? 'bg-choice-fill daw-forced-on' : 'hover:bg-choice-fill-hover'
-                    }`}
-                    onClick={onSelect}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            onSelect();
-                        }
-                    }}
-                >
-                    <Folder className={`mt-0.5 size-3.5 shrink-0 ${iconClass}`} aria-hidden="true" />
-                    <span className="grid min-w-0 flex-1 gap-px">
-                        <span className={`truncate text-xs font-medium ${nameClass}`}>{root.name}</span>
-                        <span className="truncate text-[11px] text-muted-foreground/60">{statusText}</span>
-                    </span>
-                </button>
+        <div className="group/root relative flex flex-col gap-0.5">
+            <button
+                type="button"
+                aria-pressed={isActive}
+                aria-label={`Library folder ${root.name}, ${statusText}`}
+                className={`flex w-full min-w-0 items-start gap-2 rounded-md py-1.5 pl-1 pr-7 text-left transition-colors ${FOCUS_ROW_CLASS_NAME} ${FORCED_EDGE_CLASS_NAME} ${
+                    isActive ? 'bg-choice-fill daw-forced-on' : 'hover:bg-choice-fill-hover'
+                }`}
+                onClick={onSelect}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        onSelect();
+                    }
+                }}
+            >
+                <Folder className={`mt-0.5 size-3.5 shrink-0 ${LIBRARY_FOLDER_ICON_CLASS}`} aria-hidden="true" />
+                <span className="grid min-w-0 flex-1 gap-px">
+                    <span className={`truncate text-xs font-medium ${nameClass}`}>{root.name}</span>
+                    <span className="truncate text-[11px] text-text-tertiary">{statusText}</span>
+                </span>
+                <ChevronRight
+                    className="mt-1 size-3 shrink-0 text-muted-foreground/40 transition-opacity group-hover/root:opacity-0 group-focus-within/root:opacity-0 group-has-[[aria-expanded=true]]/root:opacity-0"
+                    aria-hidden="true"
+                />
+            </button>
 
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            aria-label={`Options for ${root.name}`}
-                            className={`size-5 shrink-0 rounded flex items-center justify-center text-muted-foreground/60 transition-colors hover:bg-white/10 hover:text-foreground ${FOCUS_ROW_CLASS_NAME}`}
-                        >
-                            <Ellipsis className="size-3.5" aria-hidden="true" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => onRescan()}>Rescan</DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => onRemove()}>Disconnect</DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            </div>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        variant="bare"
+                        size="bare"
+                        type="button"
+                        aria-label={`Options for ${root.name}`}
+                        className={`absolute right-0.5 top-1 size-6 rounded flex items-center justify-center text-muted-foreground/60 pointer-events-none opacity-0 transition-opacity hover:bg-white/10 hover:text-foreground group-hover/root:pointer-events-auto group-hover/root:opacity-100 group-focus-within/root:pointer-events-auto group-focus-within/root:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${FOCUS_ROW_CLASS_NAME}`}
+                    >
+                        <Ellipsis className="size-3.5" aria-hidden="true" />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => onRescan()}>Rescan</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onRemove()}>Disconnect</DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
 
             {root.status === 'permission_required' && onRequestPermission ? (
                 <LatchButton
-                    size="md"
+                    size="sm"
                     aria-label={`Restore access to ${root.name}`}
                     title="Restore access"
-                    className="ml-[26px] px-3.5 text-[11px]"
+                    className="ml-[26px] h-6 w-fit px-3.5 text-[11px]"
                     onClick={() => onRequestPermission()}
                 >
                     Restore access

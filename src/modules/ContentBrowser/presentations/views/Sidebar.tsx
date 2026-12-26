@@ -174,7 +174,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
-                <div className="px-1 flex-1 min-h-0">
+                <div className="flex h-full min-h-0 flex-col">
                     <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
@@ -234,7 +234,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
-                    className="shrink-0 px-2 pb-2"
+                    className="shrink-0 pb-2"
                     scrollerClassName="gap-1"
                     size="browser"
                     equalWidth
