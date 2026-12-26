@@ -1081,6 +1081,7 @@ test('keeps real punch-loop PCM through comp, undo, export and reopen', async ({
         await setupWorkspace(page);
         await launch_new_project(page);
         await page.getByRole('button', { name: 'Untitled Project' }).click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT_NAME);
         await page.locator('input:focus').press('Enter');
 

@@ -328,7 +328,8 @@ test('records through external folder reopen and plays the located source frames
             localStorage: [{ name: 'sourdaw-preferences', value: stringify({ autoSave: false }) }],
         });
         await launch_new_project(page);
-        await page.getByRole('button', { name: 'Untitled Project', exact: true }).click();
+        await page.getByRole('button', { name: 'Project menu: Untitled Project', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         await page.locator('input:focus').fill(PROJECT);
         await page.locator('input:focus').press('Enter');
         await page.keyboard.press(`${MODIFIER}+k`);

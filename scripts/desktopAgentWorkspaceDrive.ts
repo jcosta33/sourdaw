@@ -117,7 +117,8 @@ async function waitForTrackCount(page: Page, expected: number): Promise<string> 
  * provider that does not exist yet.
  */
 async function admitProviderThroughPreferences(page: Page, provider: LoopbackOpenAiProvider): Promise<string> {
-    await page.locator('[aria-label="Open Preferences"]').click({ timeout: STEP_TIMEOUT_MS });
+    await page.locator('[data-testid="view-menu"]').click({ timeout: STEP_TIMEOUT_MS });
+    await page.locator('[data-testid="toggle-preferences"]').click({ timeout: STEP_TIMEOUT_MS });
     const dialog = page.getByRole('dialog', { name: 'Preferences' });
     await dialog.getByRole('button', { name: 'AI', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
 
@@ -141,7 +142,7 @@ async function admitProviderThroughPreferences(page: Page, provider: LoopbackOpe
 async function openChatComposer(page: Page): Promise<Locator> {
     const composer = page.locator('[aria-label="Chat message input"]');
     if ((await composer.count()) === 0) {
-        await page.locator('[aria-label="Toggle AI chat panel"]').click({ timeout: STEP_TIMEOUT_MS });
+        await page.locator('[aria-label="Agent: toggle AI chat panel"]').click({ timeout: STEP_TIMEOUT_MS });
     }
     await composer.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
     return composer;
@@ -244,7 +245,7 @@ async function proposeThreeTracks(page: Page): Promise<number> {
 async function openAgentWorkspace(page: Page): Promise<string> {
     const tablist = page.locator('[role="tablist"][aria-label="Bottom dock"]');
     if ((await tablist.count()) === 0) {
-        await page.locator('[aria-label="Toggle bottom dock"]').click({ timeout: STEP_TIMEOUT_MS });
+        await page.locator('[aria-label="Mixer: toggle bottom dock"]').click({ timeout: STEP_TIMEOUT_MS });
     }
     await tablist.getByRole('tab', { name: 'Agent', exact: true }).click({ timeout: STEP_TIMEOUT_MS });
     await agentWorkspace(page).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });

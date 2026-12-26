@@ -269,7 +269,8 @@ async function createPlayableMidiClip(page: Page): Promise<Locator> {
 }
 
 async function renameProject(page: Page, name: string, previousName = 'Untitled Project'): Promise<void> {
-    await page.getByRole('button', { name: previousName, exact: true }).click();
+    await page.getByRole('button', { name: `Project menu: ${previousName}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const projectNameInput = page.locator('input:focus');
     await projectNameInput.fill(name);
     await projectNameInput.press('Enter');

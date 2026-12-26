@@ -709,6 +709,7 @@ async function bootOwnedSourceProject(page: Page, info: TestInfo): Promise<Page>
     await setupWorkspace(page);
     await launch_new_project(page);
     await page.getByRole('button', { name: 'Untitled Project' }).click();
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     await page.locator('input:focus').fill(PROJECT_NAME);
     await page.locator('input:focus').press('Enter');
     // New-project switching deliberately clears session ownership. Establish

@@ -48,6 +48,7 @@ test.describe('Direct project setup', () => {
 
         // Verify the project is a live editable document by renaming it.
         await page.getByRole('button', { name: 'Untitled Project' }).click();
+        await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
         const input = page.locator('input:focus');
         await input.fill('Direct Setup Test');
         await input.press('Enter');
