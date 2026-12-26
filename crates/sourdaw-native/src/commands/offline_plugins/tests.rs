@@ -3815,6 +3815,167 @@ fn rolling_bus_edits_preserve_vst3_latency_and_tail() {
     assert_rolling_bus_edits_preserve_hosted_latency(Format::Vst3);
 }
 
+fn assert_rolling_hosted_tail_splice(format: Format) {
+    const BLOCK: usize = 1_024;
+    const STAGES: usize = 12;
+    const FRAMES: usize = (STAGES + 1) * BLOCK;
+    const WET: [[f32; 2]; 2] = [[0.03125, -0.0625], [-0.125, 0.03125]];
+    const DRY: [f32; 2] = [0.015625, 0.0625];
+
+    let edits = ["bus", "return", "master"]
+        .into_iter()
+        .flat_map(|track| [
+            json!({ "kind": "insert-device", "trackId": track, "index": 0,
+                "device": { "id": "stock-gain", "type": "builtin-gain", "bypassed": false,
+                            "parameterValues": { "gain_db": 20 } } }),
+            json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain", "bypassed": true }),
+            json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain", "bypassed": false }),
+            json!({ "kind": "remove-device", "trackId": track, "deviceId": "stock-gain" }),
+        ])
+        .collect::<Vec<_>>();
+
+    let render = |with_edits: bool| {
+        let fx = InstalledFx::create(&format!("rolling-tail-splice-{format:?}-{with_edits}"));
+        let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(128, false).unwrap();
+        let (state, hosted) = state_with_live_fx(&fx, format);
+        let crumbs = CrumbsState::default();
+        engine
+            .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+            .unwrap();
+        engine
+            .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+            .unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        for (id, pulse) in [("wet-a", WET[0]), ("wet-b", WET[1]), ("dry-marker", DRY)] {
+            state.timeline_samples.lock().unwrap().insert(
+                id.into(),
+                TimelineSample {
+                    left: vec![pulse[0], 0.0].into(),
+                    right: vec![pulse[1], 0.0].into(),
+                    sample_rate: LIVE_RATE as f32,
+                },
+            );
+        }
+        let bus = |id| {
+            json!({ "kind": "create-bus-strip", "busId": id, "name": id,
+            "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": false })
+        };
+        let to_master = |id| {
+            json!({ "kind": "set-track-output", "trackId": id,
+            "target": { "kind": "track", "trackId": "master" } })
+        };
+        let mut setup = vec![
+            strip("wet", json!([fx_device()])),
+            strip("dry", json!([])),
+            strip("master", json!([])),
+            bus("bus"),
+            bus("return"),
+            json!({ "kind": "set-track-output", "trackId": "wet", "target": { "kind": "bus", "busId": "bus" } }),
+            json!({ "kind": "add-send", "trackId": "bus", "busId": "return", "tap": "post-fader", "level": 0.5 }),
+            to_master("dry"),
+            to_master("bus"),
+            to_master("return"),
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        ];
+        // Both wet markers enter before the edit; their delayed outputs straddle it.
+        for stage in 0..STAGES {
+            let boundary = (stage + 1) * BLOCK;
+            for (track, source, at) in [
+                ("wet", "wet-a", boundary - 300),
+                ("wet", "wet-b", boundary - 32),
+                ("dry", "dry-marker", boundary - 12),
+            ] {
+                setup.push(json!({ "kind": "schedule-clip", "playback": {
+                    "trackId": track, "source": { "sourceId": source },
+                    "startTime": at as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+                    "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+                    "fade": { "microFadeSeconds": 0 }
+                } }));
+            }
+        }
+        let apply = |commands| {
+            let answer =
+                block_on_test(apply_graph_commands(batch(commands), &state, &crumbs)).unwrap();
+            assert_eq!(answer["application"], "applied", "{answer}");
+        };
+        apply(setup);
+        let mut pcm = Vec::with_capacity(2 * FRAMES);
+        for block in 0..=STAGES {
+            if with_edits && block > 0 {
+                apply(vec![edits[block - 1].clone()]);
+            }
+            output.service_owner_commands();
+            pcm.extend_from_slice(&output.render_pcm(BLOCK).unwrap());
+            let position =
+                block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                    .unwrap();
+            assert!(position.playing, "{format:?} block {block}");
+            assert_eq!(position.playhead_frame, ((block + 1) * BLOCK) as f64);
+        }
+        pcm
+    };
+    let expected = |with_edits: bool| {
+        let mut pcm = vec![0.0_f32; 2 * FRAMES];
+        for stage in 0..STAGES {
+            let boundary = (stage + 1) * BLOCK;
+            let active = with_edits && (stage % 4 == 0 || stage % 4 == 2);
+            let previous_active = with_edits && (stage % 4 == 1 || stage % 4 == 3);
+            let amplified = [15.0, 6.0, 15.0][stage / 4];
+            let wet_gain = if active { amplified } else { 1.5 };
+            let previous_gain = if previous_active { amplified } else { 1.5 };
+            let dry_gain = if active && stage / 4 == 2 { 10.0 } else { 1.0 };
+            for (pulse, at) in [(WET[0], boundary - 300), (WET[1], boundary - 32)] {
+                let direct = at + LATENCY_FRAMES;
+                let direct_gain = if direct < boundary {
+                    previous_gain
+                } else {
+                    wet_gain
+                };
+                for (frame, gain) in [
+                    (direct, direct_gain),
+                    (direct + ECHO_FRAMES, wet_gain * 0.5),
+                ] {
+                    for channel in 0..2 {
+                        pcm[2 * frame + channel] += pulse[channel] * LIVE_GAIN as f32 * gain;
+                    }
+                }
+            }
+            for channel in 0..2 {
+                pcm[2 * (boundary - 12 + LATENCY_FRAMES) + channel] += DRY[channel] * dry_gain;
+            }
+        }
+        pcm
+    };
+    for with_edits in [false, true] {
+        let actual = render(with_edits);
+        let expected = expected(with_edits);
+        assert_eq!(actual.len(), expected.len());
+        for (frame, (actual, expected)) in actual
+            .chunks_exact(2)
+            .zip(expected.chunks_exact(2))
+            .enumerate()
+        {
+            for channel in 0..2 {
+                assert_eq!(
+                    actual[channel], expected[channel],
+                    "{format:?} edits={with_edits} frame={frame} channel={channel}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rolling_hosted_tail_splice_clap() {
+    assert_rolling_hosted_tail_splice(Format::Clap);
+}
+
+#[test]
+fn rolling_hosted_tail_splice_vst3() {
+    assert_rolling_hosted_tail_splice(Format::Vst3);
+}
+
 /// The notes land on the one device the batch addresses: the same render with
 /// no notes prints silence, so the level above is the notes' and not the
 /// instrument's idle output.
