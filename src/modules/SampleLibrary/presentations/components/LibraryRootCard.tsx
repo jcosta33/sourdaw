@@ -6,6 +6,7 @@ import { type ReactElement } from 'react';
 
 import { Ellipsis, Folder } from 'lucide-react';
 
+import { LatchButton } from '#/components/daw/LatchButton';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 import {
@@ -110,17 +111,15 @@ export const LibraryRootCard = ({
             </div>
 
             {root.status === 'permission_required' && onRequestPermission ? (
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
+                <LatchButton
+                    size="md"
                     aria-label={`Restore access to ${root.name}`}
                     title="Restore access"
-                    className={`ml-[26px] h-6 w-fit rounded-md bg-white/[0.08] px-2 text-[11px] font-medium text-amber-500 transition-colors hover:bg-white/[0.12] ${FOCUS_ROW_CLASS_NAME}`}
+                    className="ml-[26px] px-3.5 text-[11px]"
                     onClick={() => onRequestPermission()}
                 >
                     Restore access
-                </Button>
+                </LatchButton>
             ) : null}
         </div>
     );

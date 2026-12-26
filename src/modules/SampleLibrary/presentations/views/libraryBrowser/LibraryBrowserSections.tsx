@@ -113,7 +113,7 @@ type EmptyLibraryProps = {
 
 export function EmptyLibrary({ folderAvailable, onConnectFolder }: EmptyLibraryProps): ReactElement {
     return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 pb-16 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 text-center">
             <p className="text-sm text-foreground">No folders connected</p>
             <p className="text-[11px] text-muted-foreground">
                 Your samples stay on this computer. Nothing is uploaded.
