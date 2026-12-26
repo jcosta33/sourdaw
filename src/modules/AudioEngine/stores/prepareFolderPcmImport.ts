@@ -91,7 +91,7 @@ export function prepareSourceOnlyFolderEntries({
     return entries;
 }
 
-export function folderSourceMatchesBuffer(source: FolderDurabilitySource, buffer: AudioBuffer): boolean {
+function folderSourceMatchesBuffer(source: FolderDurabilitySource, buffer: AudioBuffer): boolean {
     if (!('channelBytes' in source) && !('numberOfChannels' in source) && !('sampleRate' in source)) {
         return true;
     }
@@ -101,4 +101,86 @@ export function folderSourceMatchesBuffer(source: FolderDurabilitySource, buffer
         source.numberOfChannels === buffer.numberOfChannels &&
         source.sampleRate === buffer.sampleRate
     );
+}
+
+type DecodedFolderEntriesInput = {
+    decodedBuffers: Record<string, AudioBuffer> | undefined;
+    sources: Record<string, FolderDurabilitySource> | undefined;
+    freezeProjectIds: Record<string, number> | undefined;
+    persistFolderPcm: PersistFolderPcm | undefined;
+    shouldContinue: (() => boolean) | undefined;
+    signal: AbortSignal | undefined;
+};
+
+function readDecodedFolderMetadata(
+    id: string,
+    buffer: AudioBuffer,
+    input: DecodedFolderEntriesInput
+): { authenticatedSource: FolderDurabilitySource | undefined; freezeProjectId: number | undefined } | null {
+    const { sources, freezeProjectIds } = input;
+    const authenticatedSource = sources && Object.hasOwn(sources, id) ? sources[id] : undefined;
+    if (authenticatedSource && !folderSourceMatchesBuffer(authenticatedSource, buffer)) {
+        return null;
+    }
+    const freezeProjectId = freezeProjectIds && Object.hasOwn(freezeProjectIds, id) ? freezeProjectIds[id] : undefined;
+    if (freezeProjectId !== undefined && (!Number.isSafeInteger(freezeProjectId) || freezeProjectId < 0)) {
+        return null;
+    }
+    return { authenticatedSource, freezeProjectId };
+}
+
+function prepareDecodedFolderEntry(
+    id: string,
+    buffer: AudioBuffer,
+    input: DecodedFolderEntriesInput
+): ImportedAudioBufferEntry | null {
+    const { persistFolderPcm, shouldContinue, signal } = input;
+    if (buffer.numberOfChannels <= 0 || buffer.length <= 0) {
+        return null;
+    }
+    const metadata = readDecodedFolderMetadata(id, buffer, input);
+    if (!metadata) {
+        return null;
+    }
+    const { authenticatedSource, freezeProjectId } = metadata;
+    const entry: ImportedAudioBufferEntry = {
+        id,
+        sampleRate: buffer.sampleRate,
+        numberOfChannels: buffer.numberOfChannels,
+        freezeProjectId,
+        resident: buffer,
+    };
+    if (authenticatedSource && persistFolderPcm) {
+        entry.folderPcm = {
+            data: authenticatedSource,
+            persist: persistFolderPcm,
+            channelBytes: buffer.length * Float32Array.BYTES_PER_ELEMENT,
+            numberOfChannels: buffer.numberOfChannels,
+            sampleRate: buffer.sampleRate,
+            shouldContinue,
+            signal,
+        };
+    } else {
+        const immutableChannels = Array.from(
+            { length: buffer.numberOfChannels },
+            (_, channel) => new Float32Array(buffer.getChannelData(channel))
+        );
+        entry.readChannels = () => immutableChannels;
+    }
+    return entry;
+}
+
+export function prepareDecodedFolderEntries(input: DecodedFolderEntriesInput): ImportedAudioBufferEntry[] | null {
+    const entries: ImportedAudioBufferEntry[] = [];
+    for (const [id, buffer] of Object.entries(input.decodedBuffers ?? {})) {
+        if (input.shouldContinue?.() === false) {
+            return null;
+        }
+        const entry = prepareDecodedFolderEntry(id, buffer, input);
+        if (!entry) {
+            return null;
+        }
+        entries.push(entry);
+    }
+    return entries;
 }

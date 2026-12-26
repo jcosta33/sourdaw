@@ -23,6 +23,7 @@ import {
 import {
     isFolderPcmStageKey,
     requireCurrentImport,
+    type FolderDurabilitySource,
     type ImportedPcmRow,
     type PersistFolderPcm,
 } from '../models/FolderPcmStorage';
@@ -68,7 +69,7 @@ import {
     PreparedAudioStoragePhaseUnavailableError,
 } from './preparedAudioBufferLifecycle';
 import {
-    folderSourceMatchesBuffer,
+    prepareDecodedFolderEntries,
     prepareSourceOnlyFolderEntries,
     type FolderPcmSource,
     type ImportedAudioBufferEntry,
@@ -2900,53 +2901,18 @@ export const audioBufferCache = {
             });
         }
 
-        for (const [id, buffer] of Object.entries(decodedBuffers ?? {})) {
-            if (shouldContinue?.() === false) {
-                return null;
-            }
-            if (buffer.numberOfChannels <= 0 || buffer.length <= 0) {
-                return null;
-            }
-            const authenticatedSource =
-                decodedDurabilitySources && Object.hasOwn(decodedDurabilitySources, id)
-                    ? decodedDurabilitySources[id]
-                    : undefined;
-            if (authenticatedSource && !folderSourceMatchesBuffer(authenticatedSource, buffer)) {
-                return null;
-            }
-            const freezeProjectId =
-                decodedFreezeProjectIds && Object.hasOwn(decodedFreezeProjectIds, id)
-                    ? decodedFreezeProjectIds[id]
-                    : undefined;
-            if (freezeProjectId !== undefined && (!Number.isSafeInteger(freezeProjectId) || freezeProjectId < 0)) {
-                return null;
-            }
-            const entry: ImportedAudioBufferEntry = {
-                id,
-                sampleRate: buffer.sampleRate,
-                numberOfChannels: buffer.numberOfChannels,
-                freezeProjectId,
-                resident: buffer,
-            };
-            if (authenticatedSource && persistFolderPcm) {
-                entry.folderPcm = {
-                    data: authenticatedSource,
-                    persist: persistFolderPcm,
-                    channelBytes: buffer.length * Float32Array.BYTES_PER_ELEMENT,
-                    numberOfChannels: buffer.numberOfChannels,
-                    sampleRate: buffer.sampleRate,
-                    shouldContinue,
-                    signal,
-                };
-            } else {
-                const immutableChannels = Array.from(
-                    { length: buffer.numberOfChannels },
-                    (_, channel) => new Float32Array(buffer.getChannelData(channel))
-                );
-                entry.readChannels = () => immutableChannels;
-            }
-            entries.push(entry);
+        const decodedEntries = prepareDecodedFolderEntries({
+            decodedBuffers,
+            sources: decodedDurabilitySources,
+            freezeProjectIds: decodedFreezeProjectIds,
+            persistFolderPcm,
+            shouldContinue,
+            signal,
+        });
+        if (!decodedEntries) {
+            return null;
         }
+        entries.push(...decodedEntries);
 
         const sourceOnly = prepareSourceOnlyFolderEntries({
             sources: decodedDurabilitySources,
