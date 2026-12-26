@@ -3,7 +3,6 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 
-import type { DeviceArtId } from '../deviceArt';
 import {
     CARD_FOCUS_BAND_CLASS_NAME,
     CARD_GRADIENT_CLASS_NAME,
@@ -11,6 +10,8 @@ import {
     InstrumentCard,
     KIND_COLOUR_CLASS_NAME,
 } from '../InstrumentCard';
+
+import type { DeviceArtId } from '../deviceArt';
 
 const DEVICE_IDS = Object.keys(DEVICE_COLOUR_CLASS_NAME) as DeviceArtId[];
 

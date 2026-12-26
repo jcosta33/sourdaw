@@ -18,16 +18,16 @@ import {
     TriangleRight,
     GitBranch,
     AlertCircle,
+    type LucideIcon,
 } from 'lucide-react';
-import { type LucideIcon } from 'lucide-react';
 
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
 

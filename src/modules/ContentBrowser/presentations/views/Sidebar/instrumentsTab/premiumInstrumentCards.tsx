@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
-import { InstrumentCard } from '../../../components/Sidebar/InstrumentCard';
 import { type DeviceArtId } from '../../../components/Sidebar/deviceArt';
+import { InstrumentCard } from '../../../components/Sidebar/InstrumentCard';
 
 import { type PremiumInstrumentId } from './catalog';
 
