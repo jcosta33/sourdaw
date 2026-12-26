@@ -43,6 +43,7 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import { createAdmissionPriority } from './resourceGuardAdmissionPriority.ts';
 import {
     RESOURCE_ROOT_ENV,
     resolveAdmissionRoot,
@@ -56,7 +57,6 @@ import {
     resolveVitestBudgetBytes,
     type ResourceProfile,
 } from './resourceGuardBudgets.ts';
-import { createAdmissionPriority } from './resourceGuardAdmissionPriority.ts';
 import { cgroupAvailableMemoryBytes } from './resourceGuardCgroup.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
 import {
