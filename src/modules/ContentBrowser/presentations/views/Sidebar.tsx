@@ -186,6 +186,9 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     );
 
     const selectedTrack = selectedTrackId ? (tracks.find((time) => time.id === selectedTrackId) ?? null) : null;
+    // With no folders connected the empty state must fill the panel's height. The scroll
+    // viewport's inner wrapper has no definite height, so that case renders outside it.
+    const libraryFillsPanel = isLibraryFolders && currentRoute.id === 'library' && libraryState.roots.length === 0;
     const renderLibrarySubTab = (): ReactElement => {
         if (libSubTab === 'folders') {
             return (
@@ -260,6 +263,48 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
         );
     };
 
+    const browserPanel = (
+        <div
+            role="tabpanel"
+            id={browserPanelId}
+            aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
+            className={libraryFillsPanel ? 'flex min-h-0 flex-1 flex-col' : 'h-full pr-1.5'}
+        >
+            {renderLibraryTab()}
+
+            {currentRoute.id.startsWith('instruments') ? (
+                <InstrumentsTab
+                    selectedTrackId={selectedTrackId}
+                    searchQuery={searchQuery}
+                    selectedTrack={selectedTrack}
+                    favorites={favorites}
+                    onToggleFavorite={toggleFavorite}
+                    preview={preview}
+                    currentRoute={currentRoute}
+                    pushRoute={pushRoute}
+                    panelActions={panelActions}
+                />
+            ) : null}
+
+            {currentRoute.id.startsWith('effects') ? (
+                <EffectsTab
+                    plugins={filteredPlugins}
+                    selectedTrackId={selectedTrackId}
+                    searchQuery={searchQuery}
+                    currentRoute={currentRoute}
+                    pushRoute={pushRoute}
+                    panelActions={panelActions}
+                    favorites={favorites}
+                    onToggleFavorite={toggleFavorite}
+                    preview={preview}
+                />
+            ) : null}
+
+            {activeTab === 'macros' ? <MacrosPanel /> : null}
+            {activeTab === 'project' ? <ProjectTab /> : null}
+        </div>
+    );
+
     return (
         <Stack
             as="aside"
@@ -302,47 +347,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                     iconColor={currentRoute.iconColor}
                 />
             ) : null}
-            <ScrollArea className="-mr-1.5 flex-1">
-                <div
-                    role="tabpanel"
-                    id={browserPanelId}
-                    aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-                    className="h-full pr-1.5"
-                >
-                    {renderLibraryTab()}
-
-                    {currentRoute.id.startsWith('instruments') ? (
-                        <InstrumentsTab
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            selectedTrack={selectedTrack}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                            currentRoute={currentRoute}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                        />
-                    ) : null}
-
-                    {currentRoute.id.startsWith('effects') ? (
-                        <EffectsTab
-                            plugins={filteredPlugins}
-                            selectedTrackId={selectedTrackId}
-                            searchQuery={searchQuery}
-                            currentRoute={currentRoute}
-                            pushRoute={pushRoute}
-                            panelActions={panelActions}
-                            favorites={favorites}
-                            onToggleFavorite={toggleFavorite}
-                            preview={preview}
-                        />
-                    ) : null}
-
-                    {activeTab === 'macros' ? <MacrosPanel /> : null}
-                    {activeTab === 'project' ? <ProjectTab /> : null}
-                </div>
-            </ScrollArea>
+            {libraryFillsPanel ? browserPanel : <ScrollArea className="-mr-1.5 flex-1">{browserPanel}</ScrollArea>}
         </Stack>
     );
 };
