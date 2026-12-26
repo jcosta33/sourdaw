@@ -18,11 +18,12 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 - Analysis callbacks belong to the active project and captured source. Reset invalidates older runs; stale same-project runs settle their progress without publishing results.
 - Pitch render assets use a deterministic identity scoped to the settled project, full source references, and effective render inputs. Keep output paths app-relative and preserve earlier renders for undo branches.
 - Pitch contours and note blobs are stored per clip id in `kneadStore`. A commit clears both for the clip, because they describe audio that the render has replaced.
+- The editor starts one analysis per need (no notes and no contour) or audio source, never per new store object: a run writes to the store.
 - `getPitchHandlers` is the Knead-owned handler map for `commitPitchEdit` and its `restoreClipFileId` inverse; the composition root registers both together, and Command never imports them (ADR 0011).
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 - `pnpm guard --profile focused -- pnpm test:run <changed-spec>`
 - PR CI checks module boundaries; inspect that result after cross-module changes.

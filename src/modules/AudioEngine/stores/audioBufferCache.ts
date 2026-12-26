@@ -50,6 +50,7 @@ import {
     isValidExportedAudioBuffer,
     type ExportedAudioBuffer,
 } from './audioBufferCacheArchive';
+import { captureAudioBuffersForExport, type ExportableAudioBuffer } from './audioBufferCacheBinaryExport';
 import {
     commitOrdinaryImportedPcmRows,
     enqueueImportedPcmRows,
@@ -69,7 +70,6 @@ import {
 import {
     folderSourceMatchesBuffer,
     prepareSourceOnlyFolderEntries,
-    type FolderImportSource,
     type FolderPcmSource,
     type ImportedAudioBufferEntry,
 } from './prepareFolderPcmImport';
@@ -115,6 +115,12 @@ function isCurrentStoredExport(
         source.identity.status === 'authenticated' &&
         source.identity.revision === readPersistentPcmRevision(metadata)
     );
+}
+
+function captureStoredExportAuthority(id: string, metadata: BufferMeta | undefined): (() => boolean) | null {
+    const source = durabilitySourceById.get(id);
+    const isCurrent = () => isCurrentStoredExport(id, source, metadata);
+    return isCurrent() ? isCurrent : null;
 }
 
 /** Reads the injected references once for a whole eviction pass. */
@@ -2784,13 +2790,13 @@ export const audioBufferCache = {
                     ) {
                         continue;
                     }
-                    const source = durabilitySourceById.get(id);
-                    if (!isCurrentStoredExport(id, source, metadata)) {
+                    const isCurrent = captureStoredExportAuthority(id, metadata);
+                    if (!isCurrent) {
                         continue;
                     }
                     refreshAccessTime(id);
                     const channelData = await encodeStoredPcmChannels(data);
-                    if (!isCurrentStoredExport(id, source, metadata)) {
+                    if (!isCurrent()) {
                         continue;
                     }
                     const exported: ExportedAudioBuffer = {
@@ -2830,10 +2836,23 @@ export const audioBufferCache = {
      * caller already decoded (the DAWproject importer decodes its assets with
      * `decodeAudioData`), so nothing on that path is encoded just to be decoded
      * again a few frames later. */
+    captureBuffersForExport(ids: string[]): Promise<Record<string, ExportableAudioBuffer>> {
+        return captureAudioBuffersForExport({
+            ids,
+            cache,
+            residentFreezeProjectIdById,
+            openDb,
+            refreshAccessTime,
+            preparedAudioBufferLifecycle,
+            captureStoredExportAuthority,
+        });
+    },
+
     importBuffers({
         buffers,
         decodedBuffers,
         decodedDurabilitySources,
+        decodedFreezeProjectIds,
         persistFolderPcm,
         cacheIds,
         signal,
@@ -2842,7 +2861,8 @@ export const audioBufferCache = {
     }: {
         buffers: Record<string, ExportedAudioBuffer>;
         decodedBuffers?: Record<string, AudioBuffer>;
-        decodedDurabilitySources?: Record<string, FolderImportSource>;
+        decodedDurabilitySources?: Record<string, FolderDurabilitySource>;
+        decodedFreezeProjectIds?: Record<string, number>;
         persistFolderPcm?: PersistFolderPcm;
         cacheIds?: string[];
         signal?: AbortSignal;
@@ -2894,10 +2914,18 @@ export const audioBufferCache = {
             if (authenticatedSource && !folderSourceMatchesBuffer(authenticatedSource, buffer)) {
                 return null;
             }
+            const freezeProjectId =
+                decodedFreezeProjectIds && Object.hasOwn(decodedFreezeProjectIds, id)
+                    ? decodedFreezeProjectIds[id]
+                    : undefined;
+            if (freezeProjectId !== undefined && (!Number.isSafeInteger(freezeProjectId) || freezeProjectId < 0)) {
+                return null;
+            }
             const entry: ImportedAudioBufferEntry = {
                 id,
                 sampleRate: buffer.sampleRate,
                 numberOfChannels: buffer.numberOfChannels,
+                freezeProjectId,
                 resident: buffer,
             };
             if (authenticatedSource && persistFolderPcm) {

@@ -13,5 +13,8 @@ export function readRePreviewedPlannedLines(
         return undefined;
     }
     const { briefReadings, plannedRunLines } = confirmation.approvalSnapshot;
-    return briefReadings === undefined ? plannedRunLines : describeRePreviewedBriefReadings(briefReadings.readings);
+    if (briefReadings === undefined) {
+        return plannedRunLines;
+    }
+    return describeRePreviewedBriefReadings(briefReadings.readings, briefReadings.unmatchedQualities);
 }

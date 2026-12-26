@@ -1,9 +1,12 @@
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
-import { isProjectLoadSettled } from '../helpers/isProjectLoadSettled';
+import { isOpenProjectKey } from '../../recentProjects/isOpenProjectKey';
+import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
+import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 
 import { saveProject } from './saveProject';
 
@@ -12,7 +15,20 @@ type PreReplacementDisposition = OutgoingProjectDisposition | 'stay';
 
 type SaveProjectBeforeReplacementOptions = {
     shouldContinue?: () => boolean;
+    targetRecentKey?: string;
+    targetRecentProjectId?: string;
 };
+
+/**
+ * Whether the user is in a project they could choose to leave. A load in flight
+ * has not settled which project is open, and after a failed load the store
+ * still names a project whose session is gone; discarding there would replace
+ * the copy a reload restores.
+ */
+function hasLeavableProject(): boolean {
+    const project = projectStore.value;
+    return project !== null && !project.loading && projectLoadFailureStore.value === null;
+}
 
 function defaultShouldContinue(): boolean {
     return true;
@@ -45,7 +61,7 @@ async function confirmLeavingUnsavedProject(
         return 'stay';
     }
     const stillSameProject =
-        isProjectLoadSettled() &&
+        hasLeavableProject() &&
         projectStore.value?.createdAt === project?.createdAt &&
         captureProjectIdentity() === projectIdentity;
     return stillSameProject ? 'discard' : 'stay';
@@ -67,9 +83,39 @@ async function confirmLeavingUnsavedProject(
  * answers `stay`, and the project stays open. Without a project the user could
  * leave (a load in flight or failed), it answers `stay` without asking.
  */
+function isCollidingDistinctRecent(
+    targetRecentKey: string | undefined,
+    targetRecentProjectId: string | undefined
+): boolean {
+    return (
+        targetRecentKey !== undefined &&
+        projectStore.value !== null &&
+        getProjectSnapshotKey(projectStore.value.createdAt) === targetRecentKey &&
+        !isOpenProjectKey(targetRecentKey, targetRecentProjectId)
+    );
+}
+
+async function settleCollidingRecentProject(
+    shouldContinue: (() => boolean) | undefined
+): Promise<PreReplacementDisposition> {
+    if ((shouldContinue && !shouldContinue()) || !hasLeavableProject()) {
+        return 'stay';
+    }
+    if (projectStore.value?.dirty !== true && !unsavedClosedTakes.hasUnsaved()) {
+        return 'discard';
+    }
+    return confirmLeavingUnsavedProject(shouldContinue);
+}
+
 export async function saveProjectBeforeReplacement({
     shouldContinue,
+    targetRecentKey,
+    targetRecentProjectId,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
+    if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {
+        return settleCollidingRecentProject(shouldContinue);
+    }
+
     const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
     if (shouldContinue && !shouldContinue()) {
         return 'stay';
@@ -77,7 +123,7 @@ export async function saveProjectBeforeReplacement({
     if (saved && projectStore.value?.dirty !== true) {
         return 'save-closed-takes';
     }
-    if (!isProjectLoadSettled()) {
+    if (!hasLeavableProject()) {
         return 'stay';
     }
     return confirmLeavingUnsavedProject(shouldContinue);

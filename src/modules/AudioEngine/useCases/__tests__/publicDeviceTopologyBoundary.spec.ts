@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,10 +16,20 @@ const handleRemoveDevice = readFileSync(
     join(modulesDirectory, 'Arrangement', 'handlers', 'device', 'handleRemoveDevice.ts'),
     'utf8'
 );
-const instrumentsTab = readFileSync(
-    join(modulesDirectory, 'ContentBrowser', 'presentations', 'views', 'Sidebar', 'InstrumentsTab.tsx'),
-    'utf8'
+const instrumentsTabDirectory = join(
+    modulesDirectory,
+    'ContentBrowser',
+    'presentations',
+    'views',
+    'Sidebar',
+    'instrumentsTab'
 );
+const instrumentsTabFiles = readdirSync(instrumentsTabDirectory)
+    .filter((file) => file.endsWith('.ts') || file.endsWith('.tsx'))
+    .sort();
+const instrumentsTab = instrumentsTabFiles
+    .map((file) => readFileSync(join(instrumentsTabDirectory, file), 'utf8'))
+    .join('\n');
 const nebulaDriftDemo = readFileSync(
     join(modulesDirectory, 'Project', 'useCases', 'demoProjects', 'nebulaDrift', 'createNebulaDriftDemo.ts'),
     'utf8'

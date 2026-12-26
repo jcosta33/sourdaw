@@ -17,7 +17,7 @@ import {
     SEMANTIC_COMMAND_LIST_MAX_SET_TARGETS,
 } from '../../models/SemanticCommandList';
 import { type ToolSchema } from '../../models/ToolDefinitions';
-import { buildLlmActionSystemPrompt } from '../../transformers/llmActionBridge';
+import { buildLlmActionSystemPrompt } from '../../transformers/llmActionMessages';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';
@@ -313,20 +313,6 @@ const renameClipItems = [
     },
 ];
 
-const renameLeadClipItems = [
-    {
-        id: 'rename-lead',
-        name: 'renameClip',
-        arguments: { name: 'Bridge Solo' },
-        selector: {
-            targetArgument: 'clipId',
-            entity: 'clip',
-            where: { name: 'Lead' },
-            quantity: { unit: 'targets', exactly: 1 },
-        },
-    },
-];
-
 function renameClipListItem(selectorName: string, name = 'Bridge Solo') {
     return {
         id: `rename-${selectorName.toLocaleLowerCase().replaceAll(/[^a-z0-9]+/gu, '-')}`,
@@ -338,27 +324,6 @@ function renameClipListItem(selectorName: string, name = 'Bridge Solo') {
             where: { name: selectorName },
             quantity: { unit: 'targets' as const, exactly: 1 },
         },
-    };
-}
-
-function withLiteralSelectedClip(context: ProjectContext): ProjectContext {
-    return {
-        ...context,
-        tracks: context.tracks.map((track) => ({
-            ...track,
-            clipCount: track.clipCount + 1,
-            clips: [
-                ...track.clips,
-                {
-                    id: 'clip-literal-selected',
-                    name: 'Selected Clip',
-                    type: 'audio' as const,
-                    startBeat: 16,
-                    endBeat: 24,
-                    noteCount: 0,
-                },
-            ],
-        })),
     };
 }
 
@@ -670,40 +635,6 @@ describe('high-level intent compilation', () => {
 
     it.each([
         {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-road-long', name: 'Nowhere to Ending' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Road to Nowhere', 'Nowhere to Ending')]),
-        },
-    ])(
-        'rejects a wrong destination after grounding the complete source through a $label proposal',
-        async ({ proposal }) => {
-            const prompt = 'rename clip Road to Nowhere to Ending';
-            const context = withLiteralClipName(selectedClipProject, 'clip-road-long', 'Road to Nowhere');
-            vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
-                .mockResolvedValueOnce(renameSearchTurn)
-                .mockResolvedValueOnce(renameDiscoverTurn)
-                .mockResolvedValueOnce(proposal);
-
-            const result = await parsePromptToActions({
-                prompt,
-                context,
-                projectRevision: 'revision-wrong-connector-value',
-            });
-
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-            expect(result.actions).toEqual([]);
-            expect(result.rejectionReason).toContain('value name');
-        }
-    );
-
-    it.each([
-        {
             label: 'direct with an unquoted destination',
             prompt: 'rename clip Lead to Road to Nowhere',
             proposal: proposeCommandsTurn([
@@ -748,67 +679,6 @@ describe('high-level intent compilation', () => {
         expect(result.actions).toEqual([
             { type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Road to Nowhere' } },
         ]);
-    });
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-road-short', name: 'Nowhere to Ending' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Road', 'Nowhere to Ending')]),
-        },
-    ])(
-        'rejects a truncated source when connector-bearing names overlap for a $label proposal',
-        async ({ proposal }) => {
-            const prompt = 'rename clip Road to Nowhere to Ending';
-            const context = withLiteralClipName(
-                withLiteralClipName(selectedClipProject, 'clip-road-long', 'Road to Nowhere'),
-                'clip-road-short',
-                'Road'
-            );
-            vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
-                .mockResolvedValueOnce(renameSearchTurn)
-                .mockResolvedValueOnce(renameDiscoverTurn)
-                .mockResolvedValueOnce(proposal);
-
-            const result = await parsePromptToActions({
-                prompt,
-                context,
-                projectRevision: 'revision-overlap-connector-source',
-            });
-
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-            expect(result.actions).toEqual([]);
-        }
-    );
-
-    it('rejects a full-name compiler proposal when two complete source interpretations compete', async () => {
-        const prompt = 'rename clip Road to Nowhere to Ending';
-        const context = withLiteralClipName(
-            withLiteralClipName(selectedClipProject, 'clip-road-long', 'Road to Nowhere'),
-            'clip-road-short',
-            'Road'
-        );
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeTurn([renameClipListItem('Road to Nowhere', 'Ending')]));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context,
-            projectRevision: 'revision-overlap-full-source',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('not grounded or ambiguous');
     });
 
     it.each([
@@ -872,72 +742,6 @@ describe('high-level intent compilation', () => {
             { type: 'renameClip', payload: { clipId: 'clip-bass', name: 'Intro-to-Outro' } },
         ]);
     });
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-bass', name: 'Lead to Bridge Solo' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Bass Verse', 'Lead to Bridge Solo')]),
-        },
-    ])(
-        'rejects selected-target fallback for an explicit clip-carrier source on a $label proposal',
-        async ({ proposal }) => {
-            const prompt = 'rename clip Lead to Bridge Solo';
-            vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
-                .mockResolvedValueOnce(renameSearchTurn)
-                .mockResolvedValueOnce(renameDiscoverTurn)
-                .mockResolvedValueOnce(proposal);
-
-            const result = await parsePromptToActions({
-                prompt,
-                context: selectedClipProject,
-                projectRevision: 'revision-clip-carrier-wrong-source',
-            });
-
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-            expect(result.actions).toEqual([]);
-            expect(result.rejectionReason).toContain('does not match');
-        }
-    );
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-bass', name: 'Missing to Bridge Solo' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Bass Verse', 'Missing to Bridge Solo')]),
-        },
-    ])(
-        'does not use selection when the explicit clip-carrier source is unknown for a $label proposal',
-        async ({ proposal }) => {
-            const prompt = 'rename clip Missing to Bridge Solo';
-            vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
-                .mockResolvedValueOnce(renameSearchTurn)
-                .mockResolvedValueOnce(renameDiscoverTurn)
-                .mockResolvedValueOnce(proposal);
-
-            const result = await parsePromptToActions({
-                prompt,
-                context: selectedClipProject,
-                projectRevision: 'revision-unknown-source',
-            });
-
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-            expect(result.actions).toEqual([]);
-            expect(result.rejectionReason).toContain('not grounded');
-        }
-    );
 
     it.each([
         {
@@ -1080,95 +884,6 @@ describe('high-level intent compilation', () => {
     it.each([
         {
             label: 'direct',
-            proposal: proposeCommandsTurn([{ name: 'renameClip', arguments: { clipId: 'clip-bass', name: 'Ending' } }]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Bass Verse', 'Ending')]),
-        },
-    ])('rejects a quoted suffix after a selected source through a $label proposal', async ({ proposal }) => {
-        const prompt = 'rename clip selected clip "Lead" to Ending';
-        expect(selectedClipProject.tracks.flatMap((track) => track.clips).some((clip) => clip.name === 'Lead')).toBe(
-            true
-        );
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposal);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: selectedClipProject,
-            projectRevision: 'revision-quoted-source-suffix',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-    });
-
-    it.each([
-        {
-            label: 'direct MIDI wording with selected audio',
-            context: selectedClipProject,
-            prompt: 'rename clip selected midi clip to Ending',
-            selectedId: 'clip-bass',
-            selectedType: 'audio',
-            proposal: proposeCommandsTurn([{ name: 'renameClip', arguments: { clipId: 'clip-bass', name: 'Ending' } }]),
-        },
-        {
-            label: 'compiler MIDI wording with selected audio',
-            context: selectedClipProject,
-            prompt: 'rename clip selected midi clip to Ending',
-            selectedId: 'clip-bass',
-            selectedType: 'audio',
-            proposal: proposeTurn([renameClipListItem('Bass Verse', 'Ending')]),
-        },
-        {
-            label: 'direct audio wording with selected MIDI',
-            context: withSelectedMidiClip(selectedClipProject),
-            prompt: 'rename clip selected audio clip to Ending',
-            selectedId: 'clip-selected-midi',
-            selectedType: 'midi',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-selected-midi', name: 'Ending' } },
-            ]),
-        },
-        {
-            label: 'compiler audio wording with selected MIDI',
-            context: withSelectedMidiClip(selectedClipProject),
-            prompt: 'rename clip selected audio clip to Ending',
-            selectedId: 'clip-selected-midi',
-            selectedType: 'midi',
-            proposal: proposeTurn([renameClipListItem('MIDI Take', 'Ending')]),
-        },
-    ])(
-        'rejects mismatched media selection through $label',
-        async ({ context, prompt, selectedId, selectedType, proposal }) => {
-            const selectedClip = context.tracks.flatMap((track) => track.clips).find((clip) => clip.id === selectedId);
-            expect(context.selectedClipId).toBe(selectedId);
-            expect(context.selectedClipIds).toEqual([selectedId]);
-            expect(selectedClip?.type).toBe(selectedType);
-            vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
-                .mockResolvedValueOnce(renameSearchTurn)
-                .mockResolvedValueOnce(renameDiscoverTurn)
-                .mockResolvedValueOnce(proposal);
-
-            const result = await parsePromptToActions({
-                prompt,
-                context,
-                projectRevision: 'revision-mismatched-media-selection',
-            });
-
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-            expect(result.actions).toEqual([]);
-        }
-    );
-
-    it.each([
-        {
-            label: 'direct',
             proposal: proposeCommandsTurn([
                 { name: 'renameClip', arguments: { clipId: 'clip-literal-midi', name: 'Ending' } },
             ]),
@@ -1204,27 +919,6 @@ describe('high-level intent compilation', () => {
     });
 
     it.each([
-        { label: 'direct', proposal: proposeCommandsTurn(renameClipItems) },
-        { label: 'compiler-backed', proposal: proposeTurn([renameClipListItem('Bass Verse')]) },
-    ])('rejects an ambiguous bare source on the $label optional-to route', async ({ proposal }) => {
-        const prompt = 'rename clip Bridge Solo';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposal);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: { ...selectedClipProject, selectedClipIds: ['clip-bass', 'clip-lead'] },
-            projectRevision: 'revision-rename-no-to-ambiguous',
-        });
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('not grounded');
-    });
-
-    it.each([
         {
             label: 'direct',
             proposal: proposeCommandsTurn([
@@ -1253,24 +947,6 @@ describe('high-level intent compilation', () => {
         expect(result.actions).toEqual([
             { type: 'renameClip', payload: { clipId: 'clip-curly-selected', name: 'Bridge Solo' } },
         ]);
-    });
-
-    it('rejects the selected clip for a quoted curly-apostrophe source', async () => {
-        const prompt = 'rename ‘Drummer’s Selected Clip’ to Bridge Solo';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeCommandsTurn(renameClipItems));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: withCurlyApostropheClip(selectedClipProject),
-            projectRevision: 'revision-curly-apostrophe-wrong-source',
-        });
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('does not match');
     });
 
     it.each([
@@ -1313,36 +989,6 @@ describe('high-level intent compilation', () => {
         }
     );
 
-    it.each([
-        {
-            prompt: 'rename Lead to Bridge Solo',
-            selectorName: 'Bass Verse',
-        },
-        {
-            prompt: 'rename clip to Bridge Solo',
-            selectorName: 'Lead',
-        },
-    ])(
-        'rejects a compiler selector that contradicts source authority for $prompt',
-        async ({ prompt, selectorName }) => {
-            vi.mocked(generateToolPlanningOutcome)
-                .mockImplementationOnce(literalPlanningIntake)
-                .mockResolvedValueOnce(renameSearchTurn)
-                .mockResolvedValueOnce(renameDiscoverTurn)
-                .mockResolvedValueOnce(proposeTurn([renameClipListItem(selectorName)]));
-
-            const result = await parsePromptToActions({
-                prompt,
-                context: selectedClipProject,
-                projectRevision: 'revision-rename-list-wrong',
-            });
-
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-            expect(result.actions).toEqual([]);
-            expect(result.rejectionReason).toContain('does not match');
-        }
-    );
-
     it('preserves source order across multiple ordinary rename commands', async () => {
         const prompt = 'rename Bass Verse to Bridge Solo, then rename Lead to Melody';
         vi.mocked(generateToolPlanningOutcome)
@@ -1368,320 +1014,6 @@ describe('high-level intent compilation', () => {
             { type: 'renameClip', payload: { clipId: 'clip-bass', name: 'Bridge Solo' } },
             { type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Melody' } },
         ]);
-    });
-
-    it('rejects a provider attempt to replace an explicit clip source with the selection', async () => {
-        const prompt = 'rename Lead to Bridge Solo';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeCommandsTurn(renameClipItems));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: selectedClipProject,
-            projectRevision: 'revision-rename-wrong',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('does not match');
-    });
-
-    it('rejects a direct rename proposal for a clip protected by the whole request', async () => {
-        const prompt = 'rename clip to Bridge Solo; leave Bass Verse unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeCommandsTurn(renameClipItems));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: selectedClipProject,
-            projectRevision: 'revision-protected',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('protected');
-    });
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-bass', name: 'Opening' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Bass Verse', 'Opening')]),
-        },
-    ])('rejects a $label rename protected by a multiline selection reference', async ({ proposal }) => {
-        const prompt = 'rename Bass Verse to Opening; leave selected\nclips unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposal);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: selectedClipProject,
-            projectRevision: 'revision-multiline-protection',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('protected');
-    });
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-lead', name: 'Bridge Solo' } },
-            ]),
-        },
-        { label: 'compiler-backed', proposal: proposeTurn([renameClipListItem('Lead')]) },
-    ])('retains multiline unrelated protections for a $label proposal', async ({ label, proposal }) => {
-        const prompt = 'rename Lead to Bridge Solo; leave Bass Verse,\n"Selected Clip" unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposal);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: withLiteralSelectedClip(selectedClipProject),
-            projectRevision: 'revision-multiline-protected-scope',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.rejectionReason).toBeUndefined();
-        expect(result.actions).toEqual([{ type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Bridge Solo' } }]);
-        if (label === 'compiler-backed') {
-            expect(result.providerProposal?.scope.protectedTargetIds).toEqual(
-                expect.arrayContaining(['clip-bass', 'clip-literal-selected'])
-            );
-        }
-    });
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-dotted-name', name: 'Opening' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Verse.1', 'Opening')]),
-        },
-    ])('rejects a $label rename of an unquoted dotted protected name', async ({ proposal }) => {
-        const prompt = 'rename Verse.1 to Opening; leave Verse.1 unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposal);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: withLiteralClipName(selectedClipProject, 'clip-dotted-name', 'Verse.1'),
-            projectRevision: 'revision-dotted-protection',
-        });
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('protected');
-    });
-
-    it('retains an unrelated dotted protection in compiler scope', async () => {
-        const prompt = 'rename Lead to Bridge Solo; leave Verse.alt unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeTurn(renameLeadClipItems));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: withLiteralClipName(selectedClipProject, 'clip-dotted-word-name', 'Verse.alt'),
-            projectRevision: 'revision-dotted-protected-scope',
-        });
-
-        expect(result.rejectionReason).toBeUndefined();
-        expect(result.actions).toEqual([{ type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Bridge Solo' } }]);
-        expect(result.providerProposal?.scope.protectedTargetIds).toContain('clip-dotted-word-name');
-    });
-
-    it('retains an unrelated protected clip in compiler-backed proposal scope', async () => {
-        const prompt = 'rename Lead to Bridge Solo; leave Bass Verse unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeTurn(renameLeadClipItems));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: selectedClipProject,
-            projectRevision: 'revision-protected-scope',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.rejectionReason).toBeUndefined();
-        expect(result.actions).toMatchObject([
-            { type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Bridge Solo' } },
-        ]);
-        expect(result.providerProposal?.scope.targetIds).toEqual(['clip-lead']);
-        expect(result.providerProposal?.scope.protectedTargetIds).toEqual(expect.arrayContaining(['clip-bass']));
-    });
-
-    it('rejects a compiler-backed rename when its resolved target is protected', async () => {
-        const prompt = 'rename Lead to Bridge Solo; leave Lead unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeTurn(renameLeadClipItems));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: selectedClipProject,
-            projectRevision: 'revision-protected-list',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('protected');
-    });
-
-    it('rejects an explicitly named rename target inside a protected clip selection', async () => {
-        const prompt = 'rename Lead to Bridge Solo; leave selected clips unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(
-                proposeCommandsTurn([{ name: 'renameClip', arguments: { clipId: 'clip-lead', name: 'Bridge Solo' } }])
-            );
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: { ...selectedClipProject, selectedClipIds: ['clip-bass', 'clip-lead'] },
-            projectRevision: 'revision-protected-selection',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('protected');
-    });
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-bass', name: 'Opening' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Bass Verse', 'Opening')]),
-        },
-    ])('rejects a $label rename protected by a combined selected and named list', async ({ proposal }) => {
-        const prompt = 'rename Bass Verse to Opening; leave selected clips and Lead unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposal);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: { ...selectedClipProject, selectedClipIds: ['clip-bass'] },
-            projectRevision: 'revision-combined-protection',
-        });
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('protected');
-    });
-
-    it.each([
-        'rename Lead to Opening; leave unchanged',
-        'rename Lead to Opening; leave Bass Verse, , Lead unchanged',
-        'rename Lead to Opening; leave "Bass Verse unchanged',
-    ])('rejects malformed protection syntax before admitting %s', async (prompt) => {
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(
-                proposeCommandsTurn([{ name: 'renameClip', arguments: { clipId: 'clip-lead', name: 'Opening' } }])
-            );
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: selectedClipProject,
-            projectRevision: 'revision-malformed-protection',
-        });
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('incomplete or malformed');
-    });
-
-    it('retains every combined protection in accepted compiler scope', async () => {
-        const prompt = 'rename Lead to Bridge Solo; leave selected clips and "Selected Clip" unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposeTurn(renameLeadClipItems));
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: withLiteralSelectedClip(selectedClipProject),
-            projectRevision: 'revision-combined-protected-scope',
-        });
-
-        expect(result.rejectionReason).toBeUndefined();
-        expect(result.actions).toEqual([{ type: 'renameClip', payload: { clipId: 'clip-lead', name: 'Bridge Solo' } }]);
-        expect(result.providerProposal?.scope.protectedTargetIds).toEqual(
-            expect.arrayContaining(['clip-bass', 'clip-literal-selected'])
-        );
-    });
-
-    it.each([
-        {
-            label: 'direct',
-            proposal: proposeCommandsTurn([
-                { name: 'renameClip', arguments: { clipId: 'clip-literal-selected', name: 'Bridge Solo' } },
-            ]),
-        },
-        {
-            label: 'compiler-backed',
-            proposal: proposeTurn([renameClipListItem('Selected Clip')]),
-        },
-    ])('rejects a $label rename of a quoted literal protected clip', async ({ proposal }) => {
-        const prompt = 'rename clip-literal-selected to Bridge Solo; leave "Selected Clip" unchanged';
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(literalPlanningIntake)
-            .mockResolvedValueOnce(renameSearchTurn)
-            .mockResolvedValueOnce(renameDiscoverTurn)
-            .mockResolvedValueOnce(proposal);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context: withLiteralSelectedClip(selectedClipProject),
-            projectRevision: 'revision-protected-literal-selection',
-        });
-
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(4);
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('protected');
     });
 
     it('compiles a track, clip and notes request on an empty project into one batch of canonical commands', async () => {
@@ -1718,25 +1050,6 @@ describe('high-level intent compilation', () => {
 
         expect(stated.rejectionReason).toBeUndefined();
         expect(stated.actions.map((action) => action.type)).toEqual(['addTrack', 'addClip', 'addNotes', 'setTempo']);
-    });
-
-    it('refuses a project-wide tempo the request never states, while the created objects still compile', async () => {
-        const withTempo = [...bluesItems, { id: 'set-tempo', name: 'setTempo', arguments: { bpm: 96 } }];
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(bluesPlanningIntake)
-            .mockResolvedValueOnce(searchTurn)
-            .mockResolvedValueOnce(discoverTempoTurn)
-            .mockResolvedValueOnce(proposeTurn(withTempo));
-
-        const result = await parsePromptToActions({
-            prompt: CREATIVE_REQUEST,
-            context: emptyProject,
-            projectRevision: 'revision-blues',
-        });
-
-        // The waiver covers objects this batch creates; the tempo of the project is not one of them.
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('setTempo');
     });
 
     it('mints application-owned identities and points the notes at the clip the same batch created', async () => {

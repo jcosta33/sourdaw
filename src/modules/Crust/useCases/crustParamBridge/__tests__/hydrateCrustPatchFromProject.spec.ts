@@ -7,7 +7,10 @@ import { crustStore, getCrustState, setCrustParam } from '../../../stores/crustS
 import { hydrateCrustPatchFromProject } from '../hydrateCrustPatchFromProject';
 
 function projectDevices(
-    states: Array<{ id: string; deviceState?: { version: number; data: { disclosureTier: string } } }>
+    states: Array<{
+        id: string;
+        deviceState?: { version: number; data: Record<string, string | number | boolean | null> };
+    }>
 ) {
     return sanitizeTrackSnapshot({
         tracks: [
@@ -94,5 +97,70 @@ describe('hydrateCrustPatchFromProject disclosure', () => {
         setCrustParam('a', 'outputBitDepth', 16);
         hydrateCrustPatchFromProject('a');
         expect(getCrustState('a').patch).toMatchObject({ gain: 9, oversampling: 16, outputBitDepth: 16 });
+    });
+
+    it('restores valid persisted presetName and streamingPreset from version 1 deviceState', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: projectDevices([
+                {
+                    id: 'a',
+                    deviceState: {
+                        version: 1,
+                        data: { disclosureTier: 'build', presetName: 'Loud Club', streamingPreset: 'ebu_r128' },
+                    },
+                },
+            ]),
+        });
+        hydrateCrustPatchFromProject('a');
+        expect(getCrustState('a').patch).toMatchObject({
+            name: 'Loud Club',
+            streamingPreset: 'ebu_r128',
+            uiLevel: 3,
+        });
+    });
+
+    it('falls back to Init and spotify for unknown deviceState version 99', () => {
+        setCrustParam('a', 'name', 'Loud Club');
+        setCrustParam('a', 'streamingPreset', 'amazon');
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: projectDevices([
+                {
+                    id: 'a',
+                    deviceState: {
+                        version: 99,
+                        data: { presetName: 'Future Preset', streamingPreset: 'ebu_r128' },
+                    },
+                },
+            ]),
+        });
+        hydrateCrustPatchFromProject('a');
+        expect(getCrustState('a').patch).toMatchObject({
+            name: DEFAULT_CRUST_PATCH.name,
+            streamingPreset: DEFAULT_CRUST_PATCH.streamingPreset,
+            uiLevel: 1,
+        });
+    });
+
+    it('ignores blank presetName and invalid streamingPreset strings', () => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: projectDevices([
+                {
+                    id: 'a',
+                    deviceState: {
+                        version: 1,
+                        data: { disclosureTier: 'shape', presetName: '   ', streamingPreset: 'bogus' },
+                    },
+                },
+            ]),
+        });
+        hydrateCrustPatchFromProject('a');
+        expect(getCrustState('a').patch).toMatchObject({
+            name: DEFAULT_CRUST_PATCH.name,
+            streamingPreset: DEFAULT_CRUST_PATCH.streamingPreset,
+            uiLevel: 2,
+        });
     });
 });

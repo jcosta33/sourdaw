@@ -22,7 +22,17 @@ export type FolderImportSource = FolderDurabilitySource & {
     sampleRate: number;
 };
 
-function hasValidFolderSourceDimensions(source: FolderImportSource): boolean {
+function hasValidFolderSourceDimensions(source: FolderDurabilitySource): source is FolderImportSource {
+    if (!('channelBytes' in source) || !('numberOfChannels' in source) || !('sampleRate' in source)) {
+        return false;
+    }
+    if (
+        typeof source.channelBytes !== 'number' ||
+        typeof source.numberOfChannels !== 'number' ||
+        typeof source.sampleRate !== 'number'
+    ) {
+        return false;
+    }
     return (
         typeof source.readChannel === 'function' &&
         Number.isSafeInteger(source.channelBytes) &&
@@ -45,7 +55,7 @@ export function prepareSourceOnlyFolderEntries({
     shouldContinue,
     signal,
 }: {
-    sources: Record<string, FolderImportSource> | undefined;
+    sources: Record<string, FolderDurabilitySource> | undefined;
     buffers: Readonly<Record<string, unknown>>;
     decodedBuffers: Record<string, AudioBuffer> | undefined;
     persistFolderPcm: PersistFolderPcm | undefined;
@@ -79,8 +89,12 @@ export function prepareSourceOnlyFolderEntries({
     return entries;
 }
 
-export function folderSourceMatchesBuffer(source: FolderImportSource, buffer: AudioBuffer): boolean {
+export function folderSourceMatchesBuffer(source: FolderDurabilitySource, buffer: AudioBuffer): boolean {
+    if (!('channelBytes' in source) && !('numberOfChannels' in source) && !('sampleRate' in source)) {
+        return true;
+    }
     return (
+        hasValidFolderSourceDimensions(source) &&
         source.channelBytes === buffer.length * Float32Array.BYTES_PER_ELEMENT &&
         source.numberOfChannels === buffer.numberOfChannels &&
         source.sampleRate === buffer.sampleRate

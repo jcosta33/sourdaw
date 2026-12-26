@@ -804,6 +804,49 @@ describe('replaceProjectData', () => {
         expect(mockLogger.error).toHaveBeenCalled();
     });
 
+    it('reports non-durable without mutating project state when superseded after commit before compaction', async () => {
+        mockHydrateArrangement.mockImplementationOnce(() => undefined);
+        mockProjectStore.value = { name: 'Test Project', identityPersistencePending: false };
+        let isCurrent = true;
+
+        const result = await replaceProjectData({
+            context: 'loadRecentProject',
+            data: makeData(),
+            afterCommit: () => {
+                isCurrent = false;
+            },
+            transaction: makeTransaction({ isCurrent: () => isCurrent }),
+        });
+
+        expect(mockCompactProject).not.toHaveBeenCalled();
+        expect(mockFinalizeReset).toHaveBeenCalledOnce();
+        expect(mockAutoSaveHandle.setAutoSaveHandle).not.toHaveBeenCalled();
+        expect(mockProjectStore.set).not.toHaveBeenCalledWith(
+            expect.objectContaining({ identityPersistencePending: true })
+        );
+        expect(result).toEqual({ status: 'committed', degraded: false, durable: false });
+    });
+
+    it('reports durable when compaction succeeded before supersession during reset finalization', async () => {
+        mockHydrateArrangement.mockImplementationOnce(() => undefined);
+        let isCurrent = true;
+        mockFinalizeReset.mockImplementationOnce(() => {
+            isCurrent = false;
+            return Promise.resolve('finalized');
+        });
+
+        const result = await replaceProjectData({
+            context: 'loadRecentProject',
+            data: makeData(),
+            transaction: makeTransaction({ isCurrent: () => isCurrent }),
+        });
+
+        expect(mockCompactProject).toHaveBeenCalledOnce();
+        expect(mockFinalizeReset).toHaveBeenCalledOnce();
+        expect(result).toEqual({ status: 'committed', degraded: false, durable: true });
+        expect(mockAutoSaveHandle.setAutoSaveHandle).not.toHaveBeenCalled();
+    });
+
     it('aborts when embedded buffer import returns null', async () => {
         vi.mocked(mockImportCachedAudioBuffers).mockResolvedValue(null as never);
         const result = await replaceProjectData({

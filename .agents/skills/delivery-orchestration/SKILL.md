@@ -20,8 +20,8 @@ same route.
 
 Run these commands from the protected primary checkout:
 
-- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:handback`, `issue:reconcile`,
-  `branch:prune`, `pr:supersede`, `pr:retire`.
+- Lane and tracker writes — `lane:publish`, `lane:sync-parent`, `issue:claim`, `issue:release`,
+  `issue:migrate-status`, `issue:handback`, `issue:reconcile`, `branch:prune`, `pr:supersede`, `pr:retire`.
 - Review and delivery — `review:publish`, `review:publish:recover`, `review:repair`,
   `review:confirm`, `review:shadow-status`, `deliver`.
 - Release and ruleset — `release:cut` and `ruleset:harden`, which plans without `--apply`.
@@ -55,7 +55,9 @@ credentials after the check. When the primary check fails, report the blocker.
    `--stack-on <absolute-parent-lane>`. Publish the parent first and verify the combined
    outcome on the final synchronized head before main-only delivery.
    If opening prints a guidance warning, read the instructions at the named lane revision before proceeding.
-3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Verify the claim
+3. For an issue-bound lane, run `pnpm issue:claim <issue>` from the primary. Only an open issue
+   whose native status is Todo is claimable; a successful claim elects one claim comment and sets
+   the native status to In progress. No status labels or boards are involved. Verify the claim
    succeeds before assigning work. For an issueless change, the lane and early PR establish the
    claim. Follow [tracker requirements](references/lane-publication.md#issue-filing-and-reconciliation) for longer work.
 
@@ -119,8 +121,9 @@ nested references at that same revision. Use the bundle's `diff.patch` and
 
 Obtain one fresh independent general review of the complete published diff at the fixed head.
 The reviewer is independent of the author and earlier reviewers. Examine relevant code, material
-risks and tests, report concrete findings or none, and state verification and limits. A changed head
-needs a fresh review. The reviewer App verifies the public record and its bindings.
+risks and tests, report concrete findings or none, and state verification and limits. Do not start
+the review without the requirements list that the [Reviewer brief](#reviewer-brief) describes. A
+changed head needs a fresh review. The reviewer App verifies the public record and its bindings.
 Disclose material failed, skipped or incomplete verification. For a blocker found after
 approval, get a fresh independent review and use the [same-head follow-up](references/review-records.md#review-bundles-and-publication).
 Follow the governing revision when it predates this policy.
@@ -147,7 +150,7 @@ when the broader outcome was unobserved.
 ### i. Before any APPROVE publish
 
 - Require `SUCCESS` for the whole exact-head `Health gates` workflow, `MERGEABLE` and
-  zero unresolved threads, including CodeQL. Use [repair](#k-repair) to clear eligible findings.
+  zero unresolved threads. Use [repair](#k-repair) to clear eligible findings.
 - Confirm CI and the completed review round in [step f](#f-review-round) bind the same live head
   and the round meets the pinned Review policy. Keep the compact body within 600 Unicode code points.
 
@@ -253,8 +256,8 @@ it to obtain green. Diagnostic retries never replace the original failure or aut
 Use native proof before removal. Strand abandoned work to preserve its tip. If cleanup
 is blocked, hand off the lane path, tip, branch if present and blocker to an accepting owner.
 
-- If the validated PR body has a canonical closing target, verify that issue closed as completed
-  and its board item reads Done. A `--relates` issue stays open. After native cleanup, follow
+- If the validated PR body has a canonical closing target, verify that issue closed as completed.
+  A `--relates` issue stays open. After native cleanup, follow
   [issue handback](references/lane-publication.md#issue-filing-and-reconciliation) for the original claim.
   An issueless PR skips this step.
 - Delivery attempts lane cleanup after receipt and tracker writes and release of its lock. If
@@ -282,8 +285,23 @@ After repair, follow [step k](#k-repair), including a fresh review on the new he
 
 ### Reviewer brief
 
-Provide the exact head, bundle, request and governing contract. Ask the independent reviewer to
-examine the complete published diff and report findings, observed verification and limitations.
+Provide the exact head, bundle, request, governing contract and the list of requirements the pull
+request is meant to fulfil. The request alone is not enough. State each requirement as a checkable
+result, in neutral words, with its source (issue, owner's request, approved design or contract).
+Add what must stay unchanged and what is out of scope. If a requirement changed during the work,
+give the current one. Without this list the review does not start: whoever is responsible for
+delivery writes it first from the issue, the request and the PR text.
+
+Requirements are not a verdict. To keep the review independent, leave earlier reviews, findings,
+verdicts, repairs and the author's own assessment out of the brief, including any the PR text
+repeats. The bundle and the PR can hold these too: tell the reviewer not to read earlier review
+records (`review.json`, `dossier.json`, `after-approval/`) in this or any other bundle, or the PR's
+reviews and comments, and to treat `pr.md` as the author's claims, not as proof.
+
+Ask the independent reviewer to examine the complete published diff and judge it against every
+requirement: met, not met or not verifiable, with evidence. An unmet requirement is a finding. The
+list does not narrow the review, so ask for faults outside it too. The reviewer reports findings,
+observed verification and limitations.
 
 ## Freeze
 

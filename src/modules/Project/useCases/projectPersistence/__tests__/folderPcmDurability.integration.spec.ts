@@ -9,6 +9,7 @@ import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumen
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
+    captureCachedAudioBuffersForExport,
     clearRuntimeCachedAudioBuffers,
     ensureCachedAudioBuffersDurable,
     exportCachedAudioBuffers,
@@ -288,7 +289,7 @@ async function sampleBytesHash(bytes: Uint8Array<ArrayBuffer>): Promise<string> 
 }
 
 function pcmHash(samples: Float32Array<ArrayBuffer>): Promise<string> {
-    return sampleBytesHash(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+    return sampleBytesHash(Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength)));
 }
 
 async function writeCommittedStereoFolder() {
@@ -410,6 +411,7 @@ describe('regular PCM durability on folder reopen', () => {
         }
         expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
         expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+        expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
         const rejected = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
         const originalPut = FakeObjectStore.prototype.put;
@@ -438,12 +440,14 @@ describe('regular PCM durability on folder reopen', () => {
             ]);
             expect(await readStoredPcmState()).toEqual(oldRows);
             expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+            expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
         } finally {
             release.resolve();
         }
         await expect(first).resolves.toBe(false);
         expect(await readStoredPcmState()).toEqual(oldRows);
         expect(await exportCachedAudioBuffers({ bufferIds: [BUFFER_ID] })).toEqual({});
+        expect(await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] })).toEqual({});
         const retry = await ensureCachedAudioBuffersDurable([BUFFER_ID]);
         expect(retry.status).toBe('durable');
         if (retry.status === 'durable') {
@@ -460,6 +464,20 @@ describe('regular PCM durability on folder reopen', () => {
             channels.map((channel) => sampleBytesHash(Uint8Array.from(atob(channel), (byte) => byte.charCodeAt(0))))
         );
         expect(archiveHashes).toEqual(hashes);
+        const binary = await captureCachedAudioBuffersForExport({ bufferIds: [BUFFER_ID] });
+        const binaryReader = binary[BUFFER_ID];
+        if (!binaryReader) {
+            throw new Error('Expected the authenticated binary PCM reader');
+        }
+        const binaryHashes = await Promise.all(
+            [0, 1].map(async (channel) => {
+                const samples = await binaryReader.readChannelSlice(channel, 0, FRAMES);
+                return sampleBytesHash(
+                    Uint8Array.from(new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength))
+                );
+            })
+        );
+        expect(binaryHashes).toEqual(hashes);
         expect(getCachedAudioBuffer({ bufferId: BUFFER_ID })).toBeNull();
     });
 

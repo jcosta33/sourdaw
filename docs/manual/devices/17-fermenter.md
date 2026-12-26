@@ -7,9 +7,9 @@ an effects bus on one panel.
 
 The Instruments card reads **Wavetable + VA oscillators · TPT filter · Mod matrix**.
 
-The left rail heading is **Preset bench**. The centre headings follow the open section (**Oscillator
-theater**, **Filter contour**, **Envelope and drift**, **Mod constellation**, **Effects bus**). The
-right rail heading is **Macro rig**.
+The editor has three columns on wide panels: the inspector on the left, **Preset bench** in the
+center, and **Macro rig** on the right. Below the active tab inside the inspector is the **Output**
+strip with the active voice count, output meter, and waveform trace.
 
 Each Fermenter on a track keeps its own patch and knobs. A second Fermenter is not a second view of
 the first.
@@ -17,9 +17,9 @@ the first.
 ## At a glance
 
 - Play MIDI on the track. A fresh Fermenter is patch **Init**, engine **Wavetable**, wave **Saw**.
-- **Play**, **Shape**, **Build**, **Route**, and **Lab** change which blocks are on screen. They do
-  not change the patch by themselves.
-- Centre tabs are **Oscillator**, **Filter**, **Envelopes**, **Modulation**, and **Effects**.
+- Nine direct tabs control what is shown in the inspector: **Oscillator**, **Filter**, **Envelopes**,
+  **Modulation**, **Effects**, **Layers**, **Signal Flow**, **Scene Morph**, and **Spectrum**. They
+  do not change the patch by themselves.
 - **Macro rig** is eight macros plus a pad labelled **Bright** / **Motion**. Moving a macro also
   writes the knobs it is assigned to.
 
@@ -27,51 +27,55 @@ the first.
 
 ## First moves
 
-1. Add Fermenter from the Instruments sidebar. It opens on **Shape**, patch **Init**.
+1. Add Fermenter from the Instruments sidebar. It opens on **Oscillator**, patch **Init**.
 2. Play a MIDI note on that track.
 3. Open **Filter** and drag **Cutoff**.
 4. Drag the **Bright** / **Motion** pad if you want a larger move.
 
 ## Preset bench
 
-Heading **Scenes**, title **Preset bench**. The LED is `N user`. Chips: **Play**, **Shape**,
-**Build**, **Route**, **Lab**. A fresh Fermenter is **Shape**.
+Title **Preset bench**, in the center column on wide panels. Use the **Presets** button in the
+header to jump focus directly to it.
 
-**Current scene** is the patch name. **Init** on a new device.
-
-Save, reset to **Init**, and shuffle sit on that row. Shuffle writes a new patch named **Random**.
-
-The list filters with search, category chips (**All**, **My Patches**, **Synth**, **Bass**, **Lead**,
-**Pad**, **Keys**, **Strings**, **Drums**, **FX**), and tags. Search, category, and tag stay with
-this session. Do not hunt the list for a catalogue; pick a row and play.
+The search bar filters by name or tag, with **Previous preset** and **Next preset** buttons beside
+it. Category chips are **All**, **My Patches**, **Synth**, **Bass**, **Lead**, **Pad**, **Keys**,
+**Strings**, **Drums**, and **FX**. Contextual `#tag` chips appear for factory categories (hidden on
+**My Patches**). Search, category, and tag stay with this session. The footer shows the filtered
+count (`N presets`).
 
 <!-- ac: SPEC-fermenter-presets/AC-003 -->
 
-**Play** and **Shape** show the same centre and **Macro rig**. **Build** adds **Layers**. **Route**
-adds a signal-flow diagram under the open section. **Lab** adds **Scene morph** and **Spectrum**.
-The level chip stays with this session.
+## Patch header and Output
+
+The top **Current patch** bar shows the patch name (**Init** on a new device) and a **Modified**
+label when the patch differs from the reference patch.
+
+Save, reset to **Init**, and shuffle sit next to the patch name. Shuffle writes a new patch named
+**Random**.
+
+The **A** / **B** buttons compare the previous patch and the auditioned preset once you load a
+preset from **Preset bench**. The **Presets** button focuses and scrolls to **Preset bench**.
+
+Below the active tab, **Output** shows the active voice count (`N voices`), an output meter, and an
+oscilloscope trace.
 
 <!-- ac: SPEC-fermenter-ui/AC-002 -->
 
-## Header and tiles
-
-The header title is **Fermenter**. The eyebrow follows the level: **Scene**, **Voice**, **Stack**,
-**Flow**, or **Bench**. The LED is the engine name. **voices** is how many notes are sounding.
-
-Tiles: **Engine**, **Cutoff**, **Motion**, **Width**. **Motion** shows LFO rate and Macro A as a
-percent. **Width** shows stereo width and the layer count.
-
-**Quick read** repeats the engine, then **Master** as a percent and **Layer** as 1-based. That
-**Master** percent is not the same number as the **Master** knob on **Effects** (Init knobs read
-100%; Quick read reads 50%).
-
 ## Oscillator
 
-Heading **Oscillator theater**, eyebrow **Engine**. Tab **Oscillator**.
+Tab **Oscillator** (default).
+
+The top of the section shows the selected layer cue: **Layer N edit target** (plus **· inactive** if
+the selected layer exceeds the current layer count). When multiple layers exist or the selected
+layer is inactive, it notes **Patch settings may differ from individual layers**.
 
 Engine chips: **Wavetable**, **Analog**, **FM**, **String**, **Granular**, **Additive**, **Sampler**.
-Wave chips: **Sine**, **Saw**, **Square**, **Triangle**. Init is **Wavetable** and **Saw**. The
-**Engine** tile prints **Wave 2** for that Saw.
+Wave chips: **Sine**, **Saw**, **Square**, **Triangle**. Init is **Wavetable** and **Saw**.
+
+For **Wavetable** and **Analog**, a waveform preview is labelled **Patch waveform model** (or
+**Patch waveform model · pulse width not shown** when **Analog** and **Square** are active). Other
+engines show **Stored patch waveform setting · model available for Wavetable and Analog** instead of
+a preview.
 
 <!-- ac: SPEC-fermenter-virtual-analog/AC-003 -->
 
@@ -269,9 +273,9 @@ menu, **Center**, **Depth**, **Min**, **Max**, then **Clear**.
 
 ## Layers
 
-Visible from **Build**. Heading **Layers**. Plus/minus set 1 to 4 layers (Init 1). Click **Layer 1**
-… **Layer 4** to choose which layer the knobs write. The selected row shows the current engine;
-other rows show **—**.
+Tab **Layers**. Heading **Layers**. Plus/minus set 1 to 4 layers (Init 1). Click **Layer 1** …
+**Layer 4** to choose which layer the knobs write. The selected row shows
+`Patch engine: <engine>`; other rows show **—**.
 
 | Control   | Range   | Default | What it does   |
 | --------- | ------- | ------- | -------------- |
@@ -280,11 +284,19 @@ other rows show **—**.
 
 There is no mute, solo, or bounce on this stack.
 
-## Lab
+## Signal Flow
 
-Visible from **Lab**. **Scene morph** / **Four corners** blends four factory corners. The puck
-stays with this session; the blend writes the patch and names it **Transform**. **Spectrum** is a
-readout.
+Tab **Signal Flow**. Shows the signal-flow diagram for the current patch and lets you jump straight
+to **Oscillator**, **Filter**, or **Effects**.
+
+## Scene Morph
+
+Tab **Scene Morph**. **Four corners** blends four factory corners. The puck stays with this session;
+the blend writes the patch and names it **Transform**.
+
+## Spectrum
+
+Tab **Spectrum**. Shows a live **Spectrum** analyzer readout for the device output.
 
 ## Presets
 
@@ -292,18 +304,18 @@ The knobs in the tables, including **Layers** **Level** / **Pan** and the layer 
 project, per Fermenter. Moving a macro writes those knobs, so the sound you dialled in still comes
 back.
 
-**Brightness** through **Character**, **Matrix** assignments, and **Current scene** stay with this
-session. They are included when you save into **My Patches**.
+**Brightness** through **Character**, **Matrix** assignments, and the current patch name stay with
+this session. They are included when you save into **My Patches**.
 
-**Play** / **Shape** / **Build** / **Route** / **Lab**, the centre tab, **AMP** / **FILTER**,
-**Preset bench** search, category, and tag, and the **Scene morph** puck stay with this session.
+The active tab, **AMP** / **FILTER**, **Preset bench** search, category, and tag, and the **Scene
+Morph** puck stay with this session.
 
-User patches save from the **Current scene** row into **My Patches**.
+User patches save from the **Current patch** header into **My Patches**.
 
 ## Automation and control
 
 The knobs in the tables on this page appear as automation lanes (engine and waveform included).
-**Play** through **Lab**, tabs, search, and the morph puck do not.
+Tabs, search, and the morph puck do not.
 
 Many knobs accept MIDI learn.
 

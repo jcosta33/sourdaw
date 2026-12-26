@@ -1,12 +1,16 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { unzipSync } from 'fflate';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { measureTruePeak } from '#/utils/audioMetering/measureTruePeak';
 
 import { DELIVERY_PRESETS } from '../../../models/DeliveryPresets';
+import { type WavLoudnessReport } from '../../../models/ExportLoudnessReport';
 import { createDeliveryPcmSource } from '../../../repositories/audioEncoders/createDeliveryPcmSource';
 import { readExportPcmBlock } from '../../../repositories/audioEncoders/readExportPcmBlock';
 import {
@@ -526,7 +530,7 @@ describe('multi-target actual output', () => {
         expect(decoded.channels).toBe(2);
         expect(decoded.sample_rate).toBe(44100);
         expect(decoded.decode_warning_count).toBe(0);
-        expect(Math.abs(decoded.total_frames - 44100)).toBeLessThanOrEqual(2305);
+        expect(decoded.total_frames).toBe(44100);
     });
     it('awaits the real writable before beginning a later target and aborts cancellation', async () => {
         let release: () => void = () => {};
@@ -684,6 +688,86 @@ describe('WAV loudness reports in the browser archive', () => {
         expect(output.reportedFiles()).toBe(2);
     });
 
+    it('reports a 32-bit float stem whose WAV carries a fact chunk', async () => {
+        const sink = browserOutput();
+        const output = await streamExport({
+            targets: wavReportTargets({ bitDepth: 32 }),
+            destination: zipDestination,
+            checkCancelled: () => {},
+            includeWavLoudnessReports: true,
+            exportMode: 'stems',
+        });
+        await output.writeAudio({
+            source: reportStem(11),
+            name: 'Kick',
+            stemId: 'track-kick',
+            onProgress: () => {},
+            onLimited: () => {},
+        });
+        await output.commit(() => {});
+        const entries = unzipSync(joinBytes(sink.chunks));
+        const wav = entries['Kick.wav']!;
+        const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+        const id = (offset: number) => new TextDecoder().decode(wav.subarray(offset, offset + 4));
+        // RIFF header, 18-byte fmt chunk, then the fact chunk and data.
+        expect([id(38), view.getUint32(42, true), view.getUint32(46, true), id(50)]).toEqual([
+            'fact',
+            4,
+            48011,
+            'data',
+        ]);
+        const report: unknown = JSON.parse(new TextDecoder().decode(entries['Kick.wav.loudness.json']));
+        expect(report).toMatchObject({
+            stemId: 'track-kick',
+            wav: {
+                encoding: 'IEEE_FLOAT',
+                bitDepth: 32,
+                frames: 48011,
+                bytes: wav.length,
+                md5: createHash('md5').update(wav).digest('hex'),
+            },
+        });
+        expect(output.reportedFiles()).toBe(1);
+    });
+
+    it.each([
+        [32, []],
+        [24, [{ fileName: 'Kick.wav', gain: 0.5 }]],
+    ] as const)('reports the true peak of the %i-bit bytes of a stem with overs', async (bitDepth, lowered) => {
+        const sink = browserOutput();
+        const output = await streamExport({
+            targets: wavReportTargets({ bitDepth }),
+            destination: zipDestination,
+            checkCancelled: () => {},
+            includeWavLoudnessReports: true,
+            exportMode: 'stems',
+        });
+        const samples = Float32Array.from(
+            { length: 48000 },
+            (_, frame) => 2 * Math.sin((2 * Math.PI * 1000 * frame) / 48000)
+        );
+        const written = await output.writeAudio({
+            source: { length: samples.length, numberOfChannels: 2, sampleRate: 48000, getChannelData: () => samples },
+            name: 'Kick',
+            stemId: 'track-kick',
+            onProgress: () => {},
+            onLimited: () => {},
+        });
+        await output.commit(() => {});
+        const entries = unzipSync(joinBytes(sink.chunks));
+        const decoded = (await decoder()).decode_audio_bytes(entries['Kick.wav']!).take_samples();
+        const channels = [0, 1].map((channel) =>
+            Float32Array.from({ length: samples.length }, (_, frame) => decoded[frame * 2 + channel]!)
+        );
+        const filePeakDb = 20 * Math.log10(measureTruePeak({ channels, length: samples.length }));
+        const report: WavLoudnessReport = JSON.parse(new TextDecoder().decode(entries['Kick.wav.loudness.json']));
+
+        expect(written.lowered).toEqual(lowered);
+        expect(report.truePeak).toEqual({ value: expect.closeTo(filePeakDb, 6), unit: 'dBTP' });
+        // A 2.0 peak is +6 dB over full scale when kept, and near 0 dBTP when scaled down.
+        expect(filePeakDb > 5).toBe(bitDepth === 32);
+    });
+
     it.each([
         ['a mixdown', { exportMode: 'mixdown' as const }],
         ['an MP3 beside the WAV', { targets: wavReportTargets({ formats: ['wav', 'mp3'] }) }],
@@ -735,5 +819,84 @@ describe('WAV loudness reports in the browser archive', () => {
         expect(Object.keys(unzipSync(joinBytes(sink.chunks)))).toEqual(['Kick.wav', 'Snare.wav']);
         expect(progress.at(-1)).toBe('Snare:wav:1');
         expect(output.reportedFiles()).toBe(0);
+    });
+});
+
+describe('peaks above full scale', () => {
+    beforeEach(useRealOggWorkerTransport);
+
+    /** A quiet bed with two overs; its sample peak is 2.5. */
+    const hotSamples = (length: number) => {
+        const samples = Float32Array.from({ length }, (_, frame) => 0.25 * Math.sin(frame / 7));
+        samples[7] = 2.5;
+        samples[9] = -1.5;
+        return samples;
+    };
+
+    /** Export one stereo source to a float WAV, a 16-bit WAV and every 24-bit format. */
+    async function exportAllFormats(samples: Float32Array, normalization: 'off' | 'r128') {
+        const sink = browserOutput();
+        const output = await streamExport({
+            targets: wavReportTargets({ normalization, dither: { mode: 'none' } }).flatMap((base): (typeof base)[] => [
+                { ...base, id: 'float', bitDepth: 32 },
+                { ...base, id: 'pcm16', bitDepth: 16 },
+                { ...base, id: 'pcm24', formats: ['wav', 'flac', 'mp3', 'ogg', 'opus'] },
+            ]),
+            destination: {
+                kind: 'browser',
+                suggestedName: 'mix.zip',
+                extension: '.zip',
+                mime: 'application/zip',
+                archive: true,
+            },
+            checkCancelled: () => {},
+        });
+        const { lowered } = await output.writeAudio({
+            source: { length: samples.length, numberOfChannels: 2, sampleRate: 48000, getChannelData: () => samples },
+            name: 'mix',
+            onProgress: () => {},
+            onLimited: () => {},
+        });
+        await output.commit(() => {});
+        const wav = unzipSync(joinBytes(sink.chunks))['mix__float.wav']!;
+        const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+        // 58 header bytes: RIFF, the 18-byte fmt chunk, fact and the data header.
+        const left = Float32Array.from({ length: samples.length }, (_, frame) => view.getFloat32(58 + frame * 8, true));
+        return { lowered, left };
+    }
+
+    it('keeps the float WAV exact and reports each integer and lossy file it lowered', async () => {
+        const samples = hotSamples(4800);
+
+        const { lowered, left } = await exportAllFormats(samples, 'off');
+
+        expect(left).toEqual(samples);
+        expect(lowered).toEqual(
+            [
+                'mix__pcm16.wav',
+                'mix__pcm24.wav',
+                'mix__pcm24.flac',
+                'mix__pcm24.mp3',
+                'mix__pcm24.ogg',
+                'mix__pcm24.opus',
+            ].map((fileName) => ({ fileName, gain: 1 / 2.5 }))
+        );
+    });
+
+    it('still scales a normalised programme too short to measure and reports nothing', async () => {
+        const { lowered, left } = await exportAllFormats(hotSamples(100), 'r128');
+
+        expect(left[7]).toBe(1);
+        expect(left[9]).toBeCloseTo(-0.6, 6);
+        expect(lowered).toEqual([]);
+    });
+
+    it('reports nothing for a mix below full scale', async () => {
+        const samples = Float32Array.from({ length: 4800 }, (_, frame) => 0.25 * Math.sin(frame / 7));
+
+        const { lowered, left } = await exportAllFormats(samples, 'off');
+
+        expect(left).toEqual(samples);
+        expect(lowered).toEqual([]);
     });
 });

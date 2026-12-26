@@ -14,6 +14,8 @@ import { DeviceParameterControl } from '../DeviceParameterControl';
 import { ParamCardGrid } from '../ParamCardGrid';
 import { SectionHeader } from '../SectionHeader';
 
+import { SidechainKeySection } from './SidechainKeySection';
+
 type P = DeviceLayoutProps['parameters'][number];
 type ParameterProps = Pick<DeviceLayoutProps, 'device' | 'trackId'> & { param: P };
 
@@ -80,49 +82,56 @@ const CompressorLayout = ({ device, trackId, parameters }: DeviceLayoutProps): R
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Transfer Curve" />
-            <Row align="stretch" justify="center">
-                {thresholdParameter ? (
-                    <InteractiveCompressorCurve
-                        {...curveValues}
-                        param={thresholdParameter}
-                        device={device}
-                        trackId={trackId}
-                    />
-                ) : (
-                    <CompressorCurve
-                        threshold={curveValues.threshold}
-                        ratio={curveValues.ratio}
-                        knee={curveValues.knee}
-                        makeup={drawnMakeup(curveValues)}
-                        width={140}
-                        height={140}
-                    />
-                )}
-            </Row>
-            <SectionHeader title="Controls" />
-            <ParamCardGrid>
-                {filterParams(parameters, [thresholdId, `${prefix}-ratio`]).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            <ParamCardGrid>
-                {filterParams(parameters, [`${prefix}-attack`, `${prefix}-release`]).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            <ParamCardGrid>
-                {filterParams(parameters, [`${prefix}-knee`, `${prefix}-makeup`]).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            {autoMakeupParameters.length > 0 && (
-                <ParamCardGrid>
-                    {autoMakeupParameters.map((param) => (
-                        <Param key={param.id} param={param} device={device} trackId={trackId} />
-                    ))}
-                </ParamCardGrid>
-            )}
+            {sidechain ? <SidechainKeySection trackId={trackId} deviceId={device.id} /> : null}
+            <div>
+                <SectionHeader title="Transfer Curve" />
+                <Row align="stretch" justify="center">
+                    {thresholdParameter ? (
+                        <InteractiveCompressorCurve
+                            {...curveValues}
+                            param={thresholdParameter}
+                            device={device}
+                            trackId={trackId}
+                        />
+                    ) : (
+                        <CompressorCurve
+                            threshold={curveValues.threshold}
+                            ratio={curveValues.ratio}
+                            knee={curveValues.knee}
+                            makeup={drawnMakeup(curveValues)}
+                            width={140}
+                            height={140}
+                        />
+                    )}
+                </Row>
+            </div>
+            <div>
+                <SectionHeader title="Controls" />
+                <Stack gap={3}>
+                    <ParamCardGrid>
+                        {filterParams(parameters, [thresholdId, `${prefix}-ratio`]).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    <ParamCardGrid>
+                        {filterParams(parameters, [`${prefix}-attack`, `${prefix}-release`]).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    <ParamCardGrid>
+                        {filterParams(parameters, [`${prefix}-knee`, `${prefix}-makeup`]).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    {autoMakeupParameters.length > 0 && (
+                        <ParamCardGrid>
+                            {autoMakeupParameters.map((param) => (
+                                <Param key={param.id} param={param} device={device} trackId={trackId} />
+                            ))}
+                        </ParamCardGrid>
+                    )}
+                </Stack>
+            </div>
         </Stack>
     );
 };
