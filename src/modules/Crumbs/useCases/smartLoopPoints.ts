@@ -22,9 +22,13 @@ function captureSampleAuthority(instanceId: string) {
 
     function isCurrent(): boolean {
         const current = crumbsStore.value?.[instanceId];
+        const currentOwnerAccess = crumbsSampleProjectAccess.current;
+        if (!currentOwnerAccess || currentOwnerAccess !== captureOwner) {
+            return false;
+        }
+
         return (
-            crumbsSampleProjectAccess.current === captureOwner &&
-            captureOwner(instanceId) === owner &&
+            currentOwnerAccess(instanceId) === owner &&
             current?.activeSample === sample &&
             !current.isLoading &&
             readLatestCrumbsSampleLoadSequence(instanceId) === loadSequence
