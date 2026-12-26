@@ -430,6 +430,9 @@ async function applyTopologyBatch(input: {
     transport: NativeGraphTransport;
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
     commands: readonly AudioGraphCommand[];
+    warmTransport?: Parameters<typeof rollNativeSessionTransport>[0]['transportMaps'];
+    warmTransportCurrent?: () => boolean;
+    warmTransportMapsCurrent?: () => boolean;
 }): Promise<TopologyBatchOutcome> {
     const { backend } = input;
     const session = { backend: nativeLiveGraphSession.backend, epoch: nativeLiveGraphSession.rearmEpoch };
@@ -442,7 +445,14 @@ async function applyTopologyBatch(input: {
     });
     const commands = [...projected, ...latchedPedalCommands(builtDeviceAddresses(input.commands))];
     watchNativePluginAttachments();
-    const result = await backend.apply({ schemaVersion: 1, replaceTopology: true, commands });
+    const result = await backend.apply({
+        schemaVersion: 1,
+        replaceTopology: true,
+        commands,
+        ...(input.warmTransportCurrent ? { nativeWarmTransportCurrent: input.warmTransportCurrent } : {}),
+        ...(input.warmTransportMapsCurrent ? { nativeWarmTransportMapsCurrent: input.warmTransportMapsCurrent } : {}),
+        ...(input.warmTransport ? { warmTransport: { kind: 'claim', maps: input.warmTransport } as const } : {}),
+    });
     // A batch that starts the engine takes over the plugin instances loaded
     // before there was one — reported to their devices as loaded but processing
     // no audio, and corrected nowhere else. Reported before the session
@@ -846,6 +856,10 @@ async function installRolledSession(input: {
         sampleRate: session.sampleRate,
         programmeEndSeconds: programmeEndSeconds(installed.programme),
         opensInputMonitor: monitorTrackIds.length > 0,
+        warmTransportReceipt:
+            rebound.result.warmTransportReceipt?.sampleRate === session.sampleRate
+                ? rebound.result.warmTransportReceipt
+                : undefined,
         modelRollAdmission: finalRollAdmission(input.validateModelRoll, input.validateInputMonitor, () => {
             if (!shadowed) {
                 claimCarriersOf({
@@ -972,6 +986,33 @@ async function settleInputMonitorStart(input: {
     };
 }
 
+function countInWarmTopology(prepared: PreparedSession, session: StartNativeLiveGraphSessionInput) {
+    const transport = session.transport;
+    if (
+        transport.kind !== 'held' ||
+        !transport.countIn ||
+        prepared.waitsForModels ||
+        prepared.monitor !== 'audible' ||
+        session.transportMaps.loopRegion?.enabled ||
+        prepared.topology.inputMonitoredTrackIds.size > 0 ||
+        nativeLiveGraphSession.auditionOwner !== null ||
+        prepared.firstCommands.some(
+            (command) =>
+                ((command.kind === 'create-track-strip' || command.kind === 'create-bus-strip') &&
+                    command.devices.some(isHostedPluginDevice)) ||
+                (command.kind === 'insert-device' && isHostedPluginDevice(command.device))
+        )
+    ) {
+        return {};
+    }
+    const countIn = transport.countIn;
+    return {
+        warmTransport: session.transportMaps,
+        warmTransportCurrent: countIn.stillOwnsRequest,
+        warmTransportMapsCurrent: () => countIn.mapsCurrent() && countIn.stillRecording(),
+    };
+}
+
 export function startNativeLiveGraphSession(
     input: StartNativeLiveGraphSessionInput
 ): Promise<NativeLiveGraphSessionResult> {
@@ -984,6 +1025,21 @@ export function startNativeLiveGraphSession(
     // is itself a start (see `nativeLiveGraphSessionState.ts`).
     const materialOwner = nativeTimelineMaterialLeases.captureOwner();
     nativeLiveGraphSession.rearmEpoch += 1;
+    const startEpoch = nativeLiveGraphSession.rearmEpoch;
+    if (input.transport.kind === 'held' && input.transport.countIn) {
+        const countIn = input.transport.countIn;
+        input = {
+            ...input,
+            transport: {
+                ...input.transport,
+                countIn: {
+                    ...countIn,
+                    stillOwnsRequest: () =>
+                        nativeLiveGraphSession.rearmEpoch === startEpoch && countIn.stillOwnsRequest(),
+                },
+            },
+        };
+    }
     const finishNativeStart = prepareHostedEffectSplices(input, nativeLiveGraphSession.rearmEpoch);
     // And the pending count with it, synchronously for the same reason: a
     // retire already queued ahead of this start would otherwise read an epoch
@@ -1029,6 +1085,7 @@ export function startNativeLiveGraphSession(
                     transport: availability.transport,
                     backend,
                     commands: firstCommands,
+                    ...countInWarmTopology(prepared, input),
                 });
                 if (started.outcome !== 'applied') {
                     return await declineFirstTopology(backend, stagedMonitors, started, chainsTheStartFound);

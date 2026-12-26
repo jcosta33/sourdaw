@@ -294,6 +294,38 @@ function readOptionalLoopEnabled(value: unknown): { loopEnabled?: boolean } {
     return {};
 }
 
+function readWarmTransportReceipt(
+    value: unknown,
+    batch: AudioGraphCommandBatch,
+    incarnation: string | undefined,
+    admitted: unknown
+): Pick<Extract<AudioGraphApplyResult, { application: 'applied' }>, 'warmTransportReceipt'> {
+    if (batch.warmTransport?.kind !== 'claim' || typeof value !== 'object' || value === null) {
+        return {};
+    }
+    const receipt = value as Record<string, unknown>;
+    if (
+        !incarnation ||
+        readNativeEngineIncarnation(receipt.engineIncarnation) !== incarnation ||
+        typeof receipt.topologyFence !== 'number' ||
+        !Number.isSafeInteger(receipt.topologyFence) ||
+        receipt.topologyFence < 1 ||
+        receipt.topologyFence !== admitted ||
+        typeof receipt.sampleRate !== 'number' ||
+        !Number.isFinite(receipt.sampleRate) ||
+        receipt.sampleRate <= 0
+    ) {
+        return {};
+    }
+    return {
+        warmTransportReceipt: {
+            engineIncarnation: incarnation,
+            topologyFence: receipt.topologyFence,
+            sampleRate: receipt.sampleRate,
+        },
+    };
+}
+
 function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
     const payload = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
     if (payload?.acceptance === 'rejected') {
@@ -337,6 +369,7 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             runtimeRevision,
             ...admittedBatch,
             ...readOptionalLoopEnabled(payload.loopEnabled),
+            ...readWarmTransportReceipt(payload.warmTransportReceipt, batch, incarnation, admitted),
             ...identity,
             reports,
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
@@ -412,7 +445,8 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
 
     async function apply(
         batch: AudioGraphCommandBatch,
-        finalizeTransport?: () => NativeRollTransport
+        finalizeTransport?: () => NativeRollTransport,
+        receipt?: import('../../models/AudioGraphBackend').WarmTransportToken
     ): Promise<AudioGraphApplyResult> {
         if (disposed) {
             return rejected('backend disposed');
@@ -449,15 +483,29 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                     }
                     material.assertOpen();
                     let admittedBatch = batch;
+                    if (
+                        batch.warmTransport?.kind === 'claim' &&
+                        batch.nativeWarmTransportMapsCurrent &&
+                        !batch.nativeWarmTransportMapsCurrent()
+                    ) {
+                        const { warmTransport: _claim, ...ordinary } = batch;
+                        admittedBatch = ordinary;
+                    }
                     let raw: unknown;
                     try {
                         validateAdmission?.();
+                        if (batch.nativeWarmTransportCurrent && !batch.nativeWarmTransportCurrent()) {
+                            return rejected('Count-in transport request was superseded');
+                        }
                         if (finalizeTransport) {
                             // This callback belongs only to this apply. Consume it
                             // before calling it, including a refusal that throws.
                             const finalize = finalizeTransport;
                             finalizeTransport = undefined;
                             admittedBatch = createNativeRollBatch(finalize());
+                            if (receipt) {
+                                admittedBatch = { ...admittedBatch, warmTransport: { kind: 'consume', receipt } };
+                            }
                         }
                         material.assertCurrent(claim);
                         const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
@@ -497,10 +545,11 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
         /** A single roll's final position and carrier handoff, after material preparation. */
         async rollAtFinalAdmission(
             positionSeconds: number,
-            finalize: () => NativeRollTransport
+            finalize: () => NativeRollTransport,
+            receipt?: import('../../models/AudioGraphBackend').WarmTransportToken
         ): Promise<AudioGraphApplyResult> {
             const batch = createNativeRollBatch({ positionSeconds });
-            return announceApplied(deps.onBatchApplied, batch, await apply(batch, finalize));
+            return announceApplied(deps.onBatchApplied, batch, await apply(batch, finalize, receipt));
         },
 
         dispose(): void {

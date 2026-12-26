@@ -55,7 +55,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 /// One tempo segment of the arrangement's map, in seconds on the engine clock.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TempoSegmentPayload {
     pub start_seconds: f64,
@@ -63,7 +63,7 @@ pub struct TempoSegmentPayload {
 }
 
 /// One time-signature segment of the arrangement's map.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimeSignatureSegmentPayload {
     pub start_seconds: f64,
@@ -74,7 +74,7 @@ pub struct TimeSignatureSegmentPayload {
 /// The transport's loop region. Absent means "no loop", which is not the same
 /// as a disabled one: both stop the engine wrapping, but only the second
 /// remembers where the musician left the locators.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoopRegionPayload {
     pub enabled: bool,
@@ -87,7 +87,7 @@ pub struct LoopRegionPayload {
 /// The two maps travel together because the engine holds them as one object:
 /// a block that read a new tempo map against the old meter map would report a
 /// bar position that never existed.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransportMapsPayload {
     pub tempo: Vec<TempoSegmentPayload>,
@@ -626,6 +626,13 @@ pub async fn set_transport_maps(
     // sent it, so a counter that skipped this one would leave every later graph
     // batch numbered below the count it is compared against.
     applied.admitted_batch = registry_guard.record_fenced_batch();
+    let incarnation = registry_guard.engine_incarnation();
+    registry_guard.transport_reuse.installed(
+        payload,
+        f64::from(engine.sample_rate()),
+        incarnation,
+        applied,
+    );
     Ok(applied)
 }
 

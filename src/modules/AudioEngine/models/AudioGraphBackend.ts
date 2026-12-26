@@ -1200,8 +1200,22 @@ export type AudioGraphCorrelation = RuntimeGraphCorrelation;
  * write into a graph that *is* racing one carries the correlation and is
  * refused when it has already lost.
  */
+export type WarmTransportToken = Readonly<{ engineIncarnation: string; topologyFence: number }>;
+
+export type WarmTransportReceipt = WarmTransportToken &
+    Readonly<{
+        sampleRate: number;
+    }>;
+
 export type AudioGraphCommandBatch = Readonly<{
     schemaVersion: 1;
+    warmTransport?:
+        | Readonly<{ kind: 'claim'; maps: EngineTransportMaps }>
+        | Readonly<{ kind: 'consume'; receipt: WarmTransportToken }>;
+    /** Rechecked after native material preparation, before the claim is sent. */
+    nativeWarmTransportCurrent?: () => boolean;
+    /** An optional claim can be dropped when its maps change before admission. */
+    nativeWarmTransportMapsCurrent?: () => boolean;
     /** In-memory final admission proof for a rolling clip move; never serialized. */
     nativeLiveClipMoveAdmission?: () => void;
     /** Native runtime residency authority, never serialized project truth. */
@@ -1336,6 +1350,7 @@ export type AudioGraphApplyResult =
            * applied.
            */
           admittedBatch?: number;
+          warmTransportReceipt?: WarmTransportReceipt;
           /** Effective loop state echoed by the engine when the batch carried `set-transport-maps`. */
           loopEnabled?: boolean;
           /** Same native handle as admittedBatch; absent on legacy or unavailable witnesses. */

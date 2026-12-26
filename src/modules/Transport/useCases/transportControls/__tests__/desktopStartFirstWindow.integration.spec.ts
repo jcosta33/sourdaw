@@ -9,6 +9,7 @@ import { setGestureClockSource } from '../../../stores/gestureClockSource';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
+import { SCHEDULE_AHEAD_SECONDS } from '../../playheadScheduler/projectLoopSeamWindow';
 import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
 import { recordingLifecycle } from '../recordingLifecycle';
 import { startPlayback } from '../startPlayback';
@@ -31,12 +32,15 @@ const desktop = vi.hoisted(() => ({
     wireCommands: [] as WireCommandRecord[],
     rollCalls: [] as WireCommandRecord[],
     batchSeq: 0,
+    installedMaps: null as unknown,
+    warmRequests: [] as unknown[],
     ownerSeq: 0,
     leaseSeq: 0,
     owners: new Set<string>(),
     leases: new Map<string, string>(),
     materials: new Set<string>(),
     onSetMaps: null as null | ((maps: unknown) => Promise<void> | void),
+    onPosition: null as null | (() => Record<string, unknown>),
     onApply: null as null | ((batch: Record<string, unknown>) => Promise<void> | void),
     onRollSent: null as null | (() => void),
     reset() {
@@ -44,10 +48,13 @@ const desktop = vi.hoisted(() => ({
         this.wireCommands = [];
         this.rollCalls = [];
         this.batchSeq = 0;
+        this.installedMaps = null;
+        this.warmRequests = [];
         this.owners.clear();
         this.leases.clear();
         this.materials.clear();
         this.onSetMaps = null;
+        this.onPosition = null;
         this.onApply = null;
         this.onRollSent = null;
     },
@@ -99,6 +106,7 @@ async function handleFakeDesktopInvoke(command: string, args: readonly unknown[]
         if (desktop.onSetMaps) {
             await desktop.onSetMaps(maps);
         }
+        desktop.installedMaps = maps;
         return {
             sampleRate: SAMPLE_RATE,
             tempoSegments: 1,
@@ -108,6 +116,7 @@ async function handleFakeDesktopInvoke(command: string, args: readonly unknown[]
         };
     }
     if (command === 'engine_transport_position') {
+        if (desktop.onPosition) return desktop.onPosition();
         return {
             running: true,
             playing: true,
@@ -137,12 +146,33 @@ async function handleFakeDesktopInvoke(command: string, args: readonly unknown[]
                 desktop.onRollSent?.();
             }
         }
+        const admittedBatch = ++desktop.batchSeq;
+        const warm = batch.warmTransport;
+        if (warm) desktop.warmRequests.push(warm);
+        const claim =
+            typeof warm === 'object' &&
+            warm !== null &&
+            'kind' in warm &&
+            warm.kind === 'claim' &&
+            'maps' in warm &&
+            JSON.stringify(warm.maps) === JSON.stringify(desktop.installedMaps);
+        const engineIncarnation = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:0';
         return {
             acceptance: 'accepted',
             application: 'applied',
             runtimeRevision: 1,
             reports: [],
-            admittedBatch: ++desktop.batchSeq,
+            admittedBatch,
+            ...(claim
+                ? {
+                      warmTransportReceipt: {
+                          engineIncarnation,
+                          topologyFence: admittedBatch,
+                          sampleRate: SAMPLE_RATE,
+                      },
+                  }
+                : {}),
+            ...(desktop.onPosition ? { engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:0' } : {}),
         };
     }
     return {};
@@ -548,6 +578,7 @@ function seedDesktopProject(options?: {
     countInEnabled?: boolean;
     countInBars?: number;
     armedAudio?: boolean;
+    audioMonitoringOff?: boolean;
     dyingBeat?: number;
 }): void {
     const position = options?.position ?? 0;
@@ -640,6 +671,7 @@ function seedDesktopProject(options?: {
                 name: 'Click Track',
                 kind: 'audio',
                 armed: options?.armedAudio === true,
+                ...(options?.audioMonitoringOff ? { inputMonitoring: 'off' } : {}),
                 clips: audioClips,
             }),
             fullTrack({
@@ -864,6 +896,176 @@ describe('desktop start first window synchronization (#9048)', () => {
         expect(sources).toHaveLength(1);
         expect(clickEvents.filter((event) => event.time === expectedAnchor)).toHaveLength(1);
     });
+
+    it.each(['none', 'count-in', 'topology'] as const)(
+        'checks warm stopped count-in maps with tempo edit=%s (#9506)',
+        async (editWhen) => {
+            const editTempo = editWhen !== 'none';
+            const editMap = () => {
+                tempoMapStoreState.value = {
+                    changes: [{ id: 'count-in-tempo', beat: 0, tempo: 100, curve: 'instant' }],
+                };
+            };
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+            seedDesktopProject({ countInEnabled: true, countInBars: 1, armedAudio: true, audioMonitoringOff: true });
+            desktop.onPosition = () => {
+                const lastTransport = desktop.wireCommands.findLast(({ command }) => command.kind === 'set-transport');
+                return {
+                    engineIncarnation: lastTransport ? 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:0' : null,
+                    running: lastTransport !== undefined,
+                    playing: lastTransport?.command.playing === true,
+                    positionSeconds: lastTransport?.command.positionSeconds ?? 0,
+                    playheadFrame: Math.round(Number(lastTransport?.command.positionSeconds ?? 0) * SAMPLE_RATE),
+                    loopWraps: 0,
+                    batchesApplied: desktop.batchSeq,
+                    tempo: 120,
+                    timeSigNum: 4,
+                    timeSigDenom: 4,
+                };
+            };
+
+            const warmSource = Promise.withResolvers<void>();
+            onFirstSource = () => warmSource.resolve();
+            const warm = startPlayback();
+            await warmSource.promise;
+            ctxTime.now = sources[0]!.start.mock.calls[0]![0];
+            await vi.advanceTimersByTimeAsync(101);
+            await warm;
+            const beforeStopFence = desktop.batchSeq;
+            const stopSent = Promise.withResolvers<void>();
+            desktop.onApply = (batch) => {
+                const commands = batch.commands;
+                if (
+                    Array.isArray(commands) &&
+                    commands.some(
+                        (command: unknown) =>
+                            typeof command === 'object' &&
+                            command !== null &&
+                            'kind' in command &&
+                            command.kind === 'set-transport' &&
+                            'playing' in command &&
+                            command.playing === false
+                    )
+                ) {
+                    stopSent.resolve();
+                }
+            };
+            await stopPlayback();
+            await stopSent.promise;
+            await vi.advanceTimersByTimeAsync(0);
+            desktop.onApply = null;
+            const stoppedPosition = desktop.onPosition();
+            expect(stoppedPosition).toMatchObject({
+                engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:0',
+                playing: false,
+            });
+            expect(Number(stoppedPosition.batchesApplied)).toBeGreaterThan(beforeStopFence);
+            expect(desktop.rollCalls).toHaveLength(1);
+
+            sources.length = 0;
+            notes.length = 0;
+            clickEvents.length = 0;
+            desktop.rollCalls.length = 0;
+            const maps: unknown[] = [];
+            const deferred = Promise.withResolvers<void>();
+            const firstSource = Promise.withResolvers<void>();
+            const rollSent = Promise.withResolvers<void>();
+            onFirstSource = () => firstSource.resolve();
+            desktop.onSetMaps = async (request) => {
+                maps.push(request);
+                await deferred.promise;
+            };
+            desktop.onRollSent = () => rollSent.resolve();
+            if (editWhen === 'topology') {
+                desktop.onApply = (batch) => {
+                    const warm = batch.warmTransport;
+                    if (typeof warm === 'object' && warm !== null && 'kind' in warm && warm.kind === 'claim') {
+                        editMap();
+                    }
+                };
+            }
+
+            try {
+                toggleRecording();
+                expect(clickEvents).toHaveLength(4);
+                const boundary = clickEvents[3]!.time + 0.5;
+                const { startAudioRecording } = await import('#/modules/AudioEngine/useCases');
+                expect(startAudioRecording).not.toHaveBeenCalled();
+                ctxTime.now = boundary - 1;
+                await vi.advanceTimersByTimeAsync(1000);
+                if (editWhen === 'count-in') {
+                    editMap();
+                }
+                expect(sources).toHaveLength(0);
+                expect(desktop.rollCalls).toHaveLength(0);
+                expect(startAudioRecording).not.toHaveBeenCalled();
+
+                ctxTime.now = boundary;
+                await vi.advanceTimersByTimeAsync(1000);
+                ctxTime.now = boundary + 0.08;
+                await vi.advanceTimersByTimeAsync(80);
+                deferred.resolve();
+                await firstSource.promise;
+                const anchor = sources[0]!.start.mock.calls[0]![0];
+                if (editTempo) {
+                    expect(sources[0]!.start).toHaveBeenCalledOnce();
+                    const [when, offset, duration] = sources[0]!.start.mock.calls[0]!;
+                    expect(when).toBeCloseTo(anchor, 12);
+                    expect(offset).toBe(0);
+                    expect(duration).toBeGreaterThan(0);
+                } else {
+                    expectClickClipStart(sources[0]!, anchor);
+                }
+                expect(notes).toHaveLength(1);
+                expect(Math.round(notes[0]!.time * SAMPLE_RATE)).toBe(Math.round(anchor * SAMPLE_RATE));
+                expect(clickEvents.some((event) => event.time === anchor && event.isAccent)).toBe(true);
+                expect(desktop.rollCalls).toHaveLength(0);
+
+                ctxTime.now = anchor;
+                await vi.advanceTimersByTimeAsync(101);
+                await rollSent.promise;
+                expect(desktop.rollCalls).toHaveLength(1);
+                const roll = desktop.rollCalls[0]!;
+                expect(roll.command).toEqual({
+                    kind: 'set-transport',
+                    playing: true,
+                    positionSeconds: 0,
+                    locate: false,
+                });
+                expect(startAudioRecording).toHaveBeenCalledOnce();
+                const injectedDelaySeconds = 0.08;
+                const expectedDelay = editTempo ? injectedDelaySeconds : 0;
+                const expectedFrame = Math.round((boundary + SCHEDULE_AHEAD_SECONDS + expectedDelay) * SAMPLE_RATE);
+                const actualFrame = Math.round(roll.contextTime * SAMPLE_RATE);
+                expect(
+                    Math.abs(actualFrame - expectedFrame),
+                    'roll error after count-in scheduling lead in frames'
+                ).toBeLessThanOrEqual(512);
+                expect(desktop.warmRequests).toHaveLength(editTempo ? 1 : 2);
+                expect(desktop.warmRequests[0]).toMatchObject({ kind: 'claim' });
+                if (!editTempo) {
+                    expect(desktop.warmRequests[1]).toMatchObject({
+                        kind: 'consume',
+                        receipt: {
+                            engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:0',
+                        },
+                    });
+                }
+                if (editTempo) {
+                    expect(maps).toHaveLength(1);
+                    expect(maps[0]).toMatchObject({
+                        tempo: [{ startSeconds: 0, beatsPerMinute: editWhen === 'count-in' ? 100 : 120 }],
+                    });
+                } else {
+                    expect(maps).toHaveLength(0);
+                }
+            } finally {
+                deferred.resolve();
+                desktop.onApply = null;
+                tempoMapStoreState.value = { changes: [] };
+            }
+        }
+    );
 
     it('synchronizes real startNativeLiveGraphSession roll at ctx.currentTime >= T_start with locate: false', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
