@@ -16,12 +16,18 @@
  * frequency - upper band edge), is attenuated by at least 60 dB. The upper band edge is
  * min(20 kHz, 0.45 * min(fs_in, fs_out)).
  *
+ * The delivery rejection cases hold the converter to DELIVERY_REJECTION_DB (-90 dB): aliases from
+ * inputs at or above the output Nyquist when downsampling, and images when upsampling. This is
+ * Sourdaw's own delivery target, stricter than AES17, which leaves
+ * (Nyquist .. fs - upper band edge) unspecified.
+ *
  * Every measurement reads the bytes `streamExport` wrote for a 32-bit float mono WAV target
  * (no dither, no quantisation), decoded with the shipped symphonia decoder.
  *
  * Runtime budget: the whole spec stays under about a minute on a laptop. Each pair renders one
  * 1.5 s pass-band sweep (shared with the imaging check) and, when downsampling, one 1.5 s alias
- * sweep; the converter evaluates a 128-tap kernel per output frame, which dominates the cost.
+ * sweep, plus the delivery rejection renders; the converter's windowed-sinc convolution (146 to 318
+ * taps per output frame, by rate pair) dominates the cost.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -31,10 +37,12 @@ import {
     deliveryTarget,
     exponentialSweep,
     exportBytes,
+    fitSine,
     loadShippedDecoder,
     pcmSource,
     reportMeasurement,
     sampleSweep,
+    sine,
     toDb,
     type ExponentialSweep,
     type ShippedDecoder,
@@ -62,6 +70,14 @@ const SWEEP_OVERSHOOT = 1.06;
 const MIN_EDGE_COVERAGE = 0.97;
 const PASSBAND_TOLERANCE_DB = 0.1;
 const STOPBAND_DB = -60;
+/** Sourdaw's delivery target for alias and image rejection, in dB relative to the input tone. */
+const DELIVERY_REJECTION_DB = -90;
+/** Upsampler test tones, as fractions of the input Nyquist. */
+const IMAGE_TONE_FRACTIONS = [0.92, 0.95, 0.97, 0.99, 0.998];
+const IMAGE_TONE_SECONDS = 0.25;
+const IMAGE_EDGE_SKIP = 512;
+/** Above this fraction the converter's transition band removes the tone itself, so no level is expected. */
+const IMAGE_TONE_AUDIBLE_FRACTION = 0.97;
 const TIMEOUT = 120_000;
 
 function upperBandEdge(input: number, output: number): number {
@@ -308,6 +324,109 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 worstDb,
                 `${input}->${output}: ${worstDb.toFixed(2)} dB with the input at ${worstHz.toFixed(0)} Hz`
             ).toBeLessThanOrEqual(STOPBAND_DB);
+        }
+    );
+
+    it.each(DOWN_PAIRS)(
+        'rejects every input from the output Nyquist up by at least 90 dB, %i -> %i Hz',
+        { timeout: TIMEOUT },
+        async (input, output) => {
+            const sweep = exponentialSweep({ f0: output / 2, f1: 0.98 * (input / 2), duration: SWEEP_SECONDS });
+            const samples = sampleSweep({
+                sweep,
+                amplitude: AMPLITUDE,
+                rate: input,
+                frames: Math.round(SWEEP_SECONDS * input),
+            });
+            const converted = await convert(input, output, samples);
+            let worstDb = Number.NEGATIVE_INFINITY;
+            let worstHz = 0;
+            let highestAboveHz: number | undefined;
+            const starts = windowStarts({
+                frames: converted.length,
+                window: WINDOW,
+                hop: WINDOW,
+                sweep,
+                rate: output,
+                maxHz: Number.POSITIVE_INFINITY,
+            });
+            expect(starts.length).toBeGreaterThan(0);
+            for (const start of starts) {
+                let sum = 0;
+                for (let frame = start; frame < start + WINDOW; frame++) {
+                    sum += converted[frame]! * converted[frame]!;
+                }
+                const levelDb = toDb(sum / WINDOW / TONE_POWER);
+                const inputHz = sweep.frequencyAt((start + WINDOW / 2) / output);
+                // NaN never wins the worst-window comparison, so it has to fail here.
+                expect(levelDb).not.toBeNaN();
+                if (levelDb > worstDb) {
+                    worstDb = levelDb;
+                    worstHz = inputHz;
+                }
+                if (levelDb > DELIVERY_REJECTION_DB) {
+                    highestAboveHz = inputHz;
+                }
+            }
+            const highestAbove = highestAboveHz === undefined ? 'none' : `${highestAboveHz.toFixed(0)} Hz`;
+            reportMeasurement(
+                `delivery alias ${input}->${output}`,
+                `worst ${worstDb.toFixed(2)} dB re tone with the input at ${worstHz.toFixed(0)} Hz; ` +
+                    `highest input above ${DELIVERY_REJECTION_DB} dB: ${highestAbove}`
+            );
+            expect(
+                worstDb,
+                `${input}->${output}: ${worstDb.toFixed(2)} dB with the input at ${worstHz.toFixed(0)} Hz`
+            ).toBeLessThanOrEqual(DELIVERY_REJECTION_DB);
+        }
+    );
+
+    it.each(UP_PAIRS)(
+        'keeps images of tones near the input Nyquist at least 90 dB down, %i -> %i Hz',
+        { timeout: TIMEOUT },
+        async (input, output) => {
+            let worstDb = Number.NEGATIVE_INFINITY;
+            let worstHz = 0;
+            let quietestToneAmplitude = Number.POSITIVE_INFINITY;
+            for (const fraction of IMAGE_TONE_FRACTIONS) {
+                const hz = fraction * (input / 2);
+                // The first image of the tone must be representable at the output, or nothing is measured.
+                expect(input - hz).toBeLessThan(output / 2);
+                const samples = sine({
+                    amplitude: AMPLITUDE,
+                    hz,
+                    rate: input,
+                    frames: Math.round(IMAGE_TONE_SECONDS * input),
+                });
+                const converted = await convert(input, output, samples);
+                const length = converted.length - 2 * IMAGE_EDGE_SKIP;
+                const fit = fitSine({ signal: converted, start: IMAGE_EDGE_SKIP, length, hz, rate: output });
+                const step = (2 * Math.PI * hz) / output;
+                let sum = 0;
+                for (let frame = IMAGE_EDGE_SKIP; frame < IMAGE_EDGE_SKIP + length; frame++) {
+                    const tone = fit.sin * Math.sin(step * frame) + fit.cos * Math.cos(step * frame);
+                    sum += (converted[frame]! - tone) ** 2;
+                }
+                const levelDb = toDb(sum / length / TONE_POWER);
+                expect(levelDb).not.toBeNaN();
+                if (fraction <= IMAGE_TONE_AUDIBLE_FRACTION) {
+                    quietestToneAmplitude = Math.min(quietestToneAmplitude, fit.amplitude);
+                }
+                if (levelDb > worstDb) {
+                    worstDb = levelDb;
+                    worstHz = hz;
+                }
+            }
+            reportMeasurement(
+                `delivery image ${input}->${output}`,
+                `worst ${worstDb.toFixed(2)} dB re tone with the tone at ${worstHz.toFixed(0)} Hz`
+            );
+            // A silent output leaves no residual, so the tone itself has to come through.
+            expect(quietestToneAmplitude).toBeGreaterThanOrEqual(0.1 * AMPLITUDE);
+            expect(
+                worstDb,
+                `${input}->${output}: ${worstDb.toFixed(2)} dB with the tone at ${worstHz.toFixed(0)} Hz`
+            ).toBeLessThanOrEqual(DELIVERY_REJECTION_DB);
         }
     );
 

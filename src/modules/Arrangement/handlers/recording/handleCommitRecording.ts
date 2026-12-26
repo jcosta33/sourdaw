@@ -6,6 +6,7 @@ import { type ClipStateSnapshot, type RetiredTakeLaneSnapshot } from '../../even
 import { type Clip } from '../../stores/trackStore';
 import { captureRetiredTakeLanes } from '../../useCases/comping/captureRetiredTakeLanes';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { missingCommitRecordingTrackReason } from '../../useCases/recording/missingCommitRecordingTrackReason';
 import { withMinimumRecordingLength } from '../../useCases/recording/withMinimumRecordingLength';
 import { updateTrack } from '../../useCases/updateTrack';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -81,17 +82,20 @@ function snapshotRows<TRow>(stored: readonly TRow[] | undefined, planned: readon
  * survive the forward write and the later restoration alike.
  */
 export const handleCommitRecording = createHandler<'commitRecording'>({
+    canReportConflict: true,
     previewExecution: 'unsupported-external',
     validateSessionEntry: isRecordingSessionEntry,
     // Runtime consumption is deferred; every execute write belongs to the CRDT transaction.
     requiresAbortCompensation: false,
     validate: owningTrackExists,
+    validationRefusalReason: (action) =>
+        owningTrackExists(action) ? null : missingCommitRecordingTrackReason(action.payload.clip.trackId),
     execute: (action) => {
         const { clip } = action.payload;
         if (!owningTrackExists(action)) {
             // Refusal publishes nothing and cannot consume runtime capture.
             // The captured terminal retires only its committed missing owner.
-            return toHandlerExecutionResult(false);
+            return { status: 'conflict', reason: missingCommitRecordingTrackReason(clip.trackId) };
         }
         updateTrack(clip.trackId, (time) => {
             const provisional = time.clips.find((existing) => existing.id === clip.id);

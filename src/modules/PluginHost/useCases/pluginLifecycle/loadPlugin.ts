@@ -5,24 +5,52 @@ import { serializePluginLifecycle } from './serializePluginLifecycle';
 
 export const SUPERSEDED_HOSTED_ACTIVATION = new Error('The project device changed during hosted plugin activation');
 
+type LoadScope = NonNullable<Parameters<typeof loadPluginRepo>[2]> & { isCurrent: () => boolean };
+
+/** Refuses a scope that is no longer current, and answers how to ask the host for one id under it. */
+function admitLoad(
+    instanceId: string,
+    scope: LoadScope | undefined
+): (loadId: string) => ReturnType<typeof loadPluginRepo> {
+    if (!scope) {
+        return function loadUnscoped(loadId) {
+            return loadPluginRepo(loadId, instanceId);
+        };
+    }
+    const { isCurrent, ...identity } = scope;
+    if (!isCurrent()) {
+        throw SUPERSEDED_HOSTED_ACTIVATION;
+    }
+    return function loadScoped(loadId) {
+        return loadPluginRepo(loadId, instanceId, identity);
+    };
+}
+
 /**
  * Load a plugin instance by plugin ID and instance ID. The native engine
  * activates it at its own negotiated rate; this call supplies none.
+ *
+ * A refused load asks `readRetryId` for one more id and loads it on the same
+ * lifecycle turn, so a teardown queued meanwhile waits for both attempts.
  */
 export function loadPlugin(
     pluginId: string,
     instanceId: string,
-    scope?: NonNullable<Parameters<typeof loadPluginRepo>[2]> & { isCurrent: () => boolean }
+    scope?: LoadScope,
+    readRetryId?: (error: unknown) => string | undefined
 ): ReturnType<typeof loadPluginRepo> {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     return serializePluginLifecycle(instanceId, () => {
-        if (!scope) {
-            return loadPluginRepo(pluginId, instanceId);
+        const load = admitLoad(instanceId, scope);
+        if (!readRetryId) {
+            return load(pluginId);
         }
-        const { isCurrent, ...identity } = scope;
-        if (!isCurrent()) {
-            throw SUPERSEDED_HOSTED_ACTIVATION;
-        }
-        return loadPluginRepo(pluginId, instanceId, identity);
+        return load(pluginId).catch((error: unknown) => {
+            const retryId = readRetryId(error);
+            if (retryId === undefined) {
+                throw error;
+            }
+            return load(retryId);
+        });
     });
 }

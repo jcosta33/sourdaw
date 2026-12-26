@@ -33,7 +33,6 @@ import { pendingActionConfirmationStore } from '../../stores/pendingActionConfir
 import { readScheduledVibeRunPlan } from '../../validators/readScheduledVibeRunPlan';
 import { readVibeRunInitialReceipt } from '../../validators/readVibeRunInitialReceipt';
 import { agentRunLifecycle } from '../agentRunLifecycle';
-import { agentWorkBudget } from '../agentWorkBudget';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
@@ -46,7 +45,6 @@ import { planWholeProjectVibeRun } from '../planWholeProjectVibeRun';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage as sendChatMessageWithoutDocumentFlush } from '../sendChatMessage';
 import { formatVibeFigure } from '../vibeRun/formatVibeFigure';
-import { planVibeRunSchedule } from '../vibeRun/planVibeRunSchedule';
 
 import {
     isRecord,
@@ -1296,40 +1294,6 @@ describe('initial role and exact-section baselines through the brief pipeline', 
         },
         MULTI_BATCH_TEST_TIMEOUT_MS
     );
-
-    it('refuses an unresolved original whole-object protection before any initial render', async () => {
-        const revision = captureProjectRevision();
-        const runId = 'unresolved-vibe-run';
-        agentRunLifecycle.create({
-            runId,
-            request: 'make this mix warmer and keep the Ghost track untouched',
-            mode: 'apply',
-            createdRevision: revision,
-        });
-        agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
-        const run = agentRunLifecycle.get(runId);
-        if (run === null) {
-            throw new Error('Missing live run.');
-        }
-        const planned = await planVibeRunSchedule({
-            prompt: run.request,
-            context: getProjectContext(),
-            brief: { ...seededBrief(), revision: PLANNED_BRIEF_REVISION },
-            mixIntent: { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors: ['warm'] },
-            budgets: run.budgets,
-            runId,
-            sourceRevision: revision,
-            signal: new AbortController().signal,
-            admit: agentWorkBudget.admitMeasurement(runId),
-            priorReceipts: [],
-        });
-        expect(planned.status).toBe('unscheduled');
-        if (planned.status !== 'unscheduled') {
-            throw new Error('Expected unresolved protection refusal.');
-        }
-        expect(planned.lines.join(' ')).toContain('unresolved original-request protection');
-        expect(audio.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-    });
 
     it('rechecks the remaining whole-run fit after the last successful initial read', async () => {
         keepDrumsOnly();

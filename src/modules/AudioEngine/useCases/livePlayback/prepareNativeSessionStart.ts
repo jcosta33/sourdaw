@@ -1,7 +1,6 @@
 import {
     deriveEffectiveAudibility,
     deriveVcaMultiplier,
-    getVcaGroupsState,
     soloModeStore,
     trackStore,
     type Track,
@@ -81,7 +80,6 @@ function readSessionTopology(monitor: LiveGraphMonitorMode): Readonly<{
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
         stripTrackIds,
     });
-    const vcaGroups = getVcaGroupsState();
     return {
         stripTracks,
         projectTracks,
@@ -91,7 +89,7 @@ function readSessionTopology(monitor: LiveGraphMonitorMode): Readonly<{
         vcaMultiplierByTrackId: new Map(
             stripTracks.map((track): [string, number] => [
                 track.id,
-                deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups }),
+                deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, tracks: projectTracks }),
             ])
         ),
         attachedInstanceIds: readAttachedEngineInstanceIds(),

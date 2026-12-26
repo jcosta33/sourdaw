@@ -82,6 +82,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
                     key={selectedClip.id}
                     clip={selectedClip}
                     trackId={selectedTrack.id}
+                    trackName={selectedTrack.name}
                     onBack={clearClipSelection}
                 />
             );
@@ -117,13 +118,14 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
         }
         return (
             <Row justify="center" className="h-full p-6">
-                <DawBlockedState
-                    eyebrow="Inspector"
-                    className="max-w-64"
-                    title="No track selected"
-                    description="Pick a track, clip, or device to inspect its details."
-                    summary="The inspector follows the current selection and switches between track, clip, and device detail."
-                />
+                <div className="max-w-64">
+                    <DawBlockedState
+                        eyebrow="Inspector"
+                        title="No track selected"
+                        description="Pick a track, clip, or device to inspect its details."
+                        summary="The inspector follows the current selection and switches between track, clip, and device detail."
+                    />
+                </div>
             </Row>
         );
     };
@@ -142,9 +144,8 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
             data-onboarding="inspector"
         >
             <DawHeaderBand
-                className="rounded-none px-3 py-2"
                 title="Inspector"
-                titleClassName="text-xs font-medium text-muted-foreground uppercase tracking-wider"
+                tone="strong"
                 actions={
                     <Button variant="ghost" size="icon-xs" onClick={toggleInspector} aria-label="Close inspector">
                         <X className="size-3.5" />

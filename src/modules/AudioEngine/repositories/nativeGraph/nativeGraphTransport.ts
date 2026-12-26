@@ -13,7 +13,6 @@
 
 import { desktopInvoke, invokeForBinaryResponse } from '#/utils/desktopBridge';
 
-import { type EngineLoopRegion, type EngineTransportMaps } from '../../models/EngineTransportPosition';
 import { type NativeLevainBankLayout } from '../../models/NativeSampleBank';
 
 import { cancelNativeGraphOfflineRender } from './cancelNativeGraphOfflineRender';
@@ -185,14 +184,6 @@ export type NativeGraphTransport = Readonly<{
      * gestures drive (#3066).
      */
     applyGraphCommands: (input: ApplyGraphCommandsInput) => Promise<unknown>;
-    applyPreparedLoop?: (
-        input: Readonly<{
-            maps: EngineTransportMaps;
-            previousLoopRegion: EngineLoopRegion;
-            engineIncarnation: string;
-            batch: TimelineGraphWireBatch;
-        }>
-    ) => Promise<unknown>;
     /**
      * `map_graph_batch`: validate one batch against the graph the prior
      * commands built and answer the native apply-result — refusal reasons
@@ -247,11 +238,6 @@ export function createDesktopNativeGraphTransport(): NativeGraphTransport {
         cancelGraphOfflineRender: cancelNativeGraphOfflineRender,
         async applyGraphCommands({ batch }) {
             return desktopInvoke('apply_graph_commands', { batch });
-        },
-        async applyPreparedLoop({ maps, previousLoopRegion, engineIncarnation, batch }) {
-            return desktopInvoke('engine_transport_set_maps', {
-                maps: { ...maps, preparedLoopClipProgramme: { previousLoopRegion, engineIncarnation, batch } },
-            });
         },
         async mapGraphBatch({ prior, batch, sampleRate, session }) {
             // Explicit `null` rather than an absent key: the seam orders named

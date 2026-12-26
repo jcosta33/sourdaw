@@ -1,6 +1,7 @@
 import { type Page, type Locator } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
+import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import {
     LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
@@ -8,6 +9,7 @@ import {
     RECENT_PROJECTS_STORAGE_KEY,
     setupWorkspace,
 } from './e2eUtils';
+import { createLoopbackAddTracksProposalToolCalls, startLoopbackOpenAiProvider } from './loopbackOpenAiProvider';
 
 /**
  * Two controls the final audit found with zero e2e hits:
@@ -57,85 +59,107 @@ test.describe('PromptBar cancel-processing control', () => {
     });
 
     test('cancel-processing stays unmounted across every deterministic prompt-bar route', async ({ page }) => {
-        const input = page.getByTestId('prompt-input');
-        const awaiting_review = page.getByText('Changes awaiting review', { exact: true });
-        const review_in_agent = page.getByRole('button', { name: 'Review in Agent' });
-        const agent_confirm = page.getByRole('button', { name: 'Confirm agent actions' });
-        const agent_cancel = page.getByRole('button', { name: 'Cancel agent actions' });
-
-        // Idle contract: nothing is processing or awaiting review, so the
-        // control does not mount and the input is interactive.
-        await expect(input).toBeVisible();
-        await expect(input).toBeEnabled();
-        await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
-        await expect(awaiting_review).toHaveCount(0);
-        await expect(agent_confirm).toHaveCount(0);
-        await expect(agent_cancel).toHaveCount(0);
-
-        // Compound fast path (no LLM): three addTrack actions plan
-        // deterministically and any multi-action batch requires confirmation.
-        // The prompt bar raises the review and hands the actions to the Agent
-        // surface rather than rendering its own confirm/cancel controls.
-        await input.fill('create 3 audio tracks');
-        await input.press('Enter');
-
-        await expect(awaiting_review).toBeVisible({ timeout: 15_000 });
-        await expect(review_in_agent).toBeVisible();
-        // The Agent surface's controls mount only after the review route is
-        // taken, so neither is reachable before it.
-        await expect(agent_confirm).toHaveCount(0);
-        await expect(agent_cancel).toHaveCount(0);
-        // The review replaces the main bar, so the processing cancel cannot
-        // coexist with the approval controls.
-        await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
-
-        await review_in_agent.click();
-        await expect(agent_cancel).toBeVisible({ timeout: 15_000 });
-
-        // Cancelling the review settles it: the approval controls unmount, the
-        // bar returns to idle, and the processing cancel still never mounts.
-        await agent_cancel.click();
-
-        await expect(awaiting_review).toHaveCount(0);
-        await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
-        await expect(input).toBeEnabled();
-
-        // The confirmed route executes for real: the review's batch commits,
-        // the AiChangeToast (role="status") reports the success, the tracks land
-        // in the track list — and the processing control remains unmounted
-        // before, during, and after (the batch never yields an observable
-        // processing state; see the file header).
-        await input.fill('create 32 audio tracks');
-        await input.press('Enter');
-
-        await expect(awaiting_review).toBeVisible({ timeout: 15_000 });
-        await review_in_agent.click();
-        await expect(agent_confirm).toBeVisible({ timeout: 15_000 });
-        await agent_confirm.click();
-
-        const success_notice = page.getByRole('status').filter({ hasText: 'Confirmed: create 32 audio tracks' });
-        await expect(success_notice.first()).toBeVisible({ timeout: 15_000 });
-
-        const track_list = page.getByRole('grid', { name: /Track list/i });
-        await expect(track_list).toBeVisible();
-        // A track row and its device row can both carry the track name, so take
-        // the first match — one visible row proves the track landed.
-        await expect(track_list.getByRole('row').filter({ hasText: 'Audio 32' }).first()).toBeVisible({
-            timeout: 15_000,
+        const provider = await startLoopbackOpenAiProvider({
+            toolCalls: [
+                ...createLoopbackAddTracksProposalToolCalls(3, 'loopback-3-tracks'),
+                ...createLoopbackAddTracksProposalToolCalls(12, 'loopback-12-tracks'),
+            ],
         });
+        try {
+            await admitLoopbackProvider(page, provider);
+            const input = page.getByTestId('prompt-input');
+            const awaiting_review = page.getByText('Changes awaiting review', { exact: true });
+            const review_in_agent = page.getByRole('button', { name: 'Review in Agent' });
+            const agent_confirm = page.getByRole('button', { name: 'Confirm agent actions' });
+            const agent_cancel = page.getByRole('button', { name: 'Cancel agent actions' });
 
-        await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
-        await expect(input).toBeEnabled();
+            // Idle contract: nothing is processing or awaiting review, so the
+            // control does not mount and the input is interactive.
+            await expect(input).toBeVisible();
+            await expect(input).toBeEnabled();
+            await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
+            await expect(awaiting_review).toHaveCount(0);
+            await expect(agent_confirm).toHaveCount(0);
+            await expect(agent_cancel).toHaveCount(0);
+
+            // Multi-action proposal through the admitted loopback provider:
+            // three addTrack actions require confirmation. The prompt bar raises
+            // the review and hands the actions to the Agent surface rather than
+            // rendering its own confirm/cancel controls.
+            await input.fill('create 3 audio tracks');
+            await input.press('Enter');
+
+            await expect(awaiting_review).toBeVisible({ timeout: 15_000 });
+            await expect(review_in_agent).toBeVisible();
+            // The Agent surface's controls mount only after the review route is
+            // taken, so neither is reachable before it.
+            await expect(agent_confirm).toHaveCount(0);
+            await expect(agent_cancel).toHaveCount(0);
+            // The review replaces the main bar, so the processing cancel cannot
+            // coexist with the approval controls.
+            await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
+
+            await review_in_agent.click();
+            await expect(agent_cancel).toBeVisible({ timeout: 15_000 });
+
+            // Cancelling the review settles it: the approval controls unmount, the
+            // bar returns to idle, and the processing cancel still never mounts.
+            await agent_cancel.click();
+
+            await expect(awaiting_review).toHaveCount(0);
+            await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
+            await expect(input).toBeEnabled();
+
+            // The confirmed route executes for real: the review's batch commits,
+            // the AiChangeToast (role="status") reports the success, the tracks land
+            // in the track list — and the processing control remains unmounted
+            // once settled.
+            await input.fill('create 12 audio tracks');
+            await input.press('Enter');
+
+            await expect(awaiting_review).toBeVisible({ timeout: 15_000 });
+            await review_in_agent.click();
+            await expect(agent_confirm).toBeVisible({ timeout: 15_000 });
+
+            // Each hosted request queues a privacy disclosure notice in the shared toast slot;
+            // dismiss them through the real UI so the confirmation status toast renders next.
+            const privacy_toast = page.getByRole('status').filter({ hasText: 'Hosted AI privacy disclosure' });
+            for (let remaining = provider.completionRequests.length; remaining > 0; remaining -= 1) {
+                if ((await privacy_toast.count()) === 0) {
+                    break;
+                }
+                await privacy_toast.getByRole('button', { name: 'Dismiss', exact: true }).click();
+            }
+            await expect(privacy_toast).toHaveCount(0);
+
+            await agent_confirm.click();
+
+            const success_notice = page.getByRole('status').filter({ hasText: 'Confirmed: create 12 audio tracks' });
+            await expect(success_notice.first()).toBeVisible({ timeout: 15_000 });
+
+            const track_list = page.getByRole('grid', { name: /Track list/i });
+            await expect(track_list).toBeVisible();
+            // A track row and its device row can both carry the track name, so take
+            // the first match — one visible row proves the track landed.
+            await expect(track_list.getByRole('row').filter({ hasText: 'Audio 12' }).first()).toBeVisible({
+                timeout: 15_000,
+            });
+
+            await expect(CANCEL_PROCESSING(page)).toHaveCount(0);
+            await expect(input).toBeEnabled();
+        } finally {
+            await provider.close();
+        }
     });
 
     test('idle prompt bar after a completed command shows no cancel-processing control', async ({ page }) => {
         const input = page.getByTestId('prompt-input');
 
-        // A single-action fast-path command ("create 1 midi track" → one
-        // addTrack, no confirmation needed) executes synchronously and settles
-        // before the processing state could ever paint — the honest idle
-        // contract is that the control never lingers and the input resets.
-        await input.fill('create 1 midi track');
+        // An exact preset command ("Add MIDI Track" → one addTrack, no
+        // confirmation needed) executes synchronously and settles before the
+        // processing state could ever paint — the honest idle contract is that
+        // the control never lingers and the input resets.
+        await input.fill('Add MIDI Track');
         await input.press('Enter');
 
         await expect(CANCEL_PROCESSING(page)).toHaveCount(0);

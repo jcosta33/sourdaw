@@ -109,39 +109,6 @@ pub struct TransportMapsPayload {
     pub loop_region: Option<LoopRegionPayload>,
 }
 
-/// Optional clip programme carried only by the native prepared transition.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreparedLoopClipProgrammePayload {
-    pub previous_loop_region: LoopRegionPayload,
-    pub engine_incarnation: String,
-    pub batch: crate::commands::graph::GraphBatchPayload,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TransportMapsRequest {
-    #[serde(flatten)]
-    pub maps: TransportMapsPayload,
-    #[serde(default)]
-    pub prepared_loop_clip_programme: Option<PreparedLoopClipProgrammePayload>,
-}
-
-pub async fn set_transport_maps_request(
-    request: TransportMapsRequest,
-    state: &AppState,
-) -> Result<serde_json::Value, String> {
-    match request.prepared_loop_clip_programme {
-        None => serde_json::to_value(set_transport_maps(request.maps, state).await?)
-            .map_err(|error| error.to_string()),
-        Some(prepared) => crate::commands::graph::apply_prepared_loop_clip_programme(
-            request.maps,
-            prepared,
-            state,
-        ),
-    }
-}
-
 /// What the engine did with the maps.
 ///
 /// `sampleRate` is echoed because it is the rate the frames were derived
@@ -562,7 +529,7 @@ pub(super) fn loop_region(
 
 /// Why a maps write could not be turned into engine maps.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum TransportMapsRefusal {
+pub(crate) enum TransportMapsRefusal {
     Value(ValueRefusal),
     UnusableTempo(TransportMapError),
     UnusableTimeSignature(TransportMapError),
@@ -595,7 +562,7 @@ impl From<ValueRefusal> for TransportMapsRefusal {
 /// Split out of the command so the mapping — the part that can silently swap a
 /// numerator for a denominator, or derive a frame against the wrong rate — is
 /// testable without a live device.
-pub(super) fn transport_maps_commands(
+pub(crate) fn transport_maps_commands(
     payload: &TransportMapsPayload,
     sample_rate: f32,
 ) -> Result<(Vec<GraphCommand>, TransportMapsApplied), TransportMapsRefusal> {
@@ -635,15 +602,20 @@ pub(super) fn transport_maps_commands(
         admitted_batch: 0,
     };
 
-    Ok((
+    let commands = if authored.is_some() {
         vec![GraphCommand::InstallTransportMaps {
             maps,
             region,
             authored_loop: authored,
             mode: LoopInstallMode::KeepFrame,
-        }],
-        applied,
-    ))
+        }]
+    } else {
+        vec![
+            GraphCommand::SetTransportMaps(maps),
+            GraphCommand::SetLoopRegion(region),
+        ]
+    };
+    Ok((commands, applied))
 }
 
 /// Install the arrangement's tempo map, meter map and loop region.
@@ -817,8 +789,10 @@ mod tests {
         assert_eq!(applied.time_signature_segments, 1);
         assert!(applied.loop_enabled);
 
-        let Some(GraphCommand::InstallTransportMaps { maps, region, .. }) = ops.first() else {
-            panic!("the command should install the maps and loop together");
+        let [GraphCommand::SetTransportMaps(maps), GraphCommand::SetLoopRegion(region)] =
+            ops.as_slice()
+        else {
+            panic!("legacy maps should precede their loop region");
         };
         assert_eq!(region.start_frame, 44_100);
         assert_eq!(region.end_frame, 132_300);
@@ -967,6 +941,7 @@ mod tests {
             transport_maps_commands(payload, sample_rate).map_err(|refusal| refusal.to_string())?;
         match ops.remove(0) {
             GraphCommand::InstallTransportMaps { maps, .. } => Ok(maps),
+            GraphCommand::SetTransportMaps(maps) => Ok(maps),
             _ => panic!("the first command should be the maps"),
         }
     }

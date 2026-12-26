@@ -12,7 +12,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AudioGraphCommandBatch } from '../../../models/AudioGraphBackend';
-import { applyPreparedNativeLoop } from '../applyPreparedNativeLoop';
 import { createNativeLiveGraphBackend } from '../createNativeLiveGraphBackend';
 import { type NativeGraphTransport } from '../nativeGraphTransport';
 import {
@@ -60,121 +59,96 @@ function stubTransport(applyGraphCommands: NativeGraphTransport['applyGraphComma
 }
 
 describe('createNativeLiveGraphBackend', () => {
-    it('retains the material transaction for a prepared loop and validates the paired fence', async () => {
-        const applyPreparedLoop = vi.fn().mockResolvedValue({
-            eligibility: 'eligible',
-            graph: {
-                acceptance: 'accepted',
-                application: 'applied',
-                runtimeRevision: 2,
-                admittedBatch: 7,
-                engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1',
-                reports: [],
-            },
-            maps: {
-                sampleRate: 48000,
-                tempoSegments: 1,
-                timeSignatureSegments: 1,
-                loopEnabled: true,
-                authoredLoopFramesMatch: true,
-                admittedBatch: 7,
-            },
+    it('retains material on an admitted phase batch and marks only typed no-push capacity', async () => {
+        const identity = 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1';
+        const applyGraphCommands = vi.fn().mockResolvedValue({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 2,
+            admittedBatch: 7,
+            engineIncarnation: identity,
+            loopEnabled: true,
+            phaseContinuityQualified: true,
+            reports: [],
         });
-        const transport = stubTransport(vi.fn());
+        const transport = stubTransport(applyGraphCommands);
         const timelineSampleLifecycle = vi.fn(transport.timelineSampleLifecycle);
-        const backend = createNativeLiveGraphBackend({
-            transport: { ...transport, timelineSampleLifecycle, applyPreparedLoop },
-        });
-        const input = {
-            maps: {
-                tempo: [{ startSeconds: 0, beatsPerMinute: 140 }],
-                timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
-                loopRegion: {
-                    enabled: true,
-                    startSeconds: 0,
-                    endSeconds: (8 * 60) / 140,
-                    authoredBounds: { startBeat: 0, endBeat: 8 },
-                },
-            },
-            previousLoopRegion: {
-                enabled: true,
-                startSeconds: 0,
-                endSeconds: 4,
-                authoredBounds: { startBeat: 0, endBeat: 8 },
-            },
-            engineIncarnation: 'dc0f62d1-dc26-4c5c-81db-36130c1466e4:1',
-            sampleRate: 48000,
-            batch: { schemaVersion: 1 as const, commands: [{ kind: 'clear-clips' as const, trackId: 'audio-1' }] },
-            beforeDispatch: () => 'eligible' as const,
+        const backend = createNativeLiveGraphBackend({ transport: { ...transport, timelineSampleLifecycle } });
+        const previousLoopRegion = {
+            enabled: true,
+            startSeconds: 0,
+            endSeconds: 4,
+            authoredBounds: { startBeat: 0, endBeat: 8 },
         };
-        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
-            outcome: 'applied',
-            maps: { admittedBatch: 7 },
+        const batch: AudioGraphCommandBatch = {
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 140 }],
+                        timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                        loopRegion: { ...previousLoopRegion, endSeconds: (8 * 60) / 140 },
+                    },
+                    phaseContinuity: { previousLoopRegion, engineIncarnation: identity },
+                },
+                { kind: 'clear-clips', trackId: 'audio-1' },
+            ],
+        };
+        await expect(backend.apply(batch)).resolves.toMatchObject({
+            application: 'applied',
+            admittedBatch: 7,
+            phaseContinuityQualified: true,
         });
-        expect(applyPreparedLoop).toHaveBeenCalledWith(
-            expect.objectContaining({ batch: expect.objectContaining({ timelineLease: expect.any(String) }) })
-        );
-        const acceptedLease = applyPreparedLoop.mock.calls[0]?.[0].batch.timelineLease;
+        const acceptedLease = applyGraphCommands.mock.calls[0]?.[0].batch.timelineLease;
         expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([]);
-        applyPreparedLoop.mockResolvedValueOnce({ eligibility: 'notApplicable', graph: null, maps: null });
-        await expect(applyPreparedNativeLoop(backend, input)).resolves.toEqual({ outcome: 'notApplicable' });
-        const declinedLease = applyPreparedLoop.mock.calls[1]?.[0].batch.timelineLease;
+
+        applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'capacity',
+            phaseFallback: 'capacity',
+        });
+        await expect(backend.apply(batch)).resolves.toMatchObject({
+            application: 'not-applied',
+            phaseFallback: 'capacity',
+        });
+        const declinedLease = applyGraphCommands.mock.calls[1]?.[0].batch.timelineLease;
         expect(declinedLease).not.toBe(acceptedLease);
-        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toEqual([
-            [{ action: 'release', lease: declinedLease }],
+        expect(timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')).toContainEqual([
+            { action: 'release', lease: declinedLease },
         ]);
-        applyPreparedLoop.mockResolvedValueOnce({ eligibility: 'notApplicable', graph: {}, maps: null });
-        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
-            outcome: 'failed',
-            graph: { admissionUnknown: true },
-        });
-        applyPreparedLoop.mockResolvedValueOnce({
-            eligibility: 'eligible',
-            graph: { acceptance: 'rejected', application: 'not-applied', reason: 'refused' },
-            maps: null,
-        });
-        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
-            outcome: 'failed',
-            graph: { acceptance: 'rejected', application: 'not-applied' },
-        });
-        for (const graph of [
+
+        for (const reply of [
             { acceptance: 'rejected', application: 'applied' },
             { acceptance: 'rejected', application: 'not-applied', admittedBatch: 8 },
-            { acceptance: 'rejected', application: 'not-applied', engineIncarnation: input.engineIncarnation },
+            { acceptance: 'rejected', application: 'not-applied', admittedBatch: null },
+            { acceptance: 'rejected', application: 'not-applied', engineIncarnation: identity },
+            { acceptance: 'rejected', application: 'not-applied', loopEnabled: true },
+            { acceptance: 'rejected', application: 'not-applied', phaseContinuityQualified: true },
+            { acceptance: 'rejected', application: 'not-applied', phaseFallback: 'other' },
         ]) {
-            applyPreparedLoop.mockResolvedValueOnce({ eligibility: 'eligible', graph, maps: null });
-            await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
-                outcome: 'failed',
-                graph: { admissionUnknown: true },
-            });
+            applyGraphCommands.mockResolvedValueOnce(reply);
+            await expect(backend.apply(batch)).rejects.toThrow('contradictory refusal');
         }
-        applyPreparedLoop.mockResolvedValueOnce({
-            eligibility: 'eligible',
-            graph: {
-                acceptance: 'accepted',
-                application: 'applied',
-                runtimeRevision: 3,
-                admittedBatch: 8,
-                engineIncarnation: input.engineIncarnation,
-                reports: [],
-            },
-            maps: {
-                sampleRate: 48000,
-                tempoSegments: 1,
-                timeSignatureSegments: 1,
-                loopEnabled: true,
-                authoredLoopFramesMatch: true,
-                admittedBatch: 9,
-            },
+
+        applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 3,
+            admittedBatch: 8,
+            engineIncarnation: identity,
+            loopEnabled: true,
+            phaseContinuityQualified: 'malformed',
+            reports: [],
         });
-        await expect(applyPreparedNativeLoop(backend, input)).resolves.toMatchObject({
-            outcome: 'failed',
-            graph: { admissionUnknown: true },
-        });
-        const acceptedMismatchLease = applyPreparedLoop.mock.calls.at(-1)?.[0].batch.timelineLease;
+        const accepted = await backend.apply(batch);
+        expect(accepted).toMatchObject({ application: 'applied', admittedBatch: 8 });
+        expect(accepted).not.toHaveProperty('phaseContinuityQualified');
+        const acceptedUnknownLease = applyGraphCommands.mock.calls.at(-1)?.[0].batch.timelineLease;
         expect(
             timelineSampleLifecycle.mock.calls.filter(([request]) => request.action === 'release')
-        ).not.toContainEqual([{ action: 'release', lease: acceptedMismatchLease }]);
+        ).not.toContainEqual([{ action: 'release', lease: acceptedUnknownLease }]);
         backend.dispose();
     });
 
@@ -205,6 +179,40 @@ describe('createNativeLiveGraphBackend', () => {
         await expect(backend.apply(BATCH)).resolves.toMatchObject({ acceptance: 'accepted', application: 'applied' });
         expect(finalize).toHaveBeenCalledTimes(1);
         expect(applyGraphCommands).toHaveBeenCalledTimes(1);
+        backend.dispose();
+    });
+
+    it('sends a monitor-shadowed roll as the shadow, then the transport, then the roll’s chase', async () => {
+        const applyGraphCommands = vi.fn<NativeGraphTransport['applyGraphCommands']>().mockResolvedValue({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+        });
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
+
+        await backend.rollAtFinalAdmission(2.5, () => ({
+            positionSeconds: 2.5,
+            monitorShadowed: true,
+            followingCommands: [
+                {
+                    kind: 'chase-midi-channel',
+                    target: { trackId: 'midi-1', deviceId: 'device-i-midi' },
+                    channel: 0,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        }));
+
+        const sent = applyGraphCommands.mock.calls[0]?.[0];
+        if (!sent) {
+            throw new Error('the roll sent no batch');
+        }
+        expect(sent.batch.commands.map((command) => command.kind)).toEqual([
+            'set-monitor-shadow',
+            'set-transport',
+            'chase-midi-channel',
+        ]);
         backend.dispose();
     });
 
@@ -1046,6 +1054,54 @@ describe('native Grinder model receipt parser', () => {
             ],
         });
         expect(result).toMatchObject({ engineId: receipt.engineId, grinderModels: [receipt], admittedBatch: 3 });
+        backend.dispose();
+    });
+
+    const MAPS_BATCH: AudioGraphCommandBatch = {
+        schemaVersion: 1,
+        commands: [
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                    timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                },
+            },
+        ],
+    };
+
+    it.each([true, false])('copies boolean loopEnabled (%s) from apply_graph_commands', async (wireLoopEnabled) => {
+        const backend = createNativeLiveGraphBackend({
+            transport: stubTransport(async () => ({
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 1,
+                admittedBatch: 4,
+                loopEnabled: wireLoopEnabled,
+                reports: [],
+            })),
+        });
+        const result = await backend.apply(MAPS_BATCH);
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied', admittedBatch: 4 });
+        expect(result).toHaveProperty('loopEnabled', wireLoopEnabled);
+        backend.dispose();
+    });
+
+    it.each([undefined, 'true'])('omits absent or non-boolean loopEnabled (%s)', async (wireLoopEnabled) => {
+        const backend = createNativeLiveGraphBackend({
+            transport: stubTransport(async () => ({
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 1,
+                admittedBatch: 4,
+                loopEnabled: wireLoopEnabled,
+                reports: [],
+            })),
+        });
+        const result = await backend.apply(MAPS_BATCH);
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied', admittedBatch: 4 });
+        expect(result).not.toHaveProperty('loopEnabled');
         backend.dispose();
     });
 });

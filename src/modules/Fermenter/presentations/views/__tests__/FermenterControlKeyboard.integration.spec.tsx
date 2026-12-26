@@ -38,7 +38,15 @@ import { FermenterPanel } from '../FermenterPanel';
 const DEVICE = 'fermenter-keyboard';
 
 describe('Fermenter real controls', () => {
+    let originalScrollIntoView: PropertyDescriptor | undefined;
+
     beforeEach(async () => {
+        originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
@@ -81,6 +89,11 @@ describe('Fermenter real controls', () => {
     afterEach(() => {
         cleanup();
         vi.restoreAllMocks();
+        if (originalScrollIntoView) {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+        } else {
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        }
         fermenterPatchBatcher.cancel(DEVICE);
         fermenterPatchBatcher.cancel('other');
         clearHandlerRegistry();
@@ -335,5 +348,49 @@ describe('Fermenter real controls', () => {
         expected[index] = 0.51;
         expect(getFermenterState(DEVICE).patch.macros).toEqual(expected);
         expect(trackStore.value?.tracks[0]?.devices[1]?.parameterValues).toEqual({});
+    });
+
+    it('re-scrolls the focused macro unit when a keyboard edit marks the patch Modified', async () => {
+        const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        const scrolled: Array<{ element: HTMLElement; options: unknown }> = [];
+        const scrollSpy = vi.fn(function (this: HTMLElement, options?: unknown) {
+            scrolled.push({ element: this, options });
+        });
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+            configurable: true,
+            writable: true,
+            value: scrollSpy,
+        });
+
+        try {
+            renderPanel();
+            expect(screen.queryByText('Modified')).not.toBeInTheDocument();
+
+            const control = screen.getByRole('slider', { name: 'Brightness' });
+            control.focus();
+            scrollSpy.mockClear();
+            scrolled.length = 0;
+
+            fireEvent.keyDown(control, { key: 'ArrowUp' });
+            fireEvent.keyUp(control, { key: 'ArrowUp' });
+
+            await waitFor(() => {
+                expect(screen.getByText('Modified')).toBeInTheDocument();
+                expect(scrolled).toHaveLength(1);
+            });
+
+            const target = scrolled[0]!.element;
+            expect(target).toHaveAttribute('data-macro-unit', 'Brightness');
+            expect(target).toContainElement(control);
+            expect(target).toHaveTextContent('Brightness');
+            expect(target).toHaveTextContent('51%');
+            expect(scrolled[0]!.options).toEqual({ block: 'nearest', inline: 'nearest' });
+        } finally {
+            if (descriptor) {
+                Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', descriptor);
+            } else {
+                delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+            }
+        }
     });
 });

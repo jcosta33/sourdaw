@@ -211,9 +211,6 @@ describe('file selection provenance', () => {
         'settles rejected-opening fallback cancellation through %s',
         async (event) => {
             const opened = deferred<HTMLInputElement>();
-            if (event === 'focus') {
-                vi.useFakeTimers();
-            }
             vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
                 inputs.push(this);
                 opened.resolve(this);
@@ -224,10 +221,11 @@ describe('file selection provenance', () => {
             if (event === 'empty') {
                 selectFiles(input, []);
             } else if (event === 'cancel') {
+                window.dispatchEvent(new Event('blur'));
                 input.dispatchEvent(new Event('cancel'));
             } else {
                 window.dispatchEvent(new Event('focus'));
-                await vi.advanceTimersByTimeAsync(300);
+                window.dispatchEvent(new Event('pointerdown'));
             }
 
             await expect(pending).resolves.toBeNull();
@@ -237,7 +235,6 @@ describe('file selection provenance', () => {
     );
 
     it('keeps a real change ahead of focus cancellation and ignores later events after settlement', async () => {
-        vi.useFakeTimers();
         const opened = deferred<HTMLInputElement>();
         vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
             inputs.push(this);
@@ -250,14 +247,15 @@ describe('file selection provenance', () => {
         window.dispatchEvent(new Event('focus'));
         selectFiles(input, [file]);
         const result = await pending;
-        await vi.advanceTimersByTimeAsync(300);
         selectFiles(input, [new File(['late'], 'late.wav')]);
         input.dispatchEvent(new Event('cancel'));
-        vi.useRealTimers();
 
         expect(result?.[0]).toBe(file);
         expect(await readBytes(requireFile(result))).toEqual([7, 8]);
+        expect(removeListener).toHaveBeenCalledWith('blur', expect.any(Function));
         expect(removeListener).toHaveBeenCalledWith('focus', expect.any(Function));
+        expect(removeListener).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
+        expect(removeListener).toHaveBeenCalledWith('keydown', expect.any(Function), true);
         expect(desktop.readFileBytes).not.toHaveBeenCalled();
     });
 
@@ -273,6 +271,9 @@ describe('file selection provenance', () => {
         await expect(pickFiles()).rejects.toBe(failure);
 
         expect(desktop.readFileBytes).not.toHaveBeenCalled();
+        expect(removeListener).toHaveBeenCalledWith('blur', expect.any(Function));
         expect(removeListener).toHaveBeenCalledWith('focus', expect.any(Function));
+        expect(removeListener).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
+        expect(removeListener).toHaveBeenCalledWith('keydown', expect.any(Function), true);
     });
 });

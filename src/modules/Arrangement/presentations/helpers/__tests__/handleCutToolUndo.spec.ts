@@ -180,7 +180,7 @@ describe('handleCutTool redo after an AI plan revert (review chain)', () => {
         expect(aiRedo2).toHaveBeenCalledTimes(1);
 
         expect(notifyUser).toHaveBeenCalledWith(
-            'Cannot undo "Split clip "Test Clip" (c1) at beat 4": project state has changed',
+            'Cannot undo "Split clip "Test Clip" at 2.1.1": project state has changed',
             'warning'
         );
     });

@@ -64,6 +64,7 @@
  */
 
 import { clipHasActiveGainEnvelope, type Track } from '#/modules/Arrangement/stores';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { type AudioGraphClipPlayback } from '../../models/AudioGraphBackend';
@@ -233,6 +234,20 @@ function clipPlayback(input: {
     };
 }
 
+function webOnlyClipReason(clip: Track['clips'][number], clipLabel: string): string | null {
+    // #2865 — the native wire has no envelope vocabulary, so a clip carrying an
+    // active gain envelope stays on the Web Audio carrier, which schedules the
+    // drawn curve. Sending it here would sound the clip at one flat level
+    // beside a gated-shut web twin that holds the real curve.
+    if (clipHasActiveGainEnvelope(clip.id)) {
+        return `clip "${clipLabel}" carries a gain envelope only the Web Audio carrier applies`;
+    }
+    if (hasPartialFadeEndpoints(clip)) {
+        return `clip "${clipLabel}" carries a partial fade only the Web Audio carrier applies`;
+    }
+    return null;
+}
+
 export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveGraphProgramme {
     const {
         stripTracks,
@@ -355,13 +370,9 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
                 exclusions.push({ stripId: track.id, subjectId: clip.id, reason });
             };
 
-            // #2865 — the native wire has no envelope vocabulary, so a clip
-            // carrying an active gain envelope stays on the Web Audio carrier,
-            // which schedules the drawn curve. Sending it here would sound the
-            // clip at one flat level beside a gated-shut web twin that holds
-            // the real curve.
-            if (clipHasActiveGainEnvelope(clip.id)) {
-                excludeClip(`clip "${clipLabel}" carries a gain envelope only the Web Audio carrier applies`);
+            const webOnlyReason = webOnlyClipReason(clip, clipLabel);
+            if (webOnlyReason) {
+                excludeClip(webOnlyReason);
                 continue;
             }
 

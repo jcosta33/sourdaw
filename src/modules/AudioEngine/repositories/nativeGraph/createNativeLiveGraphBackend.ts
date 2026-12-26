@@ -47,18 +47,14 @@
 
 import {
     type AudioGraphApplyResult,
-    type AudioGraphBackend,
     type AudioGraphAttachedCrumbsInstance,
     type AudioGraphAttachedPlugin,
     type AudioGraphCommand,
     type AudioGraphCommandBatch,
     type NativeGrinderModelReceipt,
 } from '../../models/AudioGraphBackend';
-import { type EngineTransportMapsApplied } from '../../models/EngineTransportPosition';
-import { readEngineTransportMapsApplied } from '../engineTransport/readEngineTransportMapsApplied';
 import { readNativeEngineIncarnation } from '../nativeEngineIncarnation';
 
-import { type PreparedNativeLoopInput, type PreparedNativeLoopResult } from './applyPreparedNativeLoop';
 import { type NativeGraphTransport } from './nativeGraphTransport';
 import { nativeTimelineMaterialLeases } from './nativeTimelineMaterialLeases';
 import { readNativeStripReports } from './readNativeStripReports';
@@ -291,10 +287,47 @@ function readNativeModelAdmission(
  * only when the batch itself asked for one — restating it from the request
  * would make an echo the caller can no longer distinguish from a claim.
  */
+function readOptionalLoopEnabled(value: unknown): { loopEnabled?: boolean } {
+    if (typeof value === 'boolean') {
+        return { loopEnabled: value };
+    }
+    return {};
+}
+
+function readPhaseRefusal(
+    payload: Record<string, unknown>
+): Extract<AudioGraphApplyResult, { application: 'not-applied' }> {
+    if (
+        payload.application !== 'not-applied' ||
+        'admittedBatch' in payload ||
+        'engineIncarnation' in payload ||
+        'engineId' in payload ||
+        'loopEnabled' in payload ||
+        'phaseContinuityQualified' in payload ||
+        (payload.phaseFallback !== undefined && payload.phaseFallback !== 'capacity')
+    ) {
+        throw new Error('Native phase transition returned a contradictory refusal');
+    }
+    const result = rejected(
+        typeof payload.reason === 'string' ? payload.reason : 'refused without a reason',
+        readAttachedCrumbsInstances(payload.attachedCrumbs)
+    );
+    if (payload.phaseFallback === 'capacity') {
+        return { ...result, phaseFallback: 'capacity' };
+    }
+    return result;
+}
+
 function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
     const payload = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
     if (payload?.acceptance === 'rejected') {
         const reason = payload.reason;
+        const phaseRequested = batch.commands.some(
+            (command) => command.kind === 'set-transport-maps' && command.phaseContinuity !== undefined
+        );
+        if (phaseRequested) {
+            return readPhaseRefusal(payload);
+        }
         // A refused batch can still have attached instances: the Crumbs attach
         // runs before the batch is mapped, so it has already happened by the
         // time anything can refuse the batch.
@@ -333,11 +366,18 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             ...correlation,
             runtimeRevision,
             ...admittedBatch,
+            ...readOptionalLoopEnabled(payload.loopEnabled),
             ...identity,
             reports,
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
             attachedCrumbs: readAttachedCrumbsInstances(payload.attachedCrumbs),
         };
+        if (typeof payload.phaseContinuityQualified === 'boolean' && payload.phaseFallback === undefined) {
+            return readNativeModelAdmission(payload, batch, {
+                ...result,
+                phaseContinuityQualified: payload.phaseContinuityQualified,
+            });
+        }
         return readNativeModelAdmission(payload, batch, result);
     }
     const reason = payload.reason;
@@ -356,15 +396,28 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
     };
 }
 
-type NativeRollTransport = Readonly<{ positionSeconds: number; locate?: boolean; monitorShadowed?: boolean }>;
+type NativeRollTransport = Readonly<{
+    positionSeconds: number;
+    locate?: boolean;
+    monitorShadowed?: boolean;
+    /**
+     * Commands that ride the roll's own batch, after its `set-transport`: the
+     * engine banks them in the drain that rolls it, so they land behind every
+     * release the roll's locate owes.
+     */
+    followingCommands?: readonly AudioGraphCommand[];
+}>;
 
 function createNativeRollBatch(transport: NativeRollTransport): AudioGraphCommandBatch {
-    const { monitorShadowed, ...position } = transport;
+    const { monitorShadowed, followingCommands = [], ...position } = transport;
     const roll: AudioGraphCommand = { kind: 'set-transport', playing: true, ...position };
     if (monitorShadowed === undefined) {
-        return { schemaVersion: 1, commands: [roll] };
+        return { schemaVersion: 1, commands: [roll, ...followingCommands] };
     }
-    return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
+    return {
+        schemaVersion: 1,
+        commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll, ...followingCommands],
+    };
 }
 
 function announceApplied(
@@ -376,156 +429,6 @@ function announceApplied(
         onBatchApplied?.();
     }
     return result;
-}
-
-function validatePreparedRejection(value: unknown): void {
-    if (typeof value !== 'object' || value === null) {
-        return;
-    }
-    const graph = value as Record<string, unknown>;
-    if (
-        graph.acceptance === 'rejected' &&
-        (graph.application !== 'not-applied' || 'admittedBatch' in graph || 'engineIncarnation' in graph)
-    ) {
-        throw new Error('Native prepared loop returned contradictory rejection evidence');
-    }
-}
-
-function readPreparedReply(
-    raw: unknown,
-    batch: AudioGraphCommandBatch
-): { eligibility: 'notApplicable' } | { eligibility: 'eligible'; graph: AudioGraphApplyResult; maps: unknown } {
-    if (typeof raw !== 'object' || raw === null) {
-        throw new Error('Native prepared loop returned a malformed response');
-    }
-    const payload = raw as Record<string, unknown>;
-    if (payload.eligibility === 'notApplicable') {
-        if (payload.graph !== null || payload.maps !== null) {
-            throw new Error('Native prepared loop returned contradictory no-push evidence');
-        }
-        return { eligibility: 'notApplicable' };
-    }
-    if (payload.eligibility !== 'eligible') {
-        throw new Error('Native prepared loop returned unknown eligibility');
-    }
-    validatePreparedRejection(payload.graph);
-    return { eligibility: 'eligible', graph: readAppliedResult(payload.graph, batch), maps: payload.maps };
-}
-
-type PreparedInstallerContext = Readonly<{
-    transport: NativeLiveGraphBackendDeps['transport'];
-    deps: NativeLiveGraphBackendDeps;
-    material: ReturnType<typeof nativeTimelineMaterialLeases.createConsumer>;
-    isDisposed: () => boolean;
-}>;
-
-function readMatchedPreparedMaps(
-    value: unknown,
-    graph: Extract<AudioGraphApplyResult, { application: 'applied' }>,
-    input: PreparedNativeLoopInput
-): EngineTransportMapsApplied {
-    const maps = readEngineTransportMapsApplied(value);
-    if (
-        !maps ||
-        !Number.isSafeInteger(maps.admittedBatch) ||
-        maps.admittedBatch < 1 ||
-        maps.admittedBatch !== graph.admittedBatch ||
-        graph.engineIncarnation !== input.engineIncarnation ||
-        maps.sampleRate !== input.sampleRate ||
-        !maps.loopEnabled ||
-        maps.authoredLoopFramesMatch !== true
-    ) {
-        throw new Error('Native prepared loop returned mismatched map and graph receipts');
-    }
-    return maps;
-}
-
-function preparedFailure(graph: AudioGraphApplyResult, maps: unknown): PreparedNativeLoopResult {
-    if (maps !== null) {
-        throw new Error('Native prepared loop returned contradictory map evidence');
-    }
-    return { outcome: 'failed', graph };
-}
-
-function isKnownPreparedRefusal(graph: AudioGraphApplyResult): boolean {
-    return graph.application === 'not-applied' && !graph.admissionUnknown;
-}
-
-async function installPrepared(
-    input: PreparedNativeLoopInput,
-    context: PreparedInstallerContext
-): Promise<PreparedNativeLoopResult> {
-    const { transport, deps, material } = context;
-    const disposed = context.isDisposed();
-    const invoke = transport.applyPreparedLoop;
-    if (disposed || input.batch.schemaVersion !== 1) {
-        return { outcome: 'failed', graph: rejected(disposed ? 'backend disposed' : 'unsupported command schema') };
-    }
-    if (!invoke) {
-        return { outcome: 'notApplicable' };
-    }
-    let validateAdmission: (() => void) | undefined;
-    let captured: ReturnType<typeof material.capture>;
-    try {
-        validateAdmission = deps.captureNativeAdmission?.(input.batch);
-        captured = material.capture(input.batch.commands);
-    } catch (error) {
-        return { outcome: 'failed', graph: rejected(reasonOf(error)) };
-    }
-    let dispatched = false;
-    try {
-        return await material.run(async (): Promise<PreparedNativeLoopResult> => {
-            let claim;
-            try {
-                claim = await material.prepare(input.batch.commands, input.batch.replaceTopology, captured);
-            } catch (error) {
-                return { outcome: 'failed', graph: rejected(reasonOf(error)) };
-            }
-            let retained = false;
-            try {
-                validateAdmission?.();
-                material.assertOpen();
-                material.assertCurrent(claim);
-                if (input.beforeDispatch() === 'notApplicable') {
-                    return { outcome: 'notApplicable' };
-                }
-                const batch = serializeAudioGraphCommandBatch(input.batch, claim);
-                dispatched = true;
-                const raw = await invoke({
-                    maps: input.maps,
-                    previousLoopRegion: input.previousLoopRegion,
-                    engineIncarnation: input.engineIncarnation,
-                    batch,
-                });
-                const reply = readPreparedReply(raw, input.batch);
-                if (reply.eligibility === 'notApplicable') {
-                    dispatched = false;
-                    return { outcome: 'notApplicable' };
-                }
-                const { graph } = reply;
-                if (graph.acceptance === 'accepted' && !material.isClosed()) {
-                    await material.accept(claim);
-                    retained = true;
-                }
-                if (graph.application !== 'applied') {
-                    const failure = preparedFailure(graph, reply.maps);
-                    if (isKnownPreparedRefusal(graph)) {
-                        dispatched = false;
-                    }
-                    return failure;
-                }
-                const maps = readMatchedPreparedMaps(reply.maps, graph, input);
-                deps.onBatchApplied?.();
-                return { outcome: 'applied', graph, maps };
-            } finally {
-                if (!retained) {
-                    await material.decline(claim);
-                }
-            }
-        });
-    } catch (error) {
-        return { outcome: 'failed', graph: refusalForError(error, dispatched) };
-    }
 }
 
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
@@ -593,6 +496,17 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                             admittedBatch = createNativeRollBatch(finalize());
                         }
                         material.assertCurrent(claim);
+                        if (admittedBatch.nativeLiveTempoLoopAdmission?.() === 'notApplicable') {
+                            admittedBatch = {
+                                ...admittedBatch,
+                                commands: admittedBatch.commands.map((command): AudioGraphCommand => {
+                                    if (command.kind === 'set-transport-maps' && command.phaseContinuity) {
+                                        return { kind: 'set-transport-maps', maps: command.maps };
+                                    }
+                                    return command;
+                                }),
+                            };
+                        }
                         const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
                         admissionUnknown = true;
                         raw = await transport.applyGraphCommands({ batch: serialized });
@@ -621,8 +535,6 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
 
     return {
         backendId: NATIVE_LIVE_BACKEND_ID,
-        applyPreparedLoop: (input: PreparedNativeLoopInput) =>
-            installPrepared(input, { transport, deps, material, isDisposed: () => disposed }),
         get disposed(): boolean {
             return disposed;
         },

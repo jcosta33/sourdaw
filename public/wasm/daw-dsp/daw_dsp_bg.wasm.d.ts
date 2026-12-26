@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:6eb063dd86579c5b76321f9e0413c63677185f695a5fe1abb8c962e1d5851286
+// @wasm-bindgen-dts crate-source: sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -166,7 +166,6 @@ export const levaininstance_abort_sample_bank: (a: number) => number;
 export const levaininstance_active_voices: (a: number) => number;
 export const levaininstance_add_articulation_switch: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-export const levaininstance_add_sample: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
 export const levaininstance_all_notes_off: (a: number) => void;
 export const levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
@@ -213,7 +212,6 @@ export const levainzonetablebuilder_build_with_velocity_fallback: (a: number, b:
 export const levainzonetablebuilder_lut: (a: number) => [number, number];
 export const levainzonetablebuilder_mark_last_zone_release: (a: number) => void;
 export const levainzonetablebuilder_new: () => number;
-export const proofinstance_get_ab_gain_offset: (a: number) => number;
 export const proofinstance_get_correlation: (a: number) => number;
 export const proofinstance_get_dynamics_gr: (a: number, b: number) => number;
 export const proofinstance_get_input_left_ptr: (a: number) => number;

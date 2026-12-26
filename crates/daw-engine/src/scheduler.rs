@@ -35,7 +35,7 @@ use crate::timeline::{
     ClapAuxReturnRoutes, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
     DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
     LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{AuthoredLoopBounds, LoopRegion, TransportMaps};
@@ -445,6 +445,31 @@ impl BuiltinEffectType {
         }
     }
 
+    /// Whether this built-in accepts stored clip controllers delivered via
+    /// `ScheduleMidiNotes` or `ChaseMidi`.
+    pub const fn takes_stored_controllers(self) -> bool {
+        match self {
+            Self::GrandBoule | Self::Levain => true,
+            Self::Knead
+            | Self::Fermenter
+            | Self::Gluten
+            | Self::Crust
+            | Self::Grinder
+            | Self::Bacteria
+            | Self::Proof
+            | Self::DutchOven
+            | Self::Toaster
+            | Self::Scoring
+            | Self::TransientShaper
+            | Self::StockEq
+            | Self::StockFilter
+            | Self::StockGain
+            | Self::StockDelay
+            | Self::StockBitcrusher
+            | Self::StockModulation(_) => false,
+        }
+    }
+
     /// The names that must land on this built-in before every other entry
     /// in a patch, in the order they must land — because writing one of
     /// them rewrites other names the same patch may also carry, and a
@@ -676,6 +701,28 @@ pub enum GraphCommand {
     /// reaching the device lifts nothing on its own: [`Self::ReleaseLiveHolds`]
     /// lets the player's holds go.
     SendMidiNote(usize, MidiNoteEvent),
+    /// Stored channel state restored at a transport edge.
+    ///
+    /// A play start, a locate and a loop wrap land the playhead where
+    /// controllers, a pedal and a pitch bend are already in force, and the
+    /// stored events that set them lie behind it. The control side states what
+    /// holds there and this carries it. It is stored material, not the
+    /// player's hands: the drain only banks it on the device it addresses, and
+    /// the bank flushes at the drain's end behind everything the drain's edges
+    /// owe (note-offs, pedal lifts, live releases), pushed as a stored render
+    /// push is, so it sheds no live pedal press queued ahead of it.
+    ///
+    /// What reaches the buffer is tracked as stored: a pedal it presses is
+    /// lifted by the next stop, locate or wrap, and a bend ends the player's
+    /// wheel claim. A chased lift (a stored Reset All Controllers folds to one)
+    /// never reaches a pedal the player holds. A later edge in the same drain
+    /// drops the bank, and a live message queued later in the drain
+    /// supersedes the chase it outdates ([`live_message_supersedes_chase`]).
+    /// A note is not chase state and is dropped. A device that receives no
+    /// block drops it at the door, untracked. A chase arriving with the
+    /// device's bank full is refused and counted as an event-buffer overflow.
+    // Slice C (#7685 follow-up): the 128-event bank truncates silently.
+    ChaseMidi(usize, MidiNoteEvent),
     /// Let go the pedals and the wheel the player holds live on every hosted
     /// instrument, for the MIDI channels whose bit is set in `channels` (bit
     /// `n` is channel `n`) and the holds `holds` names.
@@ -895,6 +942,9 @@ pub enum GraphCommand {
     /// acts at a different point of the strip and for a different reason; see
     /// [`crate::timeline::TimelineTrack`].
     SetTrackSoloGate(usize, bool),
+    SetTrackSolo(usize, bool),
+    SetTrackSoloSafe(usize, bool),
+    SetTrackVca(usize, Option<usize>),
     /// Splice an effect into a track's device chain at `index`, clamped to the
     /// chain's length. The effect itself is added by `AddEffect`/`AddPlugin`;
     /// this is the ordering and the splice point.
@@ -1002,6 +1052,15 @@ pub enum GraphCommand {
     /// [`GraphCommand::SetTrackSoloGate`]. See
     /// [`crate::timeline::TimelineBus`].
     SetBusSoloGate(usize, bool),
+    SetBusSolo(usize, bool),
+    SetBusSoloSafe(usize, bool),
+    SetBusVca(usize, Option<usize>),
+    AddVca(TimelineVca),
+    RemoveVca(usize),
+    /// Set immediate VCA gain and clear any active or pending `VcaGain` automation.
+    SetVcaGain(usize, f32),
+    SetVcaMute(usize, bool),
+    SetVcaSolo(usize, bool),
     /// Add a clip, with its decoded material, to a track.
     AddClip(usize, Box<TimelineClip>),
     RemoveClip(usize, usize),
@@ -1154,6 +1213,7 @@ impl GraphCommand {
             | Self::AddModAssignment { .. }
             | Self::SetEffectLatency { .. }
             | Self::SendMidiNote(..)
+            | Self::ChaseMidi(..)
             | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
@@ -1179,6 +1239,9 @@ impl GraphCommand {
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::InsertTrackDevice { .. }
             | Self::RemoveTrackDevice { .. }
             | Self::InsertBusDevice { .. }
@@ -1192,6 +1255,14 @@ impl GraphCommand {
             | Self::SetBusOutput(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -1247,7 +1318,9 @@ impl GraphCommand {
             | Self::AddBus(..)
             | Self::RemoveBus(..)
             | Self::SetBusOutput(..)
-            | Self::SetClapAuxReturns(..) => true,
+            | Self::SetClapAuxReturns(..)
+            | Self::SetTrackInputMonitoring(..)
+            | Self::ReleaseTrackInputCarrier(..) => true,
             // An effect leaving the table stops contributing its latency to
             // whatever chain still lists it, so its departure moves arrivals
             // exactly as taking it out of the chain would.
@@ -1265,6 +1338,7 @@ impl GraphCommand {
             | Self::ClearModAssignments(..)
             | Self::AddModAssignment { .. }
             | Self::SendMidiNote(..)
+            | Self::ChaseMidi(..)
             | Self::ReleaseLiveHolds { .. }
             | Self::SendGrandBoulePreview(..)
             | Self::SendMidiControl(..)
@@ -1282,12 +1356,21 @@ impl GraphCommand {
             | Self::BeginBatch { .. }
             | Self::SwapCommandChannel { .. }
             | Self::SetDetectorRoute(..)
-            | Self::SetTrackInputMonitoring(..)
-            | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -2260,6 +2343,100 @@ const MIDI_CONTROLLER_FULL_SCALE: f32 = 127.0;
 /// 0..=63 off / 64..=127 on split.
 const MIDI_SWITCH_THRESHOLD: u8 = 64;
 
+/// The registered- and non-registered-parameter controllers: the NRPN and RPN
+/// selects (99, 98, 101, 100), Data Entry (6, 38) and Data Increment and
+/// Decrement (96, 97).
+const REGISTERED_PARAMETER_CONTROLLERS: [u8; 8] = [99, 98, 101, 100, 6, 38, 96, 97];
+
+/// The RPN select controllers, in the order MIDI RP-015 nulls the selection.
+const RPN_SELECT_CONTROLLERS: [u8; 2] = [101, 100];
+
+/// The value RP-015 writes to both RPN selects to null the selection.
+const RPN_NULL_SELECT_VALUE: u8 = 127;
+
+/// Whether a live channel message makes a chase banked earlier in the drain on
+/// its channel stale.
+///
+/// Reset All Controllers returns every controller, bend and pressure the chase
+/// restored, except the controllers MIDI RP-015 leaves as they were
+/// ([`reset_all_controllers_leaves_unchanged`]) and the registered-parameter
+/// family, whose data restore stays: RP-015 nulls the RPN/NRPN selection and
+/// keeps the parameter data, so
+/// [`AudioScheduler::supersede_banked_chases`] keeps the channel's banked
+/// registered-parameter block and ends it on the null selection. The chase of
+/// an exempted controller still restores state the reset did not touch. A
+/// registered-parameter message changes which parameter the channel's Data
+/// Entry means, so it outdates the whole banked registered-parameter block: a
+/// fragment of it delivered behind the player's message would write the chased
+/// data under the player's selection. Any other message outdates only a chase
+/// of the same state.
+fn live_message_supersedes_chase(live: MidiChannelMessage, banked: MidiChannelMessage) -> bool {
+    if is_control_change(live, CC_RESET_ALL_CONTROLLERS) {
+        return reset_all_controllers_changes(banked) && !is_registered_parameter_message(banked);
+    }
+    if is_registered_parameter_message(live) {
+        return is_registered_parameter_message(banked);
+    }
+    same_message_key(banked, live)
+}
+
+/// Whether a Reset All Controllers resets the state `message` restored.
+///
+/// MIDI RP-015 leaves bank select (0, 32), volume (7), pan (10), sound
+/// controllers (70 to 79) and effect depths (91 to 95) as they were, and
+/// channel mode messages (120 to 127) are never banked as a chase. Everything
+/// else is reset. The registered-parameter family is reset in its selection
+/// alone: RP-015 nulls the RPN/NRPN selection while the parameter data stays,
+/// so its chase is transformed to end on the null selection rather than
+/// dropped ([`live_message_supersedes_chase`]).
+fn reset_all_controllers_changes(message: MidiChannelMessage) -> bool {
+    match message {
+        MidiChannelMessage::ControlChange { controller, .. } => {
+            !reset_all_controllers_leaves_unchanged(controller)
+        }
+        MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => true,
+        MidiChannelMessage::Note => false,
+    }
+}
+
+fn reset_all_controllers_leaves_unchanged(controller: u8) -> bool {
+    controller == 0
+        || controller == 32
+        || controller == 7
+        || controller == 10
+        || (70..=79).contains(&controller)
+        || (91..=95).contains(&controller)
+}
+
+fn is_control_change(message: MidiChannelMessage, number: u8) -> bool {
+    matches!(message, MidiChannelMessage::ControlChange { controller, .. } if controller == number)
+}
+
+fn is_registered_parameter_message(message: MidiChannelMessage) -> bool {
+    matches!(
+        message,
+        MidiChannelMessage::ControlChange { controller, .. }
+            if REGISTERED_PARAMETER_CONTROLLERS.contains(&controller)
+    )
+}
+
+/// Whether two channel messages write the same state: the same controller, or
+/// both a bend, or both channel pressure.
+fn same_message_key(left: MidiChannelMessage, right: MidiChannelMessage) -> bool {
+    match (left, right) {
+        (
+            MidiChannelMessage::ControlChange { controller: a, .. },
+            MidiChannelMessage::ControlChange { controller: b, .. },
+        ) => a == b,
+        (MidiChannelMessage::PitchBend { .. }, MidiChannelMessage::PitchBend { .. }) => true,
+        (
+            MidiChannelMessage::ChannelPressure { .. },
+            MidiChannelMessage::ChannelPressure { .. },
+        ) => true,
+        _ => false,
+    }
+}
+
 /// The damper pedal's controller number.
 const CC_SUSTAIN_PEDAL: u8 = 64;
 
@@ -2467,31 +2644,73 @@ impl GrandBouleBody {
         offset: u32,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) {
-        // A Grand Boule's pedals arrive as controller state writes
-        // ([`Self::control_change`]); no producer stores one for it.
-        if !event.is_note() {
-            return;
-        }
-        let channel = member_channel(event.channel);
-        let queued = match (event.is_note_on, channel) {
-            // An unaddressable channel still sounds: the key went down, and
-            // the base member channel is where a note with no channel of its
-            // own belongs.
-            (true, channel) => self.instance.push_note_on(
-                event.note,
-                f32::from(event.velocity) / MIDI_VELOCITY_FULL_SCALE,
-                channel.unwrap_or(0),
-                offset,
-            ),
-            (false, Some(channel)) => self
-                .instance
-                .push_note_off_on_channel(event.note, channel, offset),
-            (false, None) => self.instance.push_note_off(event.note, offset),
-        };
-        // Preview admission reserves the whole ordinary MIDI buffer in the
-        // instrument's run queue. Count a refusal if those capacities drift.
-        if !queued {
-            diagnostics.record_scheduler_event_buffer_overflow(1);
+        match event.message {
+            MidiChannelMessage::Note => {
+                let channel = member_channel(event.channel);
+                let queued = match (event.is_note_on, channel) {
+                    // An unaddressable channel still sounds: the key went down, and
+                    // the base member channel is where a note with no channel of its
+                    // own belongs.
+                    (true, channel) => self.instance.push_note_on(
+                        event.note,
+                        f32::from(event.velocity) / MIDI_VELOCITY_FULL_SCALE,
+                        channel.unwrap_or(0),
+                        offset,
+                    ),
+                    (false, Some(channel)) => self
+                        .instance
+                        .push_note_off_on_channel(event.note, channel, offset),
+                    (false, None) => self.instance.push_note_off(event.note, offset),
+                };
+                // Preview admission reserves the whole ordinary MIDI buffer in the
+                // instrument's run queue. Count a refusal if those capacities drift.
+                if !queued {
+                    diagnostics.record_scheduler_event_buffer_overflow(1);
+                }
+            }
+            MidiChannelMessage::ControlChange { controller, value } => match controller {
+                CC_SUSTAIN_PEDAL => {
+                    let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
+                    if self.instance.push_sustain(position, offset) {
+                        self.damper_position = position;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                CC_SOSTENUTO_PEDAL => {
+                    let engaged = value >= MIDI_SWITCH_THRESHOLD;
+                    if self.instance.push_sostenuto(engaged, offset) {
+                        self.sostenuto_engaged = engaged;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                CC_UNA_CORDA_PEDAL => {
+                    if !self
+                        .instance
+                        .push_una_corda(value >= MIDI_SWITCH_THRESHOLD, offset)
+                    {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                CC_RESET_ALL_CONTROLLERS => {
+                    if self.instance.push_sustain(0.0, offset) {
+                        self.damper_position = 0.0;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                    if self.instance.push_sostenuto(false, offset) {
+                        self.sostenuto_engaged = false;
+                    } else {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                    if !self.instance.push_una_corda(false, offset) {
+                        diagnostics.record_scheduler_event_buffer_overflow(1);
+                    }
+                }
+                _ => {}
+            },
+            MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => {}
         }
     }
 
@@ -3491,8 +3710,10 @@ const PROOF_PATCH_PRECEDENCE: &[&str] = &[];
 /// session gesture, not a saved value.
 ///
 /// `ab_bypass` is the mastering panel's A/B compare, which `ProofChain::process`
-/// answers by returning the dry signal scaled by the loudness offset it has been
-/// tracking (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
+/// answers by bypassing the entire chain at input (including input gain, all
+/// processing stages, dither, and output gain) and returning the raw input
+/// delayed by the latency the chain reports at unity gain
+/// (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
 /// session rolls natively is a gesture on the carrier that is sounding. Before 11563e86b
 /// (2026-08-16) the panel persisted it into the device row like any other
 /// control; that commit stopped the persistence, but a project saved before it
@@ -4392,8 +4613,8 @@ const _: () = assert!(LEVAIN_RUN_FRAMES <= LEVAIN_BLOCK_FRAMES);
 /// each write their own half of the envelope scaling and then push the pair
 /// recomposed from both halves rather than from the half just written
 /// (`effective_envelope_scaling`), so neither undoes the other;
-/// `expression_dynamic_crossfade_time` rebuilds the dynamic crossfader but
-/// carries its CC1 curve across, and no other name writes that curve; and a
+/// `expression_dynamic_crossfade_time` updates the dynamic crossfader's time in
+/// place, preserving its CC1 position, target and curve; and a
 /// `mic_<n>_<name>` address reaches one field of one mic
 /// position.
 ///
@@ -4537,33 +4758,41 @@ impl LevainBody {
     /// release addresses a key rather than selecting a sound, so it has no
     /// articulated form to take.
     fn deliver(&mut self, event: &MidiNoteEvent) {
-        // Levain's controllers arrive as controller state writes
-        // ([`Self::control_change`]); no producer stores one for it.
-        if !event.is_note() {
-            return;
-        }
-        let channel = member_channel(event.channel);
-        if event.is_note_on {
-            // An unaddressable channel still sounds: the key went down, and the
-            // base member channel is where a note with no channel of its own
-            // belongs.
-            let channel = channel.unwrap_or(0);
-            match event.articulation_id {
-                Some(articulation) => self.instance.note_on_with_channel_and_articulation(
-                    event.note,
-                    event.velocity,
-                    channel,
-                    articulation,
-                ),
-                None => self
-                    .instance
-                    .note_on_with_channel(event.note, event.velocity, channel),
+        match event.message {
+            MidiChannelMessage::Note => {
+                let channel = member_channel(event.channel);
+                if event.is_note_on {
+                    // An unaddressable channel still sounds: the key went down, and the
+                    // base member channel is where a note with no channel of its own
+                    // belongs.
+                    let channel = channel.unwrap_or(0);
+                    match event.articulation_id {
+                        Some(articulation) => self.instance.note_on_with_channel_and_articulation(
+                            event.note,
+                            event.velocity,
+                            channel,
+                            articulation,
+                        ),
+                        None => {
+                            self.instance
+                                .note_on_with_channel(event.note, event.velocity, channel)
+                        }
+                    }
+                    return;
+                }
+                match channel {
+                    Some(channel) => self.instance.note_off_on_channel(event.note, channel),
+                    None => self.instance.note_off(event.note),
+                }
             }
-            return;
-        }
-        match channel {
-            Some(channel) => self.instance.note_off_on_channel(event.note, channel),
-            None => self.instance.note_off(event.note),
+            MidiChannelMessage::ControlChange { controller, value } => {
+                self.control_change(MidiControlEvent {
+                    controller,
+                    value,
+                    channel: event.channel,
+                });
+            }
+            MidiChannelMessage::PitchBend { .. } | MidiChannelMessage::ChannelPressure { .. } => {}
         }
     }
 
@@ -4589,6 +4818,16 @@ impl LevainBody {
     /// Real-time safe: every arm the instrument takes stores or recomputes over
     /// state its constructor already sized.
     fn control_change(&mut self, event: MidiControlEvent) {
+        if event.controller == CC_RESET_ALL_CONTROLLERS {
+            // RP-015 Reset All Controllers: lift sustain and reset modulation,
+            // breath, and expression; leave CC7 volume untouched.
+            self.sustain_held = false;
+            self.instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+            self.instance.handle_cc(1, 0);
+            self.instance.handle_cc(2, 0);
+            self.instance.handle_cc(11, 127);
+            return;
+        }
         if event.controller == CC_SUSTAIN_PEDAL {
             // Sustain is a continuous position, not a halfway latch: any
             // nonzero value holds and only 0 lifts — the same law the engine
@@ -4666,8 +4905,8 @@ impl LevainBody {
     /// Real-time safe: the name arrives inline in the command
     /// ([`BuiltinParamName`]), the instrument resolves it by comparison, and
     /// every arm stores, clamps or recomputes over state the constructor
-    /// already sized — `expression_dynamic_crossfade_time` rebuilds the dynamic
-    /// crossfader, which is a fixed-size struct holding no buffer
+    /// already sized — `expression_dynamic_crossfade_time` updates the fixed-size
+    /// crossfader's time constant in place without allocating
     /// (`DynamicCrossfader`, `crates/daw-dsp/src/levain/expression.rs`).
     fn set_param(&mut self, name: &str, value: f32) {
         self.instance.set_param(name, value);
@@ -5287,6 +5526,11 @@ struct ActiveEffect {
     /// The latest live controller and pressure values this device's
     /// instrument is owed ([`LiveControllers`]).
     live_controllers: LiveControllers,
+    /// Chases this drain banked for the device, flushed behind the drain's
+    /// owed releases by [`AudioScheduler::flush_chase_banks`]. Per device, so
+    /// one device's burst never crowds out another's, and inline like
+    /// `pending_midi`, so a swap-remove moves it with the device.
+    deferred_chases: MidiEventBuffer,
     /// Frames of latency this device declares, as its host last read them.
     ///
     /// The figure the graph's compensation is computed from, kept exactly as
@@ -5924,6 +6168,9 @@ impl ActiveEffect {
         placement: EffectPlacement,
         home: EffectPlacement,
     ) -> Self {
+        let channel_agnostic_pedals = instance
+            .builtin_type()
+            .is_some_and(BuiltinEffectType::takes_stored_controllers);
         Self {
             id,
             instance,
@@ -5941,7 +6188,9 @@ impl ActiveEffect {
             stripped: NoteAddressSet::default(),
             owed_releases: None,
             owed_by_transport_edge: false,
-            stored_pedals: StoredPedals::default(),
+            stored_pedals: StoredPedals::default()
+                .with_channel_agnostic_pedals(channel_agnostic_pedals),
+            deferred_chases: MidiEventBuffer::new(),
             live_controllers: LiveControllers::default(),
             placement,
             home,
@@ -6176,6 +6425,21 @@ impl ActiveEffect {
         event: MidiNoteEvent,
         diagnostics: &mut ActiveMidiRtDiagnostics,
     ) -> bool {
+        // The player's word is newer than a chase this drain banked earlier,
+        // whether the device took it or owes it.
+        self.supersede_banked_chases(&event, diagnostics);
+        self.send_live_message_keeping_chases(event, diagnostics)
+    }
+
+    /// [`Self::send_live_message`] without outdating the banked chases. A
+    /// release speaks for the player but states no new position, so the chase
+    /// it follows in the drain still restores the stored state behind it.
+    #[inline]
+    fn send_live_message_keeping_chases(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
         let paid = self.pay_owed_live_releases(diagnostics);
         if self.enqueue_midi(event, diagnostics) {
             self.stored_pedals.queue_live(&event);
@@ -6187,12 +6451,110 @@ impl ActiveEffect {
         paid
     }
 
+    /// Bank one chased channel message for the end of the drain. A note is no
+    /// chase state; a full bank refuses it, counted as an event-buffer overflow.
+    /// Whether the device receives a block is decided when the bank flushes
+    /// ([`Self::enqueue_chase`]), because a later command in the same drain can
+    /// bypass, un-bypass or re-place the device.
+    #[inline]
+    fn bank_chase(&mut self, event: MidiNoteEvent, diagnostics: &mut ActiveMidiRtDiagnostics) {
+        if event.is_note() {
+            return;
+        }
+        if !self.deferred_chases.try_push(event) {
+            diagnostics.record_scheduler_event_buffer_overflow(1);
+        }
+    }
+
+    /// A live channel message queued now is newer than a chase banked earlier
+    /// in the drain on its channel, so every chase it outdates
+    /// ([`live_message_supersedes_chase`]) is dropped rather than delivered
+    /// behind it and overriding the player. A Reset All Controllers leaves the
+    /// channel's banked registered-parameter messages to restore their data
+    /// (RP-015 nulls the selection and keeps the parameter data) and appends
+    /// the null RPN selection after them, through this device's fixed-size
+    /// bank, when a registered message was kept. A chase banked after it, by an
+    /// edge later in the drain, is the newer word and is kept.
+    fn supersede_banked_chases(
+        &mut self,
+        live: &MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) {
+        if live.is_note() {
+            return;
+        }
+        let reset_all_controllers = is_control_change(live.message, CC_RESET_ALL_CONTROLLERS);
+        let mut kept_registered_parameter = false;
+        self.deferred_chases.retain_mut(|banked| {
+            let on_live_channel = banked.channel == live.channel;
+            let superseded =
+                on_live_channel && live_message_supersedes_chase(live.message, banked.message);
+            if !superseded
+                && reset_all_controllers
+                && on_live_channel
+                && is_registered_parameter_message(banked.message)
+            {
+                kept_registered_parameter = true;
+            }
+            !superseded
+        });
+        if !kept_registered_parameter {
+            return;
+        }
+        for controller in RPN_SELECT_CONTROLLERS {
+            let null_selection = MidiNoteEvent::channel_message(
+                live.channel,
+                MidiChannelMessage::ControlChange {
+                    controller,
+                    value: RPN_NULL_SELECT_VALUE,
+                },
+            );
+            if !self.deferred_chases.try_push(null_selection) {
+                diagnostics.record_scheduler_event_buffer_overflow(1);
+            }
+        }
+    }
+
+    /// Queue one banked chase behind the drain's debts and track what reached
+    /// the buffer, as a stored render push does: sparing the live pedal
+    /// presses queued ahead of it, a pedal it presses owed a lift by the next
+    /// edge, a bend ending the player's wheel claim. A lift under the
+    /// player's foot is settled without reaching the instrument. Answers
+    /// whether anything was queued; a refusal is counted, not retried.
+    #[inline]
+    fn enqueue_chase(
+        &mut self,
+        event: MidiNoteEvent,
+        diagnostics: &mut ActiveMidiRtDiagnostics,
+    ) -> bool {
+        if event.is_note() || self.receives_no_block() {
+            return false;
+        }
+        if self
+            .stored_pedals
+            .lift_is_under_the_players_foot(&event, self.pending_midi.as_slice())
+        {
+            return false;
+        }
+        if !queue_sparing_pedal_presses(
+            &mut self.pending_midi,
+            event,
+            self.spared_midi_prefix,
+            diagnostics,
+        ) {
+            return false;
+        }
+        self.stored_pedals.track(&event);
+        true
+    }
+
     /// Let go the live holds of `holds` on the channels of `channels` (bit `n`
     /// for channel `n`), at their place in the command drain: each is sent as
     /// the player's own lift or centred bend
     /// ([`StoredPedals::release_pedal`], [`StoredPedals::release_wheel`]), so
-    /// a live message sent after supersedes it. Answers whether anything was
-    /// queued.
+    /// a live message sent after supersedes it. A release outdates no banked
+    /// chase: it states no position, and the chase restores the stored state
+    /// behind it. Answers whether anything was queued.
     fn release_live_holds(
         &mut self,
         channels: u16,
@@ -6209,14 +6571,14 @@ impl ActiveEffect {
                     continue;
                 }
                 if let Some(lift) = self.stored_pedals.release_pedal(channel, pedal) {
-                    queued |= self.send_live_message(lift, diagnostics);
+                    queued |= self.send_live_message_keeping_chases(lift, diagnostics);
                 }
             }
             if !holds.wheel {
                 continue;
             }
             if self.stored_pedals.release_wheel(channel) == WheelRelease::Recentre {
-                queued |= self.send_live_message(centred_bend(channel), diagnostics);
+                queued |= self.send_live_message_keeping_chases(centred_bend(channel), diagnostics);
             }
         }
         queued
@@ -7143,6 +7505,7 @@ impl AudioScheduler {
         // The drain-end edges decided the player's claim from what is queued
         // now, so what the render pushes must not shed a press among it.
         self.spare_queued_pedal_presses();
+        self.flush_chase_banks();
         // After the drain rather than inside it: a batch that adds a bus, its
         // devices and every send into it passes through states no mix should
         // ever be aligned against, and re-aiming per command would also make a
@@ -7522,6 +7885,14 @@ impl AudioScheduler {
                     }
                     None
                 }
+                GraphCommand::ChaseMidi(id, event) => {
+                    if let Some(slot) = self.effect_index.lookup(id) {
+                        if let Some(effect) = self.effects.get_mut(slot) {
+                            effect.bank_chase(event, &mut self.midi_rt_diagnostics);
+                        }
+                    }
+                    None
+                }
                 GraphCommand::ReleaseLiveHolds { channels, holds } => {
                     for slot in 0..self.effects.len() {
                         let effect = &mut self.effects[slot];
@@ -7573,6 +7944,40 @@ impl AudioScheduler {
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
                             effect.instance.control_change(event);
+                            if effect
+                                .instance
+                                .builtin_type()
+                                .is_some_and(BuiltinEffectType::takes_stored_controllers)
+                            {
+                                let live_event = MidiNoteEvent::channel_message(
+                                    event.channel,
+                                    MidiChannelMessage::ControlChange {
+                                        controller: event.controller,
+                                        value: event.value,
+                                    },
+                                );
+                                if effect.stored_pedals.apply_live_control(&live_event) {
+                                    let pedals = &effect.stored_pedals;
+                                    let old_prefix = effect.spared_midi_prefix;
+                                    let mut read_index = 0usize;
+                                    let mut removed_in_prefix = 0usize;
+                                    effect.pending_midi.retain_mut(|queued| {
+                                        let keep =
+                                            !pedals.live_control_supersedes(&live_event, queued);
+                                        if !keep && read_index < old_prefix {
+                                            removed_in_prefix += 1;
+                                        }
+                                        read_index += 1;
+                                        keep
+                                    });
+                                    effect.spared_midi_prefix =
+                                        old_prefix.saturating_sub(removed_in_prefix);
+                                    effect.stored_pedals.clear_superseded_queued_state(
+                                        &live_event,
+                                        effect.pending_midi.as_slice(),
+                                    );
+                                }
+                            }
                         }
                     }
                     None
@@ -7719,6 +8124,18 @@ impl AudioScheduler {
                 }
                 GraphCommand::SetTrackSoloGate(id, gated) => {
                     self.timeline.set_track_solo_gate(id, gated);
+                    None
+                }
+                GraphCommand::SetTrackSolo(id, soloed) => {
+                    self.timeline.set_track_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetTrackSoloSafe(id, solo_safe) => {
+                    self.timeline.set_track_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetTrackVca(track_id, vca_id) => {
+                    self.timeline.set_track_vca(track_id, vca_id);
                     None
                 }
                 GraphCommand::InsertTrackDevice {
@@ -7888,6 +8305,38 @@ impl AudioScheduler {
                     self.timeline.set_bus_solo_gate(id, gated);
                     None
                 }
+                GraphCommand::SetBusSolo(id, soloed) => {
+                    self.timeline.set_bus_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetBusSoloSafe(id, solo_safe) => {
+                    self.timeline.set_bus_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetBusVca(bus_id, vca_id) => {
+                    self.timeline.set_bus_vca(bus_id, vca_id);
+                    None
+                }
+                GraphCommand::AddVca(vca) => {
+                    self.timeline.add_vca(vca);
+                    None
+                }
+                GraphCommand::RemoveVca(id) => {
+                    self.timeline.remove_vca(id);
+                    None
+                }
+                GraphCommand::SetVcaGain(id, gain) => {
+                    self.timeline.set_vca_gain(id, gain);
+                    None
+                }
+                GraphCommand::SetVcaMute(id, muted) => {
+                    self.timeline.set_vca_mute(id, muted);
+                    None
+                }
+                GraphCommand::SetVcaSolo(id, soloed) => {
+                    self.timeline.set_vca_solo(id, soloed);
+                    None
+                }
                 GraphCommand::AddClip(track_id, clip) => {
                     self.timeline.add_clip(track_id, clip).map(|rejected| {
                         RetiredGraphObjects::timeline(RetiredTimelineObject::Clip {
@@ -7923,6 +8372,7 @@ impl AudioScheduler {
                         // its block.
                         self.owe_all_releases();
                     }
+                    self.drop_banked_chases();
                     self.timeline.advance_window_playback_epoch();
                     self.timeline.seek(frame);
                     self.playhead_frames = frame;
@@ -8738,11 +9188,46 @@ impl AudioScheduler {
     /// stored note its note-off ([`StoredPedals`]); it is paid after the
     /// note-offs by [`Self::pay_owed_pedal_lifts`].
     fn owe_all_releases(&mut self) {
+        self.drop_banked_chases();
         for slot in 0..self.effects.len() {
             self.effects[slot].owed_by_transport_edge = true;
             self.effects[slot].owe_releases();
         }
         self.owe_stored_pedal_lifts();
+    }
+
+    /// Forget every chase banked so far in this drain. An edge moves the
+    /// playhead off the position those chases were folded for, so one banked
+    /// before it would restore state the new position does not hold; the chase
+    /// for the new position is banked after the edge, and only it survives.
+    fn drop_banked_chases(&mut self) {
+        for effect in &mut self.effects {
+            effect.deferred_chases.clear();
+        }
+    }
+
+    /// Queue the chases each device banked this drain, in the order they were
+    /// banked, behind everything the drain's edges owe: after every note-off,
+    /// pedal lift and live release paid by [`Self::pay_owed_releases`],
+    /// [`Self::pay_owed_pedal_lifts`] and [`Self::pay_owed_live_releases`],
+    /// and after [`Self::spare_queued_pedal_presses`] has marked the live
+    /// presses among them, so a chase push sheds none of them.
+    fn flush_chase_banks(&mut self) {
+        for slot in 0..self.effects.len() {
+            let effect = &mut self.effects[slot];
+            if effect.deferred_chases.is_empty() {
+                continue;
+            }
+            let mut queued = false;
+            for index in 0..effect.deferred_chases.len() {
+                let event = effect.deferred_chases.as_slice()[index];
+                queued |= effect.enqueue_chase(event, &mut self.midi_rt_diagnostics);
+            }
+            effect.deferred_chases.clear();
+            if queued {
+                self.pending_midi_work.insert(slot);
+            }
+        }
     }
 
     /// Owe every device a lift of each pedal the store holds down: a stop, a
@@ -12201,6 +12686,20 @@ mod tests {
                     ),
                 ))
                 .unwrap();
+            // A chase banked in the same drain: banked, superseded-checked
+            // and flushed behind the live messages without the heap.
+            command_tx
+                .push(GraphCommand::ChaseMidi(
+                    7,
+                    MidiNoteEvent::channel_message(
+                        2,
+                        MidiChannelMessage::ControlChange {
+                            controller: 1,
+                            value: 100,
+                        },
+                    ),
+                ))
+                .unwrap();
             assert_no_alloc(|| {
                 scheduler.update_graph();
                 scheduler.process_block(&mut left, &mut right, 8);
@@ -12208,8 +12707,8 @@ mod tests {
 
             assert_eq!(
                 midi_events.load(Ordering::Relaxed) - delivered_before,
-                2,
-                "the guarded pass handed the body both messages"
+                3,
+                "the guarded pass handed the body both messages and the chase"
             );
 
             // The pedal the guarded pass delivered is the player's, so a stop
@@ -12477,6 +12976,150 @@ mod tests {
                 retired_count += 1;
             }
             assert_eq!(retired_count, removals);
+        }
+
+        #[test]
+        fn vca_render_and_commands_do_not_allocate() {
+            let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(2)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddBus(TimelineBus::new(10)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddSend {
+                    track_id: 1,
+                    bus_id: 10,
+                    tap: SendTap::PostFader,
+                    level: 0.5,
+                    delay: Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES)),
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    1,
+                    TimelineClip::new(
+                        1,
+                        vec![0.5; 256].into(),
+                        vec![0.5; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    2,
+                    TimelineClip::new(
+                        2,
+                        vec![0.25; 256].into(),
+                        vec![0.25; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransportPlayback {
+                    is_playing: true,
+                    song_pos_seconds: 0.0,
+                })
+                .unwrap();
+            scheduler.update_graph();
+
+            // Queue VCA creation, assignment, active ramp, solo-safe, mute, solo,
+            // unassign, and removal — then execute update_graph + process_block
+            // strictly inside assert_no_alloc.
+            command_tx
+                .push(GraphCommand::AddVca(TimelineVca::with_state(
+                    100, 0.5, false, false,
+                )))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackVca(1, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetBusVca(10, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSoloSafe(2, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AutomateParam {
+                    target: AutomationTarget::VcaGain(100),
+                    write: AutomationWrite::Append(crate::timeline::AutomationEvent {
+                        at_frame: 0,
+                        duration_frames: 64,
+                        value: 1.0,
+                        shape: crate::timeline::RampShape::Linear,
+                    }),
+                })
+                .unwrap();
+
+            let mut left = [0.0f32; 64];
+            let mut right = [0.0f32; 64];
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "guarded VCA render must produce audible output"
+            );
+
+            // Dynamic mute/solo/gain/solo-safe on the audio thread — render an
+            // intermediate block while muted & soloed so those paths execute
+            // inside `assert_no_alloc`, then unassign and remove.
+            command_tx
+                .push(GraphCommand::SetVcaMute(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaSolo(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSolo(2, false))
+                .unwrap();
+            command_tx.push(GraphCommand::SetBusSolo(10, true)).unwrap();
+            command_tx
+                .push(GraphCommand::SetBusSoloSafe(10, false))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaGain(100, 0.75))
+                .unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "solo-safe track 2 keeps muted/soloed VCA block audible"
+            );
+
+            command_tx.push(GraphCommand::SetTrackVca(1, None)).unwrap();
+            command_tx.push(GraphCommand::SetBusVca(10, None)).unwrap();
+            command_tx.push(GraphCommand::RemoveVca(100)).unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "post-unassign/remove render must remain audible"
+            );
         }
 
         /// The transport maps and the loop seam are per-block work, so they
@@ -13105,6 +13748,164 @@ mod tests {
                  with no pedal left {pedal_free_window}, so the damper never reached the \
                  instrument and the guard covered a damping release rather than the release-key \
                  route"
+            );
+        }
+
+        /// Scheduled CC64, CC66, CC67 and CC121 delivered via
+        /// `GrandBouleBody::process` allocate nothing and audibly sustain and
+        /// release the piano strings.
+        #[test]
+        fn a_grand_boule_scheduled_controller_allocates_nothing() {
+            const FRAMES: usize = 512;
+            const RELEASE_BLOCKS: usize = 7;
+            const DECISIVE: f32 = 4.0;
+
+            fn rms(samples: &[f32]) -> f32 {
+                let power: f32 = samples.iter().map(|s| s * s).sum();
+                (power / samples.len() as f32).sqrt()
+            }
+
+            let note = MidiNoteEvent {
+                note: 60,
+                velocity: 100,
+                channel: 9,
+                is_note_on: true,
+                probability_cutoff: crate::midi_fx::PROBABILITY_CUTOFF_RANGE,
+                project_probability_seed: 0,
+                clip_id_hash: 0,
+                event_id_hash: 0,
+                absolute_occurrence_index: 0,
+                frame_offset: 0,
+                message: MidiChannelMessage::Note,
+                articulation_id: None,
+            };
+            let release = MidiNoteEvent {
+                is_note_on: false,
+                ..note
+            };
+            let cc = |controller: u8, value: u8, offset: u32| MidiNoteEvent {
+                frame_offset: offset,
+                ..MidiNoteEvent::channel_message(
+                    9,
+                    MidiChannelMessage::ControlChange { controller, value },
+                )
+            };
+
+            let mut held = GrandBouleBody::new(48_000.0);
+            let mut no_reset = GrandBouleBody::new(48_000.0);
+            let mut free = GrandBouleBody::new(48_000.0);
+            let mut left = [0.0f32; FRAMES];
+            let mut right = [0.0f32; FRAMES];
+            let mut diagnostics = ActiveMidiRtDiagnostics::default();
+            let mut held_window = 0.0;
+            let mut no_reset_window = 0.0;
+            let mut free_window = 0.0;
+            let mut after_reset_window = 0.0;
+
+            assert_no_alloc(|| {
+                let press_and_note = [cc(64, 127, 0), note];
+                held.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    &press_and_note,
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    &press_and_note,
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                held.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&release),
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&release),
+                    &mut diagnostics,
+                );
+                for _ in 0..RELEASE_BLOCKS {
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    held.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    held_window = rms(&left);
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                }
+
+                // Exercise CC66, CC67 and CC121 under the allocation guard too.
+                let other_pedals = [cc(66, 127, 0), cc(67, 127, 64), cc(121, 0, 128)];
+                left.fill(0.0);
+                right.fill(0.0);
+                held.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    &other_pedals,
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                for _ in 0..RELEASE_BLOCKS {
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    held.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    after_reset_window = rms(&left);
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    no_reset_window = rms(&left);
+                }
+
+                left.fill(0.0);
+                right.fill(0.0);
+                free.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&note),
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                free.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&release),
+                    &mut diagnostics,
+                );
+                for _ in 0..RELEASE_BLOCKS {
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    free.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    free_window = rms(&left);
+                }
+            });
+
+            assert!(
+                held_window > free_window * DECISIVE,
+                "scheduled CC64 left {held_window} vs unsustained {free_window}"
+            );
+            assert!(
+                no_reset_window > after_reset_window * DECISIVE,
+                "scheduled CC121 should release damper (after={after_reset_window}, no_reset={no_reset_window})"
             );
         }
 
@@ -14941,12 +15742,11 @@ mod timeline_tests {
             self
         }
 
-        /// Push several commands and apply them in one drain, which is how a
-        /// producer's rewrite of a bar reaches the callback: the clear and the
-        /// batch replacing what it took out are one publication, never two the
-        /// graph could act on separately. The fence marks what makes it one
-        /// publication, matching `EngineHandle::send_graph_batch`.
-        fn send_in_one_drain(
+        /// Push several commands as one fenced publication without draining the
+        /// graph, so a caller can wrap the drain itself in an allocation guard.
+        /// The fence marks what makes it one publication, matching
+        /// `EngineHandle::send_graph_batch`.
+        fn queue_in_one_drain(
             &mut self,
             commands: impl IntoIterator<Item = GraphCommand>,
         ) -> &mut Self {
@@ -14968,7 +15768,18 @@ mod timeline_tests {
                     "the command ring should have room"
                 );
             }
+            self
+        }
 
+        /// Push several commands and apply them in one drain, which is how a
+        /// producer's rewrite of a bar reaches the callback: the clear and the
+        /// batch replacing what it took out are one publication, never two the
+        /// graph could act on separately.
+        fn send_in_one_drain(
+            &mut self,
+            commands: impl IntoIterator<Item = GraphCommand>,
+        ) -> &mut Self {
+            self.queue_in_one_drain(commands);
             self.scheduler.update_graph();
             self
         }
@@ -18005,7 +18816,7 @@ mod timeline_tests {
         // `loop_pass` becomes. The engine's pass must agree with the two
         // producers that cut material by pass: the clip programme
         // (`splitPlaybackAtLoopSeam`, re-sent for a new region by
-        // `replaceNativeLiveClipProgramme`) and the automation writer, which
+        // `prepareNativeLiveClipReplacement`) and the automation writer, which
         // re-arms an entry span from the playhead on a locate, a start and a
         // region change. Pass-scoped clips hold no state of their own; the
         // pass is the only state, and a re-cut programme is read against it.
@@ -18288,6 +19099,117 @@ mod timeline_tests {
             authored_loop: Some(authored),
             mode,
         }
+    }
+
+    #[test]
+    fn loop_tempo_ordinary_batch_keeps_a_cursor_beyond_the_new_loop_end() {
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let mut h = Harness::new(32);
+        track_with_frame_stamped_clip(&mut h, 1, 600_000);
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.playing();
+        for _ in 0..703 {
+            h.render(256);
+        }
+        h.render(32);
+        let before = h.scheduler.transport_position();
+        assert_eq!((before.playhead_frame, before.loop_wraps), (180_000, 0));
+
+        let material: Arc<[f32]> = (0..600_000).map(|frame| (frame + 1) as f32).collect();
+        h.send_in_one_drain([
+            GraphCommand::SetTransportMaps(tempo_maps(&[TempoSegment {
+                start_frame: 0,
+                beats_per_minute: 140.0,
+            }])),
+            GraphCommand::SetLoopRegion(LoopRegion {
+                enabled: true,
+                start_frame: 0,
+                end_frame: 164_571,
+            }),
+            GraphCommand::RemoveClip(1, 1),
+            GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    1,
+                    material,
+                    [].into(),
+                    placement(0, 0, 600_000),
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ),
+        ]);
+        let first = h.render(256).0[0];
+        let mut last = 0.0;
+        for _ in 1..1_286 {
+            last = h.render(256).0[255];
+        }
+        let after = h.scheduler.transport_position();
+        assert!(after.playing);
+        assert_eq!((after.playhead_frame, after.loop_wraps), (509_216, 0));
+        assert_eq!((first, last), (180_001.0, 509_216.0));
+    }
+
+    #[test]
+    fn loop_tempo_prepared_batch_preserves_phase_and_wraps_naturally() {
+        let bounds = AuthoredLoopBounds::new(0.0, 8.0).unwrap();
+        let mut h = Harness::new(32);
+        track_with_frame_stamped_clip(&mut h, 1, 600_000);
+        h.send(loop_install(
+            120.0,
+            0,
+            192_000,
+            bounds,
+            LoopInstallMode::KeepFrame,
+        ));
+        h.playing();
+        for _ in 0..703 {
+            h.render(256);
+        }
+        h.render(32);
+        assert_eq!(
+            (
+                h.scheduler.transport_position().playhead_frame,
+                h.scheduler.graph_progress().loop_wraps
+            ),
+            (180_000, 0)
+        );
+
+        let material: Arc<[f32]> = (0..600_000).map(|frame| (frame + 1) as f32).collect();
+        h.send_in_one_drain([
+            loop_install(
+                140.0,
+                0,
+                164_571,
+                bounds,
+                LoopInstallMode::PreparedContinuity,
+            ),
+            GraphCommand::RemoveClip(1, 1),
+            GraphCommand::AddClip(
+                1,
+                TimelineClip::new(
+                    1,
+                    material,
+                    [].into(),
+                    placement(0, 0, 600_000),
+                    ClipPlayback::at_gain(1.0),
+                ),
+            ),
+        ]);
+        assert_eq!(h.scheduler.graph_progress().loop_wraps, 0);
+        assert_eq!(h.render(1).0[0], 154_287.0);
+        for _ in 0..1_286 {
+            h.render(256);
+        }
+        let after = h.scheduler.transport_position();
+        assert!(after.playing && after.playhead_frame < 164_571 && after.loop_wraps >= 2);
+        let sample = h.render(1).0[0];
+        assert!(sample > 0.0 && sample <= 164_571.0);
     }
 
     #[test]
@@ -25695,6 +26617,464 @@ mod timeline_tests {
         );
     }
 
+    fn scheduled_cc(at_frame: u64, channel: i16, controller: u8, value: u8) -> TimedMidiNote {
+        TimedMidiNote {
+            at_frame,
+            event: MidiNoteEvent::channel_message(
+                channel,
+                MidiChannelMessage::ControlChange { controller, value },
+            ),
+        }
+    }
+
+    fn scheduled_note(at_frame: u64, note: u8, is_note_on: bool) -> TimedMidiNote {
+        TimedMidiNote {
+            at_frame,
+            event: MidiNoteEvent {
+                note,
+                is_note_on,
+                ..note_on(note)
+            },
+        }
+    }
+
+    fn window_rms(samples: &[f32]) -> f32 {
+        let power: f32 = samples.iter().map(|s| s * s).sum();
+        (power / samples.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn a_grand_boule_honours_scheduled_cc64_sustain_at_exact_offset() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 24;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const RUNS: usize = RENDERED / GRAND_BOULE_RUN_FRAMES;
+        const NOTE: u8 = 60;
+        const PEDAL_DOWN_FRAME: u64 = 100;
+        const RELEASE_FRAME: u64 = 512;
+        const PEDAL_UP_FRAME: u64 = 3072;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.playing();
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([
+                scheduled_note(0, NOTE, true),
+                scheduled_cc(PEDAL_DOWN_FRAME, 9, CC_SUSTAIN, 127),
+                scheduled_note(RELEASE_FRAME, NOTE, false),
+                scheduled_cc(PEDAL_UP_FRAME, 9, CC_SUSTAIN, 0),
+            ]),
+        });
+        let (hosted_left, hosted_right) = render_master(&mut harness, CALLBACK, CALLBACKS);
+
+        let sustained_ref = render_grand_boule_reference(RUNS, move |run, instance| {
+            let run_start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            let run_end = run_start + GRAND_BOULE_RUN_FRAMES as u64;
+            if run_start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if PEDAL_DOWN_FRAME >= run_start && PEDAL_DOWN_FRAME < run_end {
+                assert!(instance.push_sustain(
+                    127.0 / CONTROLLER_FULL_SCALE,
+                    (PEDAL_DOWN_FRAME - run_start) as u32
+                ));
+            }
+            if RELEASE_FRAME >= run_start && RELEASE_FRAME < run_end {
+                assert!(instance.push_note_off_on_channel(
+                    NOTE,
+                    0,
+                    (RELEASE_FRAME - run_start) as u32
+                ));
+            }
+            if PEDAL_UP_FRAME >= run_start && PEDAL_UP_FRAME < run_end {
+                assert!(instance.push_sustain(0.0, (PEDAL_UP_FRAME - run_start) as u32));
+            }
+        });
+        let unsustained_ref = render_grand_boule_reference(RUNS, move |run, instance| {
+            let run_start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            let run_end = run_start + GRAND_BOULE_RUN_FRAMES as u64;
+            if run_start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if RELEASE_FRAME >= run_start && RELEASE_FRAME < run_end {
+                assert!(instance.push_note_off_on_channel(
+                    NOTE,
+                    0,
+                    (RELEASE_FRAME - run_start) as u32
+                ));
+            }
+        });
+
+        // Sustained energy between note-off and pedal-up clearly exceeds unsustained decay.
+        let held_rms = window_rms(&hosted_left[2048..3072]);
+        let dry_rms = window_rms(&unsustained_ref.0[2048..3072]);
+        let after_lift_rms = window_rms(&hosted_left[5120..6144]);
+        assert!(
+            held_rms > dry_rms * 3.0,
+            "scheduled CC64 must sustain note past note-off (held={held_rms}, dry={dry_rms})"
+        );
+        assert!(
+            after_lift_rms < held_rms * 0.5,
+            "scheduled CC64=0 must let the note decay (after={after_lift_rms}, held={held_rms})"
+        );
+        assert_eq!(hosted_left, sustained_ref.0);
+        assert_eq!(hosted_right, sustained_ref.1);
+    }
+
+    #[test]
+    fn a_grand_boule_honours_scheduled_cc66_cc67_and_cc121() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 16;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const RUNS: usize = RENDERED / GRAND_BOULE_RUN_FRAMES;
+        const NOTE: u8 = 60;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.playing();
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([
+                scheduled_note(0, NOTE, true),
+                scheduled_cc(256, 9, CC_SOSTENUTO, 127),
+                scheduled_note(512, NOTE, false),
+                scheduled_cc(768, 9, CC_UNA_CORDA, 127),
+                scheduled_cc(2048, 9, CC_PANIC_RESET_CONTROLLERS, 0),
+            ]),
+        });
+        let (hosted_left, hosted_right) = render_master(&mut harness, CALLBACK, CALLBACKS);
+
+        let expected = render_grand_boule_reference(RUNS, move |run, instance| {
+            let start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            if start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if start == 256 {
+                assert!(instance.push_sostenuto(true, 0));
+            }
+            if start == 512 {
+                assert!(instance.push_note_off_on_channel(NOTE, 0, 0));
+            }
+            if start == 768 {
+                assert!(instance.push_una_corda(true, 0));
+            }
+            if start == 2048 {
+                assert!(instance.push_sustain(0.0, 0));
+                assert!(instance.push_sostenuto(false, 0));
+                assert!(instance.push_una_corda(false, 0));
+            }
+        });
+        let no_reset = render_grand_boule_reference(RUNS, move |run, instance| {
+            let start = (run * GRAND_BOULE_RUN_FRAMES) as u64;
+            if start == 0 {
+                assert!(instance.push_note_on(NOTE, grand_boule_velocity(), 0, 0));
+            }
+            if start == 256 {
+                assert!(instance.push_sostenuto(true, 0));
+            }
+            if start == 512 {
+                assert!(instance.push_note_off_on_channel(NOTE, 0, 0));
+            }
+            if start == 768 {
+                assert!(instance.push_una_corda(true, 0));
+            }
+        });
+
+        assert_ne!(
+            expected.0[2560..],
+            no_reset.0[2560..],
+            "reference must discriminate CC121 reset"
+        );
+        assert_eq!(hosted_left, expected.0);
+        assert_eq!(hosted_right, expected.1);
+    }
+
+    #[test]
+    fn a_grand_boule_stop_and_loop_wrap_lift_stored_cc64_but_spare_live_send_midi_control() {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        // 1. Stop lifts stored CC64: a subsequent note-on/note-off after resume decays unsustained.
+        let mut stop_harness = Harness::new(32);
+        track_with_grand_boule(&mut stop_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        stop_harness.playing();
+        stop_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([
+                scheduled_cc(0, 0, CC_SUSTAIN, 127),
+                scheduled_note(0, NOTE, true),
+            ]),
+        });
+        let _ = render_master(&mut stop_harness, CALLBACK, 4);
+        stop_harness.send(stop_transport());
+        let _ = render_master(&mut stop_harness, CALLBACK, 2);
+        stop_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        stop_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut stop_harness, CALLBACK, 2);
+        stop_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_stop_left, _) = render_master(&mut stop_harness, CALLBACK, 12);
+
+        // 2. Live SendMidiControl CC64 on the same channel is spared across stop when stored CC64 also pressed.
+        let mut live_harness = Harness::new(32);
+        track_with_grand_boule(&mut live_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        live_harness.playing();
+        live_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 0, CC_SUSTAIN, 127)]),
+        });
+        live_harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        live_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut live_harness, CALLBACK, 4);
+        live_harness.send(stop_transport());
+        let _ = render_master(&mut live_harness, CALLBACK, 2);
+        live_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut live_harness, CALLBACK, 2);
+        live_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (spared_left, _) = render_master(&mut live_harness, CALLBACK, 12);
+
+        let after_stop_rms = window_rms(&after_stop_left[2048..3072]);
+        let spared_rms = window_rms(&spared_left[2048..3072]);
+        assert!(
+            spared_rms > after_stop_rms * 4.0,
+            "stop must lift stored CC64 while sparing live SendMidiControl CC64 (spared={spared_rms}, after_stop={after_stop_rms})"
+        );
+
+        // 3. Loop wrap lifts stored CC64.
+        let mut wrap_harness = Harness::new(32);
+        track_with_grand_boule(&mut wrap_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        wrap_harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 1024,
+        }));
+        wrap_harness.playing();
+        wrap_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(256, 0, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut wrap_harness, CALLBACK, 4);
+        // Clear so pass 2 does not re-press CC64; the wrap owed lift must have lifted it.
+        wrap_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        wrap_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut wrap_harness, CALLBACK, 2);
+        wrap_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_wrap_left, _) = render_master(&mut wrap_harness, CALLBACK, 12);
+        let after_wrap_rms = window_rms(&after_wrap_left[2048..3072]);
+        assert!(
+            spared_rms > after_wrap_rms * 4.0,
+            "loop wrap must lift stored CC64 (spared={spared_rms}, after_wrap={after_wrap_rms})"
+        );
+    }
+
+    #[test]
+    fn a_grand_boule_channel_agnostic_live_control_spares_stored_cc64_on_ch9_across_stop_and_wrap()
+    {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        // Control: stored CC64 on ch 9 lifted by stop.
+        let mut dry_harness = Harness::new(32);
+        track_with_grand_boule(&mut dry_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        dry_harness.playing();
+        dry_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut dry_harness, CALLBACK, 4);
+        dry_harness.send(stop_transport());
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        dry_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (dry_left, _) = render_master(&mut dry_harness, CALLBACK, 12);
+        let dry_rms = window_rms(&dry_left[2048..3072]);
+
+        // Subject: stored CC64 on ch 9 + live SendMidiControl CC64 on ch 0.
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 1024,
+        }));
+        harness.playing();
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        // Cross a loop wrap first.
+        let _ = render_master(&mut harness, CALLBACK, 5);
+        harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_wrap_left, _) = render_master(&mut harness, CALLBACK, 12);
+        let after_wrap_rms = window_rms(&after_wrap_left[2048..3072]);
+        assert!(
+            after_wrap_rms > dry_rms * 4.0,
+            "live ch0 SendMidiControl must spare stored ch9 CC64 across loop wrap (held={after_wrap_rms}, dry={dry_rms})"
+        );
+
+        // Now cross a transport stop with stored ch9 CC64 re-engaged.
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut harness, CALLBACK, 4);
+        harness.send(stop_transport());
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_stop_left, _) = render_master(&mut harness, CALLBACK, 12);
+        let after_stop_rms = window_rms(&after_stop_left[2048..3072]);
+        assert!(
+            after_stop_rms > dry_rms * 4.0,
+            "live ch0 SendMidiControl must spare stored ch9 CC64 across stop (held={after_stop_rms}, dry={dry_rms})"
+        );
+    }
+
+    #[test]
+    fn a_live_send_midi_control_supersedes_a_stale_queued_pedal_lift() {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.playing();
+        // Prime a stale queued pedal lift on ch 9 directly in pending_midi.
+        let slot = harness
+            .scheduler
+            .effect_index
+            .lookup(GRAND_BOULE_ID)
+            .expect("grand boule registered");
+        let stale_lift = MidiNoteEvent::channel_message(
+            9,
+            MidiChannelMessage::ControlChange {
+                controller: CC_SUSTAIN,
+                value: 0,
+            },
+        );
+        assert!(harness.scheduler.effects[slot]
+            .pending_midi
+            .try_push(stale_lift));
+        harness.scheduler.effects[slot].spared_midi_prefix = 1;
+
+        // Send immediate live press on ch 0 in the same drain.
+        harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        harness.scheduler.update_graph();
+
+        assert!(
+            harness.scheduler.effects[slot]
+                .pending_midi
+                .as_slice()
+                .iter()
+                .all(|ev| ev.message
+                    != MidiChannelMessage::ControlChange {
+                        controller: CC_SUSTAIN,
+                        value: 0,
+                    }),
+            "stale queued CC64=0 on ch9 must be stripped by live CC64=127 on ch0"
+        );
+        assert_eq!(
+            harness.scheduler.effects[slot].pending_midi.len(),
+            1,
+            "only the live note-on should remain in pending_midi after stripping the stale lift"
+        );
+        assert!(harness.scheduler.effects[slot].pending_midi.as_slice()[0].is_note());
+        assert_eq!(harness.scheduler.effects[slot].spared_midi_prefix, 1);
+
+        let mut left = [0.0f32; CALLBACK];
+        let mut right = [0.0f32; CALLBACK];
+        for _ in 0..2 {
+            harness
+                .scheduler
+                .process_block(&mut left, &mut right, CALLBACK);
+        }
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (held_left, _) = render_master(&mut harness, CALLBACK, 12);
+
+        let mut dry_harness = Harness::new(32);
+        track_with_grand_boule(&mut dry_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        dry_harness.playing();
+        dry_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (dry_left, _) = render_master(&mut dry_harness, CALLBACK, 12);
+
+        let held_rms = window_rms(&held_left[2048..3072]);
+        let dry_rms = window_rms(&dry_left[2048..3072]);
+        assert!(
+            held_rms > dry_rms * 4.0,
+            "live SendMidiControl CC64=127 must survive stale queued lift (held={held_rms}, dry={dry_rms})"
+        );
+    }
+
     /// Where the two single-pedal specs above read their tails: past the run
     /// the pedal went down on and the key was let go, so the window holds
     /// whatever that one pedal was doing rather than the release transient.
@@ -28444,13 +29824,12 @@ mod timeline_tests {
     /// untouched — so the equality is what says it did not.
     ///
     /// `ab_bypass` is the opposite claim on the same door. Engaged, the chain
-    /// returns the dry input at the delay the chain reports, scaled by the
-    /// A/B gain offset — which opens at 0 dB and is re-derived only on a pass
-    /// the chain processes, so a body that has never processed a block
-    /// returns the delayed input at unity gain. Comparing against
-    /// [`delayed_dry`] rather than the raw input is what still tells a
-    /// forwarded compare from a refused one, because a forwarded compare no
-    /// longer equals the raw input either. Released, it processes again.
+    /// bypasses input gain, all processing stages, dither, and output gain,
+    /// returning the raw input delayed by the latency the chain reports at
+    /// unity gain. Comparing against [`delayed_dry`] rather than the raw input
+    /// is what still tells a forwarded compare from a refused one, because a
+    /// forwarded compare no longer equals the raw input either. Released, it
+    /// processes again.
     /// Both directions are asserted because a body that dropped the name
     /// would satisfy neither.
     ///
@@ -28525,15 +29904,10 @@ mod timeline_tests {
     /// discriminates a refused load from a forwarded one.
     ///
     /// The live write is proven on a second body built the same way — through
-    /// `proof_body`, which is `load_patch` again — rather than by reusing
-    /// `loaded` after its first render: `ProofChain::process` re-derives the
-    /// A/B gain offset from `input_lufs`/`output_lufs` on every processed
-    /// pass, and those momentary meters have no warm-up gate the way the
-    /// integrated reading does, so `loaded`'s offset is no longer the 0 dB it
-    /// opens at once it has rendered a real block. `live` never processes
-    /// before the compare engages, so its render is the dry input at the
-    /// delay the chain reports, rather than that same delayed line scaled by
-    /// whatever offset a prior pass left.
+    /// `proof_body`, which is `load_patch` again — keeping the record-refusal
+    /// and live-write checks isolated on separate bodies. `live` returns the
+    /// raw input delayed by the latency the chain reports at unity gain,
+    /// matching [`delayed_dry`].
     #[test]
     fn a_proof_body_refuses_a_persisted_ab_bypass_but_a_live_write_still_engages_it() {
         const FRAMES: usize = 4096;
@@ -28562,6 +29936,98 @@ mod timeline_tests {
         assert_eq!(
             live_render, live_delayed,
             "a live set_param on a load_patch-built body did not engage the A/B compare"
+        );
+    }
+
+    #[test]
+    fn a_proof_body_ab_compare_bypasses_chain_and_output_gain_after_wet_processing() {
+        const BLOCK: usize = 512;
+        const SETTLE_BLOCKS: usize = 96; // 49_152 frames (> 1.0 s at 48 kHz)
+        const TONE_L_HZ: f64 = 440.0;
+        const TONE_R_HZ: f64 = 1_000.0;
+        const AMPLITUDE_L: f32 = 0.05;
+        const AMPLITUDE_R: f32 = 0.08;
+
+        let tone_l = |n: usize| -> f32 {
+            AMPLITUDE_L
+                * (2.0 * std::f64::consts::PI * TONE_L_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+        let tone_r = |n: usize| -> f32 {
+            AMPLITUDE_R
+                * (2.0 * std::f64::consts::PI * TONE_R_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+
+        let patch: Vec<(&str, f32)> = PROOF_SHELF_INTO_CEILING
+            .iter()
+            .copied()
+            .chain([("output_gain", -24.0), ("input_gain", -12.0)])
+            .collect();
+        let mut body = proof_body(&patch);
+        let latency = body.latency_samples() as usize;
+        assert!(
+            latency > 0,
+            "PROOF_SHELF_INTO_CEILING reports nonzero latency"
+        );
+
+        let render_tone_block = |body: &mut ProofBody, n: usize| -> (Vec<f32>, Vec<f32>) {
+            let mut left: Vec<f32> = (0..BLOCK).map(|i| tone_l(n + i)).collect();
+            let mut right: Vec<f32> = (0..BLOCK).map(|i| tone_r(n + i)).collect();
+            body.process(&mut left, &mut right);
+            (left, right)
+        };
+
+        let mut n = 0usize;
+        let mut settled_wet_peak = 0.0f32;
+        for _ in 0..SETTLE_BLOCKS {
+            let (left, right) = render_tone_block(&mut body, n);
+            settled_wet_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            settled_wet_peak < 0.015,
+            "settled attenuated wet block peaked at {settled_wet_peak}, expected < 0.015 vs ({AMPLITUDE_L}, {AMPLITUDE_R}) input"
+        );
+
+        body.set_param("ab_bypass", 1.0);
+        let (dry_l, dry_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry_l[i] - expected_l).abs() < 1e-4 && (dry_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass after wet processing: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry_l[i],
+                dry_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("output_gain", 24.0);
+        let (dry2_l, dry2_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry2_l[i] - expected_l).abs() < 1e-4 && (dry2_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass with +24 dB output_gain: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry2_l[i],
+                dry2_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("ab_bypass", 0.0);
+        let mut resumed_peak = 0.0f32;
+        for _ in 0..4 {
+            let (left, right) = render_tone_block(&mut body, n);
+            resumed_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            resumed_peak > AMPLITUDE_R * 2.0,
+            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_peak}, expected hotter than {AMPLITUDE_R} dry input"
         );
     }
 
@@ -30710,6 +32176,404 @@ mod timeline_tests {
             sounded,
             "the instrument never sounded, so the guard covered a silent path"
         );
+    }
+
+    #[test]
+    fn a_levain_honours_scheduled_cc64_and_expression_cc_via_schedule_and_chase() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const NOTE: u8 = LEVAIN_SPEC_NOTE;
+
+        // 1. Scheduled CC64 sustain + CC11 expression via ScheduleMidiNotes.
+        let mut scheduled_harness = Harness::new(32);
+        track_with_levain(&mut scheduled_harness, LEVAIN_TRACK, LEVAIN_ID);
+        scheduled_harness.playing();
+        scheduled_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: LEVAIN_ID,
+            notes: Box::new([
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_SUSTAIN_PEDAL,
+                            value: 127,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 11,
+                            value: 64,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: levain_hit(NOTE, 0, 0),
+                },
+                TimedMidiNote {
+                    at_frame: 256,
+                    event: levain_release(NOTE, 0, 0),
+                },
+            ]),
+        });
+        let (hosted_left, hosted_right) =
+            render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
+
+        let expected = render_levain_reference(RENDERED, |run, instance| {
+            if run == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(11, 64);
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let unsustained = render_levain_reference(RENDERED, |run, instance| {
+            if run == 0 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+
+        assert_ne!(
+            expected.0[1024..],
+            unsustained.0[1024..],
+            "reference must discriminate scheduled CC64/CC11"
+        );
+        assert_eq!(hosted_left, expected.0);
+        assert_eq!(hosted_right, expected.1);
+
+        // 2. ChaseMidi delivers CC64 sustain and stop lifts the stored pedal.
+        let mut chase_harness = Harness::new(32);
+        track_with_levain(&mut chase_harness, LEVAIN_TRACK, LEVAIN_ID);
+        chase_harness.playing();
+        chase_harness.send(GraphCommand::ChaseMidi(
+            LEVAIN_ID,
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: CC_SUSTAIN_PEDAL,
+                    value: 127,
+                },
+            ),
+        ));
+        chase_harness.send(GraphCommand::ChaseMidi(
+            LEVAIN_ID,
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: 11,
+                    value: 64,
+                },
+            ),
+        ));
+        chase_harness.send(GraphCommand::SendMidiNote(
+            LEVAIN_ID,
+            levain_hit(NOTE, 0, 0),
+        ));
+        chase_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: LEVAIN_ID,
+            notes: Box::new([TimedMidiNote {
+                at_frame: 256,
+                event: levain_release(NOTE, 0, 0),
+            }]),
+        });
+        let (chased_left, chased_right) = render_master(&mut chase_harness, CALLBACK, CALLBACKS);
+        assert_eq!(chased_left, expected.0);
+        assert_eq!(chased_right, expected.1);
+
+        chase_harness.send(stop_transport());
+        let _ = render_master(&mut chase_harness, CALLBACK, 2);
+        chase_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: LEVAIN_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        // After stop lifted the chased CC64, a fresh note-on/note-off matches unsustained CC11=64
+        // (with CC11 settled over the same prior elapsed frames) and differs from sustained CC64=127.
+        chase_harness.send(GraphCommand::SendMidiNote(
+            LEVAIN_ID,
+            levain_hit(NOTE, 0, 0),
+        ));
+        let _ = render_master(&mut chase_harness, CALLBACK, 1);
+        chase_harness.send(GraphCommand::SendMidiNote(
+            LEVAIN_ID,
+            levain_release(NOTE, 0, 0),
+        ));
+        let (after_stop_left, _) = render_master(&mut chase_harness, CALLBACK, CALLBACKS - 1);
+        let stop_run = RENDERED / LEVAIN_RUN_FRAMES;
+        let total_frames_before_retrigger = RENDERED + CALLBACK * 2;
+        let retrigger_run = total_frames_before_retrigger / LEVAIN_RUN_FRAMES;
+        let release_run = retrigger_run + CALLBACK / LEVAIN_RUN_FRAMES;
+        let total_frames = total_frames_before_retrigger + RENDERED;
+        let after_stop_expected = render_levain_reference(total_frames, |run, instance| {
+            if run == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(11, 64);
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+            if run == stop_run {
+                instance.all_notes_off();
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+            }
+            if run == retrigger_run {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == release_run {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let still_sustained = render_levain_reference(total_frames, |run, instance| {
+            if run == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(11, 64);
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == 256 / LEVAIN_RUN_FRAMES {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+            if run == stop_run {
+                instance.all_notes_off();
+            }
+            if run == retrigger_run {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if run == release_run {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let after_stop_slice = &after_stop_expected.0[total_frames_before_retrigger + CALLBACK..];
+        let still_sustained_slice = &still_sustained.0[total_frames_before_retrigger + CALLBACK..];
+        assert_ne!(
+            after_stop_slice, still_sustained_slice,
+            "reference must discriminate a lifted CC64 from a still-held CC64"
+        );
+        assert_eq!(
+            after_stop_left, after_stop_slice,
+            "stop must lift chased/stored CC64 on Levain"
+        );
+    }
+
+    #[test]
+    fn a_levain_scheduled_controller_allocates_nothing() {
+        const FRAMES: usize = 256;
+        let events = [
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: CC_SUSTAIN_PEDAL,
+                    value: 127,
+                },
+            ),
+            MidiNoteEvent::channel_message(
+                0,
+                MidiChannelMessage::ControlChange {
+                    controller: 11,
+                    value: 90,
+                },
+            ),
+            levain_hit(LEVAIN_SPEC_NOTE, 0, 0),
+            levain_release(LEVAIN_SPEC_NOTE, 0, 128),
+        ];
+        let mut left = vec![0.0_f32; FRAMES];
+        let mut right = vec![0.0_f32; FRAMES];
+        let mut body = levain_body(&[]);
+        let mut sounded = false;
+
+        assert_no_alloc::assert_no_alloc(|| {
+            body.process(&mut left, &mut right, FRAMES, &events);
+            sounded = left.iter().any(|sample| *sample != 0.0);
+        });
+
+        assert!(sounded, "guard must cover an audible Levain render");
+    }
+
+    #[test]
+    fn a_levain_cc121_resets_sustain_and_expression_controllers() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const NOTE: u8 = LEVAIN_SPEC_NOTE;
+
+        // 1. Scheduled CC121 lifts CC64 and resets CC1/CC2/CC11 while leaving CC7 intact.
+        let mut scheduled_harness = Harness::new(32);
+        track_with_levain(&mut scheduled_harness, LEVAIN_TRACK, LEVAIN_ID);
+        scheduled_harness.playing();
+        scheduled_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: LEVAIN_ID,
+            notes: Box::new([
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_SUSTAIN_PEDAL,
+                            value: 127,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 1,
+                            value: 90,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 2,
+                            value: 80,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 7,
+                            value: 50,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 11,
+                            value: 32,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 128,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_RESET_ALL_CONTROLLERS,
+                            value: 0,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 256,
+                    event: levain_hit(NOTE, 0, 0),
+                },
+                TimedMidiNote {
+                    at_frame: 512,
+                    event: levain_release(NOTE, 0, 0),
+                },
+            ]),
+        });
+        let (hosted_left, hosted_right) =
+            render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
+
+        let expected = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 128 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+                instance.handle_cc(1, 0);
+                instance.handle_cc(2, 0);
+                instance.handle_cc(11, 127);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let no_reset = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let reset_volume_too = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 128 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+                instance.handle_cc(1, 0);
+                instance.handle_cc(2, 0);
+                instance.handle_cc(7, 100);
+                instance.handle_cc(11, 127);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+
+        assert_ne!(
+            expected.0, no_reset.0,
+            "reference must discriminate CC121 reset"
+        );
+        assert_ne!(
+            expected.0, reset_volume_too.0,
+            "reference must discriminate leaving CC7 untouched"
+        );
+        assert_eq!(hosted_left, expected.0);
+        assert_eq!(hosted_right, expected.1);
+
+        // 2. Live SendMidiControl CC121 lifts sustain mirror too.
+        let mut body = levain_body(&[]);
+        body.control_change(MidiControlEvent {
+            controller: CC_SUSTAIN_PEDAL,
+            value: 127,
+            channel: 0,
+        });
+        assert!(body.sustain_held);
+        body.control_change(MidiControlEvent {
+            controller: CC_RESET_ALL_CONTROLLERS,
+            value: 0,
+            channel: 0,
+        });
+        assert!(!body.sustain_held);
     }
 
     /// The body joins what it renders to whatever already stands in the pair.

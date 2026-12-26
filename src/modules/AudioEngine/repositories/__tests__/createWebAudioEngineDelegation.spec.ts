@@ -51,6 +51,7 @@ vi.mock('../../engine/TrackNode', () => ({
             preFaderTap: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
             analyserNode: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
             carrierGate: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
+            postFaderSendGate: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
             preFaderSendGate: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> };
             meterNode: null;
             deviceNodes: unknown[];
@@ -64,6 +65,7 @@ vi.mock('../../engine/TrackNode', () => ({
                 preFaderTap: { connect: vi.fn(), disconnect: vi.fn() },
                 analyserNode: { connect: vi.fn(), disconnect: vi.fn() },
                 carrierGate: { connect: vi.fn(), disconnect: vi.fn() },
+                postFaderSendGate: { connect: vi.fn(), disconnect: vi.fn() },
                 preFaderSendGate: { connect: vi.fn(), disconnect: vi.fn() },
                 meterNode: null,
                 deviceNodes: [],
@@ -491,8 +493,19 @@ describe('AudioEngine — public API delegation and lifecycle', () => {
         expect(engine.getDiagnostics().graph.masterMeterWorklets).toBe(0);
     });
 
-    it('rejects a live context without the required current-Chrome playback statistics API', () => {
+    it('keeps live diagnostics available without playback statistics', () => {
         Object.defineProperty(mockCtx, 'playbackStats', { value: undefined, configurable: true });
+
+        expect(engine.getDiagnostics()).toMatchObject({
+            playback: null,
+            context: { sampleRate: 48_000 },
+            graph: { trackStrips: 0 },
+        });
+        expect(() => engine.resetPlaybackLatencyStats()).not.toThrow();
+    });
+
+    it('rejects malformed playback statistics', () => {
+        Object.defineProperty(mockCtx, 'playbackStats', { value: {}, configurable: true });
 
         expect(() => engine.getDiagnostics()).toThrow('Audio diagnostics require AudioContext.playbackStats');
     });
@@ -593,7 +606,7 @@ describe('AudioEngine — public API delegation and lifecycle', () => {
         engine.setTrackSoloGate('t1', true);
 
         expect(trackMocks('t1').setMute).toHaveBeenCalledWith(true);
-        expect(trackMocks('t1').setSoloGate).toHaveBeenCalledWith(true);
+        expect(trackMocks('t1').setSoloGate).toHaveBeenCalledWith(true, { directOutputMuted: false });
     });
 
     describe('setNativeCarriedTracks', () => {

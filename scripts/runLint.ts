@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { matchesGlob, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
 
@@ -48,14 +48,20 @@ export function parseArgs(args: string[]): Options {
     return { files, fix, full };
 }
 
-const ESLINT_HEAP_MIB = 6_144;
+const ESLINT_HEAP_MIB = 8_192;
 const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
+const PEAK_HEAP_PRELOAD = pathToFileURL(resolve(import.meta.dirname, 'lint/reportPeakHeap.mjs')).href;
 
 /**
  * A cold `--cache` eslint run holds the whole type-aware program in one process
  * and needs more heap than Node's default gives it on a small machine, so the
  * run aborts with an OOM mark-compact failure instead of reporting lint results
  * — a crash a caller tells from a pass only by reading the output.
+ * A single-process full lint (SOURDAW_LINT_CONCURRENCY=off) exhausted the
+ * previous 6144 MiB ceiling in CI (job 156971988586), so the default ceiling
+ * is 8192 MiB (#8927). That ran out too, because TypeScript kept every linted
+ * file's token lists alive in the shared typed program (#9031);
+ * `scripts/lint/releasingTypeScriptParser.mjs` releases them.
  *
  * An ancestor that already set `--max-old-space-size` is obeyed rather than
  * overridden. `pnpm guard` is such an ancestor, and V8 honours the last
@@ -67,11 +73,9 @@ const HEAP_FLAG = /--max[-_]old[-_]space[-_]size(?:=|\s+)(\d+)/;
  */
 export function eslintEnvironment(source: NodeJS.ProcessEnv, fix = false): NodeJS.ProcessEnv {
     const current = source.NODE_OPTIONS ?? '';
-    const environment = { ...source, SOURDAW_LINT_COFIX: fix ? '1' : '0' };
-    if (HEAP_FLAG.test(current)) {
-        return environment;
-    }
-    return { ...environment, NODE_OPTIONS: `${current} --max-old-space-size=${ESLINT_HEAP_MIB}`.trim() };
+    const heap = HEAP_FLAG.test(current) ? [] : [`--max-old-space-size=${ESLINT_HEAP_MIB}`];
+    const nodeOptions = [current, ...heap, `--import=${PEAK_HEAP_PRELOAD}`].join(' ').trim();
+    return { ...source, SOURDAW_LINT_COFIX: fix ? '1' : '0', NODE_OPTIONS: nodeOptions };
 }
 
 /**
@@ -192,7 +196,14 @@ export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
     {
         label: 'eslint',
         cacheGroup: undefined,
-        targets: ['src/**/*.{ts,tsx}', 'scripts/**/*.ts', 'electron/**/*.ts', 'scripts/lint/sourdaw.mjs'],
+        targets: [
+            'src/**/*.{ts,tsx}',
+            'scripts/**/*.ts',
+            'electron/**/*.ts',
+            'scripts/lint/releasingTypeScriptParser.mjs',
+            'scripts/lint/reportPeakHeap.mjs',
+            'scripts/lint/sourdaw.mjs',
+        ],
     },
     { label: 'eslint e2e-server', cacheGroup: 'e2e-server', targets: ['tests/e2e/**/*.ts', 'server/**/*.ts'] },
 ];

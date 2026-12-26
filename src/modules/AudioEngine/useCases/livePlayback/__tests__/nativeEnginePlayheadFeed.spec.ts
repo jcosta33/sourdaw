@@ -23,10 +23,12 @@ import {
 } from '../nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
+import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { readNativeEnginePlayheadSeconds } from '../readNativeEnginePlayheadSeconds';
 import { rearmNativeLiveAutomationWriterInPlace } from '../rearmNativeLiveAutomationWriterInPlace';
+import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
 import { requestNativeLiveAutomationWriterRearm } from '../requestNativeLiveAutomationWriterRearm';
 import { startNativeEnginePlayheadFeed } from '../startNativeEnginePlayheadFeed';
 import { stopNativeEnginePlayheadFeed } from '../stopNativeEnginePlayheadFeed';
@@ -45,6 +47,12 @@ vi.mock('../pumpNativeLiveMidiWriter', () => ({
 }));
 vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
     rearmNativeLiveAutomationWriterInPlace: vi.fn(),
+}));
+vi.mock('../pumpNativeLiveMidiWriter', () => ({
+    pumpNativeLiveMidiWriter: vi.fn<typeof pumpNativeLiveMidiWriter>(),
+}));
+vi.mock('../rearmNativeLiveMidiWriterInPlace', () => ({
+    rearmNativeLiveMidiWriterInPlace: vi.fn<typeof rearmNativeLiveMidiWriterInPlace>(),
 }));
 
 const rollingAt = (positionSeconds: number) => ({
@@ -143,6 +151,9 @@ describe('the native engine playhead feed', () => {
         vi.mocked(pumpNativeLiveMidiWriter).mockClear();
         nativeLiveGraphSession.preparedLoopHold = false;
         vi.mocked(rearmNativeLiveAutomationWriterInPlace).mockReset();
+        vi.mocked(rearmNativeLiveMidiWriterInPlace).mockReset();
+        vi.mocked(pumpNativeLiveMidiWriter).mockReset();
+        nativeLiveMidiWriter.pendingRearm = false;
         nativeLiveAutomationWriter.pendingRearm = null;
         nativeLiveAutomationWriter.pass = null;
         nativeLiveGraphSession.loopRegion = null;
@@ -341,6 +352,21 @@ describe('the native engine playhead feed', () => {
         expect(vi.mocked(pumpNativeLiveAutomationWriter).mock.calls[0]?.[0].writerEpoch).toBe(
             nativeLiveAutomationWriter.epoch
         );
+    });
+
+    it('re-arms the MIDI pass from where the engine stands', async () => {
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(rollingAt(3.25));
+        nativeLiveMidiWriter.pendingRearm = true;
+        startNativeEnginePlayheadFeed();
+
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(vi.mocked(pumpNativeLiveMidiWriter)).toHaveBeenCalled());
+
+        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
+            positionSeconds: 3.25,
+            loopWraps: 0,
+        });
+        nativeLiveMidiWriter.pendingRearm = false;
     });
 
     it('drops a re-read request that a newer arm already answered', async () => {

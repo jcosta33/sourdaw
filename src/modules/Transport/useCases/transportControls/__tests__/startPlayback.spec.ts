@@ -165,6 +165,7 @@ describe('startPlayback', () => {
         vi.mocked(startPlayheadScheduler).mockImplementation((prepared) =>
             prepared ? Promise.resolve(true) : undefined
         );
+        vi.mocked(prepareInitialBrowserPlayback).mockReset();
         vi.mocked(prepareInitialBrowserPlayback).mockImplementation((generation) => ({
             generation,
             epoch: schedulerSession.discontinuityEpoch,
@@ -495,7 +496,11 @@ describe('startPlayback', () => {
         expect(request).toEqual(
             expect.objectContaining({
                 positionSeconds: 2,
-                transport: { kind: 'held', webAudioRollingSince: expect.any(Function) },
+                transport: {
+                    kind: 'held',
+                    webAudioRollingSince: expect.any(Function),
+                    beforeRoll: expect.any(Function),
+                },
             })
         );
     });
@@ -580,6 +585,75 @@ describe('startPlayback', () => {
         expect(update).not.toHaveBeenCalled();
     });
 
+    it('rejects browser Play when strip bootstrap fails without mutating transport state, and allows retry', async () => {
+        vi.mocked(nativeLiveGraphSessionOffered).mockReturnValue(false);
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            isPlaying: false,
+            playheadPosition: 8,
+            preRollEnabled: false,
+        });
+        playheadWrapCountRef.current = 2;
+        const initialGeneration = schedulerSession.generation;
+        vi.mocked(ensureTrackStrips).mockReturnValueOnce({
+            status: 'failed',
+            reason: 'The project has an ambiguous bus owner',
+        });
+
+        await startPlayback();
+
+        expect(updateTransportState).not.toHaveBeenCalled();
+        expect(getTransportState()?.isPlaying).toBe(false);
+        expect(schedulerSession.generation).toBe(initialGeneration);
+        expect(claimSchedulerSession).not.toHaveBeenCalled();
+        expect(prepareInitialBrowserPlayback).not.toHaveBeenCalled();
+        expect(startPlayheadScheduler).not.toHaveBeenCalled();
+        expect(startNativeLiveGraphSession).not.toHaveBeenCalled();
+        expect(playheadPositionRef.current).toBe(0);
+        expect(playheadWrapCountRef.current).toBe(2);
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('The project has an ambiguous bus owner'),
+            'error'
+        );
+
+        await startPlayback();
+
+        expect(updateTransportState).toHaveBeenCalledWith({ isPlaying: true, playheadPosition: 8 });
+        expect(getTransportState()?.isPlaying).toBe(true);
+        expect(playheadPositionRef.current).toBe(8);
+        expect(startPlayheadScheduler).toHaveBeenCalledOnce();
+    });
+
+    it('rejects native Play when strip bootstrap fails without starting a session, and allows retry', async () => {
+        vi.mocked(nativeLiveGraphSessionOffered).mockReturnValue(true);
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            isPlaying: false,
+            playheadPosition: 8,
+            preRollEnabled: false,
+        });
+        vi.mocked(ensureTrackStrips).mockReturnValueOnce({
+            status: 'failed',
+            reason: 'The project has an ambiguous bus owner',
+        });
+
+        await startPlayback();
+
+        expect(updateTransportState).not.toHaveBeenCalled();
+        expect(startNativeLiveGraphSession).not.toHaveBeenCalled();
+        expect(startPlayheadScheduler).not.toHaveBeenCalled();
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('The project has an ambiguous bus owner'),
+            'error'
+        );
+
+        await startPlayback();
+
+        expect(startNativeLiveGraphSession).toHaveBeenCalledOnce();
+        expect(startPlayheadScheduler).toHaveBeenCalledOnce();
+        expect(getTransportState()?.isPlaying).toBe(true);
+    });
+
     /**
      * On a desktop build the play gesture starts two carriers of one
      * arrangement, and they have to open at the same beat: the session's MIDI
@@ -637,9 +711,11 @@ describe('startPlayback', () => {
             const starting = startPlayback(onRoll);
             transportState = { ...transportState, playheadPosition: 12 };
             audioClock.currentTime = 51;
-            vi.mocked(startPlayheadScheduler).mockImplementationOnce(() => {
+            vi.mocked(startPlayheadScheduler).mockImplementationOnce((_prepared, onSchedulerRoll) => {
                 playheadClockRef.beat = transportState.playheadPosition;
                 playheadClockRef.audioTimeSeconds = audioClock.currentTime;
+                onSchedulerRoll?.(audioClock.currentTime, transportState.playheadPosition);
+                return Promise.resolve(true);
             });
             settle({ outcome: 'started', runtimeRevision: 1, reports: [] });
             await starting;
@@ -676,9 +752,11 @@ describe('startPlayback', () => {
                 await session.promise;
                 return { outcome: 'declined', reason: 'controlled native admission' };
             });
-            vi.mocked(startPlayheadScheduler).mockImplementation(() => {
+            vi.mocked(startPlayheadScheduler).mockImplementation((_prepared, onSchedulerRoll) => {
                 playheadClockRef.audioTimeSeconds = audioClock.currentTime;
                 playheadClockRef.beat = 4;
+                onSchedulerRoll?.(audioClock.currentTime, 4);
+                return Promise.resolve(true);
             });
             const onRoll = vi.fn<(contextSeconds: number, beat: number) => void>();
             const playback = startPlayback(onRoll);
@@ -779,6 +857,11 @@ describe('startPlayback', () => {
                 })
             );
 
+            vi.mocked(startPlayheadScheduler).mockImplementationOnce((_prepared, onSchedulerRoll) => {
+                onSchedulerRoll?.(audioClock.currentTime + 0.1, 0);
+                return Promise.resolve(true);
+            });
+
             try {
                 void startPlayback();
 
@@ -792,11 +875,10 @@ describe('startPlayback', () => {
 
                 await vi.advanceTimersByTimeAsync(1);
                 expect(startPlayheadScheduler).toHaveBeenCalledTimes(1);
-                // Web Audio is rolling from 3.25 now, so the session — still
-                // starting, since it has not answered — has to project its roll
-                // from there. Left unsaid, the engine would roll at the parked
-                // position a cap behind a transport nobody stopped.
-                expect(webAudioRollingSince()).toBe(3.25);
+                // Web Audio emitted at the future anchor 3.35 now, so the
+                // session — still starting, since it has not answered — waits
+                // for or projects forward from that anchor.
+                expect(webAudioRollingSince()).toBe(3.35);
 
                 // The session answering after the cap has nothing left to start:
                 // the transport is already rolling on the fallback.

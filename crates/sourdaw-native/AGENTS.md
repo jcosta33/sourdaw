@@ -3,10 +3,10 @@
 The native audio, DSP and plugin-hosting bodies, plus the Node addon that exposes them
 (`crate-type = ["cdylib", "rlib"]`). Desktop shells link this crate; they never re-implement it.
 
-The prepared transport-map route admits only a validated audio-only clip replacement in the same
-fence as the map. Prove exact prior loop, material owner and callback fence before pushing; a
-structural exclusion is no-push, while uncertain admission requires reconciliation. Regression
-tests distinguish deliberate locates and moved loops from same-beat shortening.
+The phase instruction applies only to a validated audio-only clip replacement in the same graph
+fence as the map. Prove the prior loop, material owner and callback fence before pushing. A
+structural exclusion keeps ordinary frame behavior; stale authority refuses and uncertain admission
+requires reconciliation. Test deliberate locates and moved loops beside same-beat shortening.
 
 ## Shell independence
 

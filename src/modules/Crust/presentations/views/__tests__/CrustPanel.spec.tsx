@@ -215,7 +215,11 @@ describe('CrustPanel', () => {
 
         render(<CrustPanel deviceId="crust-b" />);
 
-        expect(screen.getByText(`${DEFAULT_CRUST_PATCH.ceiling.toFixed(1)} dBTP`)).toBeInTheDocument();
+        expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toHaveValue(
+            DEFAULT_CRUST_PATCH.ceiling
+        );
+        expect(screen.getAllByText('Ceiling')).toHaveLength(1);
+        expect(screen.getByText('dBTP')).toBeInTheDocument();
     });
 
     it('renders its own device’s meters even after another instance ticked (#3672)', () => {
@@ -259,6 +263,8 @@ describe('CrustPanel', () => {
         expect(selector).toHaveValue('Routing');
         expect(screen.getByRole('button', { name: '3band' })).toBeVisible();
         expect(screen.getByRole('button', { name: 'Style LOUD' })).toBeVisible();
+        expect(screen.getByRole('group', { name: 'Limiter style' })).toBeVisible();
+        expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Input gain' })).toBeVisible();
         expect(screen.getByRole('spinbutton', { name: 'Output ceiling in dBTP' })).toBeVisible();
         expect(screen.getByRole('button', { name: 'True peak' })).toBeVisible();

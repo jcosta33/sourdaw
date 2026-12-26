@@ -13,7 +13,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { type ProjectContext } from '../../models/ProjectContext';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 
 const SOURCE_LANE_ID = 'lane-source';
 const FOLLOWER_LANE_ID = 'lane-follower';
@@ -139,10 +139,9 @@ describe('linked automation level admission', () => {
             'add automation point on lane-follower at beat 1 down 6 dB',
             { laneId: FOLLOWER_LANE_ID, beat: 1, deltaDb: -6 },
         ],
-    ])('rejects a %s decibel point before the linked follower can be written', async (_label, prompt, args) => {
-        const result = bridgeGroundedLlmToolCalls({
+    ])('rejects a %s decibel point before the linked follower can be written', async (_label, _prompt, args) => {
+        const result = bridgeLlmCommandBatch({
             calls: [{ name: 'addAutomationPoint', arguments: args }],
-            prompt,
             context: projectContext(),
             markerSignatures: [],
             sectionSignatures: [],

@@ -1111,6 +1111,15 @@ export function registerBuiltinFaustDSP(): void {
             step: 1,
             type: 'hslider',
         },
+        {
+            address: '/Stereo_Widener/mono_bass_steep',
+            label: 'Steep Mono Bass',
+            min: 0,
+            max: 1,
+            defaultValue: 1,
+            step: 1,
+            type: 'hslider',
+        },
     ]);
 
     // ── De-esser ──────────────────────────────────────────────
