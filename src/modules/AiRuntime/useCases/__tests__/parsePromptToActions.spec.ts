@@ -679,7 +679,7 @@ describe('parsePromptToActions', () => {
                                     scope: {
                                         targetIds: ['provider-invented'],
                                         targetRanges: [],
-                                        protectedTargetIds: ['track-vocals'],
+                                        protectedTargetIds: [],
                                         protectedRanges: [],
                                     },
                                     capabilityIds: [],
@@ -762,7 +762,7 @@ describe('parsePromptToActions', () => {
                                     scope: {
                                         targetIds: ['provider-invented'],
                                         targetRanges: [],
-                                        protectedTargetIds: ['track-vocals'],
+                                        protectedTargetIds: [],
                                         protectedRanges: [],
                                     },
                                     capabilityIds: [],

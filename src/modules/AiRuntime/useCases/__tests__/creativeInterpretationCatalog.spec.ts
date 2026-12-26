@@ -225,6 +225,137 @@ describe('prepareCreativeInterpretationCatalog', () => {
         ]);
     });
 
+    it('keeps an explicitly named target under a project-wide lock so admission can refuse it', () => {
+        const ProjectWideLockContext = createContext({
+            tracks: [
+                {
+                    ...track('track-keys', 'Keys', 'midi'),
+                    canonicalRole: { role: 'keys', source: 'name-tags', evidence: 'name-tokens' },
+                },
+            ],
+            productionBrief: {
+                schemaVersion: 1,
+                id: 'brief-1',
+                revision: 1,
+                vision: '',
+                references: [],
+                hardConstraints: [],
+                preferences: [],
+                sectionGoals: [],
+                locks: [
+                    {
+                        id: 'lock-project',
+                        scope: { kind: 'project' },
+                        statement: 'Do not change the mix',
+                        createdAt: 1,
+                    },
+                ],
+                trackRoles: [],
+                decisions: [],
+                unresolvedQuestions: [],
+                sourceRunLinks: [],
+                supersedesBriefId: null,
+                supersededByBriefId: null,
+                createdAt: 1,
+                updatedAt: 1,
+            },
+        });
+
+        const explicit = prepareCreativeInterpretationCatalog({
+            prompt: 'warm up Keys',
+            context: ProjectWideLockContext,
+            projectRevision: REVISION,
+        });
+        const agentDecided = prepareCreativeInterpretationCatalog({
+            prompt: 'warm up the mix',
+            context: ProjectWideLockContext,
+            projectRevision: REVISION,
+        });
+
+        expect(explicit.targets).toEqual([
+            {
+                candidateId: 'target-1',
+                provenance: 'explicit-reference',
+                objectType: 'track',
+                objectIds: ['track-keys'],
+                parentTrackId: null,
+                label: 'Keys',
+            },
+        ]);
+        expect(agentDecided.targets).toEqual([]);
+    });
+
+    it('keeps object-scope locks and locked decisions protecting their track', () => {
+        const tracks: ProjectContextTrack[] = [
+            {
+                ...track('track-keys', 'Keys', 'midi'),
+                devices: [{ id: 'device-keys-eq', name: 'EQ', type: 'builtin-eq', bypassed: false }],
+                deviceCount: 1,
+            },
+        ];
+        const baseBrief: NonNullable<ProjectContext['productionBrief']> = {
+            schemaVersion: 1,
+            id: 'brief-1',
+            revision: 1,
+            vision: '',
+            references: [],
+            hardConstraints: [],
+            preferences: [],
+            sectionGoals: [],
+            locks: [],
+            trackRoles: [],
+            decisions: [],
+            unresolvedQuestions: [],
+            sourceRunLinks: [],
+            supersedesBriefId: null,
+            supersededByBriefId: null,
+            createdAt: 1,
+            updatedAt: 1,
+        };
+        const ObjectLockedContext = createContext({
+            tracks,
+            productionBrief: {
+                ...baseBrief,
+                locks: [
+                    {
+                        id: 'lock-keys-eq',
+                        scope: { kind: 'object', objectType: 'device', objectId: 'device-keys-eq' },
+                        statement: 'Keep the Keys EQ locked',
+                        createdAt: 1,
+                    },
+                ],
+            },
+        });
+        const DecisionLockedContext = createContext({
+            tracks,
+            productionBrief: {
+                ...baseBrief,
+                decisions: [
+                    {
+                        id: 'decision-keys',
+                        scope: { kind: 'track', trackId: 'track-keys' },
+                        statement: 'Keep Keys as recorded',
+                        rationale: null,
+                        status: 'locked',
+                        sourceRunId: null,
+                        relatedBatchId: null,
+                        supersededByDecisionId: null,
+                        createdAt: 1,
+                    },
+                ],
+            },
+        });
+
+        for (const lockedContext of [ObjectLockedContext, DecisionLockedContext]) {
+            const catalog = prepareCreativeInterpretationCatalog({
+                prompt: 'warm up Keys',
+                context: lockedContext,
+                projectRevision: REVISION,
+            });
+            expect(catalog.targets).toEqual([]);
+        }
+    });
+
     it('produces identical catalogs across active views and deterministic catalogId', () => {
         const base = createContext({ tracks: [track('track-keys', 'Keys', 'midi')] });
         const arrange = prepareCreativeInterpretationCatalog({
