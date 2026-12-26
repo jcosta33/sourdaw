@@ -28,7 +28,7 @@ type MacroMoveRowProps = {
 const CURVE_NAMES: Record<FermenterMacroCurve, string> = { linear: 'Linear', exponential: 'Exponential' };
 
 const SELECT_CLASS_NAME =
-    'pointer-events-auto h-full w-full min-w-0 cursor-pointer appearance-none truncate rounded-micro border-0 bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden [&>option]:bg-popover [&>option]:text-popover-foreground';
+    'pointer-events-auto h-full w-full min-w-0 cursor-pointer appearance-none truncate rounded-micro border-0 bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden forced-colors:focus-visible:-outline-offset-2 [&>option]:bg-popover [&>option]:text-popover-foreground';
 
 /** A select with no box: its arrow shows only under the pointer and on focus. */
 const FlatSelect = ({ arrow, children }: { arrow: string; children: ReactNode }): ReactElement => (
@@ -165,7 +165,8 @@ export const MacroMoveRow = ({
                 aria-label={`${name}, ${amount}, ${curve}`}
                 onClick={onChoose}
                 onKeyDown={handleKeyDown}
-                className="absolute inset-0 focus-visible:ring-inset"
+                // Forced colours drop the ring and draw an outline, which the display would clip outside the row.
+                className="absolute inset-0 focus-visible:ring-inset forced-colors:focus-visible:-outline-offset-2"
             />
             <div className="pointer-events-none relative grid h-full grid-cols-[minmax(0,1fr)_minmax(0,72px)_80px] items-center px-2.5 text-xs @min-[20rem]/moves:grid-cols-[minmax(0,1fr)_96px_92px]">
                 <TargetNameCell

@@ -3,6 +3,8 @@ import { useState, type ComponentProps, type ReactElement } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
 import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
 import {
     DEFAULT_PATCH,
@@ -941,6 +943,12 @@ describe('what marks the column’s state', () => {
         expect(screen.getByRole('list').parentElement).toHaveClass('daw-screen', 'p-px');
     });
 
+    it('gives the display the edge a display has under forced colours', () => {
+        render(<Rig />);
+
+        expect(screen.getByRole('list').parentElement).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+    });
+
     it('fills and marks the chosen macro only', () => {
         render(<Rig />);
 
@@ -956,6 +964,28 @@ describe('what marks the column’s state', () => {
             expect(screen.getByRole('combobox', { name })).toHaveClass(
                 'focus-visible:ring-1',
                 'focus-visible:ring-ring'
+            );
+        }
+    });
+
+    it('outlines a focused row and its selects inside themselves under forced colours', () => {
+        render(<Rig mappings={TWO} />);
+        const [first, second] = screen.getAllByRole('listitem');
+        if (!first || !second) {
+            throw new Error('The display does not hold two rows');
+        }
+
+        const controls = [
+            within(first).getByRole('button'),
+            within(second).getByRole('button'),
+            screen.getByRole('combobox', { name: 'Target 1' }),
+            screen.getByRole('combobox', { name: 'Curve' }),
+        ];
+        for (const control of controls) {
+            // The first is the outline forced colours paint; the second keeps it off the display's clipped edge.
+            expect(control).toHaveClass(
+                'focus-visible:outline-hidden',
+                'forced-colors:focus-visible:-outline-offset-2'
             );
         }
     });
