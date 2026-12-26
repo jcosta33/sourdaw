@@ -171,14 +171,17 @@ async function openPage() {
 }
 
 describe('unreadable stored branch integration', () => {
-    beforeAll(() => {
+    // The first import of the module graph is transform work, not case behavior.
+    beforeAll(async () => {
         vi.stubGlobal(
             'Worker',
             vi.fn(() => {
                 throw new Error('use sync fallback in integration test');
             })
         );
-    });
+        await import('../loadCrdtProject');
+        await import('../crdtBranching/switchBranch');
+    }, 30_000);
 
     beforeEach(() => {
         notifyUser.mockClear();
