@@ -801,13 +801,14 @@ describe('Toaster sections keep the real performance connected', () => {
         }
     );
 
-    it.each(['commit', 'rollback', 'post-commit'] as const)(
+    it.each(['commit', 'rollback', 'validation-rollback', 'post-commit'] as const)(
         'handles a new held Repeat across a gated factory batch: %s',
         async (phase) => {
             const disposeProject = await prepareMasterProject();
             const entered = Promise.withResolvers<void>();
             const release = Promise.withResolvers<void>();
             let batch: ReturnType<typeof commandUseCases.executeAppActionBatch> | undefined;
+            const refuseCandidate = vi.fn(() => 'Diagnostic candidate refusal');
             try {
                 const track = trackStore.value?.tracks[0];
                 const device = track?.devices.find((item) => item.id === DEVICE_ID);
@@ -871,6 +872,17 @@ describe('Toaster sections keep the real performance connected', () => {
                             await gate();
                             if (phase === 'rollback') {
                                 return { status: 'conflict' };
+                            }
+                            if (phase === 'validation-rollback') {
+                                return {
+                                    status: 'written',
+                                    commitValidation: {
+                                        documentId: 'root',
+                                        beforeCommit: () => null,
+                                        validateDocument: refuseCandidate,
+                                        release: () => {},
+                                    },
+                                };
                             }
                             return { status: 'written' };
                         },
@@ -945,7 +957,10 @@ describe('Toaster sections keep the real performance connected', () => {
                     await pending;
                 });
                 const outcome = await pending;
-                if (phase === 'rollback') {
+                if (phase === 'rollback' || phase === 'validation-rollback') {
+                    if (phase === 'validation-rollback') {
+                        expect(refuseCandidate).toHaveBeenCalledOnce();
+                    }
                     expect(outcome).toMatchObject({ status: 'conflicted' });
                     expect(publishedChunk()).toEqual(before);
                     expect(

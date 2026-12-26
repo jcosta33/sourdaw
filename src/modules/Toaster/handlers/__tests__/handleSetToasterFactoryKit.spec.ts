@@ -40,7 +40,14 @@ function context(sibling?: AppAction, preview = false): HandlerValidationContext
 
 const release = vi.fn();
 const captureWrittenState = vi.fn();
-const validation = { documentId: 'root', beforeCommit: () => null, validateDocument: () => null, release };
+const beforeMutation = vi.fn((): string | null => null);
+const validation = {
+    documentId: 'root',
+    beforeMutation,
+    beforeCommit: () => null,
+    validateDocument: () => null,
+    release,
+};
 const start = vi.fn(() => ({ validation, captureWrittenState }));
 
 beforeEach(() => {
@@ -95,6 +102,7 @@ describe('factory kit held Repeat commit effects', () => {
             throw new Error('Expected written result');
         }
         const held = activeNoteRepeatSessions.get('device');
+        expect(result.commitValidation?.beforeMutation?.({})).toBeNull();
         expect(result[callback]).toBeTypeOf('function');
         await result[callback]?.();
         expect(activeNoteRepeatSessions.get('device')).toBe(held);
@@ -131,6 +139,7 @@ describe('factory kit held Repeat commit effects', () => {
         if (!undo || undo.status !== 'written' || !undo.afterCommit) {
             throw new Error('Expected undo write and callback');
         }
+        expect(undo.commitValidation?.beforeMutation?.({})).toBeNull();
         await undo.afterCommit();
         const held = activeNoteRepeatSessions.get('device');
         expect(held?.lock).toBeUndefined();
@@ -152,9 +161,53 @@ describe('factory kit held Repeat commit effects', () => {
         if (!redo || redo.status !== 'written' || !redo.afterCommit) {
             throw new Error('Expected redo write and callback');
         }
+        expect(redo.commitValidation?.beforeMutation?.({})).toBeNull();
         await redo.afterCommit();
         expect(held.lock).toBeUndefined();
     });
+    it('captures a new hold at mutation and clears it after commit', async () => {
+        expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
+        const result = await handleSetToasterFactoryKit.execute(action);
+        if (!result || result.status !== 'written' || !result.commitValidation?.beforeMutation) {
+            throw new Error('Expected commit validation');
+        }
+        const original = activeNoteRepeatSessions.get('device');
+        if (!original) {
+            throw new Error('Expected held session');
+        }
+        const later = { ...original, lock: { name: 'decay' as const, value: 0.5 } };
+        activeNoteRepeatSessions.set('device', later);
+        expect(result.commitValidation.beforeMutation({})).toBeNull();
+        expect(later.lock).toEqual({ name: 'decay', value: 0.5 });
+        expect(result.afterCommit).toBeTypeOf('function');
+        await result.afterCommit?.();
+        expect(later.lock).toBeUndefined();
+    });
+
+    it('preserves the captured hold when released without publication', async () => {
+        expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
+        const result = await handleSetToasterFactoryKit.execute(action);
+        if (!result || result.status !== 'written' || !result.commitValidation?.beforeMutation) {
+            throw new Error('Expected commit validation');
+        }
+        expect(result.commitValidation.beforeMutation({})).toBeNull();
+        result.commitValidation.release();
+        expect(activeNoteRepeatSessions.get('device')?.lock).toEqual({ name: 'decay', value: 0.25 });
+    });
+
+    it('drops old captures on repeated guard calls and refusal', async () => {
+        expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
+        const result = await handleSetToasterFactoryKit.execute(action);
+        if (!result || result.status !== 'written' || !result.commitValidation?.beforeMutation) {
+            throw new Error('Expected commit validation');
+        }
+        expect(result.commitValidation.beforeMutation({})).toBeNull();
+        beforeMutation.mockReturnValueOnce('refused');
+        expect(result.commitValidation.beforeMutation({})).toBe('refused');
+        await result.afterCommit?.();
+        expect(activeNoteRepeatSessions.get('device')?.lock).toEqual({ name: 'decay', value: 0.25 });
+    });
+
     it('preserves the lock for rejected writes', () => {
         vi.mocked(applyDevicePatchState).mockReturnValue(false);
         expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
@@ -179,6 +232,7 @@ describe('factory kit held Repeat commit effects', () => {
         if (!result || result.status !== 'written') {
             throw new Error('Expected written result');
         }
+        expect(result.commitValidation?.beforeMutation?.({})).toBeNull();
         if (change === 'project') {
             currentProject = false;
         } else if (change === 'session') {
@@ -267,7 +321,13 @@ describe('factory kit handler admission and write proof', () => {
         expect(handleSetToasterFactoryKit.validate?.(action, context())).toBe(true);
         expect(handleSetToasterFactoryKit.execute(action)).toMatchObject({
             status: 'written',
-            commitValidation: validation,
+            commitValidation: expect.objectContaining({
+                documentId: validation.documentId,
+                beforeCommit: validation.beforeCommit,
+                validateDocument: validation.validateDocument,
+                release,
+                beforeMutation: expect.any(Function),
+            }),
         });
         expect(captureWrittenState).toHaveBeenCalledWith({ deviceState: after, parameterValues: {} });
         expect(release).not.toHaveBeenCalled();

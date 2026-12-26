@@ -96,12 +96,28 @@ function writeKitChunk(
     const next = { deviceState: after, parameterValues: {} };
     let validationTransferred = false;
     const lifetime = preview ? null : captureToasterDeviceLifetime(deviceId);
-    const heldSession = preview ? undefined : activeNoteRepeatSessions.get(deviceId);
+    let heldSession: ReturnType<typeof activeNoteRepeatSessions.get>;
     try {
         if (!applyDevicePatchState({ deviceId, expected, next }) || (proof && !proof.captureWrittenState(next))) {
             return { status: 'conflict' };
         }
         const transition = projectTransitionEpoch.captureEditAuthority();
+        const commitValidation = proof?.validation;
+        const validation = commitValidation && {
+            ...commitValidation,
+            beforeMutation: (document: Readonly<Record<string, unknown>>): string | null => {
+                heldSession = undefined;
+                const refusal = commitValidation.beforeMutation?.(document) ?? null;
+                if (refusal !== null) {
+                    return refusal;
+                }
+                if (lifetime && transition.isCurrent() && captureToasterDeviceLifetime(deviceId) === lifetime) {
+                    heldSession = activeNoteRepeatSessions.get(deviceId);
+                }
+                return null;
+            },
+        };
+
         const reconcile = (): void => {
             if (transition.isCurrent()) {
                 if (
@@ -118,7 +134,7 @@ function writeKitChunk(
         validationTransferred = true;
         return {
             status: 'written',
-            commitValidation: proof?.validation,
+            commitValidation: validation,
             afterCommit: reconcile,
             afterAmbiguousCommit: reconcile,
         };
