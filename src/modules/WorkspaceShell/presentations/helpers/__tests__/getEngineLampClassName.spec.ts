@@ -28,8 +28,7 @@ describe('getEngineLampClassName', () => {
         }
     });
 
-    // The muted lamp is left out: in light it is under 3:1 on the socket, which is reported and not yet ruled on.
-    it.each(THEMES.flatMap((theme) => (['success', 'warning', 'danger'] as const).map((tone) => ({ theme, tone }))))(
+    it.each(THEMES.flatMap((theme) => TONES.map((tone) => ({ theme, tone }))))(
         'keeps the $tone lamp at 3:1 or better in $theme',
         ({ theme, tone }) => {
             const grounds = groundsOf(theme).map((name) => ({ name, color: readThemeToken(theme, name) }));

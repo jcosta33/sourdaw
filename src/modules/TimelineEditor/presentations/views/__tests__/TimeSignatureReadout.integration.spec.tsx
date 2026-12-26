@@ -87,6 +87,27 @@ describe('time signature popover', () => {
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        { then: 'nothing more', pressesInside: false, returns: true },
+        { then: 'a mouse press inside', pressesInside: true, returns: false },
+    ])(
+        'returns focus to the readout after a mouse open, a Tab and $then: $returns',
+        async ({ pressesInside, returns }) => {
+            const { trigger, numerator } = openFields(BY_MOUSE);
+
+            fireEvent.keyDown(numerator, { key: 'Tab' });
+            if (pressesInside) {
+                fireEvent.pointerDown(numerator, { button: 0 });
+            }
+            fireEvent.keyDown(numerator, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(screen.queryByRole('dialog', { name: 'Time signature' })).not.toBeInTheDocument();
+            });
+            await waitFor(() => expect(document.activeElement === trigger).toBe(returns));
+        }
+    );
+
     it('draws no spinner over the numerator and leaves ArrowUp and ArrowDown to the field', () => {
         const { numerator } = openFields();
 

@@ -217,6 +217,8 @@
 
     /* The lamp of a key that is on or off by itself: unlit, lit, and lit by what the key means. */
     --color-lamp-off: #3b332a;
+    /* The engine lamp at rest: quiet and grey, but still seen. */
+    --color-lamp-muted: #a39e98;
     --color-lamp: #f0b36a;
     --color-lamp-record: #ff5b45;
     /* The transport's Record circle: dull at rest and lit (`--color-lamp-record`) while recording. */
@@ -583,6 +585,7 @@
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
     --color-lamp-off: #9a9187;
+    --color-lamp-muted: #9a9187;
     --color-lamp: #f09a2c;
     --color-lamp-record: #e8352c;
     --color-record-rest: #b0453c;

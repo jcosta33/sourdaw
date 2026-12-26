@@ -241,6 +241,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         lightValue: 'rgb(60 40 20 / 0.04)',
     },
     { name: '--color-lamp-off', darkValue: '#3b332a', lightValue: '#9a9187' },
+    { name: '--color-lamp-muted', darkValue: '#a39e98', lightValue: '#9a9187' },
     { name: '--color-lamp', darkValue: '#f0b36a', lightValue: '#f09a2c' },
     { name: '--color-lamp-record', darkValue: '#ff5b45', lightValue: '#e8352c' },
     { name: '--color-record-rest', darkValue: '#9c4335', lightValue: '#b0453c' },

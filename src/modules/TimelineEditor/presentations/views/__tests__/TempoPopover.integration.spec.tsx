@@ -241,6 +241,28 @@ describe('Tempo popover dismissal', () => {
         expect(executeUserAppAction).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        { then: 'nothing more', pressesInside: false, returns: true },
+        { then: 'a mouse press inside', pressesInside: true, returns: false },
+    ])(
+        'returns focus to the readout after a mouse open, a Tab and $then: $returns',
+        async ({ pressesInside, returns }) => {
+            const trigger = openTempo(BY_MOUSE);
+            const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
+
+            fireEvent.keyDown(popover() ?? document.body, { key: 'Tab' });
+            if (pressesInside) {
+                fireEvent.pointerDown(field, { button: 0 });
+            }
+            fireEvent.keyDown(field, { key: 'Escape' });
+
+            await waitFor(() => {
+                expect(popover()).not.toBeInTheDocument();
+            });
+            await waitFor(() => expect(document.activeElement === trigger).toBe(returns));
+        }
+    );
+
     it('writes an open edit once when a press outside closes over the field', async () => {
         const trigger = openTempo();
         openEdit('150');

@@ -118,6 +118,8 @@ export const TimeSignatureReadout = ({ time }: { time: TempoEditorState }): Reac
             <PopoverContent
                 aria-label="Time signature"
                 className="w-auto"
+                onKeyDownCapture={focusReturn.onContentKeyDownCapture}
+                onPointerDownCapture={focusReturn.onContentPointerDownCapture}
                 onCloseAutoFocus={focusReturn.onCloseAutoFocus}
                 onEscapeKeyDown={(event) => {
                     // Cancel here: closing on its own would commit.
