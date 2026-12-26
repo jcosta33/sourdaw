@@ -47,11 +47,20 @@ export function writeCpuMeter(bar: HTMLElement | null, text: HTMLElement | null,
     updateTextNode(text, `${cpuPct}%`);
 }
 
+function isHeapReading(value: unknown): value is { usedJSHeapSize: number } {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        'usedJSHeapSize' in value &&
+        typeof value.usedJSHeapSize === 'number'
+    );
+}
+
 /** Shows the JS heap row only where the browser reports a figure. */
 export function writeMemory(container: HTMLElement | null, text: HTMLElement | null): void {
     // performance.memory is a Chrome non-standard extension not in TypeScript's lib.dom.d.ts
-    const perfMemory = (performance as { memory?: { usedJSHeapSize: number } }).memory;
-    if (!perfMemory) {
+    const perfMemory: unknown = 'memory' in performance ? performance.memory : undefined;
+    if (!isHeapReading(perfMemory)) {
         if (container) {
             container.style.display = 'none';
         }
