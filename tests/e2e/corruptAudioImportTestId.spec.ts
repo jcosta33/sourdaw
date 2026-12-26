@@ -58,7 +58,9 @@ test.describe('Corrupt audio import — rejected with error toast, no clip', () 
         await expect(toast).toContainText(/unsupported format or corrupt file/i);
 
         await expect(toast.getByRole('button', { name: 'Dismiss notification' })).toBeVisible();
-        await expect(page.getByRole('alert')).toContainText(/corrupt\.wav.*unsupported format or corrupt file/i);
+        await expect(page.getByRole('alert').filter({ hasText: /Failed to import "corrupt\.wav"/ })).toHaveText(
+            'Failed to import "corrupt.wav" — unsupported format or corrupt file'
+        );
 
         // No clip was added by the failed import.
         await expect(page.getByTestId('selected-track-clip-count')).toContainText(/0 clips/i);
