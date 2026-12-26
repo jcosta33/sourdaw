@@ -1,9 +1,10 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getChoice, openCardByKeyboard, renderStepGrid } from '../../../__tests__/renderStepGrid';
 import { type DrumEngineType } from '../../../models/ToasterKit';
 import { getStepEngineName } from '../stepEngineNames';
+
+import { getChoice, openCardByKeyboard, renderStepGrid } from './renderStepGrid';
 
 function queryCard(): HTMLElement | null {
     return screen.queryByRole('menu', { name: 'Step Settings' });

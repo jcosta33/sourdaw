@@ -3,9 +3,15 @@ import { type KeyboardEvent, type ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 
-import { createDefaultPad, createDefaultPattern, type Pattern, type Step, type ToasterKit } from '../models/ToasterKit';
-import { StepSequencer } from '../presentations/components/StepSequencer';
-import { type StepSettingWrites } from '../presentations/components/StepSettingsCard';
+import {
+    createDefaultPad,
+    createDefaultPattern,
+    type Pattern,
+    type Step,
+    type ToasterKit,
+} from '../../../models/ToasterKit';
+import { StepSequencer } from '../StepSequencer';
+import { type StepSettingWrites } from '../StepSettingsCard';
 
 /** What the grid is given, which a case may change while it is shown. */
 type StepGridContent = {

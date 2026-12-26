@@ -7,7 +7,7 @@ import { shortcutStore } from '#/modules/CommandInterface/stores';
 import { defaultProjectStoreState, projectLoadFailureStore, projectStore } from '#/modules/Project/stores';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
 
-import { openCardByKeyboard, renderStepGrid } from '../../../__tests__/renderStepGrid';
+import { openCardByKeyboard, renderStepGrid } from './renderStepGrid';
 
 const Host = (): null => {
     useGlobalKeyboardShortcuts();

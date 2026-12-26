@@ -1,8 +1,9 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getChoice, openCardByKeyboard, renderStepGrid } from '../../../__tests__/renderStepGrid';
 import { type Step } from '../../../models/ToasterKit';
+
+import { getChoice, openCardByKeyboard, renderStepGrid } from './renderStepGrid';
 
 type Writes = ReturnType<typeof renderStepGrid>['writes'];
 

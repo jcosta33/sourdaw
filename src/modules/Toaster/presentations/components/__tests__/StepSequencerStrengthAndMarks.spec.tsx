@@ -1,8 +1,9 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { getChoice, openCardByKeyboard, renderStepGrid } from '../../../__tests__/renderStepGrid';
 import { type StepCondition } from '../../../models/ToasterKit';
+
+import { getChoice, openCardByKeyboard, renderStepGrid } from './renderStepGrid';
 
 describe('StepSequencer strength by keyboard', () => {
     it.each([
