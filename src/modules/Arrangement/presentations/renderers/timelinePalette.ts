@@ -262,7 +262,10 @@ function mutedContent(content: Rgba, bodies: readonly Rgba[], towards: Rgba): Rg
     return fadedTo(content, towards, (ink) => bodies.every((body) => contrast(ink, body) >= MARK_CONTRAST));
 }
 
-/** The name's least contrast over `content` where a short row thins it, on a clip drawn at `fade`. */
+/**
+ * The name's least contrast over the waveform of `content` that a short row thins behind it, on a
+ * clip drawn at `fade`.
+ */
 function nameOverContent(
     content: Rgba,
     { bodyTop, bodyBottom }: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
@@ -271,26 +274,23 @@ function nameOverContent(
 ): number {
     const ratios = [bodyTop, bodyBottom].map((paint) => {
         const body = over(paint.rgba, fade.body, lane.rgba);
-        return contrast(clipName.rgba, over(clampRgba(content), fade.underName, body));
+        return contrast(clipName.rgba, over(clampRgba(content), fade.content * fade.underName, body));
     });
     return Math.min(...ratios);
 }
 
-/** What the name must keep over a clip's content at one of the fades the clip is drawn at. */
-type NameFloor = { fade: ClipFade; least: number };
-
 /**
- * The notes and waveform of a playing or ghost clip: its content, unless the name would not read over
- * it in a short row. Then it is faded towards its body only as far as that takes.
+ * The content ink of a playing or ghost clip: as mixed, unless the name would not read over its
+ * waveform in a short row. Then it is faded towards the body only as far as that takes.
  */
 function contentUnderName(
     content: Rgba,
     body: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
-    floors: readonly NameFloor[],
+    fades: readonly ClipFade[],
     tokens: Record<TokenName, TimelineInk>
 ): Rgba {
     const reads = (ink: Rgba): boolean =>
-        floors.every(({ fade, least }) => nameOverContent(ink, body, fade, tokens) >= least);
+        fades.every((fade) => nameOverContent(ink, body, fade, tokens) >= NAME_CONTRAST);
     // The body reads, so it is moved towards the content as far as the name allows.
     return reads(content) ? content : fadedTo(body.bodyTop.rgba, content, reads);
 }
@@ -370,8 +370,7 @@ function createClipInkMixer(
         stockLeast.set(variant, least);
         return least;
     };
-    /** A clip's body, and its content before any fade in its ink. */
-    const bodyAndContent = (color: string, variant: ClipInkVariant) => {
+    return (color, variant) => {
         const weights = bodyWeights[variant];
         const source = sourceOf(color, variant);
         const body = bodySource(source, weights, tokens, nameContrast(variant));
@@ -382,34 +381,11 @@ function createClipInkMixer(
         if (!liftsColour) {
             content = readableNotes(content, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
         }
-        return { source, bodyTop, bodyBottom, content };
-    };
-    const stockFloors = new Map<ClipInkVariant, readonly NameFloor[]>();
-    /**
-     * What the name keeps over the content of a stock colour's clip in a short row, at 4.5:1 at most.
-     * Holding every colour's content to it leaves the stock colours their inks.
-     */
-    const nameFloors = (variant: ClipInkVariant): readonly NameFloor[] => {
-        const known = stockFloors.get(variant);
-        if (known) {
-            return known;
-        }
-        const stock = STOCK_COLOURS.map((color) => bodyAndContent(color, variant));
-        const floors = VARIANT_FADES[variant].map((fade) => {
-            const ratios = stock.map((ink) => nameOverContent(ink.content, ink, fade, tokens));
-            return { fade, least: Math.min(NAME_CONTRAST, ...ratios) };
-        });
-        stockFloors.set(variant, floors);
-        return floors;
-    };
-    return (color, variant) => {
-        const { source, bodyTop, bodyBottom, content: mixed } = bodyAndContent(color, variant);
-        let content: Rgba;
         if (variant === 'muted' || variant === 'mutedSelected') {
             const towards = over(bodyTop.rgba, clipFade({ muted: true, ghost: false }).body, tokens.lane.rgba);
-            content = mutedContent(mixed, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
+            content = mutedContent(content, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
         } else {
-            content = contentUnderName(mixed, { bodyTop, bodyBottom }, nameFloors(variant), tokens);
+            content = contentUnderName(content, { bodyTop, bodyBottom }, VARIANT_FADES[variant], tokens);
         }
         const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
         return {

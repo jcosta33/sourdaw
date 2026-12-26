@@ -441,37 +441,31 @@ describe.each(['dark', 'light'] as const)('clips of any colour in the %s theme',
         }
     });
 
-    it.each(ANY_COLOURS)('keeps the name over the content of a playing or ghost %s clip', (color) => {
+    it.each(ANY_COLOURS)('keeps the name over the waveform of a playing or ghost %s clip', (color) => {
         const palette = readTimelinePalette();
 
         for (const variant of ['rest', 'selected'] as const) {
             for (const ghost of [false, true]) {
-                // Over some stock colours a light ghost clip’s notes leave the name under 4.5:1.
-                const least = Math.min(4.5, leastOverContent(palette, OFFERED_COLOURS, variant, ghost));
                 const look = `${variant}, ghost ${ghost}`;
-                expect(leastOverContent(palette, [color], variant, ghost), look).toBeGreaterThanOrEqual(least);
+                expect(leastOverWaveform(palette, color, variant, ghost), look).toBeGreaterThanOrEqual(4.5);
             }
         }
     });
 });
 
-/** The least contrast of the clip name over notes or a waveform, as a short row thins them. */
-function leastOverContent(
+/** The least contrast of the clip name over a waveform, as a short row thins it behind the name. */
+function leastOverWaveform(
     palette: TimelinePalette,
-    colors: readonly string[],
+    color: string,
     variant: 'rest' | 'selected',
     ghost: boolean
 ): number {
     const fade = clipFade({ muted: false, ghost });
-    const ratios = colors.flatMap((color) => {
-        const ink = palette.clipInk(color, variant);
-        return [ink.bodyTop, ink.bodyBottom].flatMap((paint) => {
-            const body = over(paint.rgba, fade.body, palette.lane.rgba);
-            const waveform = over(ink.content.rgba, fade.content * fade.underName, body);
-            // Notes are not faded with a waveform.
-            const notes = over(ink.content.rgba, fade.underName, body);
-            return [waveform, notes].map((ground) => contrast(palette.clipName.rgba, ground));
-        });
+    const ink = palette.clipInk(color, variant);
+    const ratios = [ink.bodyTop, ink.bodyBottom].map((paint) => {
+        const body = over(paint.rgba, fade.body, palette.lane.rgba);
+        const waveform = over(ink.content.rgba, fade.content * fade.underName, body);
+        return contrast(palette.clipName.rgba, waveform);
     });
     return Math.min(...ratios);
 }
