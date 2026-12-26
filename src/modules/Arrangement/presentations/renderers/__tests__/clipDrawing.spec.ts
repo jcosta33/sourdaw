@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { type Rgba } from '#/utils/UI/signalInk';
 
 import {
@@ -1219,11 +1218,9 @@ describe('drawClip outlines and names', () => {
         }
     );
 
-    // A ring token too dim for the body is brought towards the lit light, which neither token then is.
+    // A dark theme's ring is the lit light brought down, or back towards it on a body as bright as this.
     it('rings a selected white clip in its own ring ink, not the lit light, in the dark theme', () => {
         applyShippedTheme('dark');
-        document.documentElement.style.setProperty('--color-clip-ring', '#5a4a30');
-        resetResolvedTokenCache();
         const { ctx, strokes } = recording_ctx();
 
         drawClip(ctx, clip_of({ color: '#ffffff' }), selected, 0, 40);

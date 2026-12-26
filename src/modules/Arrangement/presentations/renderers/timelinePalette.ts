@@ -124,6 +124,8 @@ const EDGE_CONTRAST = 3;
 const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS];
 /** A muted name is faded to this on a bare stock body: over 4.5:1 with thinned content behind it. */
 const MUTED_NAME_CONTRAST = 4.85;
+/** The colours whose muted bodies, under a light name, are the lightest a clip of any colour can have. */
+const LIGHTEST_CLIP_COLOURS = ['#ffffff', '#ffff00', '#00ff00'];
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const WHITE: Rgba = [1, 1, 1, 1];
@@ -175,32 +177,26 @@ function largestThatHolds(holds: (amount: number) => boolean): number {
     return good;
 }
 
-/** The two ends of a clip body mixed from `source`. */
-function bodyEnds(source: Rgba, weights: BodyShares, tokens: Record<TokenName, TimelineInk>): [Rgba, Rgba] {
-    return [
+/**
+ * The colour a clip body is mixed from: the colour itself, unless the name could not be read on the
+ * body or the body would be lost in the lane. Then it is darkened or lightened only as far as that
+ * takes.
+ */
+function bodySource(color: Rgba, weights: BodyShares, tokens: Record<TokenName, TimelineInk>): Rgba {
+    const bodies = (source: Rgba): [Rgba, Rgba] => [
         clampRgba(mixOklab(source, weights.top, tokens.bodyTopGround.rgba)),
         clampRgba(mixOklab(source, weights.bottom, tokens.bodyBottomGround.rgba)),
     ];
-}
-
-/**
- * The colour a clip body is mixed from: the colour itself, unless the name would keep less than
- * `least` contrast on the body or the body would be lost in the lane. Then it is moved away from the
- * name ink, darker or lighter, or towards it, only as far as that takes.
- */
-function bodySource(color: Rgba, weights: BodyShares, tokens: Record<TokenName, TimelineInk>, least: number): Rgba {
-    const bodies = (source: Rgba): [Rgba, Rgba] => bodyEnds(source, weights, tokens);
     const reads = (source: Rgba): boolean =>
-        bodies(source).every((body) => contrast(tokens.clipName.rgba, body) >= least);
+        bodies(source).every((body) => contrast(tokens.clipName.rgba, body) >= NAME_CONTRAST);
     const stands = (source: Rgba): boolean =>
         bodies(source).every((body) => separationOklab(body, tokens.lane.rgba) >= LANE_SEPARATION);
 
     if (!reads(color)) {
-        // Scaling its lightness cannot lighten black, so a dark name has white mixed in instead.
-        const darkened = (kept: number): Rgba => scaleLightness(color, kept);
-        const lightened = (kept: number): Rgba => mixOklab(color, kept, WHITE);
-        const moved = luminance(tokens.clipName.rgba) > luminance(tokens.lane.rgba) ? darkened : lightened;
-        return moved(largestThatHolds((kept) => reads(moved(kept))));
+        return scaleLightness(
+            color,
+            largestThatHolds((factor) => reads(scaleLightness(color, factor)))
+        );
     }
     if (!stands(color)) {
         const towardsName = (share: number): Rgba => mixOklab(color, share, tokens.clipName.rgba);
@@ -263,52 +259,24 @@ function mutedContent(content: Rgba, bodies: readonly Rgba[], towards: Rgba): Rg
 }
 
 /**
- * The name's least contrast over the waveform of `content` that a short row thins behind it, on a
- * clip drawn at `fade`.
- */
-function nameOverContent(
-    content: Rgba,
-    { bodyTop, bodyBottom }: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
-    fade: ClipFade,
-    { lane, clipName }: Record<TokenName, TimelineInk>
-): number {
-    const ratios = [bodyTop, bodyBottom].map((paint) => {
-        const body = over(paint.rgba, fade.body, lane.rgba);
-        return contrast(clipName.rgba, over(clampRgba(content), fade.content * fade.underName, body));
-    });
-    return Math.min(...ratios);
-}
-
-/**
- * The content ink of a playing or ghost clip: as mixed, unless the name would not read over its
- * waveform in a short row. Then it is faded towards the body only as far as that takes.
- */
-function contentUnderName(
-    content: Rgba,
-    body: Pick<ClipInk, 'bodyTop' | 'bodyBottom'>,
-    fades: readonly ClipFade[],
-    tokens: Record<TokenName, TimelineInk>
-): Rgba {
-    const reads = (ink: Rgba): boolean =>
-        fades.every((fade) => nameOverContent(ink, body, fade, tokens) >= NAME_CONTRAST);
-    // The body reads, so it is moved towards the content as far as the name allows.
-    return reads(content) ? content : fadedTo(body.bodyTop.rgba, content, reads);
-}
-
-/**
  * The name of a muted clip: the name ink as see-through as it can be and still read well on every
- * stock colour's muted body. One ink for all colours, as the label pictures are kept by it; it keeps
- * 4.5:1 on the muted body of a clip of any colour, though an odd one can be a hair harder than the
- * hardest stock one. It mixes rather than looks up those colours' inks, so that none it
- * needs only here can push the ink of a drawn clip out of the cache.
+ * stock colour's muted body, and at 4.5:1 on the lightest any colour can give. One ink for all
+ * colours, as the label pictures are kept by it. It mixes rather than looks up those colours' inks,
+ * so that none it needs only here can push the ink of a drawn clip out of the cache.
  */
 function mutedNameInk(tokens: Record<TokenName, TimelineInk>, mixClipInk: TimelinePalette['clipInk']): TimelineInk {
-    const stock = STOCK_COLOURS.flatMap((color) =>
-        (['muted', 'mutedSelected'] as const).flatMap((variant) => mutedBodies(mixClipInk(color, variant), tokens))
-    );
+    const bodiesOf = (colors: readonly string[]): Rgba[] =>
+        colors.flatMap((color) =>
+            (['muted', 'mutedSelected'] as const).flatMap((variant) => mutedBodies(mixClipInk(color, variant), tokens))
+        );
+    const stock = bodiesOf(STOCK_COLOURS);
+    const lightest = bodiesOf(LIGHTEST_CLIP_COLOURS);
     const [red, green, blue] = tokens.clipName.rgba;
-    const reads = (alpha: number): boolean =>
-        stock.every((body) => contrast(over(tokens.clipName.rgba, alpha, body), body) >= MUTED_NAME_CONTRAST);
+    const reads = (alpha: number): boolean => {
+        const readsAt = (least: number) => (body: Rgba) =>
+            contrast(over(tokens.clipName.rgba, alpha, body), body) >= least;
+        return stock.every(readsAt(MUTED_NAME_CONTRAST)) && lightest.every(readsAt(NAME_CONTRAST));
+    };
     const thinned = largestThatHolds((amount) => reads(1 - amount));
     return inkOf([red, green, blue, 1 - thinned]);
 }
@@ -349,31 +317,10 @@ function createClipInkMixer(
         muted: { ...bodyShares, chroma: MUTED_CHROMA },
         mutedSelected: { ...selectedShares, chroma: MUTED_CHROMA },
     };
-    const sourceOf = (color: string, variant: ClipInkVariant): Rgba =>
-        scaleChroma(mixedColour(color, settings), bodyWeights[variant].chroma);
-    const stockLeast = new Map<ClipInkVariant, number>();
-    /**
-     * The least contrast the name keeps on a stock colour's body, which every colour's body is held to.
-     * It is never under 4.5:1, so the name reads at that on the body of a clip of any colour.
-     */
-    const nameContrast = (variant: ClipInkVariant): number => {
-        const known = stockLeast.get(variant);
-        if (known !== undefined) {
-            return known;
-        }
-        const weights = bodyWeights[variant];
-        const ratios = STOCK_COLOURS.flatMap((color) => {
-            const body = bodySource(sourceOf(color, variant), weights, tokens, NAME_CONTRAST);
-            return bodyEnds(body, weights, tokens).map((end) => contrast(tokens.clipName.rgba, end));
-        });
-        const least = Math.max(NAME_CONTRAST, Math.min(...ratios));
-        stockLeast.set(variant, least);
-        return least;
-    };
     return (color, variant) => {
         const weights = bodyWeights[variant];
-        const source = sourceOf(color, variant);
-        const body = bodySource(source, weights, tokens, nameContrast(variant));
+        const source = scaleChroma(mixedColour(color, settings), weights.chroma);
+        const body = bodySource(source, weights, tokens);
         const bodyTop = inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba));
         const bodyBottom = inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba));
         // A lifted colour's notes read as mixed; a stored one's may have to be moved.
@@ -384,8 +331,6 @@ function createClipInkMixer(
         if (variant === 'muted' || variant === 'mutedSelected') {
             const towards = over(bodyTop.rgba, clipFade({ muted: true, ghost: false }).body, tokens.lane.rgba);
             content = mutedContent(content, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
-        } else {
-            content = contentUnderName(content, { bodyTop, bodyBottom }, VARIANT_FADES[variant], tokens);
         }
         const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
         return {
