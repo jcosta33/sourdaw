@@ -1964,6 +1964,24 @@ describe('complete lane activity proof', () => {
         ).toThrow('incomplete');
         expect(() =>
             laneIsActive('/repo/lane', {
+                capture: (command) =>
+                    command === 'ps' ? capture(command) : `p${process.pid}\0\nf7\0tREG\0nPermission denied\0\n`,
+            })
+        ).toThrow('incomplete');
+        expect(() =>
+            laneIsActive('/repo/lane', {
+                capture: (command) =>
+                    command === 'ps' ? capture(command) : `p${process.pid}\0\nf8\0nmissing-type\0\n`,
+            })
+        ).toThrow('incomplete');
+        expect(
+            laneIsActive('/repo/lane', {
+                capture: (command) =>
+                    command === 'ps' ? capture(command) : `p${process.pid}\0\nf7\0tREG\0n(revoked)\0\n`,
+            })
+        ).toBe(false);
+        expect(() =>
+            laneIsActive('/repo/lane', {
                 capture: () => {
                     throw new Error('permission denied');
                 },

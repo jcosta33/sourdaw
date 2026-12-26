@@ -214,6 +214,15 @@ describe('resourceGuard lock and dead-PID stale reservation reclamation (#9655)'
             processTable: () => undefined,
         };
         expect(reservationIsLive(staleReservation, blippedHost)).toBe(true);
+        expect(reservationIsLive({ ...staleReservation, orphanUntil: Date.now() - 60_000 }, blippedHost)).toBe(true);
+
+        const reusedPidHost: ProcessTreeHost = {
+            ...deadHost,
+            kill: () => true,
+            processStartedAt: () => 'Tue Jan  2 00:00:00 2026',
+            processStartedAtInherited: () => 'Tue Jan  2 00:00:00 2026',
+        };
+        expect(reservationIsLive(staleReservation, reusedPidHost)).toBe(false);
     });
 
     it('enforces headroom across concurrent sessions and admits once the first releases', async () => {

@@ -29,10 +29,64 @@ function processIsGone(pid: number): boolean {
     }
 }
 
-function isValidCwdDescriptor(fields: string[]): boolean {
-    const nameFields = fields.filter((field) => field.startsWith('n'));
-    const [nameField] = nameFields;
-    return nameFields.length === 1 && nameField !== undefined && nameField.slice(1).startsWith('/');
+const LSOF_REFUSAL_MARKERS = [
+    'Permission denied',
+    'Operation not permitted',
+    'no info',
+    '(stat:',
+    '(readlink:',
+    "can't read",
+];
+
+const PATH_BEARING_TYPES = new Set(['REG', 'DIR', 'LINK']);
+
+function isRevokedNonCwd(fd: string, name: string | undefined): boolean {
+    if (fd === 'fcwd' || name === undefined) {
+        return false;
+    }
+    return name === '(revoked)' || name.endsWith(' (revoked)');
+}
+
+function hasRefusalDiagnostic(name: string | undefined): boolean {
+    if (name === undefined) {
+        return false;
+    }
+    return LSOF_REFUSAL_MARKERS.some((marker) => name.includes(marker));
+}
+
+function isValidLsofDescriptor(fields: string[]): boolean {
+    const fd = fields[0];
+    if (fd === undefined || !fd.startsWith('f') || fd === 'ferr') {
+        return false;
+    }
+    const seen = new Set<string>();
+    let type: string | undefined;
+    let name: string | undefined;
+    for (const field of fields) {
+        const prefix = field[0];
+        if ((prefix !== 'f' && prefix !== 't' && prefix !== 'n') || seen.has(prefix)) {
+            return false;
+        }
+        seen.add(prefix);
+        if (prefix === 't') {
+            type = field.slice(1);
+        } else if (prefix === 'n') {
+            name = field.slice(1);
+        }
+    }
+    if (hasRefusalDiagnostic(name)) {
+        return false;
+    }
+    if (isRevokedNonCwd(fd, name)) {
+        return true;
+    }
+    if (type === undefined || type === '') {
+        return false;
+    }
+    if (fd === 'fcwd' || PATH_BEARING_TYPES.has(type)) {
+        return name !== undefined && name.startsWith('/');
+    }
+    return true;
 }
 
 function parseLsofPids(output: string): Set<number> | undefined {
@@ -42,11 +96,8 @@ function parseLsofPids(output: string): Set<number> | undefined {
     const pids = new Set<number>();
     let currentPid: number | undefined;
     let currentDescriptors = 0;
-    for (const rawLine of output.slice(0, -1).split('\n')) {
-        if (!rawLine.endsWith('\0')) {
-            return undefined;
-        }
-        const fields = rawLine.slice(0, -1).split('\0');
+    for (const record of output.slice(0, -2).split('\0\n')) {
+        const fields = record.split('\0');
         const first = fields[0];
         if (first === undefined) {
             return undefined;
@@ -67,10 +118,7 @@ function parseLsofPids(output: string): Set<number> | undefined {
             pids.add(pid);
             continue;
         }
-        if (currentPid === undefined || !first.startsWith('f') || first === 'ferr') {
-            return undefined;
-        }
-        if (first === 'fcwd' && !isValidCwdDescriptor(fields)) {
+        if (currentPid === undefined || !isValidLsofDescriptor(fields)) {
             return undefined;
         }
         currentDescriptors += 1;

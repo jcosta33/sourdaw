@@ -678,10 +678,6 @@ function reservationProcessesAlive(owner: ReservationRecord, host: ProcessTreeHo
     return owner.childPid !== undefined && !childRetired && isSameProcess(owner.childPid, childStartedAt, host);
 }
 
-function reservationInOrphanGrace(owner: ReservationRecord): boolean {
-    return owner.processToken !== undefined && (owner.orphanUntil ?? 0) > Date.now();
-}
-
 export function reservationIsLive(owner: ReservationRecord, host: ProcessTreeHost = processTreeHost): boolean {
     if (reservationProcessesAlive(owner, host)) {
         return true;
@@ -689,7 +685,7 @@ export function reservationIsLive(owner: ReservationRecord, host: ProcessTreeHos
     const tree = reservationProcessTree(owner);
     const rssBytes = reservationTreeRssBytes(owner, tree, host);
     if (rssBytes === undefined) {
-        return owner.orphanUntil === undefined ? true : reservationInOrphanGrace(owner);
+        return true;
     }
     return rssBytes > 0;
 }
