@@ -27,12 +27,23 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
-import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 
 import { adjustmentLayerStore } from '../../../stores/adjustmentLayer';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { AdjustmentLayerStrip } from '../AdjustmentLayerStrip';
+
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
 const Host = () => {
     useGlobalKeyboardShortcuts();
@@ -102,7 +113,7 @@ describe('layer region gestures against the real action path', () => {
     beforeEach(() => {
         fillCommandRegisteredPorts();
         Container.clear();
-        setNotificationEventBus(createEventBus());
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         setArrangementEventBus(createEventBus<Record<string, never>>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('layer region gesture integration');

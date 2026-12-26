@@ -47,7 +47,12 @@ import {
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
-import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 import { pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
 
 import { ArrangeTimelineColumn } from '../ArrangeView/ArrangeTimelineColumn';
@@ -62,6 +67,18 @@ vi.mock('#/modules/Arrangement/presentations/views', async (importOriginal) => (
     TimelineSurface: () => null,
     TimelineMinimap: () => null,
 }));
+
+// A track row's level meter reads the audio engine, which this DOM has none of.
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getTrackAnalyser: () => null,
+}));
+
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -185,7 +202,7 @@ function longPress(target: HTMLElement): void {
 describe('the timeline header items against the real shortcut listener and action path', () => {
     beforeEach(() => {
         Container.clear();
-        setNotificationEventBus(createEventBus());
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         setArrangementEventBus(createEventBus<Record<string, never>>());
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('timeline header focus integration');
@@ -199,7 +216,7 @@ describe('the timeline header items against the real shortcut listener and actio
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 10, autoScrollEnabled: true });
-        timeSignatureMapStore.set({ changes: [{ beat: 0, numerator: 4, denominator: 4 }] });
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 0, numerator: 4, denominator: 4 }] });
         markerStore.set({
             markers: [{ id: 'mk-1', beat: 12, name: 'Drop', color: '' }],
             sections: [

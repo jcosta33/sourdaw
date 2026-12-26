@@ -84,6 +84,7 @@ const renderBand = () =>
             onFadeDragStart={vi.fn()}
             onKeyDown={vi.fn()}
             onEdgeKeyDown={vi.fn()}
+            buttonRef={{ current: null }}
         />
     );
 
@@ -210,6 +211,7 @@ const layer = {
     affectedTrackIds: [],
     mix: 1,
     order: 0,
+    insertionIndex: 0,
 };
 
 const layerMenus: readonly OpenLayerMenu[] = [
