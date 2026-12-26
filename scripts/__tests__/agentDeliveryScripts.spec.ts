@@ -1751,8 +1751,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/isolatedGitTransport.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
-                    'scripts/testInstructions.ts',
-                    'scripts/testInstructionVocabulary.ts',
+                    'scripts/testInstructionValidation.ts',
                     ...stackSummarySources,
                 ],
             },
@@ -2772,8 +2771,7 @@ describe('package scripts and gitignore', () => {
             'scripts/isolatedGitTransport.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
-            'scripts/testInstructions.ts',
-            'scripts/testInstructionVocabulary.ts',
+            'scripts/testInstructionValidation.ts',
             ...stackSummarySources,
         ]);
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-trusted-package-'));
