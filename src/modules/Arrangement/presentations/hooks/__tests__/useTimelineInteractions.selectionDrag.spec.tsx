@@ -2193,13 +2193,13 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             trackStore.set({ ...defaultTrackState, tracks });
             clipSelectionStore.set({ selectedClipId: 'c1', selectedClipIds: ['c1'], marqueeSelection: null });
             mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
-            mocks.hitTestClipEdge.mockReturnValue(
-                mode === 'trim-start'
-                    ? { clipId: 'c1', edge: 'left' }
-                    : mode === 'stretch'
-                      ? { clipId: 'c1', edge: 'right' }
-                      : { clipId: 'c1', edge: 'body' }
-            );
+            let edge: 'left' | 'right' | 'body' = 'body';
+            if (mode === 'trim-start') {
+                edge = 'left';
+            } else if (mode === 'stretch') {
+                edge = 'right';
+            }
+            mocks.hitTestClipEdge.mockReturnValue({ clipId: 'c1', edge });
             mocks.beginClipDrag.mockReturnValue({
                 clipId: 'c1',
                 sourceTrackId: 't1',
