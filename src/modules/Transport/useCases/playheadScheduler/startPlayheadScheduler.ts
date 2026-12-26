@@ -491,11 +491,7 @@ export function startPlayheadScheduler(
                 );
             }
             if (tempoMapChanged || baseTempoChanged) {
-                // Pending input follows the effective beat/time epoch. Owners
-                // whose first frame already sounded keep their frozen epoch.
-                // After a sounded seam, the old map carries its incoming pass
-                // up to this tick's teardown. The new browser tempo is adopted
-                // here, not when its optimistic store publication first appears.
+                // Pending input adopts the effective epoch and its tempo snapshot.
                 const epochBeat = soundedSeamBeat ?? playheadClockRef.beat;
                 if (browserCapture) {
                     recordingLifecycle.observeCaptureClock(
@@ -503,7 +499,11 @@ export function startPlayheadScheduler(
                         soundedSeamBeat === null ? playheadClockRef.audioTimeSeconds : now,
                         true,
                         now,
-                        secondsBetweenBeats(changes, 0, epochBeat, current.tempo)
+                        secondsBetweenBeats(changes, 0, epochBeat, current.tempo),
+                        undefined,
+                        undefined,
+                        undefined,
+                        { changes: structuredClone(changes), defaultTempo: current.tempo }
                     );
                 }
             }

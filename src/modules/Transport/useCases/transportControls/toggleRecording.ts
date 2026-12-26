@@ -30,6 +30,7 @@ import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry'
 import { commitManualTake } from './commitManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
+import { prepareManualCapture } from './prepareManualCapture';
 import { readTakeTargetAudioTracks } from './readTakeTargetAudioTracks';
 import { recordingLifecycle } from './recordingLifecycle';
 import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
@@ -57,6 +58,8 @@ type TransportHold = {
     requestedAtContextSeconds: number | null;
     rolledAtContextSeconds: number | null;
     rollLeadBeats: number | null;
+    rollTempoChanges: readonly TempoChange[] | null;
+    rollDefaultTempo: number | null;
     captureStartSongSeconds: number | null;
     firstPassContextSeconds: number | null;
     endedAtContextSeconds: number | null;
@@ -163,66 +166,6 @@ function captureToRollSeconds(hold: TransportHold, sourceContextSeconds: number,
         return 0;
     }
     return (hold.rolledAtContextSeconds ?? hold.endedAtContextSeconds ?? nowContextSeconds) - sourceContextSeconds;
-}
-
-type CapturePlacementInput = {
-    originSeconds: number;
-    recordPointBeat: number;
-    rollLeadBeats: number;
-    tempoChanges: readonly TempoChange[];
-    defaultTempo: number;
-};
-
-type CapturePlacement = {
-    startBeat: number;
-    audioOffsetBeats: number;
-    capture: { provisionalStartBeat: number; mediaOriginSeconds: number };
-};
-
-/**
- * Where a capture's clip opens on the timeline and how far into the file it
- * enters.
- *
- * A take recorded from the top of the song has its origin before beat 0.
- * Clamping the clip to the timeline must not take the media with it: the clip
- * starts at 0 and its content offset skips the pre-origin samples (#4662).
- *
- * Pre-roll audio is a non-destructive handle in the same way: the clip opens at
- * the record point and the pre-roll head is trimmed through the same offset, so
- * the take neither shifts nor grows by the pre-roll.
- *
- * A loop recording begun inside the loop has passes reaching before this beat;
- * the commit opens the clip at its earliest pass instead, writing the offset in
- * the same unit, so no pass sounds outside its clip.
- *
- * The offset is in the unit the readers seek in, not a timeline span.
- * `scheduleAudioClips` and `projectOfflineAudioClipPlaybacks` turn
- * `audioOffsetBeats` into a file position at the one tempo governing the clip's
- * start beat, without integrating the tempo map across the offset. So it is the
- * capture's lead-in before the clip's first beat in seconds, converted at that
- * tempo, and the file is entered at exactly the capture time of that beat.
- * `startBeat - audioOffsetBeats` lands on the capture's origin beat (the law
- * #2050 introduced for punched takes) only while the tempo is constant across
- * the offset span; across a tempo change it is not the origin beat.
- *
- * `capture` is where the media truly begins, pre-roll lead and latency
- * included, as the commit needs it: the recorder minted every take against the
- * record point, and the commit places them against the clip's media.
- */
-function placeCapture(input: CapturePlacementInput): CapturePlacement {
-    const { originSeconds, recordPointBeat, rollLeadBeats, tempoChanges, defaultTempo } = input;
-    const originBeat = samplesToBeat(tempoChanges, originSeconds, defaultTempo, 1);
-    const capture = { provisionalStartBeat: recordPointBeat, mediaOriginSeconds: originSeconds };
-    const prerollTrimBeat = rollLeadBeats > 0 ? recordPointBeat : 0;
-    const startBeat = Math.max(0, originBeat, prerollTrimBeat);
-    // The clip opens on the origin itself: nothing precedes it in the file, and
-    // the two conversions below would only leave float noise.
-    if (startBeat === originBeat) {
-        return { startBeat, audioOffsetBeats: 0, capture };
-    }
-    const leadInSeconds = secondsBetweenBeats(tempoChanges, 0, startBeat, defaultTempo) - originSeconds;
-    const startBeatTempo = getTempoAtBeat(tempoChanges, startBeat, defaultTempo);
-    return { startBeat, audioOffsetBeats: (leadInSeconds * startBeatTempo) / 60, capture };
 }
 
 type ManualRecordingTerminalInput = {
@@ -360,44 +303,38 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
             captureClock.freeze(sampleZeroContextSeconds);
         }
         const relocation = captureClock.relocation;
-        let originSeconds = captureStartSeconds - offsetSeconds;
+        let rawOriginSeconds = captureStartSeconds - offsetSeconds;
         if (relocation) {
-            originSeconds =
+            rawOriginSeconds =
                 relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec;
         }
-        const { startBeat, audioOffsetBeats, capture } = placeCapture({
-            originSeconds,
+        const prepared = prepareManualCapture({
+            buffer,
+            clipId: recClip.id,
             recordPointBeat: recClip.startBeat,
             rollLeadBeats,
+            originSeconds: rawOriginSeconds,
             tempoChanges,
             defaultTempo,
+            audioContext: getAudioContext(),
+            captureClock,
+            hold: transportHold,
+            sampleZeroContextSeconds,
+            admissionChanges,
+            admissionTempo,
         });
-        const exactEndBeat = samplesToBeat(tempoChanges, originSeconds + buffer.duration, defaultTempo, 1);
-        // A capture shorter than the offset that precedes it ends
-        // before the timeline begins: `startBeat` clamps to 0 and
-        // nothing audible remains. Committing it would write an
-        // inverted clip (`endBeat < startBeat`) — the shape every
-        // clip writer refuses and playback skips — with a take-lane
-        // entry claiming audio that does not exist. Refuse the take
-        // the way a capture that never completes is refused, matching
-        // the scheduler's own `playDuration <= 0` do-not-start rule:
-        // the provisional clip — and with it the staged take and the
-        // lane it would leave empty — is discarded before anything
-        // is cached or committed.
-        if (exactEndBeat <= startBeat) {
-            notifyUser(
-                'Recording discarded — the take was shorter than its latency offset, so nothing audible was captured.',
-                'warning'
-            );
+        if (prepared.kind === 'discard') {
+            notifyUser(prepared.warning, 'warning');
             discardRecording(recClip.id);
             return;
         }
+        const { buffer: captureBuffer, trimSeconds, startBeat, exactEndBeat, audioOffsetBeats, capture } = prepared;
 
         const bufferId = `rec-${crypto.randomUUID()}`;
         // The take stays resident until its commit places it or fails.
         const takeHold = openCachedAudioBufferHold();
         takeHold.retain(bufferId);
-        cacheAudioBuffer({ buffer, bufferId });
+        cacheAudioBuffer({ buffer: captureBuffer, bufferId });
 
         const recordedClip = {
             ...recClip,
@@ -420,8 +357,9 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
         // and says so the way the capture-failure sibling does.
         const captureEvidence = {
             ...capture,
-            sourceContextOriginSeconds: result.sampleZeroContextFrame / result.sampleRate - totalLatencySec,
-            sourceDurationSeconds: buffer.duration,
+            sourceContextOriginSeconds:
+                result.sampleZeroContextFrame / result.sampleRate - totalLatencySec + trimSeconds,
+            sourceDurationSeconds: captureBuffer.duration,
         };
         recordingLifecycle.trackCommit(
             commitManualTake(recordedClip, captureEvidence, stillOwnsCaptureRoot).finally(takeHold.release)
@@ -599,6 +537,8 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
         requestedAtContextSeconds: null,
         rolledAtContextSeconds: null,
         rollLeadBeats: null,
+        rollTempoChanges: null,
+        rollDefaultTempo: null,
         captureStartSongSeconds: null,
         firstPassContextSeconds: null,
         endedAtContextSeconds: null,
@@ -622,6 +562,8 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
                     const changes = structuredClone(tempoMapStore.value?.changes ?? []);
                     const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
                     transportHold.rolledAtContextSeconds = contextSeconds;
+                    transportHold.rollTempoChanges = changes;
+                    transportHold.rollDefaultTempo = tempo;
                     transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
                     const firstPassBeat = Math.max(recordPointBeat, rolled?.loopStart ?? recordPointBeat);
                     transportHold.firstPassContextSeconds =

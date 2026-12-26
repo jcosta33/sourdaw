@@ -242,6 +242,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         observeRecordingPassEntry: vi.fn(),
         prepareRecoveredRecording: vi.fn(),
         discardRecording: vi.fn(),
+        placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
         stageRecordingTake: vi.fn(),
         applySoloLogic: vi.fn(),
         clampDeviceParameterValue: vi.fn(),

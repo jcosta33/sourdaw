@@ -444,6 +444,10 @@ export const recordingPassTiming = {
         const pending = currentRecordingPassTiming(clipId)?.pendingSeam;
         return pending?.cancelled ? pending.takeId : undefined;
     },
+    unsoundedTakeId: (clipId: string): string | undefined => {
+        const timing = currentRecordingPassTiming(clipId);
+        return timing?.ending?.takeId ?? (timing?.pendingSeam?.cancelled ? timing.pendingSeam.takeId : undefined);
+    },
     nextStartBeat: (clipId: string): number | undefined =>
         currentRecordingPassTiming(clipId)?.nextPassStartBeat ?? undefined,
     relocateEntry: relocateRecordingPassEntry,

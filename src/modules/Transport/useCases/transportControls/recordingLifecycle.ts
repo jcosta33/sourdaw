@@ -3,7 +3,10 @@ import { countSettledOverdubPasses, isOverdubLanding, waitForOverdubLanding } fr
 import { recordingStartStore } from '../../stores/recordingStartStore';
 
 import type { createNativeRecordingCaptureClock } from '#/modules/AudioEngine/useCases';
+import type { TempoChange } from '../../models/TempoMap';
 import type { NativeCaptureSnapshot, NativeCaptureBoundary } from './nativeRecordingCaptureHistory';
+
+export type CaptureTempoSnapshot = { changes: readonly TempoChange[]; defaultTempo: number };
 
 type NativeCaptureReader = () => ReturnType<ReturnType<typeof createNativeRecordingCaptureClock>['read']>;
 
@@ -15,7 +18,8 @@ type CaptureClockObserver = (
     songSeconds?: number,
     nativeOutput?: boolean,
     nativeBoundary?: NativeCaptureBoundary,
-    nativeSnapshot?: NativeCaptureSnapshot
+    nativeSnapshot?: NativeCaptureSnapshot,
+    tempoSnapshot?: CaptureTempoSnapshot
 ) => void;
 
 type RecordingLifecycle = {
@@ -302,7 +306,8 @@ export const recordingLifecycle: RecordingLifecycle = {
         songSeconds,
         nativeOutput,
         nativeBoundary,
-        nativeSnapshot
+        nativeSnapshot,
+        tempoSnapshot
     ) => {
         for (const observe of recordingClocks) {
             observe(
@@ -313,7 +318,8 @@ export const recordingLifecycle: RecordingLifecycle = {
                 songSeconds,
                 nativeOutput,
                 nativeBoundary,
-                nativeSnapshot
+                nativeSnapshot,
+                tempoSnapshot
             );
         }
     },
