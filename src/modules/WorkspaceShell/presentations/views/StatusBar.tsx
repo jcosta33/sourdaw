@@ -29,9 +29,8 @@ export const StatusBar = (): ReactElement => {
         // that changes at human pace and carries meaning: the clip-selection label.
         <footer
             aria-label="Application status"
-            // Takes focus from the Audio status card after a mouse user's close; Tab then starts at its first key.
-            tabIndex={-1}
-            className="@container min-h-5 shrink-0 text-[11px] leading-5 tabular-nums text-text-tertiary outline-none"
+            // The Audio status card makes it focusable only while it hands it the focus.
+            className="@container min-h-5 shrink-0 text-[11px] leading-5 tabular-nums text-text-tertiary focus:outline-none"
         >
             {/* As the footer narrows, latency leaves first, then the sample rate, both of which the card
                 holds. What still does not fit goes onto further lines of the same height, never cut off. */}

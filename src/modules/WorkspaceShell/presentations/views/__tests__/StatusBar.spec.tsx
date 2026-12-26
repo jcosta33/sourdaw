@@ -114,6 +114,15 @@ const waitForFocusToLand = (): Promise<void> => waitFor(() => expect(document.bo
 
 const audioCard = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'Audio status' });
 
+/** A native button turns a key it was not stopped from taking into a click; jsdom does not. */
+const typeOnFocused = (key: string): void => {
+    const target = document.activeElement ?? document.body;
+    const unclaimed = fireEvent.keyDown(target, { key });
+    if (unclaimed && target instanceof HTMLButtonElement) {
+        fireEvent.click(target, { detail: 0 });
+    }
+};
+
 const WithGlobalShortcuts = (): React.ReactElement => {
     useGlobalKeyboardShortcuts();
     return <StatusBar />;
@@ -567,9 +576,133 @@ describe('StatusBar', () => {
             await waitForFocusToLand();
 
             pressByKeyboard(audioKey());
+            // The key has the focus before the card decides where it goes, so wait for that decision.
+            const focusDecided = vi.fn();
+            screen
+                .getByRole('dialog', { name: 'Audio status' })
+                .addEventListener('focusScope.autoFocusOnUnmount', focusDecided);
+            pressByKeyboard(audioKey());
+
+            await waitFor(() => expect(focusDecided).toHaveBeenCalled());
+            expect(audioCard()).not.toBeInTheDocument();
+            expect(audioKey()).toHaveFocus();
+        });
+
+        it('gives Escape back to the key when a keyboard opening follows a mouse toggle', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            pressByPointer(undoToggle());
+            await waitForFocusToLand();
+
+            pressByKeyboard(audioKey());
             fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
 
             await waitFor(() => expect(audioKey()).toHaveFocus());
+            expect(audioCard()).not.toBeInTheDocument();
+        });
+
+        it('hands focus back to the audio key when a card opened by mouse is then used from the keyboard', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            const card = screen.getByRole('dialog', { name: 'Audio status' });
+
+            fireEvent.keyDown(card, { key: 'Tab' });
+            fireEvent.keyDown(card, { key: 'Escape' });
+
+            await waitFor(() => expect(audioKey()).toHaveFocus());
+            expect(audioCard()).not.toBeInTheDocument();
+        });
+
+        it('moves focus to the status bar when a card opened by keyboard is then pressed by pointer', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByKeyboard(audioKey());
+            const card = screen.getByRole('dialog', { name: 'Audio status' });
+
+            fireEvent.pointerDown(card);
+            fireEvent.keyDown(card, { key: 'Escape' });
+
+            await waitFor(() => expect(statusFooter()).toHaveFocus());
+            expect(audioCard()).not.toBeInTheDocument();
+        });
+
+        it('keeps what the opening said for a click with no pointer and no key behind it', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+
+            // Assistive technology clicks without pressing either.
+            fireEvent.click(undoToggle(), { detail: 0 });
+
+            await waitFor(() => expect(statusFooter()).toHaveFocus());
+            expect(audioCard()).not.toBeInTheDocument();
+        });
+
+        it('focuses the card itself on a mouse opening, ahead of the history key', () => {
+            renderWithTooltip(<StatusBar />);
+
+            pressByPointer(audioKey());
+
+            const card = screen.getByRole('dialog', { name: 'Audio status' });
+            expect(card).toHaveFocus();
+            expect(card.querySelector('button, a[href], [tabindex]')).toBe(undoToggle());
+        });
+
+        it('focuses the history key on a keyboard opening', () => {
+            renderWithTooltip(<StatusBar />);
+
+            pressByKeyboard(audioKey());
+
+            expect(undoToggle()).toHaveFocus();
+        });
+
+        it('takes no action on the first Space after a mouse opening', () => {
+            // Shortcuts reach the app only with a loaded project and a registered handler.
+            projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+            registerHandlerMap({
+                togglePlayback: { undoable: false, execute: () => {}, describe: () => ({ label: 'togglePlayback' }) },
+            });
+            try {
+                renderWithTooltip(<WithGlobalShortcuts />);
+                pressByPointer(audioKey());
+
+                typeOnFocused(' ');
+
+                expect(toggleUndoHistoryMock).not.toHaveBeenCalled();
+                expect(audioCard()).toBeInTheDocument();
+            } finally {
+                clearHandlerRegistry();
+                projectStore.set(structuredClone(defaultProjectStoreState));
+            }
+        });
+
+        it('keeps the status bar out of the focus order until it is handed the focus', () => {
+            renderWithTooltip(<StatusBar />);
+
+            // A click on its empty space focuses a footer only if the footer can take focus.
+            act(() => statusFooter().focus());
+
+            expect(statusFooter()).not.toHaveFocus();
+        });
+
+        it('takes the status bar out of the focus order again once focus has left it', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
+            await waitFor(() => expect(statusFooter()).toHaveFocus());
+
+            act(() => collaborationKey().focus());
+            act(() => statusFooter().focus());
+
+            expect(collaborationKey()).toHaveFocus();
+        });
+
+        it('starts nothing on Enter after a mouse close', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
+            await waitForFocusToLand();
+
+            typeOnFocused('Enter');
+
             expect(audioCard()).not.toBeInTheDocument();
         });
 
