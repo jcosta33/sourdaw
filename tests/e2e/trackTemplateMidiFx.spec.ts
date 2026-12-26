@@ -31,15 +31,27 @@ test('track templates restore the MIDI effects added in the inspector', async ({
     await expect
         .poll(() => page.evaluate(() => localStorage.getItem('sourdaw:track-templates')))
         .toContain('MIDI FX Template');
+    await mode.selectOption('2');
+    await expect(mode).toHaveValue('2');
     const initialCount = await rows.count();
-    await page.getByTestId('add-track-button').getByRole('button').click();
+    expect(initialCount).toBeGreaterThan(0);
+    const matchingRows = rows.filter({ hasText: 'MIDI FX Template' });
+    await expect(matchingRows).toHaveCount(1);
+    const addTrack = page.getByTestId('add-track-button').getByRole('button');
+    await addTrack.focus();
+    await addTrack.press('Enter');
     await page.getByRole('menuitem', { name: 'MIDI FX Template', exact: true }).click();
     await expect(rows).toHaveCount(initialCount + 1);
-    const matchingRows = rows.filter({ hasText: 'MIDI FX Template' });
     await expect(matchingRows).toHaveCount(2);
-    await matchingRows.last().click();
+    await matchingRows.last().locator('[data-track-name]').click();
+    await expect(matchingRows.last()).toHaveAttribute('aria-selected', 'true');
+    await expect(matchingRows.first()).toHaveAttribute('aria-selected', 'false');
     await expect(inspector.getByLabel('Arpeggiator 1 rate')).toBeVisible();
     await expect(inspector.getByLabel('Velocity 2 scale')).toBeVisible();
     await expect(inspector.getByLabel('Probability 3 chance')).toBeVisible();
     await expect(mode).toHaveValue('1');
+    await matchingRows.first().locator('[data-track-name]').click();
+    await expect(matchingRows.first()).toHaveAttribute('aria-selected', 'true');
+    await expect(matchingRows.last()).toHaveAttribute('aria-selected', 'false');
+    await expect(mode).toHaveValue('2');
 });
