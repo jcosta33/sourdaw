@@ -6,8 +6,7 @@ import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { captureWrittenPortableBundle } from '../../../__tests__/portableBundleTestHelper';
-import { writePortableProjectBundle } from '../../../repositories/project/portableProjectBundleWriter';
+import { capturePortableProjectBundle } from '../../../__tests__/portableBundleTestHelper';
 import { pickFiles } from '../../../useCases/fileDialog';
 import { applyImportedProjectData } from '../../../useCases/projectPersistence/fileIO/applyImportedProjectData';
 import { newProject } from '../../../useCases/projectPersistence/newProject';
@@ -603,54 +602,50 @@ describe('RecentProjectsMenu', () => {
             vi.mocked(saveProject).mockResolvedValue(true);
             vi.mocked(applyImportedProjectData).mockResolvedValue(false);
             const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-            const bundle = await captureWrittenPortableBundle((sink, checkContinue) =>
-                writePortableProjectBundle({
-                    projectId,
-                    snapshot: {
-                        version: 2,
-                        meta: {
-                            projectId,
-                            name: 'Imported',
-                            createdAt: 1,
-                            updatedAt: 1,
-                            keyRoot: 0,
-                            scaleName: 'major',
-                            tuning: { name: '12-TET', frequencies: [] },
-                        },
-                        transport: {
-                            tempo: 120,
-                            timeSignatureNumerator: 4,
-                            timeSignatureDenominator: 4,
-                            loopStart: 0,
-                            loopEnd: 16,
-                            isLooping: false,
-                            metronomeEnabled: false,
-                            metronomeVolume: 0.5,
-                            punchInEnabled: false,
-                            punchInBeat: 0,
-                            punchOutBeat: 0,
-                            countInEnabled: false,
-                            countInBars: 1,
-                            preRollEnabled: false,
-                            preRollBars: 1,
-                            masterGain: 1,
-                        },
-                        arrangement: { tracks: [] },
-                        automation: { lanes: [] },
-                        mixer: { master: { gain: 1, pan: 0 }, buses: [] },
-                        midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
-                        markers: [],
-                        history: { checkpoints: [] },
+            const bundle = await capturePortableProjectBundle({
+                projectId,
+                snapshot: {
+                    version: 2,
+                    meta: {
+                        projectId,
+                        name: 'Imported',
+                        createdAt: 1,
+                        updatedAt: 1,
+                        keyRoot: 0,
+                        scaleName: 'major',
+                        tuning: { name: '12-TET', frequencies: [] },
                     },
-                    audioBuffers: {},
-                    missingBufferIds: [],
-                    originalMedia: new Map(),
-                    unavailableOriginals: [],
-                    rootDocumentBytes: null,
-                    sink,
-                    checkContinue,
-                }).then(() => undefined)
-            );
+                    transport: {
+                        tempo: 120,
+                        timeSignatureNumerator: 4,
+                        timeSignatureDenominator: 4,
+                        loopStart: 0,
+                        loopEnd: 16,
+                        isLooping: false,
+                        metronomeEnabled: false,
+                        metronomeVolume: 0.5,
+                        punchInEnabled: false,
+                        punchInBeat: 0,
+                        punchOutBeat: 0,
+                        countInEnabled: false,
+                        countInBars: 1,
+                        preRollEnabled: false,
+                        preRollBars: 1,
+                        masterGain: 1,
+                    },
+                    arrangement: { tracks: [] },
+                    automation: { lanes: [] },
+                    mixer: { master: { gain: 1, pan: 0 }, buses: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                    markers: [],
+                    history: { checkpoints: [] },
+                },
+                audioBuffers: {},
+                missingBufferIds: [],
+                originalMedia: new Map(),
+                unavailableOriginals: [],
+                rootDocumentBytes: null,
+            });
             const read = Promise.withResolvers<ArrayBuffer>();
             const file = new File([bundle.bytes], 'song.sourdaw');
             const held: { bytes?: Uint8Array<ArrayBuffer> } = {};
