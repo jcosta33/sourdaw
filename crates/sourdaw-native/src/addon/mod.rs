@@ -2016,6 +2016,111 @@ mod project_take_wire_tests {
     use super::ProjectTakeWireRequest;
     use serde_json::json;
 
+    #[tokio::test]
+    async fn grouped_addon_command_validates_and_returns_ordered_pcm_bytes() {
+        use std::future::{poll_fn, Future};
+        use std::sync::{Arc, RwLock};
+        use std::task::Poll;
+
+        struct Fixture {
+            native: super::SourdawNative,
+            driver: daw_engine::CaptureLifecycleDriver,
+        }
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let engine = self
+                    .native
+                    .singletons
+                    .app_state
+                    .engine
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take();
+                drop(engine);
+            }
+        }
+
+        let (engine, driver) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let epoch = engine.instance_id();
+        let singletons = Arc::new(crate::NativeSingletons {
+            app_state: Default::default(),
+            collab: Default::default(),
+            link: Default::default(),
+            midi: Default::default(),
+            push: Default::default(),
+            dictation: Default::default(),
+            crumbs: Default::default(),
+            provider_gateway: Default::default(),
+            events: Arc::new(crate::events::NoopEventSink),
+        });
+        *singletons.app_state.engine.lock().unwrap() = Some(engine);
+        let mut fixture = Fixture {
+            native: super::SourdawNative {
+                singletons,
+                export_files: Err("not used by this test".into()),
+                windows: RwLock::new(Arc::new(crate::host::plugin_window::NoWindowHost)),
+            },
+            driver,
+        };
+        let opens = fixture.driver.fixture_open_count();
+        let invalid_requests = [
+            json!({"first_frame":12,"frame_count":2,"routes":[{"track_id":"a","endpoint":"first","selection":{"kind":"mono","channel":"bad"}}]}),
+            json!({"first_frame":12,"frame_count":2,"routes":[{"track_id":"a","endpoint":"first","selection":{"kind":"mono","channel":0,"unexpected":true}}]}),
+        ];
+        for invalid in invalid_requests {
+            let mut future = Box::pin(fixture.native.capture_grouped_project_take(invalid));
+            let result = poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
+            match result {
+                Poll::Ready(Err(error)) => assert_eq!(error.reason, "InvalidRequest"),
+                _ => panic!("malformed request must be refused immediately"),
+            }
+            drop(future);
+            assert_eq!(fixture.driver.fixture_open_count(), opens);
+        }
+
+        let request = json!({"first_frame":12,"frame_count":2,"routes":[
+            {"track_id":"mono","endpoint":"second","selection":{"kind":"mono","channel":1}},
+            {"track_id":"stereo","endpoint":"first","selection":{"kind":"stereo","left":2,"right":0}}
+        ]});
+        let mut future = Box::pin(fixture.native.capture_grouped_project_take(request));
+        assert!(poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx)))
+            .await
+            .is_pending());
+        fixture.driver.service_owner_commands();
+        let second = fixture.driver.project_stream_epoch(0).unwrap();
+        let first = fixture.driver.project_stream_epoch(1).unwrap();
+        fixture
+            .driver
+            .deliver_project_input(0, 200, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], epoch, second)
+            .unwrap();
+        fixture
+            .driver
+            .deliver_project_input(1, 100, &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0], epoch, first)
+            .unwrap();
+        fixture.driver.service_owner_commands();
+        let take = future.await.unwrap();
+        assert_eq!(take.first_frame, 12.0);
+        assert_eq!(
+            take.tracks
+                .iter()
+                .map(|track| track.track_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["mono", "stereo"]
+        );
+        assert_eq!(take.tracks[0].channels.len(), 1);
+        assert_eq!(take.tracks[1].channels.len(), 2);
+
+        let bytes = |values: &[f32]| {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(take.tracks[0].channels[0].as_ref(), bytes(&[2.0, 5.0]));
+        assert_eq!(take.tracks[1].channels[0].as_ref(), bytes(&[9.0, 12.0]));
+        assert_eq!(take.tracks[1].channels[1].as_ref(), bytes(&[7.0, 10.0]));
+    }
+
     #[test]
     fn accepts_host_wav_destination_and_preserves_strict_wire_shape() {
         let base = json!({"first_frame": 0, "frame_count": 2, "endpoints": [{"endpoint": "first", "left": 0, "right": 1}]});
