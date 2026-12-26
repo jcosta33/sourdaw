@@ -33,9 +33,9 @@ import { getToasterPresetKit } from '../getToasterPresetKit';
 import { loadToasterKitPreset } from '../loadToasterKit';
 import { prepareOfflineToaster } from '../prepareOfflineToaster';
 import { projectToasterKitToNativePatch } from '../projectToasterKitToNativePatch';
+import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 import { cancelPendingToasterPadParams } from '../toasterParamBridge/cancelPendingToasterPadParams';
 import { setToasterPadParam } from '../toasterParamBridge/setToasterPadParam';
-import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 import { initToasterSubscribers } from '../toasterSubscriber';
 
 const DEVICE_ID = 'toaster-1';
