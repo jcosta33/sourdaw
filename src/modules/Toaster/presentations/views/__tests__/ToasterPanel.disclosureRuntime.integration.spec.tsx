@@ -25,6 +25,8 @@ import {
     settlePendingProjectWritesAndCaptureRevision,
     setupProjectionBridge,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+import { getScopedGrooveConsumerId } from '#/modules/MIDI/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import {
@@ -38,6 +40,7 @@ import { createDefaultKit } from '../../../models/ToasterKit';
 import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
 import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore } from '../../../stores/toasterStore';
 import { getToasterHandlers } from '../../../useCases/getToasterHandlers';
+import { getToasterPatternGrooveStatus } from '../../../useCases/getToasterPatternGrooveStatus';
 import { initToasterKitPersistence } from '../../../useCases/initToasterKitPersistence';
 import { activeNoteRepeatSessions } from '../../../useCases/noteRepeatState';
 import { stopSequencer } from '../../../useCases/stopSequencer';
@@ -634,6 +637,82 @@ describe('Toaster sections keep the real performance connected', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
         expect(selectedState().isPlaying).toBe(false);
         expect(screen.getByText(/Play sounds the pattern live only/)).toBeInTheDocument();
+    });
+    it('stops a playing pattern when the selected pattern groove becomes unavailable', () => {
+        const previousGroove = grooveTemplateStore.value;
+        const kit = createDefaultKit();
+        const pattern = kit.patterns[0];
+        if (!pattern) {
+            throw new Error('Expected a default pattern');
+        }
+        const kick = pattern.tracks.find((track) => track.padIndex === 0);
+        if (!kick) {
+            throw new Error('Expected a Kick track');
+        }
+        kick.steps[0]!.active = true;
+        kit.patterns.push({ ...structuredClone(pattern), id: 'B1' });
+        grooveTemplateStore.set({
+            templates: [
+                ...structuredClone(defaultGrooveTemplateState.templates),
+                {
+                    id: 'eighth-groove',
+                    name: 'Eighth groove',
+                    schemaVersion: 1,
+                    subdivision: '1/8',
+                    slots: [{ index: 0, timingOffset: 0.1, dynamicsOffset: 0 }],
+                    provenance: { type: 'user', sourceId: 'test' },
+                },
+            ],
+            assignments: [
+                {
+                    consumerType: 'toaster-pattern',
+                    consumerId: getScopedGrooveConsumerId({ ownerId: DEVICE_ID, localId: 'B1' }),
+                    templateId: 'eighth-groove',
+                    amount: 1,
+                },
+            ],
+        });
+        toasterStore.set({ ...toasterStore.value, [DEVICE_ID]: { ...selectedState(), kit } });
+        vi.useFakeTimers();
+        const startTime = Date.now();
+        engine.getAudioTime.mockImplementation(() => (Date.now() - startTime) / 1000);
+        try {
+            render(<ToasterPanel deviceId={DEVICE_ID} />);
+            expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'To timeline' })).toBeEnabled();
+            fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+            expect(current.scheduleHit).toHaveBeenCalledWith(expect.objectContaining({ pad: 0 }));
+            vi.clearAllMocks();
+
+            act(() => {
+                const state = selectedState();
+                toasterStore.set({
+                    ...toasterStore.value,
+                    [DEVICE_ID]: { ...state, kit: { ...state.kit, activePatternId: 'B1' } },
+                });
+            });
+            expect(
+                getToasterPatternGrooveStatus({
+                    deviceId: DEVICE_ID,
+                    patternId: 'B1',
+                    stepsPerBar: pattern.stepsPerBar,
+                    grooveState: grooveTemplateStore.value ?? undefined,
+                }).status
+            ).toBe('unsupported');
+            expect(screen.getByRole('button', { name: 'To timeline' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+            fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+            expect(current.allNotesOff).toHaveBeenCalledTimes(1);
+            expect(selectedState().isPlaying).toBe(false);
+            expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+            expect(other.allNotesOff).not.toHaveBeenCalled();
+            advancePlayback();
+            expect(current.scheduleHit).not.toHaveBeenCalled();
+            expect(current.allNotesOff).toHaveBeenCalledTimes(1);
+            expect(other.allNotesOff).not.toHaveBeenCalled();
+        } finally {
+            act(() => grooveTemplateStore.set(previousGroove));
+        }
     });
     it('keeps the pad grid connected to the addressed engine', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
