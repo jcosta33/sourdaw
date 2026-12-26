@@ -57,7 +57,12 @@ function collectExplicitTargets(prompt: string, context: ProjectContext): Creati
             });
         }
     }
+    const sectionNames = new Set((context.sections ?? []).map((section) => normalizePromptText(section.name)));
     for (const { clip, trackId } of collectClips(context)) {
+        const normalizedClipName = normalizePromptText(clip.name);
+        if (sectionNames.has(normalizedClipName)) {
+            continue;
+        }
         if (mentionsName(normalizedPrompt, clip.name)) {
             targets.push({
                 candidateId: `target-${String(targets.length + 1)}`,
@@ -166,30 +171,12 @@ function collectRequestTargets(
     return collectAgentDecidedTargets(context, protectedIds);
 }
 
-function collectConstraints(context: ProjectContext): CreativeConstraintCandidate[] {
-    const constraints: CreativeConstraintCandidate[] = PUBLISHED_EDIT_DIMENSIONS.map((dimension, index) => ({
+function collectConstraints(): CreativeConstraintCandidate[] {
+    return PUBLISHED_EDIT_DIMENSIONS.map((dimension, index) => ({
         candidateId: `constraint-${String(index + 1)}`,
         kind: 'exclude-dimension' as const,
         dimension,
     }));
-    const objectsById = new Map<string, string>([
-        ...context.tracks.map((track): [string, string] => [track.id, track.name]),
-        ...collectClips(context).map(({ clip }): [string, string] => [clip.id, clip.name]),
-    ]);
-    for (const lock of context.productionBrief?.locks ?? []) {
-        const objectId = lock.scope.kind === 'track' ? lock.scope.trackId : null;
-        const lockedObjectId = lock.scope.kind === 'object' ? lock.scope.objectId : objectId;
-        if (lockedObjectId === null) {
-            continue;
-        }
-        constraints.push({
-            candidateId: `constraint-${String(constraints.length + 1)}`,
-            kind: 'protect-object',
-            objectId: lockedObjectId,
-            label: objectsById.get(lockedObjectId) ?? lockedObjectId,
-        });
-    }
-    return constraints;
 }
 
 function withoutProtectedTargets(
@@ -203,7 +190,10 @@ function withoutProtectedTargets(
     );
 }
 
-function collectCreationSlots(targets: readonly CreativeTargetCandidate[]): CreativeCreationSlot[] {
+function collectCreationSlots(
+    targets: readonly CreativeTargetCandidate[],
+    context: ProjectContext
+): CreativeCreationSlot[] {
     const trackCreationSlotId = 'slot-1';
     const slots: CreativeCreationSlot[] = [
         {
@@ -213,20 +203,26 @@ function collectCreationSlots(targets: readonly CreativeTargetCandidate[]): Crea
             budget: TRACK_CREATION_BUDGET,
         },
     ];
+    const trackKindById = new Map(context.tracks.map((track) => [track.id, track.kind]));
     const nextId = () => `slot-${String(slots.length + 1)}`;
-    for (const trackCandidate of targets.filter((target) => target.objectType === 'track')) {
-        slots.push({
-            candidateId: nextId(),
-            objectType: 'clip',
-            parentCandidateId: trackCandidate.candidateId,
-            budget: CLIP_CREATION_BUDGET,
-        });
-        slots.push({
-            candidateId: nextId(),
-            objectType: 'notes',
-            parentCandidateId: trackCandidate.candidateId,
-            budget: NOTE_CREATION_BUDGET,
-        });
+    for (const trackCandidate of targets.filter(
+        (target) => target.objectType === 'track' && target.provenance !== 'agent-decided'
+    )) {
+        const isMidiTrack = trackCandidate.objectIds.some((id) => trackKindById.get(id) === 'midi');
+        if (isMidiTrack) {
+            slots.push({
+                candidateId: nextId(),
+                objectType: 'clip',
+                parentCandidateId: trackCandidate.candidateId,
+                budget: CLIP_CREATION_BUDGET,
+            });
+            slots.push({
+                candidateId: nextId(),
+                objectType: 'notes',
+                parentCandidateId: trackCandidate.candidateId,
+                budget: NOTE_CREATION_BUDGET,
+            });
+        }
         slots.push({
             candidateId: nextId(),
             objectType: 'device',
@@ -277,14 +273,12 @@ export function prepareCreativeInterpretationCatalog(input: {
         candidateId: `dimension-${dimension}`,
         dimension,
     }));
-    const constraints = collectConstraints(context);
-    const protectedIds = new Set(
-        constraints.flatMap((constraint) => (constraint.kind === 'protect-object' ? [constraint.objectId] : []))
-    );
+    const constraints = collectConstraints();
+    const protectedIds = readBriefProtectedTrackIds(context);
 
     const candidates = collectRequestTargets(trimmedPrompt, context, protectedIds);
     const targets = withoutProtectedTargets(candidates, protectedIds, context);
-    const creationSlots = collectCreationSlots(targets);
+    const creationSlots = collectCreationSlots(targets, context);
     const modes: CreativeRequestMode[] = targets.length > 0 ? ['edit', 'create', 'read-only'] : ['create', 'read-only'];
     if (input.offersBrief === true) {
         modes.push('brief');

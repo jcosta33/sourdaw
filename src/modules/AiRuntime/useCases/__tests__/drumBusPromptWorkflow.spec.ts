@@ -3529,7 +3529,7 @@ describe('drum bus prompt workflow', () => {
         expect(parallel).toMatchObject({
             kind: 'bus',
             outputId: 'master',
-            gain: 1,
+            gain: 0.8,
             devices: [{ type: 'builtin-compressor' }],
             sends: [],
         });
@@ -4141,13 +4141,16 @@ describe('drum bus prompt workflow', () => {
     it('rejects provider enlargement that would route the protected Parallel Compression track', async () => {
         runtimeMocks.generateWebLlmCompletion.mockImplementation(
             createTurnTrackedWebLlmResponder(() =>
-                asCommandBatchProposal([
-                    ...providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
-                    {
-                        name: 'setTrackOutput',
-                        arguments: { trackId: 'track-parallel', outputId: '$drum-bus' },
-                    },
-                ])
+                asCommandBatchProposal(
+                    [
+                        ...providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
+                        {
+                            name: 'setTrackOutput',
+                            arguments: { trackId: 'track-parallel', outputId: '$drum-bus' },
+                        },
+                    ],
+                    ['track-parallel']
+                )
             )
         );
         const before = structuredClone(trackStore.value?.tracks);

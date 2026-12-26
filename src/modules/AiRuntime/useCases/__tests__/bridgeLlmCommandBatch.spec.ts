@@ -45,7 +45,23 @@ function createContext(overrides: Partial<ProjectContext> = {}): ProjectContext 
         metronomeEnabled: false,
         metronomeVolume: 0.5,
         masterGain: 0.8,
-        availableDeviceTypes: [{ id: 'builtin-compressor', name: 'Compressor' }],
+        availableDeviceTypes: [
+            {
+                id: 'builtin-compressor',
+                name: 'Compressor',
+                parameters: [
+                    {
+                        id: 'comp-threshold',
+                        name: 'Threshold',
+                        type: 'float',
+                        value: -12,
+                        minValue: -60,
+                        maxValue: 0,
+                        unit: 'dB',
+                    },
+                ],
+            },
+        ],
         tracks: [
             createTrack({
                 id: 'track-drums',
@@ -115,7 +131,10 @@ describe('bridgeLlmCommandBatch', () => {
                 context: createContext(),
                 calls: [
                     { name: 'createBus', arguments: { name: 'Parallel Bus', binding: 'par-bus' } },
-                    { name: 'addDevice', arguments: { trackId: '$par-bus', deviceType: 'builtin-compressor', binding: 'par-comp' } },
+                    {
+                        name: 'addDevice',
+                        arguments: { trackId: '$par-bus', deviceType: 'builtin-compressor', binding: 'par-comp' },
+                    },
                     { name: 'addSend', arguments: { trackId: 'track-drums', busId: '$par-bus', level: 0.5 } },
                 ],
             });
@@ -123,6 +142,11 @@ describe('bridgeLlmCommandBatch', () => {
             expect(result.rejections).toEqual([]);
             expect(result.actions).toHaveLength(3);
             expect(result.batchLocalActionIdentities).toHaveLength(2);
+            expect(result.actionCommandGraph?.dependenciesByActionIndex).toEqual([[], [0], [0]]);
+            expect(result.actionCommandGraph?.batchLocalBindings).toMatchObject([
+                { bindingId: '$par-bus', producerActionIndex: 0 },
+                { bindingId: '$par-comp', producerActionIndex: 1 },
+            ]);
         });
 
         it('rejects duplicate $binding names', () => {
@@ -260,7 +284,7 @@ describe('bridgeLlmCommandBatch', () => {
                 })),
             });
             expect(overCreations.actions).toEqual([]);
-            expect(overCreations.rejections[0]?.reason).toMatch(/maximum/iu);
+            expect(overCreations.rejections[0]?.reason).toMatch(/more than 12 project objects/iu);
 
             const authority: CreativeRequestAuthority = {
                 schemaVersion: 1,

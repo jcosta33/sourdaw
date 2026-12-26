@@ -4,9 +4,7 @@ import { type ThreadContext } from '../models/ThreadContext';
 import { proposalControlProtection } from '../services/proposalControlProtection';
 
 type ProposalRefinementAdmission =
-    | { status: 'none' }
-    | { status: 'refines'; confirmationId: string }
-    | { status: 'refused'; reason: string };
+    { status: 'none' } | { status: 'refines'; confirmationId: string } | { status: 'refused'; reason: string };
 
 const NO_PENDING_PROPOSAL_REASON =
     'refines names a pending proposal, but this request has no pending proposal in thread_context to refine; propose without refines.';

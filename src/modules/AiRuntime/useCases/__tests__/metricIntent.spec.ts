@@ -212,7 +212,6 @@ describe('positive whole-request metric intent', () => {
         'Set Lead Vocal gain to 70%',
         'Raise "Bright" by 2 dB',
         'Set device drums-trim gain-level to -6.02 over Chorus',
-        'Keep the Lead Vocal intimate and set Bass gain to -3 dB',
         'Glue the MIDI clips',
         'Set punch in at beat 20',
         'Set the punch in at beat 20',

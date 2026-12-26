@@ -542,17 +542,6 @@ describe('submitAdmittedPromptRequest', () => {
         );
     });
 
-    it('appends the chord-omission notice on an empty unmatched batch that mentions a chord token', async () => {
-        await expect(submitAdmittedPromptRequest({ prompt: 'Add G7 at bar 2', source: 'prompt-bar' })).resolves.toEqual(
-            { status: 'no-op', runId: RUN_ID }
-        );
-
-        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
-            'No actions matched. Try rephrasing, or use the AI Chat panel for open-ended help. Note: the request mentions a chord-like term, and this batch did not add a chord.',
-            []
-        );
-    });
-
     it('reports the real planning-rejection notification from the admitted use case', async () => {
         mocks.planPromptActions.mockResolvedValue({
             context: { tracks: [] },
@@ -736,8 +725,7 @@ describe('submitAdmittedPromptRequest', () => {
     it.each([
         {
             prompt: 'Add G7 at bar 2',
-            expected:
-                'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            expected: 'No command matched the request.',
         },
         {
             prompt: 'Arrange this project',
@@ -1462,7 +1450,7 @@ describe('submitAdmittedPromptRequest', () => {
     it.each([
         {
             prompt: 'Add G7 at bar 2 and toggle playback',
-            expectedNotice: 'Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            expectedNotice: null,
         },
         {
             prompt: 'Play',

@@ -37,6 +37,7 @@ import { validateActions } from './validateActions';
 import { withProtectedTargets } from './withProtectedTargets';
 import { composeVerifiedProviderProposalScope } from './workflowScopes/composeVerifiedProviderProposalScope';
 import { getApplicationProtectedObjects } from './workflowScopes/getApplicationProtectedObjects';
+import { getSidechainRoutingPromptScope } from './workflowScopes/getSidechainRoutingPromptScope';
 
 const { boundedProviderFragment } = promptPlanningResults;
 
@@ -127,7 +128,8 @@ function readStructuredInputProtections(input: GroundCompiledCommandBatchInput):
     if (input.refinementProtections !== undefined) {
         groups.push(input.refinementProtections);
     }
-    const proposalProtectedIds = input.providerProposal?.scope.protectedTargetIds ?? [];
+    const proposalProtectedIds =
+        input.compilerEvidence !== undefined ? [] : (input.providerProposal?.scope.protectedTargetIds ?? []);
     if (proposalProtectedIds.length > 0) {
         groups.push({
             protectedUnchanged: resolveProtectedObjectNames(proposalProtectedIds, input.context),
@@ -135,6 +137,25 @@ function readStructuredInputProtections(input: GroundCompiledCommandBatchInput):
         });
     }
     return unionProposalProtectionFacts(...groups);
+}
+
+function resolveEffectiveWorkflowCapabilityId(
+    input: GroundCompiledCommandBatchInput
+): WorkflowCapabilityId | undefined {
+    if (input.workflowCapabilityId !== undefined) {
+        return input.workflowCapabilityId;
+    }
+    if (
+        input.compilerEvidence === undefined &&
+        input.toolCalls.length > 0 &&
+        input.toolCalls.every(
+            (call) => call.name === 'addSidechainRoute' && typeof call.arguments.targetDeviceId === 'string'
+        ) &&
+        getSidechainRoutingPromptScope(input.context).status === 'request'
+    ) {
+        return 'sidechain-routing';
+    }
+    return undefined;
 }
 
 function bridgeCompiledCalls(
@@ -152,7 +173,7 @@ function bridgeCompiledCalls(
         compilerEvidence: input.compilerEvidence,
         transformProof,
         projectRevision: input.projectRevision,
-        workflowCapabilityId: input.workflowCapabilityId,
+        workflowCapabilityId: resolveEffectiveWorkflowCapabilityId(input),
         creativeAuthority: input.creativeAuthority,
         midiNoteEditClipId: midiNoteEdit?.clipId,
         protectionFacts: inputProtectionFacts,

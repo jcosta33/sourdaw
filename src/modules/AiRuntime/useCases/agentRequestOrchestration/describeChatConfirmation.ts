@@ -15,10 +15,7 @@ export function describeChatConfirmation(input: {
         prompt,
         workflowCapabilityId: result.workflowCapabilityId,
         perceptualConstraints: result.protectionFacts?.perceptualConstraints,
-        inheritedProtectedUnchanged: [
-            refinedCardProtections,
-            result.protectionFacts?.protectedUnchanged ?? [],
-        ].flat(),
+        inheritedProtectedUnchanged: [refinedCardProtections, result.protectionFacts?.protectedUnchanged ?? []].flat(),
         keptDirectionActionIndexes: [],
     });
 }

@@ -1,5 +1,6 @@
 import { type BriefReadingOffer } from '../../models/BriefReading';
 import { type IntentResult } from '../../models/IntentResult';
+import { type ProjectContext } from '../../models/ProjectContext';
 import { type RetainedCompilation } from '../../models/RetainedCompilation';
 import { type admitBriefProposal } from '../admitBriefProposal';
 import { type readBriefMixIntent } from '../readBriefMixIntent';
@@ -28,10 +29,33 @@ type BriefResultInput = {
     plan: BriefPlan;
 };
 
-function attachBriefPerceptualConstraints(result: IntentResult, plan: BriefPlan): void {
+function resolveProtectedTrackObjects(
+    ids: readonly string[],
+    context: ProjectContext
+): Array<{ id: string; name: string }> {
+    const names = new Map<string, string>();
+    for (const track of context.tracks) {
+        names.set(track.id, track.name);
+        for (const clip of track.clips) {
+            names.set(clip.id, clip.name);
+        }
+    }
+    return ids.map((id) => ({ id, name: names.get(id) ?? id }));
+}
+
+function attachBriefPerceptualConstraints(result: IntentResult, plan: BriefPlan, context: ProjectContext): void {
     const reading = plan.brief.constraintReading;
-    if (reading !== undefined && (reading.constraints.length > 0 || reading.unsupported.length > 0)) {
-        result.protectionFacts = { protectedUnchanged: [], protectedControls: [], perceptualConstraints: reading };
+    const hasReading = reading !== undefined && (reading.constraints.length > 0 || reading.unsupported.length > 0);
+    const protectedUnchanged = resolveProtectedTrackObjects(
+        plan.providerProposal?.scope.protectedTargetIds ?? [],
+        context
+    );
+    if (hasReading || protectedUnchanged.length > 0) {
+        result.protectionFacts = {
+            protectedUnchanged,
+            protectedControls: [],
+            ...(hasReading ? { perceptualConstraints: reading } : {}),
+        };
     }
 }
 
@@ -72,7 +96,7 @@ function createBriefReadingsResult(input: BriefResultInput): IntentResult {
     if (providerProposal !== null) {
         result.providerProposal = providerProposal;
     }
-    attachBriefPerceptualConstraints(result, plan);
+    attachBriefPerceptualConstraints(result, plan, context);
     result.plannedRunLines = describeBriefReadings(plan.readings, unmatchedQualities);
     result.briefReadings = briefReadings;
     return result;
@@ -87,6 +111,7 @@ async function createBriefVibeResult(input: BriefResultInput): Promise<IntentRes
         context,
         brief: plan.brief.brief,
         mixIntent: plan.mixIntent,
+        protectedTrackIds: plan.providerProposal?.scope.protectedTargetIds,
         runId: streamIdentity?.runId,
         sourceRevision: projectRevision,
         signal,
@@ -107,7 +132,7 @@ async function createBriefVibeResult(input: BriefResultInput): Promise<IntentRes
     if (plan.providerProposal !== null) {
         result.providerProposal = plan.providerProposal;
     }
-    attachBriefPerceptualConstraints(result, plan);
+    attachBriefPerceptualConstraints(result, plan, context);
     return { ...result, ...vibeRun };
 }
 

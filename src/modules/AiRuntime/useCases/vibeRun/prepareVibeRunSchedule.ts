@@ -24,6 +24,7 @@ export type PrepareVibeRunInput = {
     mixIntent: CatalogBriefMixIntent;
     runId: string;
     priorReceipts: readonly ApplicationToolReceipt[];
+    protectedTrackIds?: readonly string[];
 };
 
 /** The preparation stage's input: the caller's request with the constraint reading it was bound to. */
@@ -79,7 +80,7 @@ export function prepareVibeRunSchedule(input: PrepareVibeRunStageInput): Prepare
     const candidate = readVibeRunCandidates(
         { context: input.context, brief: input.brief, descriptors: input.mixIntent.requestedDescriptors },
         catalog,
-        []
+        input.protectedTrackIds ?? []
     );
     if (candidate.plan.batches.length === 0) {
         return { status: 'none' };

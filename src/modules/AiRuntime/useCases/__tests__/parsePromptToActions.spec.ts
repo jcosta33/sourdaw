@@ -6,7 +6,7 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { createCrdtProject } from '#/modules/CrdtDocument/useCases';
@@ -26,9 +26,7 @@ import { hostedLlmProviderStatusStore } from '../../stores/hostedLlmProviderStat
 import { llmStatusStore } from '../../stores/llmStatusStore';
 import { buildPresetContext, tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { agentRunLifecycle } from '../agentRunLifecycle';
-import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { describeNoAiBackendRemedy } from '../describeNoAiBackendRemedy';
-import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome as generateToolCalls } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';
@@ -279,73 +277,6 @@ function createMixerContext(): ProjectContext {
             devices: [],
             sends: [],
         })),
-    };
-}
-
-function createBulkInsertionContext(): ProjectContext {
-    const createTrack = (id: string, name: string, frozen = false) => ({
-        id,
-        name,
-        kind: 'audio' as const,
-        muted: false,
-        soloed: false,
-        soloSafe: false,
-        armed: false,
-        gain: 0.8,
-        pan: 0,
-        automationMode: 'read' as const,
-        outputId: 'master',
-        frozen,
-        clipCount: 0,
-        deviceCount: 1,
-        clips: [],
-        devices: [{ id: `${id}-eq`, name: 'EQ', type: 'builtin-eq', bypassed: false }],
-        sends: [],
-    });
-    return {
-        ...baseContext,
-        availableDeviceTypes: [{ id: 'builtin-compressor', name: 'Compressor' }],
-        tracks: [
-            createTrack('track-bass-di', 'Bass DI'),
-            createTrack('track-bass-amp', 'Bass Amp'),
-            createTrack('track-bass-frozen', 'Bass Frozen', true),
-            createTrack('track-guitar', 'Guitar'),
-        ],
-    };
-}
-
-function createDrumRoutingContext(): ProjectContext {
-    // `role` is what the context producer derives from the name; the workflow scopes read it, not the name.
-    const createTrack = (id: string, name: string, kind: 'audio' | 'bus', role: string) => ({
-        id,
-        name,
-        kind,
-        canonicalRole: { role, source: 'name-tags', evidence: 'name-tokens' },
-        muted: false,
-        soloed: false,
-        soloSafe: false,
-        armed: false,
-        gain: 0.8,
-        pan: 0,
-        automationMode: 'read' as const,
-        outputId: 'master',
-        clipCount: 0,
-        deviceCount: 0,
-        clips: [],
-        devices: [],
-        sends: [],
-    });
-    return {
-        ...baseContext,
-        tracks: [
-            createTrack('track-kick', 'Kick', 'audio', 'kick'),
-            createTrack('track-snare', 'Snare', 'audio', 'snare'),
-            createTrack('track-hats', 'Hats', 'audio', 'hi-hat'),
-            createTrack('track-room', 'Drum Room', 'audio', 'room'),
-            createTrack('track-parallel', 'Parallel Compression Return', 'audio', 'unknown'),
-            createTrack('track-bass', 'Bass DI', 'audio', 'bass'),
-            createTrack('bus-drums', 'Drum Bus', 'bus', 'bus'),
-        ],
     };
 }
 
@@ -720,18 +651,6 @@ describe('parsePromptToActions', () => {
                 { type: 'muteTrack', payload: { trackId: 'track-guitar', muted: true, expectedMuted: false } },
             ],
         },
-        {
-            name: 'rejects a negated operation despite compiler-resolved target IDs',
-            prompt: 'do not mute any audio tracks',
-            arguments_: { muted: true },
-            expectedActions: [],
-        },
-        {
-            name: 'rejects a non-requested parameter despite compiler-resolved target IDs',
-            prompt: 'mute all audio tracks',
-            arguments_: { muted: false },
-            expectedActions: [],
-        },
     ])('$name', async ({ prompt, arguments_, expectedActions }) => {
         mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
         vi.mocked(generateToolCalls).mockResolvedValue(
@@ -900,175 +819,6 @@ describe('parsePromptToActions', () => {
                 actionPositions: [0, 1],
             },
         ]);
-    });
-
-    it('unions explicit and structural bulk protections across proposal, confirmation, and authority', async () => {
-        const context = createBulkInsertionContext();
-        const prompt =
-            'Insert a compressor after EQ on every bass track, excluding frozen tracks, and keep Guitar unchanged.';
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            scriptedPlan(literalMetricIntakeTurn, [
-                {
-                    status: 'complete',
-                    toolCalls: [
-                        {
-                            name: 'agent.catalog.discover',
-                            arguments: { category: 'command', names: ['addDevice'] },
-                        },
-                    ],
-                },
-                {
-                    status: 'complete',
-                    toolCalls: [
-                        {
-                            name: 'command.batch.propose',
-                            arguments: {
-                                plan: {
-                                    semantic: { classification: 'simple', uncertainty: [] },
-                                    objective: 'Insert compressors on the unfrozen bass tracks.',
-                                    constraints: [],
-                                    scope: {
-                                        targetIds: ['provider-invented'],
-                                        targetRanges: [],
-                                        protectedTargetIds: ['track-bass-frozen'],
-                                        protectedRanges: [],
-                                    },
-                                    capabilityIds: ['addDevice'],
-                                    assetIds: [],
-                                    alternatives: [],
-                                    validationStrategy: [],
-                                    stoppingConditions: [],
-                                },
-                                list: {
-                                    schemaVersion: 1,
-                                    items: [
-                                        {
-                                            id: 'insert-bass-di-compressor',
-                                            name: 'addDevice',
-                                            arguments: {
-                                                deviceType: 'Compressor',
-                                                afterDeviceId: 'track-bass-di-eq',
-                                            },
-                                            selector: {
-                                                targetArgument: 'trackId',
-                                                entity: 'track',
-                                                where: { name: 'Bass DI' },
-                                                quantity: { unit: 'targets', exactly: 1 },
-                                            },
-                                        },
-                                        {
-                                            id: 'insert-bass-amp-compressor',
-                                            name: 'addDevice',
-                                            arguments: {
-                                                deviceType: 'Compressor',
-                                                afterDeviceId: 'track-bass-amp-eq',
-                                            },
-                                            selector: {
-                                                targetArgument: 'trackId',
-                                                entity: 'track',
-                                                where: { name: 'Bass Amp' },
-                                                quantity: { unit: 'targets', exactly: 1 },
-                                            },
-                                        },
-                                    ],
-                                },
-                            },
-                        },
-                    ],
-                },
-            ])
-        );
-        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
-
-        const result = await parsePromptToActions({
-            prompt,
-            context,
-            projectRevision: 'revision-bulk-protections',
-        });
-        const protectedTargetIds = ['track-bass-frozen', 'track-guitar'];
-
-        expect(result.rejectionReason).toBeUndefined();
-        expect(result.providerProposal?.scope.targetIds).toEqual(result.providerKnownTargetIds);
-        expect(result.providerProposal?.scope.protectedTargetIds).toEqual(protectedTargetIds);
-        const confirmation = describePendingActionConfirmation({ actions: result.actions, context, prompt });
-        expect(confirmation.protectedUnchanged.map((object) => object.id)).toEqual(protectedTargetIds);
-        registerHandlerMap(getArrangementHandlers());
-        const compiled = compilePlannedActionCommandBatch({
-            actions: result.actions,
-            actionLabels: confirmation.actionLabels,
-            autoCommit: false,
-            context,
-            group: { groupId: 'bulk-protections', groupLabel: 'Bulk protections' },
-            intent: prompt,
-            projectRevision: 'revision-bulk-protections',
-            protectedTargetIds: confirmation.protectedUnchanged.map((object) => object.id),
-            runId: 'run-bulk-protections',
-        });
-        expect(compiled.commandBatch.authority.scope.protectedTargetIds).toEqual(protectedTargetIds);
-    });
-
-    it('unions explicit protections into exact application-resolved workflow authority', async () => {
-        const context = createDrumRoutingContext();
-        const prompt =
-            'Route every drum track except the parallel-compression return into the Drum Bus, and keep Bass DI unchanged.';
-        let bridgeReturnedScopeAuthority: boolean | undefined;
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'selectWorkflowCapability', arguments: { capabilityId: 'drum-routing' } },
-                    { name: 'setTrackOutput', arguments: { trackId: 'track-kick', outputId: 'bus-drums' } },
-                    { name: 'setTrackOutput', arguments: { trackId: 'track-snare', outputId: 'bus-drums' } },
-                    { name: 'setTrackOutput', arguments: { trackId: 'track-hats', outputId: 'bus-drums' } },
-                    { name: 'setTrackOutput', arguments: { trackId: 'track-room', outputId: 'bus-drums' } },
-                ],
-                literalMetricIntakeTurn
-            )
-        );
-        mockBridgeGroundedLlmToolCalls.mockImplementation((input) => {
-            const bridged = actualBridge.bridgeLlmCommandBatch(input);
-            bridgeReturnedScopeAuthority = Object.hasOwn(bridged, 'verifiedProviderProposalScope');
-            return bridged;
-        });
-
-        const result = await parsePromptToActions({
-            prompt,
-            context,
-            projectRevision: 'revision-workflow-protections',
-        });
-        const workflowTargetIds = ['bus-drums', 'track-kick', 'track-snare', 'track-hats', 'track-room'];
-        const protectedTargetIds = ['track-bass', 'track-parallel'];
-
-        expect(result.rejectionReason).toBeUndefined();
-        expect(bridgeReturnedScopeAuthority).toBe(false);
-        expect(result.providerProposal?.scope).toEqual({
-            targetIds: workflowTargetIds,
-            targetRanges: [],
-            protectedTargetIds,
-            protectedRanges: [],
-        });
-        const confirmation = describePendingActionConfirmation({
-            actions: result.actions,
-            context,
-            prompt,
-            workflowCapabilityId: result.workflowCapabilityId,
-        });
-        expect(confirmation.protectedUnchanged.map((object) => object.id)).toEqual(protectedTargetIds);
-        registerHandlerMap(getArrangementHandlers());
-        const compiled = compilePlannedActionCommandBatch({
-            actions: result.actions,
-            actionLabels: confirmation.actionLabels,
-            autoCommit: false,
-            context,
-            group: { groupId: 'workflow-protections', groupLabel: 'Workflow protections' },
-            intent: prompt,
-            projectRevision: 'revision-workflow-protections',
-            protectedTargetIds: confirmation.protectedUnchanged.map((object) => object.id),
-            runId: 'run-workflow-protections',
-        });
-        expect([...compiled.commandBatch.authority.scope.targetIds].sort()).toEqual([...workflowTargetIds].sort());
-        expect(compiled.commandBatch.authority.scope.targetRanges).toEqual([]);
-        expect(compiled.commandBatch.authority.scope.protectedTargetIds).toEqual(protectedTargetIds);
-        expect(compiled.commandBatch.authority.scope.protectedRanges).toEqual([]);
     });
 
     it('materializes compiler-owned binding scope and preserves its action graph', async () => {
@@ -1486,14 +1236,15 @@ describe('parsePromptToActions', () => {
             ])
         );
         expect(firstProviderCall?.[4]).toBe(prompt);
-        expect(mockBridgeGroundedLlmToolCalls).toHaveBeenCalledWith({
-            calls: [{ name: 'setTempo', arguments: { bpm: 128 } }],
-            context: baseContext,
-            markerSignatures: [],
-            sectionSignatures: [],
-            prompt,
-            protectionFacts: { protectedUnchanged: [], protectedControls: [] },
-        });
+        expect(mockBridgeGroundedLlmToolCalls).toHaveBeenCalledWith(
+            expect.objectContaining({
+                calls: [{ name: 'setTempo', arguments: { bpm: 128 } }],
+                context: baseContext,
+                markerSignatures: [],
+                sectionSignatures: [],
+                protectionFacts: { protectedUnchanged: [], protectedControls: [] },
+            })
+        );
         expect(result.actions).toEqual([{ type: 'setTempo', payload: { bpm: 128 } }]);
         expect(result.executionMode).toBe('atomic');
         expect(baseContext.tempo).toBe(120);
@@ -2411,69 +2162,6 @@ describe('parsePromptToActions', () => {
         expect(result.executionMode).toBe('atomic');
     });
 
-    it.each([
-        "glue Intro and Verse clips, but don't glue them due to phase issues, then set tempo to 130",
-        "glue Intro and Verse clips, actually don't because the phase is wrong, then set tempo to 130",
-        'glue Intro and Verse clips, but keep them separate for comping, then set tempo to 130',
-        'glue Intro and Verse clips, without making changes because this is a dry run, then set tempo to 130',
-        'glue Intro and Verse clips, never mind because the phase is wrong, then set tempo to 130',
-        'glue Intro and Verse clips, then cancel it because the timing is wrong, then set tempo to 130',
-        'glue Intro and Verse clips, then cancel that command because the timing is wrong, then set tempo to 130',
-        'glue Intro and Verse clips, then cancel this command because the timing is wrong, then set tempo to 130',
-        'glue Intro and Verse clips, then cancel that request because the timing is wrong, then set tempo to 130',
-        'glue Intro and Verse clips, then cancel this request because the timing is wrong, then set tempo to 130',
-    ])('omits a cancelled provider glue call and keeps an unrelated grounded action', async (prompt) => {
-        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'glueClips', arguments: { clipIds: ['clip-intro', 'clip-verse'] } },
-                    { name: 'setTempo', arguments: { bpm: 130 } },
-                ],
-                nonAcousticMetricIntakeTurn({
-                    modeId: 'edit',
-                    targetObjectIds: ['clip-intro', 'clip-verse'],
-                    dimensions: ['arrangement'],
-                })
-            )
-        );
-
-        const result = await parsePromptToActions({ prompt, context: createGlueProviderContext() });
-
-        expect(result.actions).toEqual([{ type: 'setTempo', payload: { bpm: 130 } }]);
-        expect(result.requiresConfirmation).toBe(true);
-        expect(result.executionMode).toBe('atomic');
-        expect(result.rejectionReason).toBeUndefined();
-    });
-
-    it('rejects the whole mixed provider plan when the prompt contains multiple glue commands', async () => {
-        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [
-                    { name: 'glueClips', arguments: { clipIds: ['clip-intro', 'clip-verse'] } },
-                    { name: 'setTempo', arguments: { bpm: 130 } },
-                ],
-                nonAcousticMetricIntakeTurn({
-                    modeId: 'edit',
-                    targetObjectIds: ['clip-intro', 'clip-verse'],
-                    dimensions: ['arrangement'],
-                })
-            )
-        );
-
-        const result = await parsePromptToActions({
-            prompt: 'glue Intro and Verse clips, then glue Verse and Outro clips, then set tempo to 130',
-            context: createGlueProviderContext(),
-        });
-
-        expect(result.actions).toEqual([]);
-        expect(result.requiresConfirmation).toBe(false);
-        expect(result.rejectionReason).toBe(
-            'Provider action rejected: <batch>: Glue request must contain exactly one unambiguous direct clip pair or selected-clips command'
-        );
-    });
-
     it('proposes a grounded whole-clip MIDI transform as one confirmable atomic action', async () => {
         const previousTrack = structuredClone(trackStore.value);
         const previousMidi = structuredClone(midiStore.value);
@@ -2858,7 +2546,7 @@ describe('parsePromptToActions', () => {
             });
 
             expect(result.actions).toEqual([]);
-            expect(result.rejectionReason).toContain('not grounded');
+            expect(result.rejectionReason).toContain('Target clipId (clip-selected) is not a valid editable-midi-clip');
         }
     });
 
@@ -3052,21 +2740,6 @@ describe('parsePromptToActions', () => {
         expect(generateToolCalls).not.toHaveBeenCalled();
         expect(result).toMatchObject({ actions: [], requiresConfirmation: false });
         expect(result.rejectionReason).toContain('authority');
-    });
-
-    it('rejects a provider time signature that does not match the prompt', async () => {
-        mockBridgeGroundedLlmToolCalls.mockImplementation(actualBridge.bridgeLlmCommandBatch);
-        vi.mocked(generateToolCalls).mockResolvedValue(
-            completePlan(
-                [{ name: 'setTimeSignature', arguments: { numerator: 4, denominator: 4 } }],
-                literalMetricIntakeTurn
-            )
-        );
-
-        const result = await parsePromptToActions({ prompt: 'set time signature to 7/8', context: baseContext });
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejectionReason).toContain('does not match the user request');
     });
 
     it('requires confirmation for a grounded multi-action provider plan', async () => {

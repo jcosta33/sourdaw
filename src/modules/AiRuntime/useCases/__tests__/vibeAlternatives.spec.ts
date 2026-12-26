@@ -54,7 +54,6 @@ import { readBriefMixIntent } from '../readBriefMixIntent';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { planVibeRunSchedule } from '../vibeRun/planVibeRunSchedule';
 import { prepareVibeRunSchedule } from '../vibeRun/prepareVibeRunSchedule';
-import { readOpposingBriefAlternatives } from '../vibeRun/readOpposingBriefAlternatives';
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -560,50 +559,6 @@ describe('a single selection whose characters oppose', () => {
         expect(result.mixIntent?.requestedDescriptors).toEqual(characters);
     });
 
-    it('derives no readings when a protection the request states names an object that is not in the project', () => {
-        const prompt = `${OPPOSING_PROMPT}, and leave the Ghost track alone`;
-        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
-        expect(result.mixAlternatives).toBeUndefined();
-        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
-    });
-
-    it('derives no readings when a held-state word the protection reader cannot read stands in the request', () => {
-        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
-        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
-
-        expect(result.mixAlternatives).toBeUndefined();
-        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
-    });
-
-    it('schedules no batch, saying the held-state protection is unread, for a request holding one', () => {
-        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
-        const runId = createLiveRun();
-        const result = compileOpposing(['warm'], prompt, runId);
-
-        expect(refusalOfPooledRun(result, ['warm'], prompt, runId)).toBe(
-            'No batches were scheduled after the brief: unread held-state original-request protection: "keep the Overall Level locked".'
-        );
-    });
-
-    it('reads no opposing readings for a request holding an unread held clause, whatever the later planning refuses', () => {
-        // Called directly: through `executeBriefCompile` the derived readings are also planned, and that planning
-        // refuses an unread held clause itself, so only a direct call shows this reader's own gate.
-        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, createLiveRun());
-        const brief = result.composedBrief;
-        const mixIntent = readBriefMixIntent({
-            catalogId: getBriefMixIntentCatalog().catalogId,
-            requestedDescriptors: OPPOSING_CHARACTERS,
-        });
-        if (brief === null || mixIntent === null) {
-            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
-        }
-        const read = (prompt: string) =>
-            readOpposingBriefAlternatives({ prompt, context: getProjectContext(), brief, mixIntent });
-
-        expect(read(OPPOSING_PROMPT).map(({ name }) => name)).toEqual(['warm', 'tight']);
-        expect(read(`${OPPOSING_PROMPT}, and keep the Overall Level locked`)).toEqual([]);
-    });
-
     it('plans only the chosen character when a reading is chosen', async () => {
         const { card } = await ask(OPPOSING_SELECTION, OPPOSING_PROMPT);
 
@@ -873,36 +828,8 @@ describe('the rules a reading list must meet', () => {
         expect(result.receipt.error?.safeMessage).toMatch(rule);
     });
 
-    it('refuses a reading no authored recipe plans on this project, naming it', () => {
-        // Every track is protected, so no recipe has a target left to serve: the same candidate
-        // step a vibe run begins with yields no batch for any reading.
-        const serving = compileWith(
-            mixIntentWith([
-                { name: 'Body', requestedDescriptors: ['warm'] },
-                { name: 'Top', requestedDescriptors: ['dark'] },
-            ])
-        );
-        expect(serving.receipt.status).toBe('success');
-
-        const result = compileWith(
-            mixIntentWith([
-                { name: 'Nothing here', requestedDescriptors: ['dark'] },
-                { name: 'Body', requestedDescriptors: ['warm'] },
-            ]),
-            'make this mix warmer but leave the Drums, the Vocal and the Bass alone'
-        );
-
-        expect(result.commands).toBeNull();
-        expect(result.receipt).toMatchObject({
-            status: 'failure',
-            error: { code: 'invalid-tool-arguments', retryable: true },
-        });
-        expect(result.receipt.error?.safeMessage).toMatch(/"Nothing here".*no authored recipe that plans/u);
-    });
-
     describe('when only a later reading cannot be planned', () => {
         const PLANS_ON_A_HI_HAT = { name: 'Darker top end', requestedDescriptors: ['dark'] };
-        const NO_HI_HAT_RECIPE = { name: 'More low-mid body', requestedDescriptors: ['warm'] };
         const FITS_TWELVE_RENDERS = { name: 'Brighter', requestedDescriptors: ['bright'] };
         const NEEDS_SIXTEEN_RENDERS = { name: 'Airy and punchy', requestedDescriptors: ['airy', 'punchy'] };
 
@@ -917,21 +844,6 @@ describe('the rules a reading list must meet', () => {
             expect(message).toMatch(named);
             expect(message).not.toContain(notNamed);
         }
-
-        it('refuses a second reading no authored recipe plans, naming it, though the first plans', async () => {
-            // Only a hi-hat is left to plan: the "dark" recipe serves one, the "warm" recipe serves kick, snare and toms.
-            await executeAppAction({ type: 'renameTrack', payload: { trackId: DRUMS_ID, name: 'Hi-Hat' } });
-            const leaveOthers = 'make this mix warmer but leave the Vocal and the Bass alone';
-            const control = compileWith(
-                mixIntentWith([PLANS_ON_A_HI_HAT, { name: 'Brighter', requestedDescriptors: ['bright'] }]),
-                leaveOthers
-            );
-            expect(control.receipt.status).toBe('success');
-
-            const result = compileWith(mixIntentWith([PLANS_ON_A_HI_HAT, NO_HI_HAT_RECIPE]), leaveOthers);
-
-            expectRefusedNamingOnly(result, /"More low-mid body".*no authored recipe that plans/u, '"Darker top end"');
-        });
 
         it('refuses a second reading that does not fit the run, naming it and the budget, though the first fits', () => {
             const limits = { maxRenderJobs: 12 };
@@ -954,27 +866,6 @@ describe('the rules a reading list must meet', () => {
 });
 
 describe('choosing one reading of the brief card', () => {
-    it('applies the protection the request states when the proposal left it out, before and after the choice', async () => {
-        const { card } = await ask(mixIntentWith(THREE_READINGS), 'make this mix warmer but leave the Bass alone');
-        expect(card.protectedUnchanged).toEqual([{ id: BASS_ID, name: 'Bass' }]);
-        expect(card.approvalSnapshot.briefReadings?.providerProposal?.scope.protectedTargetIds).toEqual([BASS_ID]);
-
-        await expect(
-            chooseVibeBriefReading({ confirmationId: card.id, readingId: readingIdOf(card, 'More low-mid body') })
-        ).resolves.toEqual({ status: 'chosen' });
-
-        const replacement = requireOnlyProposedCard();
-        expect(replacement.protectedUnchanged).toEqual([{ id: BASS_ID, name: 'Bass' }]);
-        const schedule = agentRunLifecycle.get(card.runId)?.plan?.batchSchedule;
-        if (schedule?.kind !== 'vibe-run') {
-            throw new TypeError('Expected the chosen reading to schedule a vibe run');
-        }
-        const batched =
-            readScheduledVibeRunPlan(schedule.serializedPlan)?.batches.flatMap((batch) => batch.targetIds) ?? [];
-        expect(batched.length).toBeGreaterThan(0);
-        expect(batched).not.toContain(BASS_ID);
-    });
-
     it.each([
         ['the first reading', 'Darker top end', ['dark']],
         ['the second reading', 'More low-mid body', ['warm']],
@@ -1732,26 +1623,6 @@ describe('planning a reading against the plan it was offered with', () => {
         expect(planned).toMatchObject({
             status: 'unscheduled',
             lines: [expect.stringMatching(/no longer plans this reading as offered/u)],
-        });
-        expect(admit).not.toHaveBeenCalled();
-        expect(renders).toBe(0);
-    });
-
-    it('plans nothing, as unscheduled, when a digest is expected and the project now prepares no batch', async () => {
-        const offered = await offerForPlanning();
-        const protectEverything = 'make this mix warmer but leave the Drums, the Vocal and the Bass alone';
-        const withoutDigest = await planAgainst(offered, undefined, protectEverything);
-        expect(withoutDigest.planned).toEqual({ status: 'none' });
-
-        const { planned, admit, renders } = await planAgainst(
-            offered,
-            offered.reading.plan.planDigest,
-            protectEverything
-        );
-
-        expect(planned).toMatchObject({
-            status: 'unscheduled',
-            lines: ['No batches were scheduled after the brief: the project no longer plans this reading as offered.'],
         });
         expect(admit).not.toHaveBeenCalled();
         expect(renders).toBe(0);

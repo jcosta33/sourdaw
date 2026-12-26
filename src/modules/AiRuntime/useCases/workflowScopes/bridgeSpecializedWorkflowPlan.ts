@@ -211,7 +211,8 @@ function validateArticulationTransfer(
     }
     const ordered = scope.clipPairs.flatMap((pair) => {
         const match = transfers.find(
-            (call) => call.arguments.sourceClipId === pair.sourceClipId && call.arguments.targetClipId === pair.targetClipId
+            (call) =>
+                call.arguments.sourceClipId === pair.sourceClipId && call.arguments.targetClipId === pair.targetClipId
         );
         return match ? [match] : [];
     });
@@ -233,7 +234,9 @@ function validateMidiOverlapTransform(
         return { status: 'rejected', reason: scope.reason };
     }
     const transforms = calls.filter((call) => call.name === 'removeShortMidiOverlaps');
-    const clipIds = transforms.flatMap((call) => (typeof call.arguments.clipId === 'string' ? [call.arguments.clipId] : []));
+    const clipIds = transforms.flatMap((call) =>
+        typeof call.arguments.clipId === 'string' ? [call.arguments.clipId] : []
+    );
     const clipIdSet = new Set(clipIds);
     const expectedClipIds = scope.entries.map(({ clipId }) => clipId);
     const matches =
@@ -347,7 +350,9 @@ function validateDrumRouting(
         return { status: 'rejected', reason: scope.reason };
     }
     const routes = calls.filter((call) => call.name === 'setTrackOutput');
-    const trackIds = routes.flatMap((call) => (typeof call.arguments.trackId === 'string' ? [call.arguments.trackId] : []));
+    const trackIds = routes.flatMap((call) =>
+        typeof call.arguments.trackId === 'string' ? [call.arguments.trackId] : []
+    );
     const trackIdSet = new Set(trackIds);
     const targetIdSet = new Set(scope.targetIds);
     const matches =
@@ -382,13 +387,8 @@ function validateSidechainRouting(input: {
           calls: readonly ToolCallResult[];
           admissions: ReturnType<typeof getCompilerSidechainRouteDeviceAdmissions>;
       } {
-    const { calls, context, workflowCapabilityId, hasCompilerEvidence } = input;
-    const isSelectedWorkflow = workflowCapabilityId === 'sidechain-routing';
-    const isDirectDeviceSidechainBatch =
-        !hasCompilerEvidence &&
-        calls.length > 1 &&
-        calls.every((call) => call.name === 'addSidechainRoute' && typeof call.arguments.targetDeviceId === 'string');
-    if (!isSelectedWorkflow && !isDirectDeviceSidechainBatch) {
+    const { calls, context, workflowCapabilityId } = input;
+    if (workflowCapabilityId !== 'sidechain-routing') {
         return { status: 'ok', calls, admissions: [] };
     }
     const scope = getSidechainRoutingPromptScope(context);

@@ -126,9 +126,14 @@ const routingStrategyDefinitions = [
             const keys = { linear: 'level', absolute: 'levelDb', relative: 'deltaDb' };
             const control = { current: SEND_LEVEL_LAW.unity, law: SEND_LEVEL_LAW, linearBounds: { min: 0, max: 1 } };
             const level = readResolvedLevelArgument(args, keys, control);
+            const hasValidKeys =
+                level !== null &&
+                (hasExactKeys(args, ['trackId', 'busId', level.statedKey]) ||
+                    (hasExactKeys(args, ['trackId', 'busId', level.statedKey, 'preFader']) &&
+                        typeof args.preFader === 'boolean'));
             if (
                 level === null ||
-                !hasExactKeys(args, ['trackId', 'busId', level.statedKey]) ||
+                !hasValidKeys ||
                 !isProviderRoutableSource(source) ||
                 bus?.kind !== 'bus' ||
                 source.id === bus.id ||
@@ -153,7 +158,11 @@ const routingStrategyDefinitions = [
             }
             return {
                 type: 'addSend',
-                payload: { ...toSendLevelPayload(source.id, bus.id, level.argument), expectedAbsent: true },
+                payload: {
+                    ...toSendLevelPayload(source.id, bus.id, level.argument),
+                    ...(typeof args.preFader === 'boolean' ? { preFader: args.preFader } : {}),
+                    expectedAbsent: true,
+                },
             };
         },
     },

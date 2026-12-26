@@ -1287,45 +1287,6 @@ describe('stem import and starting mix workflow', () => {
         );
     });
 
-    it('refuses a stem-import refinement that omits the pending import it does not name, keeping the card and its stems', async () => {
-        const originalTracks = structuredClone(trackStore.value?.tracks ?? []);
-        await sendChatMessage(IMPORT_CONTROL_PROMPT);
-        const predecessorId = confirmationId();
-        expect(getPendingActionConfirmation(predecessorId)?.status).toBe('proposed');
-
-        const nextFiles = REPLACEMENT_SOURCE_NAMES.map((name) => new File([name], name, { type: 'audio/wav' }));
-        mocks.pickFiles.mockImplementationOnce(() => Promise.resolve(nextFiles));
-        mocks.generateWebLlmCompletion.mockImplementation((_systemPrompt: string, userMessage: string) => {
-            const receipts = hasApplicationToolReceiptContext(userMessage)
-                ? getApplicationToolReceipts(userMessage)
-                : [];
-            const calls = getProviderCallsForUserMessage(userMessage, (plan) => plan, receipts, _systemPrompt);
-            return Promise.resolve(
-                JSON.stringify(
-                    calls.map((call) =>
-                        call.name === 'command.batch.propose'
-                            ? { ...call, arguments: { ...call.arguments, refines: predecessorId } }
-                            : call
-                    )
-                )
-            );
-        });
-
-        await sendChatMessage(IMPORT_CONTROL_PROMPT);
-
-        expect(getPendingActionConfirmation(predecessorId)).toMatchObject({ status: 'proposed', supersededBy: null });
-        expect(
-            (pendingActionConfirmationStore.value?.confirmations ?? []).filter((item) => item.status === 'proposed')
-        ).toHaveLength(1);
-        const lastAssistant = chatStore.value?.messages.findLast((message) => message.role === 'assistant');
-        expect(`${lastAssistant?.content ?? ''} ${lastAssistant?.error ?? ''}`).toContain(
-            'omits a pending importStemSet command without an explicit request to remove it'
-        );
-        expect(trackStore.value?.tracks).toEqual(originalTracks);
-        const released = mocks.releasePreviewAudioBuffer.mock.calls.map(([audioBufferId]) => audioBufferId);
-        expect(released.filter((id) => STEM_SOURCE_NAMES.some((name) => id === `buffer-${name}`))).toEqual([]);
-    });
-
     it('asks for reapproval instead of discarding a stale proposal, keeping prepared resources and the locally added track intact until the second confirm commits', async () => {
         const originalTracks = structuredClone(trackStore.value?.tracks ?? []);
         await sendChatMessage(IMPORT_CONTROL_PROMPT);

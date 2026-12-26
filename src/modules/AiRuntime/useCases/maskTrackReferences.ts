@@ -7,8 +7,25 @@ function maskQuotedSpans(text: string): string {
     return text.replaceAll(/"[^"]*"|'[^']*'/gu, (match) => `${match[0]}${' '.repeat(match.length - 2)}${match.at(-1)}`);
 }
 
+function stripTrailingBoundaryPunctuation(name: string): string {
+    let candidate = name.trim();
+    while (candidate.length > 0) {
+        const last = candidate.at(-1);
+        if (last === '.' || last === '?' || last === '!') {
+            candidate = candidate.slice(0, -1).trimEnd();
+            continue;
+        }
+        if (last === ')' && !candidate.includes('(')) {
+            candidate = candidate.slice(0, -1).trimEnd();
+            continue;
+        }
+        break;
+    }
+    return candidate;
+}
+
 function maskExactName(text: string, name: string, fill: string): string {
-    const trimmed = name.trim();
+    const trimmed = stripTrailingBoundaryPunctuation(name);
     if (trimmed.length === 0) {
         return text;
     }

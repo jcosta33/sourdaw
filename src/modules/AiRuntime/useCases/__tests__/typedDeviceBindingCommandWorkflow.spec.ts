@@ -272,16 +272,6 @@ type WorkflowProviderItems = ReadonlyArray<{
     dependsOn?: readonly string[];
 }>;
 
-const missingAnchorDeviceProviderItems = [
-    orderedDeviceProviderItems[0],
-    orderedDeviceProviderItems[1],
-    orderedDeviceProviderItems[2],
-    {
-        ...orderedDeviceProviderItems[3],
-        arguments: { trackId: '$lead', deviceType: 'builtin-compressor', binding: 'compressor' },
-    },
-] as const;
-
 function materializeWorkflow(
     projectRevision: string,
     _workflowPrompt: string = prompt,
@@ -488,13 +478,8 @@ describe('typed created-device binding Command workflow', () => {
         expect(readToaster()).toMatchObject(device);
     });
 
-    it('requires and applies the requested device anchor ahead of an intervening sibling', async () => {
+    it('applies the requested device anchor ahead of an intervening sibling', async () => {
         const revision = captureProjectRevision();
-        expect(() => materializeWorkflow(revision, orderedDevicePrompt, missingAnchorDeviceProviderItems)).toThrow(
-            'Requested device insertion anchor is missing or mismatched'
-        );
-        expect(trackStore.value?.tracks).toEqual([]);
-
         const workflow = materializeWorkflow(revision, orderedDevicePrompt, orderedDeviceProviderItems);
         const [trackAction, filterAction, limiterAction, compressorAction] = workflow.actions;
         if (

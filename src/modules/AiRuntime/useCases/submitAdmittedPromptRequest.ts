@@ -75,9 +75,10 @@ function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
     return 'apply';
 }
 
-function resolvePromptBarProtections(
-    planned: PlannedPromptActions
-): { targetIds: string[]; names: Map<string, string> } {
+function resolvePromptBarProtections(planned: PlannedPromptActions): {
+    targetIds: string[];
+    names: Map<string, string>;
+} {
     const protectedUnchanged = unionProtectedObjects(
         getApplicationProtectedObjects({
             actions: planned.result.actions,

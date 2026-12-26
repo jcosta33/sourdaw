@@ -1,6 +1,4 @@
-import { getPluginById } from '#/modules/Arrangement/useCases';
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
-import { getExecutableAppActionGroundingRules, isExecutableAppActionType } from '#/modules/Command/useCases';
 import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { isRecord } from '#/utils/structuralEquality';
@@ -21,21 +19,16 @@ import {
     type MarkerPlanningSignature,
     type SectionPlanningSignature,
 } from '../transformers/llmActionBridge';
-import { isValidParameterValue } from '../transformers/llmActionStrategies/bridgeArgumentGuards';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 
 import { type BatchLocalActionIdentity } from './batchBindings/BatchLocalActionIdentity';
 import { PROJECT_OBJECT_CREATING_COMMANDS } from './batchBindings/batchLocalBindingProducers';
-import {
-    batchLocalCreationBindings,
-    type BatchLocalCreationBinding,
-} from './batchBindings/batchLocalCreationBindings';
+import { batchLocalCreationBindings, type BatchLocalCreationBinding } from './batchBindings/batchLocalCreationBindings';
 import { batchValidationHelpers } from './batchBindings/batchValidationHelpers';
 import { getSpentCreationBudgetReason } from './batchBindings/creativeAuthorityReasons';
 import { getCompilerSidechainRouteDeviceAdmissions } from './batchBindings/getCompilerSidechainRouteDeviceAdmissions';
-import { isAgentReferenceCapabilityCandidate } from './batchBindings/isAgentReferenceCapabilityCandidate';
-import { projectBatchLocalCreation } from './batchBindings/projectBatchLocalCreation';
 import { timelineEditPorts } from './batchBindings/timelineEditPorts';
+import { projectBindingIntoContext, validateCallTargetsAndBounds } from './bridgeLlmCommandBatchValidation';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { materializeTransformToolCalls } from './materializeTransformToolCalls';
 import { proposalProtection } from './proposalShape/proposalProtection';
@@ -55,13 +48,7 @@ const {
     toActionIdentity: toBatchLocalActionIdentity,
 } = batchLocalCreationBindings;
 
-const {
-    countPlannedTrackCreations,
-    getAuthorityTrackCreationBudget,
-    getAutomationLaneValueRange,
-    validatePlanCreatedClipSpan,
-    validatePlanCreatedNotes,
-} = batchValidationHelpers;
+const { countPlannedTrackCreations, getAuthorityTrackCreationBudget } = batchValidationHelpers;
 
 const EXPANDED_WORKFLOW_IDS: ReadonlySet<WorkflowCapabilityId> = new Set([
     'shared-vocal-fx-buses',
@@ -114,9 +101,9 @@ function hasExactCanonicalToolCallOrder(
     );
 }
 
-function validateTransformProof(input: BridgeLlmCommandBatchInput):
-    | { status: 'rejected'; rejection: LlmActionRejection }
-    | { status: 'ok'; transformCalls: ToolCallResult[] } {
+function validateTransformProof(
+    input: BridgeLlmCommandBatchInput
+): { status: 'rejected'; rejection: LlmActionRejection } | { status: 'ok'; transformCalls: ToolCallResult[] } {
     const transformCompilations = input.transformProof?.compilations ?? [];
     const transformCalls = materializeTransformToolCalls(transformCompilations);
     if (
@@ -178,6 +165,43 @@ function validateCompilerEvidence(
     return { status: 'ok', actionCommandGraph, targetOverridesByCallIndex };
 }
 
+function validateCreativeAuthorityScope(
+    calls: readonly ToolCallResult[],
+    creativeAuthority: CreativeRequestAuthority | undefined,
+    declaredBindings: ReadonlyMap<string, BatchLocalCreationBinding>
+): LlmActionRejection[] {
+    if (creativeAuthority === undefined) {
+        return [];
+    }
+    if (creativeAuthority.mode === 'read-only') {
+        return calls.map((call, index) =>
+            rejection(index, call.name, 'Creative authority is read-only and admits no writing command')
+        );
+    }
+    if (creativeAuthority.mode !== 'edit' || creativeAuthority.targets.length === 0) {
+        return [];
+    }
+    const allowedTrackIds = new Set(
+        creativeAuthority.targets.flatMap((target) => [
+            ...target.objectIds,
+            ...(target.parentTrackId !== null ? [target.parentTrackId] : []),
+        ])
+    );
+    const rejections: LlmActionRejection[] = [];
+    for (const [index, call] of calls.entries()) {
+        const trackId = call.arguments.trackId;
+        if (
+            typeof trackId === 'string' &&
+            !trackId.startsWith('$') &&
+            !allowedTrackIds.has(trackId) &&
+            ![...declaredBindings.values()].some((binding) => binding.createdId === trackId)
+        ) {
+            rejections.push(rejection(index, call.name, `Creative authority does not cover the track ${trackId}`));
+        }
+    }
+    return rejections;
+}
+
 function validateCreationBudgets(
     calls: readonly ToolCallResult[],
     creativeAuthority: CreativeRequestAuthority | undefined
@@ -187,7 +211,7 @@ function validateCreationBudgets(
         return rejection(
             0,
             '<batch>',
-            `Batch exceeds the maximum of ${String(SEMANTIC_COMMAND_LIST_MAX_CREATIONS)} project-object creations`
+            `Batch cannot create more than ${String(SEMANTIC_COMMAND_LIST_MAX_CREATIONS)} project objects`
         );
     }
     const trackBudget = getAuthorityTrackCreationBudget(creativeAuthority);
@@ -276,209 +300,45 @@ function resolveCallBindings(input: {
     };
 }
 
-function isValidTargetId(input: {
-    capability: string;
-    context: ProjectContext;
-    dependencyId?: string;
-    id: string;
-}): boolean {
-    if (input.capability === 'output' && input.id === 'master') {
-        return true;
+function buildTransformDependencyMap(compilations: readonly RetainedCommandSet[]): Map<number, number[]> {
+    const result = new Map<number, number[]>();
+    let offset = 0;
+    for (const compilation of compilations) {
+        const keyToIndex = new Map<string, number>();
+        for (const [localIndex, command] of compilation.commands.entries()) {
+            keyToIndex.set(command.key, offset + localIndex);
+        }
+        for (const [localIndex, command] of compilation.commands.entries()) {
+            if (command.dependencyKeys.length === 0) {
+                continue;
+            }
+            const deps = command.dependencyKeys
+                .map((key) => keyToIndex.get(key))
+                .filter((index): index is number => index !== undefined)
+                .toSorted((left, right) => left - right);
+            if (deps.length > 0) {
+                result.set(offset + localIndex, deps);
+            }
+        }
+        offset += compilation.commands.length;
     }
-    return isAgentReferenceCapabilityCandidate(input);
+    return result;
 }
 
-function validateCallTargetsAndBounds(input: {
-    call: ToolCallResult;
-    callIndex: number;
-    context: ProjectContext;
-    midiNoteEditClipId: string | undefined;
-    visibleBindings: ReadonlyMap<string, BatchLocalCreationBinding>;
-}): LlmActionRejection | null {
-    const { call, callIndex, context, midiNoteEditClipId, visibleBindings } = input;
-    if (!isExecutableAppActionType(call.name)) {
-        return rejection(callIndex, call.name, `Unsupported action type: ${call.name}`);
-    }
-    if (call.name === 'editMidiNotes' && midiNoteEditClipId !== undefined && call.arguments.clipId !== midiNoteEditClipId) {
-        return rejection(callIndex, call.name, 'editMidiNotes clipId does not match the admitted clip guard');
-    }
-
-    const groundingRules = getExecutableAppActionGroundingRules(call.name);
-    if (groundingRules !== null) {
-        for (const targetRule of groundingRules.targetRules) {
-            const asserted = call.arguments[targetRule.argument];
-            if (asserted === undefined || (asserted === null && targetRule.argument === 'vcaGroupId')) {
-                continue;
-            }
-            const dependencyValue =
-                targetRule.dependsOn !== undefined ? call.arguments[targetRule.dependsOn] : undefined;
-            const dependencyId = typeof dependencyValue === 'string' ? dependencyValue : undefined;
-
-            if (targetRule.cardinality === 'many') {
-                if (
-                    !Array.isArray(asserted) ||
-                    asserted.some(
-                        (item) =>
-                            typeof item !== 'string' ||
-                            !isValidTargetId({ capability: targetRule.capability, context, dependencyId, id: item })
-                    )
-                ) {
-                    return rejection(
-                        callIndex,
-                        call.name,
-                        `Target list ${targetRule.argument} contains an invalid ${targetRule.capability}`
-                    );
-                }
-            } else if (
-                typeof asserted !== 'string' ||
-                !isValidTargetId({ capability: targetRule.capability, context, dependencyId, id: asserted })
-            ) {
-                return rejection(
-                    callIndex,
-                    call.name,
-                    `Target ${targetRule.argument} (${String(asserted)}) is not a valid ${targetRule.capability}`
-                );
-            }
-        }
-
-        for (const valueRule of groundingRules.valueRules) {
-            if (valueRule.kind !== 'number-if-present') {
-                continue;
-            }
-            const asserted = call.arguments[valueRule.argument];
-            if (typeof asserted !== 'number') {
-                continue;
-            }
-            if (valueRule.descriptorUnitSource !== undefined) {
-                const deviceId = call.arguments[valueRule.descriptorUnitSource.deviceIdArgument];
-                const paramId = call.arguments[valueRule.descriptorUnitSource.paramIdArgument];
-                const device = context.tracks
-                    .flatMap((track) => track.devices)
-                    .find((candidate) => candidate.id === deviceId);
-                const parameter = device?.parameters?.find((candidate) => candidate.id === paramId);
-                if (parameter !== undefined) {
-                    if (!isValidParameterValue(parameter, asserted)) {
-                        return rejection(
-                            callIndex,
-                            call.name,
-                            `Parameter value ${String(asserted)} is out of bounds for ${String(paramId)}`
-                        );
-                    }
-                } else if (device !== undefined) {
-                    const descriptorParam = getPluginById(device.type)?.parameters.find(
-                        (candidate) => candidate.id === paramId
-                    );
-                    if (
-                        descriptorParam === undefined ||
-                        !Number.isFinite(asserted) ||
-                        asserted < descriptorParam.minValue ||
-                        asserted > descriptorParam.maxValue
-                    ) {
-                        return rejection(
-                            callIndex,
-                            call.name,
-                            `Parameter value ${String(asserted)} is out of bounds for ${String(paramId)}`
-                        );
-                    }
-                } else {
-                    return rejection(
-                        callIndex,
-                        call.name,
-                        `Parameter value ${String(asserted)} is out of bounds for ${String(paramId)}`
-                    );
-                }
-            }
-            const lane = getAutomationLaneValueRange(valueRule, call.arguments, context);
-            if (lane === null || (lane !== undefined && (asserted < lane.minValue || asserted > lane.maxValue))) {
-                return rejection(
-                    callIndex,
-                    call.name,
-                    `Automation value ${String(asserted)} is out of range for lane ${String(call.arguments.laneId)}`
-                );
-            }
-        }
-    }
-
-    if (call.name === 'addClip') {
-        const spanReason = validatePlanCreatedClipSpan(call.arguments);
-        if (spanReason !== null) {
-            return rejection(callIndex, call.name, spanReason);
-        }
-    }
-    if (call.name === 'addNotes' && typeof call.arguments.clipId === 'string') {
-        const boundClip = [...visibleBindings.values()].find(
-            (binding) => binding.actionType === 'addClip' && binding.createdId === call.arguments.clipId
-        );
-        if (boundClip !== undefined) {
-            const notesReason = validatePlanCreatedNotes(call.arguments, boundClip.createdClipSpanBeats);
-            if (notesReason !== null) {
-                return rejection(callIndex, call.name, notesReason);
-            }
-        }
-    }
-    return null;
-}
-
-function projectBindingIntoContext(
-    context: ProjectContext,
-    binding: BatchLocalCreationBinding,
-    grounded: ToolCallResult
-): ProjectContext {
-    if ((binding.actionType === 'addTrack' || binding.actionType === 'createBus') && binding.trackKind !== undefined) {
-        return projectBatchLocalCreation(context, {
-            createdId: binding.createdId,
-            kind: 'track',
-            name: binding.name,
-            trackKind: binding.trackKind,
-            ...(binding.initialDeviceId !== undefined ? { initialDeviceId: binding.initialDeviceId } : {}),
-        });
-    }
-    if (
-        binding.actionType === 'addClip' &&
-        typeof grounded.arguments.trackId === 'string' &&
-        typeof grounded.arguments.startBeat === 'number' &&
-        typeof grounded.arguments.endBeat === 'number'
-    ) {
-        return projectBatchLocalCreation(context, {
-            createdId: binding.createdId,
-            endBeat: grounded.arguments.endBeat,
-            kind: 'clip',
-            name: binding.name,
-            parentTrackId: grounded.arguments.trackId,
-            startBeat: grounded.arguments.startBeat,
-        });
-    }
-    if (
-        binding.actionType === 'addDevice' &&
-        typeof grounded.arguments.trackId === 'string' &&
-        binding.createdDeviceType !== undefined &&
-        binding.createdDeviceParameters !== undefined
-    ) {
-        return projectBatchLocalCreation(context, {
-            ...(typeof grounded.arguments.afterDeviceId === 'string'
-                ? { afterDeviceId: grounded.arguments.afterDeviceId }
-                : {}),
-            createdId: binding.createdId,
-            deviceType: binding.createdDeviceType,
-            kind: 'device',
-            name: binding.name,
-            parameters: binding.createdDeviceParameters,
-            parentTrackId: grounded.arguments.trackId,
-        });
-    }
-    if (
-        binding.actionType === 'addAutomationLane' &&
-        typeof grounded.arguments.trackId === 'string' &&
-        binding.createdAutomationLane !== undefined
-    ) {
-        return projectBatchLocalCreation(context, {
-            ...binding.createdAutomationLane,
-            createdId: binding.createdId,
-            kind: 'automation-lane',
-            parentTrackId: grounded.arguments.trackId,
-        });
-    }
-    return context;
+function buildBindingActionCommandGraph(
+    bindingsByCallIndex: ReadonlyMap<number, BatchLocalCreationBinding>,
+    dependenciesByActionIndex: number[][]
+): ActionCommandGraph {
+    return {
+        dependenciesByActionIndex,
+        batchLocalBindings: [...bindingsByCallIndex.entries()]
+            .toSorted(([left], [right]) => left - right)
+            .map(([producerActionIndex, binding]) => ({
+                bindingId: `$${binding.binding}`,
+                producerActionIndex,
+                producerArgument: binding.producerArgument,
+            })),
+    };
 }
 
 /**
@@ -567,19 +427,30 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
     }
 
     const effectiveCalls = workflowResult.effectiveCalls;
-    const budgetRejection = validateCreationBudgets(effectiveCalls, creativeAuthority);
-    if (budgetRejection !== null) {
-        return { actions: [], rejections: [budgetRejection] };
-    }
-
     const collectedBindings = collectBatchLocalCreationBindings(effectiveCalls, context);
     if (collectedBindings.status === 'rejected') {
         return { actions: [], rejections: [collectedBindings.rejection] };
     }
 
+    const authorityRejections = validateCreativeAuthorityScope(
+        effectiveCalls,
+        creativeAuthority,
+        collectedBindings.bindingsByName
+    );
+    if (authorityRejections.length > 0) {
+        return { actions: [], rejections: authorityRejections };
+    }
+
+    const budgetRejection = validateCreationBudgets(effectiveCalls, creativeAuthority);
+    if (budgetRejection !== null) {
+        return { actions: [], rejections: [budgetRejection] };
+    }
+
     const visibleBindings = new Map<string, BatchLocalCreationBinding>();
     let prospectiveContext = context;
     const groundedCalls: ToolCallResult[] = [];
+    const transformDependencyMap = buildTransformDependencyMap(input.transformProof?.compilations ?? []);
+    const dependenciesByActionIndex: number[][] = [];
     const validationRejections: LlmActionRejection[] = [];
 
     for (const [callIndex, call] of effectiveCalls.entries()) {
@@ -609,6 +480,10 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
             continue;
         }
         groundedCalls.push(resolved.call);
+        const mergedDependencies = [
+            ...new Set([...(transformDependencyMap.get(callIndex) ?? []), ...resolved.dependencies]),
+        ].toSorted((left, right) => left - right);
+        dependenciesByActionIndex.push(mergedDependencies);
         const declared = collectedBindings.bindingsByCallIndex.get(callIndex);
         if (declared !== undefined) {
             visibleBindings.set(declared.binding, declared);
@@ -672,13 +547,25 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
     }
 
     const hasBindings = collectedBindings.bindingsByName.size > 0;
+    const hasTransformGraph =
+        transformDependencyMap.size > 0 ||
+        (input.transformProof !== undefined && input.transformProof.compilations.length > 0);
+    const actionCommandGraph =
+        compilerActionCommandGraph ??
+        (hasBindings || hasTransformGraph
+            ? buildBindingActionCommandGraph(collectedBindings.bindingsByCallIndex, dependenciesByActionIndex)
+            : undefined);
     return {
         actions: bridged.actions,
         ...workflowResult.scopes,
         ...(hasBindings
-            ? { batchLocalActionIdentities: [...collectedBindings.bindingsByName.values()].map(toBatchLocalActionIdentity) }
+            ? {
+                  batchLocalActionIdentities: [...collectedBindings.bindingsByName.values()].map(
+                      toBatchLocalActionIdentity
+                  ),
+              }
             : {}),
-        ...(compilerActionCommandGraph !== undefined ? { actionCommandGraph: compilerActionCommandGraph } : {}),
+        ...(actionCommandGraph !== undefined ? { actionCommandGraph } : {}),
         rejections: [],
     };
 }
