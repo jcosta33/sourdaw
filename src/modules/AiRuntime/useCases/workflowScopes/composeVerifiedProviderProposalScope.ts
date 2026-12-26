@@ -70,7 +70,11 @@ export function composeVerifiedProviderProposalScope(input: {
         const sidechainScope = getSidechainRoutingPromptScope(input.context);
         if (sidechainScope.status === 'request') {
             scope.targetIds = uniqueIds(
-                sidechainScope.routes.flatMap((route) => [route.targetTrackId, route.sourceTrackId, route.targetDeviceId])
+                sidechainScope.routes.flatMap((route) => [
+                    route.targetTrackId,
+                    route.sourceTrackId,
+                    route.targetDeviceId,
+                ])
             );
             addProtectedTargetIds(
                 scope,
