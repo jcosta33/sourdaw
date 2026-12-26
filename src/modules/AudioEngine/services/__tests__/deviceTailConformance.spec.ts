@@ -203,7 +203,7 @@ const OFF_GRAPH_TAIL_ATTESTATION: Record<string, { file: string; consumes: strin
     },
     // `ampRelease` on the descriptor reaches the engine as snake_case.
     fermenter: { file: 'crates/daw-dsp/src/fermenter/layer.rs', consumes: '"amp_release"' },
-    'builtin-crumbs': { file: 'crates/daw-dsp/src/crumbs/engine.rs', consumes: 'CrumbsParam::Release' },
+    'builtin-crumbs': { file: 'crates/daw-dsp/src/crumbs/engine/params.rs', consumes: 'CrumbsParam::Release' },
     'builtin-synth': { file: 'src/modules/Synth/useCases/getSynthParamsFromDevices.ts', consumes: "'release'" },
     'builtin-synth-mellotron': {
         file: 'src/modules/Synth/useCases/getSynthParamsFromDevices.ts',
