@@ -770,7 +770,7 @@ describe('applyScratchCleanup', () => {
     });
 
     it.each([
-        ['trailing slash', (root: string, entry: string) => `${entry}/`],
+        ['trailing slash', (_root: string, entry: string) => `${entry}/`],
         ['dot segment', (root: string) => `${root}/./sourdaw-old`],
         ['dot-dot segment', (root: string) => `${root}/sub/../sourdaw-old`],
         ['double slash', (root: string) => `${root}//sourdaw-old`],
