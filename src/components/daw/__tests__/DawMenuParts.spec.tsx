@@ -62,6 +62,23 @@ describe('DawMenuParts', () => {
         expect(button.className).not.toMatch(/opacity-(?!100)/u);
     });
 
+    it('draws the leading slot, a self-coloured icon and the shortcut of a disabled DawMenuButton as unavailable', () => {
+        render(
+            <DawMenuButton
+                disabled
+                leadingContent={<span data-testid="icon" className="text-muted-foreground" />}
+                shortcut="⌘D"
+            >
+                Duplicate
+            </DawMenuButton>
+        );
+        const slot = screen.getByTestId('icon').parentElement;
+        const shortcut = screen.getByText('⌘D');
+        expect(slot).toHaveClass('text-label-unavailable', '[&_*]:text-label-unavailable');
+        expect(shortcut).toHaveClass('text-label-unavailable', '[&_*]:text-label-unavailable');
+        expect(shortcut).not.toHaveClass('text-text-tertiary');
+    });
+
     it('turns a disabled menu row quiet by its label colour, never by opacity', () => {
         render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
         const row = screen.getByText('No').closest('[aria-disabled="true"]');
