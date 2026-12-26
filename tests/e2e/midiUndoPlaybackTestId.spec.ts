@@ -46,11 +46,10 @@ async function paintOneNote(page: Page): Promise<void> {
 
 async function readAdvancedBarsBeatsTicks(playhead: Locator): Promise<string | undefined> {
     // A readout with fewer spans leaves the missing parts empty, which the patterns below reject.
-    const [label, bar = '', firstSeparator, beat = '', secondSeparator, tick = ''] = await playhead
+    const [bar = '', firstSeparator, beat = '', secondSeparator, tick = ''] = await playhead
         .locator(':scope > span')
         .allTextContents();
     if (
-        label !== 'Bars' ||
         firstSeparator !== '.' ||
         secondSeparator !== '.' ||
         !/^[1-9]\d*$/.test(bar) ||

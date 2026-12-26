@@ -128,7 +128,7 @@ async function seekBeyondControl(page: Page): Promise<number> {
     assert(box);
     await ruler.click({ position: { x: 264, y: box.height / 2 } });
     const text = (await page.getByRole('button', { name: /^Playhead position/u }).textContent()) ?? '';
-    const match = /^bars\s*(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/iu.exec(text.trim());
+    const match = /^(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)$/u.exec(text.trim());
     assert(match);
     const beat = (Number(match[1]) - 1) * 4 + Number(match[2]) - 1;
     assert(beat > 16);
@@ -214,7 +214,7 @@ async function trial(
             trustedDown: true,
             trustedUp: releaseFrame !== null,
             nativeRunning:
-                (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
+                (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith(
                     'Engine: native running'
                 ) === true,
             advancing: before !== null && after !== null && after > before,
@@ -273,7 +273,7 @@ async function startTrials(
         await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor();
         await until(
             async () =>
-                (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
+                (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith(
                     'Engine: native running'
                 ) === true
         );
@@ -306,9 +306,8 @@ async function importControl(
     await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor();
     await until(
         async () =>
-            (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
-                'Engine: native running'
-            ) === true
+            (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith('Engine: native running') ===
+            true
     );
     observations.control619 = await captureWindow(observer, observations);
     assert(observations.control619.tone619 >= 0.00001, 'control tone missing');

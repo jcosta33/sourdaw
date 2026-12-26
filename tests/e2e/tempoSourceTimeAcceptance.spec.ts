@@ -405,7 +405,7 @@ async function dragEdge(page: Page, clip: SourceClip, side: 'left' | 'right', de
 }
 
 async function addTempoEvent(page: Page, beat: number, bpm: number, before: Snapshot): Promise<Snapshot> {
-    const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+    const dialog = page.getByRole('region', { name: 'Tempo map editor' });
     await dialog.getByRole('spinbutton', { name: 'New tempo change beat' }).fill(String(beat));
     await dialog.getByRole('spinbutton', { name: 'New tempo change BPM' }).fill(String(bpm));
     await dialog.getByRole('combobox', { name: 'New tempo change curve type' }).selectOption('instant');
@@ -796,7 +796,7 @@ async function setFixtureStretch(page: Page, clipId: string, rate: number): Prom
 }
 
 async function interiorMap(page: Page, before: Snapshot): Promise<Snapshot> {
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     let state = before;
     for (const [beat, bpm] of [
         [0, 120],
@@ -805,7 +805,7 @@ async function interiorMap(page: Page, before: Snapshot): Promise<Snapshot> {
     ]) {
         state = await addTempoEvent(page, beat, bpm, state);
     }
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     expect(state.raw.tempo.map(({ beat, tempo }) => [beat, tempo])).toEqual([
         [0, 120],
         [1, 240],
@@ -945,14 +945,14 @@ async function splitAtPointer(page: Page, clip: SourceClip, beat: number): Promi
 }
 
 async function quarterEntryWithInteriorMap(page: Page, before: Snapshot): Promise<Snapshot> {
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     const state = await addTempoEvent(page, 0, 120, before);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await slipGesture(page, state, 0.5, 0.25);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await page.getByRole('button', { name: 'Remove tempo change at beat 0', exact: true }).click();
     await expect.poll(async () => (await readSnapshot(page)).raw.tempo.length).toBe(0);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     return interiorMap(page, await readSnapshot(page));
 }
 
@@ -1101,8 +1101,8 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
     });
 
     await test.step('visible instant tempo rows preserve the signed source clock on both replay legs', async () => {
-        await page.getByRole('button', { name: 'Toggle tempo map' }).click();
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        await page.getByTestId('transport-tempo').click();
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
         await expect(dialog).toBeVisible();
         for (const [beat, bpm] of [
             [0, 120],
@@ -1116,7 +1116,7 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
             [0.25, 240],
             [0.45, 120],
         ]);
-        await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+        await page.getByTestId('transport-tempo').click();
         expect(songSeconds(0.25)).toBe(0.125);
         expect(songSeconds(0.45)).toBe(0.175);
         expect(songSeconds(0.5)).toBe(0.2);
@@ -1307,9 +1307,9 @@ test('slips canonical media and manual comp snapshots from authoritative seconds
             })
         )
         .toBe(80);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await addTempoEvent(page, 0, 120, state);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
 
     state = await slipGesture(page, state, 0.5, 0.25);
     expect(onlyClip(state).audioOffsetBeats).toBeCloseTo(0.5, 10);
@@ -1319,14 +1319,14 @@ test('slips canonical media and manual comp snapshots from authoritative seconds
     await observeStarts(page, state.buffer.id, 0, [[0.35, 1]]);
     expectSlipPcm(await exportPcm(page), 0.35, 1);
 
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
-    const tempoDialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+    await page.getByTestId('transport-tempo').click();
+    const tempoDialog = page.getByRole('region', { name: 'Tempo map editor' });
     await tempoDialog.getByRole('button', { name: '120 BPM at beat 0. Click to edit.', exact: true }).click();
     const tempoInput = tempoDialog.getByRole('spinbutton', { name: 'Edit tempo at beat 0', exact: true });
     await tempoInput.fill('60');
     await tempoInput.press('Enter');
     await expect.poll(async () => (await readSnapshot(page)).raw.tempo[0]?.tempo).toBe(60);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await readSnapshot(page);
     expect(onlyClip(state).audioOffsetSeconds).toBeCloseTo(0.35, 10);
     expect(onlyClip(state).audioUnwrappedOffsetSeconds).toBeCloseTo(0.35, 10);
@@ -1435,15 +1435,15 @@ test('snaps real menu splits to source-frame zero crossings through interior tem
         [108_002, -12_288],
         [108_003, 12_288],
     ]);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await addTempoEvent(page, 0, 120, state);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await slipGesture(page, state, 0.5, 0.25);
     // Remove the flat setup row through the real UI before installing the three-event map.
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     await page.getByRole('button', { name: 'Remove tempo change at beat 0', exact: true }).click();
     await expect.poll(async () => (await readSnapshot(page)).raw.tempo.length).toBe(0);
-    await page.getByRole('button', { name: 'Toggle tempo map' }).click();
+    await page.getByTestId('transport-tempo').click();
     state = await interiorMap(page, await readSnapshot(page));
     await zeroCrossingPreference(page, true);
 

@@ -25,7 +25,7 @@ export const EngineFallbackNotice = ({ onDismiss }: EngineFallbackNoticeProps): 
             gap={2}
             role="alert"
             data-testid="engine-fallback-notice"
-            className="shrink-0 border-b border-[var(--color-state-danger)]/40 bg-[var(--color-state-danger)]/10 px-3 py-2"
+            className="shrink-0 bg-[var(--color-state-danger)]/10 px-3 py-2"
         >
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--color-state-danger)]" aria-hidden="true" />
             <Stack gap={0.5} className="min-w-0 flex-1">

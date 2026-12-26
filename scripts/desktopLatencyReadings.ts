@@ -75,10 +75,9 @@ export type StatusBarReading = {
 };
 
 /**
- * Reads the status bar by structure rather than by class name: a readout is the
- * second of exactly two sibling spans whose first one is the label. Class names
- * on these elements are styling and change without notice; the label beside the
- * value is what the product means.
+ * Reads the status bar without class names, which are styling and change without
+ * notice: the output level is the second of exactly two sibling spans whose first
+ * one is its label, and the unlabelled rate and latency figures carry test ids.
  *
  * `desktopLatencyConnect.ts`'s `readStatusBar` hands this exact function to
  * `page.evaluate`, which serialises it by its own source text
@@ -99,37 +98,34 @@ export function readStatusBarInDocument(input: { selector: string }): StatusBarR
     if (footer === null) {
         throw new Error('the status bar is not in the document');
     }
-    const valueSpan = (label: string): HTMLElement => {
-        for (const row of footer.querySelectorAll('div')) {
-            const spans = row.querySelectorAll(':scope > span');
-            const first = spans[0];
-            const second = spans[1];
-            if (spans.length === 2 && first?.textContent?.trim() === label && second instanceof HTMLElement) {
-                return second;
-            }
+    // Rate, latency and level are bare figures, so their test ids name them.
+    const figure = (testId: string): HTMLElement => {
+        const element = footer.querySelector(`[data-testid="${testId}"]`);
+        if (!(element instanceof HTMLElement)) {
+            throw new TypeError(`the status bar has no "${testId}" readout`);
         }
-        const hasMoreTrigger = footer.querySelector('button[aria-label="More application status"]') !== null;
-        throw new Error(
-            hasMoreTrigger
-                ? `the status bar is in its compact layout at ${window.innerWidth} px; the "${label}" readout sits behind "More application status"`
-                : `the status bar has no readout labelled "${label}"`
-        );
+        return element;
     };
     const engineDot = footer.querySelector('[title^="Engine: "]');
     if (engineDot === null) {
         throw new Error('the status bar has no engine dot');
     }
-    const latency = valueSpan('Latency');
-    const latencyTitle = latency.querySelector('span[title]')?.getAttribute('title');
-    if (latencyTitle === undefined || latencyTitle === null) {
+    // On a wide window the output level is in the transport bar's meter and the footer has none.
+    const transportLevel = document.querySelector<HTMLElement>(
+        '[role="group"][aria-label="Output peak level"] > div:first-child > span:last-child'
+    );
+    const masterLevel = transportLevel ?? figure('status-level');
+    const latency = figure('status-latency');
+    const latencyTitle = latency.getAttribute('title');
+    if (latencyTitle === null) {
         throw new Error('the Latency readout carries no title');
     }
     return {
-        sampleRateText: valueSpan('Rate').textContent ?? '',
+        sampleRateText: figure('status-sample-rate').textContent ?? '',
         latencyText: latency.textContent ?? '',
         latencyTitle,
         engineTitle: engineDot.getAttribute('title') ?? '',
-        masterLevelText: valueSpan('Out').textContent ?? '',
+        masterLevelText: masterLevel.textContent ?? '',
     };
 }
 
@@ -169,13 +165,13 @@ export function findAppPageTarget(list: unknown, urlPrefix: string): AppPageTarg
     return null;
 }
 
-/** `useStatusBarMetrics.ts`'s `describeOutputLatency` tick writes `${ms.toFixed(1)}ms`. Shared with `isAudibleLatencyReading`. */
-const LATENCY_MS_PATTERN = /^(-?\d+(?:\.\d+)?)ms$/;
+/** `useStatusBarMetrics.ts`'s `describeOutputLatency` tick writes `${ms.toFixed(1)} ms`. Shared with `isAudibleLatencyReading`. */
+const LATENCY_MS_PATTERN = /^(-?\d+(?:\.\d+)?) ms$/;
 
 export function parseLatencyMs(text: string): number {
     const match = LATENCY_MS_PATTERN.exec(text.trim());
     if (match === null) {
-        throw new Error(`the Latency readout said "${text}", which is not a "<n>ms" reading`);
+        throw new Error(`the Latency readout said "${text}", which is not a "<n> ms" reading`);
     }
     return Number(match[1]);
 }
@@ -258,13 +254,13 @@ export function isAudibleLatencyReading(
 }
 
 /**
- * `useStatusBarMetrics.ts:275,279-283` writes `n/a`, `-∞ dB`, or `<n> dB`.
+ * The output meters write `n/a`, `−∞ dB` or `<n> dB`, with a true minus sign; a hyphen-minus is read too.
  *
  * `n/a` is not silence and must not be read as one: it means the engine has no
  * meter tap at all, so there is no level to compare against anything.
  */
 export function parseMasterLevelDb(text: string): number | null {
-    const trimmed = text.trim();
+    const trimmed = text.trim().replace('−', '-');
     if (trimmed === 'n/a') {
         return null;
     }

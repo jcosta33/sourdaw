@@ -22,14 +22,7 @@ export const CvOutputStatusBadge = (): ReactElement | null => {
     const ariaLabel = `${count} CV/Gate output${count === 1 ? '' : 's'} configured`;
 
     return (
-        <Row
-            as="span"
-            gap={1}
-            className="h-5 rounded px-1.5 text-[10px] text-[var(--color-accent-cyan)]"
-            aria-label={ariaLabel}
-            title={ariaLabel}
-        >
-            <span className="inline-block size-1.5 rounded-full bg-[var(--color-accent-cyan)]" aria-hidden="true" />
+        <Row as="span" className="h-5 text-[var(--color-accent-cyan)]" aria-label={ariaLabel} title={ariaLabel}>
             <span className="tabular-nums">{label}</span>
         </Row>
     );

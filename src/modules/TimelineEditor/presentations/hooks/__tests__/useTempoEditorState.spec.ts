@@ -742,6 +742,31 @@ describe('useTempoEditorState', () => {
             });
             expect(setTempoActionCallCount()).toBe(1);
         });
+
+        it('keeps the tap train when a tempo change is left unchanged between taps', () => {
+            const { result } = renderHook(() => useTempoEditorState());
+
+            currentNow = 0;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+            currentNow = 500;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+            act(() => {
+                result.current.startEditChange({ id: 'tc-1', beat: 4, tempo: 140, curve: 'instant' });
+            });
+            act(() => {
+                result.current.commitEditChange();
+            });
+            currentNow = 1000;
+            act(() => {
+                result.current.handleTapTempo();
+            });
+
+            expect(setTempoActionCallCount()).toBe(2);
+        });
     });
 
     describe('opening the tempo map panel', () => {
@@ -773,32 +798,6 @@ describe('useTempoEditorState', () => {
             expect(result.current.newBeat).toBe('44.5');
         });
 
-        it('recomputes and vertically clamps the panel position on resize', () => {
-            const originalInnerHeight = window.innerHeight;
-            Object.defineProperty(window, 'innerHeight', { configurable: true, value: 300 });
-            const { result } = renderHook(() => useTempoEditorState());
-            const trigger = document.createElement('button');
-            const panel = document.createElement('div');
-            trigger.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y: 250, width: 40, height: 30 });
-            panel.getBoundingClientRect = () => DOMRect.fromRect({ width: 352, height: 100 });
-            result.current.mapTriggerRef.current = trigger;
-            result.current.mapPanelRef.current = panel;
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-
-            expect(result.current.mapPanelPosition.top).toBe(188);
-
-            Object.defineProperty(window, 'innerHeight', { configurable: true, value: 240 });
-            act(() => {
-                window.dispatchEvent(new Event('resize'));
-            });
-
-            expect(result.current.mapPanelPosition.top).toBe(128);
-            Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
-        });
-
         it('leaves the seeded beat alone when the panel closes', () => {
             mockTransportState = { ...baseTransportState, playheadPosition: 12, isPlaying: false };
             const { result } = renderHook(() => useTempoEditorState());
@@ -815,117 +814,6 @@ describe('useTempoEditorState', () => {
 
             expect(result.current.newBeat).toBe('20');
             expect(result.current.mapOpen).toBe(false);
-        });
-    });
-
-    describe('tempo map panel Escape', () => {
-        it('cancels an inline tempo edit before a second Escape closes the map', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-
-            act(() => {
-                result.current.setMapOpen(true);
-                result.current.startEditChange({ id: 'tc-1', beat: 4, tempo: 140, curve: 'instant' });
-            });
-
-            const cancelEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-            act(() => {
-                window.dispatchEvent(cancelEscape);
-            });
-
-            expect(result.current.editingChangeId).toBeNull();
-            expect(result.current.mapOpen).toBe(true);
-            expect(cancelEscape.defaultPrevented).toBe(true);
-
-            const closeEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-            act(() => {
-                window.dispatchEvent(closeEscape);
-            });
-
-            expect(result.current.mapOpen).toBe(false);
-            expect(closeEscape.defaultPrevented).toBe(true);
-        });
-
-        it('cancels a time-signature edit before closing the map', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-
-            act(() => {
-                result.current.setMapOpen(true);
-                result.current.startTimeSigEdit();
-            });
-
-            const escape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
-            act(() => {
-                window.dispatchEvent(escape);
-            });
-
-            expect(result.current.editingTimeSig).toBe(false);
-            expect(result.current.mapOpen).toBe(true);
-            expect(escape.defaultPrevented).toBe(true);
-        });
-
-        it('closes only the map and restores focus to its trigger', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-            const trigger = document.createElement('button');
-            const panel = document.createElement('div');
-            document.body.append(trigger, panel);
-            result.current.mapTriggerRef.current = trigger;
-            result.current.mapPanelRef.current = panel;
-            const parentDismiss = vi.fn();
-            window.addEventListener('keydown', parentDismiss);
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-            const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-            act(() => {
-                panel.dispatchEvent(escape);
-            });
-
-            expect(result.current.mapOpen).toBe(false);
-            expect(trigger).toHaveFocus();
-            expect(escape.defaultPrevented).toBe(true);
-            expect(parentDismiss).not.toHaveBeenCalled();
-            window.removeEventListener('keydown', parentDismiss);
-            trigger.remove();
-            panel.remove();
-        });
-    });
-
-    describe('tempo map panel click-outside', () => {
-        it('closes the panel when a mousedown lands outside it', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-            const panel = document.createElement('div');
-            const outside = document.createElement('div');
-            document.body.append(panel, outside);
-            result.current.mapPanelRef.current = panel;
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-            act(() => {
-                outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-            });
-
-            expect(result.current.mapOpen).toBe(false);
-            panel.remove();
-            outside.remove();
-        });
-
-        it('leaves the panel open when the mousedown lands inside it', () => {
-            const { result } = renderHook(() => useTempoEditorState());
-            const panel = document.createElement('div');
-            document.body.append(panel);
-            result.current.mapPanelRef.current = panel;
-
-            act(() => {
-                result.current.setMapOpen(true);
-            });
-            act(() => {
-                panel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-            });
-
-            expect(result.current.mapOpen).toBe(true);
-            panel.remove();
         });
     });
 });

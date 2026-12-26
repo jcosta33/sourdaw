@@ -21,6 +21,20 @@ describe('commandRegistry', () => {
         expect(duplicate_ids).toEqual([]);
     });
 
+    it("offers the Audio status card's commands to the palette", () => {
+        const offered = searchCommands('').map((command) => command.id);
+
+        expect(offered).toEqual(
+            expect.arrayContaining([
+                'toggle-undo-history',
+                'open-third-party-licenses',
+                'open-source-code',
+                'open-discussions',
+                'report-bug',
+            ])
+        );
+    });
+
     it('dispatches the clear-all MIDI mappings action', () => {
         const entry = commandRegistry.find((command) => command.id === 'clear-all-midi-mappings');
 

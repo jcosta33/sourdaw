@@ -1,7 +1,7 @@
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
-const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 410, 341, 320, 256];
+const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 480, 410, 341, 320, 256];
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const longProjectName = 'A maximum length dirty project name that must never cover the command prompt';
 
@@ -44,6 +44,19 @@ test.describe('Responsive transport bar', () => {
             await expect(page.getByTestId('transport-stop')).toBeVisible();
             await expect(page.getByTestId('transport-record')).toBeVisible();
             await expect(page.getByTestId('transport-loop')).toBeVisible();
+            await expect(page.getByTestId('transport-settings')).toBeVisible();
+            if (width >= 1000) {
+                await expect(page.getByTestId('transport-metronome')).toBeVisible();
+                await expect(page.getByTestId('transport-punch')).toBeVisible();
+                await expect(page.getByTestId('transport-countin')).toBeVisible();
+            }
+            // The narrowest windows that still draw each: the header's container queries must not fire early.
+            if (width === 320) {
+                await expect(page.locator('.transport-bar__title-prompt')).toHaveCSS('display', 'flex');
+            }
+            if (width === 480) {
+                await expect(page.locator('.transport-bar__playhead')).toBeVisible();
+            }
 
             const geometry = await page.evaluate(() => {
                 const header = document.querySelector('header[aria-label="Transport controls"]');
@@ -51,7 +64,24 @@ test.describe('Responsive transport bar', () => {
                     throw new Error('Transport header was not found');
                 }
                 const headerBounds = header.getBoundingClientRect();
-                const controls = Array.from(header.querySelectorAll<HTMLElement>('button, input, [role="radio"]'))
+                const controlSelector = 'button, input, [role="radio"], [role="spinbutton"]';
+                // Each row is drawn on its own plate, which its controls must not leave.
+                const outsidePlate = Array.from(header.children).flatMap((plate) => {
+                    const plateBounds = plate.getBoundingClientRect();
+                    return Array.from(plate.querySelectorAll<HTMLElement>(controlSelector)).flatMap((control) => {
+                        const bounds = control.getBoundingClientRect();
+                        const inside =
+                            bounds.left >= plateBounds.left &&
+                            bounds.right <= plateBounds.right &&
+                            bounds.top >= plateBounds.top &&
+                            bounds.bottom <= plateBounds.bottom;
+                        if (bounds.width === 0 || bounds.height === 0 || inside) {
+                            return [];
+                        }
+                        return [control.getAttribute('aria-label') ?? control.dataset.testid ?? 'unnamed'];
+                    });
+                });
+                const controls = Array.from(header.querySelectorAll<HTMLElement>(controlSelector))
                     .map((control) => {
                         const bounds = control.getBoundingClientRect();
                         return {
@@ -84,13 +114,14 @@ test.describe('Responsive transport bar', () => {
                 const verticallyEscaped = controls
                     .filter((control) => control.top < headerBounds.top || control.bottom > headerBounds.bottom)
                     .map((control) => control.name);
-                return { headerHeight: headerBounds.height, intersections, escaped, verticallyEscaped };
+                return { headerHeight: headerBounds.height, intersections, escaped, verticallyEscaped, outsidePlate };
             });
 
-            expect(geometry.headerHeight).toBe(88);
+            expect(geometry.headerHeight).toBe(102);
             expect(geometry.intersections, `${width}px overlaps`).toEqual([]);
             expect(geometry.escaped, `${width}px escape`).toEqual([]);
             expect(geometry.verticallyEscaped, `${width}px vertical escape`).toEqual([]);
+            expect(geometry.outsidePlate, `${width}px outside its plate`).toEqual([]);
         }
 
         await page.setViewportSize({ width: 512, height: 900 });
@@ -130,12 +161,17 @@ test.describe('Responsive transport bar', () => {
         await page.setViewportSize({ width: 819, height: 900 });
 
         await page.getByRole('button', { name: 'More transport controls' }).click();
-        await expect(page.getByRole('button', { name: 'Auto-scroll follows playhead' })).toHaveCount(1);
+        await expect(page.getByRole('button', { name: 'Follow playhead' })).toHaveCount(1);
         await expect(page.getByRole('button', { name: /Editing tools:/ })).toHaveCount(1);
         await expect(page.getByRole('button', { name: /Solo mode:/ })).toHaveCount(1);
         await expect(page.locator('button[aria-label="Undo"]:visible')).toHaveCount(1);
 
+        const moreTrigger = page.getByRole('button', { name: 'More transport controls' });
+        await expect(page.getByRole('tooltip')).toHaveCount(0);
         await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: 'More transport controls' })).toHaveCount(0);
+        await expect(moreTrigger).toBeFocused();
+        await moreTrigger.click();
         await page.getByRole('button', { name: /Editing tools:/ }).click();
         const tools = page.getByRole('radiogroup', { name: 'Editing tools' });
         await expect(tools).toHaveCount(1);

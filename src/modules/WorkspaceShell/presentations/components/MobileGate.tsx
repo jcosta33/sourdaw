@@ -5,7 +5,7 @@ import { Bug, MessageCircle } from 'lucide-react';
 import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
-import { PROJECT_LINKS } from '../helpers/projectLinks';
+import { PROJECT_LINKS } from '../../models/ProjectLinks';
 
 import { SourdawLogo } from './SourdawLogo';
 

@@ -448,7 +448,6 @@
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackLevelSection.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/Inspector/TrackMidiFxSection.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/Inspector/layouts/FaustInstrumentLayout.tsx": 600,
-    "src/modules/TimelineEditor/presentations/views/TempoEditor.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/Timeline/ScratchPadView.tsx": 600,
     "src/modules/TimelineEditor/presentations/views/TimelineMinimapResizeHandle.tsx": 600,
     "src/modules/Toaster/presentations/components/PadGrid.tsx": 600,
