@@ -101,7 +101,7 @@ function scanSource(file: string, text: string): RuntimeModuleImportCensus {
                 }
             } else if (arg && ts.isTemplateExpression(arg)) {
                 const specifier = `${arg.head.text}...`;
-                if (modulePathPattern.test(arg.head.text) && !typeContractBarrel.test(arg.head.text)) {
+                if (modulePathPattern.test(arg.head.text) && !typeContractBarrel.test(specifier)) {
                     record(runtimeLoads, specifier);
                 }
             }
@@ -197,6 +197,9 @@ describe('e2e runtime module imports census', () => {
             "type Deep = typeof import('../../src/modules/Delta/models/Deep');",
             "const relDyn = await import('../../src/modules/Epsilon/useCases/run');",
             "const aliasDyn = await import('#/modules/Zeta/useCases/run');",
+            'const suffix = "/secret";',
+            'const tplAliasDyn = await import(`#/modules/Iota/useCases${suffix}`);',
+            'const tplRelDyn = await import(`../../src/modules/Kappa/useCases${suffix}`);',
             "type Nested = import('#/modules/Ok/useCases').Box<typeof import('#/modules/Eta/models/Secret')>;",
             'type Backtick = typeof import(`../../src/modules/Theta/models/Secret`);',
             "const okRuntime = import('/src/modules/Ok/useCases/index.ts');",
@@ -205,15 +208,17 @@ describe('e2e runtime module imports census', () => {
             "const okRelDyn = await import('../../src/modules/Ok/stores');",
             "type OkType = typeof import('../../src/modules/Ok/useCases');",
             "type OkAliasType = typeof import('#/modules/Ok/stores');",
-            'void [inline, assigned, relDyn, aliasDyn, okRuntime, okRuntimeNoIndex, okAliasDyn, okRelDyn];',
+            'void [inline, assigned, relDyn, aliasDyn, tplAliasDyn, tplRelDyn, okRuntime, okRuntimeNoIndex, okAliasDyn, okRelDyn];',
             'type Keep = Deep | Nested | Backtick | OkType | OkAliasType;',
             'export type { Keep };',
         ].join('\n');
 
         expect(scanSource('tests/e2e/sample.spec.ts', fixture)).toEqual({
             runtimeModuleLoads: [
+                { file: 'tests/e2e/sample.spec.ts', specifier: '#/modules/Iota/useCases...' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '#/modules/Zeta/useCases/run' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '../../src/modules/Epsilon/useCases/run' },
+                { file: 'tests/e2e/sample.spec.ts', specifier: '../../src/modules/Kappa/useCases...' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '/src/modules/Alpha/models/Inline.ts' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '/src/modules/Beta/useCases/helper.ts' },
                 { file: 'tests/e2e/sample.spec.ts', specifier: '/src/modules/Gamma/presentations/probe.html' },
