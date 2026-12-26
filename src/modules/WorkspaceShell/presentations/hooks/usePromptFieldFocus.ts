@@ -6,16 +6,18 @@ const isInField = (frame: Element | null, node: EventTarget | null): boolean =>
 
 type PromptFieldFocus = {
     frameRef: RefObject<HTMLDivElement | null>;
-    handleFocus: (event: FocusEvent) => void;
+    handleInputFocus: (event: FocusEvent) => void;
     handleBlur: (event: FocusEvent) => void;
 };
 
 /**
- * Opens the command field's window when focus enters the field and closes it when focus leaves. Focus
- * moving within the field changes nothing, so a window closed with Escape stays closed.
+ * Opens the command field's window when focus reaches the input and closes it when focus leaves the field.
+ * The field's other controls never open it. Focus returning to the input from one of them changes nothing,
+ * so a window closed with Escape stays closed.
  */
 export const usePromptFieldFocus = (open: boolean, setOpen: (open: boolean) => void): PromptFieldFocus => {
     const frameRef = useRef<HTMLDivElement>(null);
+    const inputHadFocusRef = useRef(false);
 
     // Focus that fell with a removed control reports no blur, so a press outside closes the window then.
     useEffect(() => {
@@ -34,17 +36,20 @@ export const usePromptFieldFocus = (open: boolean, setOpen: (open: boolean) => v
         };
     }, [open, setOpen]);
 
-    const handleFocus = (event: FocusEvent): void => {
-        if (!isInField(event.currentTarget, event.relatedTarget)) {
+    const handleInputFocus = (event: FocusEvent): void => {
+        const enteringField = !isInField(frameRef.current, event.relatedTarget);
+        if (enteringField || !inputHadFocusRef.current) {
             setOpen(true);
         }
+        inputHadFocusRef.current = true;
     };
 
     const handleBlur = (event: FocusEvent): void => {
         if (!isInField(event.currentTarget, event.relatedTarget)) {
+            inputHadFocusRef.current = false;
             setOpen(false);
         }
     };
 
-    return { frameRef, handleFocus, handleBlur };
+    return { frameRef, handleInputFocus, handleBlur };
 };

@@ -351,6 +351,36 @@ describe('PromptBar', () => {
             expect(module_mocks.dismiss_tag).toHaveBeenCalledOnce();
         });
 
+        it('keeps focus in the input when a chip is removed by a press on its X', () => {
+            renderLiveField({ selectionTags: tags });
+            focus(input());
+
+            // A press moves no focus: the window cancels it.
+            fireEvent.click(button('Remove Kick from context'));
+
+            expect(input()).toHaveFocus();
+            expect(module_mocks.dismiss_tag).toHaveBeenCalledExactlyOnceWith('track:1');
+        });
+
+        it('stays closed when focus reaches the microphone from outside', () => {
+            renderLiveField();
+            focus(button('Elsewhere'));
+
+            focus(button('Microphone'));
+            fireEvent.click(button('Microphone'));
+
+            expect(historyKey()).not.toBeInTheDocument();
+        });
+
+        it('opens when focus moves on from the microphone to the input', () => {
+            renderLiveField();
+            focus(button('Microphone'));
+
+            focus(input());
+
+            expect(historyKey()).toBeInTheDocument();
+        });
+
         it('opens the history panel, closes and leaves focus on the input', () => {
             renderLiveField();
             focus(input());

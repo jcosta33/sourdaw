@@ -269,7 +269,10 @@ const useArrangementList = (
     const cancelRename = (event: KeyboardEvent): void => {
         if (renderedEditingId) {
             event.preventDefault();
-            changeEditing(null);
+            // While an IME composes the name, Escape is the IME's.
+            if (!event.isComposing) {
+                changeEditing(null);
+            }
         }
     };
 

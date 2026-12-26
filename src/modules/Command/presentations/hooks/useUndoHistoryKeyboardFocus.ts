@@ -11,7 +11,8 @@ import {
 /**
  * The focus the undo history keeps once the keyboard has opened it: it starts on Close, stays in the panel
  * as step rows move between the lists, and Escape or Close hands it back to the key that opened the panel.
- * Opened any other way, the panel moves no focus and takes no Escape.
+ * Opened any other way, the panel moves no focus and takes no Escape; a Close pressed by keyboard still
+ * hands focus to the Undo key.
  */
 export const useUndoHistoryKeyboardFocus = (steps: unknown) => {
     const { openedFrom } = useStore(undoHistoryFocusRequestStore, { openedFrom: null });
@@ -69,8 +70,8 @@ export const useUndoHistoryKeyboardFocus = (steps: unknown) => {
         const opener = openerRef.current;
         closeUndoHistory();
         // A click from the keyboard reports no press count.
-        if (event.detail === 0 && opener !== null) {
-            focusUndoHistoryOpener(opener);
+        if (event.detail === 0) {
+            focusUndoHistoryOpener(opener ?? 'undo');
         }
     };
 

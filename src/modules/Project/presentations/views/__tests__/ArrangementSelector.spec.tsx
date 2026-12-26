@@ -681,6 +681,19 @@ describe('ArrangementSelector', () => {
         await pressAndExpectFocus(item('Rename Arrangement 1'), 'ArrowDown', arrangement2);
     });
 
+    it('keeps the rename when Escape cancels an IME composition', () => {
+        render(menu());
+        openArrangementMenu();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Arrangement 1' }));
+        const input = screen.getByTestId('compact-input');
+
+        fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+
+        expect(screen.getByTestId('compact-input')).toBe(input);
+        expect(input).toHaveFocus();
+        expect(screen.getByRole('menu', { name: 'Arrangement menu' })).toBeInTheDocument();
+    });
+
     it('does not steal focus when rename blur lands on another menu button', () => {
         render(menu());
         openArrangementMenu();

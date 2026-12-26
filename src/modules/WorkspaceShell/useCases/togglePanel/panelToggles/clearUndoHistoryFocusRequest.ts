@@ -1,5 +1,5 @@
 import { undoHistoryFocusRequestStore } from '../../../stores/undoHistoryFocusRequestStore';
 
-export const clearUndoHistoryFocusRequest = (): void => {
+export function clearUndoHistoryFocusRequest(): void {
     undoHistoryFocusRequestStore.set({ openedFrom: null });
-};
+}

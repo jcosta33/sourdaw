@@ -74,7 +74,8 @@ export const PromptWindow = ({
     children,
 }: PromptWindowProps): ReactElement => {
     const removeTag = (id: string, remover: HTMLElement): void => {
-        const next = findNextChipRemover(remover);
+        // A press leaves focus in the input, so only a removal from the X itself moves along the row.
+        const next = document.activeElement === remover ? findNextChipRemover(remover) : null;
         if (next) {
             next.focus();
         } else {
@@ -106,6 +107,8 @@ export const PromptWindow = ({
     return (
         <div
             className="transport-bar__prompt-window daw-floating-surface absolute top-full left-1/2 z-50 mt-1 max-h-80 w-[max(100%,20rem)] -translate-x-1/2 overflow-y-auto rounded-lg py-1"
+            role="group"
+            aria-label="Command context"
             data-owns-escape
             onMouseDown={keepInputFocus}
             onKeyDown={returnOnEscape}

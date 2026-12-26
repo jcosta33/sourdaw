@@ -104,7 +104,6 @@ type PromptFrameProps = {
     review: ReactElement | null;
     frameRef: Ref<HTMLDivElement>;
     formRef: Ref<HTMLFormElement>;
-    onFocus: (event: FocusEvent) => void;
     onBlur: (event: FocusEvent) => void;
     onSubmit: (event: FormEvent) => void;
     voiceControl: ReactNode;
@@ -121,7 +120,6 @@ const PromptFrame = ({
     review,
     frameRef,
     formRef,
-    onFocus,
     onBlur,
     onSubmit,
     voiceControl,
@@ -135,7 +133,6 @@ const PromptFrame = ({
         <div
             ref={frameRef}
             className={reviewing ? 'contents' : 'transport-bar__prompt-field relative flex-1'}
-            onFocus={onFocus}
             onBlur={onBlur}
         >
             <Row
@@ -203,7 +200,7 @@ export const PromptBar = ({ onReviewRun, voiceControl }: PromptBarProps): ReactE
         handleLoadModel,
         dismissTag,
     } = usePromptExecution();
-    const { frameRef, handleFocus, handleBlur } = usePromptFieldFocus(isFocused, setIsFocused);
+    const { frameRef, handleInputFocus, handleBlur } = usePromptFieldFocus(isFocused, setIsFocused);
     const listboxId = useId();
     const paletteShortcut = useShortcutLabel('workspace.toggleCommandPalette');
     const review = approval ? <ApprovalSummary onReview={() => onReviewRun(approval.runId)} /> : null;
@@ -317,7 +314,6 @@ export const PromptBar = ({ onReviewRun, voiceControl }: PromptBarProps): ReactE
             review={review}
             frameRef={frameRef}
             formRef={formRef}
-            onFocus={handleFocus}
             onBlur={handleBlur}
             onSubmit={handleSubmit}
             voiceControl={voiceControl}
@@ -334,6 +330,7 @@ export const PromptBar = ({ onReviewRun, voiceControl }: PromptBarProps): ReactE
                     setIsFocused(true);
                 }}
                 onClick={() => setIsFocused(true)}
+                onFocus={handleInputFocus}
                 onKeyDown={handleInputKeyDown}
                 placeholder={inputPlaceholder()}
                 variant="inline"

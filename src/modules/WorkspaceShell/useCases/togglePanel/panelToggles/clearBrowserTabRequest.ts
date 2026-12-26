@@ -1,5 +1,5 @@
 import { browserTabRequestStore } from '../../../stores/browserTabRequestStore';
 
-export const clearBrowserTabRequest = (): void => {
+export function clearBrowserTabRequest(): void {
     browserTabRequestStore.set({ tab: null });
-};
+}
