@@ -15,6 +15,7 @@ import { trackStore, type TrackStoreState } from '#/modules/Arrangement/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
+import { getAppliedGrinderSnapshotIndex } from '../../models/GrinderAppliedSnapshot';
 import {
     GRINDER_CAB_LIBRARY,
     GRINDER_NEURAL_LIBRARY,
@@ -927,19 +928,20 @@ function LabStage({ deviceId, patch }: { deviceId: string; patch: GrinderPatch }
 
 function BrowserRail({
     deviceId,
-    patch,
+    state: { patch, basePatch },
     replacePatch,
     query,
     category,
     setCategory,
 }: {
     deviceId: string;
-    patch: GrinderPatch;
+    state: GrinderState;
     replacePatch: (next: GrinderPatch) => void;
     query: string;
     category: string;
     setCategory: (category: string) => void;
 }): ReactElement {
+    const appliedSnapshot = getAppliedGrinderSnapshotIndex(patch, basePatch);
     const categories = ['All', ...Array.from(new Set(GRINDER_PRESETS.map((preset) => preset.category)))];
     const filteredPresets = GRINDER_PRESETS.filter(
         (preset) =>
@@ -986,7 +988,7 @@ function BrowserRail({
                                 <DawPluginToggle
                                     key={snapshot.id}
                                     className="max-w-full wrap-anywhere"
-                                    pressed={patch.activeSnapshot === index}
+                                    pressed={appliedSnapshot === index}
                                     tone="cyan"
                                     size="sm"
                                     caps={false}
@@ -2181,7 +2183,7 @@ export const GrinderPanel = ({ deviceId }: { deviceId: string }): ReactElement =
                 <div hidden={section !== 'browse'}>
                     <BrowserRail
                         deviceId={deviceId}
-                        patch={patch}
+                        state={state}
                         replacePatch={replacePatch}
                         query={query}
                         category={category}
