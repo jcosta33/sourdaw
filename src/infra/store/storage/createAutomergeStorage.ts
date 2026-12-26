@@ -2061,7 +2061,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             logger.warn('[AutomergeStorage] abort re-projection failed:', error);
         }
     };
-
     const abortPendingWrite = (pending: AdapterPendingWrite): void => {
         if (!releasePendingWrite(pending)) {
             return;
@@ -2071,7 +2070,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         recomputeAndNotify(visibleBefore);
     };
 
-    // #4109: the deferred fallback baseline is never written or a base (#5268); a newer write or projection reset replaces it.
     const retainDeferredBaseline = (pending: AdapterPendingWrite): void => {
         if (pending.revision <= committedCacheRevision) {
             return;
@@ -2123,8 +2121,15 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             }
         }
     };
-
-    const projectCachedValue = (value: TData | null, notify: boolean, { retireDeferred = false } = {}): void => {
+    const retireDeferredCommittedValue = (value: TData | null, retireDeferred: boolean): void => {
+        if (!retireDeferred || !committedCacheIsDeferred) {
+            return;
+        }
+        committedCacheValue = value;
+        committedCacheIsDeferred = false;
+        absencePresentation = value === null ? 'null' : 'default';
+    };
+    const projectCachedValue = (value: TData | null, notify: boolean, retire: { retireDeferred: boolean }): void => {
         const visibleBefore = cachedValue;
         const visiblePending = [...pendingWritesByOwner.values()].find(
             (pending) => pending.revision === cachedRevision
@@ -2139,11 +2144,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             committedCacheValue = value;
             absencePresentation = value === null ? 'null' : 'default';
         }
-        if (retireDeferred && committedCacheIsDeferred) {
-            committedCacheValue = value;
-            committedCacheIsDeferred = false;
-            absencePresentation = value === null ? 'null' : 'default';
-        }
+        retireDeferredCommittedValue(value, retire.retireDeferred);
         recomputeCachedValue(value);
         if (notify && !Object.is(visibleBefore, cachedValue)) {
             notifyDeferredChange();
@@ -2831,7 +2832,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         ) {
             assertWriteAdmissionCurrent(context, admittedProjectionGeneration);
             projectLocalRuntimeUpdate(requestedValue, intentBase);
-            projectCachedValue(requestedValue, false);
+            projectCachedValue(requestedValue, false, { retireDeferred: false });
             return;
         }
         const capturedMetadata = metadataJournal.capture(intentBase, requestedValue, operation);
