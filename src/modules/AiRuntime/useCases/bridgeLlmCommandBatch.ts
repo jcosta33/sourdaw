@@ -458,6 +458,23 @@ function finalizeBridgedBatch(input: {
     };
 }
 
+function toExpandedWorkflowResult(
+    workflowResult: Extract<ReturnType<typeof bridgeSpecializedWorkflowPlan>, { status: 'expanded' }>
+): BridgeLlmCommandBatchResult {
+    return {
+        actions: workflowResult.actions,
+        batchLocalActionIdentities: workflowResult.batchLocalActionIdentities,
+        providerKnownTargetIds: workflowResult.providerKnownTargetIds,
+        ...(workflowResult.appOwnedRenderTailSeconds !== undefined
+            ? { appOwnedRenderTailSeconds: workflowResult.appOwnedRenderTailSeconds }
+            : {}),
+        ...(workflowResult.nativeLiteralUses !== undefined
+            ? { nativeLiteralUses: workflowResult.nativeLiteralUses }
+            : {}),
+        rejections: [],
+    };
+}
+
 /**
  * Deterministic execution-side command-batch bridge (ADR 0076 Option 1).
  * Validates batch/creation budgets, transform proofs, compiler evidence, `$binding` creation
@@ -481,7 +498,6 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         return { actions: [], rejections: [transformCheck.rejection] };
     }
     const transformCallCount = transformCheck.transformCalls.length;
-
     const compilerCheck = validateCompilerEvidence(input, transformCallCount);
     if (compilerCheck.status === 'rejected') {
         return { actions: [], rejections: [compilerCheck.rejection] };
@@ -524,18 +540,7 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         return { actions: [], rejections: [workflowResult.rejection] };
     }
     if (workflowResult.status === 'expanded') {
-        return {
-            actions: workflowResult.actions,
-            batchLocalActionIdentities: workflowResult.batchLocalActionIdentities,
-            providerKnownTargetIds: workflowResult.providerKnownTargetIds,
-            ...(workflowResult.appOwnedRenderTailSeconds !== undefined
-                ? { appOwnedRenderTailSeconds: workflowResult.appOwnedRenderTailSeconds }
-                : {}),
-            ...(workflowResult.nativeLiteralUses !== undefined
-                ? { nativeLiteralUses: workflowResult.nativeLiteralUses }
-                : {}),
-            rejections: [],
-        };
+        return toExpandedWorkflowResult(workflowResult);
     }
 
     const effectiveCalls = workflowResult.effectiveCalls;
