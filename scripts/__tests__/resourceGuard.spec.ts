@@ -369,7 +369,9 @@ describe('resource admission', () => {
                 const sessions = await Promise.all(runs.map((run) => run.promise));
                 expect(admissionOrder).toEqual(['A', 'B']);
                 expect(readdirSync(queueRoot)).toEqual([]);
-                sessions.forEach((session) => session.release());
+                for (const session of sessions) {
+                    session.release();
+                }
             } finally {
                 vi.useRealTimers();
                 availableBytes = 24 * GiB;
@@ -408,7 +410,9 @@ describe('resource admission', () => {
                 const sessions = await Promise.all(runs.map((run) => run.promise));
                 expect(admissionOrder).toEqual(['B', 'A']);
                 expect(readdirSync(queueRoot)).toEqual([]);
-                sessions.forEach((session) => session.release());
+                for (const session of sessions) {
+                    session.release();
+                }
             } finally {
                 availableBytes = 24 * GiB;
                 await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
@@ -458,7 +462,9 @@ describe('resource admission', () => {
                 const sessions = await Promise.all(runs.map((run) => run.promise));
                 expect(admissionOrder).toEqual(orderAtEnd);
                 expect(readdirSync(queueRoot)).toEqual([]);
-                sessions.forEach((session) => session.release());
+                for (const session of sessions) {
+                    session.release();
+                }
             } finally {
                 vi.useRealTimers();
                 availableBytes = 24 * GiB;
