@@ -54,9 +54,8 @@ async function exercise(scenario: Scenario): Promise<void> {
                             if (scenario === 'reservation') {
                                 const reservations = join(admissionRoot, 'sourdaw-validation.reservations');
                                 const files = readdirSync(reservations);
-                                expect(files).toHaveLength(1);
                                 const reservation = files[0];
-                                if (reservation === undefined) {
+                                if (files.length !== 1 || reservation === undefined) {
                                     throw new Error('expected one disposable reservation');
                                 }
                                 rmSync(join(reservations, reservation));
@@ -90,23 +89,25 @@ async function exercise(scenario: Scenario): Promise<void> {
             throw new Error('storage was not created');
         }
         expect(existsSync(storagePath)).toBe(scenario === 'storage');
-        if (scenario === 'healthy') {
-            expect(code).toBe(0);
-            expect(errors).toEqual([]);
-            return;
-        }
-
-        expect(code).toBe(1);
-        const target = scenario === 'reservation' ? 'capacity reservation' : 'guard storage';
-        let errno = 'unknown';
-        if (scenario === 'reservation') {
-            errno = 'ENOENT';
-        } else if (scenario === 'storage') {
-            errno = 'EACCES';
-        }
-        const suffix =
-            scenario === 'storage' ? '; guard storage retained: ownership or process-tree exit unproved' : '';
-        expect(errors).toEqual([`validation process identity could not be published (${target}, ${errno})${suffix}`]);
+        const expected: Record<Scenario, { code: number; errors: string[] }> = {
+            reservation: {
+                code: 1,
+                errors: ['validation process identity could not be published (capacity reservation, ENOENT)'],
+            },
+            storage: {
+                code: 1,
+                errors: [
+                    'validation process identity could not be published (guard storage, EACCES); guard storage retained: ownership or process-tree exit unproved',
+                ],
+            },
+            unknown: {
+                code: 1,
+                errors: ['validation process identity could not be published (guard storage, unknown)'],
+            },
+            healthy: { code: 0, errors: [] },
+        };
+        expect(code).toBe(expected[scenario].code);
+        expect(errors).toEqual(expected[scenario].errors);
         expect(errors.join('\n')).not.toContain(secretPath);
         expect(errors.join('\n')).not.toContain(secretToken);
         expect(errors.join('\n')).not.toContain('PRIVATE_TOKEN');
