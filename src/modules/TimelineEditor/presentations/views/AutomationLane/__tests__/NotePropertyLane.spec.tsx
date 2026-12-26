@@ -447,11 +447,18 @@ describe('NotePropertyLane', () => {
             expect(Number.parseFloat(handles[0]?.style.top ?? '')).toBeCloseTo(initialLeftPct, 3);
             expect(Number.parseFloat(handles[1]?.style.top ?? '')).toBeCloseTo(rightPct, 3);
 
+            const svg = container.querySelector('svg');
             const wrapper = handles[0]?.parentElement;
+            expect(svg).not.toBeNull();
+            expect(svg?.parentElement).toBe(wrapper);
             expect(wrapper).toBe(handles[1]?.parentElement);
+            expect(wrapper?.classList.contains('inset-x-0')).toBe(true);
             expect(wrapper?.classList.contains('top-[2px]')).toBe(true);
             expect(wrapper?.classList.contains('bottom-[2px]')).toBe(true);
             expect(wrapper?.classList.contains('pointer-events-none')).toBe(true);
+            expect(svg?.classList.contains('h-full')).toBe(true);
+            expect(svg?.classList.contains('w-full')).toBe(true);
+            expect(svg?.classList.contains('overflow-visible')).toBe(true);
             expect(handles[0]?.classList.contains('pointer-events-auto')).toBe(true);
             expect(handles[1]?.classList.contains('pointer-events-auto')).toBe(true);
 
