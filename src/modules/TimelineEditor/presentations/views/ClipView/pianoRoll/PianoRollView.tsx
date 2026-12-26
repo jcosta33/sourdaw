@@ -52,14 +52,18 @@ function PianoRollKeyRail({
             {visiblePitches.map((pitch, row) => {
                 const noteIndex = pitch % 12;
                 const isBlack = [1, 3, 6, 8, 10].includes(noteIndex);
-                const isInScale = getScalePattern(scaleName)?.includes((noteIndex - scaleRoot + 12) % 12);
+                const scalePattern = getScalePattern(scaleName);
+                const isInScale = scalePattern?.includes((noteIndex - scaleRoot + 12) % 12);
+                // A scale of all twelve pitches, the default, leaves nothing to tell apart.
+                const marksScale = isInScale && scalePattern !== undefined && scalePattern.length < 12;
                 return (
                     <div
                         key={pitch}
                         className={cn(
                             'absolute inset-x-0 flex items-center justify-end overflow-hidden pr-1 text-[10px] leading-none',
                             isBlack ? 'bg-surface-base text-muted-foreground/40' : 'text-muted-foreground/60',
-                            isInScale && 'text-accent-primary/80 font-bold'
+                            isInScale && 'text-inherit',
+                            marksScale && 'shadow-[inset_2px_0_0_var(--color-lit)] forced-colors:underline'
                         )}
                         style={{ top: getPianoRollRowTop(row, rowHeight), height: rowHeight }}
                     >
