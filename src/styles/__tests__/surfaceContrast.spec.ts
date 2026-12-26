@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { HOVER_ROW_CLASS_NAME } from '#/components/daw/rowState';
+
 import { CONTROL_FACES } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
-import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
-import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
+import { gradientSurfaceNames, readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import {
+    contrastRatio,
+    darkDeclarations,
+    lightDeclarations,
+    mix,
+    readThemeToken,
+    THEMES,
+} from '../testing/themeTokens';
 
 const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', 'dialog'].map(
     (name) => `--surface-${name}`
@@ -109,6 +118,31 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
     it.each(textLevels)('keeps %s at 4.5:1 or better on the hover fill', (text) => {
         const fill = readThemeToken(theme, '--color-accent');
         expect(contrastRatio(readThemeToken(theme, text), fill)).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+describe.each(THEMES)('%s rows of a floating list', (theme) => {
+    const share = Number(/(?<![\w-])hover:bg-surface-raised\/(\d+)(?![\w-])/u.exec(HOVER_ROW_CLASS_NAME)?.[1]) / 100;
+
+    it.each(
+        ['--color-choice-fill', '--color-choice-fill-hover'].flatMap((token) =>
+            // The three text levels, and the colour a chosen or hovered name takes.
+            [...textLevels, '--color-choice'].map((text) => ({ token, text }))
+        )
+    )('keeps $text at 4.5:1 or better on a row filled with $token', ({ token, text }) => {
+        const fill = readColour(theme, `var(${token})`);
+        for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            const filled = mix(fill.hex, backdrop, fill.alpha);
+            expect(contrastRatio(readThemeToken(theme, text), filled), filled).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it.each(textLevels)('keeps %s at 4.5:1 or better on a hovered row', (text) => {
+        const raised = readThemeToken(theme, '--surface-raised');
+        for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            const hovered = mix(raised, backdrop, share);
+            expect(contrastRatio(readThemeToken(theme, text), hovered), hovered).toBeGreaterThanOrEqual(4.5);
+        }
     });
 });
 

@@ -126,7 +126,7 @@ many notes it touched.
 > | **Crust**      | None of its panel controls.                                                                                                  |
 > | **CvGate**     | None of its panel controls.                                                                                                  |
 > | **Fermenter**  | None of its panel controls.                                                                                                  |
-> | **Gluten**     | Individual control gestures after release. Preset loads and Quick moves are not recorded.                                    |
+> | **Gluten**     | Individual control gestures after release, and preset loads. The style keys are not recorded.                                |
 > | **Grinder**    | None: knobs, presets, imported models, and snapshot recalls are not recorded.                                                |
 > | **Knead**      | Committing a pitch edit records the clip edit; its device controls are not recorded.                                         |
 > | **Levain**     | None. Instrument and articulation selections save and sync but are not undoable.                                             |

@@ -44,6 +44,11 @@ function preset(id: string, name: string, category: string, overrides: Partial<G
     };
 }
 
+export type GlutenPresetGroup = {
+    category: string;
+    presets: readonly GlutenPreset[];
+};
+
 export const GLUTEN_PRESETS: readonly GlutenPreset[] = [
     // ── Glue / Bus ──
     preset('glue-bus', 'Bus Glue', 'bus', {
@@ -216,3 +221,9 @@ export const GLUTEN_PRESETS: readonly GlutenPreset[] = [
         oversampling: 2,
     }),
 ];
+
+/** The presets by category, as the list shows them: categories in the order they first appear, each in preset order. */
+export const GLUTEN_PRESET_GROUPS: readonly GlutenPresetGroup[] = Array.from(
+    new Set(GLUTEN_PRESETS.map((preset) => preset.category)),
+    (category) => ({ category, presets: GLUTEN_PRESETS.filter((preset) => preset.category === category) })
+);

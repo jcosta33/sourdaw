@@ -1,6 +1,8 @@
+import { type ReactNode } from 'react';
+
 import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
@@ -13,6 +15,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, type Track, trackStore } from '#/modules/Arrangement/stores';
+import { getPluginById } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -42,6 +45,7 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+import { isDeviceEditorControlTarget } from '#/utils/UI/isDeviceEditorControlTarget';
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
 import { selectGlutenFactoryPreset } from '../../../useCases/selectGlutenFactoryPreset';
@@ -123,6 +127,16 @@ function rawTrack(): Track {
     return track;
 }
 
+// The attributes by which the app knows a device window. The window itself belongs to WorkspaceShell, whose spec
+// covers closing it.
+function DeviceWindow({ children }: { children: ReactNode }) {
+    return (
+        <div role="dialog" aria-label="Gluten" aria-modal="false" data-device-editor="" tabIndex={-1}>
+            {children}
+        </div>
+    );
+}
+
 function registerHandlers(): void {
     clearHandlerRegistry();
     registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
@@ -138,22 +152,27 @@ function selectPresetRow(name: string): HTMLElement {
     return preset;
 }
 
+function openPresets(): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+}
+
 function expectPatchName(name: string): void {
-    expect(screen.getByLabelText('Current preset')).toHaveTextContent(name);
+    const slot = screen.getByRole('group', { name: 'Preset' });
+    expect(slot.querySelector('[aria-live]')).toHaveTextContent(name);
 }
 
 function openSection(name: string): void {
-    const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
-    const choice = sections.getByRole('button', { name });
+    const sections = within(screen.getByRole('tablist', { name: 'Gluten editor sections' }));
+    const choice = sections.getByRole('tab', { name });
     fireEvent.click(choice);
-    expect(choice).toHaveAttribute('aria-pressed', 'true');
+    expect(choice).toHaveAttribute('aria-selected', 'true');
 }
 
 const SECTION_CONTROLS = [
     {
         name: 'Dynamics',
-        sliders: ['Amount', 'Range', 'Stage 2'],
-        buttons: ['Auto rel', 'Auto gain', 'VCA', 'Opto', 'FET', 'Diode'],
+        sliders: ['Amount', 'Range'],
+        buttons: ['Auto release', 'Auto gain'],
     },
     { name: 'Detector', sliders: [], buttons: ['RMS', 'PEAK', 'Thrust off', 'Thrust med', 'Thrust loud'] },
     {
@@ -165,7 +184,7 @@ const SECTION_CONTROLS = [
     {
         name: 'Advanced',
         sliders: ['Look', 'Color', 'VCA type'],
-        buttons: ['1×', '2×', '4×', 'Delta', 'Match', 'Feedback', 'Feed forward'],
+        buttons: ['1×', '2×', '4×', 'Feedback', 'Feed forward'],
     },
 ] as const;
 
@@ -275,7 +294,7 @@ describe('Gluten complete editor through the real project action', () => {
         expect(ratio).toHaveAttribute('aria-valuenow', '3');
         expect(attack).toHaveAttribute('aria-valuenow', '10');
         expect(knee).toHaveAttribute('aria-valuenow', '6');
-        openSection('Presets');
+        openPresets();
         const preset = selectPresetRow('Gentle Glue');
 
         await waitFor(() => expectPatchName('Gentle Glue'));
@@ -332,6 +351,46 @@ describe('Gluten complete editor through the real project action', () => {
         expectRuntimePreset(GENTLE_GLUE_PARAMETERS);
     });
 
+    it('moves two presets on two quick presses of Next preset, each its own undo step', async () => {
+        render(<GlutenPanel deviceId="a" />);
+        const before = structuredClone(rawTrack());
+        const next = screen.getByRole('button', { name: 'Next preset' });
+
+        fireEvent.click(next);
+        fireEvent.click(next);
+
+        await waitFor(() => expectPatchName('Gentle Glue'));
+        expect(rawTrack().devices[0]!.parameterValues).toEqual(GENTLE_GLUE_PARAMETERS);
+        expect(undoHistoryStore.value?.past).toMatchObject([{ label: 'Load Bus Glue' }, { label: 'Load Gentle Glue' }]);
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        expect(notify).not.toHaveBeenCalled();
+
+        await act(() => undo());
+        // Bus Glue carries the initial patch's numbers.
+        expect(rawTrack().devices[0]!.parameterValues).toEqual(INIT_PARAMETERS);
+        await act(() => undo());
+        expect(rawTrack()).toEqual(before);
+    });
+
+    it.each([
+        ['Delta', 'deltaListen'],
+        ['Match', 'gainMatchBypass'],
+    ])('switches %s on and off from its key and writes each to the project', async (name, paramKey) => {
+        render(<GlutenPanel deviceId="a" />);
+        const key = screen.getByRole('button', { name });
+        expect(key).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(key);
+
+        await vi.waitFor(() => expect(rawTrack().devices[0]!.parameterValues[paramKey]).toBe(1));
+        await vi.waitFor(() => expect(key).toHaveAttribute('aria-pressed', 'true'));
+
+        fireEvent.click(key);
+
+        await vi.waitFor(() => expect(rawTrack().devices[0]!.parameterValues[paramKey]).toBe(0));
+        await vi.waitFor(() => expect(key).toHaveAttribute('aria-pressed', 'false'));
+    });
+
     it('marks an equal explicit Bus Glue pick without changing project history', async () => {
         const project = trackStore.value!;
         const track = project.tracks[0]!;
@@ -341,7 +400,7 @@ describe('Gluten complete editor through the real project action', () => {
         const before = structuredClone(rawTrack());
         render(<GlutenPanel deviceId="a" />);
         expectPatchName('Init');
-        openSection('Presets');
+        openPresets();
         const preset = selectPresetRow('Bus Glue');
         await waitFor(() => expectPatchName('Bus Glue'));
         expect(rawTrack()).toEqual(before);
@@ -356,7 +415,7 @@ describe('Gluten complete editor through the real project action', () => {
         flushAutomergeStorageWrites();
         const before = structuredClone(rawTrack());
         render(<GlutenPanel deviceId="a" />);
-        openSection('Presets');
+        openPresets();
         await act(async () => {
             selectPresetRow('Gentle Glue');
         });
@@ -494,36 +553,481 @@ describe('Gluten complete editor through the real project action', () => {
         expect(updateDeviceParam).not.toHaveBeenCalled();
     });
 
+    async function renderWithSavedStage(
+        blend: { blendTopology: number; blendAmount: number },
+        options?: { wrapper: typeof DeviceWindow }
+    ): Promise<void> {
+        for (const [paramId, value] of Object.entries(blend)) {
+            await executeUserAppAction({ type: 'setDeviceParameter', payload: { deviceId: 'a', paramId, value } });
+        }
+        clearUndoHistory();
+        render(<GlutenPanel deviceId="a" />, options);
+    }
+
+    function savedStage(): Record<string, unknown> {
+        const { blendTopology, blendAmount } = rawTrack().devices[0]!.parameterValues;
+        return { blendTopology, blendAmount };
+    }
+
+    function thenInto(): HTMLElement {
+        return screen.getByRole('combobox', { name: 'Then into' });
+    }
+
+    it('brings in a second stage as one edit that one undo takes back', async () => {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 });
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'fet' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
+        expect(thenInto()).toHaveDisplayValue('FET');
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
+        expect(undoHistoryStore.value?.past.map((entry) => entry.groupLabel)).toEqual([
+            'Set Gluten second stage',
+            'Set Gluten second stage',
+        ]);
+        expect(new Set(undoHistoryStore.value?.past.map((entry) => entry.groupId)).size).toBe(1);
+
+        await act(() => undo());
+
+        expect(savedStage()).toEqual({ blendTopology: 1, blendAmount: 0 });
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    async function raiseStageInDeviceWindow(): Promise<void> {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 }, { wrapper: DeviceWindow });
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'fet' } });
+        });
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
+    }
+
+    it('hands the focus to the device window when an undo takes the focused amount away', async () => {
+        await raiseStageInDeviceWindow();
+        screen.getByRole('spinbutton', { name: 'Second stage amount' }).focus();
+
+        await act(() => undo());
+
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(screen.getByRole('dialog', { name: 'Gluten' })).toHaveFocus();
+        // The check the window's keyboard undo and redo make on the focused element.
+        expect(isDeviceEditorControlTarget(document.activeElement)).toBe(true);
+    });
+
+    it('leaves the focus where it is when an undo takes away an amount that does not hold it', async () => {
+        await raiseStageInDeviceWindow();
+        const threshold = screen.getByRole('slider', { name: 'Threshold' });
+        threshold.focus();
+        // React puts the focus back on a control that outlives the change, so the end state alone would not show the
+        // window having taken it.
+        const windowTookFocus = vi.fn();
+        screen.getByRole('dialog', { name: 'Gluten' }).addEventListener('focus', windowTookFocus);
+
+        await act(() => undo());
+
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(windowTookFocus).not.toHaveBeenCalled();
+        expect(threshold).toHaveFocus();
+    });
+
+    // FET comes in as the first stage from its card, or as the second from the menu. Either way its own group of
+    // controls appears, and undo takes the group away again.
+    const WAYS_TO_BRING_IN_FET = [
+        {
+            stage: 'first',
+            groupName: 'Primary — FET',
+            choose: () => fireEvent.click(screen.getByRole('button', { name: 'FET' })),
+            saved: { topology: 2 },
+        },
+        {
+            stage: 'second',
+            groupName: 'Stage two — FET',
+            choose: () => fireEvent.change(thenInto(), { target: { value: 'fet' } }),
+            saved: { blendTopology: 2 },
+        },
+    ];
+
+    async function bringInFetInDeviceWindow({ choose, saved }: (typeof WAYS_TO_BRING_IN_FET)[number]): Promise<void> {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 }, { wrapper: DeviceWindow });
+        openSection('Advanced');
+        await act(async () => {
+            choose();
+        });
+        await waitFor(() => expect(rawTrack().devices[0]!.parameterValues).toMatchObject(saved));
+    }
+
+    it.each(WAYS_TO_BRING_IN_FET)(
+        'hands the focus to the device window when an undo takes away the focused $stage stage’s controls',
+        async (way) => {
+            await bringInFetInDeviceWindow(way);
+            within(screen.getByRole('group', { name: way.groupName }))
+                .getByRole('slider', { name: 'Input' })
+                .focus();
+
+            await act(() => undo());
+
+            expect(screen.queryByRole('group', { name: way.groupName })).toBeNull();
+            expect(screen.getByRole('dialog', { name: 'Gluten' })).toHaveFocus();
+            // The check the window's keyboard undo and redo make on the focused element.
+            expect(isDeviceEditorControlTarget(document.activeElement)).toBe(true);
+        }
+    );
+
+    it.each(WAYS_TO_BRING_IN_FET)(
+        'leaves the focus where it is when an undo takes away $stage stage controls that do not hold it',
+        async (way) => {
+            await bringInFetInDeviceWindow(way);
+            const threshold = screen.getByRole('slider', { name: 'Threshold' });
+            threshold.focus();
+            // React puts the focus back on a control that outlives the change, so the window is watched as well.
+            const windowTookFocus = vi.fn();
+            screen.getByRole('dialog', { name: 'Gluten' }).addEventListener('focus', windowTookFocus);
+
+            await act(() => undo());
+
+            expect(screen.queryByRole('group', { name: way.groupName })).toBeNull();
+            expect(windowTookFocus).not.toHaveBeenCalled();
+            expect(threshold).toHaveFocus();
+        }
+    );
+
+    it('shows a saved type at 0% as Nothing and writes nothing on opening', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0 });
+
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 });
+    });
+
+    it('changes only the type while the second stage is already up', async () => {
+        await renderWithSavedStage({ blendTopology: 2, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'diode' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 }));
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('takes the second stage out at Nothing and keeps its type', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: '' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 }));
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+    });
+
+    it('sets the second stage’s amount from the field beside the menu', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Second stage amount' }), { key: 'ArrowDown' });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.39 }));
+    });
+
+    /** Press the amount field and move up or down, one percent for every two pixels. */
+    function dragAmount(...heights: number[]): HTMLElement {
+        const field = screen.getByRole('spinbutton', { name: 'Second stage amount' });
+        fireEvent.pointerDown(field, { button: 0, pointerId: 1, clientY: 100 });
+        for (const clientY of heights) {
+            fireEvent.pointerMove(field, { pointerId: 1, clientY });
+        }
+        return field;
+    }
+
+    function heardAmounts(): number[] {
+        return updateDeviceParam.mock.calls.flatMap(([, , key, value]) => (key === 'blendAmount' ? [value] : []));
+    }
+
+    async function nextFrame(): Promise<void> {
+        await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    }
+
+    it('plays the amount while it is dragged and writes it once, as one undo step', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        expect(heardAmounts()).toEqual([0.5]);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 60 });
+        await nextFrame();
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.6 }));
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(heardAmounts().at(-1)).toBe(0.6);
+        expect(field).toHaveAttribute('aria-valuenow', '60');
+
+        await act(() => undo());
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+    });
+
+    it('leaves engine, panel and project on the old amount when a drag is interrupted', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        fireEvent.pointerCancel(field, { pointerId: 1 });
+
+        // At once, with no frame between.
+        expect(heardAmounts()).toEqual([0.5, 0.4]);
+        await nextFrame();
+        expect(heardAmounts()).toEqual([0.5, 0.4]);
+        expect(glutenStore.value?.a?.patch.blendAmount).toBe(0.4);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('leaves the engine on the saved amount when a drag ends where it began', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        // Back to the start and released before a frame: the last preview is still waiting.
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 100 });
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+        await nextFrame();
+
+        expect(heardAmounts().at(-1)).toBe(0.4);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    function panelAmount(): number | undefined {
+        return glutenStore.value?.a?.patch.blendAmount;
+    }
+
+    async function release(field: HTMLElement): Promise<void> {
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+    }
+
+    it('leaves the stage off when Nothing is chosen while the amount is held', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: '' } });
+        });
+        await nextFrame();
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 60 });
+        await release(field);
+        await nextFrame();
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 }));
+        expect(heardAmounts()).toEqual([0.5, 0]);
+        expect(panelAmount()).toBe(0);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('keeps an undone raise undone while the amount is still held', async () => {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 });
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'fet' } });
+        });
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(120);
+        await nextFrame();
+        await act(() => undo());
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 140 });
+        await release(field);
+        await nextFrame();
+
+        expect(savedStage()).toEqual({ blendTopology: 1, blendAmount: 0 });
+        expect(panelAmount()).toBe(0);
+        expect(heardAmounts().at(-1)).toBe(0);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it.each<[string, (field: HTMLElement) => void]>([
+        ['cancelled', (field) => fireEvent.pointerCancel(field, { pointerId: 1 })],
+        ['released', (field) => fireEvent.pointerUp(field, { pointerId: 1 })],
+    ])('returns to the project’s amount when an undone drag is then %s', async (_ending, end) => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        await release(dragAmount(80));
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.5 }));
+
+        const field = dragAmount(80);
+        await nextFrame();
+        await act(() => undo());
+        updateDeviceParam.mockClear();
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 40 });
+        await nextFrame();
+        await act(async () => {
+            end(field);
+        });
+        await nextFrame();
+
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+        expect(panelAmount()).toBe(0.4);
+        expect(heardAmounts().filter((amount) => amount !== 0.4)).toEqual([]);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+    });
+
+    it.each<[string, number[]]>([
+        ['moved only sideways', [100]],
+        ['taken up and back', [80, 100]],
+    ])('writes nothing and keeps a saved fraction when the press is %s', async (_gesture, heights) => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.374 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(...heights);
+        await release(field);
+        await nextFrame();
+
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.374 });
+        expect(panelAmount()).toBe(0.374);
+        expect(heardAmounts().filter((amount) => amount !== 0.374)).toEqual([]);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('returns the engine at once when the tab is hidden and no frame will come', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        const field = dragAmount(80);
+        await nextFrame();
+        updateDeviceParam.mockClear();
+        vi.stubGlobal('requestAnimationFrame', () => 0);
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        onTestFinished(() => {
+            visibility.mockRestore();
+            vi.unstubAllGlobals();
+        });
+
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 60 });
+        fireEvent(document, new Event('visibilitychange'));
+
+        expect(heardAmounts()).toEqual([0.4]);
+        expect(panelAmount()).toBe(0.4);
+    });
+
+    it('returns the engine at once when the panel closes mid-drag', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        dragAmount(80);
+        await nextFrame();
+        updateDeviceParam.mockClear();
+
+        cleanup();
+
+        expect(heardAmounts()).toEqual([0.4]);
+        expect(panelAmount()).toBe(0.4);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it.each<[string, (field: HTMLElement) => void]>([
+        ['dragged to the bottom', (field) => fireEvent.pointerUp(field, { pointerId: 1 })],
+        ['stepped down from 1%', (field) => fireEvent.keyDown(field, { key: 'ArrowDown', shiftKey: true })],
+    ])('keeps the amount at 1% or more when it is %s', async (_gesture, finish) => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        const field = dragAmount(900);
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+        await act(async () => {
+            finish(field);
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.01 }));
+        expect(field).toBeInTheDocument();
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('puts the amount back to 100% on a double click', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Second stage amount' }));
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 1 }));
+    });
+
+    it('writes the declared maximum at the top of the amount field and the declared minimum at Nothing', async () => {
+        const declared = getPluginById('gluten')?.parameters.find((parameter) => parameter.id === 'blendAmount');
+        if (!declared) {
+            throw new Error('Expected Gluten to declare blendAmount');
+        }
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await release(dragAmount(-900));
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: declared.maxValue }));
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: '' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: declared.minValue }));
+    });
+
     it('makes all control groups reachable while retaining the primary controls and values', () => {
         render(<GlutenPanel deviceId="a" />);
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
-        for (const name of ['VCA', 'Opto', 'FET', 'Diode', 'Glue', 'Punch', 'Smooth', 'Pump']) {
-            expect(primary.getByRole('button', { name })).toBeVisible();
+        const types = within(screen.getByRole('group', { name: 'Primary topology' }));
+        for (const name of ['VCA', 'Opto', 'FET', 'Diode']) {
+            expect(types.getByRole('button', { name })).toBeVisible();
         }
-        const threshold = primary.getByRole('slider', { name: 'Threshold' });
+        const styles = within(screen.getByRole('group', { name: 'Compressor style' }));
+        for (const name of ['Glue', 'Punch', 'Smooth', 'Pump']) {
+            expect(styles.getByRole('button', { name })).toBeVisible();
+        }
+        expect(screen.getByRole('combobox', { name: 'Then into' })).toBeVisible();
+        const curve = within(screen.getByRole('region', { name: 'Curve' }));
+        const threshold = curve.getByRole('slider', { name: 'Threshold' });
 
         for (const { name, sliders, buttons } of SECTION_CONTROLS) {
             openSection(name);
-            const task = within(screen.getByRole('region', { name }));
+            const task = within(screen.getByRole('tabpanel', { name }));
             for (const slider of sliders) {
                 expect(task.getByRole('slider', { name: slider })).toBeVisible();
             }
             for (const button of buttons) {
                 expect(task.getByRole('button', { name: button })).toBeVisible();
             }
-            for (const label of ['Ratio', 'Attack', 'Release', 'Knee', 'Makeup', 'Mix']) {
+            for (const key of ['Delta', 'Match']) {
+                expect(screen.getByRole('button', { name: key })).toBeVisible();
+            }
+            for (const label of ['Ratio', 'Knee']) {
+                expect(curve.getByRole('slider', { name: label })).toBeVisible();
+            }
+            for (const label of ['Attack', 'Release', 'Makeup', 'Mix']) {
                 expect(primary.getByRole('slider', { name: label })).toBeVisible();
             }
-            expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
+            expect(curve.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
             expect(threshold).toHaveAttribute('aria-valuenow', '-27');
             expect(screen.getByRole('meter', { name: 'Init gain reduction meter' })).toBeVisible();
             expectPatchName('Init');
         }
 
-        openSection('Presets');
+        openPresets();
         expect(screen.getByRole('searchbox', { name: 'Search Gluten presets' })).toBeVisible();
         expect(screen.getByRole('button', { name: /Bus Glue/ })).toBeVisible();
-        expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
+        expect(curve.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
     });
 
     it('opens the complete editor with no saved disclosure and navigates without a project edit', () => {
@@ -546,14 +1050,17 @@ describe('Gluten complete editor through the real project action', () => {
         expect(before.devices[0]?.deviceState).toBeUndefined();
         expect(editor.getByRole('slider', { name: 'Attack' })).toBeVisible();
 
-        const sections = within(editor.getByRole('group', { name: 'Gluten editor sections' }));
-        fireEvent.click(sections.getByRole('button', { name: 'Sidechain' }));
+        const sections = within(editor.getByRole('tablist', { name: 'Gluten editor sections' }));
+        fireEvent.click(sections.getByRole('tab', { name: 'Sidechain' }));
         expect(editor.getByRole('slider', { name: 'SC HPF' })).toBeVisible();
         expect(editor.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
-        fireEvent.click(sections.getByRole('button', { name: 'Presets' }));
-        fireEvent.change(editor.getByLabelText('Search Gluten presets'), { target: { value: 'Gentle' } });
-        expect(editor.getByRole('button', { name: /Gentle Glue/ })).toBeVisible();
-        expect(peer.getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(editor.getByRole('button', { name: 'Presets' }));
+        const list = within(screen.getByRole('dialog', { name: 'Gluten presets' }));
+        fireEvent.change(list.getByLabelText('Search Gluten presets'), { target: { value: 'Gentle' } });
+        expect(list.getByRole('button', { name: /Gentle Glue/ })).toBeVisible();
+        expect(screen.getAllByRole('searchbox')).toHaveLength(1);
+        expect(peer.getByRole('button', { name: 'Presets' })).toHaveAttribute('aria-expanded', 'false');
+        expect(peer.getByRole('tab', { name: 'Dynamics' })).toHaveAttribute('aria-selected', 'true');
         expect(peer.queryByLabelText('Search Gluten presets')).toBeNull();
         expect(peer.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-43');
         expect(captureDurableDocumentWitness()).toBe(witness);
@@ -575,7 +1082,7 @@ describe('Gluten complete editor through the real project action', () => {
             projectCrdtToStores({ resetProjections: true });
         });
 
-        expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('tab', { name: 'Advanced' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('slider', { name: 'Attack' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
         expect(screen.getByRole('slider', { name: 'Makeup' })).toHaveAttribute('aria-valuenow', '5');

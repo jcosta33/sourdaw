@@ -57,7 +57,59 @@ type ValueFieldProps = ClosedProps<{
      * history entry per pixel of drag is not a history.
      */
     commitMode?: 'live' | 'release';
+    /**
+     * With `commitMode="release"`, hears a drag before it is written: each new value on the way.
+     * `onChange` still comes once, on release.
+     */
+    onPreview?: (val: number) => void;
+    /**
+     * A previewed drag has ended and nothing will be written: interrupted, taken off the page, or released
+     * where it started. The owner puts back what it holds now, which may no longer be the drag's start.
+     */
+    onPreviewCancel?: () => void;
+    /**
+     * Names the saved state a `commitMode="release"` drag is worked from. When it changes under a drag, by
+     * undo or another writer, the drag ends and writes nothing.
+     */
+    dragBasis?: string;
+    /** `'panel'` stands as tall as `DawCompactSelect`'s panel size, for a field beside one. */
+    size?: 'sm' | 'panel';
 }>;
+
+const SIZE_CLASS_NAMES: Record<NonNullable<ValueFieldProps['size']>, string> = {
+    sm: 'px-[7px] py-[3px] text-[11px] leading-[15px]',
+    panel: 'h-7 px-1.5 text-xs leading-[1.3]',
+};
+
+/** The spinbutton's classes, by its size and by whether it is dragged or read only. */
+function fieldClassName({
+    size = 'sm',
+    isDragging,
+    readOnly,
+}: {
+    size: ValueFieldProps['size'];
+    isDragging: boolean;
+    readOnly: boolean;
+}): string {
+    return cn(
+        // `touch-none`: without it the browser claims a single-finger
+        // drag as a scroll/pan gesture and answers our capture with
+        // `pointercancel`, so the field cannot be scrubbed by touch at
+        // all — measured as pointerdown → gotpointercapture →
+        // pointercancel, zero `onChange`. `RotaryKnob` already carries
+        // it. `select-none` only stops text selection; it does not
+        // surrender the gesture.
+        // The forced edge brings its own focus outline. A `focus-visible:outline-none` here would
+        // outrank the edge and take both away.
+        FORCED_EDGE_CLASS_NAME,
+        'daw-recess flex items-center justify-center self-stretch rounded-sm whitespace-nowrap font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        'transition-[color,box-shadow,border-color] duration-fast',
+        'cursor-ns-resize',
+        isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',
+        readOnly && 'cursor-default text-text-disabled hover:text-text-disabled',
+        SIZE_CLASS_NAMES[size]
+    );
+}
 
 /**
  * Snap to the nearest step, without the binary-float residue the bare
@@ -92,6 +144,10 @@ export const ValueField = ({
     onReset,
     readOnly = false,
     commitMode = 'live',
+    onPreview,
+    onPreviewCancel,
+    dragBasis,
+    size,
 }: ValueFieldProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
     const [pendingValue, setPendingValue] = useState<number | null>(null);
@@ -101,8 +157,20 @@ export const ValueField = ({
     const pendingValueRef = useRef<number | null>(null);
     const startYRef = useRef(0);
     const startValueRef = useRef(value);
+    const startBasisRef = useRef(dragBasis);
+    /** Whether the owner has heard a value that no write has followed. */
+    const previewedRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
+    const cancelPreviewRef = useRef<() => void>(() => {});
+
+    const cancelPreview = (): void => {
+        if (!previewedRef.current) {
+            return;
+        }
+        previewedRef.current = false;
+        onPreviewCancel?.();
+    };
 
     /**
      * The single exit for a drag that does not end in `pointerup`: `pointercancel`
@@ -134,6 +202,7 @@ export const ValueField = ({
         // write a value the user never released on — as an undoable command.
         pendingValueRef.current = null;
         setPendingValue(null);
+        cancelPreview();
         if (pointerId === null || !rootRef.current) {
             return;
         }
@@ -161,6 +230,7 @@ export const ValueField = ({
 
     useLayoutEffect(() => {
         finalizeDragRef.current = finalizeDrag;
+        cancelPreviewRef.current = cancelPreview;
 
         /**
          * A drag already in flight when `readOnly` flips true has to be dropped,
@@ -217,7 +287,15 @@ export const ValueField = ({
         if (readOnly && draggingRef.current) {
             finalizeDrag();
         }
+
+        // A drag worked from state that has since been rewritten would overwrite the newer write on release.
+        if (draggingRef.current && dragBasis !== startBasisRef.current) {
+            finalizeDrag();
+        }
     });
+
+    // A field taken off the page mid-drag sees no further pointer event.
+    useEffect(() => () => cancelPreviewRef.current(), []);
 
     // A drag interrupted by a window or tab switch never sees `pointerup`.
     useEffect(() => {
@@ -257,6 +335,7 @@ export const ValueField = ({
         setIsDragging(true);
         startYRef.current = event.clientY;
         startValueRef.current = value;
+        startBasisRef.current = dragBasis;
     };
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -286,8 +365,14 @@ export const ValueField = ({
         newValue = snapToStep(newValue, currentStep);
 
         if (commitMode === 'release') {
-            pendingValueRef.current = newValue;
-            setPendingValue(newValue);
+            // No vertical distance is the start value itself: snapping would round a saved fraction and write it.
+            const draggedValue = deltaY === 0 ? startValueRef.current : newValue;
+            if (draggedValue !== (pendingValueRef.current ?? startValueRef.current)) {
+                previewedRef.current = true;
+                onPreview?.(draggedValue);
+            }
+            pendingValueRef.current = draggedValue;
+            setPendingValue(draggedValue);
             return;
         }
         onChange(newValue);
@@ -324,9 +409,15 @@ export const ValueField = ({
         const committed = pendingValueRef.current;
         pendingValueRef.current = null;
         setPendingValue(null);
-        if (commitMode === 'release' && committed !== null) {
-            onChange(committed);
+        if (commitMode !== 'release' || committed === null) {
+            return;
         }
+        if (committed === startValueRef.current) {
+            cancelPreview();
+            return;
+        }
+        previewedRef.current = false;
+        onChange(committed);
     };
 
     const handleDoubleClick = () => {
@@ -417,22 +508,7 @@ export const ValueField = ({
                 onLostPointerCapture={handlePointerInterrupt}
                 onDoubleClick={handleDoubleClick}
                 onKeyDown={handleKeyDown}
-                className={cn(
-                    // `touch-none`: without it the browser claims a single-finger
-                    // drag as a scroll/pan gesture and answers our capture with
-                    // `pointercancel`, so the field cannot be scrubbed by touch at
-                    // all — measured as pointerdown → gotpointercapture →
-                    // pointercancel, zero `onChange`. `RotaryKnob` already carries
-                    // it. `select-none` only stops text selection; it does not
-                    // surrender the gesture.
-                    FORCED_EDGE_CLASS_NAME,
-                    'daw-recess flex items-center justify-center self-stretch rounded-sm px-[7px] py-[3px] whitespace-nowrap font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                    'transition-[color,box-shadow,border-color] duration-fast',
-                    'cursor-ns-resize',
-                    isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',
-                    readOnly && 'cursor-default text-text-disabled hover:text-text-disabled',
-                    'text-[11px] leading-[15px]'
-                )}
+                className={fieldClassName({ size, isDragging, readOnly })}
             >
                 {roundedValue}
                 {unit}

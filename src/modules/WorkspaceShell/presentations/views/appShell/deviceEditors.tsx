@@ -68,7 +68,12 @@ const DEVICE_EDITORS = {
         accent: DEVICE_ACCENTS.cyan,
         render: (id: string) => <ProofChamberPanel deviceId={id} />,
     },
-    gluten: { label: 'Gluten', accent: DEVICE_ACCENTS.peach, render: (id: string) => <GlutenPanel deviceId={id} /> },
+    gluten: {
+        label: 'Gluten',
+        accent: DEVICE_ACCENTS.peach,
+        deviceColor: 'var(--color-device-gluten)',
+        render: (id: string) => <GlutenPanel deviceId={id} />,
+    },
     bacteria: {
         label: 'Bacteria',
         accent: DEVICE_ACCENTS.rose,

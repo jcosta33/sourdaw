@@ -24,6 +24,8 @@ export type GlutenBatchEntry = {
     linked?: readonly Readonly<{ paramId: string; engine: number }>[];
 };
 export const paramBatcher: RafBatcher<GlutenBatchEntry> = createRafBatcher<GlutenBatchEntry>();
+/** `deviceId:key` of each parameter played by a preview that no write has followed yet. */
+export const livePreviews = new Set<string>();
 
 export type BridgeDeps = {
     updateDeviceParam: typeof updateDeviceParam;
