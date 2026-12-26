@@ -223,7 +223,7 @@ describe('the Fermenter patch row', () => {
         const bench = screen.getByRole('complementary', { name: 'Preset bench' });
 
         // jsdom has no Tab. With no positive tabindex, Tab visits the tabbable elements in document order.
-        const stops = [...bench.querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter(
+        const stops = Array.from(bench.querySelectorAll<HTMLElement>('input, button, [tabindex]')).filter(
             (element) => element.tabIndex >= 0
         );
 

@@ -254,7 +254,7 @@ describe('FilterSection', () => {
 
             const pictureLabel = screen.getByText('846 Hz, resonance 2.5');
             // On the label itself, so that no size set on it can pass under its container's.
-            const sizes = [...pictureLabel.classList].filter((name) =>
+            const sizes = Array.from(pictureLabel.classList).filter((name) =>
                 /(?:^|:)text-(?:\[|(?:xs|sm|base|lg|[2-9]?xl)(?:\/|$))/u.test(name)
             );
             expect(sizes).toEqual(['text-[11px]']);

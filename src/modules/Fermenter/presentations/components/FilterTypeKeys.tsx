@@ -32,7 +32,7 @@ export const FilterTypeKeys = ({ model, mode, onChoose }: FilterTypeKeysProps): 
 
                         return (
                             <Button
-                                key={index}
+                                key={fullName}
                                 type="button"
                                 variant="segment"
                                 size="panel-segment"

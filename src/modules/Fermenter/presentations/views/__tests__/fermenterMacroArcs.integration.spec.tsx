@@ -97,7 +97,7 @@ const paintOf = (name: string): string => arcOf(name)?.style.background ?? '';
 
 /** The degrees of the sweep between which a knob's arc is painted; none when it has no arc. */
 function degreesOf(name: string): number[] {
-    return [...paintOf(name).matchAll(/var\(--[\w-]+\) ([\d.]+)deg/gu)].map((stop) => Number(stop[1]));
+    return Array.from(paintOf(name).matchAll(/var\(--[\w-]+\) ([\d.]+)deg/gu)).map((stop) => Number(stop[1]));
 }
 
 const spanOf = (name: string): number[] => degreesOf(name).map((degrees) => Math.round(degrees));
