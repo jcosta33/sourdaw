@@ -1,7 +1,11 @@
-import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+
+import { keptLinkedDeviceParameterValues } from '#/modules/Arrangement/useCases';
 
 import { type ModulatorMapping } from '../../models/Modulator';
 
+import { readCompoundModulationRestore } from './compoundModulationRestore';
+import { readActiveModulationValue } from './readAppliedModulationValue';
 import { modulationDependenciesPort } from './modulationDependencies';
 import { appliedModulationValues, modulationParamSlew } from './modulationSlewState';
 import { resolveModulationBinding } from './resolveModulationBinding';
@@ -19,9 +23,29 @@ import { resolveModulationBinding } from './resolveModulationBinding';
  */
 export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): void {
     const reverted = new Set<string>();
+    const protectedTargets = new Set<string>();
+    for (const mapping of mappings) {
+        const device = trackStore.value?.tracks
+            .find((track) => track.id === mapping.targetTrackId)
+            ?.devices.find((candidate) => candidate.id === mapping.targetDeviceId);
+        const linked = device && keptLinkedDeviceParameterValues(device, mapping.targetParamId);
+        if (!linked) continue;
+        for (const paramId of [mapping.targetParamId, ...Object.keys(linked)]) {
+            protectedTargets.add(`${mapping.targetTrackId} ${mapping.targetDeviceId} ${paramId}`);
+        }
+    }
     for (const mapping of mappings) {
         const key = `${mapping.targetTrackId} ${mapping.targetDeviceId} ${mapping.targetParamId}`;
-        appliedModulationValues.delete(key);
+        if (
+            !protectedTargets.has(key) ||
+            readActiveModulationValue(mapping.targetTrackId, mapping.targetDeviceId, mapping.targetParamId) ===
+                undefined
+        ) {
+            appliedModulationValues.delete(key);
+        }
+    }
+    for (const mapping of mappings) {
+        const key = `${mapping.targetTrackId} ${mapping.targetDeviceId} ${mapping.targetParamId}`;
         if (reverted.has(key)) {
             continue;
         }
@@ -34,9 +58,36 @@ export function revertMappingsToBase(mappings: readonly ModulatorMapping[]): voi
             continue;
         }
         reverted.add(key);
+        if (protectedTargets.has(key)) {
+            const modulation = readActiveModulationValue(
+                targetOwner.trackId,
+                targetOwner.deviceId,
+                mapping.targetParamId
+            );
+            const automation = readCompoundModulationRestore().readAutomation(
+                targetOwner.trackId,
+                targetOwner.deviceId,
+                mapping.targetParamId
+            );
+            if (modulation !== undefined || automation !== undefined) continue;
+        }
         // Drop the slew slot so a future re-add of this destination seeds fresh
         // at its new target rather than ramping from this now-stale value.
         modulationParamSlew.delete(key);
+        const linked = keptLinkedDeviceParameterValues(binding.device, mapping.targetParamId);
+        if (linked) {
+            const port = readCompoundModulationRestore();
+            const values: [string, number][] = [[mapping.targetParamId, binding.baseValue]];
+            for (const [paramId, entry] of Object.entries(linked)) {
+                const value =
+                    readActiveModulationValue(targetOwner.trackId, targetOwner.deviceId, paramId) ??
+                    port.readAutomation(targetOwner.trackId, targetOwner.deviceId, paramId) ??
+                    entry.value;
+                if (value !== null) values.push([paramId, value]);
+            }
+            port.write(targetOwner.trackId, targetOwner.deviceId, values);
+            continue;
+        }
         modulationDependenciesPort
             .read()
             .updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId, binding.baseValue);

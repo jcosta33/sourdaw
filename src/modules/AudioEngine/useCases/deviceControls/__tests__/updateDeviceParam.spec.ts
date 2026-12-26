@@ -270,6 +270,29 @@ describe('updateDeviceParameters', () => {
         );
     });
 
+    it('sends a carried Gluten compound restore as one ordered native batch', () => {
+        projectHolding(createDevice({ id: 'd1', type: 'gluten' }));
+        vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
+        updateDeviceParameters('t1', 'd1', [
+            ['amount', 25],
+            ['threshold', -20],
+            ['ratio', 3],
+        ]);
+        expect(vi.mocked(audioEngine.updateDeviceParam).mock.calls).toEqual([
+            ['t1', 'd1', 'amount', 25],
+            ['t1', 'd1', 'threshold', -20],
+            ['t1', 'd1', 'ratio', 3],
+        ]);
+        expect(sendNativeDeviceParameters).toHaveBeenCalledExactlyOnceWith(
+            {
+                trackId: 't1',
+                deviceId: 'd1',
+                values: { amount: 25, threshold: -20, ratio: 3 },
+            },
+            expect.any(Function)
+        );
+    });
+
     it('propagates a Web Audio failure without sending an incomplete native command', () => {
         vi.mocked(isDeviceCarriedByNativeSession).mockReturnValue(true);
         const failure = new Error('Web Audio update failed');

@@ -84,3 +84,6 @@ export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationL
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
+
+export { configureCompoundModulationRestore } from './modulation/compoundModulationRestore';
+export { readActiveModulationValue } from './modulation/readAppliedModulationValue';

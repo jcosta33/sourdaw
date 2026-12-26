@@ -207,6 +207,28 @@ function begin(before: Track, after: Track) {
 }
 
 function writeParameter(trackId: string, deviceId: string, paramId: string, value: number): boolean {
+    return writePendingParameters(trackId, deviceId, paramId, value);
+}
+
+function writeParameters(
+    trackId: string,
+    deviceId: string,
+    parameters: readonly (readonly [string, number])[]
+): boolean {
+    const first = parameters[0];
+    if (!first) {
+        return false;
+    }
+    return writePendingParameters(trackId, deviceId, first[0], first[1], parameters);
+}
+
+function writePendingParameters(
+    trackId: string,
+    deviceId: string,
+    paramId: string,
+    value: number,
+    parameters?: readonly (readonly [string, number])[]
+): boolean {
     const { backend, rearmEpoch, rolling } = nativeLiveGraphSession;
     if (!backend || !rolling) {
         return false;
@@ -223,8 +245,14 @@ function writeParameter(trackId: string, deviceId: string, paramId: string, valu
     }
     const currentBackend = backend;
     const pending = insert;
-    const values = { [insert.body.parameterName(paramId)]: value };
-    sendPendingInsertParameter({ trackId, deviceId, values }, paramId, insert, isCurrentInsertion);
+    const values: Record<string, number> = { [insert.body.parameterName(paramId)]: value };
+    if (parameters) {
+        for (let index = 1; index < parameters.length; index++) {
+            const [nextParamId, nextValue] = parameters[index]!;
+            values[insert.body.parameterName(nextParamId)] = nextValue;
+        }
+    }
+    sendPendingInsertParameter({ trackId, deviceId, values }, paramId, insert, isCurrentInsertion, !parameters);
     return true;
 
     function isCurrentInsertion(): boolean {
@@ -250,7 +278,8 @@ function sendPendingInsertParameter(
     write: NativeDeviceParameterWrite,
     paramId: string,
     insert: PendingInsert,
-    isCurrentInsertion: () => boolean
+    isCurrentInsertion: () => boolean,
+    allowLateHosted: boolean
 ): void {
     const { trackId, deviceId } = write;
     if (nativeLiveGraphSession.carriedStripIds.has(trackId) || nativeLiveGraphSession.downstreamStripIds.has(trackId)) {
@@ -260,7 +289,7 @@ function sendPendingInsertParameter(
         );
         return;
     }
-    if (insert.device.type === 'builtin-gain' && insert.body.addressesParameter(paramId)) {
+    if (allowLateHosted && insert.device.type === 'builtin-gain' && insert.body.addressesParameter(paramId)) {
         const rack = captureLateHostedGainRack(trackId, deviceId);
         if (rack) {
             insert.lastWrite = sendLateHostedGain(write, rack, isCurrentInsertion);
@@ -287,4 +316,10 @@ function writeAcknowledgedLateHostedGain(trackId: string, deviceId: string, para
     );
 }
 
-export const pendingNativeDeviceInserts = { begin, reset, writeParameter, writeAcknowledgedLateHostedGain };
+export const pendingNativeDeviceInserts = {
+    begin,
+    reset,
+    writeParameter,
+    writeParameters,
+    writeAcknowledgedLateHostedGain,
+};

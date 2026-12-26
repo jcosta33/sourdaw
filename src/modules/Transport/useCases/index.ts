@@ -102,3 +102,5 @@ export { getLastBarNumberBeforeBeat } from './transportQueries/getLastBarNumberB
 export { formatMusicalLength } from './transportQueries/formatMusicalLength';
 export { formatMusicalLengthParts } from './transportQueries/formatMusicalLengthParts';
 export { measureMusicalLength } from './transportQueries/measureMusicalLength';
+
+export { readOwnedAppliedAutomationValue } from './scheduling/applyAutomation/applyAutomation';

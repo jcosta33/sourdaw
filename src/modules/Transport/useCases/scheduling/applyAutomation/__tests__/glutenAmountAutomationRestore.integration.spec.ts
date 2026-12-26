@@ -1,0 +1,319 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
+import { defaultTrackState, trackStore, type Track } from '#/modules/Arrangement/stores';
+import {
+    createTrack,
+    getPluginById,
+    quantiseDeviceParameterValue,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
+import { initEngineDeviceCollaborators, readAudioEngine, updateDeviceParameters } from '#/modules/AudioEngine/useCases';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import {
+    applyModulationToEngine,
+    configureCompoundModulationRestore,
+    setModulationDependencies,
+    updateModulator,
+} from '#/modules/Automation/useCases';
+
+import { GlutenInstance, initSync } from '../../../../../../../public/wasm/daw-dsp/daw_dsp.js';
+import { setGestureClockSource } from '../../../../stores/gestureClockSource';
+import { tempoMapStore } from '../../../../stores/tempoMapStore';
+import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
+import { stopPlayheadScheduler } from '../../../playheadScheduler/stopPlayheadScheduler';
+import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
+import { applyAutomation, readOwnedAppliedAutomationValue } from '../applyAutomation';
+import { clearAppliedAutomationBases } from '../appliedAutomationBases';
+
+registerDeviceEnginePorts();
+
+const TRACK_ID = 'gluten-bus';
+const DEVICE_ID = 'gluten-1';
+const BASE = { amount: 25, threshold: -20, ratio: 3, autoMakeup: 0, mix: 1 };
+const SAMPLE_RATE = 48_000;
+const BLOCK = 128;
+const BLOCKS = 750;
+let memory: WebAssembly.Memory;
+let epoch = 0;
+
+beforeAll(() => {
+    const bytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm'));
+    memory = initSync({ module: new WebAssembly.Module(bytes) }).memory;
+});
+
+function render(writes: readonly (readonly [string, number])[]): number {
+    const engine = new GlutenInstance(SAMPLE_RATE);
+    for (const [name, value] of writes) {
+        engine.set_param(
+            name.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`),
+            value
+        );
+    }
+    let energy = 0;
+    let measured = 0;
+    for (let block = 0; block < BLOCKS; block++) {
+        const left = new Float32Array(memory.buffer, engine.get_input_left_ptr(), BLOCK);
+        const right = new Float32Array(memory.buffer, engine.get_input_right_ptr(), BLOCK);
+        for (let frame = 0; frame < BLOCK; frame++) {
+            const time = (block * BLOCK + frame) / SAMPLE_RATE;
+            left[frame] = 0.5 * Math.sin(2 * Math.PI * 1000 * time);
+            right[frame] = left[frame]!;
+        }
+        const output = engine.process(BLOCK);
+        if (block >= BLOCKS / 2) {
+            for (const sample of new Float32Array(memory.buffer, output, BLOCK)) {
+                energy += sample * sample;
+                measured++;
+            }
+        }
+    }
+    engine.free();
+    return 10 * Math.log10(energy / measured);
+}
+
+function lane(param: string, value: number, minValue: number, maxValue: number) {
+    return {
+        id: `lane-${param}`,
+        trackId: TRACK_ID,
+        parameterId: `${DEVICE_ID}:${param}`,
+        parameterName: param,
+        points: [{ id: `point-${param}`, beat: 0, value, curve: 'step' as const, tension: 0 }],
+        objects: [],
+        visible: true,
+        enabled: true,
+        collapsed: false,
+        minValue,
+        maxValue,
+    };
+}
+
+function track(): Track {
+    return {
+        ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'bus' }),
+        automationMode: 'read',
+        devices: [{ id: DEVICE_ID, name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: { ...BASE } }],
+    };
+}
+
+const baseline = Object.entries(BASE);
+
+describe('Gluten Amount automation release', () => {
+    let writes: [string, number][];
+    beforeEach(() => {
+        epoch++;
+        schedulerSession.generation++;
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => null });
+        configureCompoundModulationRestore({
+            readAutomation: readOwnedAppliedAutomationValue,
+            write: updateDeviceParameters,
+        });
+        fillAudioEngineToken();
+        Object.assign(readAudioEngine().context, createMockAudioContext());
+        initEngineDeviceCollaborators();
+        tempoMapStore.set({ changes: [{ id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' }] });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120 });
+        setTrackStoreState({ ...defaultTrackState, tracks: [track()] });
+        automationStore.set({ lanes: [lane('amount', 80, 0, 100)] });
+        writes = [...baseline];
+        vi.spyOn(readAudioEngine(), 'updateDeviceParam').mockImplementation((_trackId, _deviceId, paramId, value) => {
+            writes.push([paramId, value]);
+        });
+    });
+    afterEach(() => {
+        vi.restoreAllMocks();
+        readAudioEngine().setUseCaseDeviceCollaborators(null);
+        setTrackStoreState(structuredClone(defaultTrackState));
+        automationStore.set({ lanes: [] });
+        modulationStore.set({ modulators: [] });
+        clearAppliedAutomationBases();
+    });
+
+    function configureModulation(): void {
+        setModulationDependencies({
+            updateDeviceParam: (_trackId, _deviceId, name, value) => {
+                writes.push([name, value]);
+            },
+            getPluginParamRange: (deviceType, paramId) => {
+                const parameter = getPluginById(deviceType)?.parameters.find((item) => item.id === paramId);
+                if (!parameter) return null;
+                return {
+                    min: parameter.minValue,
+                    max: parameter.maxValue,
+                    defaultValue: parameter.defaultValue,
+                    automatable: parameter.automatable,
+                };
+            },
+            quantiseValue: quantiseDeviceParameterValue,
+        });
+    }
+
+    it('restores explicit threshold and ratio after Amount stops driving', () => {
+        const expected = render(baseline);
+        expect(render(baseline)).toBeCloseTo(expected, 5);
+        applyAutomation(0);
+        expect(Math.abs(render(writes) - expected)).toBeGreaterThan(0.1);
+        automationStore.set({ lanes: [{ ...lane('amount', 80, 0, 100), enabled: false }] });
+        applyAutomation(1);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+        expect(render(writes)).toBeCloseTo(expected, 5);
+    });
+
+    it('preserves a flat driven threshold when Amount stops driving', () => {
+        applyAutomation(0);
+        const amountLane = lane('amount', 80, 0, 100);
+        const thresholdLane = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [amountLane, thresholdLane] });
+        applyAutomation(1);
+        const active: [string, number][] = [...baseline, ['amount', 80], ['threshold', -12]];
+        expect(render(writes)).toBeCloseTo(render(active), 5);
+        automationStore.set({ lanes: [{ ...amountLane, enabled: false }, thresholdLane] });
+        applyAutomation(2);
+        const expected: [string, number][] = [...baseline, ['threshold', -12]];
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+        const countAfterRelease = writes.length;
+        applyAutomation(3);
+        expect(writes.slice(countAfterRelease).some(([name]) => name === 'threshold')).toBe(false);
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+    });
+    it('restores saved controls after Amount modulation is disabled', () => {
+        automationStore.set({ lanes: [] });
+        configureModulation();
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-amount',
+                    name: 'LFO',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK_ID, targetDeviceId: DEVICE_ID, targetParamId: 'amount', amount: 0.5 },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        const expected = render(baseline);
+        expect(render(baseline)).toBeCloseTo(expected, 5);
+        applyModulationToEngine(1, epoch);
+        expect(writes.some(([name, value]) => name === 'amount' && value === 75)).toBe(true);
+        expect(Math.abs(render(writes) - expected)).toBeGreaterThan(0.1);
+        updateModulator('lfo-amount', { enabled: false });
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+        expect(render(writes)).toBeCloseTo(expected, 5);
+    });
+
+    it('retains a separately modulated threshold when Amount modulation is disabled', () => {
+        automationStore.set({ lanes: [] });
+        configureModulation();
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-amount',
+                    name: 'Amount',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK_ID, targetDeviceId: DEVICE_ID, targetParamId: 'amount', amount: 0.5 },
+                    ],
+                    enabled: true,
+                },
+                {
+                    id: 'lfo-threshold',
+                    name: 'Threshold',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: TRACK_ID,
+                            targetDeviceId: DEVICE_ID,
+                            targetParamId: 'threshold',
+                            amount: 8 / 60,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        applyModulationToEngine(1, epoch);
+        expect(writes.some(([name, value]) => name === 'threshold' && value === -12)).toBe(true);
+        const before: [string, number][] = [...baseline, ['amount', 75], ['threshold', -12]];
+        expect(render(writes)).toBeCloseTo(render(before), 5);
+        updateModulator('lfo-amount', { enabled: false });
+        const expected: [string, number][] = [...baseline, ['threshold', -12]];
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+        const countAfterRelease = writes.length;
+        applyModulationToEngine(1, epoch);
+        expect(writes.slice(countAfterRelease).some(([name]) => name === 'threshold')).toBe(false);
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+    });
+    it('ignores an automation lane removed before the next tick when modulation releases', () => {
+        configureModulation();
+        const thresholdLane = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [thresholdLane] });
+        applyAutomation(0);
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBe(-12);
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-amount',
+                    name: 'Amount',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK_ID, targetDeviceId: DEVICE_ID, targetParamId: 'amount', amount: 0.5 },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        applyModulationToEngine(1, epoch);
+        automationStore.set({ lanes: [] });
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeUndefined();
+        updateModulator('lfo-amount', { enabled: false });
+        expect(render(writes)).toBeCloseTo(render(baseline), 5);
+    });
+
+    it('retires the delivered automation owner on real scheduler stop', () => {
+        automationStore.set({ lanes: [lane('threshold', -12, -60, 0)] });
+        applyAutomation(0);
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBe(-12);
+        stopPlayheadScheduler();
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeUndefined();
+    });
+
+    it('retains automated Threshold when one released modulator mapped both controls', () => {
+        configureModulation();
+        automationStore.set({ lanes: [lane('threshold', -12, -60, 0)] });
+        applyAutomation(0);
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-amount',
+                    name: 'Amount',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK_ID, targetDeviceId: DEVICE_ID, targetParamId: 'amount', amount: 0.5 },
+                        { targetTrackId: TRACK_ID, targetDeviceId: DEVICE_ID, targetParamId: 'threshold', amount: 0 },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        applyModulationToEngine(1, epoch);
+        updateModulator('lfo-amount', { enabled: false });
+        const expected: [string, number][] = [...baseline, ['threshold', -12]];
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+    });
+});

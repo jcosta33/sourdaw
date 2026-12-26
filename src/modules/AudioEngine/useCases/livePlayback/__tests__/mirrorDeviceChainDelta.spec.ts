@@ -28,6 +28,7 @@ import {
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
+import { updateDeviceParameters } from '../../deviceControls/updateDeviceParameters';
 import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { resetAudioGraph } from '../../engineAccess/resetAudioGraph';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
@@ -188,6 +189,77 @@ beforeEach(() => {
 });
 
 describe('mirrorDeviceChainDelta', () => {
+    describe('rolling Gluten insertion', () => {
+        it.each(['applied', 'refused'] as const)(
+            'holds one ordered compound batch until the insert is %s',
+            async (outcome) => {
+                const before = track([]);
+                const gluten = device('gluten', {
+                    type: 'gluten',
+                    parameterValues: { amount: 25, threshold: -20, ratio: 3 },
+                });
+                const after = track([gluten]);
+                const previousProject = trackStore.value;
+                const previousCarriers = nativeLiveGraphSession.carriedStripIds;
+                nativeLiveGraphSession.carriedStripIds = new Set([after.id]);
+                nativeLiveGraphSession.nativeChainByStripId = new Map([[after.id, []]]);
+                trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+                const entered = Promise.withResolvers<void>();
+                const reply = Promise.withResolvers<AudioGraphApplyResult>();
+                apply.mockImplementationOnce(() => {
+                    entered.resolve();
+                    return reply.promise;
+                });
+                const web = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+                const insert = mirrorDeviceChainDelta({ before, after });
+                try {
+                    await entered.promise;
+                    updateDeviceParameters(after.id, gluten.id, [
+                        ['amount', 25],
+                        ['threshold', -20],
+                        ['ratio', 3],
+                    ]);
+                    expect(web.mock.calls).toEqual([
+                        [after.id, gluten.id, 'amount', 25],
+                        [after.id, gluten.id, 'threshold', -20],
+                        [after.id, gluten.id, 'ratio', 3],
+                    ]);
+                    expect(apply).toHaveBeenCalledTimes(1);
+                    reply.resolve(
+                        outcome === 'applied'
+                            ? {
+                                  ...APPLIED,
+                                  reports: [{ kind: 'track', id: after.id, deviceIds: [gluten.id] }],
+                              }
+                            : { acceptance: 'rejected', application: 'not-applied', reason: 'chain busy' }
+                    );
+                    await insert;
+                    await nativeLiveGraphSession.pending;
+                    const writes = apply.mock.calls.flatMap(([batch]) =>
+                        batch.commands.filter((command) => command.kind === 'set-device-parameters')
+                    );
+                    expect(writes).toEqual(
+                        outcome === 'applied'
+                            ? [
+                                  {
+                                      kind: 'set-device-parameters',
+                                      target: { trackId: after.id, deviceId: gluten.id },
+                                      values: { amount: 25, threshold: -20, ratio: 3 },
+                                  },
+                              ]
+                            : []
+                    );
+                } finally {
+                    reply.resolve(APPLIED);
+                    await insert;
+                    web.mockRestore();
+                    trackStore.set(previousProject);
+                    nativeLiveGraphSession.carriedStripIds = previousCarriers;
+                }
+            }
+        );
+    });
+
     describe('rolling stock Gain insertion', () => {
         const tone = device('tone', {
             type: 'external-plugin',
