@@ -123,7 +123,7 @@ mod tests {
 
     impl Drop for ScopedCaptureFixture<'_> {
         fn drop(&mut self) {
-            // The renderer retires its graph only after the engine producer is dropped.
+            // Driver teardown reclaims the graph synchronously and waits for the command producer to disconnect.
             let engine = self
                 .state
                 .engine
