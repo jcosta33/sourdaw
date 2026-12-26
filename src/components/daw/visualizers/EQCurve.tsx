@@ -7,6 +7,7 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import {
@@ -23,6 +24,7 @@ import {
     MAX_FREQ,
     MIN_FREQ,
 } from './eqCurveGeometry';
+import { visualizerFont } from './visualizerText';
 
 type EQCurveProps = {
     lowGain: number;
@@ -233,9 +235,7 @@ const drawEQBandDots = (
     }
 ): void => {
     const { bands, width, height, zeroY, isInteractive, activeDrag, palette } = params;
-    const isWide = width >= WIDE_THRESHOLD;
     const baseRadius = isInteractive ? 6 : 3;
-    const fontSize = isWide ? 10 : 9;
 
     for (const band of bands) {
         const isActive = activeDrag?.band === band.id;
@@ -277,7 +277,7 @@ const drawEQBandDots = (
         if (isInteractive) {
             const { labelX, labelY } = computeBandLabelPosition(bx, by, dotR, { width, height });
             ctx.fillStyle = color;
-            ctx.font = `bold ${fontSize}px monospace`;
+            ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
             ctx.fillText(band.id.toUpperCase().slice(0, 1), labelX, labelY);
         }
@@ -297,17 +297,15 @@ const drawEQLabels = (
 ): void => {
     const { width, height, zeroY, isInteractive, activeDrag, palette } = params;
     const isWide = width >= WIDE_THRESHOLD;
-    const fontSize = isWide ? 10 : 9;
     const freqLabels = isWide ? WIDE_FREQ_LABELS : COMPACT_FREQ_LABELS;
 
     ctx.fillStyle = palette.labelColor;
-    ctx.font = `${fontSize}px monospace`;
+    ctx.font = visualizerFont('mono');
     ctx.textAlign = 'center';
     for (const [label, freq] of freqLabels) {
         ctx.fillText(label, freqToX(freq, width), height - 4);
     }
 
-    ctx.font = '9px monospace';
     ctx.textAlign = 'left';
     const plus12Y = zeroY - (12 / DB_RANGE) * (height / 2);
     const minus12Y = zeroY - (-12 / DB_RANGE) * (height / 2);
@@ -319,7 +317,6 @@ const drawEQLabels = (
 
     if (activeDrag) {
         ctx.fillStyle = palette.valueColor;
-        ctx.font = `bold ${fontSize}px monospace`;
         ctx.textAlign = 'left';
         ctx.fillText(
             `${activeDrag.band.toUpperCase()} · ${formatFreqHz(activeDrag.freq)} · ${formatDb(activeDrag.gain)}`,
@@ -328,7 +325,7 @@ const drawEQLabels = (
         );
     } else if (isInteractive) {
         ctx.fillStyle = palette.labelColor;
-        ctx.font = `${fontSize}px system-ui`;
+        ctx.font = visualizerFont('sans');
         ctx.textAlign = 'left';
         ctx.fillText('drag bands', 6, 12);
     }
@@ -441,6 +438,7 @@ export const EQCurve = ({
     const onActiveBandChangeRef = useRef(onActiveBandChange);
     const drawRef = useRef<() => void>(() => {});
     const isInteractive = !!onParamChange;
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         onActiveBandChangeRef.current = onActiveBandChange;
@@ -474,7 +472,21 @@ export const EQCurve = ({
         };
         drawRef.current = draw;
         return observeThemeRedraw(draw);
-    }, [lowGain, lowFreq, lowQ, midGain, midFreq, midQ, highGain, highFreq, highQ, width, height, isInteractive]);
+    }, [
+        lowGain,
+        lowFreq,
+        lowQ,
+        midGain,
+        midFreq,
+        midQ,
+        highGain,
+        highFreq,
+        highQ,
+        width,
+        height,
+        isInteractive,
+        fontRevision,
+    ]);
 
     const endDrag = (commit: boolean, pointerId?: number): void => {
         const gesture = gestureRef.current;

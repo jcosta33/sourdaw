@@ -10,9 +10,11 @@
 import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { compressorOutputDb } from './compressorTransferCurve';
+import { visualizerFont } from './visualizerText';
 
 type CompressorCurveProps = {
     threshold: number; // dB, e.g. -20
@@ -75,6 +77,7 @@ export const CompressorCurve = ({
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const gestureRef = useRef<CurveGesture | null>(null);
     const isInteractive = !!onParamChange;
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -221,29 +224,29 @@ export const CompressorCurve = ({
 
         // Labels — very dim
         ctx.fillStyle = '#383838';
-        ctx.font = '7px monospace';
+        ctx.font = visualizerFont('sans');
         ctx.textAlign = 'center';
         ctx.fillText('IN', width / 2, height - 1);
         ctx.save();
-        ctx.translate(6, height / 2);
+        ctx.translate(10, height / 2);
         ctx.rotate(-Math.PI / 2);
         ctx.fillText('OUT', 0, 0);
         ctx.restore();
 
         // Ratio text
         ctx.fillStyle = `${accentPeach}90`;
-        ctx.font = '8px monospace';
+        ctx.font = visualizerFont('mono');
         ctx.textAlign = 'right';
         ctx.fillText(`${ratio.toFixed(1)}:1`, width - pad, pad + 10);
 
         // "drag to adjust" hint
         if (isInteractive && !gestureRef.current) {
             ctx.fillStyle = 'rgba(255,255,255,0.25)';
-            ctx.font = '7px monospace';
+            ctx.font = visualizerFont('sans');
             ctx.textAlign = 'center';
             ctx.fillText('drag to adjust', width / 2, pad + 10);
         }
-    }, [threshold, ratio, knee, makeup, width, height, isInteractive]);
+    }, [threshold, ratio, knee, makeup, width, height, isInteractive, fontRevision]);
 
     useLayoutEffect(() => {
         const cancel = (): void => finishGesture(gestureRef, false);

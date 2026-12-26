@@ -8,7 +8,10 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
+import { useFontRevision } from '#/components/useFontRevision';
 import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { visualizerFont } from './visualizerText';
 
 type ReverbDecayProps = {
     size: number; // 0–1, room size factor
@@ -196,7 +199,7 @@ const drawReverbDecay = (
     ctx.stroke();
 
     // Footer timing labels
-    ctx.font = '10px monospace';
+    ctx.font = visualizerFont('mono');
     ctx.fillStyle = palette.labelColor;
     ctx.textBaseline = 'alphabetic';
 
@@ -228,6 +231,7 @@ export const ReverbDecay = ({
     height = 60,
 }: ClosedProps<ReverbDecayProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -238,7 +242,7 @@ export const ReverbDecay = ({
         return observeThemeRedraw(() => {
             drawReverbDecay(canvas, ctx, { size, decay, damping, predelay, width, height });
         });
-    }, [size, decay, damping, predelay, width, height]);
+    }, [size, decay, damping, predelay, width, height, fontRevision]);
 
     return (
         <canvas
