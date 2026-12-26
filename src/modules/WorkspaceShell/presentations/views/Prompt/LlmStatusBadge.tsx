@@ -300,7 +300,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                        className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
                         {REFUSAL_LABELS[status.refusal.reason]}
@@ -355,7 +355,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         variant="default"
                         size="xs"
                         type="button"
-                        className="h-6 gap-1 px-2 font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+                        className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
                         title={status.message}
                     >
                         Retry Model Download
@@ -398,7 +398,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                     onLoad();
                 }
             }}
-            className="h-6 gap-1 px-2 font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
+            className="h-6 gap-1 px-2 font-medium text-destructive hover:bg-destructive/10"
             title={status.message}
         >
             {backend === 'webllm' ? 'Retry Model Download' : 'AI Error — retry'}

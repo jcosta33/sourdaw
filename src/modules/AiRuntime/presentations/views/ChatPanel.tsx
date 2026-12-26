@@ -190,7 +190,7 @@ const ChatMessageItem = ({
                 className={cn(
                     'text-xs px-3 py-2.5 rounded-lg max-w-[92%] leading-relaxed',
                     msgBubbleClassName,
-                    msg.error && 'bg-destructive/10 border-edge-sheet text-destructive-foreground'
+                    msg.error && 'bg-destructive/10 border-edge-sheet text-destructive'
                 )}
             >
                 {msg.role === 'assistant' ? (

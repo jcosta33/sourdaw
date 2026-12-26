@@ -214,9 +214,9 @@ export const StatusBar = (): ReactElement => {
             );
         }
         if (llmStatus.state === 'ready') {
-            return <span className="font-mono text-[11px] text-[var(--color-state-success)]/70">ready</span>;
+            return <span className="font-mono text-[11px] text-[var(--color-state-success)]">ready</span>;
         }
-        return <span className="font-mono text-[11px] text-muted-foreground/50">idle</span>;
+        return <span className="font-mono text-[11px] text-muted-foreground">idle</span>;
     };
 
     const renderMeterMetrics = (): ReactElement => (

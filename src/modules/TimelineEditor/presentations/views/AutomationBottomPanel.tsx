@@ -112,7 +112,7 @@ const LaneSparkline = ({
             >
                 {/* The name's ground is the lane's, so the curve ends at the name instead of running through it. */}
                 <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10 rounded-micro bg-surface-base px-0.5">
-                    <ChevronRight className="size-2.5 text-muted-foreground/50" />
+                    <ChevronRight className="size-2.5 text-muted-foreground" />
                     <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>
                 <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
