@@ -1,15 +1,17 @@
-import { type Device } from '../../models/Track';
+import { type Device, type DeviceStateChunk } from '../../models/Track';
 import { deviceTemplateStateAdapters } from '../../ports/deviceTemplateStateAdapters';
 
 export function captureTemplateDeviceStates(devices: readonly Device[]) {
-    return devices.flatMap((device) => {
+    const states: { deviceId: string; state: DeviceStateChunk | null }[] = [];
+    for (const device of devices) {
         const adapter = deviceTemplateStateAdapters.read(device.type);
         if (!adapter) {
-            return [];
+            continue;
         }
         if (devices.filter((candidate) => candidate.id === device.id).length !== 1) {
-            throw new Error('Ambiguous template device state association');
+            return null;
         }
-        return [{ deviceId: device.id, state: adapter.capture(device.id) }];
-    });
+        states.push({ deviceId: device.id, state: adapter.capture(device.id) });
+    }
+    return states;
 }

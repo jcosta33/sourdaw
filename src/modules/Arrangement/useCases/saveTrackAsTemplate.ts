@@ -23,7 +23,11 @@ export function saveTrackAsTemplate(trackId: string, name: string, category?: st
         return null;
     }
 
-    const deviceSidecarStates = captureTemplateDeviceStates(track.devices).flatMap(({ deviceId, state }) =>
+    const capturedStates = captureTemplateDeviceStates(track.devices);
+    if (capturedStates === null) {
+        throw new Error('Ambiguous template device state association');
+    }
+    const deviceSidecarStates = capturedStates.flatMap(({ deviceId, state }) =>
         state === null ? [] : [{ deviceId, state }]
     );
 

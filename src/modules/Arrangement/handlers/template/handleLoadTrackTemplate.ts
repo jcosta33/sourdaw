@@ -55,6 +55,9 @@ function describeCreatedTracks(
             throw new Error('Created track disappeared while capturing device state');
         }
         const states = captureTemplateDeviceStates(track.devices);
+        if (states === null) {
+            throw new Error('Ambiguous template device state association');
+        }
         return states.length === 0 ? guard : { ...guard, deviceSidecarStatesJson: JSON.stringify(states) };
     });
     pending.inverseAction = {

@@ -41,7 +41,7 @@ import {
 } from '#/modules/Yeast/stores';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { createTrack } from '../../../models/Track';
+import { createTrack, type Track } from '../../../models/Track';
 import { storage } from '../../../repositories/trackTemplate/helpers';
 import { trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
@@ -322,6 +322,56 @@ describe('track templates with Yeast', () => {
             past: [...historyBeforeEdit.past.slice(0, -2), templateEntry],
             future: [sourceEntry, ...historyBeforeEdit.future],
         });
+    });
+
+    it('refuses template undo when a peer duplicates a loaded device identity', async () => {
+        await executeAppAction({
+            type: 'saveTrackTemplate',
+            payload: { trackId: 'source', name: 'Saved', category: 'User' },
+        });
+        const template = getTrackTemplates().find((candidate) => candidate.name === 'Saved');
+        if (!template) {
+            throw new Error('Saved template was not persisted');
+        }
+        await executeAppAction({ type: 'loadTrackTemplate', payload: { templateId: template.id } });
+
+        const loaded = trackStore.value?.tracks.find((track) => track.id !== 'source');
+        const device = loaded?.devices[0];
+        if (!loaded || !device) {
+            throw new Error('Template did not create its first device');
+        }
+        const duplicate = structuredClone(device);
+        const midiBefore = structuredClone(getCrdtDoc<{ midi?: unknown }>('root')?.midi);
+        const rackBefore = structuredClone(readYeastRack(device.id));
+        const historyBefore = structuredClone(undoHistoryStore.value);
+        flushAutomergeStorageWrites();
+
+        const current = getCrdtDoc<{ tracks: { tracks: Track[] } }>('root');
+        if (!current) {
+            throw new Error('Expected the root document');
+        }
+        const peer = Automerge.change(Automerge.clone(current), (draft) => {
+            const track = draft.tracks.tracks.find((candidate) => candidate.id === loaded.id);
+            if (!track) {
+                throw new Error('Expected the loaded track');
+            }
+            track.devices.push(duplicate);
+        });
+        replaceCrdtDocInLineage({ id: 'root', doc: Automerge.merge(Automerge.clone(current), peer) });
+        projectCrdtToStores();
+
+        const mergedTracks = structuredClone(trackStore.value?.tracks);
+        const mergedTrack = mergedTracks?.find((track) => track.id === loaded.id);
+        expect(mergedTrack?.devices.filter((candidate) => candidate.id === device.id)).toHaveLength(2);
+        expect(getCrdtDoc<{ midi?: unknown }>('root')?.midi).toEqual(midiBefore);
+        expect(readYeastRack(device.id)).toEqual(rackBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
+
+        expect(await undo({ stepOverConflicts: false })).toEqual({ headConsumed: false });
+        expect(trackStore.value?.tracks).toEqual(mergedTracks);
+        expect(getCrdtDoc<{ midi?: unknown }>('root')?.midi).toEqual(midiBefore);
+        expect(readYeastRack(device.id)).toEqual(rackBefore);
+        expect(undoHistoryStore.value).toEqual(historyBefore);
     });
 
     it.each(['before execution', 'at commit'] as const)(

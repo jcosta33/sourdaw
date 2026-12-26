@@ -62,7 +62,7 @@ function sidecarsAreCurrent(action: DiscardCreatedTracksAction): boolean {
             return false;
         }
         const states = captureTemplateDeviceStates(track.devices);
-        return states.length > 0 && matchesJsonFingerprint(states, guard.deviceSidecarStatesJson);
+        return states !== null && states.length > 0 && matchesJsonFingerprint(states, guard.deviceSidecarStatesJson);
     });
 }
 
@@ -74,8 +74,8 @@ export const handleDiscardCreatedTracks = createHandler<'discardCreatedTracks'>(
         const discards = toGuardedDiscards(action);
         return (
             discards !== null &&
-            sidecarsAreCurrent(action) &&
-            discards.every((discard) => handleDiscardCreatedTrack.validate?.(discard, context) ?? true)
+            discards.every((discard) => handleDiscardCreatedTrack.validate?.(discard, context) ?? true) &&
+            sidecarsAreCurrent(action)
         );
     },
     execute: (action, context) => {
@@ -91,7 +91,7 @@ export const handleDiscardCreatedTracks = createHandler<'discardCreatedTracks'>(
         // Every guard is checked before anything is removed: a collaborator's edit to any
         // one created track refuses the whole discard and leaves every track in place.
         const discards = toGuardedDiscards(action);
-        if (discards === null || !sidecarsAreCurrent(action) || !discards.every(isGuardCurrent)) {
+        if (discards === null || !discards.every(isGuardCurrent) || !sidecarsAreCurrent(action)) {
             return { status: 'conflict' };
         }
 
