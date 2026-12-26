@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { TrackDummy } from '../../__tests__/TrackDummy';
+import { BACTERIA_DESCRIPTOR } from '../../models/PluginDescriptors/BacteriaDescriptor';
 import { FERMENTER_DESCRIPTOR } from '../../models/PluginDescriptors/FermenterDescriptor';
 import { GRINDER_DESCRIPTOR } from '../../models/PluginDescriptors/GrinderDescriptor';
 import { runtimeGraphTopology, type RuntimeGraphTopologyNode } from '../runtimeGraphTopology';
@@ -134,7 +135,12 @@ describe('runtime graph project topology', () => {
             const original = structuredClone(parameterValues);
             const expected = revision === 2 ? ['linearCrossoverRevision', 'mix'] : ['mix'];
             expect(runtimeGraphTopology.createNode(track).devices[0]?.parameterIds).toEqual(expected);
-            expect(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds).toEqual(expected);
+            const webIds = BACTERIA_DESCRIPTOR.parameters.map(({ id }) => id);
+            if (revision === 2) {
+                webIds.push('linearCrossoverRevision');
+            }
+            webIds.sort((left, right) => left.localeCompare(right));
+            expect(runtimeGraphTopology.createWebAudioNode(track).devices[0]?.parameterIds).toEqual(webIds);
             expect(track.devices[0]?.parameterValues).toEqual(original);
         }
     );

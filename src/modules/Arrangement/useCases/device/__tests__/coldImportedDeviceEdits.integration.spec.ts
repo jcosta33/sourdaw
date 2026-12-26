@@ -14,6 +14,7 @@ import {
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
     readAudioEngine,
+    updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -46,6 +47,8 @@ import { compileTrackStripInitializationSnapshot } from '../../compileTrackStrip
 import { getArrangementHandlers } from '../../getArrangementHandlers';
 import { getDeviceContractVersionForCommand } from '../../getDeviceContractVersionForCommand';
 import { importMidiFile } from '../../importMidiFile';
+import { projectTrackToLiveStrip } from '../../projectTrackToLiveStrip';
+import { persistBridgedDeviceParameter } from '../setDeviceParameter/persistBridgedDeviceParameter';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 
 // Physical Web Audio nodes are doubled; the engine, graph validation, import,
@@ -142,6 +145,64 @@ afterEach(() => {
 });
 
 describe('device edits on an imported track before first Play', () => {
+    it.each([false, true])('reinitializes Bacteria after a new band key (recorded legacy: %s)', async (legacy) => {
+        await executeAppAction({ type: 'addTrack', payload: { kind: 'audio', name: 'Bacteria topology' } });
+        const track = trackStore.value?.tracks.find((item) => item.name === 'Bacteria topology');
+        if (!track) {
+            throw new Error('Expected audio track');
+        }
+        const deviceId = 'topology-bacteria';
+        await executeAppAction(
+            { type: 'addDevice', payload: { trackId: track.id, deviceType: 'bacteria', deviceId } },
+            legacy ? { replaysRecordedAction: true } : undefined
+        );
+        const first = projectTrackToLiveStrip({ trackId: track.id });
+        expect(first).toMatchObject({ acceptance: 'accepted', application: 'applied' });
+        const node = audioEngine.getTrackStrip(track.id)?.deviceNodes.find((device) => device.deviceId === deviceId);
+        expect(node).toBeDefined();
+        const beforeIds = [...(node?.parameterIds ?? [])];
+        expect(beforeIds.includes('linearCrossoverRevision')).toBe(!legacy);
+        expect(beforeIds).not.toContain('band0_solo');
+
+        updateDeviceParam(track.id, deviceId, 'band0_solo', 1);
+        persistBridgedDeviceParameter(deviceId, 'band0_solo', 1);
+        const current = trackStore.value?.tracks.find((item) => item.id === track.id);
+        expect(current?.devices.find((device) => device.id === deviceId)?.parameterValues.band0_solo).toBe(1);
+        if (!current) {
+            throw new Error('Updated audio track missing');
+        }
+        const snapshot = compileTrackStripInitializationSnapshot(current, trackStore.value?.tracks ?? []);
+        expect(snapshot).not.toBeNull();
+        if (!snapshot) {
+            throw new Error('Updated snapshot missing');
+        }
+        const expectedIds = snapshot.nodes[0]?.devices.find((device) => device.id === deviceId)?.parameterIds ?? [];
+        const liveIds =
+            audioEngine.getTrackStrip(track.id)?.deviceNodes.find((device) => device.deviceId === deviceId)
+                ?.parameterIds ?? [];
+        expect(expectedIds).toEqual(beforeIds);
+        expect(liveIds).toEqual(beforeIds);
+        expect(expectedIds.includes('linearCrossoverRevision')).toBe(!legacy);
+        const mismatched = {
+            ...snapshot,
+            nodes: snapshot.nodes.map((source) => ({
+                ...source,
+                devices: source.devices.map((device) =>
+                    device.id === deviceId ? { ...device, id: 'different-device' } : device
+                ),
+            })),
+        };
+        expect(audioEngine.initializeTrackStripFromSnapshot(mismatched).acceptance).not.toBe('accepted');
+        const second = audioEngine.initializeTrackStripFromSnapshot(snapshot);
+        expect(second, JSON.stringify({ beforeIds, expectedIds, liveIds })).toMatchObject({
+            acceptance: 'accepted',
+            application: 'applied',
+        });
+        expect(audioEngine.getTrackStrip(track.id)?.deviceNodes.find((device) => device.deviceId === deviceId)).toBe(
+            node
+        );
+    });
+
     it('authenticates exact old and current Bacteria Add envelopes and refuses a stale descriptor', async () => {
         await importMidiFile(new File([], 'small.mid'), { shouldContinue: () => true });
         const trackId = importedTrack().id;
