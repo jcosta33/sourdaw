@@ -1,15 +1,12 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import {
-    getAutomationDeviceDescriptor,
-    isDeviceParameterAutomatable,
-    quantiseDeviceParameterValue,
-} from '#/modules/Arrangement/useCases';
+import { keptLinkedDeviceParameterValues, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
     scheduleSendAutomation,
     scheduleTrackGain,
     scheduleTrackPan,
     scheduleTrackVcaMultiplier,
     updateDeviceParam,
+    updateDeviceParameters,
 } from '#/modules/AudioEngine/useCases';
 import { getSendAutomationBusId } from '#/modules/Automation/useCases';
 import {
@@ -18,6 +15,7 @@ import {
     UNRESOLVED_DEVICE_AUTOMATION_TARGET,
 } from '#/utils/automationDeviceTarget';
 
+import { acceptsBuiltinAutomationParameter } from './acceptsBuiltinAutomationParameter';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 
 type RestoreTargetDevice = {
@@ -48,6 +46,10 @@ export type RestoreAutomationBaseValueInput = {
     memberLandTime?: (memberId: string) => number;
     /** Receives a VCA track id whose gain base was restored this tick so `applyVcaGains` skips it. */
     gainAutomationTrackIds?: Set<string>;
+    linkedRelease?: {
+        defer: (restore: () => void) => void;
+        readValue: (deviceId: string, paramId: string) => number | undefined;
+    };
 };
 
 /**
@@ -71,22 +73,7 @@ function deviceAcceptsAutomationParameter(
     device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
     id: string
 ): boolean {
-    if (device.externalInstanceId !== undefined) {
-        return false;
-    }
-
-    if (device.parameterValues[id] === undefined) {
-        return false;
-    }
-
-    if (!isDeviceParameterAutomatable({ deviceType: device.type, paramId: id })) {
-        return false;
-    }
-    const descriptor = getAutomationDeviceDescriptor(device.type);
-    return (
-        descriptor === undefined ||
-        descriptor.parameters.some((parameter) => parameter.id === id && parameter.automatable)
-    );
+    return device.externalInstanceId === undefined && acceptsBuiltinAutomationParameter(device, id);
 }
 
 /**
@@ -161,6 +148,11 @@ export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInpu
         return;
     }
 
+    restoreDeviceAutomationBaseValue(input);
+}
+
+function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput): void {
+    const { lane, track } = input;
     const deviceIndex = resolveDeviceAutomationTargetIndex(
         lane.parameterId,
         track.devices,
@@ -193,6 +185,33 @@ export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInpu
         // `device.parameterValues` is deliberately left alone: rounding project
         // truth is the failure this whole change is drawn to avoid.
         const delivered = quantiseDeviceParameterValue({ deviceType: device.type, paramId, value: baseValue });
+        const linked = keptLinkedDeviceParameterValues(device, paramId);
+        if (linked) {
+            const sourceParamId = paramId;
+            const linkedValues = linked;
+            const sourceDeviceId = device.id;
+            const { trackId, deviceId } = targetOwner;
+
+            function restore(): void {
+                if (input.linkedRelease?.readValue(sourceDeviceId, sourceParamId) !== undefined) {
+                    return;
+                }
+                const values: [string, number][] = [[sourceParamId, delivered]];
+                for (const [linkedId, entry] of Object.entries(linkedValues)) {
+                    const value = input.linkedRelease?.readValue(sourceDeviceId, linkedId) ?? entry.value;
+                    if (value !== null) {
+                        values.push([linkedId, value]);
+                    }
+                }
+                updateDeviceParameters(trackId, deviceId, values);
+            }
+            if (input.linkedRelease) {
+                input.linkedRelease.defer(restore);
+            } else {
+                restore();
+            }
+            return;
+        }
         const runtimeWriter = deviceRuntimeParameterWriters.read('restoreAutomationBaseValue', device.type);
         if (runtimeWriter !== null) {
             runtimeWriter.write({ deviceId: device.id, paramId, value: delivered });

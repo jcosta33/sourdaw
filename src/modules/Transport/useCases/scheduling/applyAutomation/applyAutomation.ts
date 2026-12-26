@@ -1,3 +1,4 @@
+import { readLastObservationSequence } from '#/infra/ordering/observationSequence';
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import {
     acceptsExternalPluginAutomationParameter,
@@ -22,6 +23,7 @@ import {
     getSendAutomationBusId,
     isRecordingAutomation,
     resolveAutoMatchValue,
+    readActiveModulationValue,
 } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { fromStereoPan } from '#/utils/audioLevelLaw';
@@ -40,8 +42,11 @@ import { beatAtSecondsFromAnchor } from '../../playheadScheduler/beatAtSecondsFr
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
 import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
+import { automationState } from './automationState';
+import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
 import { clearDeviceReadBeatByTrack, deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
+import { readAppliedAutomationValue } from './readAppliedAutomationValue';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
@@ -254,53 +259,6 @@ function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationL
     return suppressed;
 }
 
-const automationState: {
-    /**
-     * Per-parameter exponential slew state for plugin automation. The IIR
-     * coefficient (AUTOMATION_SLEW_ALPHA, 0.4), its one-tick step (slewStep)
-     * and the movement below which a dispatch is not worth making
-     * (AUTOMATION_SLEW_EPSILON) are the shared `#/utils/automationSlew` kernel
-     * the offline render replicates for device-param parity (AU-2), and which
-     * the native producer's segment conversion reads for the same reason. ~95%
-     * of target reached in ~9 ticks (~90ms at 100Hz). Do not re-inline them.
-     */
-    pluginParamSlew: Map<string, Map<string, number>>;
-    trackIndex: Map<string, NonNullable<typeof trackStore.value>['tracks'][number]>;
-    /**
-     * Whether each device was bypassed the last tick a lane reached it. The
-     * bypassed → live edge is the one moment a carried device needs a write
-     * from here (#3568): the engine discards a stamp due at a bypassed effect,
-     * so a plugin that comes back would otherwise resume at its pre-bypass
-     * value until the curve moved far enough to stamp again.
-     */
-    lastBypassed: Map<string, boolean>;
-    /**
-     * The scheduler discontinuity epoch observed on the previous tick. When it
-     * advances (seek, loop-wrap, follow-action jump) the next apply snaps every
-     * plugin-param slew to its target instead of gliding from the pre-jump value.
-     */
-    lastDiscontinuityEpoch: number | undefined;
-    rootIdentity: string | undefined;
-    schedulerGeneration: number | undefined;
-    lastTrackStoreState: typeof trackStore.value | undefined;
-    /**
-     * Lane ids that wrote their parameter on the previous tick. The
-     * driving → not-driving edge is what triggers the one-shot restore of the
-     * manual base; without it a gated lane would either strand the parameter or
-     * fight the UI by rewriting the base every tick.
-     */
-    drivingLanes: Map<string, NonNullable<typeof automationStore.value>['lanes'][number]>;
-} = {
-    pluginParamSlew: new Map<string, Map<string, number>>(),
-    trackIndex: new Map<string, NonNullable<typeof trackStore.value>['tracks'][number]>(),
-    lastBypassed: new Map<string, boolean>(),
-    lastDiscontinuityEpoch: undefined,
-    rootIdentity: undefined,
-    schedulerGeneration: undefined,
-    lastTrackStoreState: undefined,
-    drivingLanes: new Map(),
-};
-
 /**
  * Whether this device has come back from bypass since the last tick a lane
  * reached it, recording what it is now for the next one.
@@ -394,6 +352,20 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // applyVcaGains skips these so the VCA writer defers to the composed value
     // instead of racing it (see the gain branch below).
     const gainAutomationTrackIds = new Set<string>();
+    const beforeAutomation = readLastObservationSequence();
+    let linkedRestores: Array<() => void> | undefined;
+    function deferLinkedRestore(restore: () => void): void {
+        linkedRestores ??= [];
+        linkedRestores.push(restore);
+    }
+    function readLinkedValue(trackId: string, deviceId: string, paramId: string): number | undefined {
+        const automated = readAppliedAutomationValue(deviceId, paramId);
+        if (automated && automated.writeSequence > beforeAutomation) {
+            return automated.value;
+        }
+        return readActiveModulationValue(trackId, deviceId, paramId) ?? automated?.value;
+    }
+
     // This tick's device writes, handed to applyModulationToEngine so a
     // param that is both automated and modulated combines onto the value
     // automation actually applied rather than a separately recomputed one.
@@ -576,6 +548,10 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 landTime: now + compensationFor(previousLane.trackId),
                 memberLandTime: (memberId) => now + compensationFor(memberId),
                 gainAutomationTrackIds,
+                linkedRelease: {
+                    defer: deferLinkedRestore,
+                    readValue: (deviceId, paramId) => readLinkedValue(previousLane.trackId, deviceId, paramId),
+                },
             });
         }
     }
@@ -599,8 +575,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
             continue;
         }
         const readBeat = compensatedBeatFor(lane.trackId);
-        const clip = track.clips.find((context) => context.id === lane.clipId);
-        if (!clip || readBeat < clip.startBeat || readBeat > clip.endBeat) {
+        if (!clipContainsAutomationBeat(track, lane.clipId, readBeat)) {
             continue;
         }
         if (isRecordingAutomation(lane.trackId, lane.parameterId)) {
@@ -668,6 +643,10 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     landTime: now + compensationFor(lane.trackId),
                     memberLandTime: (memberId) => now + compensationFor(memberId),
                     gainAutomationTrackIds,
+                    linkedRelease: {
+                        defer: deferLinkedRestore,
+                        readValue: (deviceId, paramId) => readLinkedValue(lane.trackId, deviceId, paramId),
+                    },
                 });
             }
             continue;
@@ -708,8 +687,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
         }
 
         if (lane.clipId) {
-            const clip = track.clips.find((context) => context.id === lane.clipId);
-            if (!clip || readBeat < clip.startBeat || readBeat > clip.endBeat) {
+            if (!clipContainsAutomationBeat(track, lane.clipId, readBeat)) {
                 continue;
             }
         }
@@ -963,6 +941,12 @@ export function applyAutomation(currentBeat: number): Set<string> {
             // driving one would not be audible. No picker offers these lanes
             // and the add-lane action refuses them; a lane that still arrives
             // from a persisted project writes nothing.
+        }
+    }
+
+    if (linkedRestores) {
+        for (const restore of linkedRestores) {
+            restore();
         }
     }
 
