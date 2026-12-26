@@ -16,19 +16,21 @@ describe('reconcileCrdtSlot record removal candidates', () => {
                 name: string;
                 startBeat: number;
                 duration: number;
-                canonical?: string;
                 peerDeleted?: string;
                 peerOnly?: string;
                 audioOffsetSeconds?: number;
             };
-            const base: Clip = {
+            const legacy: Clip = {
                 id: 'clip',
                 name: 'original',
                 startBeat: 4,
                 duration: 8,
-                canonical: 'owned',
                 peerDeleted: 'old',
             };
+            const promoted: Clip = { ...legacy, audioOffsetSeconds: 0 };
+            const addingOffset = operation === 'add offset';
+            const base = addingOffset ? legacy : promoted;
+            const desired = addingOffset ? promoted : legacy;
             const initial = from<{ slot: Clip }>({ slot: base });
             const peer = change(initial, (draft) => {
                 draft.slot.name = 'peer edit';
@@ -36,12 +38,6 @@ describe('reconcileCrdtSlot record removal candidates', () => {
                 delete draft.slot.peerDeleted;
             });
             const rowId = getObjectId(peer.slot);
-            const desired: Clip = { ...base };
-            if (operation === 'add offset') {
-                desired.audioOffsetSeconds = 0;
-            } else {
-                delete desired.canonical;
-            }
             const descriptors: PropertyKey[] = [];
             const result = change(peer, (draft) => {
                 const observed = new Proxy(draft.slot, {
@@ -63,10 +59,9 @@ describe('reconcileCrdtSlot record removal candidates', () => {
             expect(result.slot.name).toBe('peer edit');
             expect(result.slot.peerOnly).toBe('peer field');
             expect(Object.hasOwn(result.slot, 'peerDeleted')).toBe(false);
-            const addingOffset = operation === 'add offset';
             expect(result.slot.audioOffsetSeconds).toBe(addingOffset ? 0 : undefined);
-            expect(Object.hasOwn(result.slot, 'canonical')).toBe(addingOffset);
-            expect(descriptors).toStrictEqual(addingOffset ? [] : ['canonical']);
+            expect(Object.hasOwn(result.slot, 'audioOffsetSeconds')).toBe(addingOffset);
+            expect(descriptors).toStrictEqual(addingOffset ? [] : ['audioOffsetSeconds']);
         }
     );
 
