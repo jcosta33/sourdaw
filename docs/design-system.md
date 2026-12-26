@@ -52,7 +52,7 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 - Resting borders and sheet edges in the dark theme are at most `rgb(255 238 214 / .055)` (`--color-border-soft`, `--color-light-edge`). An edge that is the only sign of a control or drop target keeps 3:1 with `--color-border-focus`. `--color-border-active` (0.25 cream, about 2.1:1 on the dark surfaces) is below 3:1, so it does not outline a control.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
 
-State never rests on colour alone, nor on a change of weight. That binds new work; some older selected rows still differ by weight only.
+State never rests on colour alone, nor on a change of weight, which no class can set.
 
 ## Corners and type
 

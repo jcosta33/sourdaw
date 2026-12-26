@@ -143,7 +143,7 @@ export const ExportFidelityLoudness = ({
                     size="sm"
                     className={`h-6 rounded-md px-2 text-[10px] ${
                         normalization === option.value
-                            ? 'bg-surface-raised text-foreground font-medium shadow-sm'
+                            ? 'bg-surface-raised daw-forced-on text-foreground shadow-sm'
                             : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
                     }`}
                     onClick={() => onNormalizationChange(option.value)}

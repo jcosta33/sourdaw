@@ -1,5 +1,6 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { MULTI_SELECT_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 
 import { type FermenterPatch, DEFAULT_PATCH } from '../../models/FermenterPatch';
@@ -187,7 +188,7 @@ export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
                         <div
                             key={label}
                             className={`flex items-center justify-between gap-1 ${
-                                isDominant ? 'font-semibold text-foreground' : 'text-muted-foreground'
+                                isDominant ? MULTI_SELECT_ROW_CLASS_NAMES.selected : 'text-muted-foreground'
                             }`}
                         >
                             <span className="truncate">{label}</span>

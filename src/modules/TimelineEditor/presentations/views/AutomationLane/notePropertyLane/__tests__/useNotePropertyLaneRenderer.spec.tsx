@@ -25,7 +25,7 @@ const stubFonts = (): EventTarget => {
 
 function LaneHost(): ReactElement {
     const scrollRef = useRef<HTMLElement | null>(null);
-    const refs = useNotePropertyLaneRenderer({
+    const { containerRef, canvasRef } = useNotePropertyLaneRenderer({
         scrollRef,
         laneNotes: [],
         selectedNoteIds: new Set(),
@@ -44,8 +44,8 @@ function LaneHost(): ReactElement {
                 scrollRef.current = element;
             }}
         >
-            <div ref={refs.containerRef}>
-                <canvas ref={refs.canvasRef} />
+            <div ref={containerRef}>
+                <canvas ref={canvasRef} />
             </div>
         </div>
     );

@@ -13,7 +13,7 @@
  * every label to its text height (16px -> 15px), so a label drifted a pixel per
  * row off the canvas row and a click on "G5" created an A5.
  */
-import { render, fireEvent, screen } from '@testing-library/react';
+import { cleanup, render, fireEvent, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import {
@@ -194,6 +194,20 @@ describe('PianoRoll key rail geometry', () => {
             expectLabelBesideRow(screen.getByText(name), pitch, visiblePitches);
         }
         expect(pxOf(rail.style.height)).toBe(getPianoRollContentHeight(visiblePitches.length));
+    });
+
+    it('marks the keys of a narrower scale, and none in the chromatic scale', () => {
+        const scaleMark = 'shadow-[inset_2px_0_0_var(--color-lit)]';
+        projectState.keyRoot = 0;
+        projectState.scaleName = 'major';
+        const { rail } = renderRoll();
+        expect(within(rail).getByText('C4').className).toContain(scaleMark);
+        expect(within(rail).getByText('C#4').className).not.toContain(scaleMark);
+
+        cleanup();
+        projectState.scaleName = 'chromatic';
+        const chromatic = renderRoll();
+        expect(within(chromatic.rail).getByText('C4').className).not.toContain(scaleMark);
     });
 
     it('pins the ruler header to the top at the ruler height so it cannot shrink', () => {

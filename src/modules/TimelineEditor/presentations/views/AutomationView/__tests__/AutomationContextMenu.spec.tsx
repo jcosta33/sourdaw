@@ -109,6 +109,13 @@ describe('AutomationContextMenu', () => {
     // closest('[role="menu"]') (#3618). The menu items are real buttons, so a
     // keydown can originate inside this portal — without a menu-role ancestor
     // it would fall through and delete the clips behind the open menu.
+    it('marks the curve of the point under the menu with a fill and a forced-colours foot', () => {
+        renderWithTooltip(<AutomationContextMenu {...defaultProps} points={[{ beat: 4, value: 0, curve: 'step' }]} />);
+        const chosen = screen.getByRole('button', { name: /Step/ });
+        expect(chosen.className).toContain('bg-lit/10 daw-forced-on');
+        expect(screen.getByRole('button', { name: 'Linear' }).className).not.toContain('daw-forced-on');
+    });
+
     it('should give every menu item a [role="menu"] ancestor', () => {
         renderWithTooltip(<AutomationContextMenu {...defaultProps} />);
         expect(screen.getByText('Linear').closest('[role="menu"]')).not.toBeNull();

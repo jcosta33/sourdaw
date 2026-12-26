@@ -957,6 +957,12 @@ describe('LibraryBrowser', () => {
 
         render(<LibraryBrowser preview={mocks.preview} />);
 
+        // The breadcrumb draws the open folder as chosen, and the root above it as not.
+        expect(screen.getByRole('button', { name: 'Drums' })).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        for (const rootButton of screen.getAllByRole('button', { name: 'Factory Samples' })) {
+            expect(rootButton).not.toHaveClass('daw-forced-on');
+        }
+
         fireEvent.click(screen.getByRole('button', { name: 'Play Kick' }));
 
         await waitFor(() => {
