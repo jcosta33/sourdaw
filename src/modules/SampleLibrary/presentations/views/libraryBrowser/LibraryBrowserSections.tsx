@@ -1,8 +1,8 @@
 import { type ReactElement } from 'react';
 
-import { ChevronLeft, ChevronRight, Folder, FolderPlus, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Folder, Search, X } from 'lucide-react';
 
-import { DawBlockedState } from '#/components/daw/DawBlockedState';
+import { LatchButton } from '#/components/daw/LatchButton';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
@@ -86,7 +86,7 @@ export function LibraryRootsSection({
     activeRootId: string | null;
 }): ReactElement {
     return (
-        <Stack gap={0.5} shrink={false} className="px-1 pb-1">
+        <Stack gap={0.5} shrink={false} className="pb-1">
             {roots.map((root) => (
                 <LibraryRootCard
                     key={root.id}
@@ -113,30 +113,19 @@ type EmptyLibraryProps = {
 
 export function EmptyLibrary({ folderAvailable, onConnectFolder }: EmptyLibraryProps): ReactElement {
     return (
-        <DawBlockedState
-            eyebrow="Sample Library"
-            icon={<FolderPlus className="size-8" />}
-            title="No folders connected"
-            description={
-                folderAvailable
-                    ? 'Connect a folder from your computer to browse and search your samples.'
-                    : 'Open the desktop app to connect a sample folder.'
-            }
-            summary="Your samples stay on this computer. Nothing is uploaded."
-            action={
-                folderAvailable ? (
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="rounded-md bg-white/[0.08] px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-white/[0.12]"
-                        onClick={onConnectFolder}
-                    >
-                        Connect Sample Folder
-                    </Button>
-                ) : null
-            }
-        />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 pb-16 text-center">
+            <p className="text-sm text-foreground">No folders connected</p>
+            <p className="text-[11px] text-muted-foreground">
+                Your samples stay on this computer. Nothing is uploaded.
+            </p>
+            {folderAvailable ? (
+                <LatchButton size="md" className="px-3.5 text-[11px]" onClick={onConnectFolder}>
+                    Connect Sample Folder
+                </LatchButton>
+            ) : (
+                <p className="text-[11px] text-muted-foreground/60">Open the desktop app to connect a sample folder.</p>
+            )}
+        </div>
     );
 }
 
@@ -289,7 +278,7 @@ export function LibraryFoldersList({
                         key={subPath}
                         type="button"
                         aria-label={`Open folder ${name}, ${resultCountLabel(count, 'file')}`}
-                        className={`w-full flex items-start gap-2 px-2 py-1.5 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
+                        className={`w-full flex items-start gap-2 px-1 py-1.5 rounded hover:bg-white/[0.04] text-left group ${FORCED_EDGE_CLASS_NAME}`}
                         onClick={() => setCurrentFolder(subPath)}
                     >
                         <Folder className="mt-0.5 size-3.5 shrink-0 text-amber-500/60" aria-hidden="true" />

@@ -2,10 +2,8 @@ import { useId, type ReactElement, type ReactNode } from 'react';
 
 import { Plus, Search, Star } from 'lucide-react';
 
-import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { LatchButton } from '#/components/daw/LatchButton';
 import { Row } from '#/components/layout';
-import { Button } from '#/components/ui/button';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type LibraryBrowserToolbarProps = {
     /** The crumb row's title, on the left of the keys: "Folders", or the path inside a folder. */
@@ -20,13 +18,7 @@ type LibraryBrowserToolbarProps = {
     onToggleFavorites: () => void;
 };
 
-const KEY_CLASS_NAME = `h-6 min-w-6 shrink-0 rounded px-1.5 flex items-center justify-center gap-1 text-[11px] transition-colors disabled:cursor-not-allowed disabled:text-muted-foreground/40 ${FOCUS_ROW_CLASS_NAME} ${FORCED_EDGE_CLASS_NAME}`;
-
-function keyStateClassName(pressed: boolean): string {
-    return pressed ? 'bg-white/10 text-foreground' : 'text-muted-foreground/60 hover:text-foreground';
-}
-
-/** The sound map key: three dots, one of them lit. */
+/** The sound map key: three dots. */
 function SoundMapIcon(): ReactElement {
     return (
         <svg viewBox="0 0 16 16" className="size-3.5" fill="currentColor" aria-hidden="true">
@@ -53,55 +45,50 @@ export const LibraryBrowserToolbar = ({
         <>
             <Row gap={1} shrink={false} className="px-1 pb-1">
                 <div className="flex min-w-0 flex-1 items-center">{title}</div>
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
+                <LatchButton
+                    size="sm"
+                    active={showSearch}
+                    aria-label="Search library"
+                    aria-pressed={showSearch}
+                    title="Search library"
+                    className="min-w-7 gap-[5px]"
+                    onClick={onToggleSearch}
+                >
+                    <Search className="size-3" aria-hidden="true" />
+                </LatchButton>
+                <LatchButton
+                    size="sm"
+                    active={showMap}
+                    aria-label="Timbral spatial map"
+                    aria-pressed={showMap}
+                    title="Timbral Spatial Map (G3)"
+                    className="min-w-7 gap-[5px]"
+                    onClick={onToggleMap}
+                >
+                    <SoundMapIcon />
+                </LatchButton>
+                <LatchButton
+                    size="sm"
+                    active={favoritesOnly}
+                    aria-label="Show favorites only"
+                    aria-pressed={favoritesOnly}
+                    title="Show favorites only"
+                    className="min-w-7 gap-[5px]"
+                    onClick={onToggleFavorites}
+                >
+                    <Star className="size-3" aria-hidden="true" />
+                </LatchButton>
+                <LatchButton
+                    size="sm"
                     aria-label="Connect Folder"
                     title="Connect Folder"
                     disabled={!folderAvailable}
                     aria-describedby={folderAvailable ? undefined : reasonId}
-                    className={`${KEY_CLASS_NAME} text-muted-foreground/60 hover:text-foreground`}
+                    className="min-w-7"
                     onClick={onConnectFolder}
                 >
                     <Plus className="size-3" aria-hidden="true" />
-                </Button>
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    aria-label="Search library"
-                    aria-pressed={showSearch}
-                    title="Search library"
-                    className={`${KEY_CLASS_NAME} ${keyStateClassName(showSearch)}`}
-                    onClick={onToggleSearch}
-                >
-                    <Search className="size-3" aria-hidden="true" />
-                </Button>
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    aria-label="Timbral spatial map"
-                    aria-pressed={showMap}
-                    title="Timbral Spatial Map (G3)"
-                    className={`${KEY_CLASS_NAME} ${showMap ? 'bg-accent-cyan/20 text-accent-cyan' : 'text-muted-foreground/60 hover:text-foreground'}`}
-                    onClick={onToggleMap}
-                >
-                    <SoundMapIcon />
-                </Button>
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    aria-label="Show favorites only"
-                    aria-pressed={favoritesOnly}
-                    title="Show favorites only"
-                    className={`${KEY_CLASS_NAME} ${favoritesOnly ? 'bg-amber-500/20 text-amber-400' : 'text-muted-foreground/60 hover:text-foreground'}`}
-                    onClick={onToggleFavorites}
-                >
-                    <Star className="size-3" aria-hidden="true" />
-                </Button>
+                </LatchButton>
             </Row>
             {!folderAvailable ? (
                 <span id={reasonId} className="block px-2 pb-1 text-[10px] text-muted-foreground">
