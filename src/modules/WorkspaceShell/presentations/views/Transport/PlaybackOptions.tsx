@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type Ref, useEffect, useRef, useState } from 'react';
 
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -12,12 +12,54 @@ import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 
 import { PlaybackOptionRows, type PlaybackOptionRowsProps } from './PlaybackOptionRows';
 
-/** `returned` is the options again after the clip browser, so its row takes the focus back. */
-type PlaybackOptionsView = 'options' | 'clips' | 'returned';
+/**
+ * `returned` is the options again after the clip browser, so its row takes the focus back.
+ * `withdrawn` is the options after the Timeline left from under the browser, so they take it.
+ */
+type PlaybackOptionsView = 'options' | 'clips' | 'returned' | 'withdrawn';
 
 type PlaybackOptionsProps = PlaybackOptionRowsProps & {
     hasTimelineSurface: boolean;
 };
+
+/** The key that opens the options. It must render inside their `Popover`. */
+const PlaybackOptionsKey = ({ keyRef }: { keyRef: Ref<HTMLButtonElement> }): ReactElement => (
+    <Tooltip>
+        <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+                <Button
+                    ref={keyRef}
+                    variant="default"
+                    size="bare"
+                    aria-label="Playback options"
+                    data-testid="playback-options"
+                    className="transport-bar__options-key"
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.stopPropagation();
+                        }
+                    }}
+                >
+                    <ChevronDown className="size-3" aria-hidden="true" />
+                </Button>
+            </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>Playback options</TooltipContent>
+    </Tooltip>
+);
+
+/** The clip browser that takes the options' place, with its row back to them. */
+const ClipBrowserView = ({ onBack, onClose }: { onBack: () => void; onClose: () => void }): ReactElement => (
+    <>
+        <DawMenuButton leadingContent={<ChevronLeft className="size-3" aria-hidden="true" />} onClick={onBack}>
+            Back
+        </DawMenuButton>
+        <DawMenuSeparator />
+        <div className="px-1 pb-1">
+            <TimelineClipNavigator onClose={onClose} />
+        </div>
+    </>
+);
 
 export const PlaybackOptions = ({ hasTimelineSurface, ...rows }: PlaybackOptionsProps): ReactElement => {
     const keyRef = useRef<HTMLButtonElement>(null);
@@ -26,12 +68,16 @@ export const PlaybackOptions = ({ hasTimelineSurface, ...rows }: PlaybackOptions
     const [view, setView] = useState<PlaybackOptionsView>('options');
     const showsClips = view === 'clips' && hasTimelineSurface;
 
+    // Dropped during render, so the browser cannot come back stale with the Timeline.
+    if (view === 'clips' && !hasTimelineSurface) {
+        setView('withdrawn');
+    }
+
     useEffect(() => {
-        if (view === 'clips' && !hasTimelineSurface) {
-            setView('options');
+        if (view === 'withdrawn') {
             surfaceRef.current?.focus();
         }
-    }, [view, hasTimelineSurface]);
+    }, [view]);
 
     const changeOpen = (nextOpen: boolean): void => {
         if (nextOpen) {
@@ -61,28 +107,7 @@ export const PlaybackOptions = ({ hasTimelineSurface, ...rows }: PlaybackOptions
 
     return (
         <Popover open={open} onOpenChange={changeOpen}>
-            <Tooltip>
-                <TooltipTrigger asChild>
-                    <PopoverTrigger asChild>
-                        <Button
-                            ref={keyRef}
-                            variant="default"
-                            size="bare"
-                            aria-label="Playback options"
-                            data-testid="playback-options"
-                            className="transport-bar__options-key"
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                    event.stopPropagation();
-                                }
-                            }}
-                        >
-                            <ChevronDown className="size-3" aria-hidden="true" />
-                        </Button>
-                    </PopoverTrigger>
-                </TooltipTrigger>
-                <TooltipContent>Playback options</TooltipContent>
-            </Tooltip>
+            <PlaybackOptionsKey keyRef={keyRef} />
             <PopoverContent
                 ref={surfaceRef}
                 align="end"
@@ -96,18 +121,7 @@ export const PlaybackOptions = ({ hasTimelineSurface, ...rows }: PlaybackOptions
                 onEscapeKeyDown={claimEscape}
             >
                 {showsClips ? (
-                    <>
-                        <DawMenuButton
-                            leadingContent={<ChevronLeft className="size-3" aria-hidden="true" />}
-                            onClick={() => setView('returned')}
-                        >
-                            Back
-                        </DawMenuButton>
-                        <DawMenuSeparator />
-                        <div className="px-1 pb-1">
-                            <TimelineClipNavigator onClose={closeToKey} />
-                        </div>
-                    </>
+                    <ClipBrowserView onBack={() => setView('returned')} onClose={closeToKey} />
                 ) : (
                     <>
                         <PlaybackOptionRows {...rows} />

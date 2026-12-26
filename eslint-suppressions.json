@@ -481,14 +481,6 @@
       "count": 1
     }
   },
-  "src/modules/PunchRecording/presentations/views/PunchRecordingControls.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/modules/SampleLibrary/repositories/libraryPersistence/persistSamples.ts": {
     "no-restricted-syntax": {
       "count": 2
@@ -687,14 +679,6 @@
   "src/modules/WorkspaceShell/presentations/views/Transport/UndoRedoButtons.tsx": {
     "no-void": {
       "count": 2
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/views/TransportBar.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": {

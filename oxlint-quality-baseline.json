@@ -15145,11 +15145,6 @@
             "count": 1
         }
     },
-    "src/modules/PunchRecording/presentations/views/PunchRecordingControls.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/PunchRecording/useCases/punchRecording/__tests__/togglePunchRecordingRequestOrder.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 1

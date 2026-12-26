@@ -14,15 +14,21 @@ type ReadBeatAtBarBeatInput = {
     tick?: number;
 };
 
+function readProjectMeter() {
+    return {
+        changes: timeSignatureMapStore.value?.changes ?? [],
+        numerator: transportStore.value?.timeSignatureNumerator ?? 4,
+        denominator: transportStore.value?.timeSignatureDenominator ?? 4,
+    };
+}
+
 /**
  * The timeline position of a 1-based `bar.beat` plus `tick` through the project's meter map, or
  * `null` where the map has no such position, so a beat past its bar or a tick past its beat never
  * lands in the next one.
  */
 export function readBeatAtBarBeat({ bar, beat, tick = 0 }: ReadBeatAtBarBeatInput): number | null {
-    const changes = timeSignatureMapStore.value?.changes ?? [];
-    const numerator = transportStore.value?.timeSignatureNumerator ?? 4;
-    const denominator = transportStore.value?.timeSignatureDenominator ?? 4;
+    const { changes, numerator, denominator } = readProjectMeter();
 
     const barStart = getBarStartBeat(changes, bar, numerator, denominator);
     if (barStart === null || !Number.isInteger(beat) || beat < 1) {

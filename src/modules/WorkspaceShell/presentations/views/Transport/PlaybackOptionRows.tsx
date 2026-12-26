@@ -25,7 +25,7 @@ import { useWorkspaceState } from '../../hooks/useWorkspaceState';
 import { PlaybackSegmentedChoice } from './PlaybackSegmentedChoice';
 
 /** A bar toggle that the narrow row has no room for, so the options carry it. */
-export type PlaybackToggle = {
+type PlaybackToggle = {
     label: string;
     pressed: boolean;
     disabled?: boolean;
