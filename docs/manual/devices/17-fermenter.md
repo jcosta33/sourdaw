@@ -72,7 +72,7 @@ Engine keys: **Wavetable**, **Analog**, **FM**, **String**, **Granular**, **Addi
 
 The picture shows the oscillator's shape for **Wavetable**, **Analog**, **FM**, and **Additive**,
 including warp. It is drawn for 48 kHz. **String**, **Granular**, and **Sampler** show the
-instrument's recent output instead.
+instrument's recent output instead, which can leave out live notes (see [Spectrum](#spectrum)).
 
 Wave keys over the picture: **Sine**, **Saw**, **Square**, **Triangle**. Only **Wavetable** and
 **Analog** use the wave shape. Init is **Saw**.
@@ -300,6 +300,9 @@ with left and right mixed:
 
 - The spectrum, 20 Hz to 20 kHz, with level marks at 0, −30, and −60 dB.
 - The waveform, the last 20 ms, held still on a repeating note.
+
+In the desktop app, while the song plays and native playback carries this track, notes you play live
+do not show in these pictures; notes from clips do.
 
 ## Macro rig
 
