@@ -2,6 +2,7 @@ import { Zip, ZipPassThrough } from 'fflate';
 
 import { type ExportByteWriter } from '../../models/ExportAudioSource';
 
+import { hasBrowserSaveFilePicker } from './browserSaveFilePicker';
 import { createWavReportPairLedger } from './wavReportPairLedger';
 
 type WritableExportFile = {
@@ -54,14 +55,13 @@ function awaitSinkWrite(write: Promise<void>, signal?: AbortSignal): Promise<voi
 }
 
 async function openBrowserWritable(input: BrowserExportInput): Promise<WritableExportFile> {
-    const picker: unknown = Reflect.get(window, 'showSaveFilePicker');
-    if (typeof picker !== 'function') {
+    if (!hasBrowserSaveFilePicker()) {
         throw new TypeError(
             'Streaming export needs a browser with the Save File picker and writable file storage. Open Sourdaw in Chrome with file saving enabled.'
         );
     }
     // The API is absent from lib.dom. Its returned capability is checked before any render starts.
-    const select = picker as SavePicker;
+    const select = Reflect.get(window, 'showSaveFilePicker') as SavePicker;
     const handle = await select({
         suggestedName: input.suggestedName,
         types: [{ accept: { [input.mime]: [input.extension] } }],

@@ -218,8 +218,13 @@ async fn drain_the_lost_engine(state: &AppState, crumbs: &CrumbsState) -> Draine
         let Some(handle) = slot.take() else {
             return DrainedEngine::NothingToRetire(RetireOutcome::NoEngine);
         };
+        handle.clear_render_recovery_observer();
         handle
     };
+
+    crate::host::dormant_attach_wake::clear_owed_hold(
+        crate::host::dormant_attach_wake::AttachHold::RenderStall,
+    );
 
     let engine_owned_plugins = take_engine_owned_plugins(state);
     let crumbs_work = crumbs::detach_from_retired_engine(crumbs);
@@ -1226,6 +1231,48 @@ mod tests {
                 .to_string(),
             "Engine-owned plugin instance 'Retire Fixture' has been retired",
             "the loop still closes the lifecycle, and the withdrawal moving earlier must not leave it merely unloading"
+        );
+    }
+
+    #[test]
+    fn draining_a_stalled_engine_clears_its_recovery_observer_and_stall_debt() {
+        use crate::host::dormant_attach_wake::{
+            note_hold_released, owe_reattach, release_counts, take_due_reattach_wake, AttachHold,
+        };
+
+        let _gate_serial = crate::commands::plugins::serialize_against_exclusive_gate_holds();
+        let state = AppState::default();
+        let (engine, _command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(64).expect("fixture engine");
+        engine.mark_render_stalled(None);
+        let (tx, rx) = mpsc::channel();
+        assert!(!engine.observe_render_recovery(move || {
+            let _ = tx.send(());
+        }));
+        *locked_or_poisoned(&state.engine) = Some(engine);
+
+        let before = release_counts();
+        owe_reattach([AttachHold::RenderStall], before);
+        take_due_reattach_wake();
+
+        let drained = block_on_test(drain_the_lost_engine(&state, &CrumbsState::default()));
+        let handle = match drained {
+            DrainedEngine::Drained { handle, .. } => handle,
+            DrainedEngine::NothingToRetire(outcome) => {
+                panic!("expected stalled engine to drain, got {outcome:?}")
+            }
+        };
+
+        handle.mark_render_recovered();
+        assert!(
+            rx.try_recv().is_err(),
+            "draining must clear the retired handle's recovery observer"
+        );
+
+        note_hold_released(AttachHold::RenderStall);
+        assert!(
+            !take_due_reattach_wake(),
+            "draining must clear the owed RenderStall debt"
         );
     }
 }

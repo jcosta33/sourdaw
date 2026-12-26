@@ -70,7 +70,11 @@ describe('handleRenameTrackAlternative', () => {
 
         expect(desc.inverseAction).toEqual({
             type: 'renameTrackAlternative',
-            payload: { trackId: 't1', alternativeId: 'alt1', name: 'Old' },
+            payload: { trackId: 't1', alternativeId: 'alt1', name: 'Old', expectedName: 'New' },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'renameTrackAlternative',
+            payload: { trackId: 't1', alternativeId: 'alt1', name: 'New', expectedName: 'Old' },
         });
     });
 
@@ -83,6 +87,20 @@ describe('handleRenameTrackAlternative', () => {
         });
 
         expect(desc.inverseAction).toBeNull();
+    });
+
+    it('returns conflict without writing when expectedName diverges', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', alternatives: [{ id: 'alt1', name: 'Peer' }] }],
+        });
+
+        const result = handleRenameTrackAlternative.execute({
+            type: 'renameTrackAlternative',
+            payload: { trackId: 't1', alternativeId: 'alt1', name: 'Mine', expectedName: 'Old' },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
     });
 
     it('is a no-op when the track store has not loaded', () => {

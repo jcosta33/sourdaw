@@ -462,17 +462,18 @@ describe('setElasticSensitivity', () => {
         expect(elasticAudioStore.value?.detected).toBe(false);
     });
 
-    it('reports a detector failure conflict as a failed detection, not as a refusal', async () => {
+    it('adds no notice to a detector failure the Detect handler already showed', async () => {
         select('clip-1');
-        dispatchThroughKernel({ status: 'conflict', reason: 'Transient detection failed: analysis-timed-out' });
+        const reason = "Transient detection can't finish: the analysis took too long. Try again.";
+        dispatchThroughKernel({ status: 'conflict', reason });
         const pending = setElasticSensitivity(0.8);
         await vi.advanceTimersByTimeAsync(150);
         await expect(pending).resolves.toBeUndefined();
 
         expect(logger.error).toHaveBeenCalledWith(
-            expect.objectContaining({ message: expect.stringContaining('analysis-timed-out') })
+            expect.objectContaining({ message: expect.stringContaining(reason) })
         );
-        expect(mocks.notify).toHaveBeenCalledExactlyOnceWith('Transient detection failed. Try again.', 'error');
+        expect(mocks.notify).not.toHaveBeenCalled();
     });
 
     it('stays silent when a newer gesture aborts the in-flight run and the detector reports it cancelled', async () => {

@@ -3,6 +3,7 @@ import { type BriefMixIntent } from './BriefMixIntent';
 import { type BriefMixAlternative } from './BriefReading';
 import { type MeasuredPreview } from './MeasuredPreview';
 import { type MetricRecipeSource } from './MetricGoalAdmission';
+import { type PerceptualConstraintReading } from './PerceptualConstraint';
 import { type ProjectContextProductionBrief } from './ProjectContext';
 
 export { type AdoptedRecipe } from './AdoptedRecipe';
@@ -67,5 +68,7 @@ export type RetainedCompilation = RetainedCommandSet &
               mixIntent: BriefMixIntent;
               /** The named readings an ambiguous request admits; absent when the request has one reading. */
               mixAlternatives?: readonly BriefMixAlternative[];
+              /** The validated structured perceptual constraints submitted with `brief.compile`. */
+              constraintReading?: PerceptualConstraintReading;
           }
     );

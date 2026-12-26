@@ -67,6 +67,6 @@ pub use traits::{
     HostMidiEvent, HostMidiMessage, HostParameterUpdate, HostTransport, HostedDetectorBinding,
     HostedPluginRuntime, LatencyChangeNotifier, PluginError, PluginHostRequest,
     PluginHostRequestNotifier, ProcessMode, ProcessingGate, ServiceChange, SharedEditorWindow,
-    DEFAULT_EDITOR_CONTENT_SCALE,
+    DEFAULT_EDITOR_CONTENT_SCALE, PROCESSING_START_REFUSED_REASON,
 };
 pub use vst3_wrapper::Vst3Wrapper;

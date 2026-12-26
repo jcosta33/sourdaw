@@ -90,10 +90,25 @@ function cloneTrimClipEndForReplay(action: ActionOf<'trimClipEnd'>): AppAction {
 function cloneSlipClipContentForReplay(action: ActionOf<'slipClipContent'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedOffset;
+    delete replay.payload.expectedLoopOriginBeat;
     return replay;
 }
 
 function cloneRenameClipForReplay(action: ActionOf<'renameClip'>): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedName;
+    return replay;
+}
+
+function cloneTrackAlternativeGuardlessForReplay(
+    action: ActionOf<'createTrackAlternative' | 'switchTrackAlternative' | 'deleteTrackAlternative'>
+): AppAction {
+    const replay = structuredClone(action);
+    delete replay.payload.expectedActiveAlternativeId;
+    return replay;
+}
+
+function cloneRenameTrackAlternativeForReplay(action: ActionOf<'renameTrackAlternative'>): AppAction {
     const replay = structuredClone(action);
     delete replay.payload.expectedName;
     return replay;
@@ -112,10 +127,10 @@ const lowerByActionType: {
     discardDuplicatedClip: cloneForReplay,
     removeAllTracks: cloneForReplay,
     renameTrack: cloneForReplay,
-    createTrackAlternative: cloneForReplay,
-    switchTrackAlternative: cloneForReplay,
-    renameTrackAlternative: cloneForReplay,
-    deleteTrackAlternative: cloneForReplay,
+    createTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
+    switchTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
+    renameTrackAlternative: cloneRenameTrackAlternativeForReplay,
+    deleteTrackAlternative: cloneTrackAlternativeGuardlessForReplay,
     selectTrack: cloneForReplay,
     muteTrack: cloneForReplay,
     soloTrack: cloneForReplay,
@@ -391,12 +406,9 @@ const lowerByActionType: {
     createProjectFromTemplate: cloneForReplay,
     setProductionBrief: cloneForReplay,
     repairProjectData: cloneForReplay,
-    createVcaGroup: cloneForReplay,
-    assignToVca: cloneForReplay,
-    removeFromVca: cloneForReplay,
-    setVcaGain: cloneForReplay,
-    restoreLegacyVcaState: cloneForReplay,
+    setProjectTuning: cloneForReplay,
     setMidiOutput: cloneForReplay,
+    setTrackVca: cloneForReplay,
     clearMidiOutput: cloneForReplay,
     restoreMidiOutput: cloneForReplay,
     addNotes: cloneForReplay,

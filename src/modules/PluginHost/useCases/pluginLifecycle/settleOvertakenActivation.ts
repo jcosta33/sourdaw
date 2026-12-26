@@ -1,5 +1,4 @@
-import { type PluginInstance } from '../../repositories/pluginBridge/types';
-
+import { locallyEditedExternalInstances } from './acceptedExternalPluginStates';
 import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
 import { dropUnpublishedLoad } from './dropUnpublishedLoad';
@@ -8,6 +7,7 @@ import {
     externalPluginActivationTasks,
     overtakenExternalPluginActivations,
     type ExternalPluginActivationResult,
+    type HeldPluginLoad,
     type HostedAdoptionWitness,
     type OvertakenExternalPluginActivation,
 } from './externalPluginActivationTasks';
@@ -39,13 +39,14 @@ function settleAcceptedCarry(
     attachment: ExternalPluginActivationResult
 ): void {
     clearExternalPluginRestoreFailure(instanceId);
+    locallyEditedExternalInstances.add(instanceId);
     releaseConsumedCarry(instanceId, carried);
     externalPluginActivationOutcomes.set(instanceId, attachment);
 }
 
 type OvertakenSettlement = Readonly<{
     /** The instance an overtaken load left unpublished, for this activation to go on with. */
-    heldInstance: PluginInstance | null;
+    heldLoad: HeldPluginLoad | null;
     adoptedFor?: HostedAdoptionWitness;
     /** A published instance the overtaken activation applied no state to. */
     chunkUnapplied: boolean;
@@ -59,17 +60,17 @@ type OvertakenSettlement = Readonly<{
 export function settleOvertakenActivation(instanceId: string): OvertakenSettlement {
     const overtaken = takeOvertakenActivation(instanceId);
     if (overtaken === undefined) {
-        return { heldInstance: null, chunkUnapplied: false };
+        return { heldLoad: null, chunkUnapplied: false };
     }
     if (overtaken.left === 'accepted-carry') {
         settleAcceptedCarry(instanceId, overtaken.carried, overtaken.attachment);
-        return { heldInstance: null, chunkUnapplied: false };
+        return { heldLoad: null, chunkUnapplied: false };
     }
     if (overtaken.left === 'published') {
-        return { heldInstance: null, chunkUnapplied: true };
+        return { heldLoad: null, chunkUnapplied: true };
     }
-    if (overtaken.instance === null) {
+    if (overtaken.load === null) {
         dropUnpublishedLoad(instanceId);
     }
-    return { heldInstance: overtaken.instance, adoptedFor: overtaken.adoptedFor, chunkUnapplied: false };
+    return { heldLoad: overtaken.load, adoptedFor: overtaken.adoptedFor, chunkUnapplied: false };
 }

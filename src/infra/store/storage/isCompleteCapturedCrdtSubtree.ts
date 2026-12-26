@@ -1,3 +1,10 @@
+type CapturedSubtreeArgs = {
+    readonly base: object;
+    readonly desired: object;
+    readonly presence: object;
+    readonly trustedJsonDesiredAndPresence: boolean;
+};
+
 function isSameJsonScalar(base: unknown, desired: unknown, presence: unknown): boolean {
     const isJsonScalar =
         base === null ||
@@ -16,28 +23,92 @@ function hasMatchingPlainShape(base: object, desired: object, presence: object):
     );
 }
 
-function matchingCapturedField(base: object, desired: object, presence: object, key: string): boolean {
-    const left = Object.getOwnPropertyDescriptor(base, key);
-    const middle = Object.getOwnPropertyDescriptor(desired, key);
-    const right = Object.getOwnPropertyDescriptor(presence, key);
-    if (!left || !middle || !right || !left.enumerable || !middle.enumerable || !right.enumerable) {
-        return false;
+function hasSameOwnKeyCount(record: object, expectedCount: number): boolean {
+    let count = 0;
+    for (const key in record) {
+        if (Object.hasOwn(record, key)) {
+            count += 1;
+            if (count > expectedCount) {
+                return false;
+            }
+        }
     }
-    if (!('value' in left) || !('value' in middle) || !('value' in right)) {
-        return false;
-    }
-    return isCompleteCapturedSubtree(left.value, middle.value, right.value);
+    return count === expectedCount;
 }
 
-function matchingCapturedArray(base: unknown[], desired: object, presence: object, keyCount: number): boolean {
-    if (!Array.isArray(desired) || !Array.isArray(presence)) {
+function isEnumerableDataDescriptor(descriptor: PropertyDescriptor | undefined): descriptor is PropertyDescriptor {
+    return Boolean(descriptor && descriptor.enumerable && 'value' in descriptor);
+}
+
+function matchingCapturedField(args: CapturedSubtreeArgs, key: string): boolean {
+    const left = Object.getOwnPropertyDescriptor(args.base, key);
+    if (!isEnumerableDataDescriptor(left)) {
         return false;
     }
-    if (keyCount !== base.length + 1 || base.length !== desired.length || base.length !== presence.length) {
+    if (args.trustedJsonDesiredAndPresence) {
+        if (!Object.hasOwn(args.desired, key) || !Object.hasOwn(args.presence, key)) {
+            return false;
+        }
+        return isCompleteCapturedSubtree(
+            left.value,
+            (args.desired as Record<string, unknown>)[key],
+            (args.presence as Record<string, unknown>)[key],
+            true
+        );
+    }
+    const middle = Object.getOwnPropertyDescriptor(args.desired, key);
+    const right = Object.getOwnPropertyDescriptor(args.presence, key);
+    if (!isEnumerableDataDescriptor(middle) || !isEnumerableDataDescriptor(right)) {
         return false;
     }
-    for (let index = 0; index < base.length; index += 1) {
-        if (!matchingCapturedField(base, desired, presence, String(index))) {
+    return isCompleteCapturedSubtree(left.value, middle.value, right.value, false);
+}
+
+function matchingCapturedArrayElement(
+    args: CapturedSubtreeArgs & { readonly base: unknown[] },
+    index: number
+): boolean {
+    const left = Object.getOwnPropertyDescriptor(args.base, index);
+    if (!isEnumerableDataDescriptor(left)) {
+        return false;
+    }
+    const desiredList = args.desired as unknown[];
+    const presenceList = args.presence as unknown[];
+    if (args.trustedJsonDesiredAndPresence) {
+        return isCompleteCapturedSubtree(left.value, desiredList[index], presenceList[index], true);
+    }
+    const key = String(index);
+    const middle = Object.getOwnPropertyDescriptor(desiredList, key);
+    const right = Object.getOwnPropertyDescriptor(presenceList, key);
+    if (!isEnumerableDataDescriptor(middle) || !isEnumerableDataDescriptor(right)) {
+        return false;
+    }
+    return isCompleteCapturedSubtree(left.value, middle.value, right.value, false);
+}
+
+function matchingCapturedArray(
+    args: CapturedSubtreeArgs & { readonly base: unknown[] },
+    baseKeyCount: number
+): boolean {
+    if (!Array.isArray(args.desired) || !Array.isArray(args.presence)) {
+        return false;
+    }
+    if (
+        baseKeyCount !== args.base.length + 1 ||
+        args.base.length !== args.desired.length ||
+        args.base.length !== args.presence.length
+    ) {
+        return false;
+    }
+    if (
+        !args.trustedJsonDesiredAndPresence &&
+        (Reflect.ownKeys(args.desired).length !== baseKeyCount ||
+            Reflect.ownKeys(args.presence).length !== baseKeyCount)
+    ) {
+        return false;
+    }
+    for (let index = 0; index < args.base.length; index += 1) {
+        if (!matchingCapturedArrayElement(args, index)) {
             return false;
         }
     }
@@ -48,32 +119,65 @@ function isObject(value: unknown): value is object {
     return typeof value === 'object' && value !== null;
 }
 
-function matchingCapturedKeys(base: object, desired: object, presence: object, keys: PropertyKey[]): boolean {
-    for (const key of keys) {
-        if (typeof key !== 'string') {
-            return false;
-        }
-        if (!matchingCapturedField(base, desired, presence, key)) {
+function matchingCapturedKeys(args: CapturedSubtreeArgs, keys: PropertyKey[]): boolean {
+    for (let index = 0; index < keys.length; index += 1) {
+        const key = keys[index];
+        if (typeof key !== 'string' || !matchingCapturedField(args, key)) {
             return false;
         }
     }
     return true;
 }
 
-/** Prove the detached capture contains exactly the writer's plain JSON subtree. */
-export function isCompleteCapturedSubtree(base: unknown, desired: unknown, presence: unknown): boolean {
+function hasValidContainerShapes(args: CapturedSubtreeArgs): boolean {
+    if (!args.trustedJsonDesiredAndPresence) {
+        return hasMatchingPlainShape(args.base, args.desired, args.presence);
+    }
+    const prototype = Array.isArray(args.base) ? Array.prototype : Object.prototype;
+    return Object.getPrototypeOf(args.base) === prototype;
+}
+
+function hasMatchingRecordKeyCounts(args: CapturedSubtreeArgs, baseKeyCount: number): boolean {
+    if (args.trustedJsonDesiredAndPresence) {
+        if (Array.isArray(args.desired) || Array.isArray(args.presence)) {
+            return false;
+        }
+        return hasSameOwnKeyCount(args.desired, baseKeyCount) && hasSameOwnKeyCount(args.presence, baseKeyCount);
+    }
+    return (
+        Reflect.ownKeys(args.desired).length === baseKeyCount && Reflect.ownKeys(args.presence).length === baseKeyCount
+    );
+}
+
+/**
+ * Prove the detached capture contains exactly the writer's plain JSON subtree.
+ * When `trustedJsonDesiredAndPresence` is true, the caller guarantees `desired`
+ * and `presence` are fresh `JSON.parse(JSON.stringify(...))` outputs, so their
+ * shapes need no descriptor or `Reflect.ownKeys` inspection while `base` keeps
+ * every check.
+ */
+export function isCompleteCapturedSubtree(
+    base: unknown,
+    desired: unknown,
+    presence: unknown,
+    trustedJsonDesiredAndPresence = false
+): boolean {
     if (!isObject(base)) {
         return isSameJsonScalar(base, desired, presence);
     }
-    if (!isObject(desired) || !isObject(presence) || !hasMatchingPlainShape(base, desired, presence)) {
+    if (!isObject(desired) || !isObject(presence)) {
+        return false;
+    }
+    const args: CapturedSubtreeArgs = { base, desired, presence, trustedJsonDesiredAndPresence };
+    if (!hasValidContainerShapes(args)) {
         return false;
     }
     const keys = Reflect.ownKeys(base);
-    if (Reflect.ownKeys(desired).length !== keys.length || Reflect.ownKeys(presence).length !== keys.length) {
+    if (Array.isArray(base)) {
+        return matchingCapturedArray({ ...args, base }, keys.length);
+    }
+    if (!hasMatchingRecordKeyCounts(args, keys.length)) {
         return false;
     }
-    if (Array.isArray(base)) {
-        return matchingCapturedArray(base, desired, presence, keys.length);
-    }
-    return matchingCapturedKeys(base, desired, presence, keys);
+    return matchingCapturedKeys(args, keys);
 }

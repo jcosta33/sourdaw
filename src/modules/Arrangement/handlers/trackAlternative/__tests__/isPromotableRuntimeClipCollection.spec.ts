@@ -282,6 +282,131 @@ describe('isPromotableRuntimeClipCollection — external collision detection', (
         ).toBe(true);
     });
 
+    it('accepts promotion when another track active alternative stale snapshot contains the clip id (#7019)', () => {
+        const tracks = [
+            {
+                id: 't1',
+                clips: [],
+                activeAlternativeId: 'alt-1',
+                alternatives: [{ id: 'alt-1', clips: [validClip('c1')] }],
+            },
+            {
+                id: 't2',
+                clips: [validClip('live', 't2')],
+                activeAlternativeId: 'alt-2',
+                alternatives: [{ id: 'alt-2', clips: [validClip('live', 't2'), validClip('c1', 't2')] }],
+            },
+        ];
+        expect(
+            isPromotableRuntimeClipCollection({
+                value: [validClip('c1')],
+                targetTrackId: 't1',
+                tracks,
+                source: SOURCE,
+            })
+        ).toBe(true);
+    });
+
+    it('accepts promotion when the target track own active alternative stale snapshot contains the clip id (#7019)', () => {
+        const tracks = [
+            {
+                id: 't1',
+                clips: [],
+                activeAlternativeId: 'alt-active',
+                alternatives: [
+                    { id: 'alt-active', clips: [validClip('c1')] },
+                    { id: 'alt-1', clips: [validClip('c1')] },
+                ],
+            },
+        ];
+        expect(
+            isPromotableRuntimeClipCollection({
+                value: [validClip('c1')],
+                targetTrackId: 't1',
+                tracks,
+                source: SOURCE,
+            })
+        ).toBe(true);
+    });
+
+    it('rejects when another track live clips contain the clip id even with activeAlternativeId set (#7019)', () => {
+        const tracks = [
+            {
+                id: 't1',
+                clips: [],
+                activeAlternativeId: 'alt-1',
+                alternatives: [{ id: 'alt-1', clips: [validClip('c1')] }],
+            },
+            {
+                id: 't2',
+                clips: [validClip('c1', 't2')],
+                activeAlternativeId: 'alt-2',
+                alternatives: [{ id: 'alt-2', clips: [] }],
+            },
+        ];
+        expect(
+            isPromotableRuntimeClipCollection({
+                value: [validClip('c1')],
+                targetTrackId: 't1',
+                tracks,
+                source: SOURCE,
+            })
+        ).toBe(false);
+    });
+
+    it('rejects when another track inactive alternative contains the clip id (#7019)', () => {
+        const tracks = [
+            {
+                id: 't1',
+                clips: [],
+                activeAlternativeId: 'alt-1',
+                alternatives: [{ id: 'alt-1', clips: [validClip('c1')] }],
+            },
+            {
+                id: 't2',
+                clips: [],
+                activeAlternativeId: 'alt-2',
+                alternatives: [
+                    { id: 'alt-2', clips: [] },
+                    { id: 'alt-inactive', clips: [validClip('c1', 't2')] },
+                ],
+            },
+        ];
+        expect(
+            isPromotableRuntimeClipCollection({
+                value: [validClip('c1')],
+                targetTrackId: 't1',
+                tracks,
+                source: SOURCE,
+            })
+        ).toBe(false);
+    });
+
+    it.each([123, null])('rejects when track.activeAlternativeId is malformed (%j) (#7019)', (activeAlternativeId) => {
+        const tracks = [
+            {
+                id: 't1',
+                clips: [],
+                activeAlternativeId: 'alt-1',
+                alternatives: [{ id: 'alt-1', clips: [validClip('c1')] }],
+            },
+            {
+                id: 't2',
+                clips: [],
+                activeAlternativeId,
+                alternatives: [{ id: 'alt-2', clips: [] }],
+            },
+        ];
+        expect(
+            isPromotableRuntimeClipCollection({
+                value: [validClip('c1')],
+                targetTrackId: 't1',
+                tracks,
+                source: SOURCE,
+            })
+        ).toBe(false);
+    });
+
     it('rejects malformed tracks (non-array alternatives)', () => {
         expect(
             isPromotableRuntimeClipCollection({

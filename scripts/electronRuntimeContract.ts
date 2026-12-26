@@ -4,6 +4,7 @@ export type ElectronReleaseTarget = {
     archive: string;
     sha256: string;
     noticesSha256: string;
+    ffmpegSha256?: string;
 };
 
 export type ElectronRuntimeContract = {
@@ -69,6 +70,7 @@ export const ELECTRON_RUNTIME_CONTRACT: ElectronRuntimeContract = {
             arch: 'arm64',
             archive: 'electron-v45.6.1-darwin-arm64.zip',
             sha256: 'dc75a922132e76691ab5fbbbd35c57faf0f584752ceb047cdb1cd207b3711eec',
+            ffmpegSha256: '69293fe1de3c4dcb03790ca82646887298e5be803c8285a7863d4550b4884e18',
             noticesSha256: 'fc062f6fafed2689fda0d3e7d88b6375c9873fe18a73e38bebbca898cfc29618',
         },
         {

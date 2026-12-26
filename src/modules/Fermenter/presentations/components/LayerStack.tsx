@@ -43,9 +43,10 @@ const LayerButton = ({ index, active, currentEngine, onActiveLayerChange }: Laye
         variant="bare"
         size="bare"
         type="button"
+        aria-pressed={active}
         className={`flex items-center gap-2 px-2 py-1 rounded text-left transition-all ${
             active
-                ? 'bg-surface-raised border border-border/50'
+                ? 'bg-surface-raised border border-border text-foreground'
                 : 'hover:bg-surface-raised/50 border border-transparent'
         }`}
         onClick={() => onActiveLayerChange(index)}
@@ -53,8 +54,8 @@ const LayerButton = ({ index, active, currentEngine, onActiveLayerChange }: Laye
         <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: LAYER_COLORS[index] }} />
         <div className="flex-1 min-w-0">
             <div className="text-[9px] font-medium text-foreground">Layer {index + 1}</div>
-            <div className="text-[7px] text-muted-foreground/60">
-                {active ? (ENGINE_NAMES[currentEngine] ?? 'Wavetable') : '—'}
+            <div className="text-xs text-muted-foreground">
+                {active ? `Patch engine: ${ENGINE_NAMES[currentEngine] ?? 'Wavetable'}` : '—'}
             </div>
         </div>
         {active ? (

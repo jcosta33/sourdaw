@@ -214,7 +214,7 @@ async function proposeLiteralCard(
         metricGoalState: persistedMetricGoalState(input.storedMetricGoalState, compiled.metricGoalState),
         affectedIds: ['drums'],
         protectedUnchanged: [],
-        groundingBasis: planned.groundingBasis,
+        protectionFacts: planned.protectionFacts,
         executionMode: 'atomic',
         group: materialized.commandGroup,
         projectRevision: revision,

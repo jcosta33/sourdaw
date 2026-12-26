@@ -119,7 +119,7 @@ jobs:
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
 
       # The `rust` seed job saves this key; restoring only keeps two jobs from
       # racing to save one toolchain archive.

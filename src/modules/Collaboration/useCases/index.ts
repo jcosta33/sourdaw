@@ -9,7 +9,6 @@ export { getAssetTransfer } from './collaboration/getAssetTransfer';
 export { captureProjectOriginalMedia } from './captureProjectOriginalMedia';
 export { restoreProjectOriginalMedia } from './restoreProjectOriginalMedia';
 export { activateProjectOriginalMedia } from './activateProjectOriginalMedia';
-export { configureCollaborationAssetOwner } from './collaboration/getCollaborationAssetOwnerId';
 export { configureDurableAssetCommitProof } from './configureDurableAssetCommitProof';
 export { canMutateBranchMetadata } from './collaboration/canMutateBranchMetadata';
 export { canExecuteCommandBatch } from './collaboration/canExecuteCommandBatch';

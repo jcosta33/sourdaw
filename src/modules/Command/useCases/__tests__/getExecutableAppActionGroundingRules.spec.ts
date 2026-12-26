@@ -110,7 +110,7 @@ describe('getExecutableAppActionGroundingRules', () => {
             },
             clipParentTrackReference,
         ]);
-        expect(getExecutableAppActionGroundingRules('assignToVca')?.mutationIdentityRules).toEqual([
+        expect(getExecutableAppActionGroundingRules('setTrackVca')?.mutationIdentityRules).toEqual([
             { arguments: [{ argument: 'trackId' }], resourceFamily: 'track' },
         ]);
         expect(getExecutableAppActionGroundingRules('addDevice')).toMatchObject({

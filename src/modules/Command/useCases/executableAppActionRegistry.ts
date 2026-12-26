@@ -7,7 +7,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { getMarkerColorNames } from '#/utils/markerColorPalette';
@@ -15,6 +14,11 @@ import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#
 
 import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
 
+import {
+    chordTrackDescriptors,
+    chordTrackMutationIdempotenceByType,
+    chordTrackMutationIdentityRulesByType,
+} from './executableDescriptors/chordTrackDescriptors';
 import {
     type ExecutableAppActionDescriptor,
     type ExecutableAppActionMutationIdentityRule,
@@ -185,11 +189,15 @@ export const executableAppActionDescriptors = [
             'create folder track',
             'add a folder track',
             'create a folder track',
+            'add vca track',
+            'create vca track',
+            'add a vca track',
+            'create a vca track',
         ],
         targetRules: [],
         valueRules: [
             { argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] },
-            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder'] },
+            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder', 'vca'] },
         ],
         parameters: {
             properties: {
@@ -198,7 +206,7 @@ export const executableAppActionDescriptors = [
                     description:
                         'Display name (e.g. "Kick", "Vocals", "Synth Pad"). Omit it to name the track by its kind and the next free number.',
                 },
-                kind: { type: 'string', enum: ['audio', 'midi', 'folder'], description: 'Track type' },
+                kind: { type: 'string', enum: ['audio', 'midi', 'folder', 'vca'], description: 'Track type' },
                 binding: {
                     type: 'string',
                     pattern: '^[a-z][a-z0-9-]{0,63}$',
@@ -413,7 +421,14 @@ export const executableAppActionDescriptors = [
         description: 'Trim the start of an existing clip to an absolute beat.',
         intentPhrases: ['trim clip start', 'trim start'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newStartBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
         parameters: {
             properties: { clipId: { type: 'string' }, newStartBeat: { type: 'number', description: 'Absolute beat' } },
             required: ['clipId', 'newStartBeat'],
@@ -425,7 +440,14 @@ export const executableAppActionDescriptors = [
         description: 'Trim the end of an existing clip to an absolute beat.',
         intentPhrases: ['trim clip end', 'trim end'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newEndBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
         parameters: {
             properties: { clipId: { type: 'string' }, newEndBeat: { type: 'number', description: 'Absolute beat' } },
             required: ['clipId', 'newEndBeat'],
@@ -437,7 +459,9 @@ export const executableAppActionDescriptors = [
         description: 'Move an existing clip by an explicit number of beats.',
         intentPhrases: ['nudge clip', 'nudge'],
         targetRules: editableClipTargetRules,
-        valueRules: [{ argument: 'beats', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            { argument: 'beats', kind: 'number-if-present', requiredInPrompt: true, unit: 'beat-or-bar-delta' },
+        ],
         parameters: {
             properties: { clipId: { type: 'string' }, beats: { type: 'number', description: 'Signed beat delta' } },
             required: ['clipId', 'beats'],
@@ -1626,7 +1650,7 @@ export const executableAppActionDescriptors = [
         risk: 'authority-sensitive',
         description:
             'Set the tempo in BPM. Range: 20–300. With a tempo map, edits the tempo event governing the playhead.',
-        intentPhrases: ['set tempo', 'change tempo', 'tempo'],
+        intentPhrases: ['set tempo', 'set the tempo', 'change tempo', 'change the tempo', 'tempo'],
         targetRules: [],
         valueRules: [{ argument: 'bpm', kind: 'number-if-present' }],
         parameters: { properties: { bpm: { type: 'number' } }, required: ['bpm'] },
@@ -2096,102 +2120,31 @@ export const executableAppActionDescriptors = [
         },
     },
     {
-        actionType: 'setVcaGain',
+        actionType: 'setTrackVca',
         risk: 'authority-sensitive',
-        description: `Set an existing VCA group gain in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}.`,
-        intentPhrases: [
-            'set vca gain',
-            'set the vca gain',
-            'change vca gain',
-            'set vca volume',
-            'set the vca volume',
-            'change vca volume',
-        ],
-        levelIntentPhrases: [],
-        referencedLevelIntentPhrases: ['set {reference} gain to', 'set {reference} volume to'],
-        targetRules: [{ argument: 'vcaGroupId', capability: 'vca-group' }],
-        valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
-        ],
-        parameters: {
-            properties: {
-                vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-                gainDb: { type: 'number', description: `Absolute VCA gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}` },
-                deltaDb: { type: 'number', description: 'Relative change in decibels from the current VCA gain.' },
-                gain: { type: 'number', description: 'Deprecated linear gain from 0.0 to 2.0; prefer decibels.' },
-            },
-            required: ['vcaGroupId'],
-        },
-    },
-    {
-        actionType: 'createVcaGroup',
-        risk: 'authority-sensitive',
-        description: 'Create a named VCA group from one or more existing tracks.',
-        intentPhrases: ['create vca group', 'add vca group'],
+        description:
+            'Assign an existing non-master, non-VCA track to an existing VCA track, or pass null to unassign it.',
+        intentPhrases: ['assign', 'unassign', 'set track vca', 'remove from vca'],
         targetRules: [
             {
-                argument: 'trackIds',
-                capability: 'vca-member-track',
-                cardinality: 'many',
-                promptRole: 'members',
+                argument: 'vcaTrackId',
+                capability: 'vca-group',
+                optional: true,
+                nullable: true,
+                allowBatchLocal: true,
+                promptRole: 'destination',
             },
-        ],
-        valueRules: [
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-            },
+            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: true, promptRole: 'source' },
         ],
         parameters: {
             properties: {
-                name: { type: 'string', description: 'Explicit new VCA group name' },
-                trackIds: {
-                    type: 'array',
-                    items: { type: 'string' },
-                    minItems: 1,
-                    uniqueItems: true,
-                    description: 'Existing non-master track IDs to place in the VCA group',
+                trackId: { type: 'string', description: 'Existing non-master, non-VCA track ID' },
+                vcaTrackId: {
+                    type: ['string', 'null'],
+                    description: 'Existing VCA track ID, or null to unassign from any VCA track',
                 },
             },
-            required: ['name', 'trackIds'],
-        },
-    },
-    {
-        actionType: 'assignToVca',
-        risk: 'authority-sensitive',
-        description: 'Assign one existing non-master track to an existing VCA group.',
-        intentPhrases: ['assign'],
-        targetRules: [
-            { argument: 'vcaGroupId', capability: 'vca-group', allowBatchLocal: false, promptRole: 'destination' },
-            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false, promptRole: 'source' },
-        ],
-        parameters: {
-            properties: {
-                trackId: { type: 'string', description: 'Existing non-master track ID' },
-                vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-            },
-            required: ['trackId', 'vcaGroupId'],
-        },
-    },
-    {
-        actionType: 'removeFromVca',
-        risk: 'authority-sensitive',
-        description: 'Remove one existing non-master track from its current VCA group.',
-        intentPhrases: ['unassign'],
-        targetRules: [{ argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false }],
-        parameters: {
-            properties: { trackId: { type: 'string', description: 'Existing assigned non-master track ID' } },
-            required: ['trackId'],
+            required: ['trackId', 'vcaTrackId'],
         },
     },
 
@@ -2911,6 +2864,7 @@ export const executableAppActionDescriptors = [
     ...yeastProcessorDescriptors,
     ...trackDisplayDescriptors,
     ...trackStateDescriptors,
+    ...chordTrackDescriptors,
     ...timelineEditDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
@@ -3203,10 +3157,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     setMetronomeEnabled: SINGLETON_MUTATION_IDENTITY,
     setMetronomeVolume: SINGLETON_MUTATION_IDENTITY,
     setMasterGain: SINGLETON_MUTATION_IDENTITY,
-    setVcaGain: [{ arguments: [{ argument: 'vcaGroupId' }] }],
-    createVcaGroup: [{ arguments: [{ argument: 'trackIds', cardinality: 'many' }] }],
-    assignToVca: TRACK_MUTATION_IDENTITY,
-    removeFromVca: TRACK_MUTATION_IDENTITY,
+    setTrackVca: TRACK_MUTATION_IDENTITY,
     addDevice: TRACK_RESOURCE_REFERENCE_IDENTITY,
     removeDevice: DEVICE_MUTATION_IDENTITY,
     setDeviceParameter: DEVICE_PARAMETER_MUTATION_IDENTITY,
@@ -3236,6 +3187,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     ...yeastProcessorMutationIdentityRulesByType,
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
+    ...chordTrackMutationIdentityRulesByType,
     ...timelineEditMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
@@ -3322,10 +3274,7 @@ export const executableAppActionMutationIdempotenceByType = {
     setMetronomeEnabled: true,
     setMetronomeVolume: true,
     setMasterGain: true,
-    setVcaGain: true,
-    createVcaGroup: false,
-    assignToVca: false,
-    removeFromVca: false,
+    setTrackVca: true,
     addDevice: false,
     removeDevice: false,
     setDeviceParameter: true,
@@ -3355,6 +3304,7 @@ export const executableAppActionMutationIdempotenceByType = {
     ...yeastProcessorMutationIdempotenceByType,
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
+    ...chordTrackMutationIdempotenceByType,
     ...timelineEditMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 

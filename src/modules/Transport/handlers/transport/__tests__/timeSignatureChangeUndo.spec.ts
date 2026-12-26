@@ -164,4 +164,56 @@ describe('time signature change undo and refusal', () => {
             false
         );
     });
+
+    it('mints a distinct id when a moved change already occupies the beat-derived id', async () => {
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-32', beat: 40, numerator: 3, denominator: 4 }] });
+        const forward = add(32, 5, 4);
+        const description = handleAddTimeSignatureChange.describe(forward, { actions: [forward], actionIndex: 0 });
+        const { inverseAction, redoAction } = description;
+        if (
+            inverseAction?.type !== 'restoreTimeSignatureChanges' ||
+            redoAction?.type !== 'restoreTimeSignatureChanges'
+        ) {
+            throw new Error('Expected a restore inverse and redo');
+        }
+
+        expect(isTimeSignatureChangeSessionEntry({ action: forward, inverseAction, redoAction })).toBe(true);
+
+        await handleAddTimeSignatureChange.execute(forward);
+        expect(liveChanges()).toEqual([
+            { id: 'ts-32-2', beat: 32, numerator: 5, denominator: 4 },
+            { id: 'ts-32', beat: 40, numerator: 3, denominator: 4 },
+        ]);
+        expect(new Set(liveChanges().map((change) => change.id)).size).toBe(2);
+
+        expect(await handleRestoreTimeSignatureChanges.execute(inverseAction)).toEqual({ status: 'written' });
+        expect(liveChanges()).toEqual([{ id: 'ts-32', beat: 40, numerator: 3, denominator: 4 }]);
+
+        expect(await handleRestoreTimeSignatureChanges.execute(redoAction)).toEqual({ status: 'written' });
+        expect(timeSignatureChangesEqual(liveChanges(), inverseAction.payload.expected)).toBe(true);
+    });
+
+    it('skips used suffixed ids on repeated collisions and preserves the id when updating in place', async () => {
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'ts-32-2', beat: 40, numerator: 3, denominator: 4 },
+                { id: 'ts-32', beat: 48, numerator: 6, denominator: 8 },
+            ],
+        });
+
+        await handleAddTimeSignatureChange.execute(add(32, 5, 4));
+        expect(liveChanges()).toEqual([
+            { id: 'ts-32-3', beat: 32, numerator: 5, denominator: 4 },
+            { id: 'ts-32-2', beat: 40, numerator: 3, denominator: 4 },
+            { id: 'ts-32', beat: 48, numerator: 6, denominator: 8 },
+        ]);
+        expect(new Set(liveChanges().map((change) => change.id)).size).toBe(3);
+
+        await handleAddTimeSignatureChange.execute(add(32, 7, 8));
+        expect(liveChanges()).toEqual([
+            { id: 'ts-32-3', beat: 32, numerator: 7, denominator: 8 },
+            { id: 'ts-32-2', beat: 40, numerator: 3, denominator: 4 },
+            { id: 'ts-32', beat: 48, numerator: 6, denominator: 8 },
+        ]);
+    });
 });

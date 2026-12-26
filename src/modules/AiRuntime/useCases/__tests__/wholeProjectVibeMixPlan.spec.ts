@@ -78,7 +78,6 @@ const VIBE_PROMPT = 'Make the second chorus hit harder.';
 // General planning edits only what a request names or selects, so the planned vibe request names
 // the bus it wants to hit harder.
 const NAMED_VIBE_PROMPT = 'Make the Drum Bus hit harder in the second chorus.';
-const PROTECTED_VIBE_PROMPT = 'Make the Drum Bus hit harder in the second chorus and keep the lead vocal untouched.';
 const LITERAL_PROMPT = 'Lift Drum Bus and Bass Bus by 1.5 dB in Chorus Two';
 const IMPACT_BUS_IDS = ['bus-drums', 'bus-bass'] as const;
 const DRUM_BUS_ID = 'bus-drums';
@@ -662,19 +661,6 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
         );
         expect(getGainLanes()).toEqual([]);
         expect(snapshotProject()).toEqual(before);
-    });
-
-    it('protects the lead vocal only when the request says so, through the explicit-protection reader', async () => {
-        const requests = scriptPlanningTurns(GENERAL_PERCEPTUAL_ROUTE);
-
-        await sendChatMessage(PROTECTED_VIBE_PROMPT);
-
-        const { message, confirmation } = getPendingProposal();
-        expectNoRetiredCapability(requests);
-        expect(confirmation.protectedUnchanged).toContainEqual({ id: 'track-lead-vocal', name: 'Lead Vocal' });
-        expect(confirmation.actions.some((action) => JSON.stringify(action).includes('track-lead-vocal'))).toBe(false);
-        expect(message.content).toContain('Protected unchanged: "Lead Vocal" (track-lead-vocal)');
-        expect(message.content).not.toContain('Whole-project plan');
     });
 
     // The retired workflow's commit-path pins, carried to the literal route that now reaches the command.

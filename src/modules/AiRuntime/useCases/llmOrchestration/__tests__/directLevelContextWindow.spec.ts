@@ -52,7 +52,22 @@ async function sendLocalPlanningTurn(prompt: string): Promise<LocalPlanningTurn>
     const context = {
         ...base,
         metronomeVolume: 0.5,
-        vcaGroups: [{ id: groupId, name: 'Drums VCA', gain: 0.75, muted: false, trackIds: [base.tracks[0]!.id] }],
+        tracks: [
+            ...base.tracks,
+            {
+                ...base.tracks[0]!,
+                id: groupId,
+                name: 'Drums VCA',
+                kind: 'vca',
+                gain: 0.75,
+                muted: false,
+                clips: [],
+                clipCount: 0,
+                devices: [],
+                deviceCount: 0,
+                sends: [],
+            },
+        ],
     };
     const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: 'revision-1' });
     const advertised = projectPlanningProviderToolSchemas(

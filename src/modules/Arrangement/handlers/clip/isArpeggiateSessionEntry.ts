@@ -1,5 +1,10 @@
 import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
-import { isValidMidiNoteSnapshot, projectSyncopatedArpeggio } from '#/modules/MIDI/useCases';
+import {
+    isValidMidiNoteSnapshot,
+    matchesArpeggioProjection,
+    projectSyncopatedArpeggio,
+    readArpeggioSettings,
+} from '#/modules/MIDI/useCases';
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -67,7 +72,7 @@ function readGuardedArpeggiatePayload(payload: ArpeggiatePayload) {
     if (!isValidMidiNoteSnapshot(addedNotes) || !isValidMidiNoteSnapshot(expectedNotes)) {
         return null;
     }
-    return { addedNotes, clipId, expectedClipLocked, expectedNotes, expectedTrackFrozen, expectedTrackId };
+    return { addedNotes, clipId, expectedNotes, expectedTrackId };
 }
 
 function hasSnapshots(payload: RestorePayload, clipId: string): boolean {
@@ -78,36 +83,56 @@ function hasSnapshots(payload: RestorePayload, clipId: string): boolean {
     );
 }
 
+type ArpeggioRestorePair = {
+    clipId: string;
+    trackId: string;
+    sourceNotes: RestorePayload['notes'];
+    resultNotes: RestorePayload['notes'];
+};
+
+/** Whether the legs are the exact swap between source and result under one writable guard. */
 function hasMatchingArpeggioRestorePair(
-    guarded: NonNullable<ReturnType<typeof readGuardedArpeggiatePayload>>,
+    { clipId, trackId, sourceNotes, resultNotes }: ArpeggioRestorePair,
     inverse: RestorePayload,
-    redo: RestorePayload,
-    replacementNotes: RestorePayload['notes']
+    redo: RestorePayload
 ): boolean {
-    if (!hasSnapshots(inverse, guarded.clipId) || !hasSnapshots(redo, guarded.clipId)) {
+    if (!hasSnapshots(inverse, clipId) || !hasSnapshots(redo, clipId)) {
         return false;
     }
-    const expectedGuard = {
-        trackId: guarded.expectedTrackId,
-        expectedTrackFrozen: guarded.expectedTrackFrozen,
-        expectedClipLocked: guarded.expectedClipLocked,
-    };
+    const expectedGuard = { trackId, expectedTrackFrozen: false, expectedClipLocked: false };
     return (
         valuesEqual(inverse.noteTransformReplayGuard, expectedGuard) &&
         valuesEqual(redo.noteTransformReplayGuard, expectedGuard) &&
-        valuesEqual(inverse.notes, guarded.expectedNotes) &&
-        valuesEqual(inverse.expectedNotes, replacementNotes) &&
-        valuesEqual(redo.notes, replacementNotes) &&
-        valuesEqual(redo.expectedNotes, guarded.expectedNotes)
+        valuesEqual(inverse.notes, sourceNotes) &&
+        valuesEqual(inverse.expectedNotes, resultNotes) &&
+        valuesEqual(redo.notes, resultNotes) &&
+        valuesEqual(redo.expectedNotes, sourceNotes)
+    );
+}
+
+function isDirectArpeggioPair(payload: ArpeggiatePayload, inverse: RestorePayload, redo: RestorePayload): boolean {
+    const settings = readArpeggioSettings(payload);
+    const trackId = inverse.noteTransformReplayGuard?.trackId;
+    const { notes: sourceNotes, expectedNotes: resultNotes } = inverse;
+    if (settings === null || !isNonEmptyString(trackId) || !isNonEmptyString(payload.clipId)) {
+        return false;
+    }
+    if (!hasMatchingArpeggioRestorePair({ clipId: payload.clipId, trackId, sourceNotes, resultNotes }, inverse, redo)) {
+        return false;
+    }
+    return (
+        !valuesEqual(sourceNotes, resultNotes) &&
+        matchesArpeggioProjection({ notes: sourceNotes, result: resultNotes, ...settings })
     );
 }
 
 /**
- * A saved arpeggio is replayable only when its expected notes project to the exact added notes
+ * A guarded arpeggio is replayable only when its expected notes project to the exact added notes
  * and its restore pair is that output's exact swap, under a writable guard bound to the track and
- * eligibility flags the forward action declared. The legacy inverse-less entry the handler still
- * describes for an unguarded payload is accepted only in that exact inert shape; partial guards or
- * a legacy action paired with a restore leg carry no replay authority.
+ * eligibility flags the forward action declared. A direct arpeggio carries no guard, so its pair
+ * must swap a source and an arpeggio of that source under one writable track guard. Sessions saved
+ * before a direct arpeggio described an inverse hold the entry with neither leg, which stays
+ * accepted; partial guards or a single restore leg carry no replay authority.
  */
 export function isArpeggiateSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
@@ -115,7 +140,13 @@ export function isArpeggiateSessionEntry(entry: HandlerSessionActionEntry): bool
         return false;
     }
     if (!hasArpeggiateGuardFields(action.payload)) {
-        return inverseAction === null && redoAction === undefined;
+        if (inverseAction === null && redoAction === undefined) {
+            return true;
+        }
+        if (!isRestoreAction(inverseAction) || !isRestoreAction(redoAction)) {
+            return false;
+        }
+        return isDirectArpeggioPair(action.payload, inverseAction.payload, redoAction.payload);
     }
     const guarded = readGuardedArpeggiatePayload(action.payload);
     if (guarded === null) {
@@ -124,9 +155,17 @@ export function isArpeggiateSessionEntry(entry: HandlerSessionActionEntry): bool
     if (!matchesSyncopatedArpeggioProjection(guarded.expectedNotes, guarded.addedNotes)) {
         return false;
     }
-    const replacementNotes = [...guarded.expectedNotes, ...guarded.addedNotes];
     if (!isRestoreAction(inverseAction) || !isRestoreAction(redoAction)) {
         return false;
     }
-    return hasMatchingArpeggioRestorePair(guarded, inverseAction.payload, redoAction.payload, replacementNotes);
+    return hasMatchingArpeggioRestorePair(
+        {
+            clipId: guarded.clipId,
+            trackId: guarded.expectedTrackId,
+            sourceNotes: guarded.expectedNotes,
+            resultNotes: [...guarded.expectedNotes, ...guarded.addedNotes],
+        },
+        inverseAction.payload,
+        redoAction.payload
+    );
 }

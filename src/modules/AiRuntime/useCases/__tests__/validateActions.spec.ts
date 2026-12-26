@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { nextUp } from '#/helpers/__tests__/floatSteps';
-import { CLIP_MAX_GAIN, FADER_MAX_GAIN, VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { CLIP_MAX_GAIN, FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import {
     RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS,
@@ -24,8 +24,10 @@ const { mockLogger } = vi.hoisted(() => ({
 }));
 
 const arrangementState = vi.hoisted(() => ({
-    tracks: [{ id: 'track-1' }],
-    groups: [{ id: 'vca-1' }],
+    tracks: [
+        { id: 'track-1', kind: 'audio' },
+        { id: 'vca-1', kind: 'vca' },
+    ],
 }));
 
 vi.mock('#/infra/logger/appLogger', () => ({
@@ -43,11 +45,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
             return { tracks: arrangementState.tracks, selectedTrackId: null };
         },
     },
-    vcaGroupStore: {
-        get value() {
-            return { groups: arrangementState.groups };
-        },
-    },
     // Reached only transitively, through the Automation use-case barrel the
     // validator imports its gain-lane rule from. The validator never reads
     // either of these.
@@ -63,8 +60,10 @@ vi.mock('#/modules/Arrangement/stores', () => ({
 describe('validateActions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        arrangementState.tracks = [{ id: 'track-1' }];
-        arrangementState.groups = [{ id: 'vca-1' }];
+        arrangementState.tracks = [
+            { id: 'track-1', kind: 'audio' },
+            { id: 'vca-1', kind: 'vca' },
+        ];
     });
 
     it('should filter unknown action types and log a warning', () => {
@@ -146,10 +145,10 @@ describe('validateActions', () => {
             type: 'joinCollabSession',
             payload: { inviteString: 'invite', peerName: 'Mixer', sessionId: 'session-1' },
         },
-        { type: 'createVcaGroup', payload: { name: 'Band', trackIds: [], vcaGroupId: 'vca-new' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null } },
         { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', eventId: 'chord-1' } },
     ] as const)('should reject payloads outside the initiating contract for $type', (action) => {
-        expect(validateActions([action] as unknown as RuntimeAction[])).toEqual([]);
+        expect(validateActions([action])).toEqual([]);
         expect(mockLogger.warn).toHaveBeenCalledWith(`Command-owned payload fields rejected for action ${action.type}`);
 
         const allowedKeys: readonly string[] = RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS[action.type];
@@ -347,11 +346,10 @@ describe('validateActions', () => {
     });
 
     const unavailableVcaActions: RuntimeAction[] = [
-        { type: 'createVcaGroup', payload: { name: 'Drums', trackIds: ['missing-track'] } },
-        { type: 'assignToVca', payload: { trackId: 'missing-track', vcaGroupId: 'vca-1' } },
-        { type: 'assignToVca', payload: { trackId: 'track-1', vcaGroupId: 'missing-vca' } },
-        { type: 'removeFromVca', payload: { trackId: 'missing-track' } },
-        { type: 'setVcaGain', payload: { vcaGroupId: 'missing-vca', gain: 1 } },
+        { type: 'setTrackVca', payload: { trackId: 'missing-track', vcaTrackId: 'vca-1' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'missing-vca' } },
+        { type: 'setTrackVca', payload: { trackId: 'vca-1', vcaTrackId: 'vca-1' } },
+        { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'track-1' } },
     ];
 
     it.each(unavailableVcaActions)('should reject unavailable VCA identities for $type', (action) => {
@@ -361,10 +359,9 @@ describe('validateActions', () => {
 
     it('should retain structurally valid VCA actions when every identity is available', () => {
         const actions: RuntimeAction[] = [
-            { type: 'createVcaGroup', payload: { name: 'Drums', trackIds: ['track-1'] } },
-            { type: 'assignToVca', payload: { trackId: 'track-1', vcaGroupId: 'vca-1' } },
-            { type: 'removeFromVca', payload: { trackId: 'track-1' } },
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gain: 0.75 } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1' } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: null } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-1', gain: 0.75 } },
         ];
 
         expect(validateActions(actions)).toEqual(actions);
@@ -425,11 +422,6 @@ describe('naming why a level request was refused', () => {
             reason: "12.0 dB is above this control's ceiling of 6.02 dB.",
         },
         {
-            label: 'a VCA gain in dB above its ceiling',
-            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gainDb: 12 } },
-            reason: "12.0 dB is above this control's ceiling of 6.02 dB.",
-        },
-        {
             label: 'an out-of-range level beside another invalid field',
             action: { type: 'setTrackGain', payload: { trackId: '', gainDb: 9.5 } },
             reason: CEILING_6,
@@ -437,11 +429,6 @@ describe('naming why a level request was refused', () => {
         {
             label: 'a linear clip gain above the clip ceiling',
             action: { type: 'setClipGain', payload: { clipId: 'clip-1', gain: CLIP_MAX_GAIN + 0.01 } },
-            reason: "6.1 dB is above this control's ceiling of 6.02 dB.",
-        },
-        {
-            label: 'a linear VCA gain above its ceiling',
-            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-1', gain: VCA_MAX_GAIN + 0.01 } },
             reason: "6.1 dB is above this control's ceiling of 6.02 dB.",
         },
         {

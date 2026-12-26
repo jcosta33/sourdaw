@@ -262,4 +262,14 @@ describe('TrackAutomationSection', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent(/Gain.*try again/i);
         expect(screen.getByText('No automation lanes yet')).toBeInTheDocument();
     });
+
+    it('omits Pan from the add automation lane menu for VCA tracks', () => {
+        const vcaTrack: Track = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' };
+        render(<TrackAutomationSection track={vcaTrack} />);
+
+        fireEvent.click(screen.getByLabelText(/Add automation lane/i));
+
+        expect(screen.getByRole('menuitem', { name: 'Gain' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: 'Pan' })).not.toBeInTheDocument();
+    });
 });

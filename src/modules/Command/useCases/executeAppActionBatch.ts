@@ -57,6 +57,7 @@ import { recordedHistoryExecutionContext } from './recordedHistoryExecutionConte
 import { registerHandlerCommitValidation } from './registerHandlerCommitValidation';
 import { rollbackAbortedActions } from './rollbackAbortedActions';
 import { traceAppAction } from './traceAppAction';
+import { withBatchRestoreTracks } from './withBatchRestoreTracks';
 
 type ExecutedBatchAction = {
     action: AppAction;
@@ -586,7 +587,7 @@ function recordCommittedBatch(
         inverseAction: AppAction | null;
         undoEntry: ReturnType<typeof createUndoEntry>;
     }> = [];
-    for (const prepared of historyActions) {
+    for (const [preparedIndex, prepared] of historyActions.entries()) {
         const { action, description, envelope, handler } = prepared;
         if (!description) {
             throw new Error(`Missing history description for ${action.type}`);
@@ -594,20 +595,13 @@ function recordCommittedBatch(
 
         const entryId = envelope.commandId;
         const historyGroupId = handler.batchExecution === 'singleton' ? undefined : options?.groupId;
-        let inverseAction = description.inverseAction ?? null;
-        if (
-            inverseAction?.type === 'restoreTrack' &&
-            historyGroupId === stableHistoryGroupId &&
-            batchRestoreTracks.length > 1
-        ) {
-            inverseAction = {
-                ...inverseAction,
-                payload: {
-                    ...inverseAction.payload,
-                    batchRestoreTracks,
-                },
-            };
-        }
+        let inverseAction = withBatchRestoreTracks(description.inverseAction ?? null, {
+            historyGroupId,
+            stableHistoryGroupId,
+            preparedIndex,
+            historyActions,
+            batchRestoreTracks,
+        });
         if (inverseAction?.type === 'restoreDevice' && historyGroupId === stableHistoryGroupId) {
             const restoreDeviceTrackId = inverseAction.payload.trackId;
             const siblingDevices = batchRestoreDevices.filter(
@@ -691,6 +685,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     admissionMaterializedActions.push(undefined);
                     continue;
                 }
+                const suppliedEnvelope = options?.commandEnvelopes?.[actionIndex];
                 try {
                     admissionMaterializedActions.push({
                         action: materializeCommandHandlerArguments(action, handler, {
@@ -705,6 +700,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(action) !== undefined
                                 ? { recordedRedo: recordedRedos.get(action) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         }),
                         handler,
                     });
@@ -793,6 +789,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(requestedAction) !== undefined
                                 ? { recordedRedo: recordedRedos.get(requestedAction) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         });
                     }
                     if (
@@ -868,7 +865,12 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.requireCompensation &&
                     handler.executionKind !== 'runtime' &&
                     !description?.inverseAction &&
-                    !handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryIds))
+                    !handler.isNoop?.(action, {
+                        ...recordedHistoryExecutionContext(undoEntryIds),
+                        actions: canonicalActions,
+                        actionIndex: index,
+                        signal,
+                    })
                 ) {
                     const refusal = handler.compensationRefusalReason?.(action, context);
                     let reason = `Action is not compensable inside an atomic batch: ${action.type}`;

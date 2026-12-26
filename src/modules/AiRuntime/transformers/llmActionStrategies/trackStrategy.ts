@@ -1,4 +1,5 @@
 import { FADER_MAX_GAIN, type LevelArgument, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { countCodePoints } from '#/utils/countCodePoints';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
@@ -81,7 +82,7 @@ const trackStrategyDefinitions = [
         name: 'addTrack',
         transform: ({ call, index }) => {
             const args = call.arguments;
-            const invalid = 'Expected an optional safe name and one of audio, midi, or folder';
+            const invalid = 'Expected an optional safe name and one of audio, midi, folder, or vca';
             if (!isExecutableTrackKind(args.kind)) {
                 return rejection(index, call.name, invalid);
             }
@@ -133,7 +134,11 @@ const trackStrategyDefinitions = [
         transform: ({ call, context, index }) => {
             const args = call.arguments;
             const source = findTrack(context, args.trackId);
-            if (!hasExactKeys(args, ['trackId']) || !source || !isExecutableTrackKind(source.kind)) {
+            if (
+                !hasExactKeys(args, ['trackId']) ||
+                !source ||
+                (source.kind !== 'audio' && source.kind !== 'midi' && source.kind !== 'folder')
+            ) {
                 return rejection(
                     index,
                     call.name,
@@ -195,6 +200,7 @@ const trackStrategyDefinitions = [
             if (
                 !hasExactKeys(args, ['trackId', 'soloSafe']) ||
                 !track ||
+                track.kind === 'vca' ||
                 typeof args.soloSafe !== 'boolean' ||
                 args.soloSafe === track.soloSafe
             ) {
@@ -244,16 +250,18 @@ const trackStrategyDefinitions = [
         name: 'setTrackPan',
         transform: ({ call, context, index }) => {
             const args = call.arguments;
+            const track = findTrack(context, args.trackId);
             if (
                 !hasExactKeys(args, ['trackId', 'pan']) ||
-                !hasTrack(context, args.trackId) ||
+                !track ||
+                track.kind === 'vca' ||
                 !isFiniteNumber(args.pan) ||
                 args.pan < -50 ||
                 args.pan > 50
             ) {
                 return rejection(index, call.name, 'Expected an available trackId and finite pan from -50 through 50');
             }
-            return { type: 'setTrackPan', payload: { trackId: args.trackId, pan: args.pan } };
+            return { type: 'setTrackPan', payload: { trackId: track.id, pan: args.pan } };
         },
     },
     {
@@ -364,7 +372,7 @@ const trackStrategyDefinitions = [
                 !hasExactKeys(args, ['trackId', 'notes']) ||
                 !hasTrack(context, args.trackId) ||
                 typeof args.notes !== 'string' ||
-                args.notes.length > MAX_TRACK_NOTES_LENGTH
+                countCodePoints(args.notes) > MAX_TRACK_NOTES_LENGTH
             ) {
                 return rejection(
                     index,

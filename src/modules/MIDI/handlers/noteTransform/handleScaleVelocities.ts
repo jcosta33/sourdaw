@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 import { MAX_MIDI_DATA_7BIT, MIN_AUDIBLE_VELOCITY } from '#/utils/midiData';
 
 import { type MidiNote } from '../../models/MidiNote';
@@ -43,7 +43,10 @@ function findScaleVelocitiesRefusal(action: ScaleVelocitiesAction, context?: Han
         : null;
 }
 
-function prepareScaleVelocities(action: ScaleVelocitiesAction, context?: HandlerValidationContext) {
+function prepareScaleVelocities(
+    action: ScaleVelocitiesAction,
+    context?: HandlerValidationContext | HandlerNoopContext
+) {
     return prepareMidiNoteTransformUndo({
         context,
         clipId: action.payload.clipId,
@@ -71,7 +74,7 @@ export const handleScaleVelocities = createHandler<'scaleVelocities'>({
     validate: (action, context) => findScaleVelocitiesRefusal(action, context) === null,
     validationRefusalReason: findScaleVelocitiesRefusal,
     describe: (action, context) => prepareScaleVelocities(action, context).description,
-    isNoop: (action) => prepareScaleVelocities(action).isNoop,
+    isNoop: (action, context) => prepareScaleVelocities(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'scaleVelocities') {
@@ -83,5 +86,6 @@ export const handleScaleVelocities = createHandler<'scaleVelocities'>({
             transform: (notes) => transformNotes(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

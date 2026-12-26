@@ -4,6 +4,8 @@ import { defaultTransportState, type TransportState } from '../../../models/Tran
 import { recordingLifecycle } from '../recordingLifecycle';
 import { toggleRecording } from '../toggleRecording';
 
+import type { EnsureTrackStripsResult } from '../../ensureTrackStrips';
+
 /**
  * Pressing Record with punch enabled must arm the punch, not open a recording.
  *
@@ -46,7 +48,10 @@ const mocks = vi.hoisted(() => {
         scheduleClick: vi.fn<(...args: unknown[]) => void>(),
         resumeEngine: vi.fn<() => Promise<void>>(),
         notifyUser: vi.fn<(...args: unknown[]) => void>(),
-        ensureTrackStrips: vi.fn<() => void>(),
+        ensureTrackStrips: vi.fn<() => EnsureTrackStripsResult>(() => ({
+            status: 'ready',
+            externalPluginActivations: [],
+        })),
         getAudioContext: vi.fn<() => { currentTime: number; baseLatency: number; outputLatency: number }>(),
         getTrackStoreState: vi.fn<() => TestTrackState | null>(() => ({ tracks: [] })),
         updateClip: vi.fn<(clipId: string, updater: (clip: TestRecordingClip) => TestRecordingClip) => void>(),

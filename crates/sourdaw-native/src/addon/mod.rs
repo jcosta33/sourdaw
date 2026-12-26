@@ -277,6 +277,7 @@ impl SourdawNative {
                 exists: callbacks.editor_window_exists,
                 set_size: callbacks.set_editor_window_size.create_ref()?,
                 set_resizable: callbacks.set_editor_window_resizable,
+                set_aspect_ratio: callbacks.set_editor_window_aspect_ratio,
                 show_and_focus: callbacks.show_and_focus_editor_window,
                 destroy: callbacks.destroy_editor_window,
                 hide: callbacks.hide_editor_window,

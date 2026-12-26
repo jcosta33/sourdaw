@@ -345,7 +345,9 @@ function requireSchedule(card: Confirmation) {
 
 /** Re-seal a tampered plan's digests so only the tampered field can make the reader refuse it. */
 function resealed(
-    plan: Pick<MeasuredScheduledVibeRunPlan, 'briefRevision' | 'initial' | 'valueChoiceTier'> & { batches: unknown }
+    plan: Pick<MeasuredScheduledVibeRunPlan, 'briefRevision' | 'initial' | 'valueChoiceTier' | 'unmatchedQualities'> & {
+        batches: unknown;
+    }
 ): string {
     const initialDigest = digest(plan.initial);
     return JSON.stringify({
@@ -356,6 +358,7 @@ function resealed(
             batches: plan.batches,
             initialDigest,
             valueChoiceTier: plan.valueChoiceTier,
+            unmatchedQualities: plan.unmatchedQualities,
         }),
     });
 }

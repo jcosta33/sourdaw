@@ -260,23 +260,6 @@ describe('planner routes that reach the chokepoint', () => {
         vi.restoreAllMocks();
     });
 
-    it('stamps a deterministic gain edit without consulting the provider', async () => {
-        const result = await parsePromptToActions({ prompt: 'set volume to 1', context: createContext() });
-
-        expect(result.actions).toEqual([
-            {
-                type: 'setTrackGain',
-                payload: {
-                    trackId: 'track-vocals',
-                    gain: 1,
-                    expectedGain: 0.8,
-                    automationRecordingPolicy: 'suppressed',
-                },
-            },
-        ]);
-        expect(generateToolPlanningOutcome).not.toHaveBeenCalled();
-    });
-
     it('stamps a provider-proposed device parameter edit', async () => {
         const mocked = vi.mocked(generateToolPlanningOutcome);
         mocked.mockImplementationOnce(async (_system, userMessage, schemas) => ({

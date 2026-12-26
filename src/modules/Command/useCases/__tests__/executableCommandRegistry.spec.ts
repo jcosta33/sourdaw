@@ -16,7 +16,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
 import {
     ADD_NOTES_MAX_NOTES_PER_COMMAND,
@@ -124,7 +123,7 @@ const EXPECTED_COMMANDS = [
                 description:
                     'Display name (e.g. "Kick", "Vocals", "Synth Pad"). Omit it to name the track by its kind and the next free number.',
             },
-            kind: { type: 'string', enum: ['audio', 'midi', 'folder'], description: 'Track type' },
+            kind: { type: 'string', enum: ['audio', 'midi', 'folder', 'vca'], description: 'Track type' },
             binding: {
                 type: 'string',
                 pattern: '^[a-z][a-z0-9-]{0,63}$',
@@ -1195,51 +1194,16 @@ const EXPECTED_COMMANDS = [
         true
     ),
     expectedCommand(
-        'setVcaGain',
-        `Set an existing VCA group gain in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}.`,
+        'setTrackVca',
+        'Assign an existing non-master, non-VCA track to an existing VCA track, or pass null to unassign it.',
         {
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-            gainDb: { type: 'number', description: `Absolute VCA gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}` },
-            deltaDb: { type: 'number', description: 'Relative change in decibels from the current VCA gain.' },
-            gain: { type: 'number', description: 'Deprecated linear gain from 0.0 to 2.0; prefer decibels.' },
-        },
-        ['vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'createVcaGroup',
-        'Create a named VCA group from one or more existing tracks.',
-        {
-            name: { type: 'string', description: 'Explicit new VCA group name' },
-            trackIds: {
-                type: 'array',
-                items: { type: 'string' },
-                minItems: 1,
-                uniqueItems: true,
-                description: 'Existing non-master track IDs to place in the VCA group',
+            trackId: { type: 'string', description: 'Existing non-master, non-VCA track ID' },
+            vcaTrackId: {
+                type: ['string', 'null'],
+                description: 'Existing VCA track ID, or null to unassign from any VCA track',
             },
         },
-        ['name', 'trackIds'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'assignToVca',
-        'Assign one existing non-master track to an existing VCA group.',
-        {
-            trackId: { type: 'string', description: 'Existing non-master track ID' },
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-        },
-        ['trackId', 'vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'removeFromVca',
-        'Remove one existing non-master track from its current VCA group.',
-        { trackId: { type: 'string', description: 'Existing assigned non-master track ID' } },
-        ['trackId'],
+        ['trackId', 'vcaTrackId'],
         'authority-sensitive',
         true
     ),
@@ -1658,6 +1622,50 @@ const EXPECTED_COMMANDS = [
         false
     ),
     expectedCommand(
+        'addChordEvent',
+        'Add one chord to the project chord track at an explicit beat or bar.',
+        {
+            beat: { type: 'number', minimum: 0, description: 'Chord start in beats (bar 1 = beat 0)' },
+            root: {
+                type: 'integer',
+                minimum: 0,
+                maximum: 11,
+                description: 'Root pitch class, C = 0 through B = 11',
+            },
+            quality: {
+                type: 'string',
+                enum: [
+                    'major',
+                    'minor',
+                    'dim',
+                    'aug',
+                    'sus2',
+                    'sus4',
+                    '7',
+                    'maj7',
+                    'min7',
+                    'dim7',
+                    'aug7',
+                    '6',
+                    'min6',
+                    '9',
+                    'add9',
+                    'min9',
+                    '7sus4',
+                ],
+                description: 'Chord quality',
+            },
+            duration: {
+                type: 'number',
+                minimum: 0.25,
+                description: 'Chord length in beats, at least 0.25; omit unless the request states a length',
+            },
+        },
+        ['beat', 'root', 'quality'],
+        'bounded-reversible',
+        false
+    ),
+    expectedCommand(
         'addTimeSignatureChange',
         'Change the meter from one bar on, leaving the bars before it alone. The bar must open a bar line; a meter already in force there is refused.',
         {
@@ -1715,11 +1723,15 @@ const EXPECTED_GROUNDING = [
             'create folder track',
             'add a folder track',
             'create a folder track',
+            'add vca track',
+            'create vca track',
+            'add a vca track',
+            'create a vca track',
         ],
         targetRules: [],
         valueRules: [
             { argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] },
-            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder'] },
+            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder', 'vca'] },
         ],
     },
     {
@@ -1842,19 +1854,35 @@ const EXPECTED_GROUNDING = [
         actionType: 'trimClipStart',
         intentPhrases: ['trim clip start', 'trim start'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newStartBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
     },
     {
         actionType: 'trimClipEnd',
         intentPhrases: ['trim clip end', 'trim end'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newEndBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
     },
     {
         actionType: 'nudgeClip',
         intentPhrases: ['nudge clip', 'nudge'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'beats', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            { argument: 'beats', kind: 'number-if-present', requiredInPrompt: true, unit: 'beat-or-bar-delta' },
+        ],
     },
     {
         actionType: 'slipClipContent',
@@ -2423,7 +2451,7 @@ const EXPECTED_GROUNDING = [
     },
     {
         actionType: 'setTempo',
-        intentPhrases: ['set tempo', 'change tempo', 'tempo'],
+        intentPhrases: ['set tempo', 'set the tempo', 'change tempo', 'change the tempo', 'tempo'],
         targetRules: [],
         valueRules: [{ argument: 'bpm', kind: 'number-if-present' }],
     },
@@ -2698,61 +2726,19 @@ const EXPECTED_GROUNDING = [
         ],
     },
     {
-        actionType: 'setVcaGain',
-        intentPhrases: [
-            'set vca gain',
-            'set the vca gain',
-            'change vca gain',
-            'set vca volume',
-            'set the vca volume',
-            'change vca volume',
-        ],
-        targetRules: [{ argument: 'vcaGroupId', capability: 'vca-group' }],
-        valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
-        ],
-    },
-    {
-        actionType: 'createVcaGroup',
-        intentPhrases: ['create vca group', 'add vca group'],
+        actionType: 'setTrackVca',
+        intentPhrases: ['assign', 'unassign', 'set track vca', 'remove from vca'],
         targetRules: [
             {
-                argument: 'trackIds',
-                capability: 'vca-member-track',
-                cardinality: 'many',
-                promptRole: 'members',
+                argument: 'vcaTrackId',
+                capability: 'vca-group',
+                optional: true,
+                nullable: true,
+                allowBatchLocal: true,
+                promptRole: 'destination',
             },
+            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: true, promptRole: 'source' },
         ],
-        valueRules: [
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-            },
-        ],
-    },
-    {
-        actionType: 'assignToVca',
-        intentPhrases: ['assign'],
-        targetRules: [
-            { argument: 'vcaGroupId', capability: 'vca-group', allowBatchLocal: false, promptRole: 'destination' },
-            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false, promptRole: 'source' },
-        ],
-        valueRules: [],
-    },
-    {
-        actionType: 'removeFromVca',
-        intentPhrases: ['unassign'],
-        targetRules: [{ argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false }],
         valueRules: [],
     },
     {
@@ -3111,6 +3097,56 @@ const EXPECTED_GROUNDING = [
         valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
     },
     {
+        actionType: 'addChordEvent',
+        intentPhrases: ['add chord event'],
+        targetRules: [],
+        valueRules: [
+            {
+                argument: 'root',
+                kind: 'pitch-class',
+                names: [
+                    ['C', 'B#', 'B♯', 'B sharp'],
+                    ['C#', 'Db', 'C♯', 'D♭', 'C sharp', 'D flat'],
+                    ['D'],
+                    ['D#', 'Eb', 'D♯', 'E♭', 'D sharp', 'E flat'],
+                    ['E', 'Fb', 'F♭', 'F flat'],
+                    ['F', 'E#', 'E♯', 'E sharp'],
+                    ['F#', 'Gb', 'F♯', 'G♭', 'F sharp', 'G flat'],
+                    ['G'],
+                    ['G#', 'Ab', 'G♯', 'A♭', 'G sharp', 'A flat'],
+                    ['A'],
+                    ['A#', 'Bb', 'A♯', 'B♭', 'A sharp', 'B flat'],
+                    ['B', 'Cb', 'C♭', 'C flat'],
+                ],
+            },
+            {
+                argument: 'quality',
+                kind: 'chord-quality',
+                phrases: {
+                    major: ['major', 'maj'],
+                    minor: ['minor', 'min'],
+                    dim: ['diminished', 'dim'],
+                    aug: ['augmented', 'aug'],
+                    sus2: ['sus2', 'sus 2', 'suspended 2', 'suspended second'],
+                    sus4: ['sus4', 'sus 4', 'suspended 4', 'suspended fourth'],
+                    '7': ['dominant 7', 'dominant 7th', 'dominant seventh', 'dom7', 'dom 7'],
+                    maj7: ['maj7', 'maj 7', 'major 7', 'major 7th', 'major seventh'],
+                    min7: ['min7', 'min 7', 'minor 7', 'minor 7th', 'minor seventh'],
+                    dim7: ['dim7', 'dim 7', 'diminished 7', 'diminished 7th', 'diminished seventh'],
+                    aug7: ['aug7', 'aug 7', 'augmented 7', 'augmented 7th', 'augmented seventh'],
+                    '6': ['maj6', 'major 6', 'major 6th', 'major sixth', 'sixth'],
+                    min6: ['min6', 'min 6', 'minor 6', 'minor 6th', 'minor sixth'],
+                    '9': ['dom9', 'dominant 9', 'dominant 9th', 'dominant ninth', 'ninth'],
+                    add9: ['add9', 'add 9', 'add nine'],
+                    min9: ['min9', 'min 9', 'minor 9', 'minor 9th', 'minor ninth'],
+                    '7sus4': ['7sus4', '7 sus4', 'dominant 7 sus4', 'seven sus four'],
+                },
+            },
+            { argument: 'beat', kind: 'chord-beat' },
+            { argument: 'duration', kind: 'chord-length' },
+        ],
+    },
+    {
         actionType: 'addTimeSignatureChange',
         intentPhrases: [
             'add time signature change',
@@ -3218,8 +3254,8 @@ describe('executable command registry', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
-            getMidiGrooveHandlers(),
             getChordTrackHandlers(),
+            getMidiGrooveHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),
         ];

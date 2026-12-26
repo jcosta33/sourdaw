@@ -294,6 +294,22 @@ export function fitSine(input: {
     };
 }
 
+/** `signal` minus `sin*sin(w n) + cos*cos(w n)`, the component a `fitSine` over frame 0 onwards found. */
+export function removeSine(input: {
+    signal: ArrayLike<number>;
+    hz: number;
+    rate: number;
+    sin: number;
+    cos: number;
+}): Float64Array {
+    const { signal, hz, rate, sin, cos } = input;
+    const step = (2 * Math.PI * hz) / rate;
+    return Float64Array.from(
+        { length: signal.length },
+        (_, index) => signal[index]! - sin * Math.sin(step * index) - cos * Math.cos(step * index)
+    );
+}
+
 /** Print a measured number so a passing nightly run still records how much margin it had. */
 export function reportMeasurement(label: string, detail: string): void {
     console.info(`[export-conformance] ${label}: ${detail}`);
@@ -575,6 +591,8 @@ type WavFile = {
     dataSize: number;
     /** Offset of the first data byte. */
     dataOffset: number;
+    /** `dwSampleLength` of the `fact` chunk, when the file has one. */
+    factSampleLength: number | undefined;
 };
 
 /** Walk the RIFF chunk list of a WAV file. */
@@ -587,6 +605,7 @@ export function parseWav(bytes: Uint8Array): WavFile {
     let fmt: WavFile['fmt'] | undefined;
     let dataSize: number | undefined;
     let dataOffset = 0;
+    let factSampleLength: number | undefined;
     let offset = 12;
     while (offset + 8 <= bytes.length) {
         const id = ascii(bytes, offset, 4);
@@ -601,6 +620,8 @@ export function parseWav(bytes: Uint8Array): WavFile {
                 blockAlign: view.getUint16(offset + 20, true),
                 bitsPerSample: view.getUint16(offset + 22, true),
             };
+        } else if (id === 'fact') {
+            factSampleLength = view.getUint32(offset + 8, true);
         } else if (id === 'data') {
             dataSize = size;
             dataOffset = offset + 8;
@@ -610,7 +631,8 @@ export function parseWav(bytes: Uint8Array): WavFile {
     if (!fmt || dataSize === undefined) {
         throw new Error('WAV file lacks a fmt or data chunk.');
     }
-    return { riffSize: view.getUint32(4, true), fileLength: bytes.length, chunkIds, fmt, dataSize, dataOffset };
+    const riffSize = view.getUint32(4, true);
+    return { riffSize, fileLength: bytes.length, chunkIds, fmt, dataSize, dataOffset, factSampleLength };
 }
 
 /** The STREAMINFO block that follows "fLaC": sample rate (20 bits), channels-1 (3), bps-1 (5), samples (36). */

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,17 +16,49 @@ import {
     AUTHOR_LOCK_REASON,
     assertRequiredRepository,
     assertTrustedExecutingBlob,
-    isAuthorBotNodeId,
     originMainBlob,
     removalLockPid,
     REQUIRED_BASE_BRANCH,
     resolvePrimaryRoot,
 } from './githubAppIdentity.ts';
 import { laneIsActive } from './laneActivity.ts';
-import { folderIsAbsent, runningOperation } from './laneOperationProbe.ts';
+import {
+    administrationDirectory,
+    CREDENTIAL_GLOBS,
+    credentialShaped,
+    folderIsAbsent,
+    isCanonicalDirectory,
+    isExpectedReviewLaneName,
+    isValidLaneIdentity,
+    LaneSafetyRefusal,
+    runningOperation,
+    sameLaneIdentity,
+    worktreeCheckoutViolation,
+    type AbsentLaneAdministration,
+    type DirectoryStat,
+    type LaneIdentity,
+} from './laneOperationProbe.ts';
 import { fetchOrAcceptCompletedFetch } from './laneRemovalFetch.ts';
-import { PR_STATE, supersessionReplacement } from './prContract.ts';
+import {
+    retryOwnedRemainder,
+    sanitizeFailureReason,
+    shellFailedRemovalOwnershipPort,
+    type FailedRemovalOwnershipPort,
+    type PreRemovalOwnership,
+} from './laneRemovalOwnership.ts';
+import { PR_STATE } from './prContract.ts';
 import { clearGuardFailureReceipt } from './resourceGuard.ts';
+import {
+    mergedTimestamp,
+    proveSupersession,
+    readPullRequestComments,
+    readPullRequestStateEvents,
+    readReplacementPullRequest,
+    restPullRequestState,
+    type IssueComment,
+    type PullRequestStateEvent,
+    type ReplacementPullRequest,
+} from './supersessionReceipt.ts';
 
 export type Worktree = {
     path: string;
@@ -50,20 +82,7 @@ export type PullRequest = {
     mergedAt: string | null;
 };
 
-export type IssueComment = {
-    body: string;
-    authorNodeId: string | null;
-    authorLogin: string | null;
-    authorType: string | null;
-    createdAt: string | null;
-};
-
-export type ReplacementPullRequest = {
-    number: number;
-    state: string;
-    baseRefName: string | null;
-    mergedAt: string | null;
-};
+export type { IssueComment, PullRequestStateEvent, ReplacementPullRequest };
 
 export type LaneRemovalPort = {
     fetch: () => void;
@@ -75,16 +94,18 @@ export type LaneRemovalPort = {
     dirty: (path: string) => boolean;
     ignored: (path: string) => string[];
     operation: (path: string) => string | undefined;
+    administrationDirectory?: (path: string) => string;
     remoteHead: (branch: string) => string | undefined;
     pullRequests: (branch: string) => PullRequest[];
     commitPullRequests?: (head: string) => PullRequest[];
     comments: (number: number) => IssueComment[];
-    reopenedAt: (number: number) => string[];
+    stateEvents: (number: number) => PullRequestStateEvent[];
     replacement: (number: number) => ReplacementPullRequest;
     lock: (path: string, reason?: string) => void;
     unlock: (path: string) => void;
     remove: (path: string) => void;
     clearGuardFailure: (laneName: string) => void;
+    ownership?: FailedRemovalOwnershipPort;
 };
 
 export type ShellCaptureOptions = { preserveStdout?: true; processClock?: 'utc'; unmatchedProcesses?: 'allowed' };
@@ -94,11 +115,7 @@ export type ShellRunner = {
     run: (command: string, args: string[]) => void;
 };
 
-/**
- * The lane's own state forbids removal: a cadence recheck, never evidence that inspection itself is
- * unavailable. Plain errors stay inspection failures, so callers classify by kind, not by message.
- */
-export class LaneSafetyRefusal extends Error {}
+export { LaneSafetyRefusal };
 
 function fail(message: string): never {
     throw new Error(message);
@@ -127,23 +144,20 @@ function matchingWorktrees(target: string, worktrees: Worktree[]): Worktree[] {
     return worktrees.filter((worktree) => canonicalPath(worktree.path) === canonicalTarget);
 }
 
-export function isExpectedReviewLaneName(name: string): boolean {
-    return /^(?:review(?:[-_].*)?|.*[-_]review)$/i.test(name);
-}
+export { isExpectedReviewLaneName };
 
 export function isExpectedReviewLanePath(target: string, primaryRoot: string): boolean {
     const canonicalPrimaryRoot = canonicalPath(primaryRoot);
     const canonicalTarget = canonicalPath(target);
     const legacyRoot = canonicalPath(join(canonicalPrimaryRoot, '.agents', 'review-worktrees'));
     if (canonicalTarget !== legacyRoot && inside(legacyRoot, canonicalTarget)) {
-        return relative(legacyRoot, canonicalTarget).split('/').length === 1;
+        return relative(legacyRoot, canonicalTarget).split(sep).filter(Boolean).length === 1;
     }
     const agentWorktreesRoot = canonicalPath(join(canonicalPrimaryRoot, '.agents', 'worktrees'));
     if (canonicalTarget === agentWorktreesRoot || !inside(agentWorktreesRoot, canonicalTarget)) {
         return false;
     }
-    const rel = relative(agentWorktreesRoot, canonicalTarget).replaceAll('\\', '/');
-    const segments = rel.split('/').filter(Boolean);
+    const segments = relative(agentWorktreesRoot, canonicalTarget).split(sep).filter(Boolean);
     if (segments.length === 1) {
         return isExpectedReviewLaneName(segments[0]!);
     }
@@ -181,47 +195,11 @@ function underProtectedAgentState(rawPath: string): boolean {
     return rawPath === '.agents' || rawPath.startsWith('.agents/');
 }
 
-/**
- * Credential file-name globs: the one source for both the path-component test below and the git
- * pathspecs `listIgnored` uses to find credentials inside wholly ignored directories.
- */
-const CREDENTIAL_GLOBS = [
-    '.env',
-    '.env.*',
-    '*.pem',
-    '*.key',
-    '*.p12',
-    '*.pfx',
-    '*.keystore',
-    '*.jks',
-    'id_rsa*',
-    'id_ed25519*',
-    'id_ecdsa*',
-    '.npmrc',
-    '.netrc',
-    '.pgpass',
-    'credentials*',
-];
-
-function globPattern(glob: string): string {
-    return glob
-        .split('*')
-        .map((literal) => literal.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*');
-}
-
-const CREDENTIAL_NAME = new RegExp(`^(?:${CREDENTIAL_GLOBS.map(globPattern).join('|')})$`, 'i');
-
 /** Files named like a credential, or under a directory named like one; `node_modules` is skipped. */
 const CREDENTIAL_PATHSPECS = [
     ...CREDENTIAL_GLOBS.flatMap((glob) => [`:(glob,icase)**/${glob}`, `:(glob,icase)**/${glob}/**`]),
     ':(exclude,glob)**/node_modules/**',
 ];
-
-/** A credential is never regenerable output, whatever build-product directory it sits under. */
-function credentialShaped(rawPath: string): boolean {
-    return rawPath.split('/').some((component) => CREDENTIAL_NAME.test(component));
-}
 
 /**
  * The one shared definition of ignored output that is safe to discard: regenerable build and test
@@ -415,43 +393,6 @@ type OwnershipSnapshot = {
     remoteHead?: string;
 };
 
-function mergedTimestamp(value: unknown): string | null {
-    if (
-        typeof value !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
-        !Number.isFinite(Date.parse(value))
-    ) {
-        return null;
-    }
-    // Date.parse normalizes nonexistent dates such as February 30 instead of rejecting them.
-    const day = value.slice(0, 10);
-    return new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day ? value : null;
-}
-
-function restPullRequestState(state: unknown, mergedAt: unknown): string {
-    const normalized = typeof state === 'string' ? state.toUpperCase() : 'UNKNOWN';
-    if (normalized === PR_STATE.MERGED && mergedTimestamp(mergedAt) === null) {
-        return 'UNKNOWN';
-    }
-    return normalized === PR_STATE.CLOSED && mergedTimestamp(mergedAt) !== null ? PR_STATE.MERGED : normalized;
-}
-
-function assertNotReopenedSinceReceipt(number: number, receiptCreatedAt: string | null, port: LaneRemovalPort): void {
-    const receiptAt = mergedTimestamp(receiptCreatedAt);
-    if (receiptAt === null) {
-        refuse(`PR #${number} supersession receipt has no readable timestamp`);
-    }
-    for (const reopenedAt of port.reopenedAt(number)) {
-        const reopened = mergedTimestamp(reopenedAt);
-        if (reopened === null) {
-            refuse(`PR #${number} reopen history has an unreadable timestamp`);
-        }
-        if (Date.parse(reopened) >= Date.parse(receiptAt)) {
-            refuse(`PR #${number} was reopened after its supersession receipt`);
-        }
-    }
-}
-
 function assertMainMergeBase(number: number, baseRefName: string | null): void {
     if (baseRefName !== REQUIRED_BASE_BRANCH) {
         refuse(`PR #${number} is not proven merged into ${REQUIRED_BASE_BRANCH}`);
@@ -475,36 +416,104 @@ function assertMainMergeBase(number: number, baseRefName: string | null): void {
  * that it arrived, so the named replacement must itself be merged before this lane counts as
  * spent.
  *
- * What this checks beyond the receipt is only that the pull request was not reopened at or after
- * the receipt was posted, and that the receipt's time is readable. GitHub cannot move a closed pull
- * request's head without a reopen, so that rules out pushes after closing. It does not cover the
- * window between posting the receipt and closing, while the pull request is still open: that rests
- * on `pr:supersede` verifying the head after it closes the pull request.
+ * What this checks beyond the receipt is that a head-bound receipt matches the pull request's
+ * current head, that the pull request was closed once at or after the receipt by the author App,
+ * that it was not reopened at or after the receipt was posted, and that the receipt's time is
+ * readable. Historical unbound receipts remain accepted under the same close, no-reopen, and
+ * merged-replacement checks.
  */
-function supersededReplacement(number: number, port: LaneRemovalPort): { number: number; mergedAt: string } {
-    const receipts = port
-        .comments(number)
-        .filter((comment) => comment.authorType === 'Bot' && isAuthorBotNodeId(comment.authorNodeId))
-        .flatMap((comment) => {
-            const replacement = supersessionReplacement(comment.body);
-            return replacement === undefined ? [] : [{ replacement, createdAt: comment.createdAt }];
-        });
-    const [receipt] = receipts;
-    if (receipts.length !== 1 || receipt === undefined) {
-        refuse(`PR #${number} is closed without a supersession receipt`);
+function supersededReplacement(
+    number: number,
+    head: string,
+    port: LaneRemovalPort
+): { number: number; mergedAt: string } {
+    const proof = proveSupersession(number, head, port);
+    if (typeof proof === 'string') {
+        refuse(proof);
     }
-    const { replacement } = receipt;
-    if (replacement === number) {
-        refuse(`PR #${number} names itself as its replacement`);
+    return proof;
+}
+
+function validateBranchPullRequestOwnership(branch: string, head: string, repository: string, port: LaneRemovalPort) {
+    const branchPullRequests = port.pullRequests(branch);
+    let pullRequests = branchPullRequests;
+    if (branchPullRequests.length > 1) {
+        pullRequests = branchPullRequests.filter((candidate) => candidate.headRefOid === head);
     }
-    assertNotReopenedSinceReceipt(number, receipt.createdAt, port);
-    const landed = port.replacement(replacement);
-    const mergedAt = mergedTimestamp(landed.mergedAt);
-    if (landed.number !== replacement || landed.state !== PR_STATE.MERGED || mergedAt === null) {
-        refuse(`PR #${number} was superseded by #${replacement}, which is not merged`);
+    if (pullRequests.length !== 1) {
+        refuse(`branch ${branch} does not identify one pull request at head ${head}`);
     }
-    assertMainMergeBase(landed.number, landed.baseRefName);
-    return { number: replacement, mergedAt };
+    const [pullRequest] = pullRequests;
+    if (pullRequest === undefined) {
+        refuse(`branch ${branch} has no pull request`);
+    }
+    if (pullRequest.headRepository?.toLowerCase() !== repository.toLowerCase()) {
+        refuse(`PR #${pullRequest.number} is foreign`);
+    }
+    const mergedAt = mergedTimestamp(pullRequest.mergedAt);
+    const merged = pullRequest.state === PR_STATE.MERGED && mergedAt !== null;
+    // Closed drafts stay admissible through the supersession receipt path below.
+    if (!merged && pullRequest.state !== PR_STATE.CLOSED) {
+        refuse(`PR #${pullRequest.number} is still active`);
+    }
+    if (merged) {
+        assertMainMergeBase(pullRequest.number, pullRequest.baseRefName);
+    }
+    const replacement = merged ? undefined : supersededReplacement(pullRequest.number, pullRequest.headRefOid, port);
+    const landedAt = replacement?.mergedAt ?? mergedAt;
+    if (landedAt === null) {
+        refuse(`PR #${pullRequest.number} merge completion is unproven`);
+    }
+    const remoteHead = port.remoteHead(branch);
+    if (
+        pullRequest.headRefName !== branch ||
+        pullRequest.headRefOid !== head ||
+        (remoteHead !== undefined && remoteHead !== head)
+    ) {
+        refuse(`branch ${branch} head ownership is unproven`);
+    }
+    return { pullRequest: pullRequest.number, landedAt, supersededBy: replacement?.number, remoteHead };
+}
+
+function validateDetachedReviewPullRequestOwnership(
+    target: string,
+    head: string,
+    repository: string,
+    port: LaneRemovalPort
+): { pullRequest: number; landedAt: string } {
+    const queryPullRequests = port.commitPullRequests ?? port.pullRequests;
+    let candidates = queryPullRequests(head).filter((pr) => pr.headRefOid === head);
+    if (candidates.length === 0) {
+        refuse('detached review lane head ownership is unproven');
+    }
+    const lanePr = parseReviewLanePrNumber(basename(target));
+    if (lanePr !== undefined) {
+        candidates = candidates.filter((pr) => pr.number === lanePr);
+        if (candidates.length === 0) {
+            refuse(`PR head ${head} does not match lane PR #${lanePr}`);
+        }
+    }
+    if (candidates.length !== 1) {
+        refuse(`detached review lane head ${head} does not identify one pull request`);
+    }
+    const [pullRequest] = candidates;
+    if (pullRequest === undefined) {
+        refuse(`detached review lane head ${head} does not identify one pull request`);
+    }
+    if (pullRequest.headRepository?.toLowerCase() !== repository.toLowerCase()) {
+        refuse(`PR #${pullRequest.number} is foreign`);
+    }
+    const mergedAt = mergedTimestamp(pullRequest.mergedAt);
+    const merged = pullRequest.state === PR_STATE.MERGED && mergedAt !== null;
+    if (!merged) {
+        refuse(
+            pullRequest.state === PR_STATE.OPEN
+                ? `PR #${pullRequest.number} is still active`
+                : `PR #${pullRequest.number} is not merged`
+        );
+    }
+    assertMainMergeBase(pullRequest.number, pullRequest.baseRefName);
+    return { pullRequest: pullRequest.number, landedAt: mergedAt };
 }
 
 function validateOwnership(
@@ -549,143 +558,69 @@ function validateOwnership(
         if (root === undefined || !isExpectedReviewLanePath(target, root.path)) {
             refuse('worktree ownership is unknown');
         }
-        const queryPullRequests = port.commitPullRequests ?? port.pullRequests;
-        let candidates = queryPullRequests(expected.head).filter((pr) => pr.headRefOid === expected.head);
-        if (candidates.length === 0) {
-            refuse('detached review lane head ownership is unproven');
-        }
-        const lanePr = parseReviewLanePrNumber(basename(target));
-        if (lanePr !== undefined) {
-            candidates = candidates.filter((pr) => pr.number === lanePr);
-            if (candidates.length === 0) {
-                refuse(`PR head ${expected.head} does not match lane PR #${lanePr}`);
-            }
-        }
-        if (candidates.length !== 1) {
-            refuse(`detached review lane head ${expected.head} does not identify one pull request`);
-        }
-        const [pullRequest] = candidates;
-        if (pullRequest === undefined) {
-            refuse(`detached review lane head ${expected.head} does not identify one pull request`);
-        }
-        if (pullRequest.headRepository?.toLowerCase() !== repository.toLowerCase()) {
-            refuse(`PR #${pullRequest.number} is foreign`);
-        }
-        const mergedAt = mergedTimestamp(pullRequest.mergedAt);
-        const merged = pullRequest.state === PR_STATE.MERGED && mergedAt !== null;
-        if (!merged) {
-            refuse(
-                pullRequest.state === PR_STATE.OPEN
-                    ? `PR #${pullRequest.number} is still active`
-                    : `PR #${pullRequest.number} is not merged`
-            );
-        }
-        assertMainMergeBase(pullRequest.number, pullRequest.baseRefName);
+        const proof = validateDetachedReviewPullRequestOwnership(target, expected.head, repository, port);
         if (port.dirty(target) || port.active(target)) {
             refuse('worktree changed during removal');
         }
-        return {
-            head: current.head,
-            branch: null,
-            ignored: [...ignored].sort(),
-            pullRequest: pullRequest.number,
-            landedAt: mergedAt,
-        };
+        return { head: current.head, branch: null, ignored: [...ignored].sort(), ...proof };
     }
 
     const branch = expected.branch;
     if (branch === undefined) {
         refuse('worktree ownership is unknown');
     }
-    const branchPullRequests = port.pullRequests(branch);
-    // A spent remote branch name can be reused, so several pull requests may share it; the lane
-    // belongs to the one whose head is the lane head. A single pull request keeps its own
-    // head-ownership refusal below.
-    let pullRequests = branchPullRequests;
-    if (branchPullRequests.length > 1) {
-        pullRequests = branchPullRequests.filter((candidate) => candidate.headRefOid === expected.head);
-    }
-    if (pullRequests.length !== 1) {
-        refuse(`branch ${branch} does not identify one pull request at head ${expected.head}`);
-    }
-    const pullRequest = pullRequests[0];
-    if (pullRequest === undefined) {
-        refuse(`branch ${branch} has no pull request`);
-    }
-    if (pullRequest.headRepository?.toLowerCase() !== repository.toLowerCase()) {
-        refuse(`PR #${pullRequest.number} is foreign`);
-    }
-    const mergedAt = mergedTimestamp(pullRequest.mergedAt);
-    const merged = pullRequest.state === PR_STATE.MERGED && mergedAt !== null;
-    // The draft flag says nothing about whether the work landed: an OPEN draft is already refused
-    // below because it is neither merged nor closed, and GitHub cannot merge a pull request while
-    // it is still a draft, so a MERGED pull request is never a draft either. A CLOSED draft is the
-    // one state a standalone `isDraft` refusal here would wrongly block — `pr:supersede` can close
-    // a draft pull request against a genuinely merged replacement, and that lane must still be able
-    // to prove it through the receipt path below.
-    if (!merged && pullRequest.state !== PR_STATE.CLOSED) {
-        refuse(`PR #${pullRequest.number} is still active`);
-    }
-    if (merged) {
-        assertMainMergeBase(pullRequest.number, pullRequest.baseRefName);
-    }
-    const replacement = merged ? undefined : supersededReplacement(pullRequest.number, port);
-    const landedAt = replacement?.mergedAt ?? mergedAt;
-    if (landedAt === null) {
-        refuse(`PR #${pullRequest.number} merge completion is unproven`);
-    }
-    const remoteHead = port.remoteHead(branch);
-    if (
-        pullRequest.headRefName !== branch ||
-        pullRequest.headRefOid !== expected.head ||
-        (remoteHead !== undefined && remoteHead !== expected.head)
-    ) {
-        refuse(`branch ${branch} head ownership is unproven`);
-    }
+    const proof = validateBranchPullRequestOwnership(branch, expected.head, repository, port);
     if (port.dirty(target) || port.active(target)) {
         refuse('worktree changed during removal');
     }
-    return {
-        head: current.head,
-        branch,
-        ignored: [...ignored].sort(),
-        pullRequest: pullRequest.number,
-        landedAt,
-        supersededBy: replacement?.number,
-        remoteHead,
-    };
+    return { head: current.head, branch, ignored: [...ignored].sort(), ...proof };
 }
 
-export type LaneIdentity = {
-    path: string;
-    head: string;
-    branch?: string;
-    detached: boolean;
-    customLaneId?: string;
-    directory: { dev: number; ino: number; birthtimeMs: number };
-};
+export { isValidLaneIdentity, sameLaneIdentity, type AbsentLaneAdministration, type DirectoryStat, type LaneIdentity };
 
-export function laneIdentity(lane: Worktree, customLaneId?: string): LaneIdentity {
-    const directory = statSync(lane.path);
+export function laneIdentity(
+    lane: Worktree,
+    customLaneId?: string,
+    locateAdministration?: (path: string) => string
+): LaneIdentity {
+    const entry = lstatSync(lane.path, { throwIfNoEntry: false });
+    if (entry !== undefined) {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(lane.path) !== lane.path) {
+            refuse('worktree path is not a canonical regular directory');
+        }
+        return {
+            path: lane.path,
+            head: lane.head,
+            branch: lane.branch,
+            detached: lane.detached,
+            customLaneId,
+            directory: { dev: entry.dev, ino: entry.ino, birthtimeMs: entry.birthtimeMs },
+        };
+    }
+    if (locateAdministration === undefined) {
+        fail(`cannot identify absent worktree without administration directory lookup: ${lane.path}`);
+    }
+    const adminPath = locateAdministration(lane.path);
+    const adminEntry = lstatSync(adminPath, { throwIfNoEntry: false });
+    if (
+        adminEntry === undefined ||
+        !adminEntry.isDirectory() ||
+        adminEntry.isSymbolicLink() ||
+        realpathSync(adminPath) !== adminPath
+    ) {
+        refuse(`worktree administration directory is not canonical: ${adminPath}`);
+    }
     return {
         path: lane.path,
         head: lane.head,
         branch: lane.branch,
         detached: lane.detached,
         customLaneId,
-        directory: { dev: directory.dev, ino: directory.ino, birthtimeMs: directory.birthtimeMs },
+        administration: {
+            path: adminPath,
+            directory: { dev: adminEntry.dev, ino: adminEntry.ino, birthtimeMs: adminEntry.birthtimeMs },
+        },
     };
-}
-
-export function sameLaneIdentity(expected: LaneIdentity, actual: LaneIdentity): boolean {
-    return (
-        expected.path === actual.path &&
-        expected.head === actual.head &&
-        expected.branch === actual.branch &&
-        expected.detached === actual.detached &&
-        expected.customLaneId === actual.customLaneId &&
-        JSON.stringify(expected.directory) === JSON.stringify(actual.directory)
-    );
 }
 
 function assertLocalRemovalState(target: string, expected: LocatedLane, port: LaneRemovalPort): void {
@@ -711,11 +646,38 @@ function assertLocalRemovalState(target: string, expected: LocatedLane, port: La
     }
 }
 
+function matchesSurvivorIdentity(
+    survivor: Worktree,
+    expected: LaneIdentity,
+    lane: LocatedLane,
+    port: LaneRemovalPort
+): boolean {
+    try {
+        if (expected.directory !== undefined) {
+            if (!isCanonicalDirectory(survivor.path)) {
+                return false;
+            }
+        } else if (
+            !folderIsAbsent(survivor.path) ||
+            port.administrationDirectory === undefined ||
+            !isCanonicalDirectory(expected.administration.path)
+        ) {
+            return false;
+        }
+        return sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id, port.administrationDirectory));
+    } catch (error) {
+        if (error instanceof Error) {
+            return false;
+        }
+        throw error;
+    }
+}
+
 /**
  * The author lock is dropped just before the native removal; when that removal fails and leaves the
  * same lane behind unlocked, the owner's lock goes back on rather than leave the lane unclaimed.
  */
-function restoreAuthorLock(target: string, lane: LocatedLane, port: LaneRemovalPort, expected?: LaneIdentity): void {
+function restoreAuthorLock(target: string, lane: LocatedLane, port: LaneRemovalPort, expected?: LaneIdentity): boolean {
     const worktrees = port.worktrees();
     const remaining = matchingWorktrees(target, worktrees);
     const [survivor] = remaining;
@@ -724,21 +686,76 @@ function restoreAuthorLock(target: string, lane: LocatedLane, port: LaneRemovalP
         survivor !== undefined &&
         survivor.head === lane.head &&
         survivor.branch === lane.branch &&
+        survivor.detached === lane.detached &&
         !survivor.locked &&
         customLaneStillBound(lane, worktrees) &&
-        (expected === undefined || sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id)))
+        (expected === undefined || matchesSurvivorIdentity(survivor, expected, lane, port))
     ) {
         port.lock(target, AUTHOR_LOCK_REASON);
+        return true;
+    }
+    return false;
+}
+
+function assertExpectedIdentity(expected: LaneIdentity | undefined, lane: LocatedLane, port: LaneRemovalPort): void {
+    if (
+        expected !== undefined &&
+        !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id, port.administrationDirectory))
+    ) {
+        refuse('queued worktree identity changed');
+    }
+}
+
+function preserveFailedRemoval(
+    preRemoval: PreRemovalOwnership | undefined,
+    error: unknown,
+    port: LaneRemovalPort,
+    target: string
+): void {
+    if (preRemoval === undefined || matchingWorktrees(target, port.worktrees()).length > 0) {
+        return;
+    }
+    try {
+        port.ownership?.preserve(preRemoval, error);
+    } catch (preserveError) {
+        if (error instanceof LaneSafetyRefusal) {
+            process.stderr.write(`failed to preserve remainder ownership: ${sanitizeFailureReason(preserveError)}\n`);
+            return;
+        }
+        throw new Error(
+            `${sanitizeFailureReason(error)} (ownership preservation failed: ${sanitizeFailureReason(preserveError)})`,
+            { cause: preserveError }
+        );
     }
 }
 
 export function removeLane(target: string, port: LaneRemovalPort, expected?: LaneIdentity): void {
     port.fetch();
     const repository = port.repository();
-    const lane = identifyLane(target, port);
-    if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
-        refuse('queued worktree identity changed');
+    const worktrees = port.worktrees();
+    if (matchingWorktrees(target, worktrees).length === 0 && port.ownership !== undefined) {
+        const root = worktrees[0] ?? fail('repository has no worktree state');
+        retryOwnedRemainder({
+            target,
+            canonicalRoot: canonicalPath(root.path),
+            canonicalTarget: canonicalPath(target),
+            repository,
+            worktrees,
+            ownership: port.ownership,
+            currentDirectory: () => canonicalPath(port.currentDirectory()),
+            active: (path) => port.active(path),
+            hasRegisteredMatch: () => matchingWorktrees(target, port.worktrees()).length > 0,
+            clearGuardFailure: (laneName) => port.clearGuardFailure(laneName),
+            expected,
+            validateBranchOwnership: (branch, head, repo) =>
+                validateBranchPullRequestOwnership(branch, head, repo, port),
+            validateDetachedReviewOwnership: (path, head, repo) =>
+                validateDetachedReviewPullRequestOwnership(path, head, repo, port),
+        });
+        return;
     }
+    const lane = identifyLane(target, port);
+    assertExpectedIdentity(expected, lane, port);
     const laneName = lane.customLane?.id ?? basename(target);
     const authorLocked = lane.locked && lane.lockReason === AUTHOR_LOCK_REASON;
     if (!authorLocked) {
@@ -752,24 +769,29 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
             refuse('worktree authority changed during removal');
         }
         assertLocalRemovalState(target, lane, port);
-        if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
-            refuse('queued worktree identity changed');
+        assertExpectedIdentity(expected, lane, port);
+        let preRemoval: PreRemovalOwnership | undefined;
+        if (
+            (authorLocked && !lane.detached && lane.branch !== undefined) ||
+            (lane.detached && lane.branch === undefined)
+        ) {
+            preRemoval = port.ownership?.capture(target, lane, repository);
         }
         port.unlock(target);
         releaseOnFailure = false;
+        let removeAttempted = false;
         try {
             // Native, deliberately without --force: Git remains the last dirt/submodule gate.
             assertLocalRemovalState(target, lane, port);
-            if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
-                refuse('queued worktree identity changed');
-            }
+            assertExpectedIdentity(expected, lane, port);
+            removeAttempted = true;
             port.remove(target);
         } catch (error) {
-            if (authorLocked) {
-                restoreAuthorLock(target, lane, port, expected);
-            }
+            const relocked = authorLocked ? restoreAuthorLock(target, lane, port, expected) : false;
+            preserveFailedRemoval(removeAttempted && !relocked ? preRemoval : undefined, error, port, target);
             throw error;
         }
+        port.ownership?.clear(target);
         port.clearGuardFailure(laneName);
     } finally {
         if (releaseOnFailure) {
@@ -1079,6 +1101,13 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
         return cachedRepository;
     };
     const primaryRoot = root ?? resolvePrimaryRoot();
+    const assertValidWorktreeCheckout = (path: string, allowStandaloneGitDir = false) => {
+        const violation = worktreeCheckoutViolation(path, shell, primaryRoot, allowStandaloneGitDir);
+        if (violation !== undefined) {
+            refuse(violation);
+        }
+    };
+    const gh = (args: string[]) => shell.capture('gh', args);
     return {
         fetch: () => fetchOrAcceptCompletedFetch(shell),
         repository,
@@ -1093,11 +1122,27 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
                 return error instanceof Error && 'code' in error && error.code !== 'ESRCH';
             }
         },
-        dirty: (path) =>
-            !folderIsAbsent(path) &&
-            shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '',
-        ignored: (path) => (folderIsAbsent(path) ? [] : listIgnored(path, shell)),
-        operation: (path) => runningOperation(path, shell, primaryRoot),
+        dirty: (path) => {
+            if (folderIsAbsent(path)) {
+                return false;
+            }
+            assertValidWorktreeCheckout(path, false);
+            return shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '';
+        },
+        ignored: (path) => {
+            if (folderIsAbsent(path)) {
+                return [];
+            }
+            assertValidWorktreeCheckout(path, true);
+            return listIgnored(path, shell);
+        },
+        operation: (path) => {
+            if (!folderIsAbsent(path)) {
+                assertValidWorktreeCheckout(path, false);
+            }
+            return runningOperation(path, shell, primaryRoot);
+        },
+        administrationDirectory: (path) => administrationDirectory(path, shell, primaryRoot),
         remoteHead: (branch) => {
             const head = shell.capture('git', [
                 'for-each-ref',
@@ -1184,61 +1229,9 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
                 throw error;
             }
         },
-        comments: (number) => {
-            const pages = parseJson<
-                Array<
-                    Array<{
-                        body: string;
-                        created_at?: unknown;
-                        user: { node_id: string; login: string; type: string } | null;
-                    }>
-                >
-            >(
-                shell.capture('gh', [
-                    'api',
-                    '--paginate',
-                    '--slurp',
-                    `repos/${repository()}/issues/${number}/comments?per_page=100`,
-                ]),
-                'pull-request comment query'
-            );
-            return pages.flat().map((comment) => ({
-                body: comment.body,
-                authorNodeId: comment.user?.node_id ?? null,
-                authorLogin: comment.user?.login ?? null,
-                authorType: comment.user?.type ?? null,
-                createdAt: typeof comment.created_at === 'string' ? comment.created_at : null,
-            }));
-        },
-        reopenedAt: (number) => {
-            const pages = parseJson<Array<Array<{ event?: unknown; created_at?: unknown }>>>(
-                shell.capture('gh', [
-                    'api',
-                    '--paginate',
-                    '--slurp',
-                    `repos/${repository()}/issues/${number}/events?per_page=100`,
-                ]),
-                'pull-request event query'
-            );
-            return pages
-                .flat()
-                .filter((event) => event.event === 'reopened')
-                .map((event) => (typeof event.created_at === 'string' ? event.created_at : ''));
-        },
-        replacement: (number) => {
-            const pullRequest = parseJson<{
-                number: number;
-                state?: string;
-                base?: { ref?: string | null } | null;
-                merged_at?: unknown;
-            }>(shell.capture('gh', ['api', `repos/${repository()}/pulls/${number}`]), `PR #${number} query`);
-            return {
-                number: pullRequest.number,
-                state: restPullRequestState(pullRequest.state, pullRequest.merged_at),
-                baseRefName: pullRequest.base?.ref ?? null,
-                mergedAt: mergedTimestamp(pullRequest.merged_at),
-            };
-        },
+        comments: (number) => readPullRequestComments(gh, repository(), number),
+        stateEvents: (number) => readPullRequestStateEvents(gh, repository(), number),
+        replacement: (number) => readReplacementPullRequest(gh, repository(), number),
         lock: (path, reason = `lane-remove:${process.pid}`) =>
             shell.run('git', ['worktree', 'lock', '--reason', reason, path]),
         unlock: (path) => shell.run('git', ['worktree', 'unlock', path]),
@@ -1263,6 +1256,7 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
         createRef: (ref, head) => shell.run('git', ['update-ref', ref, head, '']),
         deleteBranch: (branch) => shell.run('git', ['branch', '-D', branch]),
         clearGuardFailure: (laneName) => clearGuardFailureReceipt(primaryRoot, laneName),
+        ownership: shellFailedRemovalOwnershipPort(shell, primaryRoot),
         log: (message) => {
             console.log(message);
         },
@@ -1273,33 +1267,29 @@ function main(): number {
     try {
         const args = process.argv.slice(2);
         if (args[0] === '--help' && args.length === 1) {
-            console.log('Usage: node scripts/removeLane.ts <worktree-path>');
-            console.log('       pnpm lane:strand <worktree-path> --reason "<why this lane is being abandoned>"');
-            console.log('');
-            console.log('Removes a spent agent worktree. The lane must be clean, idle, unlocked or');
-            console.log('holding only its author lock, and hold the head of exactly one pull request');
-            console.log('in this repository that either merged, or was superseded by a pull request');
-            console.log('that merged.');
-            console.log('');
-            console.log('--strand is the receipted exit for lanes that gate can never prove (unproven');
-            console.log('head ownership, a closed pull request without a supersession receipt, no');
-            console.log('branch at all). It refuses a lane holding an open pull request or uncommitted');
-            console.log('work, pins the head at refs/sourdaw/strands/<lane>, records a receipt');
-            console.log('(reason, date, branch, head, ref) under .agents/lane-strands/ in the primary');
-            console.log('checkout, then removes the worktree and force-deletes the branch; the ref keeps');
-            console.log('the tip reachable (git branch <name> refs/sourdaw/strands/<lane> revives it).');
-            console.log('A receipt or ref already naming the same lane with a different head is');
-            console.log('refused, never overwritten.');
+            console.log(
+                [
+                    'Usage: node scripts/removeLane.ts <worktree-path>',
+                    '       pnpm lane:strand <worktree-path> --reason "<why this lane is being abandoned>"',
+                    '',
+                    'Removes a spent agent worktree (clean, idle, unlocked or author-locked, holding one PR merged or superseded into main).',
+                    'If native removal drops registration while leaving an author-locked branch lane or owned detached review lane behind, retry pnpm lane:remove <path>.',
+                    '--strand pins unlanded work at refs/sourdaw/strands/<lane>, records a receipt under .agents/lane-strands/,',
+                    'removes the worktree, and deletes the branch; differing heads for an existing receipt or ref are refused.',
+                ].join('\n')
+            );
             return 0;
         }
         const cwd = process.cwd();
-        if (args[0] === '--strand') {
-            const parsed = parseStrandArgs(args);
+        const assertTrusted = () =>
             assertTrustedExecutingBlob(
                 'scripts/removeLane.ts',
                 fileURLToPath(import.meta.url),
                 originMainBlob('scripts/removeLane.ts', cwd)
             );
+        if (args[0] === '--strand') {
+            const parsed = parseStrandArgs(args);
+            assertTrusted();
             const primaryRoot = resolvePrimaryRoot();
             strandLane(resolveLaneTarget(parsed.target, primaryRoot), parsed.reason, shellPort());
             return 0;
@@ -1307,14 +1297,9 @@ function main(): number {
         if (args.length !== 1 || args[0] === undefined || args[0].startsWith('--')) {
             fail('usage: node scripts/removeLane.ts <worktree-path>');
         }
-        assertTrustedExecutingBlob(
-            'scripts/removeLane.ts',
-            fileURLToPath(import.meta.url),
-            originMainBlob('scripts/removeLane.ts', cwd)
-        );
+        assertTrusted();
         const primaryRoot = resolvePrimaryRoot();
-        const target = resolveLaneTarget(args[0], primaryRoot);
-        removeLane(target, shellPort());
+        removeLane(resolveLaneTarget(args[0], primaryRoot), shellPort());
         return 0;
     } catch (error) {
         console.error(error instanceof Error ? error.message : error);

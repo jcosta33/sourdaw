@@ -735,6 +735,54 @@ describe('ElasticEditorPanel', () => {
                 expect(state.markers).toEqual(savedMarkers);
             });
 
+            it('moves the drawn peak x when a warp marker is moved and redraws when warp enabled toggles', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.source.seconds = 2;
+                clip.endBeat = 4;
+                const bins = Math.floor(((2 * TEMPO) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const midBin = Math.floor(bins / 2);
+                peaks[midBin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.enabled = true;
+                state.originalTempo = TEMPO;
+                state.markers = [
+                    { id: 'm0', originalBeat: 0, warpedBeat: 0, origin: 'user' },
+                    { id: 'm1', originalBeat: 2, warpedBeat: 2, origin: 'user' },
+                    { id: 'm2', originalBeat: 4, warpedBeat: 4, origin: 'user' },
+                ];
+                const observed = observeBeatSpace();
+                const view = render(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(2 * BEAT_WIDTH, 0);
+
+                // Move m1 from warpedBeat 2 to 3 -> peak moves from 80 to 120.
+                observed.peakXs.length = 0;
+                mocks.warpStates.set('c1', {
+                    ...state,
+                    markers: [
+                        { id: 'm0', originalBeat: 0, warpedBeat: 0, origin: 'user' },
+                        { id: 'm1', originalBeat: 2, warpedBeat: 3, origin: 'user' },
+                        { id: 'm2', originalBeat: 4, warpedBeat: 4, origin: 'user' },
+                    ],
+                });
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(3 * BEAT_WIDTH, 0);
+
+                // Toggle enabled off with identical markers -> must redraw back to linear x = 80.
+                observed.peakXs.length = 0;
+                const movedState = mocks.warpStates.get('c1')!;
+                mocks.warpStates.set('c1', { ...movedState, enabled: false });
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+                expect(observed.peakXs.at(-1)).toBeCloseTo(2 * BEAT_WIDTH, 0);
+            });
+
             it('draws a marker at the x of the waveform peak it marks for a clip with a trimmed head', () => {
                 const clip = mocks.trackStoreValue.tracks[0]?.clips[0] as
                     { endBeat: number; audioOffsetSeconds?: number } | undefined;
@@ -1064,6 +1112,198 @@ describe('ElasticEditorPanel', () => {
 
                 expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 2400);
                 expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 4800);
+            });
+
+            it('aligns waveform peaks, marker position, marker drag, and audible-window edge across a stepped tempo change', async () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 8, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                // 16 beats from bar 1 (beat 0): beats 0..8 at 120 BPM = 4 s, beats 8..16 at 60 BPM = 8 s → 12 s total = 24 beats at 120 BPM.
+                clip.startBeat = 0;
+                clip.endBeat = 16;
+                mocks.source.seconds = 20;
+                const bins = Math.floor(((20 * 120) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const transientSeconds = 10;
+                const transientBeat = (transientSeconds * 120) / 60;
+                const bin = Math.floor((transientSeconds / 20) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = 120;
+                state.markers = [
+                    {
+                        id: 'm-step',
+                        originalBeat: transientBeat,
+                        warpedBeat: transientBeat,
+                        origin: 'transient-auto',
+                        confidence: 1,
+                    },
+                ];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                canvas.setPointerCapture = vi.fn();
+                canvas.releasePointerCapture = vi.fn();
+                flushFrame();
+
+                const width = 2560;
+                expect(observed.markerXs).toEqual([transientBeat * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
+                expect(observed.drawing.fill).toHaveBeenCalledWith(24 * BEAT_WIDTH, 0, width - 24 * BEAT_WIDTH, 120);
+
+                fireEvent.pointerDown(canvas, { clientX: transientBeat * BEAT_WIDTH, pointerId: 9 });
+                await act(async () => {
+                    fireEvent.pointerMove(canvas, { clientX: (transientBeat + 1) * BEAT_WIDTH, pointerId: 9 });
+                    fireEvent.pointerUp(canvas, { pointerId: 9 });
+                });
+                expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
+                    clipId: 'c1',
+                    markerId: 'm-step',
+                    warpedBeat: transientBeat + 1,
+                });
+            });
+
+            it('aligns waveform peaks, marker position, marker drag, and audible-window edge across a linear tempo ramp', async () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 60, curve: 'linear' },
+                        { id: 't1', beat: 4, tempo: 120, curve: 'instant' },
+                    ],
+                };
+                // Linear ramp 60→120 over beats 0..4 takes 60 * 4 * ln(2) / 60 = 4 * ln(2) s.
+                // At sourceTempo 60 BPM, that equals 4 * ln(2) source beats.
+                clip.startBeat = 0;
+                clip.endBeat = 4;
+                mocks.source.seconds = 10;
+                const sourceTempo = 60;
+                const bins = Math.floor(((10 * sourceTempo) / 60) * BEAT_WIDTH);
+                const peaks = new Float32Array(bins);
+                const transientSeconds = 2;
+                const transientBeat = (transientSeconds * sourceTempo) / 60;
+                const bin = Math.floor((transientSeconds / 10) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = sourceTempo;
+                state.markers = [
+                    {
+                        id: 'm-ramp',
+                        originalBeat: transientBeat,
+                        warpedBeat: transientBeat,
+                        origin: 'transient-auto',
+                        confidence: 1,
+                    },
+                ];
+                const observed = observeBeatSpace();
+
+                render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                canvas.setPointerCapture = vi.fn();
+                canvas.releasePointerCapture = vi.fn();
+                flushFrame();
+
+                const rampEndX = 4 * Math.LN2 * BEAT_WIDTH;
+                const width = 2560;
+                expect(observed.markerXs).toEqual([transientBeat * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(Math.abs(observed.peakXs[0]! - observed.markerXs[0]!)).toBeLessThanOrEqual(1);
+                expect(observed.drawing.fill).toHaveBeenCalledWith(
+                    expect.closeTo(rampEndX, 3),
+                    0,
+                    expect.closeTo(width - rampEndX, 3),
+                    120
+                );
+
+                fireEvent.pointerDown(canvas, { clientX: transientBeat * BEAT_WIDTH, pointerId: 10 });
+                await act(async () => {
+                    fireEvent.pointerMove(canvas, { clientX: (transientBeat + 0.5) * BEAT_WIDTH, pointerId: 10 });
+                    fireEvent.pointerUp(canvas, { pointerId: 10 });
+                });
+                expect(mocks.commitWarpMarkerBeatDrag).toHaveBeenCalledWith({
+                    clipId: 'c1',
+                    markerId: 'm-ramp',
+                    warpedBeat: transientBeat + 0.5,
+                });
+            });
+
+            it('keeps waveform bin count and marker alignment stable when the first manual marker stamps clip-start tempo', () => {
+                const clip = mocks.trackStoreValue.tracks[0]?.clips[0];
+                const state = mocks.warpStates.get('c1');
+                if (!clip || !state) {
+                    throw new Error('Missing fixture clip or warp state');
+                }
+                mocks.transport.tempo = 120;
+                mocks.tempoMap = {
+                    changes: [
+                        { id: 't0', beat: 0, tempo: 120, curve: 'instant' },
+                        { id: 't1', beat: 4, tempo: 60, curve: 'instant' },
+                    ],
+                };
+                clip.startBeat = 4;
+                clip.endBeat = 8;
+                mocks.source.seconds = 60;
+                // At 60 BPM, 60 s is 60 beats → 2400 bins; a 2 s impulse sits at beat 2 (bin 80, x = 80).
+                const bins = 2400;
+                const peaks = new Float32Array(bins);
+                const bin = Math.floor((2 / 60) * bins);
+                peaks[bin] = 1;
+                mocks.waveformPeaks.set(`buf-1:${bins}`, peaks);
+                state.originalTempo = null;
+                state.markers = [];
+                mocks.elasticStoreValue = { ...mocks.elasticStoreValue, tool: 'add-marker' as unknown as 'select' };
+                const observed = observeBeatSpace();
+                const userMarkerXs: number[] = [];
+                let lastMoveX = 0;
+                vi.spyOn(observed.drawing.context, 'moveTo').mockImplementation((x) => {
+                    lastMoveX = x;
+                });
+                vi.spyOn(observed.drawing.context, 'stroke').mockImplementation(() => {
+                    if (observed.drawing.context.strokeStyle === 'rgba(220, 150, 60, 0.9)') {
+                        userMarkerXs.push(lastMoveX);
+                    }
+                });
+
+                const view = render(<ElasticEditorPanel />);
+                const canvas = screen.getByTestId<HTMLCanvasElement>('elastic-waveform-canvas');
+                canvas.setPointerCapture = vi.fn();
+                flushFrame();
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 2400);
+
+                fireEvent.pointerDown(canvas, { clientX: 2 * BEAT_WIDTH, pointerId: 11 });
+                expect(mocks.addManualMarker).toHaveBeenCalledWith({ clipId: 'c1', beat: 2 });
+
+                // First manual marker add stamps originalTempo to clip-start tempo (60 BPM),
+                // keeping bin count at 2400 instead of jumping to 4800 (120 BPM base) and aligning the marker with the 2 s peak.
+                mocks.warpStates.set('c1', {
+                    ...state,
+                    originalTempo: 60,
+                    markers: [{ id: 'u1', originalBeat: 2, warpedBeat: 2, origin: 'user', locked: false }],
+                });
+                observed.peakXs.length = 0;
+                view.rerender(<ElasticEditorPanel />);
+                flushFrame();
+
+                expect(mocks.getWaveformPeaks).toHaveBeenLastCalledWith('buf-1', 2400);
+                expect(mocks.getWaveformPeaks).not.toHaveBeenCalledWith('buf-1', 4800);
+                expect(userMarkerXs).toEqual([2 * BEAT_WIDTH]);
+                expect(observed.peakXs).toEqual([bin]);
+                expect(Math.abs(observed.peakXs[0]! - userMarkerXs[0]!)).toBeLessThanOrEqual(1);
             });
 
             it('paints and hit-tests virtualized markers in the auto-scrolled viewport before any scroll event', () => {

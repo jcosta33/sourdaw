@@ -5,7 +5,7 @@ import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSou
 
 const DOC_PREFIX_ROOT = 'root';
 
-export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 export type ProjectInputMonitoring = 'auto' | 'on' | 'off';
 
@@ -70,6 +70,12 @@ export type ProjectClip = {
     sourceScaleName?: string;
     overrides?: Record<string, boolean>;
     kneadState?: ProjectClipKneadState;
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
+    fadeInStartGain?: number;
+    fadeInEndGain?: number;
+    fadeOutStartGain?: number;
+    fadeOutEndGain?: number;
 };
 
 export type ProjectDevice = {
@@ -83,6 +89,7 @@ export type ProjectDevice = {
     /** Opaque native-plugin state chunk (base64) carried through arrangement
      *  snapshots so per-arrangement native plugin state survives reopen (PH-3). */
     externalStateChunk?: string;
+    externalPluginPortableId?: string;
     /** Built-in device state `parameterValues` cannot express, versioned and owned
      *  by the device's own module. Carried verbatim; this layer never reads it. */
     deviceState?: ArrangementDeviceStateChunk;
@@ -127,6 +134,8 @@ export type ProjectFreezeState = {
         bitDepth: number;
         channelCount: number;
         tailLengthSeconds: number;
+        /** Printed latency baked at the buffer's head, in seconds; absent on older freezes. */
+        printedLatencySeconds?: number;
         /** Which set of freeze rules printed this buffer (`FREEZE_BAKE_VERSION`); absent means it predates the field. */
         bakeVersion?: number;
     };
@@ -344,14 +353,14 @@ export type ProjectMidiPitchBend = {
     beat: number;
     channel: number;
     channelScoped?: boolean;
+    noteStartOnly?: boolean;
 };
 
 export type ProjectMidiState = {
     notesByClipId: Record<string, ProjectMidiNote[]>;
     ccByClipId: Record<string, ProjectMidiCC[]>;
     pitchBendByClipId: Record<string, ProjectMidiPitchBend[]>;
-    /** Durable MIDI store field the sync writer embeds wholesale into this
-     * section (see syncArrangement); absent in the explicit 3-key build. */
+    /** Durable MIDI store field embedded wholesale by syncArrangement; absent in the 3-key build. */
     probabilitySeed?: number;
     /** Coordinate format of the stored note positions; absent means a pre-stamp snapshot. */
     noteCoordinateFormat?: 'clip-relative';
@@ -372,6 +381,7 @@ export type ArrangementSnapshot = {
 export type ArrangementStoreState = {
     arrangements: ArrangementSnapshot[];
     activeArrangementId: string;
+    vcaTracksMigrated?: boolean;
 };
 
 export const defaultArrangementId = 'default-arrangement';
@@ -394,6 +404,7 @@ function create_default_arrangement_store_state(): ArrangementStoreState {
 export const defaultArrangementStoreState: ArrangementStoreState = create_default_arrangement_store_state();
 
 const ARRANGEMENT_STORE_STATE_KEYS = ['arrangements', 'activeArrangementId'] as const;
+const ARRANGEMENT_STORE_STATE_OPTIONAL_KEYS = ['vcaTracksMigrated'] as const;
 const SNAPSHOT_REQUIRED_KEYS = ['id', 'name', 'tracks', 'automation', 'midi'] as const;
 const SNAPSHOT_OPTIONAL_KEYS = ['tempoMap', 'timeSignatureMap', 'markers', 'takeLanes'] as const;
 const TRACKS_SECTION_KEYS = ['tracks', 'selectedTrackId'] as const;
@@ -872,10 +883,15 @@ function normalize_snapshot(value: unknown): ArrangementSnapshot | null {
 function is_exact_arrangement_store_state(value: unknown): value is ArrangementStoreState {
     return (
         is_plain_object(value) &&
-        has_exact_keys({ value, required_keys: ARRANGEMENT_STORE_STATE_KEYS }) &&
+        has_exact_keys({
+            value,
+            required_keys: ARRANGEMENT_STORE_STATE_KEYS,
+            optional_keys: ARRANGEMENT_STORE_STATE_OPTIONAL_KEYS,
+        }) &&
         typeof value.activeArrangementId === 'string' &&
         Array.isArray(value.arrangements) &&
-        value.arrangements.every((snapshot) => is_exact_snapshot(snapshot))
+        value.arrangements.every((snapshot) => is_exact_snapshot(snapshot)) &&
+        (!Object.hasOwn(value, 'vcaTracksMigrated') || typeof value.vcaTracksMigrated === 'boolean')
     );
 }
 
@@ -890,7 +906,7 @@ export function sanitize_arrangement_store_state(value: unknown): ArrangementSto
 
     const default_state = create_default_arrangement_store_state();
 
-    return {
+    const sanitized: ArrangementStoreState = {
         arrangements: Array.isArray(value.arrangements)
             ? value.arrangements.map(normalize_snapshot).filter(is_not_null)
             : default_state.arrangements,
@@ -899,6 +915,10 @@ export function sanitize_arrangement_store_state(value: unknown): ArrangementSto
                 ? value.activeArrangementId
                 : default_state.activeArrangementId,
     };
+    if (typeof value.vcaTracksMigrated === 'boolean') {
+        sanitized.vcaTracksMigrated = value.vcaTracksMigrated;
+    }
+    return sanitized;
 }
 
 /**

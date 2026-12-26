@@ -224,7 +224,7 @@ describe('handleRestoreScratchPadState', () => {
         expect(markerStore.value?.sections).toEqual(liveMarkerSections);
     });
 
-    it('isNoop is true when both replacement collections already match live state', () => {
+    it('isNoop is true when state matches expected and both replacement collections already match live state', () => {
         const sections = [padSection('a', 0)];
         const markerSections = [markerSection('m1', 0)];
         scratchPadStore.set({ sections });
@@ -234,13 +234,34 @@ describe('handleRestoreScratchPadState', () => {
             handleRestoreScratchPadState.isNoop!({
                 type: 'restoreScratchPadState',
                 payload: {
-                    expectedSections: [],
+                    expectedSections: sections,
                     replacementSections: sections,
-                    expectedMarkerSections: [],
+                    expectedMarkerSections: markerSections,
                     replacementMarkerSections: markerSections,
                 },
             })
         ).toBe(true);
+    });
+
+    it('isNoop is false and execute conflicts when replacement matches live state but expectedSections diverged', () => {
+        const live = [padSection('a', 0)];
+        const expected = [padSection('b', 0)];
+        const markerSections = [markerSection('m1', 0)];
+        scratchPadStore.set({ sections: live });
+        markerStore.set({ markers: [], sections: markerSections });
+        const action = {
+            type: 'restoreScratchPadState' as const,
+            payload: {
+                expectedSections: expected,
+                replacementSections: live,
+                expectedMarkerSections: markerSections,
+                replacementMarkerSections: markerSections,
+            },
+        };
+
+        expect(handleRestoreScratchPadState.isNoop!(action)).toBe(false);
+        expect(handleRestoreScratchPadState.execute(action)).toEqual({ status: 'conflict' });
+        expect(scratchPadStore.value?.sections).toEqual(live);
     });
 
     it.each([

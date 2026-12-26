@@ -813,14 +813,14 @@ describe('Crust rendered project controls', () => {
         selectSection('Dither');
         const dither = screen.getByRole('combobox', { name: 'Dither mode' });
         expect(dither).toHaveValue('off');
-        fireEvent.change(dither, { target: { value: 'tpdf24' } });
+        fireEvent.change(dither, { target: { value: 'powr2' } });
         await waitFor(() => {
-            expect(dither).toHaveValue('tpdf24');
-            expect(getCrustState('crust-a').patch.dither).toBe('tpdf24');
+            expect(dither).toHaveValue('powr2');
+            expect(getCrustState('crust-a').patch.dither).toBe('powr2');
         });
-        await expectCrustParameter('crust-a', 'dither', 2);
+        await expectCrustParameter('crust-a', 'dither', 4);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'dither', 2)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'dither', 4)
         );
 
         const depth24 = screen.getByRole('button', { name: '24-bit' });
@@ -830,7 +830,7 @@ describe('Crust rendered project controls', () => {
         await waitFor(() => {
             expect(depth32).toHaveAttribute('aria-pressed', 'true');
             expect(depth24).not.toHaveAttribute('aria-pressed', 'true');
-            expect(getCrustState('crust-a').patch).toMatchObject({ dither: 'tpdf24', outputBitDepth: 32 });
+            expect(getCrustState('crust-a').patch).toMatchObject({ dither: 'powr2', outputBitDepth: 32 });
         });
         await expectCrustParameter('crust-a', 'outputBitDepth', 32);
         await waitFor(() =>

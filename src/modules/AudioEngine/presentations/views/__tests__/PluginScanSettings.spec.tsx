@@ -86,6 +86,27 @@ describe('PluginScanSettings', () => {
         expect(screen.getByText('Plugin Paths')).toBeInTheDocument();
     });
 
+    it.each([true, false])(
+        'draws the Plugin Paths heading like a preferences field heading (scanning: %s)',
+        (hasPluginScanning) => {
+            (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning });
+            render(<PluginScanSettings />);
+
+            const heading = screen.getByText('Plugin Paths');
+            expect(heading).toHaveClass('text-xs', 'text-foreground', 'font-medium');
+            // The icon sits in the label, so it takes the label's ink and strength.
+            expect(heading.querySelector('svg')).toHaveClass('lucide-plug');
+        }
+    );
+
+    it('draws the unavailable notice with no surface of its own', () => {
+        (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasPluginScanning: false });
+        const { container } = render(<PluginScanSettings />);
+
+        expect(screen.getByText('Plugin scanning unavailable')).toBeInTheDocument();
+        expect(container.querySelector('.daw-empty-state-surface')).toBeNull();
+    });
+
     it('should render scan paths', () => {
         render(<PluginScanSettings />);
         expect(screen.getByText('/path/to/plugins')).toBeInTheDocument();

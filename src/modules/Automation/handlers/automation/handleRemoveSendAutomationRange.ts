@@ -96,5 +96,6 @@ export const handleRemoveSendAutomationRange = createHandler<'removeSendAutomati
         inverseAction: lanesMatch(action) ? { type: 'automateSendRange', payload: action.payload } : null,
     }),
     validateSessionActionArguments: isRemoveSendAutomationRangePayload,
+    canReportConflict: true,
     undoable: true,
 });

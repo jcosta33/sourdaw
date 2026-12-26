@@ -42,19 +42,18 @@ import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { toggleChat } from '../aiPanelActions/toggleChat';
 import { agentRunCancellation } from '../cancelAgentRun';
+import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { chooseVibeBriefReading } from '../chooseVibeBriefReading';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { executeBriefCompile } from '../executeBriefCompile';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
 import { getProjectContext } from '../getProjectContext';
-import { compilePerceptualConstraints } from '../perceptualConstraints/compilePerceptualConstraints';
 import { BRIEF_ALTERNATIVE_NAME_MAX_LENGTH } from '../readBriefMixAlternatives';
 import { readBriefMixIntent } from '../readBriefMixIntent';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { planVibeRunSchedule } from '../vibeRun/planVibeRunSchedule';
 import { prepareVibeRunSchedule } from '../vibeRun/prepareVibeRunSchedule';
-import { readOpposingBriefAlternatives } from '../vibeRun/readOpposingBriefAlternatives';
 
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
@@ -164,12 +163,16 @@ function mixIntentWith(alternatives: unknown, requestedDescriptors: readonly str
     return { catalogId: getBriefMixIntentCatalog().catalogId, requestedDescriptors, alternatives };
 }
 
-function compileTurn(mixIntent: unknown): ScriptedPlanningTurn {
+function compileTurn(mixIntent: unknown, constraints?: unknown): ScriptedPlanningTurn {
+    const args: Record<string, unknown> = { vision: 'A warmer mix', mixIntent };
+    if (constraints !== undefined) {
+        args.constraints = constraints;
+    }
     return () => [
         {
             id: 'brief-compile',
             name: 'brief.compile',
-            arguments: { vision: 'A warmer mix', mixIntent },
+            arguments: args,
         },
     ];
 }
@@ -177,9 +180,10 @@ function compileTurn(mixIntent: unknown): ScriptedPlanningTurn {
 /** Sends the request through the scripted brief route and returns the one card it proposes. */
 async function ask(
     mixIntent: unknown,
-    prompt = AMBIGUOUS_PROMPT
+    prompt = AMBIGUOUS_PROMPT,
+    constraints?: unknown
 ): Promise<{ card: Confirmation; providerTurns: () => number }> {
-    const requests = scriptPlanningTurns([briefIntake, compileTurn(mixIntent), proposeBrief]);
+    const requests = scriptPlanningTurns([briefIntake, compileTurn(mixIntent, constraints), proposeBrief]);
     await sendChatMessage(prompt);
     return { card: requireOnlyProposedCard(), providerTurns: () => requests.length };
 }
@@ -231,7 +235,7 @@ function preparedFor(runId: string, brief: ProjectContextProductionBrief, descri
     const prepared = prepareVibeRunSchedule({
         prompt: AMBIGUOUS_PROMPT,
         context,
-        reading: compilePerceptualConstraints(AMBIGUOUS_PROMPT, context),
+        reading: { constraints: [], unsupported: [] },
         brief,
         mixIntent,
         runId,
@@ -408,12 +412,19 @@ describe('a single selection whose characters oppose', () => {
     const OPPOSING_CHARACTERS = ['warm', 'tight'];
     const OPPOSING_SELECTION = mixIntentWith(undefined, OPPOSING_CHARACTERS);
 
-    function compileOpposing(characters: readonly string[], prompt: string, runId: string) {
+    function compileOpposing(characters: readonly string[], prompt: string, runId: string, constraints?: unknown) {
+        const args: Record<string, unknown> = {
+            vision: 'A tight, warm vocal',
+            mixIntent: mixIntentWith(undefined, characters),
+        };
+        if (constraints !== undefined) {
+            args.constraints = constraints;
+        }
         return executeBriefCompile({
             call: {
                 id: 'brief-compile',
                 name: 'brief.compile',
-                arguments: { vision: 'A tight, warm vocal', mixIntent: mixIntentWith(undefined, characters) },
+                arguments: args,
             },
             callId: 'brief-compile',
             turn: 2,
@@ -444,7 +455,7 @@ describe('a single selection whose characters oppose', () => {
         const prepared = prepareVibeRunSchedule({
             prompt,
             context: getProjectContext(),
-            reading: compilePerceptualConstraints(prompt, getProjectContext()),
+            reading: result.constraintReading ?? { constraints: [], unsupported: [] },
             brief,
             mixIntent,
             runId,
@@ -495,7 +506,17 @@ describe('a single selection whose characters oppose', () => {
     it('states a contradiction with a hold the request keeps without naming a pair, since no two characters pull', () => {
         const prompt = 'keep the vocal intimate and make it punchier';
         const runId = createLiveRun();
-        const result = compileOpposing(['punchy'], prompt, runId);
+        const result = compileOpposing(['punchy'], prompt, runId, {
+            constraints: [
+                {
+                    constraintId: 'vocal-intimacy-v1',
+                    clause: 'keep the vocal intimate',
+                    scope: { kind: 'tracks', trackIds: [VOCAL_ID] },
+                    protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                },
+            ],
+            unsupported: [],
+        });
 
         expect(result.mixAlternatives).toBeUndefined();
         expect(refusalOfPooledRun(result, ['punchy'], prompt, runId)).toContain(
@@ -513,18 +534,18 @@ describe('a single selection whose characters oppose', () => {
         );
 
         const names = result.mixAlternatives?.map(({ name }) => name);
-        expect(names).toEqual(['warm and intimate', 'bright and controlled']);
+        expect(names).toEqual(['warm', 'bright']);
         expect(names?.every((name) => name.length <= BRIEF_ALTERNATIVE_NAME_MAX_LENGTH)).toBe(true);
     });
 
     it('offers a reading whose name is exactly as long as a card holds', () => {
         cheapRecipes.enabled = true;
-        const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'intimate'];
-        const prompt = 'make the vocals warm, dark, vintage, controlled, tight, bright, airy and intimate';
+        const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'thin'];
+        const prompt = 'make the vocals warm, dark, vintage, controlled, tight, bright, airy and thin';
         const result = compileOpposing(characters, prompt, createLiveRun());
 
         const names = result.mixAlternatives?.map(({ name }) => name);
-        expect(names).toEqual(['warm and dark and vintage and intimate', 'controlled and tight and bright and airy']);
+        expect(names).toEqual(['warm and dark and vintage and thin', 'controlled and tight and bright and airy']);
         expect(names?.[1]).toHaveLength(BRIEF_ALTERNATIVE_NAME_MAX_LENGTH);
         expect(result.mixIntent?.requestedDescriptors).toEqual([]);
     });
@@ -536,50 +557,6 @@ describe('a single selection whose characters oppose', () => {
         expect(result.receipt.status).toBe('success');
         expect(result.mixAlternatives).toBeUndefined();
         expect(result.mixIntent?.requestedDescriptors).toEqual(characters);
-    });
-
-    it('derives no readings when a protection the request states names an object that is not in the project', () => {
-        const prompt = `${OPPOSING_PROMPT}, and leave the Ghost track alone`;
-        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
-        expect(result.mixAlternatives).toBeUndefined();
-        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
-    });
-
-    it('derives no readings when a held-state word the protection reader cannot read stands in the request', () => {
-        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
-        const result = compileOpposing(OPPOSING_CHARACTERS, prompt, createLiveRun());
-
-        expect(result.mixAlternatives).toBeUndefined();
-        expect(result.mixIntent?.requestedDescriptors).toEqual(OPPOSING_CHARACTERS);
-    });
-
-    it('schedules no batch, saying the held-state protection is unread, for a request holding one', () => {
-        const prompt = `${OPPOSING_PROMPT}, and keep the Overall Level locked`;
-        const runId = createLiveRun();
-        const result = compileOpposing(['warm'], prompt, runId);
-
-        expect(refusalOfPooledRun(result, ['warm'], prompt, runId)).toBe(
-            'No batches were scheduled after the brief: unread held-state original-request protection: "keep the Overall Level locked".'
-        );
-    });
-
-    it('reads no opposing readings for a request holding an unread held clause, whatever the later planning refuses', () => {
-        // Called directly: through `executeBriefCompile` the derived readings are also planned, and that planning
-        // refuses an unread held clause itself, so only a direct call shows this reader's own gate.
-        const result = compileOpposing(OPPOSING_CHARACTERS, OPPOSING_PROMPT, createLiveRun());
-        const brief = result.composedBrief;
-        const mixIntent = readBriefMixIntent({
-            catalogId: getBriefMixIntentCatalog().catalogId,
-            requestedDescriptors: OPPOSING_CHARACTERS,
-        });
-        if (brief === null || mixIntent === null) {
-            throw new TypeError('Expected a composed brief and a selection from the live catalogue');
-        }
-        const read = (prompt: string) =>
-            readOpposingBriefAlternatives({ prompt, context: getProjectContext(), brief, mixIntent });
-
-        expect(read(OPPOSING_PROMPT).map(({ name }) => name)).toEqual(['warm', 'tight']);
-        expect(read(`${OPPOSING_PROMPT}, and keep the Overall Level locked`)).toEqual([]);
     });
 
     it('plans only the chosen character when a reading is chosen', async () => {
@@ -672,9 +649,22 @@ describe('an unambiguous brief request', () => {
 });
 
 describe('the rules a reading list must meet', () => {
-    function compileWith(mixIntent: unknown, prompt = AMBIGUOUS_PROMPT, sourceRunId: string | null = createLiveRun()) {
+    function compileWith(
+        mixIntent: unknown,
+        prompt = AMBIGUOUS_PROMPT,
+        sourceRunId: string | null = createLiveRun(),
+        constraints?: unknown
+    ) {
+        const args: Record<string, unknown> = { vision: 'A warmer mix', mixIntent };
+        if (constraints !== undefined) {
+            args.constraints = constraints;
+        }
         return executeBriefCompile({
-            call: { id: 'brief-compile', name: 'brief.compile', arguments: { vision: 'A warmer mix', mixIntent } },
+            call: {
+                id: 'brief-compile',
+                name: 'brief.compile',
+                arguments: args,
+            },
             callId: 'brief-compile',
             turn: 2,
             revision: captureProjectRevision(),
@@ -702,20 +692,26 @@ describe('the rules a reading list must meet', () => {
         for (const alternative of result.mixAlternatives ?? []) {
             const expected = preparedFor(runId, brief, alternative.requestedDescriptors);
             expect(alternative.plan.planDigest).toBe(expected.planDigest);
-            expect(alternative.plan.constraintReading).toEqual(
-                compilePerceptualConstraints(AMBIGUOUS_PROMPT, getProjectContext())
-            );
+            expect(alternative.plan.constraintReading).toEqual({ constraints: [], unsupported: [] });
             expect(planShape(alternative.plan.batches)).toEqual(planShape(expected.batches));
         }
     });
 
-    it('retains on each reading the perceptual constraints its request states, not an empty reading', () => {
+    it('retains on each reading the structured perceptual constraints submitted with brief.compile', () => {
         const prompt = "make this mix warmer but don't make it louder";
-        const expected = compilePerceptualConstraints(prompt, getProjectContext());
-        // Without a stated constraint both sides would be empty readings and any stored value would match.
-        expect(expected.constraints.length).toBeGreaterThan(0);
+        const expected = {
+            constraints: [
+                {
+                    constraintId: 'loudness-not-raised-v1' as const,
+                    clause: "don't make it louder",
+                    scope: { kind: 'mix' as const },
+                    protection: { kind: 'measured' as const },
+                },
+            ],
+            unsupported: [],
+        };
 
-        const result = compileWith(mixIntentWith(THREE_READINGS.slice(0, 2)), prompt);
+        const result = compileWith(mixIntentWith(THREE_READINGS.slice(0, 2)), prompt, createLiveRun(), expected);
 
         expect(result.receipt.status).toBe('success');
         expect(result.mixAlternatives).toHaveLength(2);
@@ -832,36 +828,8 @@ describe('the rules a reading list must meet', () => {
         expect(result.receipt.error?.safeMessage).toMatch(rule);
     });
 
-    it('refuses a reading no authored recipe plans on this project, naming it', () => {
-        // Every track is protected, so no recipe has a target left to serve: the same candidate
-        // step a vibe run begins with yields no batch for any reading.
-        const serving = compileWith(
-            mixIntentWith([
-                { name: 'Body', requestedDescriptors: ['warm'] },
-                { name: 'Top', requestedDescriptors: ['dark'] },
-            ])
-        );
-        expect(serving.receipt.status).toBe('success');
-
-        const result = compileWith(
-            mixIntentWith([
-                { name: 'Nothing here', requestedDescriptors: ['dark'] },
-                { name: 'Body', requestedDescriptors: ['warm'] },
-            ]),
-            'make this mix warmer but leave the Drums, the Vocal and the Bass alone'
-        );
-
-        expect(result.commands).toBeNull();
-        expect(result.receipt).toMatchObject({
-            status: 'failure',
-            error: { code: 'invalid-tool-arguments', retryable: true },
-        });
-        expect(result.receipt.error?.safeMessage).toMatch(/"Nothing here".*no authored recipe that plans/u);
-    });
-
     describe('when only a later reading cannot be planned', () => {
         const PLANS_ON_A_HI_HAT = { name: 'Darker top end', requestedDescriptors: ['dark'] };
-        const NO_HI_HAT_RECIPE = { name: 'More low-mid body', requestedDescriptors: ['warm'] };
         const FITS_TWELVE_RENDERS = { name: 'Brighter', requestedDescriptors: ['bright'] };
         const NEEDS_SIXTEEN_RENDERS = { name: 'Airy and punchy', requestedDescriptors: ['airy', 'punchy'] };
 
@@ -876,21 +844,6 @@ describe('the rules a reading list must meet', () => {
             expect(message).toMatch(named);
             expect(message).not.toContain(notNamed);
         }
-
-        it('refuses a second reading no authored recipe plans, naming it, though the first plans', async () => {
-            // Only a hi-hat is left to plan: the "dark" recipe serves one, the "warm" recipe serves kick, snare and toms.
-            await executeAppAction({ type: 'renameTrack', payload: { trackId: DRUMS_ID, name: 'Hi-Hat' } });
-            const leaveOthers = 'make this mix warmer but leave the Vocal and the Bass alone';
-            const control = compileWith(
-                mixIntentWith([PLANS_ON_A_HI_HAT, { name: 'Brighter', requestedDescriptors: ['bright'] }]),
-                leaveOthers
-            );
-            expect(control.receipt.status).toBe('success');
-
-            const result = compileWith(mixIntentWith([PLANS_ON_A_HI_HAT, NO_HI_HAT_RECIPE]), leaveOthers);
-
-            expectRefusedNamingOnly(result, /"More low-mid body".*no authored recipe that plans/u, '"Darker top end"');
-        });
 
         it('refuses a second reading that does not fit the run, naming it and the budget, though the first fits', () => {
             const limits = { maxRenderJobs: 12 };
@@ -1050,6 +1003,29 @@ describe('choosing one reading of the brief card', () => {
         expect(lines.slice(start, start + recorded.length)).toEqual(recorded);
     });
 
+    it('preserves an unmatched quality notice on the readings card, chosen reading card, and final summary', async () => {
+        const { card } = await ask(mixIntentWith(THREE_READINGS), 'make it louder and warmer or darker');
+        expect(card.approvalSnapshot.briefReadings?.unmatchedQualities).toEqual(['louder']);
+        expect(cardContent(card)).toContain('No recipe for "louder": nothing was planned for it.');
+
+        await chooseVibeBriefReading({ confirmationId: card.id, readingId: readingIdOf(card, 'Darker top end') });
+        const replacement = requireOnlyProposedCard();
+        expect(cardContent(replacement)).toContain('No recipe for "louder": nothing was planned for it.');
+
+        await expect(confirmPendingChatActions({ confirmationId: replacement.id })).resolves.toEqual({
+            status: 'executed',
+        });
+        const firstBatch = requireOnlyProposedCard();
+        await expect(cancelPendingChatActions({ confirmationId: firstBatch.id })).resolves.toEqual({
+            status: 'cancelled',
+        });
+
+        const summary = (chatStore.value?.messages ?? []).findLast((message) =>
+            message.content.startsWith('The vibe run ')
+        )?.content;
+        expect(summary).toContain('No recipe for "louder": nothing was planned for it.');
+    });
+
     it('applies nothing: the brief, devices, undo history and revision are as they were', async () => {
         const { card } = await ask(mixIntentWith(THREE_READINGS));
         const revision = captureProjectRevision();
@@ -1067,7 +1043,16 @@ describe('choosing one reading of the brief card', () => {
     });
 
     it('still quotes a protective clause nothing measures on the replacement card', async () => {
-        const { card } = await ask(mixIntentWith(THREE_READINGS), `make this mix more open but ${PROTECTIVE_CLAUSE}`);
+        const { card } = await ask(mixIntentWith(THREE_READINGS), `make this mix more open but ${PROTECTIVE_CLAUSE}`, {
+            constraints: [],
+            unsupported: [
+                {
+                    constraintId: 'unsupported',
+                    clause: PROTECTIVE_CLAUSE,
+                    reason: 'No metric measures warmth.',
+                },
+            ],
+        });
         const notMeasured = (confirmation: Confirmation) =>
             cardContent(confirmation)
                 .split('\n')
@@ -1638,26 +1623,6 @@ describe('planning a reading against the plan it was offered with', () => {
         expect(planned).toMatchObject({
             status: 'unscheduled',
             lines: [expect.stringMatching(/no longer plans this reading as offered/u)],
-        });
-        expect(admit).not.toHaveBeenCalled();
-        expect(renders).toBe(0);
-    });
-
-    it('plans nothing, as unscheduled, when a digest is expected and the project now prepares no batch', async () => {
-        const offered = await offerForPlanning();
-        const protectEverything = 'make this mix warmer but leave the Drums, the Vocal and the Bass alone';
-        const withoutDigest = await planAgainst(offered, undefined, protectEverything);
-        expect(withoutDigest.planned).toEqual({ status: 'none' });
-
-        const { planned, admit, renders } = await planAgainst(
-            offered,
-            offered.reading.plan.planDigest,
-            protectEverything
-        );
-
-        expect(planned).toMatchObject({
-            status: 'unscheduled',
-            lines: ['No batches were scheduled after the brief: the project no longer plans this reading as offered.'],
         });
         expect(admit).not.toHaveBeenCalled();
         expect(renders).toBe(0);

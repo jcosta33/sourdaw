@@ -28,6 +28,7 @@ import {
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
 import { withNativeTimelineMaterialTransport } from '../../repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
@@ -218,6 +219,13 @@ vi.mock('../offlineRender/renderWithTimeout', () => ({
 vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
     webCompensationHeadFrames: () => 0,
 }));
+vi.mock('../offlineRender/resolveDynamicsWarmupFrameCount', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../offlineRender/resolveDynamicsWarmupFrameCount')>();
+    return {
+        ...actual,
+        resolveDynamicsWarmupFrameCount: () => 0,
+    };
+});
 
 function makeParam() {
     return {
@@ -355,6 +363,7 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
         inputNode: makeNode() as unknown as GainNode,
         preFaderTap: makeNode() as unknown as GainNode,
         faderNode: makeNode() as unknown as GainNode,
+        vcaGainNode: makeNode() as unknown as GainNode,
         postFaderGain: makeNode() as unknown as GainNode,
         panNode: { connect: vi.fn(), pan: { ...makeParam(), value: 0 } } as unknown as StereoPannerNode,
         outputNode: makeNode() as unknown as GainNode,
@@ -363,7 +372,10 @@ function makeStrip(trackId = 'track-1'): OfflineTrackStrip {
 }
 
 function makeContext(overrides?: Partial<OfflineRenderContext>): OfflineRenderContext {
+    // No tail: the region runs as long as the render unless a case says otherwise.
+    const regionEndSeconds = overrides?.regionEndSeconds ?? overrides?.durationSeconds ?? 2;
     return {
+        regionEndSeconds,
         tracks: { tracks: [] } as unknown as TrackStoreState,
         midi: emptyMidi,
         transport: { masterGain: 50 } as TransportState,
@@ -901,6 +913,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
     it('constructs an alternate document with its own tempo and automation without borrowing live project state', async () => {
         mocks.realContext = true;
         configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: createGrooveMidiEventProjector,
             createChordPitchProjector,
@@ -953,7 +966,6 @@ describe('renderOffline — graph construction and lifecycle', () => {
             takeLanes: null,
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: null,
             chordTrack: null,
             yeastProcessorsByDevice: {},
@@ -1010,6 +1022,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
         async ({ changes, secondsAtBeatSix }) => {
             mocks.realContext = true;
             configureOfflinePpqEndpointProjection({ project: projectPpqEndpoints, resolveTempoAtBeat });
+            registeredParameterChase.fill(() => []);
             configureOfflineMidiEventProjection({
                 createProjector: createGrooveMidiEventProjector,
                 createChordPitchProjector,
@@ -1068,7 +1081,6 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 takeLanes: null,
                 gainEnvelopes: {},
                 sidechainRoutes: [],
-                vcaGroups: [],
                 grooveTemplates: null,
                 chordTrack: null,
                 yeastProcessorsByDevice: {},

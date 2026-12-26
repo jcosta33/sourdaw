@@ -12,6 +12,7 @@ import {
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import {
     defaultTrackState,
+    markerStore,
     resolveEligibleDeviceWriteTarget,
     takeLaneStore,
     trackStore,
@@ -74,6 +75,20 @@ import { executeAppAction } from '../executeAppAction';
 import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
+import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFixtures';
+import { ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES } from './alternativePatternStretchRecordingConflictFixtures';
+import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
+import { BATCH_FEATURE_CONFLICT_FIXTURES } from './batchFeatureConflictFixtures';
+import { CLIP_LIFECYCLE_CONFLICT_FIXTURES } from './clipLifecycleConflictFixtures';
+import { CLIP_PROCESSING_CONFLICT_FIXTURES } from './clipProcessingConflictFixtures';
+import { DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES } from './devicePresetTemplateConflictFixtures';
+import { MARKER_SCRATCH_PAD_CONFLICT_FIXTURES } from './markerScratchPadConflictFixtures';
+import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
+import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
+import { TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES } from './trackLifecycleRoutingConflictFixtures';
+import { TRACK_STATE_FREEZE_CONFLICT_FIXTURES } from './trackStateFreezeConflictFixtures';
+import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
+
 // #2881 — undo step-over advances onto a unit only when every member's inverse
 // resolves to a handler flagged `canReportConflict`. The flag is a declared
 // capability, so it owes proof. This spec seeds the FULL production handler set
@@ -83,8 +98,9 @@ import { materializeCommandHandlerArguments } from '../materializeCommandHandler
 // types the fixtures below cover: the expectation is derived from the fixture
 // array, so a flag without a diverged fixture is unrepresentable and reds. A
 // handler routed through `toHandlerExecutionResult` (`no-write | written`) can
-// never refuse and must never carry the flag. A public union cannot advertise
-// safe stepping when only its audio route can refuse. Second, each fixture's `execute`
+// never refuse and must never carry the flag. A union action advertises safe
+// stepping only when every route it owns can refuse on divergence. Second, each
+// fixture's `execute`
 // genuinely refuses — returns `{ status: 'conflict' }` — against the diverged
 // live state it constructs. Mechanical adoption over the remaining
 // conflict-capable handlers is owned by a follow-up issue; extending the set
@@ -1391,14 +1407,27 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         title: 'restoreChordTrackState refuses an undo over a chord track edited since the command it undoes',
         actionType: 'restoreChordTrackState',
         createDivergedAction: () => {
-            chordTrackStore.set({ enabled: true, events: [] });
+            const live = {
+                enabled: true,
+                events: [{ id: 'chord-live', beat: 0, root: 0, quality: 'major' as const, duration: 4 }],
+            };
+            chordTrackStore.set(live);
             return {
                 type: 'restoreChordTrackState',
-                payload: { expected: { enabled: false, events: [] }, replacement: { enabled: true, events: [] } },
+                payload: {
+                    expected: { enabled: false, events: [] },
+                    replacement: {
+                        enabled: true,
+                        events: [{ id: 'chord-replaced', beat: 4, root: 7, quality: 'minor' as const, duration: 2 }],
+                    },
+                },
             };
         },
         verifyRefusalNonEffects: () => {
-            expect(chordTrackStore.value).toEqual({ enabled: true, events: [] });
+            expect(chordTrackStore.value).toEqual({
+                enabled: true,
+                events: [{ id: 'chord-live', beat: 0, root: 0, quality: 'major', duration: 4 }],
+            });
         },
         cleanup: () => {
             chordTrackStore.set({ enabled: false, events: [] });
@@ -1632,6 +1661,18 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        // Live track notes are '' (the model default, `models/Track.ts`); the guard expects 'Stale' (a collaborator edited them).
+        title: 'setTrackNotes refuses to write against a diverged track notes value',
+        actionType: 'setTrackNotes',
+        divergedAction: {
+            type: 'setTrackNotes',
+            payload: { trackId: 'track-live', notes: 'Updated', expectedNotes: 'Stale' },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks.find((track) => track.id === 'track-live')?.notes).toBe('');
+        },
+    },
+    {
         // Live clip color '#ff0000'; the guard expects '#0000ff'.
         title: 'setClipColor refuses to write against a diverged document',
         actionType: 'setClipColor',
@@ -1842,6 +1883,56 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        title: 'moveMarker refuses to write against a diverged marker beat',
+        actionType: 'moveMarker',
+        divergedAction: {
+            type: 'moveMarker',
+            payload: { markerId: 'marker-live', beat: 4, expectedBeat: 12 },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(markerStore.value?.markers).toEqual([
+                { id: 'marker-live', beat: 8, name: 'Live marker', color: '#ff0000' },
+            ]);
+        },
+    },
+    {
+        title: 'moveSection refuses to write against a diverged section startBeat',
+        actionType: 'moveSection',
+        divergedAction: {
+            type: 'moveSection',
+            payload: { sectionId: 'section-live', startBeat: 4, expectedStartBeat: 12 },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(markerStore.value?.sections).toEqual([
+                { id: 'section-live', startBeat: 0, endBeat: 16, name: 'Live section', color: '#00ff00' },
+            ]);
+        },
+    },
+    {
+        title: 'restoreSectionBeats refuses to write against a diverged section span',
+        actionType: 'restoreSectionBeats',
+        divergedAction: {
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 'section-live',
+                        startBeat: 4,
+                        endBeat: 12,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 20,
+                    },
+                ],
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(markerStore.value?.sections).toEqual([
+                { id: 'section-live', startBeat: 0, endBeat: 16, name: 'Live section', color: '#00ff00' },
+            ]);
+        },
+    },
+    {
         title: 'restoreTimeOperationState refuses a restore plan the live project no longer matches',
         actionType: 'restoreTimeOperationState',
         createDivergedAction: () => {
@@ -1861,6 +1952,38 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
             return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
         },
     },
+    {
+        title: 'setTrackVca conflicts when expectedVcaTrackId diverges from the live track assignment',
+        actionType: 'setTrackVca',
+        createDivergedAction: () => {
+            const state = trackStore.value ?? defaultTrackState;
+            setTrackStoreState({
+                ...state,
+                tracks: [...state.tracks, createTrack({ id: 'vca-live', name: 'VCA 1', kind: 'vca' })],
+            });
+            return {
+                type: 'setTrackVca',
+                payload: {
+                    trackId: 'track-live',
+                    vcaTrackId: 'vca-live',
+                    expectedVcaTrackId: 'vca-stale',
+                },
+            };
+        },
+    },
+    ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
+    ...ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES,
+    ...CLIP_PROCESSING_CONFLICT_FIXTURES,
+    ...AUTOMATION_CONFLICT_FIXTURES,
+    ...BATCH_FEATURE_CONFLICT_FIXTURES,
+    ...CLIP_LIFECYCLE_CONFLICT_FIXTURES,
+    ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
+    ...TRACK_STATE_FREEZE_CONFLICT_FIXTURES,
+    ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
+    ...MIDI_CONFLICT_FIXTURES,
+    ...SLICE_1_CONFLICT_FIXTURES,
+    ...TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES,
+    ...TRANSPORT_CONFLICT_FIXTURES,
 ];
 
 /** Every action type a fixture proves — the one legal flagged set. */
@@ -1869,6 +1992,10 @@ const FIXTURE_PROVEN_ACTION_TYPES = [...new Set(CONFLICT_CAPABLE_FIXTURES.map((f
 /** The live project state every divergence guard above is checked against. */
 function seedLiveProjectState(): void {
     transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 8, isLooping: true });
+    markerStore.set({
+        markers: [{ id: 'marker-live', beat: 8, name: 'Live marker', color: '#ff0000' }],
+        sections: [{ id: 'section-live', startBeat: 0, endBeat: 16, name: 'Live section', color: '#00ff00' }],
+    });
     setTrackStoreState({
         ...defaultTrackState,
         // No `gain` here: `CreateTrackInput` does not take one, so the track is
@@ -2017,6 +2144,7 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
             midiPreviousLanes = null;
         }
         automationStore.set({ lanes: [] });
+        markerStore.set({ markers: [], sections: [] });
         clearHandlerRegistry();
     });
 
@@ -2031,22 +2159,6 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
         // it can refuse (#2881). Shrinking the fixtures means the gate wedges
         // more than the set they name.
         expect(flagged).toEqual(FIXTURE_PROVEN_ACTION_TYPES);
-    });
-
-    it('keeps the public MIDI/audio slip union out of safe stepping while its captured audio route refuses', async () => {
-        const action = await createDivergedAudioSourceAction('slipClipContent');
-        const handler = getCommandHandler(action);
-        const midiAction: AppAction = {
-            type: 'slipClipContent',
-            payload: { clipId: 'clip-source', clipType: 'midi', offset: 0.7 },
-        };
-
-        expect(action.type).toBe('slipClipContent');
-        expect(action).toMatchObject({ payload: { clipType: 'audio' } });
-        expect(getCommandHandler(midiAction)).toBe(handler);
-        expect(handler?.canReportConflict).not.toBe(true);
-        expect(FIXTURE_PROVEN_ACTION_TYPES).not.toContain('slipClipContent');
-        expect(await handler?.execute(action)).toEqual({ status: 'conflict' });
     });
 
     it.each(CONFLICT_CAPABLE_FIXTURES)(

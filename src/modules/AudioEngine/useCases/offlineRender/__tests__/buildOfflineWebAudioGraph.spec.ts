@@ -5,6 +5,7 @@ import { adjustmentLayerStore, type AdjustmentLayer, type Track } from '#/module
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { beatAtSecondsFromAnchor, projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../configureOfflinePpqEndpointProjection';
@@ -109,7 +110,6 @@ const project: OfflineRenderProjectSource = {
     takeLanes: null,
     gainEnvelopes: {},
     sidechainRoutes: [],
-    vcaGroups: [],
     grooveTemplates: null,
     chordTrack: null,
     yeastProcessorsByDevice: {},
@@ -158,6 +158,7 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             resolveTempoAtBeat,
             beatAtSecondsFromAnchor,
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,
@@ -432,4 +433,118 @@ describe('buildOfflineWebAudioGraph adjustment layer independence', () => {
             backend.dispose();
         }
     });
+});
+
+describe('buildOfflineWebAudioGraph master solo-safe', () => {
+    beforeEach(() => {
+        configureOfflinePpqEndpointProjection({
+            project: projectPpqEndpoints,
+            resolveTempoAtBeat,
+            beatAtSecondsFromAnchor,
+        });
+        registeredParameterChase.fill(() => []);
+        configureOfflineMidiEventProjection({
+            createProjector: () => (input) => input.events,
+            selectProbability: () => true,
+            createChordPitchProjector: () => (input) => input.pitch,
+            evaluateAutomationValue: () => 0,
+        });
+        configureOfflineYeastMidiProcessing({ createProcessor: () => () => [] });
+    });
+
+    it.each([
+        {
+            name: 'a VCA track is soloed',
+            vcaSoloed: true,
+            unassignedSoloed: false,
+            expectedMember: 1,
+            expectedUnassigned: 0,
+        },
+        {
+            name: 'a regular audio track is soloed',
+            vcaSoloed: false,
+            unassignedSoloed: true,
+            expectedMember: 0,
+            expectedUnassigned: 1,
+        },
+    ] as const)(
+        'keeps master strip preFaderTap open when $name even if master.soloSafe is false',
+        async ({ vcaSoloed, unassignedSoloed, expectedMember, expectedUnassigned }) => {
+            const masterTrack: Track = {
+                ...track,
+                id: 'master',
+                name: 'Master',
+                kind: 'master',
+                outputId: 'hw_out',
+                soloSafe: false,
+            };
+            const vcaTrack: Track = {
+                ...track,
+                id: 'vca-1',
+                name: 'Drums VCA',
+                kind: 'vca',
+                soloed: vcaSoloed,
+                soloSafe: false,
+            };
+            const memberTrack: Track = {
+                ...track,
+                id: 'member',
+                name: 'Kick',
+                kind: 'audio',
+                vcaGroupId: 'vca-1',
+                soloed: false,
+                soloSafe: false,
+            };
+            const unassignedTrack: Track = {
+                ...track,
+                id: 'unassigned',
+                name: 'Bass',
+                kind: 'audio',
+                soloed: unassignedSoloed,
+                soloSafe: false,
+            };
+
+            const input = captureOfflineRenderInput(
+                { durationBeats: 4 },
+                {
+                    project: {
+                        ...project,
+                        tracks: {
+                            tracks: [masterTrack, vcaTrack, memberTrack, unassignedTrack],
+                            selectedTrackId: null,
+                        },
+                    },
+                }
+            );
+            const plan = resolveOfflineMixPlan(input);
+            expect(plan.allRenderableTracks.map((renderTrack) => renderTrack.id)).toEqual([
+                'master',
+                'member',
+                'unassigned',
+            ]);
+
+            const ctx = context();
+            const offlineCtx = ctx as unknown as OfflineAudioContext;
+            const masterNode = node() as unknown as AudioNode;
+            const backend = createWebAudioOfflineBackend({ context: offlineCtx, masterNode });
+            try {
+                const graph = await buildOfflineWebAudioGraph({
+                    input,
+                    plan,
+                    offlineCtx,
+                    backend,
+                    masterNode,
+                });
+                const masterStrip = graph.trackStripsById.get('master')!;
+                const memberStrip = graph.trackStripsById.get('member')!;
+                const unassignedStrip = graph.trackStripsById.get('unassigned')!;
+
+                expect(masterStrip.preFaderTap.gain.value).toBe(1);
+                expect(memberStrip.preFaderTap.gain.value).toBe(expectedMember);
+                expect(unassignedStrip.preFaderTap.gain.value).toBe(expectedUnassigned);
+            } finally {
+                backend.dispose();
+            }
+        }
+    );
 });

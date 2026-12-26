@@ -49,7 +49,6 @@ function sourceWith(rows: { take: Take; layer: Layer; modulator: Modulator }): S
         midi: null,
         automationLanes: [],
         sidechainRoutes: [],
-        vcaGroups: [],
         takeLanes: {
             lanes: [
                 {

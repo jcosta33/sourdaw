@@ -1,13 +1,12 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { type MicPositionType } from '../models/LevainPatch';
+import { configuredLevainZoneTableBuilder } from '../ports/configureLevainZoneTableBuilder';
 import { WEB_LOD } from '../repositories/sampleLoader/helpers';
 import { loadInstrumentFromManifest } from '../repositories/sampleLoader/loadInstrumentFromManifest';
 import { resolveSampleBasePath } from '../repositories/sampleLoader/resolveSampleBasePath';
 import { isSharedBankOwnerEndedError } from '../repositories/sampleLoader/sharedBankOwnerEnded';
 import { setSampleLoadError, setSampleLoadProgress } from '../stores/levainStore';
-
-import { configuredLevainZoneTableBuilder } from './configureLevainZoneTableBuilder';
 
 /**
  * A device that followed another device's upload of the same bank is failed by

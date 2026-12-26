@@ -1285,6 +1285,25 @@ describe('project license', () => {
         ).not.toThrow();
     });
 
+    it('accepts the installed OFL-1.1 text and rejects naming or foreign text declared as OFL-1.1', () => {
+        const ofl = readFileSync(join(process.cwd(), 'node_modules/@fontsource-variable/inter/LICENSE'), 'utf8');
+        const mit = readFileSync(join(process.cwd(), 'public/legal/MI-PLAITS-DSP-RS-MIT.txt'), 'utf8');
+        const legal = (contents: string) => [{ label: 'LICENSE', sha256: 'a'.repeat(64), contents }];
+        const packageId = 'npm:@fontsource-variable/inter@5.3.2';
+
+        expect(() => assertLicenseExpressionEvidence(packageId, 'OFL-1.1', legal(ofl))).not.toThrow();
+        expect(() =>
+            assertLicenseExpressionEvidence(
+                packageId,
+                'OFL-1.1',
+                legal('This Font Software is licensed under the SIL Open Font License, Version 1.1.')
+            )
+        ).toThrow('does not substantiate');
+        expect(() => assertLicenseExpressionEvidence(packageId, 'OFL-1.1', legal(mit))).toThrow(
+            'does not substantiate'
+        );
+    });
+
     it('rejects false-positive words and metadata-only evidence', () => {
         const legal = (contents: string) => [{ label: 'package.json', sha256: 'a'.repeat(64), contents }];
         expect(() =>

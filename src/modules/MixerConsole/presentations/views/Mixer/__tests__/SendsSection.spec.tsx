@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent, type RenderResult } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { levelToSendPosition, sendPositionToLevel } from '#/utils/audioLevelLaw';
 
@@ -109,6 +110,17 @@ describe('SendsSection', () => {
         expect(screen.getByRole('slider', { name: 'Send to Reverb' })).toHaveAttribute('aria-valuenow', '90');
         // No matching send entry for bus-2 -> defaults to 0.
         expect(screen.getByRole('slider', { name: 'Send to Delay' })).toHaveAttribute('aria-valuenow', '0');
+    });
+
+    it.each([true, false])('draws PRE and POST as a lit latch (pre-fader: %s)', (preFader) => {
+        mocks.tracks = [makeBus({ id: 'bus-1', name: 'Reverb' })];
+        const track: Track = { ...baseTrack, sends: [{ busId: 'bus-1', level: 0.5, preFader }] };
+
+        render(<SendsSection track={track} />);
+        const key = screen.getByRole('button', { name: /^Toggle send to Reverb/ });
+
+        expect(key).toHaveTextContent(preFader ? 'PRE' : 'POST');
+        expect(latchKeyPaint(key)).toEqual(expectedLatchKey({ light: 'lit', on: preFader }));
     });
 
     it('previews a typed slider edit on the engine and commits exactly one setSend guarded by the starting send', async () => {

@@ -1424,6 +1424,43 @@ describe('undoing a Yeast edit while another Yeast device is active', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
     });
 
+    it('rolls back an earlier edit on device B and names step 2 when a 2-step Yeast macro targets deleted device A', async () => {
+        await seedRackBThenActivateA();
+        await addArpeggiator();
+        flushAutomergeStorageWrites();
+
+        const macroId = 'yeast-atomic-rollback';
+        macroStore.set({
+            macros: [
+                {
+                    id: macroId,
+                    name: 'Edit B then deleted A',
+                    actions: [setParamOnB('rate_denom', EDITED_RATE), setParamOn(DEVICE_A, 'rate_denom', EDITED_RATE)],
+                    createdAt: 0,
+                },
+            ],
+            recording: false,
+            currentRecording: [],
+        });
+
+        deleteYeastDeviceOnTrack(TRACK_A);
+        const pastIdsBefore = (undoHistoryStore.value?.past ?? []).map((entry) => entry.id);
+        const rackBBefore = structuredClone(readYeastRack(DEVICE_B));
+        const slotBefore = yeastSlotSnapshot();
+        vi.mocked(notifyUser).mockClear();
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId } });
+        flushAutomergeStorageWrites();
+
+        expect(yeastSlotSnapshot()).toEqual(slotBefore);
+        expect(readYeastRack(DEVICE_B)).toEqual(rackBBefore);
+        expect((undoHistoryStore.value?.past ?? []).map((entry) => entry.id)).toEqual(pastIdsBefore);
+        expect(notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('Step 2 of 2 (Set Yeast parameter)'),
+            'warning'
+        );
+    });
+
     it('refuses a legacy inverse naming no device while rack B is the active device', async () => {
         await seedRackBThenActivateA();
         await executeAppAction(setParamOnB('rate_denom', EDITED_RATE));

@@ -1,3 +1,4 @@
+import { DEFAULT_CHORD_DURATION_BEATS } from '#/utils/chordVocabulary';
 import { createHandler } from '#/utils/createHandler';
 
 import { type ChordType, CHORD_TYPES } from '../../models/ChordTypes';
@@ -36,7 +37,7 @@ export const handleAddChordEvent = createHandler<'addChordEvent'>({
             alpha.payload.beat,
             alpha.payload.root,
             quality,
-            alpha.payload.duration ?? 4,
+            alpha.payload.duration ?? DEFAULT_CHORD_DURATION_BEATS,
             ensureEventId(alpha)
         );
     },

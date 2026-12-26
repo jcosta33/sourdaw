@@ -216,6 +216,13 @@ const FAUST_EFFECT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             // device collapsed to near-mono at its widest setting.
             fp('width', 'faust-stereo-widener', 'Width', 0, 200, 100, 1, '%'),
             fp('mono_bass', 'faust-stereo-widener', 'Mono Bass', 0, 500, 0, 1, 'Hz'),
+            // A new device starts on (24 dB/oct Linkwitz-Riley); a stored device without the
+            // value reads as off, the first-order filter (`StoredDeviceParameterMigration`, ADR 0068).
+            {
+                ...fp('mono_bass_steep', 'faust-stereo-widener', 'Steep Mono Bass', 0, 1, 1, 1),
+                type: 'bool',
+                automatable: false,
+            },
         ],
     },
     {

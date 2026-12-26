@@ -107,7 +107,12 @@ vi.mock(
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getTrackStrip: mocks.getTrackStrip,
+    hostsPadOutputs: vi.fn(() => false),
     rearmCommittedTrackInputMonitoring: mocks.rearmCommittedTrackInputMonitoring,
+    setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 
 vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
@@ -115,11 +120,13 @@ vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
+    isExactAutomationLaneSnapshots: vi.fn(),
     restoreAutomationLanes: mocks.restoreAutomationLanes,
     restoreTrackModulationReferences: mocks.restoreTrackModulationReferences,
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    decodeMidiClipDataSnapshots: vi.fn(),
     replaceFrozenMidiTakeRow: vi.fn(),
     restoreMidiClipData: mocks.restoreMidiClipData,
 }));
@@ -263,8 +270,16 @@ describe('handleRestoreTrack', () => {
             midiCcByClipId: { 'clip-a': [], 'clip-c': [] },
             midiPitchBendByClipId: { 'clip-b': [], 'clip-d': [] },
             takeLaneSnapshots: [takeLane('take-restored', 'track-1')],
+            listOrder: {
+                trackIds: ['track-1'],
+                automationLaneIds: ['lane-restored', 'lane-survivor'],
+                takeLaneIds: ['take-restored', 'take-survivor'],
+                sidechainRouteIds: ['route-survivor'],
+                modulatorIds: ['modulator-survivor'],
+            },
         });
         mocks.getTrackStoreState.mockReturnValue(trackState);
+        mocks.takeLaneStoreState.value = { lanes: [takeLane('take-survivor', 'track-2')] };
 
         const result = await handleRestoreTrack.execute(action);
 
@@ -272,7 +287,10 @@ describe('handleRestoreTrack', () => {
             ...trackState,
             tracks: [action.payload.trackSnapshot],
         });
-        expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(action.payload.automationLaneSnapshots);
+        expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(action.payload.automationLaneSnapshots, [
+            'lane-restored',
+            'lane-survivor',
+        ]);
         expect(mocks.restoreMidiClipData).toHaveBeenNthCalledWith(1, {
             clipId: 'clip-a',
             notesSnapshot: action.payload.midiNotesByClipId['clip-a'],
@@ -300,13 +318,17 @@ describe('handleRestoreTrack', () => {
         // Each captured lane goes through the shared insert, which owns the
         // one-lane-per-track merge — never a blind append (#4527).
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(1);
-        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0);
+        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0, {
+            preserveCliplessTakes: true,
+        });
         expect(mocks.restoreTrackModulationReferences).toHaveBeenCalledWith({
             ownedModulators: action.payload.ownedModulatorSnapshots,
             incomingMappings: action.payload.incomingModulationMappingSnapshots,
+            capturedModulatorOrder: ['modulator-survivor'],
         });
         expect(mocks.restoreSidechainRoutes).toHaveBeenCalledWith(action.payload.sidechainRouteSnapshots, {
             deferRuntimeEffect: true,
+            capturedRouteOrder: ['route-survivor'],
         });
         expect(mocks.projectTrackToLiveStrip).not.toHaveBeenCalled();
         expect(mocks.finalizeSidechainRestore).not.toHaveBeenCalled();
@@ -615,6 +637,249 @@ describe('handleRestoreTrack', () => {
         });
     });
 
+    it('validates routingPatches in preflight against a track restored earlier in the batch without batchRestoreTracks', () => {
+        const trackA = TrackDummy.create({ id: 'track-a', outputId: 'master' });
+        const trackB = TrackDummy.create({ id: 'track-b', outputId: 'master' });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restoreA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: trackA,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        const restoreB = createRestoreTrackAction({
+            trackId: trackB.id,
+            trackSnapshot: trackB,
+            trackName: trackB.name,
+            trackIndex: 1,
+            routingPatches: [
+                {
+                    trackId: trackA.id,
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: { outputId: trackB.id, sends: [] },
+                },
+            ],
+        });
+
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(true);
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreB], actionIndex: 0 })).toBe(false);
+
+        const mismatchedTrack = { ...trackA, outputId: 'hw_out' };
+        const mismatchedA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: mismatchedTrack,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [mismatchedA, restoreB], actionIndex: 1 })).toBe(
+            false
+        );
+    });
+
+    it('matches routingPatches expected sends by busId regardless of send array order and refuses value mismatches', () => {
+        const survivor = TrackDummy.create({
+            id: 'survivor',
+            outputId: 'hw_out',
+            sends: [
+                { busId: 'bus-2', level: 0.6, preFader: true },
+                { busId: 'bus-1', level: 0.4, preFader: false },
+            ],
+        });
+        const replacementSends = [
+            { busId: 'bus-1', level: 0.4, preFader: false },
+            { busId: 'track-1', level: 0.5, preFader: false },
+            { busId: 'bus-2', level: 0.6, preFader: true },
+        ];
+        const reorderedMatchAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.4, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [survivor],
+            selectedTrackId: survivor.id,
+            ghostClips: [],
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(reorderedMatchAction, {
+                actions: [reorderedMatchAction],
+                actionIndex: 0,
+            })
+        ).toBe(true);
+
+        const wrongLevelAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.9, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(
+            handleRestoreTrack.validate?.(wrongLevelAction, {
+                actions: [wrongLevelAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+
+        const wrongPreFaderAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-1', level: 0.4, preFader: true },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(
+            handleRestoreTrack.validate?.(wrongPreFaderAction, {
+                actions: [wrongPreFaderAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+
+        const wrongBusAction = createRestoreTrackAction({
+            routingPatches: [
+                {
+                    trackId: 'survivor',
+                    expected: {
+                        outputId: 'hw_out',
+                        sends: [
+                            { busId: 'bus-3', level: 0.4, preFader: false },
+                            { busId: 'bus-2', level: 0.6, preFader: true },
+                        ],
+                    },
+                    replacement: { outputId: 'hw_out', sends: replacementSends },
+                },
+            ],
+        });
+        expect(
+            handleRestoreTrack.validate?.(wrongBusAction, {
+                actions: [wrongBusAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+    });
+
+    it('refuses in preflight when an earlier restoreTrack in the same batch holds a colliding clip id', () => {
+        const trackA = TrackDummy.create({ id: 'track-a', clips: [clipOf('track-a', 'shared-clip')] });
+        const trackB = TrackDummy.create({ id: 'track-b', clips: [clipOf('track-b', 'shared-clip')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restoreA = createRestoreTrackAction({
+            trackId: trackA.id,
+            trackSnapshot: trackA,
+            trackName: trackA.name,
+            trackIndex: 0,
+        });
+        const restoreB = createRestoreTrackAction({
+            trackId: trackB.id,
+            trackSnapshot: trackB,
+            trackName: trackB.name,
+            trackIndex: 1,
+        });
+
+        expect(handleRestoreTrack.validate?.(restoreB, { actions: [restoreA, restoreB], actionIndex: 1 })).toBe(false);
+    });
+
+    it('admits removeTrack then restoreTrack for the same trackId in preflight', () => {
+        const liveTrack = TrackDummy.create({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [liveTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const removeAction = { type: 'removeTrack' as const, payload: { trackId: 'track-1' } };
+        const restoreAction = createRestoreTrackAction({
+            trackId: liveTrack.id,
+            trackSnapshot: liveTrack,
+            trackName: liveTrack.name,
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(restoreAction, {
+                actions: [removeAction, restoreAction],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+    });
+
+    it('admits removeClip then restoreTrack reusing that clipId in preflight', () => {
+        const liveTrack = TrackDummy.create({ id: 'track-1', clips: [clipOf('track-1', 'clip-1')] });
+        const restoredTrack = TrackDummy.create({ id: 'track-2', clips: [clipOf('track-2', 'clip-1')] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [liveTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const removeClipAction = { type: 'removeClip' as const, payload: { clipId: 'clip-1', ripple: false } };
+        const restoreAction = createRestoreTrackAction({
+            trackId: restoredTrack.id,
+            trackSnapshot: restoredTrack,
+            trackName: restoredTrack.name,
+            trackIndex: 1,
+        });
+
+        expect(
+            handleRestoreTrack.validate?.(restoreAction, {
+                actions: [removeClipAction, restoreAction],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+    });
+
+    it('refuses two restoreTrack actions for the same empty trackId in one batch', () => {
+        const emptyTrack = TrackDummy.create({ id: 'track-1', clips: [] });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        const restore1 = createRestoreTrackAction({
+            trackId: emptyTrack.id,
+            trackSnapshot: emptyTrack,
+            trackName: emptyTrack.name,
+        });
+        const restore2 = createRestoreTrackAction({
+            trackId: emptyTrack.id,
+            trackSnapshot: emptyTrack,
+            trackName: emptyTrack.name,
+        });
+
+        expect(handleRestoreTrack.validate?.(restore2, { actions: [restore1, restore2], actionIndex: 1 })).toBe(false);
+    });
+
     it('attempts sidechain wiring when live strip projection fails', async () => {
         const failure = new Error('projection failed');
         mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null, ghostClips: [] });
@@ -728,7 +993,9 @@ describe('handleRestoreTrack', () => {
         // The handler delegates every snapshot; the absent-store guard lives in
         // `insertTakeLane`, so no write reaches the store.
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(1);
-        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0);
+        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0, {
+            preserveCliplessTakes: true,
+        });
         expect(mocks.setTakeLaneStore).not.toHaveBeenCalled();
     });
 
@@ -748,8 +1015,12 @@ describe('handleRestoreTrack', () => {
             throw new Error('expected a written result');
         }
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(2);
-        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(1, takeLane('lane-a', 'track-1'), 0);
-        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(2, takeLane('lane-b', 'track-1'), 1);
+        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(1, takeLane('lane-a', 'track-1'), 0, {
+            preserveCliplessTakes: true,
+        });
+        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(2, takeLane('lane-b', 'track-1'), 1, {
+            preserveCliplessTakes: true,
+        });
     });
 
     describe('a captured track row', () => {
@@ -1022,7 +1293,10 @@ describe('handleRestoreTrack', () => {
                 'clip-zero',
             ]);
             expect(mocks.writeClipSatelliteEntry).toHaveBeenCalledTimes(3);
-            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(payload.automationLaneSnapshots);
+            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(payload.automationLaneSnapshots, [
+                'lane-own',
+                'lane-survivor',
+            ]);
         });
 
         function modulator(
@@ -1076,7 +1350,15 @@ describe('handleRestoreTrack', () => {
                 const payload = captureModulation();
                 expect(payload.ownedModulatorSnapshots).toStrictEqual([owned]);
                 expect(payload.incomingModulationMappingSnapshots).toStrictEqual([
-                    { modulatorId: 'mod-survivor', mapping: survivorModulator.mappings[0] },
+                    {
+                        modulatorId: 'mod-survivor',
+                        mapping: survivorModulator.mappings[0],
+                        targetOrder: [removedTrackId, survivor.id].map((targetTrackId) => ({
+                            targetTrackId,
+                            targetDeviceId: 'device-1',
+                            targetParamId: 'param-1',
+                        })),
+                    },
                 ]);
                 const action: RestoreTrackAction = { type: 'restoreTrack', payload };
 
@@ -1085,6 +1367,7 @@ describe('handleRestoreTrack', () => {
                 expect(mocks.restoreTrackModulationReferences).toHaveBeenCalledWith({
                     ownedModulators: payload.ownedModulatorSnapshots,
                     incomingMappings: payload.incomingModulationMappingSnapshots,
+                    capturedModulatorOrder: ['mod-owned', 'mod-survivor'],
                 });
             });
 
@@ -1148,7 +1431,12 @@ describe('handleRestoreTrack', () => {
                 ...ownClipLanes,
             ]);
             expectRestored({ type: 'restoreTrack', payload }, row);
-            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(payload.automationLaneSnapshots);
+            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(payload.automationLaneSnapshots, [
+                'lane-own',
+                'lane-survivor',
+                'lane-clip-zero',
+                'lane-alt-only',
+            ]);
         });
 
         // Deleting an alternative drops its clips and leaves their clip lanes
@@ -1165,7 +1453,7 @@ describe('handleRestoreTrack', () => {
             expect(handleRestoreTrack.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
             const result = await handleRestoreTrack.execute(action);
             expect(result).toMatchObject({ status: 'written' });
-            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith([orphanedLane]);
+            expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith([orphanedLane], ['lane-dropped']);
         });
 
         function withoutClipKeyedMembers(payload: RestoreTrackPayload): RestoreTrackPayload {

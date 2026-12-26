@@ -30,6 +30,11 @@ outcomes and exceptions. See [ADR 0026](.agents/decisions/0026-ownership-by-exce
   contradictory contracts. Check existing ownership first. Keep the assignment focused.
   Within scope, give sizeable fixes their own lanes and batch small unrelated fixes in a hygiene lane.
   For work left behind, file or update an actionable issue with evidence and a next step.
+- If you encounter a problem or an area needing attention, handle it without filing an issue when
+  it is within your assignment, or when it is close to that work and a quick win. If it is outside
+  your scope and not a quick win, file an actionable issue. Do not file an issue for work you are
+  about to take on anyway. Issues are a backlog drawn from later, not a list of current work: create
+  them for posterity. When the owner explicitly asks for issue-led work, follow that request.
 
 ### Decisions
 
@@ -98,8 +103,9 @@ after a stop. Other lanes may validate concurrently only when admitted.
 ## Checks
 
 Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. PR CI owns broad suites, lint, all TypeScript checks, builds, boundaries, barrel mocks
-and release inventory. Inspect those results, including boundaries on cross-module changes.
+code. Nightly owns the complete unit suite and coverage; PR CI owns lint, all TypeScript checks,
+builds, boundaries, barrel mocks and release inventory. Inspect those results, including
+boundaries on cross-module changes.
 Follow the [local checks](docs/06-testing.md#9-running-tests) and
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
@@ -126,8 +132,9 @@ Every changed head requires fresh CI and review.
 
 After ten `REQUEST_CHANGES` rounds, explain why and ask whether to continue or consolidate
 and supersede after replacement merges. The warning is advisory. Repair and confirmation
-remain available. For defects reaching `main`, identify what verification missed and add
-the regression lesson to each relevant domain guide.
+remain available. For defects reaching `main`, identify what verification missed and prevent recurrence with an
+executable test, boundary check or lint rule; update a skill only when a general rule is
+missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
 
@@ -155,6 +162,10 @@ Keep private scratch work outside checkouts in the [artifact workspace](docs/age
 Use [GitHub issues](.agents/skills/delivery-orchestration/references/lane-publication.md#issue-filing-and-reconciliation)
 for future work. Limit manual corrections to the [allowed operations](.agents/skills/delivery-orchestration/references/trust-boundary.md#identities-and-permissions).
 The tracker is public. Record durable decisions in `.agents/decisions/` and its ledger.
+
+The native issue status is the workflow state: Todo is validated and claimable, In progress is
+claimed, In review is GitHub-advanced, and Backlog is not ready. The `status:*` labels are retired.
+Tracker-facing vocabulary is "epic", not "campaign".
 
 ### Docs
 

@@ -50,4 +50,24 @@ describe('getPrintedLatencyShift', () => {
     it('leaves out what the print does not carry', () => {
         expect(getPrintedLatencyShift('inline', SESSION, ['knead'])).toBeCloseTo(0.21, 10);
     });
+
+    it('includes the output route delay when a track sends to a deeper bus than its output', () => {
+        const asymmetricSendSession: LatencyCompensationInput = {
+            tracks: [
+                makeTrack('left', 'hw_out'),
+                {
+                    ...makeTrack('right', 'hw_out'),
+                    sends: [{ busId: 'fx-bus', level: 1, preFader: false }],
+                },
+                makeTrack('fx-bus', 'hw_out', ['bus-comp']),
+            ],
+            routes: [],
+            deviceLatencyMs: new Map([['bus-comp', 6]]),
+        };
+
+        // `right` sends through the 6 ms bus, so its direct output waits 6 ms
+        // to stay aligned with its own send return and with `left`.
+        expect(getPrintedLatencyShift('right', asymmetricSendSession)).toBeCloseTo(0.006, 10);
+        expect(getPrintedLatencyShift('left', asymmetricSendSession)).toBeCloseTo(0.006, 10);
+    });
 });

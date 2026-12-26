@@ -36,7 +36,10 @@
 //! A VST3 `restartComponent` asking for a bus change or a reload is routed
 //! here too: the plugin raises it on the UI thread, which may allocate, and
 //! the restart it asks for is carried back to the UI thread from here, because
-//! every lifecycle call in it is one the format makes there.
+//! every lifecycle call in it is one the format makes there. A change of
+//! parameter titles or MIDI controller assignments takes the same route with
+//! no lifecycle call, because reading the controller again belongs to that
+//! thread too.
 //!
 //! This watcher serves engine-owned instances only, which is where the wake is
 //! installed. An instance the native engine never took records a state change

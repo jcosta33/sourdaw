@@ -36,7 +36,7 @@ export const AgentRunControlsSection = ({
                 <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     aria-label="Cancel agent run"
                     disabled={!controls.allowedActions.cancel}
                     className="motion-reduce:transition-none"

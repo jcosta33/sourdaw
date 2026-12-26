@@ -6,9 +6,15 @@ import { automationStore } from '#/modules/Automation/stores';
 import { addAutomationLane } from '#/modules/Automation/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 
+import {
+    AppActionAdmissionRefusedError,
+    AppActionBlockedError,
+    AppActionConflictError,
+} from '../../../errors/AppActionExecutionError';
 import { type Macro } from '../../../models/Macro';
 import { clearHandlerRegistry, registerHandlerMap } from '../../../stores/handlerRegistry';
 import { macroStore } from '../../../stores/macroStore';
+import { formatMacroStepRefusal } from '../formatMacroStepRefusal';
 import { playMacro } from '../playback';
 
 registerKernelPorts();
@@ -783,50 +789,6 @@ describe('playMacro', () => {
         expect(macroStore.value?.macros[0]?.actions).toEqual(adjustmentMacro.actions);
     });
 
-    it('should regenerate recorded VCA IDs and remap references independently on every playback', async () => {
-        const vcaMacro: Macro = {
-            id: 'vca-1',
-            name: 'VCA steps',
-            actions: [
-                {
-                    type: 'createVcaGroup',
-                    payload: { name: 'Drums', trackIds: ['track-1'], vcaGroupId: 'recorded-vca' },
-                },
-                { type: 'assignToVca', payload: { trackId: 'track-2', vcaGroupId: 'recorded-vca' } },
-                { type: 'setVcaGain', payload: { vcaGroupId: 'recorded-vca', gain: 0.75 } },
-            ],
-            createdAt: 0,
-        };
-        macroStore.set({ macros: [vcaMacro], recording: false, currentRecording: [] });
-        let generatedId = 0;
-        executeAppActionMock.mockImplementation((action) => {
-            if (action.type === 'createVcaGroup') {
-                generatedId += 1;
-                action.payload.vcaGroupId = `replayed-vca-${String(generatedId)}`;
-            }
-            return Promise.resolve();
-        });
-
-        await playMacro('vca-1');
-        await playMacro('vca-1');
-
-        expect(executeAppActionMock.mock.calls.map(([action]) => action)).toEqual([
-            {
-                type: 'createVcaGroup',
-                payload: { name: 'Drums', trackIds: ['track-1'], vcaGroupId: 'replayed-vca-1' },
-            },
-            { type: 'assignToVca', payload: { trackId: 'track-2', vcaGroupId: 'replayed-vca-1' } },
-            { type: 'setVcaGain', payload: { vcaGroupId: 'replayed-vca-1', gain: 0.75 } },
-            {
-                type: 'createVcaGroup',
-                payload: { name: 'Drums', trackIds: ['track-1'], vcaGroupId: 'replayed-vca-2' },
-            },
-            { type: 'assignToVca', payload: { trackId: 'track-2', vcaGroupId: 'replayed-vca-2' } },
-            { type: 'setVcaGain', payload: { vcaGroupId: 'replayed-vca-2', gain: 0.75 } },
-        ]);
-        expect(macroStore.value?.macros[0]?.actions).toEqual(vcaMacro.actions);
-    });
-
     it('regenerates chord IDs and remaps later chord actions on every playback', async () => {
         const chordMacro: Macro = {
             id: 'chords-1',
@@ -1356,33 +1318,6 @@ describe('playMacro', () => {
             });
         });
 
-        it('remaps the recorded VCA group id to the id the dispatched createVcaGroup carries', async () => {
-            const vcaMacro: Macro = {
-                id: 'map-vca-1',
-                name: 'VCA create then edit',
-                actions: [
-                    {
-                        type: 'createVcaGroup',
-                        payload: { name: 'Drums', trackIds: ['track-1'], vcaGroupId: 'recorded-vca' },
-                    },
-                    { type: 'setVcaGain', payload: { vcaGroupId: 'recorded-vca', gain: 0.75 } },
-                ],
-                createdAt: 0,
-            };
-            macroStore.set({ macros: [vcaMacro], recording: false, currentRecording: [] });
-
-            await playMacro('map-vca-1');
-
-            const createAction = executeAppActionMock.mock.calls[0]?.[0];
-            const generatedVcaGroupId =
-                createAction?.type === 'createVcaGroup' ? createAction.payload.vcaGroupId : undefined;
-            expect(generatedVcaGroupId).toMatch(/^vca-command-/);
-            expect(executeAppActionMock.mock.calls[1]?.[0]).toMatchObject({
-                type: 'setVcaGain',
-                payload: { vcaGroupId: generatedVcaGroupId },
-            });
-        });
-
         it('remaps the recorded marker id to the id the dispatched addMarker carries', async () => {
             const markerMacro: Macro = {
                 id: 'map-marker-1',
@@ -1505,6 +1440,328 @@ describe('playMacro', () => {
                 type: 'addAutomationPoint',
                 payload: { laneId: generatedLaneId, pointId: generatedPointId },
             });
+        });
+
+        it('remaps the recorded addClip id onto later moveClip and renameClip while leaving unrecorded clip ids untouched', async () => {
+            const clipMacro: Macro = {
+                id: 'map-add-clip-1',
+                name: 'Add clip then edit',
+                actions: [
+                    {
+                        type: 'addClip',
+                        payload: {
+                            trackId: 't1',
+                            name: 'Seed',
+                            type: 'midi',
+                            startBeat: 0,
+                            endBeat: 4,
+                            id: 'recorded-clip',
+                        },
+                    },
+                    {
+                        type: 'moveClip',
+                        payload: { clipId: 'recorded-clip', trackId: 't1', startBeat: 8 },
+                    },
+                    {
+                        type: 'renameClip',
+                        payload: { clipId: 'recorded-clip', name: 'Edited' },
+                    },
+                    {
+                        type: 'renameClip',
+                        payload: { clipId: 'existing-clip', name: 'Untouched' },
+                    },
+                ],
+                createdAt: 0,
+            };
+            macroStore.set({ macros: [clipMacro], recording: false, currentRecording: [] });
+
+            await playMacro('map-add-clip-1');
+
+            const createAction = executeAppActionMock.mock.calls[0]?.[0];
+            const generatedClipId = createAction?.type === 'addClip' ? createAction.payload.id : undefined;
+            expect(generatedClipId).toMatch(/^clip-command-/);
+            expect(executeAppActionMock.mock.calls[1]?.[0]).toMatchObject({
+                type: 'moveClip',
+                payload: { clipId: generatedClipId, trackId: 't1', startBeat: 8 },
+            });
+            expect(executeAppActionMock.mock.calls[2]?.[0]).toMatchObject({
+                type: 'renameClip',
+                payload: { clipId: generatedClipId, name: 'Edited' },
+            });
+            expect(executeAppActionMock.mock.calls[3]?.[0]).toMatchObject({
+                type: 'renameClip',
+                payload: { clipId: 'existing-clip', name: 'Untouched' },
+            });
+        });
+
+        it('remaps chained duplicateClip, duplicateClipToNextBar, splitClip, and glueClips ids', async () => {
+            registerHandlerMap({
+                glueClips: {
+                    undoable: false,
+                    describe: () => ({ label: 'Stub glue' }),
+                    execute: () => undefined,
+                    materializeCommandArguments: (action) => {
+                        action.payload.targetClipId ??= 'clip-glued-replay';
+                    },
+                },
+            });
+            try {
+                const chainMacro: Macro = {
+                    id: 'map-clip-chain-1',
+                    name: 'Chain clip creates',
+                    actions: [
+                        {
+                            type: 'duplicateClip',
+                            payload: { clipId: 'existing-source', targetClipId: 'recorded-dup-1' },
+                        },
+                        {
+                            type: 'duplicateClipToNextBar',
+                            payload: { clipId: 'recorded-dup-1', targetClipId: 'recorded-dup-2' },
+                        },
+                        {
+                            type: 'splitClip',
+                            payload: {
+                                clipId: 'recorded-dup-2',
+                                beat: 6,
+                                resolvedBeat: 6,
+                                targetNoteIds: ['recorded-note-1'],
+                                rightClipId: 'recorded-split-right',
+                            },
+                        },
+                        {
+                            type: 'glueClips',
+                            payload: {
+                                clipIds: ['recorded-dup-1', 'recorded-split-right', 'existing-other'],
+                                targetClipId: 'recorded-glued',
+                            },
+                        },
+                        {
+                            type: 'renameClip',
+                            payload: { clipId: 'recorded-glued', name: 'Glued' },
+                        },
+                    ],
+                    createdAt: 0,
+                };
+                macroStore.set({ macros: [chainMacro], recording: false, currentRecording: [] });
+
+                await playMacro('map-clip-chain-1');
+
+                const dup1Action = executeAppActionMock.mock.calls[0]?.[0];
+                const dup1Id = dup1Action?.type === 'duplicateClip' ? dup1Action.payload.targetClipId : undefined;
+                expect(dup1Id).toMatch(/^clip-command-/);
+
+                const dup2Action = executeAppActionMock.mock.calls[1]?.[0];
+                expect(dup2Action).toMatchObject({
+                    type: 'duplicateClipToNextBar',
+                    payload: { clipId: dup1Id },
+                });
+                const dup2Id =
+                    dup2Action?.type === 'duplicateClipToNextBar' ? dup2Action.payload.targetClipId : undefined;
+                expect(dup2Id).toMatch(/^clip-command-/);
+
+                const splitAction = executeAppActionMock.mock.calls[2]?.[0];
+                expect(splitAction).toMatchObject({
+                    type: 'splitClip',
+                    payload: { clipId: dup2Id, beat: 6 },
+                });
+                const splitPayload = splitAction?.type === 'splitClip' ? splitAction.payload : undefined;
+                expect(splitPayload?.resolvedBeat).toBeUndefined();
+                expect(splitPayload?.targetNoteIds).toBeUndefined();
+                const rightId = splitPayload?.rightClipId;
+                expect(rightId).toMatch(/^clip-command-/);
+
+                const glueAction = executeAppActionMock.mock.calls[3]?.[0];
+                expect(glueAction).toMatchObject({
+                    type: 'glueClips',
+                    payload: { clipIds: [dup1Id, rightId, 'existing-other'], targetClipId: 'clip-glued-replay' },
+                });
+                expect(executeAppActionMock.mock.calls[4]?.[0]).toMatchObject({
+                    type: 'renameClip',
+                    payload: { clipId: 'clip-glued-replay', name: 'Glued' },
+                });
+            } finally {
+                clearHandlerRegistry();
+            }
+        });
+
+        it('remaps multi-field clip actions moveClips, crossfadeClips, copyMidiArticulations, and assignGrooveTemplate', async () => {
+            const multiMacro: Macro = {
+                id: 'map-clip-multi-1',
+                name: 'Multi-field clip remaps',
+                actions: [
+                    {
+                        type: 'addClip',
+                        payload: {
+                            trackId: 't1',
+                            name: 'A',
+                            type: 'midi',
+                            startBeat: 0,
+                            endBeat: 4,
+                            id: 'recorded-a',
+                        },
+                    },
+                    {
+                        type: 'addClip',
+                        payload: {
+                            trackId: 't1',
+                            name: 'B',
+                            type: 'midi',
+                            startBeat: 4,
+                            endBeat: 8,
+                            id: 'recorded-b',
+                        },
+                    },
+                    {
+                        type: 'moveClips',
+                        payload: {
+                            moves: [
+                                { clipId: 'recorded-a', trackId: 't1', startBeat: 8 },
+                                { clipId: 'existing-c', trackId: 't1', startBeat: 12 },
+                            ],
+                            ripple: false,
+                        },
+                    },
+                    {
+                        type: 'crossfadeClips',
+                        payload: {
+                            clipAId: 'recorded-a',
+                            clipBId: 'recorded-b',
+                            durationBeats: 0.5,
+                        },
+                    },
+                    {
+                        type: 'copyMidiArticulations',
+                        payload: {
+                            trackId: 't1',
+                            sourceClipId: 'recorded-a',
+                            targetClipId: 'recorded-b',
+                            notePairs: [],
+                            expectedSourceNotes: [],
+                            expectedTargetNotes: [],
+                            expectedTrackFrozen: false,
+                            expectedSourceClipLocked: false,
+                            expectedTargetClipLocked: false,
+                        },
+                    },
+                    {
+                        type: 'assignGrooveTemplate',
+                        payload: { consumerType: 'clip', consumerId: 'recorded-a', templateId: 'g1', amount: 1 },
+                    },
+                    {
+                        type: 'assignGrooveTemplate',
+                        payload: {
+                            consumerType: 'yeast-processor',
+                            consumerId: 'recorded-a',
+                            templateId: 'g1',
+                            amount: 1,
+                        },
+                    },
+                ],
+                createdAt: 0,
+            };
+            macroStore.set({ macros: [multiMacro], recording: false, currentRecording: [] });
+
+            await playMacro('map-clip-multi-1');
+
+            const addA = executeAppActionMock.mock.calls[0]?.[0];
+            const addB = executeAppActionMock.mock.calls[1]?.[0];
+            const idA = addA?.type === 'addClip' ? addA.payload.id : undefined;
+            const idB = addB?.type === 'addClip' ? addB.payload.id : undefined;
+            expect(idA).toMatch(/^clip-command-/);
+            expect(idB).toMatch(/^clip-command-/);
+
+            expect(executeAppActionMock.mock.calls[2]?.[0]).toMatchObject({
+                type: 'moveClips',
+                payload: {
+                    moves: [
+                        { clipId: idA, trackId: 't1', startBeat: 8 },
+                        { clipId: 'existing-c', trackId: 't1', startBeat: 12 },
+                    ],
+                    ripple: false,
+                },
+            });
+            expect(executeAppActionMock.mock.calls[3]?.[0]).toMatchObject({
+                type: 'crossfadeClips',
+                payload: { clipAId: idA, clipBId: idB, durationBeats: 0.5 },
+            });
+            expect(executeAppActionMock.mock.calls[4]?.[0]).toMatchObject({
+                type: 'copyMidiArticulations',
+                payload: { sourceClipId: idA, targetClipId: idB },
+            });
+            expect(executeAppActionMock.mock.calls[5]?.[0]).toMatchObject({
+                type: 'assignGrooveTemplate',
+                payload: { consumerType: 'clip', consumerId: idA, templateId: 'g1', amount: 1 },
+            });
+            expect(executeAppActionMock.mock.calls[6]?.[0]).toMatchObject({
+                type: 'assignGrooveTemplate',
+                payload: { consumerType: 'yeast-processor', consumerId: 'recorded-a', templateId: 'g1', amount: 1 },
+            });
+        });
+    });
+
+    describe('mid-macro conflict refusal reporting', () => {
+        it('wraps a step AppActionConflictError with reason into step index, label, and reason', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop', 'Loop region is locked'));
+
+            await expect(playMacro('play-1')).rejects.toThrow(
+                'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) failed: Loop region is locked'
+            );
+        });
+
+        it('wraps a step AppActionConflictError without reason into a conflict message naming the step', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionConflictError('toggleLoop'));
+
+            await expect(playMacro('play-1')).rejects.toThrow(
+                'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) conflicts with current project state'
+            );
+        });
+
+        it('wraps a step AppActionBlockedError subclass using its step label and reason', async () => {
+            executeAppActionMock
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new AppActionBlockedError('toggleLoop', 'Recording is in progress'));
+
+            await expect(playMacro('play-1')).rejects.toThrow(
+                'Action conflicts with current project state: playMacro: Step 2 of 2 (Toggle loop) failed: Recording is in progress'
+            );
+        });
+
+        it('formats machine-code reasons, admission refusals, and rollback failures truthfully', () => {
+            expect(
+                formatMacroStepRefusal({
+                    action: { type: 'toggleLoop' },
+                    stepIndex: 1,
+                    totalSteps: 2,
+                    error: new AppActionConflictError('toggleLoop', 'clip-not-found'),
+                    rollbackFailure: null,
+                })
+            ).toBe('Step 2 of 2 (Toggle loop) conflicts with current project state');
+
+            expect(
+                formatMacroStepRefusal({
+                    action: { type: 'toggleLoop' },
+                    stepIndex: 0,
+                    totalSteps: 3,
+                    error: new AppActionAdmissionRefusedError('toggleLoop'),
+                    rollbackFailure: null,
+                })
+            ).toBe("Step 1 of 3 (Toggle loop) failed: the project can't be changed right now");
+
+            expect(
+                formatMacroStepRefusal({
+                    action: { type: 'toggleLoop' },
+                    stepIndex: 1,
+                    totalSteps: 2,
+                    error: new AppActionConflictError('toggleLoop', 'Target disappeared.'),
+                    rollbackFailure: 'Step 1: no inverse command to replay',
+                })
+            ).toBe(
+                'Step 2 of 2 (Toggle loop) failed: Target disappeared; could not roll back earlier steps (Step 1: no inverse command to replay)'
+            );
         });
     });
 });

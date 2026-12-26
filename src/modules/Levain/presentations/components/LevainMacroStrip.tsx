@@ -37,17 +37,17 @@ export const LevainMacroStrip = ({
                             defaultValue={0.5}
                             size={compact ? 'sm' : 'md'}
                             label={label}
-                            className="min-w-0 max-w-full [&>span]:wrap-anywhere [&>span]:whitespace-normal"
+                            className="min-w-0 max-w-full [&>span]:-my-px [&>span]:leading-[11px] [&>span]:tracking-tight [&>span]:wrap-anywhere [&>span]:whitespace-normal"
                             tone="amber"
                             disabled={spaceUnavailable}
                             title={spaceUnavailable ? 'Space requires a loaded Room microphone position.' : undefined}
                         />
+                        {spaceUnavailable ? (
+                            <span className="text-caption text-text-secondary">Requires a Room mic</span>
+                        ) : null}
                     </div>
                 );
             })}
         </Grid>
-        <span className="text-caption text-muted-foreground" aria-hidden={spaceAvailable || undefined}>
-            {spaceAvailable ? '\u00A0' : 'Requires a Room mic'}
-        </span>
     </Stack>
 );

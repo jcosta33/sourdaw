@@ -1080,3 +1080,73 @@ describe('frozen MIDI take window non-dyadic boundaries', () => {
         expect(windows[3]?.notes[0]?.startBeat).toBe(1.8499999999999999);
     });
 });
+
+describe('frozen MIDI take last repeat whose fragment end rounds past its loop', () => {
+    it('plays the head note alone, not the note on the loop end', () => {
+        const note = (id: string, startBeat: number) => ({ id, pitch: 60, startBeat, duration: 0.25, velocity: 100 });
+        const fragment = { startBeat: 10_000, endBeat: 10_000 + 4 / 3, loopEnabled: true, loopLength: 2 / 3 };
+
+        const lastRepeat = projectFrozenMidiTakeWindow({
+            source: {
+                sourceClipId: 'original',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 64,
+                phaseHeadBeat: 10_000,
+                passLengthBeats: 64,
+                rows: {
+                    notes: { present: true, value: [note('head', 0), note('next-step', 2 / 3)] },
+                    controlChanges: { present: false, value: [] },
+                    pitchBends: { present: false, value: [] },
+                },
+            },
+            fragment,
+            absoluteOccurrenceIndex: 1,
+            fromBeat: fragment.startBeat,
+            toBeat: fragment.endBeat,
+        });
+
+        expect(lastRepeat?.notes.map((played) => [played.id, played.startBeat])).toEqual([['head', 10_000 + 2 / 3]]);
+    });
+});
+
+describe('frozen MIDI take closing pedal lift on a last repeat that ends float steps short of its fragment', () => {
+    const fragment = { startBeat: 10_000, endBeat: 10_000 + 4 / 3, loopEnabled: true, loopLength: 2 / 3 };
+    const closingLifts = (absoluteOccurrenceIndex: number, toBeat: number) =>
+        projectFrozenMidiTakeWindow({
+            source: {
+                sourceClipId: 'original',
+                sourceEntryBeat: 0,
+                sourceEndBeat: 64,
+                phaseHeadBeat: 10_000,
+                passLengthBeats: 64,
+                rows: {
+                    notes: { present: true, value: [] },
+                    controlChanges: {
+                        present: true,
+                        value: [
+                            { id: 'press', controller: 64, value: 127, channel: 0, beat: 1 / 15 },
+                            { id: 'lift', controller: 64, value: 0, channel: 0, beat: 2 / 3 },
+                        ],
+                    },
+                    pitchBends: { present: false, value: [] },
+                },
+            },
+            fragment,
+            absoluteOccurrenceIndex,
+            fromBeat: fragment.startBeat,
+            toBeat,
+        })?.closingControlChanges.map((row) => [row.id, row.beat]);
+
+    it('emits the lift on the fragment end from the last repeat only', () => {
+        expect(closingLifts(1, fragment.endBeat)).toEqual([['lift', fragment.endBeat]]);
+        expect(closingLifts(0, fragment.endBeat)).toEqual([]);
+    });
+
+    it('emits no lift in a window that stops clearly before the fragment end', () => {
+        expect(closingLifts(1, fragment.endBeat - 0.1)).toEqual([]);
+    });
+
+    it('emits no lift in a window that stops within the same-beat tolerance short of the fragment end', () => {
+        expect(closingLifts(1, fragment.endBeat - 5e-10)).toEqual([]);
+    });
+});

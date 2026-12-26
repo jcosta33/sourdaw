@@ -4,6 +4,7 @@ import { SEMANTIC_COMMAND_LIST_MAX_ITEMS } from '../models/SemanticCommandList';
 import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { normalizeAgentPlanProposal } from '../transformers/normalizeAgentPlanProposal';
 import { type ToolCallResult } from '../transformers/toolCallParser';
+import { readToolPerceptualConstraintReading } from '../validators/readToolPerceptualConstraintReading';
 
 import { getAgentToolCatalogEntries } from './getAgentToolCatalogEntries';
 
@@ -24,6 +25,7 @@ const COMMAND_BATCH_PROPOSAL_KEYS: ReadonlySet<string> = new Set([
     'plan',
     'compiledCallIds',
     'refines',
+    'constraints',
 ]);
 
 function validReferences(
@@ -127,7 +129,8 @@ export function validateCommandBatchProposal(
         references?.reduce((count, callId) => count + (retainedCompilations.get(callId)?.commands.length ?? 0), 0) ?? 0;
     if (
         Object.keys(call.arguments).some((key) => !COMMAND_BATCH_PROPOSAL_KEYS.has(key)) ||
-        !validRefinement(call.arguments.refines)
+        !validRefinement(call.arguments.refines) ||
+        readToolPerceptualConstraintReading(call.arguments.constraints) === null
     ) {
         return STRICT_CATALOG_REFUSAL;
     }

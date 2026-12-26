@@ -1,39 +1,16 @@
-import { readSettledTimeline, type Gh } from './claimTrackerIssue.ts';
-import { ORCHESTRATOR_USER_NODE_ID, REQUIRED_REPOSITORY, parseGraphqlResponse } from './githubAppIdentity.ts';
-import { fail } from './prContract.ts';
 import {
-    HAND_BACK_STATUS,
-    type HandbackEvent,
-    type HandbackRequest,
-    type HandbackState,
-} from './trackerIssueHandback.ts';
+    currentEpochClaimComments,
+    parseClaimComment,
+    readSettledTimeline,
+    type Gh,
+    type TimelineEntry,
+} from './claimTrackerIssue.ts';
+import { ORCHESTRATOR_USER_NODE_ID } from './githubAppIdentity.ts';
+import { readIssueNativeState } from './issueStatus.ts';
+import { fail } from './prContract.ts';
 
-const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){state labels(first:100){totalCount nodes{name}} projectItems(first:100){totalCount nodes{id isArchived fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}} project{id fields(first:100){totalCount nodes{... on ProjectV2SingleSelectField{id name options{id name}}}}}}}}}}`;
+import type { HandbackClaim, HandbackRequest, HandbackState } from './trackerIssueHandback.ts';
 
-type RecordValue = Record<string, unknown>;
-function object(value: unknown): RecordValue {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        return fail('handback state returned malformed data');
-    }
-    return value as RecordValue;
-}
-function string(value: unknown): string {
-    if (typeof value !== 'string' || value.length === 0) {
-        return fail('handback state returned malformed data');
-    }
-    return value;
-}
-function nodes(value: unknown): RecordValue[] {
-    const connection = object(value);
-    if (
-        !Array.isArray(connection.nodes) ||
-        !Number.isSafeInteger(connection.totalCount) ||
-        connection.totalCount !== connection.nodes.length
-    ) {
-        return fail('handback state connection is incomplete');
-    }
-    return connection.nodes.map(object);
-}
 function eventId(value: unknown): string {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
         return fail('handback timeline has invalid event ID');
@@ -41,150 +18,105 @@ function eventId(value: unknown): string {
     return String(value);
 }
 
-export type HandbackBoardOption = {
-    itemId: string;
-    projectId: string;
-    fieldId: string;
-    optionId: string;
-    destination: string;
-};
-
-function planBoards(projectItems: unknown, request: HandbackRequest) {
-    const boardOptions: HandbackBoardOption[] = [];
-    const boards = nodes(projectItems).map((item) => {
-        const project = object(item.project);
-        const fields = nodes(project.fields).filter((field) => field.name === 'Status');
-        if (fields.length !== 1 || !fields[0]) {
-            return fail('handback board has ambiguous Status field');
+function validateClaimTime(entry: TimelineEntry, released: boolean): void {
+    if (!released) {
+        if (
+            typeof entry.created_at !== 'string' ||
+            entry.updated_at !== entry.created_at ||
+            !Number.isFinite(Date.parse(entry.created_at))
+        ) {
+            fail('handback claim was edited or has invalid time');
         }
-        const field = fields[0];
-        const fieldId = string(field.id);
-        if (!Array.isArray(field.options)) {
-            return fail('handback board Status options malformed');
-        }
-        const options = field.options.map(object);
-        const destination = HAND_BACK_STATUS[request.disposition].board;
-        let optionId = '';
-        for (const required of ['In progress', destination]) {
-            const matches = options.filter((option) => option.name === required);
-            if (matches.length !== 1 || !matches[0]) {
-                return fail(`handback board lacks an unambiguous ${required} option`);
-            }
-            const id = string(matches[0].id);
-            if (required === destination) {
-                optionId = id;
-            }
-        }
-        if (typeof item.isArchived !== 'boolean') {
-            return fail('handback board archive state malformed');
-        }
-        const itemId = string(item.id);
-        const projectId = string(project.id);
-        boardOptions.push({ itemId, projectId, fieldId, optionId, destination });
-        return {
-            itemId,
-            projectId,
-            archived: item.isArchived,
-            status: string(object(item.fieldValueByName).name),
-        };
-    });
-    return { boards, boardOptions };
+        return;
+    }
+    if (
+        typeof entry.created_at !== 'string' ||
+        typeof entry.updated_at !== 'string' ||
+        !Number.isFinite(Date.parse(entry.created_at)) ||
+        !Number.isFinite(Date.parse(entry.updated_at)) ||
+        Date.parse(entry.updated_at) < Date.parse(entry.created_at)
+    ) {
+        fail('handback claim has invalid time');
+    }
 }
 
-type TimelineEntry = ReturnType<typeof readSettledTimeline>[number];
-
-function uniqueEventId(id: string, seen: Set<string>): string {
-    if (seen.has(id)) {
-        return fail('handback timeline has duplicate event ID');
+function validateClaimEntry(entry: TimelineEntry, claimIds: Set<string>): void {
+    if (entry.user?.node_id !== ORCHESTRATOR_USER_NODE_ID || typeof entry.body !== 'string') {
+        return;
     }
-    seen.add(id);
-    return id;
+    const parsed = parseClaimComment(entry.body);
+    if (parsed === undefined) {
+        return;
+    }
+    const id = eventId(entry.id);
+    if (claimIds.has(id)) {
+        fail('handback timeline has duplicate event ID');
+    }
+    claimIds.add(id);
+    validateClaimTime(entry, parsed.released);
 }
 
-function projectClaim(entry: TimelineEntry, seen: Set<string>): HandbackEvent | undefined {
-    const user = object(entry.user);
-    if (user.node_id !== ORCHESTRATOR_USER_NODE_ID || typeof entry.body !== 'string') {
-        return undefined;
-    }
-    const match = /^Claimed by pnpm issue:claim \(sourdaw-claim:v1:([0-9a-f-]{36})\)\.$/.exec(entry.body);
-    if (!match?.[1]) {
-        return undefined;
-    }
-    const createdAt = string(entry.created_at);
-    if (entry.updated_at !== createdAt || !Number.isFinite(Date.parse(createdAt))) {
-        return fail('handback claim was edited or has invalid time');
-    }
-    return { id: uniqueEventId(`comment:${eventId(entry.id)}`, seen), kind: 'claim', token: match[1], createdAt };
-}
-
-function projectLifecycle(entry: TimelineEntry, seen: Set<string>): HandbackEvent | undefined {
-    const kind = entry.event;
-    if (kind !== 'labeled' && kind !== 'unlabeled' && kind !== 'closed' && kind !== 'reopened') {
-        return undefined;
-    }
-    const label = kind === 'labeled' || kind === 'unlabeled' ? string(object(entry.label).name) : undefined;
-    if (label !== undefined && !label.startsWith('status:')) {
-        return undefined;
-    }
-    const id = uniqueEventId(`event:${eventId(entry.id)}`, seen);
-    const actor = string(object(entry.actor).node_id);
-    if (kind === 'labeled' || kind === 'unlabeled') {
-        if (label === undefined) {
-            return fail('handback label missing');
+function validateLifecycleEntry(entry: TimelineEntry, lifecycleIds: Set<string>): void {
+    if (entry.event === 'labeled' || entry.event === 'unlabeled') {
+        const label = entry.label?.name;
+        if (typeof label !== 'string' || label.length === 0) {
+            fail('handback state returned malformed data');
         }
-        return { id, kind, actor, label };
+        if (!label.startsWith('status:')) {
+            return;
+        }
     }
-    return { id, kind, actor };
+    const id = eventId(entry.id);
+    if (lifecycleIds.has(id)) {
+        fail('handback timeline has duplicate event ID');
+    }
+    lifecycleIds.add(id);
+    if (typeof entry.actor?.node_id !== 'string' || entry.actor.node_id.length === 0) {
+        fail('handback state returned malformed data');
+    }
 }
 
-function projectTimeline(timeline: ReturnType<typeof readSettledTimeline>): HandbackEvent[] {
-    const seen = new Set<string>();
-    const events: HandbackEvent[] = [];
-    for (const entry of timeline) {
-        const event = entry.event === 'commented' ? projectClaim(entry, seen) : projectLifecycle(entry, seen);
-        if (event === undefined) {
+function validateTimeline(entries: TimelineEntry[]): void {
+    const lifecycleIds = new Set<string>();
+    const claimIds = new Set<string>();
+    for (const entry of entries) {
+        if (entry.event === 'commented') {
+            validateClaimEntry(entry, claimIds);
             continue;
         }
-        events.push(event);
+        if (
+            entry.event === 'labeled' ||
+            entry.event === 'unlabeled' ||
+            entry.event === 'closed' ||
+            entry.event === 'reopened'
+        ) {
+            validateLifecycleEntry(entry, lifecycleIds);
+        }
     }
-    return events;
 }
 
-/** Read a complete issue snapshot and preflight each board's destination option. */
-export function readHandbackState(
-    request: HandbackRequest,
-    gh: Gh,
-    onOptions?: (options: HandbackBoardOption[]) => void
-): HandbackState {
-    const [owner, name] = REQUIRED_REPOSITORY.split('/');
-    if (!owner || !name) {
-        return fail('invalid repository');
-    }
-    const response = object(
-        parseGraphqlResponse(
-            gh([
-                'api',
-                'graphql',
-                '-f',
-                `query=${QUERY}`,
-                '-f',
-                `owner=${owner}`,
-                '-f',
-                `name=${name}`,
-                '-F',
-                `number=${request.issue}`,
-            ]),
-            'handback state'
-        )
-    );
-    const issue = object(object(object(response.data).repository).issue);
-    if (issue.state !== 'OPEN' && issue.state !== 'CLOSED') {
-        return fail('handback issue state malformed');
-    }
-    const labelNames = nodes(issue.labels).map((label) => string(label.name));
-    const statusLabels = labelNames.filter((label) => label.startsWith('status:')).sort();
-    const { boards, boardOptions } = planBoards(issue.projectItems, request);
-    const events = projectTimeline(readSettledTimeline(request.issue, gh));
-    onOptions?.(boardOptions);
-    return { open: issue.state === 'OPEN', statusLabels, events, boards };
+function currentEpochClaims(entries: TimelineEntry[]): HandbackClaim[] {
+    return currentEpochClaimComments(entries).map((comment) => {
+        const entry = entries.find(
+            (candidate) => candidate.event === 'commented' && candidate.id === comment.commentId
+        );
+        if (entry === undefined || typeof entry.created_at !== 'string') {
+            return fail('handback claim has invalid time');
+        }
+        return {
+            commentId: comment.commentId,
+            token: comment.token,
+            version: comment.version,
+            released: comment.released,
+            createdAt: entry.created_at,
+        };
+    });
+}
+
+/** Read the issue's native status, labels and current-epoch operator claim comments. */
+export function readHandbackState(request: HandbackRequest, gh: Gh): HandbackState {
+    const native = readIssueNativeState(request.issue, gh);
+    const entries = readSettledTimeline(request.issue, gh);
+    validateTimeline(entries);
+    return { open: native.state === 'OPEN', native, claims: currentEpochClaims(entries) };
 }

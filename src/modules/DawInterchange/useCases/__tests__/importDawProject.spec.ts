@@ -40,7 +40,7 @@ vi.mock('../parseDawProject', () => ({
 
 // Keep the real ZIP guard and XML parser. jsdom has no Worker, so only the
 // worker transport is replaced with the production extraction core.
-vi.mock('../extractDawProjectZipEntries', async () => {
+vi.mock('../../repositories/extractDawProjectZipEntries', async () => {
     const { extractDawProjectZipEntriesInProcess } = await import('../../testing/extractDawProjectZipEntriesInProcess');
     return { extractDawProjectZipEntries: extractDawProjectZipEntriesInProcess };
 });

@@ -101,4 +101,30 @@ describe('sealHeldRecordedMidiNotes', () => {
         expect(appended).toHaveLength(1);
         expect(appended[0]?.note).toMatchObject({ pitch: 60, startBeat: 4, duration: 4 });
     });
+
+    it('retains captured MPE expression when a held note is sealed at Stop after MPE is switched off', () => {
+        setMpeEnabledInternal(false);
+        activeNotes.set(createWebMidiNoteKey(2, 64), {
+            channel: 2,
+            note: 64,
+            velocity: 70,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            recordingClipId: 'clip-1',
+            startTime: 1,
+            startBeat: 4,
+            pitchBend: -4096,
+            pitchBendRangeSemitones: 12,
+        });
+
+        sealHeldRecordedMidiNotes({ clipId: 'clip-1', trackId: 'track-1', endAudioTime: 2 });
+
+        expect(appended).toHaveLength(1);
+        expect(appended[0]?.note).toMatchObject({
+            pitch: 64,
+            channel: 2,
+            pitchBend: -4096,
+            pitchBendRangeSemitones: 12,
+        });
+    });
 });

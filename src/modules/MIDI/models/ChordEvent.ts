@@ -1,3 +1,4 @@
+import { MIN_CHORD_DURATION_BEATS } from '#/utils/chordVocabulary';
 import { NOTE_NAMES } from '#/utils/noteNames';
 
 import { type ChordType } from './ChordTypes';
@@ -10,8 +11,7 @@ export type ChordEvent = {
     duration: number; // in beats
 };
 
-/** The shortest chord a track holds, in beats; shorter values are refused, not clamped. */
-export const MIN_CHORD_DURATION_BEATS = 0.25;
+export { MIN_CHORD_DURATION_BEATS };
 
 export const ROOT_NAMES = NOTE_NAMES;
 

@@ -43,7 +43,9 @@ const padAction = {
 } as const;
 
 async function executeRoutedPadAdd() {
-    mocks.getTrackStoreState.mockReturnValue({ tracks: [toasterFolder, padTrack] });
+    mocks.getTrackStoreState
+        .mockReturnValueOnce({ tracks: [toasterFolder] })
+        .mockReturnValue({ tracks: [toasterFolder, padTrack] });
     mocks.addTrack.mockReturnValue(padTrack);
     const result = await handleAddTrack.execute(structuredClone(padAction));
     expect(result?.status).toBe('written');
@@ -141,9 +143,10 @@ describe('handleAddTrack', () => {
     });
 
     it('keeps ordinary folder-child creation free of audio graph effects', async () => {
-        mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: toasterFolder.id, kind: 'folder', name: 'Folder', devices: [] }, padTrack],
-        });
+        const plainFolder = { id: toasterFolder.id, kind: 'folder', name: 'Folder', devices: [] };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [plainFolder] })
+            .mockReturnValue({ tracks: [plainFolder, padTrack] });
         mocks.addTrack.mockReturnValue(padTrack);
 
         expect(await handleAddTrack.execute(structuredClone(padAction))).toEqual({ status: 'written' });
@@ -335,5 +338,8 @@ describe('handleAddTrack', () => {
 
         expect(handleAddTrack.describe(action).inverseAction).toBeNull();
         expect(handleAddTrack.isNoop?.(action)).toBe(true);
+        expect(handleAddTrack.isNoop?.(action, { replaysRecordedHistory: true })).toBe(false);
+        expect(handleAddTrack.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.addTrack).not.toHaveBeenCalled();
     });
 });

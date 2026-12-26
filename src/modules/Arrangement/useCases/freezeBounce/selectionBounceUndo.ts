@@ -3,8 +3,14 @@ import { captureProjectRootIdentity, hasForeignPendingProjectWrites } from '#/mo
 import { removeMidiClipData, restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type Clip, type TrackKind } from '../../models/Track';
 import { trackStore } from '../../stores/trackStore';
+import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
+import { removeTakesForClips } from '../comping/removeTakesForClips';
+import { restoreTakeReKeyTransitions } from '../comping/restoreTakeReKeyTransitions';
+import { restoreTakesForClip } from '../comping/restoreTakesForClip';
+import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 
 import {
     canReplaySelectionBounceTransition,
@@ -34,6 +40,9 @@ type SelectionBounceUndoInput = {
     midiSnapshotsBefore: Map<string, MidiClipDataSnapshot>;
     midiSnapshotsAfter: Map<string, MidiClipDataSnapshot>;
     generatedMidiClipIds: string[];
+    removedTakeClipIds?: readonly string[];
+    retiredTakeLanes?: readonly RetiredTakeLaneSnapshot[];
+    reKeyedTakeLanes?: readonly TakeReKeyLaneTransition[];
     restoresBufferIds: string[];
     rawAuthority: SelectionBounceRawAuthority;
 };
@@ -183,6 +192,7 @@ function commitSelectionBounceReplay({
     midiSnapshots,
     removeMidiClipIds,
     hasMidiChanges,
+    applyTakeLanes,
 }: {
     trackId: string;
     trackObjectId: string | null;
@@ -192,6 +202,7 @@ function commitSelectionBounceReplay({
     midiSnapshots: ReadonlyMap<string, MidiClipDataSnapshot>;
     removeMidiClipIds: readonly string[];
     hasMidiChanges: boolean;
+    applyTakeLanes: () => void;
 }): ReplayAuthority {
     runBounceAutomergeTransaction(() => {
         applySelectionBounceTrackUpdate({ trackId, removeClipIds, insertClips, clipOrder });
@@ -201,6 +212,7 @@ function commitSelectionBounceReplay({
         if (removeMidiClipIds.length > 0) {
             removeMidiClipData([...removeMidiClipIds]);
         }
+        applyTakeLanes();
     });
 
     return refreshRawAuthority({
@@ -226,6 +238,9 @@ type SelectionBounceReplayContext = {
     midiSnapshotsBefore: Map<string, MidiClipDataSnapshot>;
     midiSnapshotsAfter: Map<string, MidiClipDataSnapshot>;
     generatedMidiClipIds: string[];
+    removedTakeClipIds: readonly string[];
+    retiredTakeLanes: readonly RetiredTakeLaneSnapshot[];
+    reKeyedTakeLanes: readonly TakeReKeyLaneTransition[];
     hasMidiChanges: boolean;
     trackObjectId: string | null;
     beforeAuthority: ReplayAuthority;
@@ -260,6 +275,10 @@ function createUndoCallback(context: SelectionBounceReplayContext): () => unknow
             midiSnapshots: context.midiSnapshotsBefore,
             removeMidiClipIds: context.generatedMidiClipIds,
             hasMidiChanges: context.hasMidiChanges,
+            applyTakeLanes: () => {
+                restoreTakesForClip(context.retiredTakeLanes);
+                restoreTakeReKeyTransitions(context.reKeyedTakeLanes);
+            },
         });
         return undefined;
     };
@@ -296,6 +315,10 @@ function createRedoCallback(context: SelectionBounceReplayContext): () => unknow
             midiSnapshots: context.midiSnapshotsAfter,
             removeMidiClipIds: [],
             hasMidiChanges: context.hasMidiChanges,
+            applyTakeLanes: () => {
+                removeTakesForClips(context.removedTakeClipIds);
+                applyTakeReKeyTransitions(context.reKeyedTakeLanes);
+            },
         });
         return undefined;
     };
@@ -453,6 +476,9 @@ export function pushSelectionBounceUndo({
     midiSnapshotsBefore,
     midiSnapshotsAfter,
     generatedMidiClipIds,
+    removedTakeClipIds = [],
+    retiredTakeLanes = [],
+    reKeyedTakeLanes = [],
     restoresBufferIds,
     rawAuthority,
 }: SelectionBounceUndoInput): void {
@@ -479,6 +505,9 @@ export function pushSelectionBounceUndo({
         midiSnapshotsBefore,
         midiSnapshotsAfter,
         generatedMidiClipIds,
+        removedTakeClipIds,
+        retiredTakeLanes,
+        reKeyedTakeLanes,
         hasMidiChanges,
         trackObjectId,
         beforeAuthority: {

@@ -44,7 +44,23 @@ export const internalReplayOwnerValidationByActionType = {
     restoreTimeSignatureChanges: 'required',
     restoreFreezeState: 'optional',
     restoreLoopRegion: 'required',
+    restorePunchRegion: 'required',
+    restoreMasterGain: 'required',
+    removeRenderedProjectSections: 'required',
+    deleteDrumPreviewBranches: 'required',
     restoreSoloSafe: 'required',
+    removeOverdubControllers: 'required',
+    restoreClipGlueState: 'required',
+    restoreCrossfadeClips: 'required',
+    restoreClipLoop: 'required',
+    restoreClipLoopLength: 'required',
+    restoreClipStretchState: 'required',
+    restoreTrackSoloStates: 'required',
+    restoreAdjustmentLayerMutation: 'required',
+    removeAdjustmentRegion: 'required',
+    restoreTrack: 'owner-only',
+    restoreTracks: 'owner-only',
+    discardImportedStemSet: 'required',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;

@@ -104,6 +104,11 @@ command. After that owner's process fence is dead, use the existing
 `deliver --recover-lock <pr> --owner <oid>` route. It can reconcile stable OPEN or
 CLOSED unmerged observations, but recovery does not prove supersession complete:
 rerun the original closure command with its verified head and complete bound record or lineage.
+If an ambiguous `pr:supersede` left a stale canonical `sourdaw-lineage-v1`
+marker and the open pull request's live review-thread set changed before the
+retry, pass `--recover-stale-lineage <recovered-owner-oid>` with the complete
+updated lineage; see
+[Closure and retirement](closure-and-retirement.md).
 Closure success is logged only after its mutation owner releases. Retirement preserves its exact
 marker and retained owner after ambiguous writes, failed or unverified compensation, or uncertainty
 after a close attempt; a verified complete OPEN rollback releases ownership while still refusing.
@@ -149,10 +154,15 @@ default refusal has to hold, and adoption only re-creates the same refusal.
 
 `review:publish:recover` refuses a live fence, authenticates the recorded
 publication identity, and requires the retained payload digest to match the
-bundle document plus two stable inspections of the same head. When the journal
-itself proves no mutation landed — the owner is still `prepared`, or it carries
-an HTTP 422 marker — absence releases the owner, and its receipt makes repeat
-recovery idempotent without GitHub access.
+bundle document plus two stable inspections of the same head. Only a `prepared`
+owner (or the pinned legacy incident) proves no mutation landed and authorizes
+absent release without `--attest-absent`. HTTP 422 from the review POST is
+indeterminate because GitHub can return 422 while persisting the review: when
+the exact review landed, recovery binds it into the dossier without a duplicate
+post and releases the lock; absent release after any attempted review POST
+(including historical v3 owners carrying `definitiveNoMutationHttpStatus: 422`)
+requires `--attest-absent`. Recovery receipts make repeat recovery idempotent
+without GitHub access.
 
 The live main ruleset dismisses a reviewer approval when the pull request head moves
 past it, so a landed approval then reads back as DISMISSED. Recovery accepts that one

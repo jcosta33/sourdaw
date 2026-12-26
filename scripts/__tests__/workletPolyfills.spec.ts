@@ -164,4 +164,44 @@ describe('worklet text codec polyfills', () => {
             registry.unregister();
         }).not.toThrow();
     });
+
+    it('declines to overwrite an existing FinalizationRegistry', () => {
+        const constructed: Array<(heldValue: string) => void> = [];
+        const registered: Array<{ target: object; heldValue: string; token?: object }> = [];
+        const unregistered: object[] = [];
+
+        class ExistingFinalizationRegistry {
+            constructor(callback: (heldValue: string) => void) {
+                constructed.push(callback);
+            }
+
+            register(target: object, heldValue: string, token?: object): void {
+                registered.push({ target, heldValue, token });
+            }
+
+            unregister(token: object): void {
+                unregistered.push(token);
+            }
+        }
+
+        const realm = createRealm({
+            Uint8Array,
+            ArrayBuffer,
+            FinalizationRegistry: ExistingFinalizationRegistry,
+        });
+        runInContext(WORKLET_POLYFILLS, realm);
+
+        expect(realm.FinalizationRegistry).toBe(ExistingFinalizationRegistry);
+
+        const cleanup = () => {};
+        const target = { id: 'target' };
+        const token = { id: 'token' };
+        const registry = new realm.FinalizationRegistry(cleanup);
+        registry.register(target, 'held', token);
+        registry.unregister(token);
+
+        expect(constructed).toEqual([cleanup]);
+        expect(registered).toEqual([{ target, heldValue: 'held', token }]);
+        expect(unregistered).toEqual([token]);
+    });
 });

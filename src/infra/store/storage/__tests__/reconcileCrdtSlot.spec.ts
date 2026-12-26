@@ -886,6 +886,107 @@ describe('unchanged captured subtree access', () => {
         expect(reads).toBe(0);
         expect((result.slot as typeof slot).title).toBe('after');
     });
+
+    it('keeps every base check active when trustedJsonDesiredAndPresence is enabled', () => {
+        const cases: Array<{ label: string; buildBase: () => unknown; desired: unknown }> = [
+            {
+                label: 'omitted undefined own field',
+                buildBase: () => ({ retained: 1, omitted: undefined }),
+                desired: { retained: 1 },
+            },
+            {
+                label: 'getter property',
+                buildBase: () => {
+                    const obj: Record<string, unknown> = {};
+                    Object.defineProperty(obj, 'value', { enumerable: true, get: () => 1 });
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'symbol key',
+                buildBase: () => ({ value: 1, [Symbol('meta')]: true }),
+                desired: { value: 1 },
+            },
+            {
+                label: 'non-enumerable property',
+                buildBase: () => {
+                    const obj: Record<string, unknown> = { value: 1 };
+                    Object.defineProperty(obj, 'hidden', { enumerable: false, value: 2 });
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'same-key-count non-enumerable property',
+                buildBase: () => {
+                    const obj: Record<string, unknown> = {};
+                    Object.defineProperty(obj, 'value', { enumerable: false, value: 1 });
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'null-prototype record',
+                buildBase: () => {
+                    const obj = Object.create(null) as Record<string, unknown>;
+                    obj.value = 1;
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'sparse array with extra property',
+                buildBase: () => {
+                    const list: unknown[] = [];
+                    list[1] = 2;
+                    (list as unknown as { extra: boolean }).extra = true;
+                    return list;
+                },
+                desired: [null, 2],
+            },
+            {
+                label: 'signed zero (-0 vs 0)',
+                buildBase: () => ({ value: -0 }),
+                desired: { value: 0 },
+            },
+            {
+                label: 'extra array property',
+                buildBase: () => {
+                    const list = [1, 2];
+                    (list as unknown as { extra: boolean }).extra = true;
+                    return list;
+                },
+                desired: [1, 2],
+            },
+        ];
+
+        for (const testCase of cases) {
+            let reads = 0;
+            const jsonDesired = structuredClone(testCase.desired);
+            const jsonPresence = structuredClone(testCase.desired);
+            const countedDoc = new Proxy<Doc>(
+                { slot: structuredClone(testCase.desired) },
+                {
+                    get(target, key, receiver) {
+                        if (key === 'slot') {
+                            reads += 1;
+                        }
+                        return Reflect.get(target, key, receiver);
+                    },
+                }
+            );
+            reconcileCrdtSlot({
+                doc: countedDoc,
+                key: 'slot',
+                baseValue: testCase.buildBase(),
+                value: jsonDesired,
+                documentPresence: { slot: jsonPresence },
+                trustedJsonDesiredAndPresence: true,
+            });
+            expect(reads, testCase.label).toBeGreaterThan(0);
+        }
+    });
 });
 
 describe('reconcileCrdtSlot cost against a large live Automerge list', () => {
@@ -1080,6 +1181,196 @@ describe('reconcileCrdtSlot exact fractions in accepted composite writes', () =>
             expect(Object.is(current.slot.rows[0]!.nested.signedZero, -0)).toBe(true);
             expect(Object.is(current.slot.rows[1]!.curve[1], -0)).toBe(true);
         }
+    });
+});
+
+type LargeNumberPayload = {
+    entry: number;
+    control: number;
+    nested: { boundary: number; aboveI64: number };
+    curve: number[];
+};
+type LargeNumberRow = LargeNumberPayload & { id: string; name: string };
+type LargeNumberSlot = {
+    rows: LargeNumberRow[];
+    scalar?: number;
+    payload?: LargeNumberPayload | number;
+    values?: number[];
+};
+type LargeNumberDocument = Record<string, unknown> & { slot: LargeNumberSlot };
+
+const maxSafeControl = Number.MAX_SAFE_INTEGER - 1;
+const maxSafeBoundary = Number.MAX_SAFE_INTEGER;
+const wideAboveSafe = 440 * 2 ** 45;
+const wideAboveI64 = 440 * 2 ** 58;
+const largeNumberValues = [maxSafeControl, maxSafeBoundary, wideAboveSafe, wideAboveI64] as const;
+
+function largeNumberPayload(): LargeNumberPayload {
+    return {
+        entry: wideAboveSafe,
+        control: maxSafeControl,
+        nested: { boundary: maxSafeBoundary, aboveI64: wideAboveI64 },
+        curve: [...largeNumberValues],
+    };
+}
+
+function largeNumberRow(id: string, payload = largeNumberPayload()): LargeNumberRow {
+    return { ...payload, id, name: id };
+}
+
+function expectExactLargeNumber(actual: unknown, expected: number): void {
+    expect(typeof actual).toBe('number');
+    expect(Object.is(actual, expected)).toBe(true);
+}
+
+function expectExactLargeNumberPayload(payload: LargeNumberPayload): void {
+    expectExactLargeNumber(payload.entry, wideAboveSafe);
+    expectExactLargeNumber(payload.control, maxSafeControl);
+    expectExactLargeNumber(payload.nested.boundary, maxSafeBoundary);
+    expectExactLargeNumber(payload.nested.aboveI64, wideAboveI64);
+    expect(payload.curve).toHaveLength(largeNumberValues.length);
+    for (const [index, expected] of largeNumberValues.entries()) {
+        expectExactLargeNumber(payload.curve[index], expected);
+    }
+    expect(() => JSON.stringify(payload)).not.toThrow();
+}
+
+type LargeNumberRoute = 'replacement primitive array' | 'new nested map' | 'new entity row' | 'reordered entity row';
+
+function expectExactLargeNumberValues(values: number[] | undefined): void {
+    expect(values).toHaveLength(largeNumberValues.length);
+    for (const [index, expected] of largeNumberValues.entries()) {
+        expectExactLargeNumber(values?.[index], expected);
+    }
+}
+
+function expectLargeNumberRouteResult(route: LargeNumberRoute, current: LargeNumberDocument): void {
+    if (route === 'replacement primitive array') {
+        expectExactLargeNumberValues(current.slot.values);
+        return;
+    }
+    if (route === 'new nested map') {
+        const payload = current.slot.payload;
+        if (!payload || typeof payload === 'number') {
+            throw new Error('Expected the authored composite');
+        }
+        expectExactLargeNumberPayload(payload);
+        return;
+    }
+    const id = route === 'new entity row' ? 'new' : 'owned';
+    const row = current.slot.rows.find((candidate) => candidate.id === id)!;
+    expectExactLargeNumberPayload({
+        entry: row.entry,
+        control: row.control,
+        nested: row.nested,
+        curve: row.curve,
+    });
+}
+
+describe('reconcileCrdtSlot large integers as Float64 scalars', () => {
+    it.each(['replacement primitive array', 'new nested map', 'new entity row', 'reordered entity row'] as const)(
+        'retains exact JS numbers >= MAX_SAFE_INTEGER through %s and binary reopen',
+        (route) => {
+            const neutralPayload: LargeNumberPayload = {
+                entry: 440,
+                control: 1,
+                nested: { boundary: 2, aboveI64: 3 },
+                curve: [440],
+            };
+            const base: LargeNumberSlot = {
+                rows: [
+                    largeNumberRow('a', neutralPayload),
+                    largeNumberRow('b', neutralPayload),
+                    largeNumberRow('owned', neutralPayload),
+                ],
+            };
+            if (route === 'replacement primitive array') {
+                base.values = [440, 880];
+            }
+            let document = from<LargeNumberDocument>({ slot: base });
+            const desired = structuredClone(base);
+            if (route === 'replacement primitive array') {
+                desired.values = [...largeNumberValues];
+            }
+            if (route === 'new nested map') {
+                desired.payload = largeNumberPayload();
+            }
+            if (route === 'new entity row') {
+                desired.rows.push(largeNumberRow('new'));
+            }
+            if (route === 'reordered entity row') {
+                const movedPayload = largeNumberPayload();
+                const movedBase = structuredClone(base);
+                movedBase.rows[2] = largeNumberRow('owned', movedPayload);
+                document = change(document, (draft) => {
+                    reconcileCrdtSlot({ doc: draft, key: 'slot', baseValue: base, value: movedBase });
+                });
+                base.rows[2] = largeNumberRow('owned', movedPayload);
+                desired.rows = [
+                    largeNumberRow('owned', movedPayload),
+                    largeNumberRow('a', neutralPayload),
+                    largeNumberRow('b', neutralPayload),
+                ];
+            }
+            document = change(document, (draft) => {
+                reconcileCrdtSlot({ doc: draft, key: 'slot', baseValue: base, value: desired });
+            });
+            for (const current of [document, load<LargeNumberDocument>(save(document))]) {
+                expect(() => JSON.stringify(current)).not.toThrow();
+                expectLargeNumberRouteResult(route, current);
+            }
+        }
+    );
+
+    it.each([...largeNumberValues, Number.MIN_SAFE_INTEGER, Number.MIN_SAFE_INTEGER - 1, -(440 * 2 ** 58)])(
+        'retains exact JS number %s through a direct scalar field write on a live Automerge draft',
+        (expected) => {
+            const base: LargeNumberSlot = { rows: [], scalar: 0 };
+            let document = from<LargeNumberDocument>({ slot: base });
+            document = change(document, (draft) => {
+                reconcileCrdtSlot({
+                    doc: draft,
+                    key: 'slot',
+                    baseValue: base,
+                    value: { rows: [], scalar: expected },
+                });
+            });
+            for (const current of [document, load<LargeNumberDocument>(save(document))]) {
+                expectExactLargeNumber(current.slot.scalar, expected);
+                expect(() => JSON.stringify(current)).not.toThrow();
+            }
+        }
+    );
+
+    it('keeps raw JS numbers on a plain storage port for composite and direct scalar writes', () => {
+        const payload = largeNumberPayload();
+        Object.freeze(payload.nested);
+        Object.freeze(payload.curve);
+        Object.freeze(payload);
+        const doc: Doc = {};
+
+        reconcileCrdtSlot({ doc, key: 'slot', baseValue: null, value: payload });
+        expect(doc.slot).toBe(payload);
+        expectExactLargeNumberPayload(payload);
+
+        reconcileCrdtSlot({ doc, key: 'scalar', baseValue: 0, value: wideAboveI64 });
+        expectExactLargeNumber(doc.scalar, wideAboveI64);
+    });
+
+    it('keeps raw JS numbers when a non-Automerge container clones assigned composites', () => {
+        const payload = largeNumberPayload();
+        const backing: Doc = {};
+        const cloningDoc = new Proxy(backing, {
+            set(target, prop, value, receiver) {
+                const stored = typeof value === 'object' && value !== null ? structuredClone(value) : value;
+                return Reflect.set(target, prop, stored, receiver);
+            },
+        });
+
+        reconcileCrdtSlot({ doc: cloningDoc, key: 'slot', baseValue: null, value: payload });
+
+        expect(backing.slot).not.toBe(payload);
+        expectExactLargeNumberPayload(backing.slot as LargeNumberPayload);
     });
 });
 
@@ -1286,5 +1577,220 @@ describe('reconcileCrdtSlot authorship compares rows as the document stores them
         },
     ])('re-inserts a peer-deleted row the writer edited with $edit', ({ baseA, storedA, desiredA }) => {
         expect(reconcileOverPeerDeletion({ baseA, storedA: storedA ?? baseA, desiredA })).toStrictEqual(['A', 'B']);
+    });
+});
+
+describe('reconcileCrdtSlot captured presence under ambiguous collections (#6883)', () => {
+    it('keeps a peer-deleted uniquely held row deleted when an unrelated row is duplicated in captured presence', () => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: {
+                slot: {
+                    rows: [row, { id: 'b', name: 'b0' }, { id: 'b', name: 'b1' }],
+                },
+            },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it.each([
+        { label: 'an empty captured snapshot', capturedRows: [] },
+        {
+            label: 'an unrelated duplicate only',
+            capturedRows: [
+                { id: 'b', name: 'b0' },
+                { id: 'b', name: 'b1' },
+            ],
+        },
+    ])('lands a genuinely absent seed row under $label', ({ capturedRows }) => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: { slot: { rows: capturedRows } },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([row]);
+    });
+
+    it('keeps a peer-deleted row deleted when no document presence snapshot was captured', () => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: undefined,
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it.each([
+        { label: 'an id-less record', badElement: { name: 'no-id' } },
+        { label: 'a null element', badElement: null },
+    ])('retains captured presence and uncertainty when the snapshot contains $label', ({ badElement }) => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const seed: Row = { id: 'seed', name: 's0' };
+        const docWithDeletedA: Doc = { slot: { rows: [] } };
+        const docWithAbsentSeed: Doc = { slot: { rows: [] } };
+        const capturedPresence: CrdtSlotPresence = { slot: { rows: [row, badElement] } };
+
+        reconcileCrdtSlot({
+            doc: docWithDeletedA,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: capturedPresence,
+        });
+        reconcileCrdtSlot({
+            doc: docWithAbsentSeed,
+            key: 'slot',
+            baseValue: { rows: [seed] },
+            value: { rows: [seed] },
+            documentPresence: capturedPresence,
+        });
+
+        expect(slotOf(docWithDeletedA).rows).toStrictEqual([]);
+        expect(slotOf(docWithAbsentSeed).rows).toStrictEqual([]);
+    });
+
+    it('retains uncertainty when the captured collection is neither an array nor undefined', () => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: { slot: { rows: { legacy: true } } },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it('keeps a duplicated row deleted when the peer deleted it', () => {
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [{ id: 'b', name: 'b0' }] },
+            value: { rows: [{ id: 'b', name: 'b0' }] },
+            documentPresence: {
+                slot: {
+                    rows: [
+                        { id: 'a', name: 'a0' },
+                        { id: 'b', name: 'b0' },
+                        { id: 'b', name: 'b1' },
+                    ],
+                },
+            },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it('keeps nested peer-deleted fields deleted while still landing an absent nested seed in a uniquely held row', () => {
+        type MetaRow = { id: string; name: string; meta?: string; seed?: string };
+        const doc: Doc = {
+            slot: {
+                rows: [
+                    { id: 'a', name: 'a0' },
+                    { id: 'b', name: 'b0' },
+                ],
+            },
+        };
+        const baseRows: MetaRow[] = [
+            { id: 'a', name: 'a0', meta: 'mA', seed: 'sA' },
+            { id: 'b', name: 'b0', meta: 'mB' },
+        ];
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: baseRows },
+            value: { rows: baseRows },
+            documentPresence: {
+                slot: {
+                    rows: [
+                        { id: 'a', name: 'a0', meta: 'mA' },
+                        { id: 'b', name: 'b0', meta: 'mB0' },
+                        { id: 'b', name: 'b1', meta: 'mB1' },
+                    ],
+                },
+            },
+        });
+
+        expect((doc.slot as { rows: MetaRow[] }).rows).toStrictEqual([
+            { id: 'a', name: 'a0', seed: 'sA' },
+            { id: 'b', name: 'b0' },
+        ]);
+    });
+
+    it('preserves peer edits, peer order, and surviving Automerge row identities without resurrecting deleted row a', () => {
+        const initial = from<AutomergeSlotDoc>({
+            slot: {
+                rows: [
+                    { id: 'a', name: 'a0' },
+                    { id: 'b', name: 'b0' },
+                    { id: 'b', name: 'b1' },
+                    { id: 'c', name: 'c0' },
+                ],
+            },
+        });
+        const capturedPresence: CrdtSlotPresence = { slot: structuredClone(initial.slot) };
+        const baseRows: Row[] = [
+            { id: 'a', name: 'a0' },
+            { id: 'b', name: 'b0' },
+            { id: 'c', name: 'c0' },
+        ];
+        const peerDoc = change(initial, (draft) => {
+            draft.slot.rows.splice(0, 1); // delete a
+            draft.slot.rows.splice(1, 1); // drop duplicate b1
+            draft.slot.rows[0]!.name = 'b-peer';
+            const movedB: Row = { id: draft.slot.rows[0]!.id, name: draft.slot.rows[0]!.name };
+            draft.slot.rows.splice(0, 1);
+            draft.slot.rows.push(movedB); // reorder [c, b]
+        });
+        const cObjectId = getObjectId(peerDoc.slot.rows[0]);
+        const bObjectId = getObjectId(peerDoc.slot.rows[1]);
+
+        const result = change(peerDoc, (draft) => {
+            reconcileCrdtSlot({
+                doc: draft,
+                key: 'slot',
+                baseValue: { rows: baseRows },
+                value: {
+                    rows: [
+                        { id: 'a', name: 'a0' },
+                        { id: 'b', name: 'b0' },
+                        { id: 'c', name: 'c0' },
+                    ],
+                },
+                documentPresence: capturedPresence,
+            });
+        });
+
+        expect(plainRows(result)).toStrictEqual([
+            { id: 'c', name: 'c0' },
+            { id: 'b', name: 'b-peer' },
+        ]);
+        expect(getObjectId(result.slot.rows[0])).toBe(cObjectId);
+        expect(getObjectId(result.slot.rows[1])).toBe(bObjectId);
     });
 });

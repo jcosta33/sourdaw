@@ -1,10 +1,30 @@
+import { planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
+
+import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
+import { savedGlutenValue } from './savedGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
+
+/** Commits from the panel not yet saved or refused, counted per device and parameter. */
+const commitsUnderWay = new Map<string, number>();
+
+function trackCommit(compositeKey: string, commit: Promise<void>): void {
+    commitsUnderWay.set(compositeKey, (commitsUnderWay.get(compositeKey) ?? 0) + 1);
+    // `finally` settles the count either way and leaves a failure to surface as before.
+    void commit.finally(() => {
+        const remaining = (commitsUnderWay.get(compositeKey) ?? 1) - 1;
+        if (remaining > 0) {
+            commitsUnderWay.set(compositeKey, remaining);
+            return;
+        }
+        commitsUnderWay.delete(compositeKey);
+    });
+}
 
 /**
  * Move one Gluten parameter, splitting the gesture from its commit.
@@ -56,15 +76,41 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
+    // Amount sets Threshold and Ratio along with it, so the panel moves them too.
+    // Back at the saved Amount they show, and play, the saved ones.
+    const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
+    for (const { paramId, engine } of linked.writes) {
+        if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
+            setGlutenParam(deviceId, paramId, engine);
+        }
+    }
+
     const compositeKey = `${deviceId}:${key}`;
+    const entry = { deviceId, key, value: encodedValue, linked: linked.writes };
     if (isTransient) {
-        paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue }, previewParam);
+        // An undo before the frame restores the saved value and the engine; this preview is then stale.
+        const savedAtGesture = savedGlutenValue(deviceId, key);
+        paramBatcher.schedule(compositeKey, entry, (scheduledKey, scheduled) => {
+            if (Object.is(savedGlutenValue(deviceId, key), savedAtGesture)) {
+                previewParam(scheduledKey, scheduled);
+            }
+        });
         return;
     }
 
     paramBatcher.cancel(compositeKey);
-    void bridgeDeps.executeUserAppAction({
-        type: 'setDeviceParameter',
-        payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
-    });
+    // A gesture that ends where the project rests writes nothing, so the engine comes back from
+    // the last preview here. Writing an unsaved default would derive over the values that play.
+    // While an earlier commit is still saving, where the project rests is about to move.
+    if (!linked.changesProject && linked.writes.length > 0 && !commitsUnderWay.has(compositeKey)) {
+        previewParam(compositeKey, entry);
+        return;
+    }
+    trackCommit(
+        compositeKey,
+        bridgeDeps.executeUserAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
+        })
+    );
 }

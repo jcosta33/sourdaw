@@ -1,7 +1,7 @@
 name: Inventory
 description: Current-state map. No prescriptions. Close with the change.
 title: "inventory(scope): "
-labels: ["status:tracking"]
+labels: ["tracking"]
 body:
   - type: markdown
     attributes:

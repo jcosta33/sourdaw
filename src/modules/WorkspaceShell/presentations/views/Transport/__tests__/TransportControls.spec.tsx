@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 
 import { TransportControls } from '../TransportControls';
 
@@ -78,6 +79,100 @@ describe('TransportControls', () => {
             expect(screen.getByText('Recording')).toBeInTheDocument();
             expect(screen.queryByText('Playing')).not.toBeInTheDocument();
         });
+    });
+
+    it.each([
+        { isPlaying: false, name: 'Play', path: 'M8 4.8v14.4L19.5 12z' },
+        { isPlaying: true, name: 'Pause', path: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z' },
+    ])('draws the $name key as a filled shape with no stroke', ({ isPlaying, name, path }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} isPlaying={isPlaying} />);
+        const glyph = screen.getByRole('button', { name }).querySelector('svg');
+
+        expect(glyph).toHaveAttribute('fill', 'currentColor');
+        expect(glyph).not.toHaveAttribute('stroke');
+        expect(glyph).toHaveAttribute('aria-hidden', 'true');
+        expect(glyph?.querySelector('path')).toHaveAttribute('d', path);
+    });
+
+    it('draws Stop as a filled square with rounded corners, in the label colour', () => {
+        renderWithTooltip(<TransportControls {...defaultProps} />);
+        const stop = screen.getByTestId('transport-stop');
+        const glyph = stop.querySelector('svg');
+
+        expect(stop).toHaveAccessibleName('Stop');
+        // 24px, the size of the latches beside it.
+        expect(stop).toHaveClass('size-6');
+        // No colour of its own at rest, so it takes the key's label colour in every state.
+        expect(glyph).toHaveClass('size-[11.3px]', 'forced-colors:text-[ButtonText]');
+        expect(glyph).not.toHaveClass('text-text-primary');
+        expect(glyph).toHaveAttribute('fill', 'currentColor');
+        expect(glyph).toHaveAttribute('stroke', 'currentColor');
+        expect(glyph).toHaveAttribute('aria-hidden', 'true');
+        expect(glyph?.querySelector('rect')).toHaveAttribute('width', '12');
+        expect(glyph?.querySelector('rect')).toHaveAttribute('rx', '1.5');
+    });
+
+    it.each([
+        {
+            isRecording: false,
+            name: 'Record',
+            fills: ['fill-record-rest', 'forced-colors:fill-transparent'],
+            key: 'daw-key',
+        },
+        {
+            isRecording: true,
+            name: 'Stop recording',
+            fills: ['fill-lamp-record', 'forced-colors:fill-[ButtonText]'],
+            key: 'daw-key-on',
+        },
+    ])('draws the $name key as an outlined disc on its $key face', ({ isRecording, name, fills, key }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} isRecording={isRecording} />);
+        const record = screen.getByTestId('transport-record');
+        const glyph = record.querySelector('svg');
+
+        expect(record).toHaveAccessibleName(name);
+        expect(record).toHaveAttribute('aria-pressed', String(isRecording));
+        expect(record).toHaveClass(key);
+        expect(glyph).toHaveClass('stroke-record-outline', 'forced-colors:stroke-[ButtonText]', ...fills);
+        expect(glyph).toHaveAttribute('aria-hidden', 'true');
+        expect(glyph?.querySelector('circle')).toHaveAttribute('r', '7');
+    });
+
+    it.each([
+        { name: 'Loop', props: { isLooping: false }, on: false },
+        { name: 'Loop', props: { isLooping: true }, on: true },
+        { name: 'Overdub', props: { showOverdub: true, overdubEnabled: false }, on: false },
+        { name: 'Overdub', props: { showOverdub: true, overdubEnabled: true }, on: true },
+        { name: 'Metronome', props: { metronomeEnabled: false }, on: false },
+        { name: 'Metronome', props: { metronomeEnabled: true }, on: true },
+        { name: 'Punch in/out', props: { punchInEnabled: false }, on: false },
+        { name: 'Punch in/out', props: { punchInEnabled: true }, on: true },
+        { name: 'Count-in', props: { countInEnabled: false }, on: false },
+        { name: 'Count-in', props: { countInEnabled: true }, on: true },
+    ])('draws the $name toggle as a lit latch (on: $on)', ({ name, props, on }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} {...props} />);
+
+        expect(latchKeyPaint(screen.getByRole('button', { name, pressed: on }))).toEqual(
+            expectedLatchKey({ light: 'lit', on })
+        );
+    });
+
+    it.each([
+        { isPlaying: false, name: 'Play' },
+        { isPlaying: true, name: 'Pause' },
+    ])('keeps the $name key brass, pressed in while playing', ({ isPlaying, name }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} isPlaying={isPlaying} />);
+        const play = screen.getByRole('button', { name });
+
+        expect(latchKeyPaint(play)).toEqual({
+            fills: ['bg-primary'],
+            lit: false,
+            plain: false,
+            line: false,
+            lamps: [],
+        });
+        expect(play).toHaveClass('daw-brass', 'data-[active=true]:daw-brass-pressed');
+        expect(play).toHaveAttribute('data-active', String(isPlaying));
     });
 
     describe('record button label (recordButtonLabel)', () => {

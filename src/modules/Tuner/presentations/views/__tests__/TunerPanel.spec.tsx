@@ -2,6 +2,7 @@ import { render, screen, act, createEvent, fireEvent } from '@testing-library/re
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_A4_REFERENCE_HZ, MAX_A4_REFERENCE_HZ, MIN_A4_REFERENCE_HZ } from '../../../models/A4Reference';
 import { getTunerState } from '../../../stores/tunerStore';
@@ -168,6 +169,41 @@ describe('TunerPanel', () => {
         viewport.focus();
         return { viewport, scrollBy };
     }
+
+    it('reads its waiting-for-signal font from the app sans token on every frame', () => {
+        document.documentElement.style.setProperty('--font-sans', 'Made Up Sans');
+        resetResolvedTokenCache();
+        const frames: FrameRequestCallback[] = [];
+        const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+            frames.push(callback);
+            return frames.length;
+        });
+        try {
+            // The strobe display owns the waiting-for-signal label.
+            fixtureState.mode = 'strobe';
+            fixtureState.active = false;
+            render(<TunerPanel deviceId={mockDeviceId} />);
+            const ctx = document.createElement('canvas').getContext('2d');
+            if (!ctx) {
+                throw new Error('expected the 2d canvas stub');
+            }
+            ctx.font = '';
+
+            act(() => {
+                for (const callback of frames.splice(0)) {
+                    callback(0);
+                }
+            });
+
+            expect(ctx.font).toContain('Made Up Sans');
+        } finally {
+            fixtureState.mode = 'needle';
+            fixtureState.active = true;
+            rafSpy.mockRestore();
+            document.documentElement.style.removeProperty('--font-sans');
+            resetResolvedTokenCache();
+        }
+    });
 
     it('should render without crashing', () => {
         render(<TunerPanel deviceId={mockDeviceId} />);

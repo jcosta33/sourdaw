@@ -4,7 +4,7 @@ id: RESEARCH-plugin-identity
 title: Plugin visual identity — supporting evidence and reference tables
 status: recovered
 sources:
-  - specs/implemented/plugin-identity.md (pre-migration, git bb84b0e)
+    - specs/implemented/plugin-identity.md (pre-migration, git bb84b0e)
 ---
 
 # Plugin visual identity — supporting evidence
@@ -39,10 +39,12 @@ the concrete colors chosen to resolve each one.
 ## Plugin Color Matrix (recovered)
 
 The full per-plugin primary/secondary hex assignments and rationale. The spec
-states the *rules* (namespaced token, ≥30° separation, AA contrast); these are
-the concrete *values* the implementation uses.
+states the _rules_ (namespaced token, ≥30° separation, AA contrast); these are
+the concrete _values_ the implementation uses.
 
 ### Color Wheel Distribution
+
+The 30° rule and the browser card treatment are superseded by `spec.md` AC-002 and AC-005.
 
 To ensure visual distinction, plugins are positioned around the color wheel with
 **minimum 30° separation** between primary accents:

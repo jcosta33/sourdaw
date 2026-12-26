@@ -1169,6 +1169,53 @@ describe('executeGlobalTimeOperation audio clip geometry (delete/duplicate appli
         expect(redoneRight.fadeInBeats).toBe(0);
         expect(redoneRight.fadeOutBeats).toBe(2.5);
     });
+
+    it.each(['audio', 'midi'] as const)(
+        'leaves no fade on a cut %s clip edge and keeps the outer fades on delete and undo/redo',
+        (type) => {
+            const faded = (id: string, startBeat: number, endBeat: number) =>
+                createClip({ id, trackId: id, startBeat, endBeat, type, fadeInBeats: 1.5, fadeOutBeats: 2.5 });
+            const originals = [faded('span', 0, 32), faded('tail', 4, 16), faded('head', 16, 28)];
+            setStates({ tracks: originals.map((clip) => createTrack(clip.id, type, [clip])) });
+            registerDependencies({
+                automation: createHandle('automation', false),
+                transport: createHandle('transport', false),
+                midi: createHandle('midi', false),
+            });
+            const placedFades = () =>
+                (mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> }).tracks.map((track) =>
+                    track.clips.map(({ startBeat, endBeat, fadeInBeats, fadeOutBeats }) => ({
+                        startBeat,
+                        endBeat,
+                        fadeInBeats,
+                        fadeOutBeats,
+                    }))
+                );
+            const cutFades = [
+                [
+                    { startBeat: 0, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                    { startBeat: 12, endBeat: 24, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                ],
+                [{ startBeat: 4, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 }],
+                [{ startBeat: 12, endBeat: 20, fadeInBeats: 0, fadeOutBeats: 2.5 }],
+            ];
+
+            const result = executeGlobalTimeOperation({ operation: { type: 'delete', startBeat: 12, endBeat: 20 } });
+            expect(result.status).toBe('applied');
+            if (result.status !== 'applied') {
+                throw new Error('Expected an applied delete');
+            }
+            expect(placedFades()).toEqual(cutFades);
+
+            const transaction = createUndoableGlobalTimeOperation({ initialResult: result });
+            transaction.undo();
+            const undone = mocks.trackState.value as { tracks: Array<{ clips: Clip[] }> };
+            expect(undone.tracks.map((track) => track.clips)).toEqual(originals.map((clip) => [clip]));
+
+            transaction.redo();
+            expect(placedFades()).toEqual(cutFades);
+        }
+    );
 });
 
 describe('executeGlobalTimeOperation marker section geometry (applied paths)', () => {

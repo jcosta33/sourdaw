@@ -174,7 +174,7 @@ for (const theme of ['light', 'dark'] as const) {
             .getByRole('row')
             .filter({ hasText: /MIDI/i })
             .first()
-            .click();
+            .click({ position: { x: 8, y: 8 } });
 
         await page.getByRole('button', { name: 'Generate', exact: true }).click();
         await page.getByRole('button', { name: 'AI', exact: true }).click();

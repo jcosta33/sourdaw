@@ -341,9 +341,11 @@ describe('quantiseDeviceParameterValue', () => {
         );
         // 28 since Yeast undeclared its arpeggiator parameters (#4650); 29 since
         // the built-in compressor declared its Auto Makeup switch (ADR 0064); 30
-        // since the built-in limiter declared its own (ADR 0066); 31 since the stereo
-        // widener declared its Steep Mono Bass switch (ADR 0067).
-        expect(steppedDevices.length).toBe(31);
+        // since the built-in limiter declared its own (ADR 0066); 31 since the
+        // built-in stereo widener declared its Steep Mono Bass switch (ADR 0067);
+        // 32 since the Faust stereo widener declared its own (#7693).
+        expect(steppedDevices.length).toBe(32);
+        expect(steppedDevices.map((plugin) => plugin.id)).toContain('faust-stereo-widener');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('crust');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('builtin-crumbs');
         expect(steppedDevices.map((plugin) => plugin.id)).toContain('grand-boule');

@@ -6,12 +6,17 @@ import { type ReactElement, type RefObject } from 'react';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row } from '#/components/layout';
 
-import { formatParameterRange, formatParameterValue } from '../../helpers/automationLaneConstants';
+import {
+    formatParameterRange,
+    formatParameterValue,
+    type ParameterDisplayRange,
+} from '../../helpers/automationLaneConstants';
 
 type AutomationLaneHeaderProps = {
     parameterName: string;
     parameterId: string;
     parameterUnit?: string;
+    parameterRange?: ParameterDisplayRange;
     curveColor: string;
     currentValue: number | null;
     /**
@@ -29,6 +34,7 @@ export const AutomationLaneHeader = ({
     parameterName,
     parameterId,
     parameterUnit,
+    parameterRange,
     curveColor,
     currentValue,
     currentValueRef,
@@ -47,7 +53,7 @@ export const AutomationLaneHeader = ({
                 ref={currentValueRef}
                 className="border-border/20 bg-surface-base/80 font-mono text-foreground/60"
             >
-                {formatParameterValue(currentValue, parameterId, parameterUnit)}
+                {formatParameterValue(currentValue, parameterId, parameterUnit, parameterRange)}
             </DawMicroBadge>
         ) : null}
         {isDrawMode ? (
@@ -57,7 +63,7 @@ export const AutomationLaneHeader = ({
         ) : null}
         {isYZoomed ? (
             <DawMicroBadge tone="cyan" className="font-mono text-[var(--color-accent-cyan)]/80">
-                Y:{formatParameterRange(viewMin, viewMax, parameterId, parameterUnit)}
+                Y:{formatParameterRange(viewMin, viewMax, parameterId, { unit: parameterUnit, parameterRange })}
             </DawMicroBadge>
         ) : null}
     </Row>

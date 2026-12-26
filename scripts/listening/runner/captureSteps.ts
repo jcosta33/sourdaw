@@ -39,7 +39,9 @@ export async function captureExport(
     }
     mkdirSync(join(context.runDir, 'captures'), { recursive: true });
     const target = capturePath(context.runDir, id);
-    const exported = await runExport(context.page, context.app, target, range);
+    const exported = await runExport(context.page, context.app, target, range, (line) => {
+        context.progress.note(`export "${id}" ${line}`);
+    });
     return describeFile(id, 'export', target, { choices: exported.choices, bytes: exported.bytes });
 }
 

@@ -110,4 +110,15 @@ describe('createArrangement', () => {
         expect(trackStore.value?.tracks).toEqual([latestTrack]);
         expect(markerStore.value).toEqual(latestMarkers);
     });
+
+    it('preserves vcaTracksMigrated when creating a new arrangement', () => {
+        arrangementStore.set({
+            ...structuredClone(defaultArrangementStoreState),
+            vcaTracksMigrated: true,
+        });
+
+        createArrangement('Chorus');
+
+        expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
+    });
 });

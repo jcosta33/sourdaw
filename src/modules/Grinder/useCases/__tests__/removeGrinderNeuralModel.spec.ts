@@ -15,6 +15,7 @@ describe('removeGrinderNeuralModel', () => {
             loading: false,
             importing: false,
             error: null,
+            restoreError: null,
             entries: [
                 {
                     id: 'imported-tight-rhythm',

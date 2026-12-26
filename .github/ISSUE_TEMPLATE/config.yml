@@ -8,7 +8,7 @@ contact_links:
     about: Defect reports. File with the Bug form, not a card.
   - name: Roadmap
     url: https://github.com/users/jcosta33/projects/3
-    about: Features, specs, and campaigns. File with a form, not a card.
+    about: Features, specs, and epics. File with a form, not a card.
   - name: Refactors
     url: https://github.com/users/jcosta33/projects/4
     about: Refactors and rewrites. File with the Change plan form, not a card.
