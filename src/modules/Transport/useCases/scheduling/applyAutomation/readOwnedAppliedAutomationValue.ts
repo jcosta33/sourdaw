@@ -97,6 +97,6 @@ function matchesPreviousDriver(
         lane.parameterId === previous.parameterId &&
         lane.clipId === previous.clipId &&
         lane.enabled !== false &&
-        (lane.points.length !== 0 || Boolean(lane.linkedLaneId))
+        (lane.points.length > 0 || Boolean(lane.linkedLaneId))
     );
 }

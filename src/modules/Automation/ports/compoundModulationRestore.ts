@@ -16,7 +16,9 @@ export const compoundModulationRestorePort = {
     },
     read(): CompoundModulationRestore {
         if (!dependencies) {
-            throw new Error('Compound modulation restore dependencies are not registered');
+            throw new Error(
+                'compoundModulationRestorePort.read: dependencies are not registered; call registerCompoundModulationRestore() from #/app/registerCompoundModulationRestore'
+            );
         }
         return dependencies;
     },
