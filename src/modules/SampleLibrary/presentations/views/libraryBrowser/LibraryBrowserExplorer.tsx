@@ -3,7 +3,7 @@ import { type ReactElement, type RefObject, useRef, useState } from 'react';
 import { Stack } from '#/components/layout';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
+import { type SampleRecord } from '../../../models/LibraryTypes';
 import { setFavoritesOnly, setSearchQuery, type LibraryState } from '../../../stores/libraryStore';
 import { canConnectFolder } from '../../../useCases/connectFolder/canConnectFolder';
 import { connectFolder } from '../../../useCases/connectFolder/connectFolder';
