@@ -71,6 +71,19 @@ function placed(point: PicturePoint, { width, plot }: Surface): PicturePoint {
     return { x: point.x * width, y: plot.bottom - point.y * (plot.bottom - plot.top) };
 }
 
+/** Where a handle's dot stands, in pixels. At either edge it stays whole on the picture. */
+export function handlePlace(handle: PicturePoint, width: number, plot: EffectPlot): PicturePoint {
+    const { x, y } = placed(handle, { width, plot });
+    return { x: Math.min(width - DOT_RADIUS, Math.max(DOT_RADIUS, x)), y };
+}
+
+function drawDot(context: EffectPictureContext, { x, y }: PicturePoint, color: string): void {
+    context.beginPath();
+    context.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
+    context.fillStyle = color;
+    context.fill();
+}
+
 function trace(context: EffectPictureContext, points: readonly PicturePoint[], surface: Surface): void {
     for (const [index, point] of points.entries()) {
         const { x, y } = placed(point, surface);
@@ -176,10 +189,6 @@ export function drawEffectPicture(
     context.restore();
 
     if (shapes.dot) {
-        const { x, y } = placed(shapes.dot, surface);
-        context.beginPath();
-        context.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
-        context.fillStyle = effectColor;
-        context.fill();
+        drawDot(context, handlePlace(shapes.dot, width, plot), effectColor);
     }
 }

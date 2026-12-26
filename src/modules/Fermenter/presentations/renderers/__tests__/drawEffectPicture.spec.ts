@@ -113,6 +113,18 @@ describe('drawEffectPicture', () => {
         expect(dashes).toEqual(expected);
     });
 
+    // The compressor's dot stands on an edge with its threshold at either end of the range.
+    it.each([
+        [0, 4],
+        [1, 396],
+    ])('keeps a dot at the edge %s of the picture whole on it', (x, drawnAt) => {
+        const { context } = recordingContext();
+
+        drawEffectPicture(context, { ...SHAPES, dot: { x, y: 0.25 } }, FRAME);
+
+        expect(context.arc).toHaveBeenCalledWith(drawnAt, 163, 4, 0, Math.PI * 2);
+    });
+
     it('keeps a pulse at the edge whole on the picture', () => {
         const { context } = recordingContext();
 
