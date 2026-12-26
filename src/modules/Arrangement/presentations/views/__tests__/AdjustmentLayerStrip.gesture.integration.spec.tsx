@@ -10,8 +10,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { adjustmentLayerStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -31,6 +29,8 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
+import { adjustmentLayerStore } from '../../../stores/adjustmentLayer';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { AdjustmentLayerStrip } from '../AdjustmentLayerStrip';
 
