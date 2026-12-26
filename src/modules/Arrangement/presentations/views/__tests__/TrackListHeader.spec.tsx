@@ -301,7 +301,7 @@ describe('TrackListHeader', () => {
         const outside = screen.getByRole('button', { name: 'Outside' });
         const addKey = screen.getByRole('button', { name: 'Add track' });
         // The menu starts to listen for outside presses a task after it opens.
-        const settle = (): Promise<void> => act(() => new Promise((resolve) => setTimeout(resolve)));
+        const settle = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve)));
 
         openMenu('Add track');
         await settle();

@@ -293,7 +293,9 @@ describe('BeatRulerBar', () => {
             const surface = renderRuler();
 
             press(surface, 'pen', shiftKey);
-            act(() => vi.advanceTimersByTime(200));
+            act(() => {
+                vi.advanceTimersByTime(200);
+            });
             fireEvent.contextMenu(surface, { clientX: 120, clientY: 10 });
             fireEvent.pointerMove(window, { pointerId: 1, clientX: 240, clientY: 10 });
             fireEvent.mouseMove(surface, { clientX: 240, buttons: 1, shiftKey });
@@ -321,7 +323,9 @@ describe('BeatRulerBar', () => {
             const surface = renderRuler();
 
             press(surface, pointerType);
-            act(() => vi.advanceTimersByTime(100));
+            act(() => {
+                vi.advanceTimersByTime(100);
+            });
             lift(surface, 120);
 
             expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(10);
