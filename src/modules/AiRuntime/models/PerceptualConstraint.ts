@@ -85,9 +85,10 @@ export type PerceptualConstraintReading = {
     unsupported: UnsupportedPerceptualConstraint[];
 };
 
-const PERCEPTUAL_CONSTRAINT_MAX_ITEMS = 32;
-const PERCEPTUAL_CONSTRAINT_MAX_TRACK_IDS = 64;
-const PERCEPTUAL_CONSTRAINT_MAX_TEXT_LENGTH = 512;
+export const PERCEPTUAL_CONSTRAINT_MAX_ITEMS = 32;
+export const PERCEPTUAL_CONSTRAINT_MAX_TRACK_IDS = 64;
+export const PERCEPTUAL_CONSTRAINT_MAX_TEXT_LENGTH = 512;
+export const PERCEPTUAL_CONSTRAINT_MAX_TRACK_ID_LENGTH = 256;
 
 export const PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA = {
     type: 'object',
@@ -111,7 +112,11 @@ export const PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA = {
                                 type: 'array',
                                 minItems: 1,
                                 maxItems: PERCEPTUAL_CONSTRAINT_MAX_TRACK_IDS,
-                                items: { type: 'string', minLength: 1, maxLength: 256 },
+                                items: {
+                                    type: 'string',
+                                    minLength: 1,
+                                    maxLength: PERCEPTUAL_CONSTRAINT_MAX_TRACK_ID_LENGTH,
+                                },
                             },
                         },
                         required: ['kind'],

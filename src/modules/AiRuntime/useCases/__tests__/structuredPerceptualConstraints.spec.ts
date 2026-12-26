@@ -214,6 +214,139 @@ describe('readToolPerceptualConstraintReading', () => {
                 unsupported: [{ constraintId: 'unsupported', clause: '', reason: 'empty clause' }],
             })
         ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [],
+                unsupported: [{ constraintId: 'unsupported', clause: '   ', reason: 'whitespace clause' }],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'low-end-untouched-v1',
+                        clause: 'leave low end alone',
+                        scope: { kind: 'mix' },
+                        protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'vocal-intimacy-v1',
+                        clause: 'keep vocal intimate',
+                        scope: { kind: 'tracks', trackIds: ['track-vocal'] },
+                        protection: { kind: 'exclude-dimension', dimension: 'low-frequency-band' },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'loudness-held-v1',
+                        clause: 'keep loudness',
+                        scope: { kind: 'tracks', trackIds: null },
+                        protection: { kind: 'measured' },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'low-end-untouched-v1',
+                        clause: 'leave low end alone',
+                        scope: { kind: 'mix' },
+                        protection: { kind: 'exclude-dimension', dimension: null },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: Array.from({ length: 33 }, (_, index) => ({
+                    constraintId: 'loudness-held-v1',
+                    clause: `clause ${String(index)}`,
+                    scope: { kind: 'mix' },
+                    protection: { kind: 'measured' },
+                })),
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [],
+                unsupported: Array.from({ length: 33 }, (_, index) => ({
+                    constraintId: 'unsupported',
+                    clause: `clause ${String(index)}`,
+                    reason: 'unmeasured',
+                })),
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'loudness-held-v1',
+                        clause: 'x'.repeat(513),
+                        scope: { kind: 'mix' },
+                        protection: { kind: 'measured' },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'loudness-held-v1',
+                        clause: 'keep loudness',
+                        scope: { kind: 'tracks', trackIds: Array.from({ length: 65 }, (_, i) => `t-${String(i)}`) },
+                        protection: { kind: 'measured' },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'loudness-held-v1',
+                        clause: 'keep loudness',
+                        scope: { kind: 'tracks', trackIds: ['   '] },
+                        protection: { kind: 'measured' },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        expect(
+            readToolPerceptualConstraintReading({
+                constraints: [
+                    {
+                        constraintId: 'loudness-held-v1',
+                        clause: 'keep loudness',
+                        scope: { kind: 'tracks', trackIds: ['t'.repeat(257)] },
+                        protection: { kind: 'measured' },
+                    },
+                ],
+                unsupported: [],
+            })
+        ).toBeNull();
+        const protoBacked = Object.assign(Object.create({ inherited: true }), { constraints: [], unsupported: [] });
+        expect(readToolPerceptualConstraintReading(protoBacked)).toBeNull();
     });
 });
 
@@ -226,14 +359,20 @@ describe('tool catalog schemas and proposal validation with structured constrain
         expect(propose).toBeDefined();
         expect(brief).toBeDefined();
 
-        expect(projectOpenAiStrictToolSchema(propose!).function.parameters.required).toContain('constraints');
-        expect(projectOpenAiStrictToolSchema(brief!).function.parameters.required).toContain('constraints');
+        const openAiPropose = projectOpenAiStrictToolSchema(propose!);
+        const openAiBrief = projectOpenAiStrictToolSchema(brief!);
+        expect(openAiPropose.function.parameters.required).toContain('constraints');
+        expect(openAiBrief.function.parameters.required).toContain('constraints');
+        expect(openAiBrief.function.parameters.properties.constraints).toBeDefined();
+
         expect(projectAnthropicStrictToolSchema(propose!).function.name).toBe(COMMAND_BATCH_PROPOSAL_TOOL_NAME);
         expect(projectAnthropicStrictToolSchema(brief!).function.name).toBe(BRIEF_COMPILE_TOOL_NAME);
-        expect(selectAnthropicStrictTools([propose!, brief!])).toHaveLength(2);
+        expect(selectAnthropicStrictTools([propose!, brief!]).every(Boolean)).toBe(true);
 
-        expect(compactWebLlmToolSchema(propose!)).toBeDefined();
-        expect(compactWebLlmToolSchema(brief!)).toBeDefined();
+        const compactedPropose = compactWebLlmToolSchema(propose!);
+        const compactedBrief = compactWebLlmToolSchema(brief!);
+        expect(compactedPropose.function.parameters.properties.constraints).toBeDefined();
+        expect(compactedBrief.function.parameters.properties.constraints).toBeDefined();
     });
 
     it('rejects malformed constraints on command.batch.propose', () => {

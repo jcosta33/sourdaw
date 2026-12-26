@@ -355,6 +355,22 @@ async function planAfterRetire(input: {
     return persistReadingCard({ ...input, replacementId, assistantMessageId, revision, context, result });
 }
 
+function buildChosenReadingProtectionFacts(
+    description: ReturnType<typeof describePendingActionConfirmation>,
+    reading: BriefReading
+) {
+    const noProtections = { protectedUnchanged: [], protectedControls: [] };
+    const facts = unionProposalProtectionFacts(noProtections, noProtections, {
+        protectedUnchanged: description.protectedUnchanged,
+        protectedControls: [],
+    });
+    const constraints = reading.plan.constraintReading;
+    if (constraints.constraints.length > 0 || constraints.unsupported.length > 0) {
+        facts.perceptualConstraints = constraints;
+    }
+    return facts;
+}
+
 /** The replacement brief card for the chosen reading, materialized and persisted as the first card was. */
 async function persistReadingCard(input: {
     confirmation: PendingAppActionConfirmation;
@@ -398,7 +414,10 @@ async function persistReadingCard(input: {
     if (!compiledActionExecution.requiresConfirmation) {
         return failReading(notPrepared);
     }
-    const noProtections = { protectedUnchanged: [], protectedControls: [] };
+    const cardProtectionFacts = buildChosenReadingProtectionFacts(description, reading);
+    if (cardProtectionFacts.perceptualConstraints !== undefined) {
+        result.protectionFacts = cardProtectionFacts;
+    }
     const linesAfterDescription = [describeChosenBriefReading(reading)].concat(result.plannedRunLines ?? []);
     const persisted = persistPromptActionConfirmation({
         confirmationId: replacementId,
@@ -413,10 +432,7 @@ async function persistReadingCard(input: {
         affectedIds: description.affectedIds,
         protectedUnchanged: description.protectedUnchanged,
         metricGoalState: compiledActionExecution.metricGoalState,
-        protectionFacts: unionProposalProtectionFacts(noProtections, noProtections, {
-            protectedUnchanged: description.protectedUnchanged,
-            protectedControls: [],
-        }),
+        protectionFacts: cardProtectionFacts,
         batchPosition: readBatchPosition(result.batchSchedule),
         executionMode: result.executionMode,
         group: commandGroup,

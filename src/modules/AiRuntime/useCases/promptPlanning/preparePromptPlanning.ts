@@ -16,6 +16,7 @@ import { getDrumRoutingPromptScope } from '../agentReference/getDrumRoutingPromp
 import { getMidiOverlapTransformPromptScope } from '../agentReference/getMidiOverlapTransformPromptScope';
 import { getSharedVocalFxBusesPromptScope } from '../agentReference/getSharedVocalFxBusesPromptScope';
 import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
+import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { getSyncopatedArpeggioPromptScope } from '../agentReference/getSyncopatedArpeggioPromptScope';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import {
@@ -392,6 +393,12 @@ async function executePromptMeasurement(input: {
             admit: planningInput.onMeasurementAttempt,
         });
     }
+    const pendingId = planningInput.thread?.pendingProposal?.confirmationId;
+    const pendingConfirmation = pendingId === undefined ? null : getPendingActionConfirmation(pendingId);
+    const recordedConstraints =
+        pendingConfirmation?.status === 'proposed'
+            ? pendingConfirmation.approvalSnapshot.protectionFacts?.perceptualConstraints
+            : undefined;
     return executeAnalysisMeasure({
         call: measurementCall,
         callId: callContext.callId,
@@ -406,6 +413,7 @@ async function executePromptMeasurement(input: {
             prompt: planningInput.prompt,
             runId: planningInput.streamIdentity?.runId ?? 'preview-measurement',
             readCreativeAuthority: () => authorities.creativeAuthority,
+            recordedConstraints,
         },
     });
 }

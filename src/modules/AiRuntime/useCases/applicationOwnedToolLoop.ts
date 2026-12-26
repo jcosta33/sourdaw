@@ -1852,7 +1852,9 @@ function normalizeTerminalProposalCall(call: ToolCallResult): ToolCallResult {
     if (call.name !== COMMAND_BATCH_PROPOSAL_TOOL_NAME) {
         return call;
     }
-    const nullableKeys = Array.isArray(call.arguments.commands) ? ['list', 'plan', 'refines'] : ['refines'];
+    const nullableKeys = Array.isArray(call.arguments.commands)
+        ? ['list', 'plan', 'refines', 'constraints']
+        : ['refines', 'constraints'];
     return {
         ...call,
         arguments: Object.fromEntries(

@@ -522,7 +522,8 @@ export function groundCompiledCommandBatch(input: GroundCompiledCommandBatchInpu
     // A refinement is held to the constraints its card recorded, whichever route grounds it.
     const constraints = unionPerceptualConstraintReadings(
         input.recordedConstraints,
-        input.refinementProtections?.perceptualConstraints
+        input.refinementProtections?.perceptualConstraints,
+        input.requestProtections?.facts.perceptualConstraints
     );
     const excludedEdit = findExcludedDimensionEdit({
         constraints: constraints.constraints,
