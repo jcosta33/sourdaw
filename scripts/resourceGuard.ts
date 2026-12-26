@@ -695,6 +695,8 @@ export function acquireResourceLock(
 
 type ResourceSessionInput = {
     root?: string;
+    // Epoch ms when this run first asked for admission, so a re-entry keeps its place in the queue.
+    waitingSince?: number;
     admissionRootPorts?: DefaultAdmissionRootPorts;
     command?: string;
     requiredRssBytes?: number;
@@ -1065,7 +1067,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         startedAt: owner.startedAt,
                         processStartedAt: owner.processStartedAt,
                         sequence: nextWaiterSequence(waiters),
-                        enqueuedAt: Date.now(),
+                        enqueuedAt: input.waitingSince ?? Date.now(),
                         requiredRssBytes,
                         memoryReserveBytes: reserveBytes,
                     };
@@ -2109,6 +2111,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     const processToken = randomUUID();
     let session: ResourceSession | undefined;
     let recheckWaitReported = false;
+    const waitingSince = Date.now();
     while (session === undefined) {
         const candidate = await enterResourceSession({
             root: input.admissionRoot,
@@ -2120,6 +2123,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             onWait: (message) => console.error(message),
             processToken,
             orphanTimeoutMs: timeoutMs,
+            waitingSince,
         });
         let recheckedAvailableBytes: number | undefined;
         try {

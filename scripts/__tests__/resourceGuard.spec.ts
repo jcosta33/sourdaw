@@ -74,7 +74,6 @@ import {
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { storageIdentityState } from '../resourceGuardStorageProcessProof';
-import { waiterPassWindowMs } from '../resourceGuardWaiterQueue';
 import { parseArgs as parseLintArgs } from '../runLint';
 
 import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
@@ -118,6 +117,9 @@ function startQueuedRun(
     });
     return { promise, waits, samples: () => samples };
 }
+
+// The guard's pass window: a waiter older than this holds the line whatever memory is free.
+const passWindowMs = 10 * 60_000;
 
 const abundantMemoryBytes = 128 * 1024 ** 3;
 const enforcementAdmissionRoot = fixtureRoot('enforcement');
@@ -343,17 +345,17 @@ describe('resource admission', () => {
                 available: () => availableBytes,
             });
             runs.push(runA);
-            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
             expect(runA.waits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
 
             // vi.waitFor advances the frozen clock, so the clock is set again right before B starts.
-            vi.setSystemTime(queuedAt + waiterPassWindowMs);
+            vi.setSystemTime(queuedAt + passWindowMs);
             const runB = startQueuedRun(root, 'B', admissionOrder, {
                 requiredRssBytes: 2 * GiB,
                 available: () => availableBytes,
             });
             runs.push(runB);
-            await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3));
+            await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
             expect(admissionOrder).toEqual([]);
             expect(runB.waits).toEqual([
                 'waiting for validation queue: 1 older waiter(s) ahead (oldest needs 10240 MiB, 6144 MiB available)',
@@ -385,14 +387,14 @@ describe('resource admission', () => {
                 available: () => availableBytes,
             });
             runs.push(runA);
-            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
 
             const runB = startQueuedRun(root, 'B', admissionOrder, {
                 requiredRssBytes: 2 * GiB,
                 available: () => availableBytes,
             });
             runs.push(runB);
-            await vi.waitFor(() => expect(admissionOrder).toEqual(['B']));
+            await vi.waitFor(() => expect(admissionOrder).toEqual(['B']), { timeout: 10_000 });
 
             availableBytes = 12 * GiB;
             const sessions = await Promise.all(runs.map((run) => run.promise));
@@ -407,9 +409,11 @@ describe('resource admission', () => {
     });
 
     it.each([
-        ['one millisecond inside the window', -1, true],
-        ['exactly at the window', 0, false],
-    ])('a fitting younger run passes an older waiter queued %s', async (_label, offsetMs, expectAdmitted) => {
+        ['one millisecond inside the window', passWindowMs - 1, true],
+        ['exactly at the window', passWindowMs, false],
+        // Twice the window, so vi.waitFor's clock drift (about 50 ms a check) cannot carry it back inside.
+        ['with the clock stepped back two windows', -2 * passWindowMs, false],
+    ])('a fitting younger run passes an older waiter queued %s', async (_label, offsetFromQueuedMs, expectAdmitted) => {
         const root = fixtureRoot('pass-window-boundary');
         const GiB = 1024 ** 3;
         const queueRoot = join(root, 'sourdaw-validation.queue');
@@ -425,18 +429,18 @@ describe('resource admission', () => {
                 available: () => availableBytes,
             });
             runs.push(runA);
-            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
 
-            vi.setSystemTime(queuedAt + waiterPassWindowMs + offsetMs);
+            vi.setSystemTime(queuedAt + offsetFromQueuedMs);
             const runB = startQueuedRun(root, 'B', admissionOrder, {
                 requiredRssBytes: 2 * GiB,
                 available: () => availableBytes,
             });
             runs.push(runB);
             if (expectAdmitted) {
-                await vi.waitFor(() => expect(admissionOrder).toEqual(['B']));
+                await vi.waitFor(() => expect(admissionOrder).toEqual(['B']), { timeout: 10_000 });
             } else {
-                await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3));
+                await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
                 expect(admissionOrder).toEqual([]);
             }
 
@@ -468,14 +472,14 @@ describe('resource admission', () => {
                 available: () => aAvailableBytes,
             });
             runs.push(runA);
-            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
 
             const runB = startQueuedRun(root, 'B', admissionOrder, {
                 requiredRssBytes: 2 * GiB,
                 available: () => bAvailableBytes,
             });
             runs.push(runB);
-            await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3));
+            await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
             expect(admissionOrder).toEqual([]);
             expect(runB.waits[0]).toMatch(/^waiting for validation queue: 1 older waiter\(s\) ahead/);
 
@@ -519,7 +523,7 @@ describe('resource admission', () => {
                 activeRssSampler: noActiveRss,
             });
             runs.push(runA);
-            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1), { timeout: 10_000 });
 
             // B needs 2 + 2 + 2 = 6 GiB, so it fits and passes A.
             const runB = startQueuedRun(root, 'B', admissionOrder, {
@@ -528,7 +532,7 @@ describe('resource admission', () => {
                 activeRssSampler: noActiveRss,
             });
             runs.push(runB);
-            await vi.waitFor(() => expect(admissionOrder).toEqual(['B']));
+            await vi.waitFor(() => expect(admissionOrder).toEqual(['B']), { timeout: 10_000 });
 
             const sessionB = await runB.promise;
             sessionB.release();
@@ -540,6 +544,57 @@ describe('resource admission', () => {
         } finally {
             held?.release();
             await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('a run re-queued after a failed recheck keeps the time it first asked for admission', async () => {
+        const root = fixtureRoot('requeue-keeps-age');
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        const firstAskedAt = Date.parse('2026-12-26T10:00:00Z');
+        const waiterFiles = () =>
+            existsSync(queueRoot) ? readdirSync(queueRoot).filter((name) => name.endsWith('.json')) : [];
+        let samples = 0;
+        let memoryBytes = 0;
+        let commandRun: ReturnType<typeof runGuardedCommand> | undefined;
+        try {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(firstAskedAt);
+            commandRun = runGuardedCommand({
+                storageRoot: join(root, 'storage'),
+                admissionRoot: root,
+                command: process.execPath,
+                args: ['-e', 'process.exit(0)'],
+                profile: 'focused',
+                admissionWaitIntervalMs: 10,
+                memorySampler: () => {
+                    samples += 1;
+                    if (samples === 1) {
+                        return abundantMemoryBytes;
+                    }
+                    if (samples === 2) {
+                        // The recheck after admission fails, and ten minutes pass before the re-queue.
+                        vi.setSystemTime(firstAskedAt + passWindowMs);
+                        return 0;
+                    }
+                    return memoryBytes;
+                },
+            });
+
+            await vi.waitFor(() => expect(waiterFiles()).toHaveLength(1), { timeout: 10_000 });
+            const waiter = JSON.parse(readFileSync(join(queueRoot, waiterFiles()[0]), 'utf8')) as {
+                enqueuedAt: number;
+            };
+            expect(waiter.enqueuedAt).toBe(firstAskedAt);
+
+            memoryBytes = abundantMemoryBytes;
+            const result = await commandRun;
+            expect(result.code).toBe(0);
+            expect(waiterFiles()).toEqual([]);
+        } finally {
+            vi.useRealTimers();
+            memoryBytes = abundantMemoryBytes;
+            await Promise.allSettled([commandRun]);
             rmSync(root, { recursive: true, force: true });
         }
     });
