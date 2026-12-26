@@ -10,6 +10,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 
 import { GRAND_BOULE_CALIBRATION_DSP_PARAM_NAMES } from '../models/GrandBouleCalibrationDspParamNames';
+import { type GrandBoulePresetParameters } from '../models/GrandBoulePreset';
 import {
     createDisconnectedGrandBouleEngineHandle,
     type GrandBouleEngineHandle,
@@ -56,6 +57,7 @@ type ResolveGrandBouleEngineInput = {
 
 export type ResolvedGrandBouleEngine = GrandBouleEngineHandle & {
     setSessionVoicingParameter: (input: { name: 'stretch_amount' | 'attack_bite'; value: number }) => void;
+    setPresetVoicing: (parameters: GrandBoulePresetParameters, sendNative: boolean) => void;
 };
 
 export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): ResolvedGrandBouleEngine {
@@ -64,7 +66,11 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         candidateTrack.devices.some((device) => device.id === input.deviceId)
     );
     if (track === undefined) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), setSessionVoicingParameter: () => {} };
+        return {
+            ...createDisconnectedGrandBouleEngineHandle(),
+            setSessionVoicingParameter: () => {},
+            setPresetVoicing: () => {},
+        };
     }
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
@@ -83,21 +89,16 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         allNotesOff: createGrandBoulePanic(trackId, input.deviceId, controls),
         setMorphParameters: createGrandBouleMorphWriter(trackId, input.deviceId, controls),
         setSessionVoicingParameter: createSessionVoicingWriter(trackId, input.deviceId, controls),
+        setPresetVoicing: createGrandBoulePresetWriter(trackId, input.deviceId, controls),
     };
-    if (!strip) {
-        return {
-            ...createDisconnectedGrandBouleEngineHandle(),
-            ...sharedControls,
-        };
+    if (!strip || controls === undefined) {
+        const disconnected = { ...createDisconnectedGrandBouleEngineHandle(), ...sharedControls };
+        if (!strip) {
+            return disconnected;
+        }
+        return { ...disconnected, startPreviewNote: createGrandBoulePreviewStarter(trackId, input.deviceId, controls) };
     }
     const startPreviewNote = createGrandBoulePreviewStarter(trackId, input.deviceId, controls);
-    if (controls === undefined) {
-        return {
-            ...createDisconnectedGrandBouleEngineHandle(),
-            startPreviewNote,
-            ...sharedControls,
-        };
-    }
 
     const engine: ResolvedGrandBouleEngine = {
         noteOn: (noteInput) => controls.noteOn(noteInput.midiNote, noteInput.velocity),
@@ -155,6 +156,23 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         sampleRate: () => getAudioSampleRate(),
     };
     return engine;
+}
+
+function createGrandBoulePresetWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setPresetVoicing(parameters: GrandBoulePresetParameters, sendNative: boolean): void {
+        const values = {
+            hammer_hardness: parameters.hammerHardness,
+            tone_tilt: parameters.toneTilt,
+            stereo_width: parameters.stereoWidth,
+            velocity_curve: parameters.velocityCurve,
+        };
+        for (const [name, value] of Object.entries(values)) {
+            controls?.setParam(name, value);
+        }
+        if (sendNative) {
+            writeNativeBuiltinParameters(trackId, deviceId, values);
+        }
+    };
 }
 
 function createGrandBoulePreviewStarter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {

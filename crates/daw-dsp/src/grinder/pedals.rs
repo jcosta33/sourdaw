@@ -5,8 +5,12 @@ use crate::params::{ATTACK, DRIVE, RELEASE, THRESHOLD, TONE};
 use crate::primitives::flush_denormal;
 use std::f32::consts::PI;
 
+const OVERDRIVE_QUIESCENT_HEADROOM: f32 = 1.02;
+const OVERDRIVE_JOIN_WIDTH: f32 = 0.0005;
+
 pub struct OverdrivePedal {
     drive: f32,
+    curve: OverdriveCurve,
     tone: f32,
     level: f32,
     enabled: bool,
@@ -19,8 +23,11 @@ pub struct OverdrivePedal {
 
 impl OverdrivePedal {
     pub fn new(sample_rate: f32) -> Self {
+        let drive = 0.45;
+
         Self {
-            drive: 0.45,
+            drive,
+            curve: OverdriveCurve::new(drive),
             tone: 0.55,
             level: 0.6,
             enabled: false,
@@ -34,7 +41,10 @@ impl OverdrivePedal {
 
     pub fn set_param(&mut self, name: &str, value: f32) {
         match name {
-            DRIVE => self.drive = (value / 10.0).clamp(0.0, 1.0),
+            DRIVE => {
+                self.drive = (value / 10.0).clamp(0.0, 1.0);
+                self.curve = OverdriveCurve::new(self.drive);
+            }
             TONE => self.tone = (value / 10.0).clamp(0.0, 1.0),
             "level" => self.level = (value / 10.0).clamp(0.0, 1.0),
             "enabled" => self.enabled = value > 0.5,
@@ -58,8 +68,12 @@ impl OverdrivePedal {
         let pushed = tightened * gain;
 
         self.sag_state = flush_denormal(self.sag_state + 0.0014 * (pushed.abs() - self.sag_state));
-        let headroom = (1.08 - self.sag_state * (0.10 + self.drive * 0.14)).clamp(0.72, 1.02);
-        let clipped = Self::soft_clip(pushed / headroom.max(0.55), self.drive) * headroom;
+        let headroom = (1.08 - self.sag_state * (0.10 + self.drive * 0.14))
+            .clamp(0.72, OVERDRIVE_QUIESCENT_HEADROOM);
+        let x = pushed / headroom.max(0.55);
+        let relative = self.curve.relative(x);
+        let clipped = headroom * relative
+            + (headroom - OVERDRIVE_QUIESCENT_HEADROOM) * self.curve.positive_origin;
 
         let tone_freq = 720.0 + self.tone * 3_600.0;
         let tone_coeff = (2.0 * PI * tone_freq * dt).min(0.72);
@@ -80,19 +94,80 @@ impl OverdrivePedal {
         dc_trimmed * level * drive_compensation
     }
 
-    fn soft_clip(x: f32, drive: f32) -> f32 {
-        let asymmetry = 0.03 + drive * 0.05;
-        let positive = ((x + asymmetry) * (1.15 + drive * 0.35)).tanh();
-        let negative = ((x - asymmetry) * (1.05 + drive * 0.22)).tanh();
-        let blended = if x >= 0.0 { positive } else { negative };
-        blended * (0.94 - drive * 0.06)
-    }
-
     pub fn reset(&mut self) {
         self.input_hp_state = 0.0;
         self.tone_lp_state = 0.0;
         self.output_hp_state = 0.0;
         self.sag_state = 0.0;
+    }
+}
+
+struct OverdriveCurve {
+    asymmetry: f32,
+    positive_rate: f32,
+    negative_rate: f32,
+    scale: f32,
+    positive_origin: f32,
+    positive_tanh: f32,
+    join_cubic: f32,
+    join_quadratic: f32,
+    join_linear: f32,
+}
+
+impl OverdriveCurve {
+    fn new(drive: f32) -> Self {
+        let asymmetry = 0.03 + drive * 0.05;
+        let positive_rate = 1.15 + drive * 0.35;
+        let negative_rate = 1.05 + drive * 0.22;
+        let scale = 0.94 - drive * 0.06;
+
+        let positive_origin = Self::clip_branch(0.0, asymmetry, positive_rate, scale);
+        let positive_tanh = positive_origin / scale;
+        let negative_at_edge =
+            Self::clip_branch(-OVERDRIVE_JOIN_WIDTH, -asymmetry, negative_rate, scale);
+        let negative_tanh = negative_at_edge / scale;
+        let edge_value = negative_at_edge - positive_origin;
+        let origin_slope = scale * positive_rate * (1.0 - positive_tanh * positive_tanh);
+        let edge_slope = scale * negative_rate * (1.0 - negative_tanh * negative_tanh);
+
+        let join_linear = -OVERDRIVE_JOIN_WIDTH * origin_slope;
+        let edge_derivative = -OVERDRIVE_JOIN_WIDTH * edge_slope;
+        let join_cubic = edge_derivative + join_linear - 2.0 * edge_value;
+        let join_quadratic = 3.0 * edge_value - 2.0 * join_linear - edge_derivative;
+
+        Self {
+            asymmetry,
+            positive_rate,
+            negative_rate,
+            scale,
+            positive_origin,
+            positive_tanh,
+            join_cubic,
+            join_quadratic,
+            join_linear,
+        }
+    }
+
+    fn clip_branch(x: f32, bias: f32, rate: f32, scale: f32) -> f32 {
+        ((x + bias) * rate).tanh() * scale
+    }
+
+    fn relative(&self, x: f32) -> f32 {
+        if x < 0.0 && x > -OVERDRIVE_JOIN_WIDTH {
+            let t = -x / OVERDRIVE_JOIN_WIDTH;
+            ((self.join_cubic * t + self.join_quadratic) * t + self.join_linear) * t
+        } else if (0.0..OVERDRIVE_JOIN_WIDTH).contains(&x) {
+            let delta = (x * self.positive_rate).tanh();
+            self.scale * delta * (1.0 - self.positive_tanh * self.positive_tanh)
+                / (1.0 + self.positive_tanh * delta)
+        } else {
+            let (bias, rate) = if x >= 0.0 {
+                (self.asymmetry, self.positive_rate)
+            } else {
+                (-self.asymmetry, self.negative_rate)
+            };
+            Self::clip_branch(x, bias, rate, self.scale) - self.positive_origin
+        }
     }
 }
 
