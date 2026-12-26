@@ -40,21 +40,28 @@ export function prepareNativeHeldTempoLoopAdmission(input: {
     const trackRows = trackStore.value?.tracks;
     const automationEpoch = nativeLiveAutomationWriter.epoch;
     const midiEpoch = nativeLiveMidiWriter.epoch;
-    const sameSession = () => session.backend === input.owner && session.rearmEpoch === epoch;
-    const owns = () =>
-        sameSession() &&
-        session.clipProgrammeSource === source &&
-        session.loopRegion === previous &&
-        trackStore.value?.tracks === trackRows &&
-        project.isCurrent();
-    const beforeDispatch = () => {
+    function sameSession(): boolean {
+        return session.backend === input.owner && session.rearmEpoch === epoch;
+    }
+    function owns(): boolean {
+        return (
+            sameSession() &&
+            session.clipProgrammeSource === source &&
+            session.loopRegion === previous &&
+            trackStore.value?.tracks === trackRows &&
+            project.isCurrent()
+        );
+    }
+    function beforeDispatch(): 'eligible' {
         if (!owns() || !canHoldNativeTempoLoopWriters(readLiveStripTracks())) {
             throw new Error('Held native tempo loop project or writers changed during admission');
         }
         admission();
-        return 'eligible' as const;
-    };
-    const disarmOwnedEmptyWriters = () => disarmEmptyTempoLoopWriters(automationEpoch, midiEpoch);
+        return 'eligible';
+    }
+    function disarmOwnedEmptyWriters(): void {
+        disarmEmptyTempoLoopWriters(automationEpoch, midiEpoch);
+    }
     return {
         previous,
         incarnation,

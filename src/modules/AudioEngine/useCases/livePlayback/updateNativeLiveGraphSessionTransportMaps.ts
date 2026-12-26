@@ -788,6 +788,34 @@ function settleAcceptedPhaseOrHeld(
     return null;
 }
 
+function appliedLoopSessionCurrent(outcome: AppliedLoopInput['outcome']): boolean {
+    if (outcome.phase && !outcome.phase.sameSession()) {
+        return false;
+    }
+    if (outcome.held && !outcome.held.sameSession()) {
+        return false;
+    }
+    return true;
+}
+
+async function settleOrdinaryAppliedLoop(
+    input: AppliedLoopInput
+): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
+    const { outcome, plan, owner } = input;
+    const midiCommit = settleCommittedMidi(plan, outcome.withMidi, outcome.midiRefusalReason);
+    if (!midiCommit.committed) {
+        restorePendingRearm(input.hadPendingMidiRearm, owner);
+    }
+    if (outcome.phase) {
+        nativeLiveGraphSession.preparedLoopHold = outcome.phase.inheritedHold;
+    }
+    rearmAutomationSafely(outcome.result.admittedBatch);
+    if (midiCommit.owedClearEpoch !== null) {
+        await settleOwedMidiClears(midiCommit.owedClearEpoch);
+    }
+    return buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch);
+}
+
 async function commitAppliedLoopOutcome(
     input: AppliedLoopInput
 ): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
@@ -797,7 +825,7 @@ async function commitAppliedLoopOutcome(
         nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
         return { outcome: 'declined', reason: 'session abandoned while loop update was in flight' };
     }
-    if ((outcome.phase && !outcome.phase.sameSession()) || (outcome.held && !outcome.held.sameSession())) {
+    if (!appliedLoopSessionCurrent(outcome)) {
         nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'applied');
         return { outcome: 'declined', reason: 'the native session was replaced' };
     }
@@ -823,18 +851,7 @@ async function commitAppliedLoopOutcome(
     if (heldResult) {
         return heldResult;
     }
-    const midiCommit = settleCommittedMidi(plan, outcome.withMidi, outcome.midiRefusalReason);
-    if (!midiCommit.committed) {
-        restorePendingRearm(input.hadPendingMidiRearm, owner);
-    }
-    if (outcome.phase) {
-        nativeLiveGraphSession.preparedLoopHold = outcome.phase.inheritedHold;
-    }
-    rearmAutomationSafely(outcome.result.admittedBatch);
-    if (midiCommit.owedClearEpoch !== null) {
-        await settleOwedMidiClears(midiCommit.owedClearEpoch);
-    }
-    return buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch);
+    return settleOrdinaryAppliedLoop(input);
 }
 
 function restorePendingRearm(hadPendingMidiRearm: boolean, owner: AudioGraphBackend): void {

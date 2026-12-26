@@ -7791,10 +7791,11 @@ fn phase_continuity_eligible(
     }
     if phase.recovery_fence.is_none() {
         for (id, strip) in &registry.strips {
-            if strip.kind == StripKind::Track && !strip.clips.is_empty() {
-                if strip.contributes_audio != strips.contains(id.as_str()) {
-                    return Err("phase continuity clip coverage changed".into());
-                }
+            if strip.kind == StripKind::Track
+                && !strip.clips.is_empty()
+                && strip.contributes_audio != strips.contains(id.as_str())
+            {
+                return Err("phase continuity clip coverage changed".into());
             }
         }
     }

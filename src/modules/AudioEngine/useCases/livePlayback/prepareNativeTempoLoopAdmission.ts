@@ -80,30 +80,37 @@ function createPhaseWitness(base: PhaseBase, incarnation: string, fence: number)
     const epoch = session.rearmEpoch;
     const trackRows = trackStore.value?.tracks;
     const inheritedHold = session.preparedLoopHold;
-    const sameSession = () => session.backend === owner && session.rearmEpoch === epoch;
-    const owns = () =>
-        sameSession() &&
-        session.clipProgrammeSource === source &&
-        session.loopRegion === previous &&
-        trackStore.value?.tracks === trackRows &&
-        project.isCurrent();
+    function sameSession(): boolean {
+        return session.backend === owner && session.rearmEpoch === epoch;
+    }
+    function owns(): boolean {
+        return (
+            sameSession() &&
+            session.clipProgrammeSource === source &&
+            session.loopRegion === previous &&
+            trackStore.value?.tracks === trackRows &&
+            project.isCurrent()
+        );
+    }
     let downgraded = false;
     let automationEpoch: number | null = null;
     let midiEpoch: number | null = null;
-    const beforeDispatch = () => {
+    function beforeDispatch(): 'eligible' | 'notApplicable' {
         if (!owns()) {
             throw new Error('Native tempo loop project or material changed during admission');
         }
         if (admission() !== 'eligible' || !canHoldNativeTempoLoopWriters(readLiveStripTracks())) {
             downgraded = true;
-            return 'notApplicable' as const;
+            return 'notApplicable';
         }
         automationEpoch = nativeLiveAutomationWriter.epoch;
         midiEpoch = nativeLiveMidiWriter.epoch;
         session.preparedLoopHold = true;
-        return 'eligible' as const;
-    };
-    const disarmOwnedEmptyWriters = () => disarmEmptyTempoLoopWriters(automationEpoch, midiEpoch);
+        return 'eligible';
+    }
+    function disarmOwnedEmptyWriters(): void {
+        disarmEmptyTempoLoopWriters(automationEpoch, midiEpoch);
+    }
     return {
         previous,
         incarnation,
