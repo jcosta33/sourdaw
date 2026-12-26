@@ -393,19 +393,13 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         setActiveYeastDevice(null);
         const olderGate = queueGate();
         const newerGate = queueGate();
+        let olderSettled = false;
         const older = executeAppAction({
             type: 'setYeastProcessorParam',
             payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'rate_denom', value: 12 },
+        }).finally(() => {
+            olderSettled = true;
         });
-        let olderSettled = false;
-        void older.then(
-            () => {
-                olderSettled = true;
-            },
-            () => {
-                olderSettled = true;
-            }
-        );
         await olderGate.entered;
         const newer = executeAppAction({
             type: 'setYeastProcessorParam',
