@@ -7,6 +7,113 @@ type Doc = { [key: string]: unknown };
 
 type Row = { id: string; name: string; beat?: number };
 
+describe('reconcileCrdtSlot record removal candidates', () => {
+    it.each(['add offset', 'remove owned field'] as const)(
+        'checks only removal candidates on an Automerge record: %s',
+        (operation) => {
+            type Clip = {
+                id: string;
+                name: string;
+                startBeat: number;
+                duration: number;
+                canonical?: string;
+                peerDeleted?: string;
+                peerOnly?: string;
+                audioOffsetSeconds?: number;
+            };
+            const base: Clip = {
+                id: 'clip',
+                name: 'original',
+                startBeat: 4,
+                duration: 8,
+                canonical: 'owned',
+                peerDeleted: 'old',
+            };
+            const initial = from<{ slot: Clip }>({ slot: base });
+            const peer = change(initial, (draft) => {
+                draft.slot.name = 'peer edit';
+                draft.slot.peerOnly = 'peer field';
+                delete draft.slot.peerDeleted;
+            });
+            const rowId = getObjectId(peer.slot);
+            const desired: Clip = { ...base };
+            if (operation === 'add offset') {
+                desired.audioOffsetSeconds = 0;
+            } else {
+                delete desired.canonical;
+            }
+            const descriptors: PropertyKey[] = [];
+            const result = change(peer, (draft) => {
+                const observed = new Proxy(draft.slot, {
+                    getOwnPropertyDescriptor(target, property) {
+                        descriptors.push(property);
+                        return Reflect.getOwnPropertyDescriptor(target, property);
+                    },
+                });
+                reconcileCrdtSlot({
+                    doc: { slot: observed },
+                    key: 'slot',
+                    baseValue: base,
+                    value: desired,
+                    documentPresence: { slot: base },
+                });
+            });
+
+            expect(getObjectId(result.slot)).toBe(rowId);
+            expect(result.slot.name).toBe('peer edit');
+            expect(result.slot.peerOnly).toBe('peer field');
+            expect(Object.hasOwn(result.slot, 'peerDeleted')).toBe(false);
+            const addingOffset = operation === 'add offset';
+            expect(result.slot.audioOffsetSeconds).toBe(addingOffset ? 0 : undefined);
+            expect(Object.hasOwn(result.slot, 'canonical')).toBe(addingOffset);
+            expect(descriptors).toStrictEqual(addingOffset ? [] : ['canonical']);
+        }
+    );
+
+    it('respects own membership and enumerability without evaluating a retained getter', () => {
+        let getterReads = 0;
+        const target = Object.create({ inheritedTarget: 'inherited' }) as Record<string, unknown>;
+        Object.defineProperties(target, {
+            retained: {
+                enumerable: true,
+                configurable: true,
+                get: () => {
+                    getterReads += 1;
+                    return 'kept';
+                },
+            },
+            hiddenTarget: { value: 'hidden', enumerable: false, configurable: true },
+            hiddenBase: { value: 'remove', enumerable: true, configurable: true },
+            hiddenDesired: { value: 'keep', enumerable: true, configurable: true },
+            inheritedBase: { value: 'keep', enumerable: true, configurable: true },
+            undefinedOwned: { value: undefined, enumerable: true, configurable: true },
+            peerOnly: { value: 'peer', enumerable: true, configurable: true },
+        });
+        const base = Object.create({ inheritedBase: 'inherited' }) as Record<string, unknown>;
+        Object.assign(base, {
+            retained: 'kept',
+            hiddenTarget: 'hidden',
+            hiddenDesired: 'keep',
+            undefinedOwned: undefined,
+        });
+        Object.defineProperty(base, 'hiddenBase', { value: 'remove', enumerable: false });
+        const desired: Record<string, unknown> = { retained: 'kept', added: 0 };
+        Object.defineProperty(desired, 'hiddenDesired', { value: 'keep', enumerable: false });
+
+        reconcileCrdtSlot({ doc: { slot: target }, key: 'slot', baseValue: base, value: desired });
+
+        expect(getterReads).toBe(0);
+        expect(Object.hasOwn(target, 'hiddenTarget')).toBe(true);
+        expect(Object.hasOwn(target, 'hiddenBase')).toBe(false);
+        expect(Object.hasOwn(target, 'hiddenDesired')).toBe(true);
+        expect(Object.hasOwn(target, 'inheritedBase')).toBe(true);
+        expect(Object.hasOwn(target, 'inheritedTarget')).toBe(false);
+        expect(Object.hasOwn(target, 'undefinedOwned')).toBe(false);
+        expect(target.peerOnly).toBe('peer');
+        expect(target.added).toBe(0);
+    });
+});
+
 function slotOf(doc: Doc): { rows: Row[] } {
     return doc.slot as { rows: Row[] };
 }
