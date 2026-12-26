@@ -1,4 +1,5 @@
 import { type KneadClipState, type NoteBlob, type PitchContour, type PitchPoint } from '#/modules/Knead/stores';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import {
     KNEAD_ROW_HEIGHT,
@@ -83,7 +84,7 @@ const drawKneadContour = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame
 
 const drawKneadEmptyMessage = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFrame): void => {
     ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.font = '12px var(--font-sans)';
+    ctx.font = canvasFont({ family: 'sans', sizePx: 12 });
     ctx.textAlign = 'center';
     ctx.fillText('No pitch data analyzed.', frame.width / 2, frame.height / 2);
 };

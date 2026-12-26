@@ -319,7 +319,7 @@ export const AiSection = (): ReactElement => {
                                         setConfigurationError(null);
                                     }}
                                     placeholder="Model identifier from your provider"
-                                    className="h-8 text-xs font-mono"
+                                    className="h-8 text-xs font-code"
                                     aria-label="Hosted AI model"
                                 />
                                 <p className="mt-1 text-[9px] leading-tight text-muted-foreground">
@@ -353,7 +353,7 @@ export const AiSection = (): ReactElement => {
                                 setConfigurationError(null);
                             }}
                             placeholder="Model ID from your provider account"
-                            className="h-8 text-xs font-mono mb-1.5"
+                            className="h-8 text-xs font-code mb-1.5"
                             aria-label={`Custom ${getProviderLabel(provider)} model ID`}
                         />
                     ) : null}
@@ -441,7 +441,7 @@ export const AiSection = (): ReactElement => {
                                 setConfigurationError(null);
                             }}
                             placeholder="https://provider.example/v1"
-                            className="h-8 text-xs font-mono mb-1.5"
+                            className="h-8 text-xs font-code mb-1.5"
                             aria-label="OpenAI-compatible base URL"
                         />
                     ) : null}
@@ -487,7 +487,7 @@ export const AiSection = (): ReactElement => {
                         autoComplete="new-password"
                         disabled={authentication === 'none'}
                         maxLength={MAX_API_KEY_BYTES}
-                        className="h-8 text-xs font-mono mb-1.5"
+                        className="h-8 text-xs font-code mb-1.5"
                         aria-label="Hosted AI API key"
                     />
                     <Row align="stretch" justify="end">
