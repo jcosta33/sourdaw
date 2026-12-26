@@ -1260,7 +1260,6 @@
                 "scripts/stackedLanes.ts",
                 "scripts/stampLaneIdentity.ts",
                 "scripts/supersedePullRequest.ts",
-                "scripts/uiRestatementCensus.ts",
                 "scripts/verify-wasm-artifacts.ts",
                 "scripts/verifyUnitStorageIsolation.ts",
                 "src/components/daw/LatchButton.tsx",
