@@ -2050,7 +2050,7 @@ describe('bootstrap', () => {
     });
 
     describe('device control dependencies', () => {
-        it('registers the owned automation reader and batch writer for compound restore', () => {
+        it('registers the linked laws, automation reader and batch writer for compound restore', () => {
             expect(callbackWiring.configureCompoundModulationRestore).toHaveBeenCalledWith({
                 kept: callbackWiring.keptLinkedDeviceParameterValues,
                 derive: callbackWiring.linkedDeviceParameterValues,

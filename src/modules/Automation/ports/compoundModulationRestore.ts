@@ -1,5 +1,5 @@
 type LinkedDevice = Readonly<{ type: string; parameterValues: Record<string, number> }>;
-type LinkedValues = Readonly<Record<string, Readonly<{ value: number | null; expectedValue: number | null }>>>;
+type LinkedValues = Readonly<Record<string, Readonly<{ value: number | null }>>>;
 
 type CompoundModulationRestore = {
     kept: (device: LinkedDevice, paramId: string) => LinkedValues | undefined;
